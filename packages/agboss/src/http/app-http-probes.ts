@@ -1,5 +1,5 @@
 import type { App } from "../app/types.js";
-import type { HealthReport } from "../health/health-check.js";
+import { HealthStatus, type HealthReport } from "../health/health-check.js";
 
 /** One answer of the adapter itself: a status and a JSON body. */
 export interface JsonAnswer {
@@ -39,7 +39,7 @@ export async function readinessOf<TApp>(
     return {
       status: UNAVAILABLE,
       body: {
-        status: "unhealthy",
+        status: HealthStatus.Unhealthy,
         reason: "stopping",
         isAlive: true,
         isBusy: false,
@@ -58,7 +58,7 @@ export async function detailOf<TApp>(app: App<TApp>): Promise<JsonAnswer> {
 }
 
 const unhealthy = (report: HealthReport): HealthReport["components"] =>
-  report.components.filter((component) => component.status !== "healthy");
+  report.components.filter((component) => component.status !== HealthStatus.Healthy);
 
 /** The components that are not healthy as the log may read them: name, kind and status — never a reason, which may be a raw dependency error. */
 export const logLineOf = (report: HealthReport): string =>

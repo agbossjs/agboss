@@ -7,7 +7,7 @@ import { seconds, type Milliseconds } from "../units/index.js";
 import type { HealthReport } from "../health/health-check.js";
 import { logLineOf, reportLineOf } from "./app-http-probes.js";
 import { fetchedThrough } from "./app-fetch-bridge.js";
-import { serveRequest } from "./app-http-serve.js";
+import { serveRequest, type Serving } from "./app-http-serve.js";
 import { routeTableOf, type RouteTable } from "./app-http-routes.js";
 import type { AppHttpHandler, AppHttpOptions } from "./app-http-types.js";
 
@@ -74,14 +74,11 @@ async function idleWithin(
   }
 }
 
-/** `createAppHttpHandler` with its drain in phases (`serveAppHttp` closes idle connections between them). */
-export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHttpAdapter {
-  const routes = routeTableOf(app, options);
-  const clock = app.resolve(Clock);
-  const log = frameworkLogOf(app.resolve(Logger), clock);
-  const inFlight = new Set<Promise<void>>();
-  let isDraining = false;
-
+/** How the adapter says what went wrong: the log is told what, `onError` the whole of it. */
+function reportersOf(
+  options: AppHttpOptions,
+  log: ReturnType<typeof frameworkLogOf>,
+): Pick<Serving, "failed" | "unhealthy"> {
   const failed = (error: unknown, req?: IncomingMessage): void => {
     const what = error instanceof Error ? error.name : typeof error;
     log.error("http.listener-failed", `the HTTP adapter failed to serve a request: ${what}`);
@@ -102,6 +99,18 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
       req,
     );
   };
+  return { failed, unhealthy };
+}
+
+/** `createAppHttpHandler` with its drain in phases (`serveAppHttp` closes idle connections between them). */
+export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHttpAdapter {
+  const routes = routeTableOf(app, options);
+  const clock = app.resolve(Clock);
+  const log = frameworkLogOf(app.resolve(Logger), clock);
+  const inFlight = new Set<Promise<void>>();
+  let isDraining = false;
+
+  const { failed, unhealthy } = reportersOf(options, log);
 
   const listener = (req: IncomingMessage, res: ServerResponse): void => {
     const task: Promise<void> = serveRequest(

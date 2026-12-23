@@ -4,6 +4,7 @@
  * listener ends, and a caller that aborts reaches the listener as a closed response.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { fetchedThrough } from "../../src/http/app-fetch-bridge.js";
 
@@ -252,41 +253,54 @@ describe("#1617 AC1: fetch through a node listener", () => {
   it("a response the caller does not read holds the listener's writes back, and reading releases them", async () => {
     const chunk = Buffer.alloc(65_536);
     let writes = 0;
-    let held = false;
-    let finish: () => void = () => undefined;
-    const ended = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
+    let reply: ServerResponse | undefined;
     const answer = await fetchedThrough((_req, res) => {
+      reply = res;
       res.writeHead(200);
-      const more = (): void => {
-        while (writes < 1_000) {
-          writes += 1;
-          if (!res.write(chunk)) {
-            held = true;
-            res.once("drain", more);
+      new Readable({
+        read() {
+          if (writes === 1_000) {
+            this.push(null);
             return;
           }
-        }
-        res.end();
-        finish();
-      };
-      more();
+          writes += 1;
+          this.push(chunk);
+        },
+      }).pipe(res);
     }, request("/"));
     for (let tick = 0; tick < 20; tick += 1)
       await new Promise<void>((resolve) => setImmediate(resolve));
     const whileUnread = writes;
-
-    const reader = answer.body?.getReader();
-    let total = 0;
-    for (let part = await reader?.read(); part?.done === false; part = await reader?.read())
-      total += (part.value as Uint8Array).length;
-    await ended;
+    const held = reply?.writableNeedDrain;
+    const total = (await answer.arrayBuffer()).byteLength;
 
     expect(held).toBe(true);
     expect(whileUnread).toBeLessThan(20);
     expect(writes).toBe(1_000);
     expect(total).toBe(1_000 * 65_536);
+  });
+
+  it("a listener that writes long non-ASCII strings and waits for the reader is not stalled (#1252)", async () => {
+    // on a real socket Node 24 may never say that such a string was taken; the bridge takes every write whole
+    const text = "日本語é".repeat(20_000);
+    const answer = await fetchedThrough((_req, res) => {
+      Readable.from(Array.from({ length: 50 }, () => text)).pipe(res);
+    }, request("/"));
+
+    expect(await answer.text()).toBe(text.repeat(50));
+  });
+
+  it("a response that was held and released says so: the next stream piped into it is written", async () => {
+    const chunk = Buffer.alloc(65_536);
+    const answer = await fetchedThrough((_req, res) => {
+      const first = Readable.from([chunk, chunk, chunk, chunk]);
+      first.once("end", () => {
+        setImmediate(() => Readable.from([Buffer.from("last")]).pipe(res));
+      });
+      first.pipe(res, { end: false });
+    }, request("/"));
+
+    expect((await answer.arrayBuffer()).byteLength).toBe(4 * 65_536 + 4);
   });
 
   it("a stream the caller cancels releases a write that was held", async () => {

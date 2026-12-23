@@ -1,6 +1,6 @@
-import { IncomingMessage, ServerResponse } from "node:http";
+import { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
-import { Sink, holdingWhile } from "./app-fetch-sink.js";
+import { Sink, holdingWhile, sinkResponseOf } from "./app-fetch-sink.js";
 import type { NodeHttpHandler } from "./app-http-types.js";
 
 const HEAD_END = Buffer.from("\r\n\r\n");
@@ -93,6 +93,15 @@ function bodyStream(
   );
 }
 
+/** What a response's socket is wired to: its bytes, the held write and its release, and the two ends of the response. */
+interface ResponseReader {
+  readonly read: (chunk: Buffer) => void;
+  readonly hold: (done: () => void) => void;
+  readonly release: () => void;
+  readonly end: () => void;
+  readonly fail: () => void;
+}
+
 /**
  * The bytes a response writes, read back: the head until its blank line, then the body as a stream. `answer` is called
  * once, with the `Response`, as soon as the head is complete; `cancel` is what the caller's cancelling the stream does.
@@ -101,13 +110,7 @@ function responseReader(
   request: Request,
   answer: (response: Response) => void,
   cancel: () => void,
-): {
-  readonly read: (chunk: Buffer) => void;
-  readonly hold: (done: () => void) => void;
-  readonly release: () => void;
-  readonly end: () => void;
-  readonly fail: () => void;
-} {
+): ResponseReader {
   let head = Buffer.alloc(0);
   let isCancelled = false;
   let body: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -166,13 +169,14 @@ export function fetchedThrough(listener: NodeHttpHandler, request: Request): Pro
     });
     const sink = new Sink(reader.read, reader.hold);
     const { req, cancelBody } = incomingOf(request, sink);
-    const res = new ServerResponse(req);
+    const res = sinkResponseOf(req, sink);
     res.useChunkedEncodingByDefault = false;
     res.shouldKeepAlive = false;
     res.sendDate = false;
     res.assignSocket(sink);
     res.once("finish", reader.end);
-    // node's server does this for the sockets it owns: a listener waiting on `drain` is told when the socket takes more
+    // node's server does this for the sockets it owns: a listener waiting on `drain` is told when the socket takes more. A relay: the
+    // bridge writes nothing itself, and the sink takes a listener's string whole, as bytes (#1252)
     sink.on("drain", () => res.emit("drain"));
     res.once("finish", cancelBody);
     res.once("close", () => {

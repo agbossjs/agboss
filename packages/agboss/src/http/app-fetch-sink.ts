@@ -1,3 +1,4 @@
+import { ServerResponse, type IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 
 /**
@@ -27,6 +28,19 @@ export class Sink extends Socket {
       this.onBytes(typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk);
     this.hold(done);
   }
+}
+
+/**
+ * The response to `req` on `sink`. Node's server clears a response's "needs a drain" mark as it tells it of the socket's `drain`; no
+ * server owns this socket, and the mark, once set, would stay: a stream piped into the response after a held write was
+ * released would wait for a `drain` that never comes. So whether it needs one is what the socket says now.
+ */
+export function sinkResponseOf(req: IncomingMessage, sink: Sink): ServerResponse {
+  const res = new ServerResponse(req);
+  Object.defineProperty(res, "writableNeedDrain", {
+    get: () => !res.destroyed && !res.writableEnded && sink.writableNeedDrain,
+  });
+  return res;
 }
 
 /**
