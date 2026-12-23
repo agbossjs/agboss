@@ -1,113 +1,121 @@
+import type { PauseActor } from "../../channels/pause-contexts.js";
 import { interruptDryRun } from "./dry-run.js";
-import { changeOf, flagField, ownerFields, textField } from "./mutation-input.js";
-import type { Route, RouteContext } from "./route-types.js";
+import {
+  changeOf,
+  flagField,
+  given,
+  modeField,
+  ownerFields,
+  textField,
+  type NamedTenant,
+} from "./mutation-input.js";
+import { pathValue, type Change, type ChangeRoute, type RouteContext } from "./route-types.js";
 
 /** The routes that act on a thread (#1626): what an `operator` may do. The actor is always the principal's. */
 
 const OWNER = ["ownerId", "anyOwner", "reason"] as const;
 
-/** `cancel` and `stop`: `dryRun` says what would be affected and writes nothing. */
+/** Who asks, and where: the principal, in the tenant the request names. */
+const callerOf = (
+  context: RouteContext,
+  tenant: NamedTenant,
+): NamedTenant & { readonly actor: PauseActor } => ({ ...tenant, actor: context.principal.actor });
+
+/** The change of the path's thread that `run` makes. */
+const ofThread = (
+  threadId: string,
+  tenant: NamedTenant,
+  run: Change["run"],
+  isDryRun = false,
+): Change => ({ ...tenant, target: { threadId }, isDryRun, run });
+
+/** `cancel` and `stop`: `dryRun` says what would be affected and writes nothing — of a request the change itself would take. */
 const interrupt =
   (kind: "cancel" | "stop") =>
-  async (context: RouteContext): Promise<unknown> => {
-    const { body, tenantId } = await changeOf(context, [
-      ...OWNER,
-      "dryRun",
-      ...(kind === "stop" ? ["mode"] : []),
-    ]);
-    const threadId = context.params.threadId as string;
-    if (flagField(body, "dryRun") === true) return interruptDryRun(context.app, threadId, tenantId);
-    const options = { ...ownerFields(body), tenantId, actor: context.principal.actor };
-    if (kind === "cancel") return context.app.cancel(threadId, options);
-    const mode = textField(body, "mode");
-    return context.app.stop(threadId, {
-      ...options,
-      ...(mode === undefined ? {} : { mode: mode as never }),
-    });
+  async (context: RouteContext): Promise<Change> => {
+    const keys = [...OWNER, "dryRun", ...(kind === "stop" ? ["mode"] : [])];
+    const { body, tenant } = await changeOf(context, keys);
+    const { app } = context;
+    const threadId = pathValue(context, "threadId");
+    const options = { ...ownerFields(body), ...modeField(body), ...callerOf(context, tenant) };
+    if (flagField(body, "dryRun") === true)
+      return ofThread(threadId, tenant, () => interruptDryRun(app, threadId, tenant), true);
+    return ofThread(threadId, tenant, () =>
+      kind === "cancel" ? app.cancel(threadId, options) : app.stop(threadId, options),
+    );
   };
 
-async function pause(context: RouteContext): Promise<unknown> {
-  const { body, tenantId } = await changeOf(context, [...OWNER, "mode"]);
-  const mode = textField(body, "mode");
-  return context.app.pause(context.params.threadId as string, {
-    ...ownerFields(body),
-    ...(mode === undefined ? {} : { mode: mode as never }),
-    tenantId,
-    actor: context.principal.actor,
-  });
+async function pause(context: RouteContext): Promise<Change> {
+  const { body, tenant } = await changeOf(context, [...OWNER, "mode"]);
+  const threadId = pathValue(context, "threadId");
+  const options = { ...ownerFields(body), ...modeField(body), ...callerOf(context, tenant) };
+  return ofThread(threadId, tenant, () => context.app.pause(threadId, options));
 }
 
-async function unpause(context: RouteContext): Promise<unknown> {
-  const { body, tenantId } = await changeOf(context, [...OWNER, "includeRecord"]);
-  const includeRecord = flagField(body, "includeRecord");
-  return context.app.unpause(context.params.threadId as string, {
+async function unpause(context: RouteContext): Promise<Change> {
+  const { body, tenant } = await changeOf(context, [...OWNER, "includeRecord"]);
+  const threadId = pathValue(context, "threadId");
+  const options = {
     ...ownerFields(body),
-    ...(includeRecord === undefined ? {} : { includeRecord }),
-    tenantId,
-    actor: context.principal.actor,
-  });
-}
-
-async function steer(context: RouteContext): Promise<unknown> {
-  const { body, tenantId } = await changeOf(context, [
-    "ownerId",
-    "instruction",
-    "agent",
-    "unpause",
-  ]);
-  const {
-    ownerId,
-    agent,
-    unpause: lift,
-  } = {
-    ownerId: textField(body, "ownerId"),
-    agent: textField(body, "agent"),
-    unpause: flagField(body, "unpause"),
+    ...given({ includeRecord: flagField(body, "includeRecord") }),
+    ...callerOf(context, tenant),
   };
-  return context.app.steer(context.params.threadId as string, {
-    tenantId,
-    actor: context.principal.actor,
+  return ofThread(threadId, tenant, () => context.app.unpause(threadId, options));
+}
+
+async function steer(context: RouteContext): Promise<Change> {
+  const keys = ["ownerId", "instruction", "agent", "unpause"];
+  const { body, tenant } = await changeOf(context, keys);
+  const threadId = pathValue(context, "threadId");
+  const options = {
+    ...callerOf(context, tenant),
     instruction: textField(body, "instruction") ?? "",
-    ...(ownerId === undefined ? {} : { ownerId }),
-    ...(agent === undefined ? {} : { agent }),
-    ...(lift === undefined ? {} : { unpause: lift }),
-  });
+    ...given({
+      ownerId: textField(body, "ownerId"),
+      agent: textField(body, "agent"),
+      unpause: flagField(body, "unpause"),
+    }),
+  };
+  return ofThread(threadId, tenant, () => context.app.steer(threadId, options));
 }
 
-export const THREAD_ROUTES: readonly Route[] = [
+export const THREAD_ROUTES: readonly ChangeRoute[] = [
   {
     method: "POST",
     path: "/threads/:threadId/cancel",
     capability: "operate",
-    audit: "threads.cancel",
-    handle: interrupt("cancel"),
+    action: "threads.cancel",
+    isEmergency: true,
+    plan: interrupt("cancel"),
   },
   {
     method: "POST",
     path: "/threads/:threadId/stop",
     capability: "operate",
-    audit: "threads.stop",
-    handle: interrupt("stop"),
+    action: "threads.stop",
+    isEmergency: true,
+    plan: interrupt("stop"),
   },
   {
     method: "POST",
     path: "/threads/:threadId/pause",
     capability: "operate",
-    audit: "threads.pause",
-    handle: pause,
+    action: "threads.pause",
+    isEmergency: true,
+    plan: pause,
   },
   {
     method: "POST",
     path: "/threads/:threadId/unpause",
     capability: "operate",
-    audit: "threads.unpause",
-    handle: unpause,
+    action: "threads.unpause",
+    plan: unpause,
   },
   {
     method: "POST",
     path: "/threads/:threadId/steer",
     capability: "operate",
-    audit: "threads.steer",
-    handle: steer,
+    action: "threads.steer",
+    plan: steer,
   },
 ];

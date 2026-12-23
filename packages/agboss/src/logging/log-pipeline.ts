@@ -128,22 +128,35 @@ export class LogPipeline {
    * its text and attributes masked, written in the order of the calls.
    */
   log(call: LogCall): void {
+    void this.#queued(call);
+  }
+
+  /**
+   * `log`, for a writer that must know what became of its entry (the control plane's audit, #1626): `true` once the
+   * `Logger` took it, `false` when it threw — which `log` only tells the process.
+   */
+  async taken(call: LogCall): Promise<boolean> {
+    return this.#queued(call);
+  }
+
+  /** The entry written at once, or behind the ones that wait for a detector: whether the `Logger` took it; never rejects. */
+  #queued(call: LogCall): boolean | Promise<boolean> {
     const parts = this.#parts;
-    if (parts === undefined) return;
+    if (parts === undefined) return false;
     const site = callSiteOf(parts);
     const payload = payloadOf(call.message, call.attributes);
-    if (this.#pending === 0 && isMaskable(site.mask)) {
-      this.#write(parts, site, call, maskedNow(site.mask, site.sensitive, payload));
-      return;
-    }
+    if (this.#pending === 0 && isMaskable(site.mask))
+      return this.#write(parts, site, call, maskedNow(site.mask, site.sensitive, payload));
     this.#pending += 1;
-    this.#tail = this.#tail
-      .then(async () => {
-        this.#write(parts, site, call, await this.#maskedWithin(parts, site, payload));
-      })
+    const written = this.#tail
+      .then(async () =>
+        this.#write(parts, site, call, await this.#maskedWithin(parts, site, payload)),
+      )
       .finally(() => {
         this.#pending -= 1;
       });
+    this.#tail = written.then(() => undefined);
+    return written;
   }
 
   /**
@@ -179,12 +192,12 @@ export class LogPipeline {
     }
   }
 
-  #write(parts: LogPipelineParts, site: CallSite, call: LogCall, masked: LogPayload): void {
+  #write(parts: LogPipelineParts, site: CallSite, call: LogCall, masked: LogPayload): boolean {
     // what the writer said stands over the step's place; an entry about another execution takes none of it
     const { given } = call;
     const isOther =
       given?.executionId !== undefined && given.executionId !== site.place.executionId;
-    this.#emit(parts, {
+    return this.#emit(parts, {
       level: call.level,
       code: call.code,
       message: masked.message,
@@ -196,12 +209,16 @@ export class LogPipeline {
     });
   }
 
-  #emit(parts: LogPipelineParts, entry: LogEntry): void {
+  /** Hands the entry to the `Logger` and the OpenTelemetry sink: whether the `Logger` took it. */
+  #emit(parts: LogPipelineParts, entry: LogEntry): boolean {
+    let isTaken = true;
     try {
       parts.logger.write(entry);
     } catch (error) {
+      isTaken = false;
       warnLoggerFailed(parts.logger, entry.code, error);
     }
     parts.otel?.emit(entry);
+    return isTaken;
   }
 }

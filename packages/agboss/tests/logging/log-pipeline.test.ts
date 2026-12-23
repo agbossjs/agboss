@@ -77,6 +77,7 @@ function pipelineOf(
   mask: ObservabilityMask,
   build?: { status: BuildStatus; buildId?: string },
   clock: VirtualClock = new VirtualClock(),
+  refuse: () => boolean = () => false,
 ): {
   readonly pipeline: LogPipeline;
   readonly written: LogEntry[];
@@ -84,6 +85,7 @@ function pipelineOf(
   const written: LogEntry[] = [];
   class Keeping extends Logger {
     write(entry: LogEntry): void {
+      if (refuse()) throw new Error("the sink is down");
       written.push(entry);
     }
   }
@@ -540,5 +542,40 @@ describe("AC2: a stuck detector never holds the pipeline", () => {
     await pipeline.close(AbortSignal.abort());
 
     expect(written.map((entry) => entry.message)).toEqual([MASK_FAILED]);
+  });
+});
+
+describe("#1626 F5b: an entry whose writer must know that it was taken", () => {
+  const plain = (isSyncOnly: boolean): ObservabilityMask => ({
+    isSyncOnly,
+    valueNow: (value) => value,
+    value: (value) => Promise.resolve(value),
+    text: (text) => text,
+    traceData: (value) => Promise.resolve(value),
+  });
+  const entry = { level: LogLevel.Info, code: "control.audit", message: "m" };
+
+  it.each([true, false])(
+    "is true once the logger took it and false when the logger threw (a mask that answers at once: %s)",
+    async (isSyncOnly) => {
+      let isDown = false;
+      const { pipeline, written } = pipelineOf(
+        plain(isSyncOnly),
+        undefined,
+        undefined,
+        () => isDown,
+      );
+
+      expect(await pipeline.taken(entry)).toBe(true);
+      isDown = true;
+      expect(await pipeline.taken(entry)).toBe(false);
+      isDown = false;
+      expect(await pipeline.taken(entry)).toBe(true);
+      expect(written.map((one) => one.code)).toEqual(["control.audit", "control.audit"]);
+    },
+  );
+
+  it("is false of a pipeline no application bound: nothing was written", async () => {
+    expect(await new LogPipeline().taken(entry)).toBe(false);
   });
 });

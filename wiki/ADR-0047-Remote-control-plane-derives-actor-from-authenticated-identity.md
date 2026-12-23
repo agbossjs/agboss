@@ -50,10 +50,23 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
 7. **A pause's change is the operator's, never its owner's.** The routes take no `ownerId`: answering an owner's pause "as its owner" would
    record the end user. An operator answers a pause of the channel's kind; for an owner's, a later decision is needed (an override path in the
    application that records both).
-8. **The audit is complete and keeps no id that may be forgotten.** One `control.audit` entry per change when the request is over — answered or cut
-   off (`aborted`), a stream that failed after its first line `failed` — and an erasure names the operator by a keyed, tenant-scoped pseudonym.
-   A host ships `control.audit` to durable storage: it is a log line, not a tamper-evident store. A feedback is attributed in this entry only:
-   the record itself has no actor (a structured, anonymisable actor on `ExecutionFeedbackEntry` is a store-contract change: #1779, 0.1.5).
+8. **A change is audited before it runs, and again when it is over; it does not run unaudited.** A changing route reads and checks its whole
+   request first, then writes a `control.audit` entry `attempted`, then asks the application, and writes `outcome` once the answer is sent or
+   the client is gone. Both carry the request's id (`x-request-id`), the action, the operator, the tenant the request named, the ids of what
+   the change is about and `dryRun`; the outcome adds the status, `succeeded | refused | failed`, the error code and `aborted`. No entry holds
+   a body, a reason, an instruction or a pause's id (a capability token: the pause's key instead). A request refused before it was attempted
+   leaves the outcome alone; an outcome that cannot be written undoes nothing.
+   - **Fail closed.** When the application's log does not take `attempted` — its `Logger` throws, a PII detector fails, or nothing is heard
+     for five seconds — the change is refused `503 control.audit-unavailable` and the application is never asked.
+   - **The emergency exemption.** `POST /threads/:id/stop`, `/pause` and `/cancel`, and nothing else, run all the same, and their answer
+     carries `x-agboss-audit-degraded: true`: a log that is down must not keep an operator from stopping a runaway execution.
+   - **What it does not prove.** `Logger.write` is synchronous: a logger that buffers has taken an entry it may still lose. A host ships
+     `control.audit` to durable storage; it is a log line, not a tamper-evident store. A request refused before it is routed (`401`, `403`
+     of a principal, `429`) leaves no entry: the host's access log has it.
+   - **It keeps no id that may be forgotten.** An erasure's entries name the operator, and the owner, thread or actor to forget, by keyed,
+     tenant-scoped pseudonyms (`auditKey`, at least 32 bytes; a start warning says when it is left out).
+   - A feedback is attributed in these entries only: the record itself has no actor (a structured, anonymisable actor on
+     `ExecutionFeedbackEntry` is a store-contract change: #1779, 0.1.5).
 9. **Schema migrations are never served.** `agboss db migrate` stays a deployment Job (ADR-0034).
 
 10. **A stranger's tries are counted before they are judged (`rateLimit`).** A try takes a token of its (address, credential) bucket
@@ -67,6 +80,25 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
    is left out, and another when an authenticator of the application's own runs with no `credentialKey`). Residual tradeoff: behind a proxy without `clientAddress` the address ceiling is shared by everyone behind it, so a
    flood of guesses can make a _new_ credential wait (a known one still passes); and a credential that was revoked still passes
    the gate for up to five minutes, though the authenticator refuses it each time.
+
+11. **A change takes nothing for granted.** A parameter in the query of a changing route is `400` (it would be ignored, `dryRun` too), and so
+    is a field the body does not take. A request that names no tenant passes none on: the application's own gate decides
+    (`400 validation.tenant-required` for one of many tenants) and no route fills in `default`. `/erase` always names `selection.tenantId`, and
+    a whole tenant only with `wholeTenant: true`; `/holds/lift` and `/cancel` name a selector or `all: true`; an empty selector is `400`; a
+    `mode` is one of the two there are, here, in `app.stop` / `app.pause` and in the stores.
+12. **A change is not repeated by a client, and one whose answer was lost is of unknown outcome.** There is no idempotency key in 0.1.4
+    (a durable `Idempotency-Key` across the stores: #1812, 0.1.5), so a client never retries a changing request on a timeout or a broken
+    connection: it says the outcome is unknown and how to read the state. What a second request does:
+
+    | Change                                                       | Asked twice                                                                         |
+    | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+    | thread `stop`, `pause`, `cancel`, `unpause`                  | the same state (the second may be refused); asked late, it acts on what the thread runs then |
+    | `holds/lift`, `holds/cancel`                                 | the same state: what was lifted or cancelled is no longer held                      |
+    | `erase`, `erase/:job/cancel`                                 | the same state                                                                      |
+    | `pauses/:id/answer`                                          | the second is refused: a pause is answered once                                     |
+    | `pauses/:id/reassign`, `/timeout`, `snapshots/activate`      | the same state; a relative timeout counts from the second                           |
+    | `executions/export`                                          | writes nothing in the application                                                   |
+    | thread `steer`, `executions/:id/feedback` (and the CLI's `score-sample`) | **appends again**: read the history before asking twice                 |
 
 ## Consequences
 

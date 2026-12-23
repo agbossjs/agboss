@@ -5,6 +5,11 @@ import { secret } from "../../../src/environments/secret.js";
 import { StaticBearerControlPlaneAuthenticator } from "../../../src/http/control-plane/bearer-auth.js";
 import { controlPlaneHttpListener } from "../../../src/http/control-plane/listener.js";
 import type { ControlPlaneHttpOptions } from "../../../src/http/control-plane/options.js";
+import { ExecutionContext } from "../../../src/flow/context/execution-context.js";
+import { TenantContext } from "../../../src/flow/context/tenant-context.js";
+import type { ApplicationContext } from "../../../src/flow/context/application-context.js";
+import { LogPipeline } from "../../../src/logging/log-pipeline.js";
+import { NO_OBSERVABILITY_MASK } from "../../../src/pii/observability-mask.js";
 import { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { Clock } from "../../../src/infrastructure/clock.js";
 import { Logger, type LogEntry } from "../../../src/infrastructure/logger.js";
@@ -74,12 +79,34 @@ export const bearerAuthenticator = (): StaticBearerControlPlaneAuthenticator =>
     ],
   });
 
+/** The application's own log pipeline over `logger`, with nothing to mask. */
+function pipelineOf(logger: Logger, clock: VirtualClock): LogPipeline {
+  const pipeline = new LogPipeline();
+  const application = { instanceId: "i-1" } as ApplicationContext;
+  pipeline.bind({
+    logger,
+    clock,
+    application,
+    build: undefined,
+    mask: NO_OBSERVABILITY_MASK,
+    contexts: { application, tenantContext: TenantContext, executionContext: ExecutionContext },
+    fieldKey: "k",
+  });
+  return pipeline;
+}
+
 export interface FakeApp {
   readonly app: AnyTenantApp;
   readonly calls: { method: string; args: unknown[] }[];
   readonly lines: LogEntry[];
   readonly clock: VirtualClock;
   readonly outcomes: Map<string, unknown>;
+  /** Makes the log throw at every entry, or take them again. */
+  readonly refuseLogs: (isDown: boolean) => void;
+  /** Makes the log never say what became of an entry, as behind a PII detector that hangs. */
+  readonly stallLogs: () => void;
+  /** The entries that wait so. */
+  readonly stalled: () => number;
 }
 
 /** The methods the read routes call: each records its arguments and answers `outcomes[method]` (an `Error` is thrown). */
@@ -88,11 +115,22 @@ export function fakeApp(): FakeApp {
   const lines: LogEntry[] = [];
   const outcomes = new Map<string, unknown>();
   const clock = new VirtualClock();
+  let isDown = false;
+  let isStalled = false;
+  let stalled = 0;
   const logger = new (class extends Logger {
     write(entry: LogEntry): void {
+      if (isDown) throw new Error("the log is down");
       lines.push(entry);
     }
   })();
+  const pipeline = pipelineOf(logger, clock);
+  const taken = pipeline.taken.bind(pipeline);
+  pipeline.taken = (call) => {
+    if (!isStalled) return taken(call);
+    stalled += 1;
+    return new Promise<never>(() => undefined);
+  };
   const methods = [
     "listPauses",
     "getStatusHistory",
@@ -133,6 +171,7 @@ export function fakeApp(): FakeApp {
     resolve: (token: unknown) => {
       if (token === Logger) return logger;
       if (token === Clock) return clock;
+      if (token === LogPipeline) return pipeline;
       return token === ExecutionHistoryRepository ? history : undefined;
     },
   };
@@ -142,7 +181,20 @@ export function fakeApp(): FakeApp {
       const outcome = outcomes.has(method) ? outcomes.get(method) : { method };
       return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
     });
-  return { app: app as never, calls, lines, clock, outcomes };
+  return {
+    app: app as never,
+    calls,
+    lines,
+    clock,
+    outcomes,
+    refuseLogs: (value) => {
+      isDown = value;
+    },
+    stallLogs: () => {
+      isStalled = true;
+    },
+    stalled: () => stalled,
+  };
 }
 
 export interface Served {

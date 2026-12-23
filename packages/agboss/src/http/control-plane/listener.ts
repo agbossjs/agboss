@@ -3,10 +3,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AnyTenantApp } from "../../app/types.js";
 import { Clock } from "../../infrastructure/clock.js";
 import { frameworkLogOf, Logger, type FrameworkLog } from "../../infrastructure/logger.js";
+import { ConfigError } from "../../core/error-families/config-errors.js";
+import { LogPipeline } from "../../logging/log-pipeline.js";
 import { kilobytes } from "../../units/index.js";
 import { admitted, notifyHost, type Admission } from "./admission.js";
 import { admissionOf } from "./admission-start.js";
-import { audited, pseudonymizer, type Pseudonymizer } from "./audit.js";
+import { pseudonymizer, type AuditParts } from "./audit.js";
+import { changed } from "./change.js";
 import { answerFor } from "./failure.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
 import { sendData, sendError } from "./refusal.js";
@@ -34,9 +37,7 @@ interface Serving {
   readonly base: string;
   readonly log: FrameworkLog;
   readonly maxBody: number;
-  readonly clock: Clock;
-  /** What an erasure's audit entry names of the operator, in place of its id. */
-  readonly pseudonymOf: Pseudonymizer;
+  readonly audit: AuditParts;
 }
 
 async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -62,12 +63,25 @@ async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Pro
   }
   const requestId = randomUUID();
   res.setHeader("x-request-id", requestId);
-  const { app, maxBody, clock } = s;
+  const { app, maxBody, audit } = s;
+  const { clock } = audit;
   const context = { app, principal, req, res, params, query: target.query, maxBody, clock };
-  if (route.audit !== undefined) audited(s.log, route, context, requestId, s.pseudonymOf);
+  if (route.method === "POST") {
+    await changed(audit, route, context, requestId);
+    return;
+  }
   requireCapability(context, route.capability);
   const data = await route.handle(context);
   if (data !== undefined) sendData(res, data);
+}
+
+/** The bound of a request's body: a whole number of bytes — `NaN` or `Infinity` would bound nothing. */
+function maxBodyOf({ maxBodySize = kilobytes(256) }: ControlPlaneHttpOptions): number {
+  if (!Number.isSafeInteger(maxBodySize) || maxBodySize < 1)
+    throw new ConfigError.Option({
+      message: "[control.max-body-size-invalid] maxBodySize is a whole number of bytes, 1 or more",
+    });
+  return maxBodySize;
 }
 
 /** The listener: `(req, res) => void` for `http.createServer`; a failure is answered, never thrown. */
@@ -88,9 +102,8 @@ export function controlPlaneHttpListener(
       ...EXECUTION_CHANGE_ROUTES,
       ...ERASE_ROUTES,
     ],
-    maxBody: options.maxBodySize ?? kilobytes(256),
-    clock,
-    pseudonymOf: pseudonymizer(options),
+    maxBody: maxBodyOf(options),
+    audit: { pipeline: app.resolve(LogPipeline), clock, pseudonymOf: pseudonymizer(options, log) },
     log,
     admission: admissionOf(app, options, clock, log),
   };

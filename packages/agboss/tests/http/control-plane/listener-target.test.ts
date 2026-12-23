@@ -13,6 +13,7 @@ beforeEach(async () => {
   fake = fakeApp();
   told = [];
   served = await serve(fake, { onError: (error) => told.push(error) });
+  fake.lines.length = 0; // the start's warnings
 });
 afterEach(async () => {
   await served.stop();

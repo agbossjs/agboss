@@ -38,12 +38,12 @@ describe("#1626: the roles and the changing routes", () => {
       ["/control/v1/threads/t1/pause", {}, ["operator", "admin"]],
       ["/control/v1/threads/t1/unpause", {}, ["operator", "admin"]],
       ["/control/v1/threads/t1/steer", { instruction: "be brief" }, ["operator", "admin"]],
-      ["/control/v1/holds/lift", {}, ["operator", "admin"]],
-      ["/control/v1/holds/cancel", {}, ["operator", "admin"]],
+      ["/control/v1/holds/lift", { all: true }, ["operator", "admin"]],
+      ["/control/v1/holds/cancel", { all: true }, ["operator", "admin"]],
       ["/control/v1/executions/e1/feedback", { score: 1, kind: "k" }, ["operator", "admin"]],
-      ["/control/v1/executions/export", {}, ["operator", "admin"]],
+      ["/control/v1/executions/export", { tenantId: "acme" }, ["operator", "admin"]],
       ["/control/v1/snapshots/activate", { buildId: "b" }, ["admin"]],
-      ["/control/v1/erase", { selection: { ownerId: "u" } }, ["eraser", "admin"]],
+      ["/control/v1/erase", { selection: { tenantId: "acme", ownerId: "u" } }, ["eraser", "admin"]],
       ["/control/v1/erase/j1/cancel", {}, ["eraser", "admin"]],
     ];
 
@@ -150,25 +150,21 @@ describe("#1626: the roles and the changing routes", () => {
 
 describe("#1626: the actor is the principal's", () => {
   it("refuses a body that names an actor, on every route, and passes the principal's to the application", async () => {
-    for (const [path] of [
-      ["/control/v1/threads/t1/cancel"],
-      ["/control/v1/pauses/p1/answer"],
-      ["/control/v1/holds/lift"],
-      ["/control/v1/erase"],
+    for (const path of [
+      "/control/v1/threads/t1/cancel",
+      "/control/v1/pauses/p1/answer",
+      "/control/v1/holds/lift",
+      "/control/v1/erase",
     ])
       expect(
-        (await post(served, path as string, TOKENS.admin, { actor: { id: "spoof" } })).body.error
-          ?.code,
+        (await post(served, path, TOKENS.admin, { actor: { id: "spoof" } })).body.error?.code,
       ).toBe("control.body-invalid");
     expect(fake.calls).toEqual([]);
     await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, {
       reason: "r",
       anyOwner: true,
     });
-    expect(only("cancel")[0]?.args).toEqual([
-      "t1",
-      { reason: "r", anyOwner: true, tenantId: "default", actor: ALICE },
-    ]);
+    expect(only("cancel")[0]?.args).toEqual(["t1", { reason: "r", anyOwner: true, actor: ALICE }]);
   });
 
   it("rejects an expected actor that is not the principal before anything runs", async () => {
@@ -234,7 +230,7 @@ describe("#1626: pauses", () => {
       reason: "r",
     });
     await post(served, "/control/v1/pauses/p1/timeout", TOKENS.operator, { clear: true });
-    const caller = { tenantId: "default", actor: { id: "sre-olga" } };
+    const caller = { actor: { id: "sre-olga" } };
     expect(only("reassignPause")[0]?.args).toEqual([
       {
         pauseId: "p1",
@@ -297,7 +293,7 @@ describe("#1626: pauses", () => {
     });
     expect(fake.calls.map((call) => call.method)).toEqual(["listPauses"]);
     expect(fake.calls[0]?.args).toEqual([
-      { tenantId: "default", pauseId: "p1", includePauseIds: true, status: "pending", limit: 1 },
+      { pauseId: "p1", includePauseIds: true, status: "pending", limit: 1 },
     ]);
     fake.outcomes.set("listPauses", { items: [] });
     expect(
@@ -310,11 +306,11 @@ describe("#1626: pauses", () => {
 describe("#1626: threads, holds, feedback, builds", () => {
   it("stops, pauses, unpauses and steers as the principal", async () => {
     await post(served, "/control/v1/threads/t1/stop", TOKENS.operator, {
-      mode: "graceful",
+      mode: "immediate",
       ownerId: "u",
     });
     await post(served, "/control/v1/threads/t1/pause", TOKENS.operator, {
-      mode: "graceful",
+      mode: "after-step",
       reason: "r",
     });
     await post(served, "/control/v1/threads/t1/unpause", TOKENS.operator, { includeRecord: true });
@@ -327,9 +323,9 @@ describe("#1626: threads, holds, feedback, builds", () => {
     });
     const actor = { id: "sre-olga" };
     expect(fake.calls.map((call) => [call.method, call.args])).toEqual([
-      ["stop", ["t1", { ownerId: "u", mode: "graceful", tenantId: "default", actor }]],
-      ["pause", ["t1", { reason: "r", mode: "graceful", tenantId: "default", actor }]],
-      ["unpause", ["t1", { includeRecord: true, tenantId: "default", actor }]],
+      ["stop", ["t1", { ownerId: "u", mode: "immediate", actor }]],
+      ["pause", ["t1", { reason: "r", mode: "after-step", actor }]],
+      ["unpause", ["t1", { includeRecord: true, actor }]],
       [
         "steer",
         [
@@ -387,7 +383,7 @@ describe("#1626: threads, holds, feedback, builds", () => {
 
   it("lifts and cancels held executions by their selection, in a scope", async () => {
     await post(served, "/control/v1/holds/lift", TOKENS.operator, {
-      reason: "build-mismatch",
+      reason: "no-compatible-build",
       heldByBuildId: "b",
       executionId: "e",
       threadId: "t",
@@ -396,10 +392,13 @@ describe("#1626: threads, holds, feedback, builds", () => {
       dryRun: true,
       tenantId: "acme",
     });
-    await post(served, "/control/v1/holds/cancel", TOKENS.operator, { allTenants: true });
+    await post(served, "/control/v1/holds/cancel", TOKENS.operator, {
+      all: true,
+      allTenants: true,
+    });
     expect(only("liftHold")[0]?.args).toEqual([
       {
-        reason: "build-mismatch",
+        reason: "no-compatible-build",
         heldByBuildId: "b",
         executionId: "e",
         threadId: "t",
@@ -412,14 +411,17 @@ describe("#1626: threads, holds, feedback, builds", () => {
     ]);
     expect(only("cancelHeld")[0]?.args).toEqual([{ allTenants: true, actor: { id: "sre-olga" } }]);
     expect(
-      (await post(served, "/control/v1/holds/lift", TOKENS.operator, { limit: "5" })).status,
+      (await post(served, "/control/v1/holds/lift", TOKENS.operator, { all: true, limit: "5" }))
+        .status,
     ).toBe(400);
     expect(
-      (await post(served, "/control/v1/holds/lift", TOKENS.operator, { dryRun: "yes" })).status,
+      (await post(served, "/control/v1/holds/lift", TOKENS.operator, { all: true, dryRun: "yes" }))
+        .status,
     ).toBe(400);
     expect(
       (
         await post(served, "/control/v1/holds/lift", TOKENS.operator, {
+          all: true,
           tenantId: "a",
           allTenants: true,
         })
@@ -495,7 +497,7 @@ describe("#1626: export", () => {
     const lines = (answer.body.data as string)
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line));
+      .map((line): unknown => JSON.parse(line));
     expect(lines).toEqual([
       { kind: "agboss.execution-record", schema: 1, ...record("e1") },
       { kind: "agboss.execution-record", schema: 1, ...record("e2") },
@@ -551,9 +553,11 @@ describe("#1626: export", () => {
           ? history
           : resolve(token as never),
     });
-    const answer = await post(served, "/control/v1/executions/export", TOKENS.admin, {});
+    const answer = await post(served, "/control/v1/executions/export", TOKENS.admin, {
+      allTenants: true,
+    });
     const lines = (answer.body.data as string).trim().split("\n");
-    expect(JSON.parse(lines.at(-1) as string)).toEqual({
+    expect(JSON.parse(lines.at(-1) ?? "")).toEqual({
       kind: "error",
       code: "control.stream-failed",
     });
@@ -570,7 +574,9 @@ describe("#1626: export", () => {
           ? history
           : resolve(token as never),
     });
-    const answer = await post(served, "/control/v1/executions/export", TOKENS.admin, {});
+    const answer = await post(served, "/control/v1/executions/export", TOKENS.admin, {
+      allTenants: true,
+    });
     expect(answer).toMatchObject({ status: 500, body: { error: { code: "control.failed" } } });
   });
 });

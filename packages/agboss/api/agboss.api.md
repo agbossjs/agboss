@@ -2587,10 +2587,12 @@ export function controlPlaneHttpListener(app: AnyTenantApp, options: ControlPlan
 
 // @public
 export interface ControlPlaneHttpOptions {
+    readonly auditKey?: SecretRef | undefined;
     readonly authenticator: Class<ControlPlaneAuthenticatorHandler> | ControlPlaneAuthenticatorHandler;
     readonly base?: string | undefined;
     readonly clientAddress?: ((req: IncomingMessage) => string) | undefined;
     readonly credentialKey?: ((req: IncomingMessage) => string | undefined) | undefined;
+    readonly env?: NodeJS.ProcessEnv | undefined;
     readonly maxBodySize?: Bytes | undefined;
     readonly onError?: ((error: unknown, req: IncomingMessage) => void) | undefined;
     readonly rateLimit?: ControlPlaneRateLimit | undefined;

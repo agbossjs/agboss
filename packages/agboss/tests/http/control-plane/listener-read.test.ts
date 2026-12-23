@@ -393,14 +393,23 @@ describe("#1626: what goes wrong", () => {
     served = await serve(fake, { onError: (error) => told.push(error) });
     fake.outcomes.set(
       "listPauses",
-      new ValidationError.TenantRequired({ operation: "listPauses", help: "x" }),
+      new ValidationError.DtoInvalid({ message: "limit 0", dto: "PausesQuery", issues: [] }),
     );
     const invalid = await get(served, "/control/v1/pauses", TOKENS.admin);
     expect(invalid).toMatchObject({
       status: 400,
       body: { error: { code: "control.request-invalid", message: "the request is not valid" } },
     });
+    fake.outcomes.set(
+      "listPauses",
+      new ValidationError.TenantRequired({ operation: "listPauses", help: "x" }),
+    );
+    expect((await get(served, "/control/v1/pauses", TOKENS.admin)).body.error).toEqual({
+      code: "validation.tenant-required",
+      message: "the application needs a tenantId: name one",
+    });
     expect(told).toEqual([]);
+    fake.lines.length = 0; // the start's warnings
     fake.outcomes.set("listPauses", new Error("password=hunter2 at db.internal:5432"));
     const failed = await get(served, "/control/v1/pauses", TOKENS.admin);
     expect(failed).toMatchObject({
