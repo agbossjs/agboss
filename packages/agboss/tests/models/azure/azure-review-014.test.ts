@@ -137,3 +137,34 @@ describe("review 0.1.4 M-2: an Entra 401 the transport renews", () => {
     );
   });
 });
+
+describe("review 0.1.4 M-2: an api key is renewed by nobody", () => {
+  it("a 401 of an api key counts at once: two open the breaker", async () => {
+    const clock = new VirtualClock();
+    const breaker = instanceCalls(clock, new InMemoryDatabase(), "instance-1").breakerOf(
+      "azure-test",
+      CircuitBreakerPolicy.fixed({
+        failureThreshold: 2,
+        failureWindow: seconds(600),
+        openDuration: seconds(600),
+      }),
+    );
+    const service: typeof fetch = () => Promise.resolve(apiError(401, "401"));
+    const fetch = resilientFetch(
+      {
+        provider: "azure-test",
+        timeout: seconds(20),
+        maxStreamDuration: seconds(60),
+        breaker,
+        clock,
+      },
+      service,
+    );
+    const transport = new AzureTransport({ fetch, apiKey: "k" });
+
+    for (let call = 0; call < 2; call += 1)
+      await expect(transport.post("https://x.test", "{}")).rejects.toMatchObject({ status: 401 });
+
+    await expect(transport.post("https://x.test", "{}")).rejects.toBeInstanceOf(ModelCallError);
+  });
+});

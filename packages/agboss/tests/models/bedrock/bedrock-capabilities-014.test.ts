@@ -23,6 +23,10 @@ describe("review 0.1.4 I-6: Bedrock serves the model its id names", () => {
     const arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc";
 
     expect(bedrockCapabilitiesOf(arn, undefined)).toBeUndefined();
+    // a partition's ARN is an ARN too: unlisted, not served as a plain id
+    expect(
+      bedrockCapabilitiesOf("arn:aws-cn:bedrock:cn-north-1:1:custom-model/a", undefined),
+    ).toBeUndefined();
     expect(bedrockCapabilitiesOf(arn, [arn])).toEqual({
       model: arn,
       inputs: ["text", "image", "file"],

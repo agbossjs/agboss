@@ -60,7 +60,9 @@ describe("review 0.1.4 I-6: Azure's body follows the use's reasoning, never a mo
   it("an hour of caching is refused where the request is made: Azure keeps five minutes or a day, never another unsaid", () => {
     expect(() =>
       chatBodyOf(input({ promptCaching: PromptCaching.on({ retention: CacheRetention.OneHour }) })),
-    ).toThrow(ConfigError.PromptCaching);
+    ).toThrow(
+      new ConfigError.PromptCaching({ message: "Azure OpenAI caches for 5m or 24h, not 1h" }),
+    );
     expect(
       chatBodyOf(input({ promptCaching: PromptCaching.on({ retention: CacheRetention.OneDay }) })),
     ).toMatchObject({ prompt_cache_retention: "24h" });

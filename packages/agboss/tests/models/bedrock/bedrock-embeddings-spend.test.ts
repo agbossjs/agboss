@@ -103,6 +103,8 @@ describe("review 0.1.4 I-4: the spend of the requests answered before one failed
     const { error, usage } = await failedEmbed(TITAN, ["a", "b", "c"], server.fetch);
 
     expect(error).toBeInstanceOf(ModelCallError);
+    expect(error).toMatchObject({ provider: "bedrock-spend-provider", model: TITAN });
+    expect((error as Error).message).toContain("bedrock-embeddings: a text is longer");
     expect(server.sent()).toBe(3);
     expect(usage).toHaveLength(1);
     expect(usage[0]).toMatchObject({

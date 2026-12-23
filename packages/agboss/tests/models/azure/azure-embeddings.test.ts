@@ -226,7 +226,13 @@ describe("#1618 AC3: failing closed", () => {
     ).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(ModelCallError);
-    expect(failure).toMatchObject({ code: "model.unsupported-input", kind: "text" });
+    expect(failure).toMatchObject({
+      code: "model.unsupported-input",
+      kind: "text",
+      model: "text-embedding-3-small",
+    });
+    expect((failure as ModelCallError).provider).toBe("azure-embeddings-provider");
+    expect((failure as Error).message).toContain("azure-openai-embeddings: a text is longer");
     expect((failure as Error).message).toContain("none is cut");
     expect((failure as Error).cause).toBeInstanceOf(AzureError);
   });
