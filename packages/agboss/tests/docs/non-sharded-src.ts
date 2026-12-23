@@ -36,6 +36,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/eval/replay/world.ts", "src/eval/replay/world-parts.ts", "src/eval/replay/world-rag.ts"],
   ),
   ...reviewed(
+    "the shape of a cadence's raw slots (#1615): two interfaces, no code; both cadences that implement it, `cron-slots.ts` and `interval-slots.ts`, are mutated by the shard `schedules`",
+    ["src/schedules/raw-slots.ts"],
+  ),
+  ...reviewed(
     "the types a code judge that injects its own model records and a judge instance carries (#1462): declarations of optional fields, no code; `maxModelCalls` is bounded where it is read — `components/model-call-bound.ts`, mutated by the shard `assembly-bounds`",
     ["src/components/judge-model-fields.ts", "src/components/judge-instance.ts"],
   ),
