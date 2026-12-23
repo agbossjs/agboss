@@ -2,7 +2,8 @@
 // of one bucket, `If-None-Match: *` puts, user metadata, `ListObjectsV2` paged by two (from
 // `start-after`, recording each listing's keys) — and every
 // request's Signature Version 4 recomputed and checked, so an unsigned or mis-signed call fails.
-import { authorizationOf, sha256Hex } from "../../../src/infrastructure/s3/s3-signing.js";
+import { signAwsRequest } from "../../../src/cloud/aws-sigv4.js";
+import { sha256Hex } from "../../../src/cloud/aws-sigv4-canonical.js";
 
 export const S3_ENDPOINT = "http://s3.test";
 export const S3_BUCKET = "files";
@@ -14,7 +15,21 @@ interface StoredObject {
   readonly metadata: Readonly<Record<string, string>>;
 }
 
+/** The keys a bucket accepts: a secret, and the session token its temporary keys must carry. */
+export interface BucketKey {
+  readonly secretAccessKey: string;
+  readonly sessionToken?: string;
+}
+
 const PAGE = 2;
+
+/** The headers a signature names besides the ones the signer adds itself. */
+const SIGNER_HEADERS = new Set([
+  "host",
+  "x-amz-date",
+  "x-amz-content-sha256",
+  "x-amz-security-token",
+]);
 
 const urlOfInput = (input: Parameters<typeof fetch>[0]): URL =>
   new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -37,32 +52,77 @@ export class FakeS3 {
   /** Every key a listing answered with, in order. */
   readonly listed: string[] = [];
 
+  /** The keys it accepts, by access key id. */
+  readonly keys = new Map<string, BucketKey>([[S3_KEYS.accessKeyId, S3_KEYS]]);
+  /** The access key ids whose keys it answers `ExpiredToken` to, as AWS does once temporary keys end. */
+  readonly expired = new Set<string>();
+  /** The access key id of every request it answered, in order. */
+  readonly callers: string[] = [];
+
   readonly fetcher: typeof fetch = async (input, init) => {
     const url = urlOfInput(input);
     const method = init?.method ?? "GET";
     const headers = new Headers(init?.headers);
     const body = init?.body instanceof Uint8Array ? new Uint8Array(init.body) : new Uint8Array();
     this.requests.push(`${method} ${url.pathname}`);
-    if (!this.#isSigned(method, url, headers, body)) return new Response("", { status: 403 });
+    const refused = this.#refusal(method, url, headers, body);
+    if (refused !== undefined) return refused;
     const key = decodeURIComponent(url.pathname.slice(`/${S3_BUCKET}/`.length));
     if (url.searchParams.get("list-type") === "2") return this.#list(url);
     return this.#object(method, key, headers, body);
   };
 
-  #isSigned(method: string, url: URL, headers: Headers, body: Uint8Array): boolean {
+  /** The answer to a request that is not signed with keys the bucket accepts, none when it is. */
+  #refusal(method: string, url: URL, headers: Headers, body: Uint8Array): Response | undefined {
+    const given = headers.get("authorization") ?? "";
+    const accessKeyId = /Credential=([^/]+)\//.exec(given)?.[1] ?? "";
+    const keys = this.keys.get(accessKeyId);
+    if (keys === undefined) return new Response("", { status: 403 });
+    this.callers.push(accessKeyId);
+    if (this.expired.has(accessKeyId))
+      return new Response("<Error><Code>ExpiredToken</Code></Error>", { status: 400 });
+    if ((headers.get("x-amz-security-token") ?? undefined) !== keys.sessionToken)
+      return new Response("", { status: 403 });
+    return this.#isSigned({ method, url, headers, body, keys })
+      ? undefined
+      : new Response("", { status: 403 });
+  }
+
+  #isSigned(request: {
+    method: string;
+    url: URL;
+    headers: Headers;
+    body: Uint8Array;
+    keys: BucketKey;
+  }): boolean {
+    const { method, url, headers, body, keys } = request;
     const given = headers.get("authorization") ?? "";
     const signed = /SignedHeaders=([^,]+)/.exec(given)?.[1]?.split(";") ?? [];
     const values = Object.fromEntries(
-      signed.map((name) => [name, name === "host" ? url.host : (headers.get(name) ?? "")]),
+      signed
+        .filter((name) => !SIGNER_HEADERS.has(name))
+        .map((name) => [name, headers.get(name) ?? ""]),
     );
-    const payloadHash = sha256Hex(body);
-    if (headers.get("x-amz-content-sha256") !== payloadHash) return false;
-    const amzDate = headers.get("x-amz-date") ?? "";
-    const expected = authorizationOf(
-      { method, url, headers: values, payloadHash, region: S3_REGION, amzDate },
-      S3_KEYS,
+    if (headers.get("x-amz-content-sha256") !== sha256Hex(body)) return false;
+    const stamp = headers.get("x-amz-date") ?? "";
+    const now = new Date(
+      `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}T${stamp.slice(9, 11)}:${stamp.slice(11, 13)}:${stamp.slice(13, 15)}Z`,
     );
-    return given === expected;
+    const expected = signAwsRequest(
+      {
+        method,
+        host: url.host,
+        path: url.pathname,
+        query: Object.fromEntries(url.searchParams),
+        headers: values,
+        body,
+        service: "s3",
+        region: S3_REGION,
+        now,
+      },
+      { accessKeyId: /Credential=([^/]+)\//.exec(given)?.[1] ?? "", ...keys },
+    );
+    return given === expected.authorization;
   }
 
   #object(method: string, key: string, headers: Headers, body: Uint8Array): Response {

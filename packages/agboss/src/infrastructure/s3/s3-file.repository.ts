@@ -53,10 +53,15 @@ export class S3FileRepository extends FileRepository {
   readonly #prefix: string;
   readonly #sweeps: S3FileSweeps;
 
-  constructor(clock: Clock, settings: ResolvedSettings | undefined, fetcher: typeof fetch = fetch) {
+  constructor(
+    clock: Clock,
+    settings: ResolvedSettings | undefined,
+    fetcher: typeof fetch = fetch,
+    environment: NodeJS.ProcessEnv = process.env,
+  ) {
     super();
     const location = locationOf(settings);
-    this.#client = new S3Client(location, clock, fetcher);
+    this.#client = new S3Client(location, clock, fetcher, environment);
     this.#prefix = location.prefix;
     this.#sweeps = new S3FileSweeps(this.#client, this.#prefix);
   }

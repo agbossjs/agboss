@@ -1,6 +1,8 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { ResolvedSettings } from "../../storage/settings.js";
 import { Secret } from "../../environments/secret.js";
+import type { ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
+import type { Milliseconds } from "../../units/index.js";
 import type { S3Location } from "./s3-client.js";
 import { prefixProblemOf } from "./s3-file-layout.js";
 
@@ -36,11 +38,35 @@ function locationOfSettings(settings: ResolvedSettings): S3Location & { readonly
     bucket: required("bucket"),
     region: required("region"),
     endpoint: text("endpoint"),
-    credentials: {
+    auth: authOf(settings, text, required),
+    prefix: checkedPrefix(text("prefix") ?? "agboss-a2a-files/"),
+  };
+}
+
+/** How the driver signs (#1400): the role the workload runs as, or keys held in secrets (the default). */
+function authOf(
+  settings: ResolvedSettings,
+  text: (name: string) => string | undefined,
+  required: (name: string) => string,
+): ResolvedAwsAuth {
+  const milliseconds = (name: string): Milliseconds | undefined =>
+    typeof settings[name] === "number" ? (settings[name] as Milliseconds) : undefined;
+  if (settings.awsAuth === "iam")
+    return {
+      kind: "iam",
+      roleArn: text("roleArn"),
+      externalId: text("externalId"),
+      roleSessionName: text("roleSessionName"),
+      metadataTimeout: milliseconds("metadataTimeout"),
+      exchangeTimeout: milliseconds("exchangeTimeout"),
+    };
+  return {
+    kind: "credentials",
+    keys: {
       accessKeyId: required("accessKeyId"),
       secretAccessKey: required("secretAccessKey"),
+      sessionToken: text("sessionToken"),
     },
-    prefix: checkedPrefix(text("prefix") ?? "agboss-a2a-files/"),
   };
 }
 

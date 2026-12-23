@@ -1,7 +1,7 @@
-import type { Clock } from "../clock.js";
-import { amzDateOf, authorizationOf, sha256Hex, type S3Credentials } from "./s3-signing.js";
-
-export type { S3Credentials };
+import { bytesUpTo } from "../../cloud/bounded-body.js";
+import type { ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
+import { lazyLoad, type Clock } from "../clock.js";
+import type { S3Signer } from "./s3-auth.js";
 
 /**
  * The few S3 calls a file store makes (#859), on plain `fetch` with Signature Version 4: `PUT` (only
@@ -16,7 +16,8 @@ export interface S3Location {
   readonly region: string;
   /** An S3-compatible endpoint (`https://minio.internal:9000`); none: AWS. */
   readonly endpoint?: string | undefined;
-  readonly credentials: S3Credentials;
+  /** Who signs: keys held in secrets, or the role the workload runs as (#1400). */
+  readonly auth: ResolvedAwsAuth;
 }
 
 /** An S3 call that did not succeed: its operation and HTTP status. */
@@ -37,7 +38,10 @@ export class S3RequestError extends Error {
 export const isS3RequestError = (error: unknown): error is S3RequestError =>
   error instanceof S3RequestError;
 
-const EMPTY_HASH = sha256Hex("");
+/** What an answer that refuses expired keys says (it is read to this many bytes, never kept). */
+const EXPIRED_KEYS = /<Code>(?:ExpiredToken|InvalidToken)<\/Code>/;
+const REFUSAL_BYTES = 4096;
+const REFUSED_STATUSES = new Set([400, 401, 403]);
 
 /** `&amp;` and its kin back to text (keys in a listing are XML). */
 const unescaped = (text: string): string =>
@@ -49,10 +53,13 @@ const unescaped = (text: string): string =>
     .replace(/&amp;/g, "&");
 
 export class S3Client {
+  #signer: Promise<S3Signer> | undefined;
+
   constructor(
     private readonly location: S3Location,
-    private readonly clock: Pick<Clock, "now">,
+    private readonly clock: Clock,
     private readonly fetcher: typeof fetch,
+    private readonly environment: NodeJS.ProcessEnv = process.env,
   ) {}
 
   /** The URL of a key (each segment as it is: the store's keys are URL-safe). */
@@ -68,28 +75,55 @@ export class S3Client {
     return url;
   }
 
+  /** The signer, loaded on the first request: the root import of the package loads no signer. */
+  #signerOf(): Promise<S3Signer> {
+    this.#signer ??= lazyLoad(import("./s3-auth.js")).then((module) =>
+      module.s3SignerOf({
+        auth: this.location.auth,
+        region: this.location.region,
+        environment: this.environment,
+        fetch: this.fetcher,
+        clock: this.clock,
+      }),
+    );
+    return this.#signer;
+  }
+
+  /**
+   * One request, signed now. Keys that the service refuses as expired (`ExpiredToken`) are not used again: they
+   * are renewed and the request goes once more — for a role, never for keys held in secrets, which no renewal changes.
+   */
   async #send(
     method: string,
     url: URL,
     more: { readonly headers?: Record<string, string>; readonly body?: Uint8Array } = {},
   ): Promise<Response> {
-    const payloadHash = more.body === undefined ? EMPTY_HASH : sha256Hex(more.body);
-    const amzDate = amzDateOf(this.clock.now());
-    const headers: Record<string, string> = {
-      host: url.host,
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": amzDate,
-      ...more.headers,
-    };
-    const request = { method, url, headers, payloadHash, region: this.location.region, amzDate };
-    const authorization = authorizationOf(request, this.location.credentials);
-    // the fetch sets `host` itself
-    const sent = Object.fromEntries(Object.entries(headers).filter(([name]) => name !== "host"));
-    return this.fetcher(url, {
+    const signer = await this.#signerOf();
+    const first = await this.#attempt(signer, method, url, more);
+    if (this.location.auth.kind !== "iam" || !(await isExpiredKeys(first.response)))
+      return first.response;
+    signer.rejected(first.accessKeyId);
+    return (await this.#attempt(signer, method, url, more)).response;
+  }
+
+  async #attempt(
+    signer: S3Signer,
+    method: string,
+    url: URL,
+    more: { readonly headers?: Record<string, string>; readonly body?: Uint8Array },
+  ): Promise<{ readonly response: Response; readonly accessKeyId: string }> {
+    const signed = await signer.sign({
       method,
-      headers: { ...sent, authorization },
+      url,
+      headers: more.headers ?? {},
+      body: more.body,
+    });
+    const response = await this.fetcher(url, {
+      method,
+      headers: { ...more.headers, ...signed.headers },
       ...(more.body === undefined ? {} : { body: Buffer.from(more.body) }),
     });
+    return { response, accessKeyId: signed.accessKeyId };
   }
 
   /** Writes an object unless one is there: `false` when one was (`412`). */
@@ -156,4 +190,11 @@ export class S3Client {
     );
     if (!response.ok) throw new S3RequestError({ operation: "LIST", status: response.status });
   }
+}
+
+/** Whether an answer refuses the keys as expired: its status, then its error code — read to a bound, never kept. */
+async function isExpiredKeys(response: Response): Promise<boolean> {
+  if (!REFUSED_STATUSES.has(response.status)) return false;
+  const body = await bytesUpTo(response, REFUSAL_BYTES);
+  return EXPIRED_KEYS.test(Buffer.from(body).toString("utf8"));
 }
