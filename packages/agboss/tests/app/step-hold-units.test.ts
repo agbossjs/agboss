@@ -15,6 +15,7 @@ import { assertStepNotHeld, keepStepHold } from "../../src/flow/context/step-hol
 import { HeldStepError } from "../../src/flow/runtime/hold-errors.js";
 import { called } from "../../src/graph/agent-loop/tool-hook-parts.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
+import type { RuntimeToolInterceptor } from "../../src/tool-interceptors/runtime.js";
 import { defineTool } from "../../src/tools/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { inTestFrame, testFrame } from "../helpers/frame.js";
@@ -116,15 +117,15 @@ describe("#1763: a hold met by a tool", () => {
     });
 
     await expect(
-      tool.invoke({}, asFixture({ toolCallId: "call-1", signal: LIVE })),
+      tool.invoke({}, { signal: LIVE, reportCost: () => undefined }),
     ).rejects.toMatchObject({ cause: lost });
   });
 
   it("is thrown on by an interceptor as it is, not as the interceptor's failure", async () => {
     const lost = unseal();
 
-    await expect(called(asFixture({ name: "audit" }), () => Promise.reject(lost))).rejects.toBe(
-      lost,
-    );
+    await expect(
+      called(asFixture<RuntimeToolInterceptor>({ name: "audit" }), () => Promise.reject(lost)),
+    ).rejects.toBe(lost);
   });
 });

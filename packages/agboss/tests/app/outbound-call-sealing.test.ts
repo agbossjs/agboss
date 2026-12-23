@@ -122,7 +122,9 @@ class SealedChargeAction {
         ttl: hours(48),
         send: () => Promise.reject(new Error(text)),
         isDefiniteFailure: () => true,
-        recovery: OutboundRecovery.permanentLookup(() => Promise.reject(new Error("not asked"))),
+        recovery: OutboundRecovery.permanentLookup<never>(() =>
+          Promise.reject(new Error("not asked")),
+        ),
       });
     answers.push(await this.peer.execute(ask, { key: "charge" }));
     // the same call again in the step: replayed from the stored result

@@ -37,7 +37,7 @@ const pay = (idempotency: Idempotency, target: string) =>
     request: { order: 42 },
     timeout: seconds(5),
     ttl: Ttl.Forever,
-    recovery: OutboundRecovery.permanentLookup(() =>
+    recovery: OutboundRecovery.permanentLookup<{ id: string }>(() =>
       Promise.resolve(Reconciliation.unknown("not asked")),
     ),
     send: () => {
@@ -218,11 +218,9 @@ class SeedFinish {}
 @Workflow({
   ...settings,
   name: "seed-workflow",
-  flow: [
-    onStart(SeedStart)
-      .toAction(PrimaryPay)
-      .toFinish(SeedFinish),
-  ],
+  flow: [onStart(SeedStart)
+    .toAction(PrimaryPay)
+    .toFinish(SeedFinish)],
 })
 class SeedWorkflow {}
 
@@ -236,11 +234,8 @@ class SideFinish {}
   flow: [
     onStart(SideStart)
       .toAction(PrimaryPay)
-      .onError(
-        Error,
-        toAction(BackupPay)
-          .toFinish(SideFinish),
-      )
+      .onError(Error, toAction(BackupPay)
+        .toFinish(SideFinish))
       .toFinish(SideFinish),
   ],
 })
@@ -261,11 +256,8 @@ function stepWorkflow(
     flow: [
       onStart(Start)
         .toAction(action)
-        .onError(
-          Error,
-          toAction(BackupPay)
-            .toFinish(Finish),
-        )
+        .onError(Error, toAction(BackupPay)
+          .toFinish(Finish))
         .toAction(NextAction)
         .toFinish(Finish),
     ],
@@ -284,11 +276,9 @@ class AgentFinish {}
 @Workflow({
   ...settings,
   name: "agent-workflow",
-  flow: [
-    onStart(AgentStart)
-      .toAgent(PayerAgent)
-      .toFinish(AgentFinish),
-  ],
+  flow: [onStart(AgentStart)
+    .toAgent(PayerAgent)
+    .toFinish(AgentFinish)],
 })
 class AgentWorkflow {}
 
@@ -299,12 +289,10 @@ class UndoFinish {}
 @Workflow({
   ...settings,
   name: "undo-workflow",
-  flow: [
-    onStart(UndoStart)
-      .toAction(BookAction)
-      .toAction(RefusingAction)
-      .toFinish(UndoFinish),
-  ],
+  flow: [onStart(UndoStart)
+    .toAction(BookAction)
+    .toAction(RefusingAction)
+    .toFinish(UndoFinish)],
 })
 class UndoWorkflow {}
 
@@ -315,11 +303,9 @@ class ChildFinish {}
 @Workflow({
   ...settings,
   name: "child-workflow",
-  flow: [
-    onStart(ChildStart)
-      .toAction(PrimaryPay)
-      .toFinish(ChildFinish),
-  ],
+  flow: [onStart(ChildStart)
+    .toAction(PrimaryPay)
+    .toFinish(ChildFinish)],
 })
 class ChildWorkflow {}
 
@@ -333,11 +319,8 @@ class ParentFinish {}
   flow: [
     onStart(ParentStart)
       .toWorkflow(ChildWorkflow)
-      .onError(
-        Error,
-        toAction(BackupPay)
-          .toFinish(ParentFinish),
-      )
+      .onError(Error, toAction(BackupPay)
+        .toFinish(ParentFinish))
       .toFinish(ParentFinish),
   ],
 })
@@ -370,11 +353,8 @@ class SkippedFinish {}
   name: "skipped-workflow",
   flow: [
     onStart(SkippedStart)
-      .inParallel([
-        toAction(PrimaryPay)
-          .onError(Error, skip()),
-        toAction(NextAction),
-      ])
+      .inParallel([toAction(PrimaryPay)
+        .onError(Error, skip()), toAction(NextAction)])
       .join()
       .toAction(BackupPay)
       .toFinish(SkippedFinish),
