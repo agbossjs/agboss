@@ -166,6 +166,7 @@ async function withRefusal(
   status: number,
   init: RequestInit | undefined,
 ): Promise<Answered> {
+  // Stryker disable next-line StringLiteral: equivalent: the breaker is told only of "provider" (a failure) or of no refusal (a success); any other value tells it nothing, as "request" does
   if (status === renewedOnStatusOf(init)) return { ...attempt, refusal: "request" };
   const mostBytes = mostBytesOf(init);
   const body =
