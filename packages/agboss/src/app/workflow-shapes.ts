@@ -1,5 +1,4 @@
 import { componentOf } from "../components/metadata.js";
-import type { DtoClass } from "../dto/types.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { SensitiveShapes } from "../pii/sensitive-shapes.js";
