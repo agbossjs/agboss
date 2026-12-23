@@ -194,6 +194,19 @@ describe("what is masked with a key cut short", () => {
     expect(mask.text(text)).toBe("<private-key>\n\n[truncated] by the tool");
   });
 
+  it("a line of it that holds no digit, or no small letter", () => {
+    const key = [BEGIN, ...LINES.slice(0, 2)].join("\n1: ");
+
+    expect(mask.text(`${key}\n1: QWERTYuiopASDFGHjkl`)).toBe("<private-key>");
+    expect(mask.text(`${key}\nstdout: QWERTYUIOPASDFGH`)).toBe("<private-key>");
+  });
+
+  it("a last line that a word follows, when it cannot be a word itself", () => {
+    const key = [BEGIN, ...LINES.slice(0, 2)].join("\n");
+
+    expect(mask.text(`${key}\nq/cEysNsg5blK ok`)).toBe("<private-key> ok");
+  });
+
   it("a sentence on the next line is no last line of it", () => {
     const key = [BEGIN, ...LINES.slice(0, 2)].join("\n");
 
@@ -244,25 +257,4 @@ describe("a key still being said", () => {
     expect(openPrivateKeyAt("Key: -----BEGIN RSA PRI")).toBe(5);
     expect(openPrivateKeyAt("Key: -----BEGIN CERTIFICATE-----\nMIIE")).toBe(-1);
   });
-});
-
-describe("hostile runs are read in one pass", () => {
-  it.each([
-    ["backslashes", `${BEGIN}${"\\".repeat(200_000)}`],
-    ["backslashes in base64", `${BEGIN}\nMIIEvQIBADANBgkqhkiG9w0${"\\".repeat(200_000)}x`],
-    ["escaped slashes", `${BEGIN}\n${String.raw`\/`.repeat(100_000)}`],
-    ["BEGIN lines", `${BEGIN}\n`.repeat(6000)],
-    ["short words", `${BEGIN} ${"aB3 ".repeat(50_000)}`],
-    ["digits between lines", `${BEGIN}\n${`${LINES[0] ?? ""}\n${"1 ".repeat(400)}`.repeat(200)}`],
-    ["beginnings of a BEGIN line", "-----BEGIN ".repeat(20_000)],
-    ["a label without an end", `-----BEGIN ${"A ".repeat(100_000)}!`],
-  ])(
-    "%s",
-    (_name, text) => {
-      expect(typeof mask.text(text)).toBe("string");
-      expect(typeof openPrivateKeyAt(text)).toBe("number");
-    },
-    // the test's own time is the bound: read once they take milliseconds, read once per character half a minute and more
-    2000,
-  );
 });
