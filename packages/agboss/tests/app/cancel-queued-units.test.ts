@@ -51,6 +51,12 @@ const rowOf = (
   ...over,
 });
 
+/** The rows a worker may still run. */
+const OPEN: ReadonlySet<string> = new Set([
+  ExecutionRecordStatus.Queued,
+  ExecutionRecordStatus.Running,
+]);
+
 const recordOf = (runId: string | null, status: string, over: Record<string, unknown> = {}) => ({
   id: `turn-${String(runId)}`,
   runId,
@@ -76,12 +82,19 @@ function rig(
     found?: string;
   } = {},
 ) {
+  const isAsked = (): boolean =>
+    leases.requestCancel.mock.calls.length + leases.requestStop.mock.calls.length > 0;
   const byRun = new Map((over.records ?? []).map((record) => [record.runId, record]));
   const turns = {
     lastTurns: vi.fn(() => Promise.resolve(over.records ?? [])),
-    findByTenantIdAndRunId: vi.fn((_tenant: string, runId: string) =>
-      Promise.resolve(byRun.get(runId)),
-    ),
+    // read again once the request is written: `after` says what the record is by then
+    findByTenantIdAndRunId: vi.fn((_tenant: string, runId: string) => {
+      const found = byRun.get(runId);
+      const after = found === undefined ? undefined : over.after?.[found.id];
+      if (found === undefined || after === undefined || !isAsked()) return Promise.resolve(found);
+      if (after === "gone") over.queue = {};
+      return Promise.resolve(after === "gone" ? undefined : { ...found, status: after });
+    }),
     completeIfStatus: vi.fn((..._call: unknown[]) => Promise.resolve(true)),
     // an erasure's phase 2 marked the tree erased: the thread of its cancelled record is refused
     createThread: vi.fn((thread: { tenantId: string; rootExecutionId?: string }) =>
@@ -110,6 +123,11 @@ function rig(
   };
   const rootQueue = {
     withdrawQueuedByThread: vi.fn(() => Promise.resolve(over.rows ?? [])),
+    findOpenByThread: vi.fn(() =>
+      Promise.resolve(
+        Object.values(over.queue ?? {}).filter((row) => row !== undefined && OPEN.has(row.status)),
+      ),
+    ),
     withdrawQueuedByExecutionId: vi.fn(() => Promise.resolve(over.withdraws ?? true)),
     findByTenantIdAndExecutionId: vi.fn((_tenant: string, executionId: string) =>
       Promise.resolve(over.queue?.[executionId]),
@@ -430,6 +448,100 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
 
     expect(made.trees.deleteAllInTree).toHaveBeenCalled();
   });
+});
+
+describe("#1609: what a cancel says of a root a worker holds", () => {
+  const RUNNING_ROW = { status: ExecutionRecordStatus.Running };
+
+  it("gap 1: a claimed row with no record is asked; one whose row is over once it is asked is not counted, its request withdrawn", async () => {
+    const claimed = rig({ queue: { "r-1": rowOf("r-1", RUNNING_ROW) } });
+    const over = rig({ queue: { "r-1": rowOf("r-1", RUNNING_ROW) } });
+    over.rootQueue.findByTenantIdAndExecutionId.mockResolvedValue(
+      rowOf("r-1", { status: ExecutionRecordStatus.Failed }),
+    );
+
+    expect(await interruptedQueued(claimed.parts, thread, {})).toEqual({
+      withdrawn: 0,
+      requested: 1,
+    });
+    expect(claimed.trees.deleteAllInTree).not.toHaveBeenCalled();
+    expect(await interruptedQueued(over.parts, thread, {})).toEqual({ withdrawn: 0, requested: 0 });
+    expect(over.trees.deleteAllInTree).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["cancelled", "stopped"])(
+    "a root that ended %s by the time the request is read back was reached: counted, its keys gone",
+    async (status) => {
+      const made = rig({
+        queue: { "r-1": rowOf("r-1", RUNNING_ROW) },
+        records: [recordOf("r-1", "queued")],
+        after: { "turn-r-1": status },
+      });
+
+      expect(await interruptedQueued(made.parts, thread, {})).toEqual({
+        withdrawn: 0,
+        requested: 1,
+      });
+      expect(made.trees.deleteAllInTree).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["paused", "answered", "cancelled"])(
+    "an open row whose record is %s is not the queue's to end: nothing written, not counted",
+    async (status) => {
+      const made = rig({
+        queue: { "r-1": rowOf("r-1", RUNNING_ROW) },
+        records: [recordOf("r-1", status)],
+      });
+
+      expect(await interruptedQueued(made.parts, thread, {})).toEqual({
+        withdrawn: 0,
+        requested: 0,
+      });
+      expect(made.leases.requestCancel).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a running root's undo must be readable before its request is written; a row of another workflow is left", async () => {
+    const running = {
+      queue: { "r-1": rowOf("r-1", RUNNING_ROW) },
+      records: [recordOf("r-1", "running")],
+    };
+    const blocked = rig(running);
+    vi.mocked(assertUndoReadable).mockRejectedValueOnce(new Error("the undo cannot be read"));
+    await expect(interruptedQueued(blocked.parts, thread, {})).rejects.toThrow("the undo cannot");
+    expect(blocked.leases.requestCancel).not.toHaveBeenCalled();
+
+    const readable = rig(running);
+    expect(await interruptedQueued(readable.parts, thread, {})).toEqual({
+      withdrawn: 0,
+      requested: 1,
+    });
+    const other = rig({ queue: { "r-1": rowOf("r-1", { ...RUNNING_ROW, workflow: "other" }) } });
+    expect(await interruptedQueued(other.parts, thread, {})).toEqual({
+      withdrawn: 0,
+      requested: 0,
+    });
+  });
+
+  it.each([
+    ["running", { withdrawn: 0, requested: 1 }, false],
+    ["answered", { withdrawn: 0, requested: 0 }, false],
+    ["cancelled", { withdrawn: 1, requested: 0 }, true],
+  ] as const)(
+    "gap 2: a withdrawn root whose record is %s when it is ended",
+    async (status, settled, isWithdrawn) => {
+      const over = { records: [recordOf("r-1", status)] };
+      const byThread = rig({ ...over, rows: [rowOf("r-1")] });
+      byThread.turns.completeIfStatus.mockResolvedValue(false);
+      expect(await interruptedQueued(byThread.parts, thread, {})).toEqual(settled);
+
+      const byId = rig({ ...over, queue: { "r-1": rowOf("r-1") } });
+      byId.turns.completeIfStatus.mockResolvedValue(false);
+      const tree = { tenantId: "default", rootExecutionId: "r-1" };
+      expect(await withdrawnRoot(byId.parts, tree, {})).toBe(isWithdrawn);
+    },
+  );
 });
 
 describe("#1614 AC1: the running and paused roots of a thread, asked on an instance with no lease", () => {

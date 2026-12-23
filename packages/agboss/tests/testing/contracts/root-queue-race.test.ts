@@ -1,0 +1,71 @@
+/**
+ * #1609, PR review r3 S5: the erasure contract races the root queue's own `enqueue`. A queue that checks the tree's fence and then
+ * inserts, with nothing locked between the two, passed every case and left the row of an erased tree: it fails the race.
+ */
+import { setImmediate } from "node:timers/promises";
+import { describe, expect, it } from "vitest";
+import type { RootExecutionQueueRepository } from "../../../src/infrastructure/root-execution-queue.repository.js";
+import type { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
+import { INSERT_SQL, valuesOf } from "../../../src/infrastructure/sqlite/sqlite-root-queue-rows.js";
+import { erasureCases } from "../../../src/testing/contracts/erasure-cases.js";
+import type {
+  ErasureContractTarget,
+  ErasureStores,
+} from "../../../src/testing/contracts/erasure-data.js";
+import { sqliteErasureTarget } from "../../infrastructure/contracts/erasure-world.js";
+
+const RACE = /^a root queued \(the root queue's enqueue\), written while its tree is marked/;
+
+/** The set with a root queue whose `enqueue` locks nothing: the check, a round trip, the insert. */
+function lockless(stores: ErasureStores): ErasureStores {
+  const queue = stores.rootQueue;
+  if (queue === undefined) throw new Error("the set has a root queue");
+  const { database } = Reflect.get(stores.leases, "connection") as SqliteConnection;
+  const enqueue: RootExecutionQueueRepository["enqueue"] = async (root) => {
+    const erased = database
+      .prepare(
+        `SELECT 1 FROM agboss_tree_fences
+         WHERE tenant_id = ? AND root_execution_id = ? AND erased_at IS NOT NULL`,
+      )
+      .get(root.tenantId, root.executionId);
+    if (erased !== undefined) return { kind: "erased" };
+    for (let turn = 0; turn < 4; turn += 1) await setImmediate();
+    database.prepare(INSERT_SQL).run(...valuesOf(root));
+    return { kind: "enqueued", row: root };
+  };
+  const rootQueue = new Proxy(queue, {
+    get: (target, key) => {
+      if (key === "enqueue") return enqueue;
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" && key !== "constructor"
+        ? (value.bind(target) as unknown)
+        : value;
+    },
+  });
+  return { ...stores, rootQueue };
+}
+
+describe("#1609 S5: the erasure contract holds the root queue's enqueue to its lock", () => {
+  it("a queue that checks and then inserts, with no lock, fails the race and nothing else", async () => {
+    const real = sqliteErasureTarget();
+    const target: ErasureContractTarget = {
+      ...real,
+      name: "lockless",
+      world: async (context) => {
+        const world = await real.world(context);
+        return { ...world, stores: lockless(world.stores) };
+      },
+    };
+    const failed: string[] = [];
+    for (const one of erasureCases(target).filter(({ knownFailing }) => knownFailing === undefined))
+      await one.run().catch(() => failed.push(one.name));
+
+    expect(failed).toEqual([expect.stringMatching(RACE)]);
+  }, 60_000);
+
+  it("the case is there for every set with a root queue", () => {
+    expect(erasureCases(sqliteErasureTarget()).filter(({ name }) => RACE.test(name))).toHaveLength(
+      1,
+    );
+  });
+});

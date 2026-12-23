@@ -110,6 +110,46 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
     },
   },
   {
+    name: "a business key released from a root is free: the row stays as it is, whatever its status, and replays nothing",
+    run: async ({ first, second }) => {
+      await first.enqueue(keyed("r-1", "key-a", "print-1", null));
+      await second.releaseKey("default", "r-1");
+
+      expect(await first.enqueue(keyed("r-2", "key-a", "print-9", TOMORROW))).toMatchObject({
+        kind: "enqueued",
+        row: { executionId: "r-2" },
+      });
+      // still a queued root, which a claim takes and its claimer ends
+      expect(await second.claimNextQueued()).toMatchObject({ executionId: "r-1" });
+      expect(
+        await second.completeByTenantIdAndExecutionId(
+          "default",
+          "r-1",
+          ExecutionRecordStatus.Failed,
+        ),
+      ).toBe(true);
+      // the key is the second root's: releasing the first one's again, or an unknown root's, changes nothing
+      await second.releaseKey("default", "r-1");
+      await second.releaseKey("default", "r-none");
+      expect(await first.enqueue(keyed("r-3", "key-a", "print-9", TOMORROW))).toMatchObject({
+        kind: "replayed",
+        row: { executionId: "r-2" },
+      });
+    },
+  },
+  {
+    name: "an erased root keeps its business key: released, it still refuses a replay",
+    run: async ({ first }) => {
+      await first.enqueue(keyed("r-1", "key-a", "print-1", TOMORROW));
+      await erased(first);
+      await first.releaseKey("default", "r-1");
+
+      expect(await first.enqueue(keyed("r-2", "key-a", "print-1", TOMORROW))).toEqual({
+        kind: "erased",
+      });
+    },
+  },
+  {
     name: "a business key kept forever (null) never runs out",
     run: async ({ clock, first }) => {
       await first.enqueue(keyed("r-1", "key-a", "print-1", null));

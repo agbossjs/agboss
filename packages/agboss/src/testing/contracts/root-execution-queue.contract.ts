@@ -154,6 +154,36 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
     },
   },
   {
+    name: "the open roots of a thread are its queued and its claimed ones: none of another thread or tenant, none that is over",
+    run: async ({ first, second }) => {
+      const elsewhere = { "r-4": { threadId: "thread-2" }, "r-5": { tenantId: "other" } };
+      for (const [at, id] of (["r-1", "r-2", "r-3", "r-4", "r-5"] as const).entries()) {
+        const fields = id === "r-4" || id === "r-5" ? elsewhere[id] : {};
+        const queuedAt = new Date(Date.UTC(2026, 0, 5, 9, 0, at));
+        await first.enqueue(root(id, { queuedAt, ...fields }));
+      }
+      expect((await claimNext(first))?.executionId).toBe("r-1");
+      await first.completeByTenantIdAndExecutionId(
+        "default",
+        "r-1",
+        ExecutionRecordStatus.Answered,
+      );
+      expect((await claimNext(first))?.executionId).toBe("r-2");
+
+      const open = await second.findOpenByThread("default", "thread-1");
+
+      const byId = open.map(({ executionId, status }) => [executionId, status]).sort();
+      expect(byId).toEqual([
+        ["r-2", ExecutionRecordStatus.Running],
+        ["r-3", ExecutionRecordStatus.Queued],
+      ]);
+      await second.withdrawQueuedByThread("default", "thread-1");
+      expect(
+        (await second.findOpenByThread("default", "thread-1")).map((one) => one.executionId),
+      ).toEqual(["r-2"]);
+    },
+  },
+  {
     name: "a claim and a withdrawal of one root never both win",
     run: async ({ first, second }) => {
       await first.enqueue(root("r-1"));

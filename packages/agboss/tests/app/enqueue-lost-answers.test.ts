@@ -3,7 +3,7 @@
  * Nobody is answered a root that does not run, no refused call leaves a root its retry runs a second time, and what a replay
  * was answered is never taken away by the first call's failure. In-memory stores and SQLite.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, vi } from "vitest";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
@@ -34,6 +34,9 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 beforeEach(resetSeen);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const INPUT = { text: "find", limit: 3 };
 const KEYED = { idempotencyKey: "order:1" };
@@ -77,6 +80,20 @@ function losingAnswers(queue: RootExecutionQueueRepository, times: number) {
       throw answerLost("enqueue");
     });
   return lost;
+}
+
+/** Both saves of the ingress's next root lose their answers and nothing is there yet; `land` lands the save, after the refusal. */
+function landingLate(queue: RootExecutionQueueRepository) {
+  const enqueue = queue.enqueue.bind(queue);
+  const late = { executionId: "", land: (): Promise<unknown> => Promise.resolve() };
+  vi.spyOn(queue, "enqueue")
+    .mockImplementationOnce((row) => {
+      late.executionId = row.executionId;
+      late.land = () => enqueue(row);
+      return Promise.reject(answerLost("enqueue"));
+    })
+    .mockRejectedValueOnce(answerLost("enqueue"));
+  return late;
 }
 
 for (const storage of ["memory", "sqlite"] as const)
@@ -188,16 +205,17 @@ for (const storage of ["memory", "sqlite"] as const)
     }
 
     test()(
-      "R6: a save whose outcome stays unknown refuses the call and marks the tree: the root never runs, the caller's retry runs once",
+      "R6: a save that lands after its call was refused: the tree is marked, the root never runs, the caller's retry runs once",
       async ({ apps, clock, mockModel }) => {
         mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
         const { ingress, worker, queue, statusOf } = await opened(apps);
         const deleted = vi.spyOn(ingress.resolve(FileRepository), "deleteByOwner");
-        const lost = losingAnswers(queue, 2);
+        const lost = landingLate(queue);
 
         await expect(ingress.enqueue(SearchStart, INPUT as never)).rejects.toBeInstanceOf(
           StoreError.OutcomeUnknown,
         );
+        await lost.land();
         expect(deleted).not.toHaveBeenCalled();
         const again = await ingress.enqueue(SearchStart, INPUT as never);
 
@@ -214,11 +232,12 @@ for (const storage of ["memory", "sqlite"] as const)
       async ({ apps, clock, mockModel }) => {
         mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
         const { ingress, worker, queue, statusOf } = await opened(apps);
-        const lost = losingAnswers(queue, 2);
+        const lost = landingLate(queue);
 
         await expect(ingress.enqueue(SearchStart, INPUT as never, KEYED)).rejects.toBeInstanceOf(
           StoreError.OutcomeUnknown,
         );
+        await lost.land();
         const tree = { tenantId: "default", rootExecutionId: lost.executionId };
         expect(await ingress.resolve(ExecutionLeaseRepository).isCancelRequested(tree)).toBe(false);
         const again = await ingress.enqueue(SearchStart, INPUT as never, KEYED);
@@ -236,7 +255,7 @@ for (const storage of ["memory", "sqlite"] as const)
       async ({ apps }) => {
         const { ingress, queue } = await opened(apps);
         const deleted = vi.spyOn(ingress.resolve(FileRepository), "deleteByOwner");
-        losingAnswers(queue, 2);
+        landingLate(queue);
         vi.spyOn(ingress.resolve(ExecutionLeaseRepository), "requestCancel").mockRejectedValueOnce(
           new Error("no mark"),
         );
@@ -303,7 +322,11 @@ for (const storage of ["memory", "sqlite"] as const)
             expect(await queue.requeueIfClaimed("default", row.executionId, claimedAt)).toBe(true);
             throw answerLost("enqueue");
           })
-          .mockRejectedValueOnce(answerLost("enqueue"));
+          .mockImplementationOnce(() => {
+            // the look for the row fails as well: the call is refused though the root is there
+            vi.spyOn(queue, "findByTenantIdAndExecutionId").mockRejectedValueOnce(new Error(BLINK));
+            return Promise.reject(answerLost("enqueue"));
+          });
 
         await expect(ingress.enqueue(SearchStart, INPUT as never)).rejects.toBeInstanceOf(
           StoreError.OutcomeUnknown,

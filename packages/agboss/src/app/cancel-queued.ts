@@ -1,19 +1,19 @@
-import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type {
   QueuedRootExecution,
   RootExecutionQueueRepository,
 } from "../infrastructure/root-execution-queue.repository.js";
-import type { StatusContext, Turn, TurnOutcome } from "../turns/index.js";
-import { usd } from "../units/index.js";
-import type { AppDeps } from "./app-deps.js";
-import { cancelledRecordOutcome } from "./cancelled-run.js";
+import type { Turn } from "../turns/index.js";
 import type { CancelCommand } from "./cancel-paused.js";
+import {
+  endedLeftover,
+  endedRecord,
+  endOfStatus,
+  recordBeforeWithdrawal,
+} from "./cancel-queued-record.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
-import { InterruptKind, STOPPED_STOP_REASON } from "./interrupt-requests.js";
+import { assertUndoReadable } from "./ended-tree.js";
 import type { ThreadKey } from "./live-runs.js";
-import { ensuredThread, queuedTurnOf } from "./queued-record.js";
-import { isUndecodable, openedQueuedPayload } from "./root-queue-payload.js";
 
 /**
  * `app.cancel` and `app.stop` of the roots that wait in the durable queue (#1614, ADR-0045). A root nobody claimed has run no
@@ -34,113 +34,67 @@ export interface QueuedSettlement {
   readonly requested: number;
 }
 
-/** A record's status is text: it may be compared with this. */
+/** A record's status is text: it may be compared with these. */
 const QUEUED: string = ExecutionRecordStatus.Queued;
+const RUNNING: string = ExecutionRecordStatus.Running;
 
 /** How many of a thread's last records are looked at for its queued roots. */
 const RECORDS = 20;
 
-/** The outcome a queued root's record ends with: cancelled, or — for a stop — stopped. */
-const endedOutcomeOf = (command: CancelCommand): TurnOutcome => {
-  const outcome = cancelledRecordOutcome([], usd(0));
-  return command.kind === InterruptKind.Stop
-    ? { ...outcome, status: "stopped", stopReason: STOPPED_STOP_REASON }
-    : outcome;
-};
+/** The root a request is written for, as its row names it. */
+interface AskedRoot {
+  readonly tenantId: string;
+  readonly executionId: string;
+  readonly threadId: string;
+}
 
-/** What the thread's status history says of the end: the operator's reason and who asked. */
-const contextOf = (command: CancelCommand): StatusContext => ({
-  ...(command.reason === undefined ? {} : { reason: command.reason }),
-  ...(command.ownerId === undefined ? {} : { actor: command.ownerId }),
-});
-
-/** The input of a withdrawn row's start, for the task line of a record the ingress never wrote; empty when the payload cannot be read. */
-async function inputOf(deps: AppDeps, row: QueuedRootExecution): Promise<unknown> {
-  try {
-    const opened =
-      row.payload === null
-        ? undefined
-        : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
-    return opened?.input ?? {};
-  } catch (error) {
-    // a codec this build has no decoder for: the cancel needs no input, only the task line of a record does
-    if (isUndecodable(error)) return {};
-    throw error;
-  }
+/** Whether a root whose record is not there may still run: its row waits or is claimed (an erased tree has neither). */
+async function hasOpenRow(parts: QueuedInterruptParts, root: AskedRoot): Promise<boolean> {
+  const row = await parts.rootQueue.findByTenantIdAndExecutionId(root.tenantId, root.executionId);
+  return (
+    row?.status === ExecutionRecordStatus.Queued || row?.status === ExecutionRecordStatus.Running
+  );
 }
 
 /**
- * A withdrawn root that keeps no record, and that is its end (#1609): its tree was erased since (an erasure's phase 2), or its
- * thread is another owner's — a worker refuses it the same way, and nothing is written on a thread that is not the root's.
+ * A root a worker holds: the request written on its tree for the worker to read, whether its record is written yet or not.
+ * `true` when it ends by it — it is not over yet, or it ended cancelled or stopped meanwhile; `false` when it ended another way
+ * between the look and the request, which then goes with the tree's keys.
  */
-const isEndWithoutRecord = (error: unknown): boolean =>
-  error instanceof ExecutionError.Erased || error instanceof ExecutionError.ThreadOwnerMismatch;
-
-/**
- * The record of a root whose row was withdrawn, ended: the `queued` one moved by compare-and-set, or — the ingress died
- * between the row and the record — a record written already ended (`appendIfRunAbsent`: a late ingress finds it and writes
- * nothing, so it never regresses it to `queued`); one a stalled claimer wrote since the look is ended as the first.
- */
-export async function endedRecord(
-  deps: AppDeps,
-  row: QueuedRootExecution,
-  command: CancelCommand,
-): Promise<void> {
-  const outcome = endedOutcomeOf(command);
-  const context = contextOf(command);
-  const record = await deps.turns.findByTenantIdAndRunId(row.tenantId, row.executionId);
-  if (record !== undefined) {
-    await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Queued, outcome, context);
-    return;
-  }
-  try {
-    await ensuredThread(deps, row);
-    const queued = await queuedTurnOf(deps, { ...row, input: await inputOf(deps, row) });
-    const { turn, isNew } = await deps.turns.appendIfRunAbsent({ ...queued, ...outcome }, context);
-    if (!isNew)
-      await deps.turns.completeIfStatus(turn.id, ExecutionRecordStatus.Queued, outcome, context);
-  } catch (error) {
-    if (!isEndWithoutRecord(error)) throw error;
-  }
-}
-
-/** A queued record whose row is claimed by a worker: the request written on its tree for the worker to read; `true` while it is not over. */
 async function requested(
   parts: QueuedInterruptParts,
-  record: Turn & { readonly runId: string },
+  root: AskedRoot,
   command: CancelCommand,
 ): Promise<boolean> {
-  const { deps } = parts;
-  const tree = { tenantId: record.tenantId, rootExecutionId: record.runId };
+  const { tenantId, executionId, threadId } = root;
+  const tree = { tenantId, rootExecutionId: executionId };
   await writeCancelRequest(parts, tree, {
     requestedAt: parts.clock.now().toISOString(),
     ownerId: command.ownerId ?? null,
     reason: command.reason,
-    threadId: record.threadId,
+    threadId,
     kind: command.kind,
     mode: command.mode,
   });
-  const now = (await deps.turns.byIds([record.id]))[0];
-  if (now !== undefined && ["queued", "running", "paused"].includes(now.status)) return true;
-  // it ended between the request and now: the request goes with the tree's keys
+  const record = await parts.deps.turns.findByTenantIdAndRunId(tenantId, executionId);
+  const end = record === undefined ? undefined : endOfStatus(record.status);
+  if (end === "live" || (end === undefined && (await hasOpenRow(parts, root)))) return true;
   await parts.trees.deleteAllInTree(tree);
-  return false;
+  return end === "ended";
 }
 
-/** The record of a root with no row left to claim, ended when it still says `queued`; `true` when this call ended it. */
-async function endedLeftover(
-  deps: AppDeps,
-  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+/** What became of one root of the thread. */
+type Settled = "ended" | "asked" | "none";
+
+/** A root whose row this call withdrew: its record ended, or — a stalled claimer moved it first — the claimer asked to end it. */
+async function settledWithdrawn(
+  parts: QueuedInterruptParts,
+  row: QueuedRootExecution,
   command: CancelCommand,
-): Promise<boolean> {
-  const record = await deps.turns.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
-  if (record?.status !== QUEUED) return false;
-  return deps.turns.completeIfStatus(
-    record.id,
-    ExecutionRecordStatus.Queued,
-    endedOutcomeOf(command),
-    contextOf(command),
-  );
+): Promise<Settled> {
+  const end = await endedRecord(parts.deps, row, command);
+  if (end === "live") return (await requested(parts, row, command)) ? "asked" : "none";
+  return end === "ended" ? "ended" : "none";
 }
 
 /**
@@ -162,8 +116,8 @@ export async function withdrawnRoot(
   if (row?.status !== ExecutionRecordStatus.Queued) return endedLeftover(parts.deps, tree, command);
   if (!(await parts.rootQueue.withdrawQueuedByExecutionId(tree.tenantId, tree.rootExecutionId)))
     return false;
-  await endedRecord(parts.deps, row, command);
-  return true;
+  // moved by a stalled claimer first: it is that worker's to end, by the mark the caller wrote
+  return (await endedRecord(parts.deps, row, command)) === "ended";
 }
 
 /** A row that reads `Queued` again, withdrawn — atomically against a claim; `false` when it is not queued or a claim won. */
@@ -174,36 +128,52 @@ const withdrawnAgain = async (
   row.status === ExecutionRecordStatus.Queued &&
   (await rootQueue.withdrawQueuedByExecutionId(row.tenantId, row.executionId));
 
-/** What became of one `queued` record the thread's withdrawal did not reach. */
-type Settled = "ended" | "asked" | "none";
+/**
+ * One root of the thread whose row is open after the withdrawal: withdrawn now when it reads `Queued` (claimed during the
+ * withdrawal and put back since), else — claimed, again when the withdrawal just now lost to a claim — asked to end: the worker
+ * reads the request after whichever claim takes it. A root whose record rests or is over is not the queue's to end. A `running`
+ * one's checkpoint must be readable for its undo first, as for any cancel.
+ */
+async function settledRow(
+  parts: QueuedInterruptParts,
+  row: QueuedRootExecution,
+  command: CancelCommand,
+): Promise<Settled> {
+  const { deps, rootQueue } = parts;
+  if (await withdrawnAgain(rootQueue, row)) return settledWithdrawn(parts, row, command);
+  const { tenantId, executionId, threadId } = row;
+  const record = await deps.turns.findByTenantIdAndRunId(tenantId, executionId);
+  if (record?.status === RUNNING) {
+    const startedVersion = record.configVersion ?? deps.config.version;
+    const state = { runId: executionId, threadId, tenantId, startedVersion };
+    await assertUndoReadable(deps, state, command);
+  } else if (record !== undefined && record.status !== QUEUED) return "none";
+  return (await requested(parts, row, command)) ? "asked" : "none";
+}
 
 /**
- * One `queued` record the thread's withdrawal did not reach: its row withdrawn now when it reads `Queued` again (claimed during
- * the withdrawal and put back since — a worker that could not take it), else the request for a row claimed, else the record
- * of a row ended or erased ended here.
+ * One `queued` record whose row was not among the thread's open ones: queued since that look, it is settled by its row; else
+ * the row ended or was erased under it, and it is ended here.
  */
 async function settledRecord(
   parts: QueuedInterruptParts,
   record: Turn & { readonly runId: string },
   command: CancelCommand,
 ): Promise<Settled> {
-  const { deps, rootQueue } = parts;
-  const row = await rootQueue.findByTenantIdAndExecutionId(record.tenantId, record.runId);
-  if (row !== undefined && (await withdrawnAgain(rootQueue, row))) {
-    await endedRecord(deps, row, command);
-    return "ended";
-  }
-  // claimed — again, when the withdrawal just now lost to a claim: the worker reads the request after whichever claim takes it
+  const { tenantId, runId } = record;
+  const row = await parts.rootQueue.findByTenantIdAndExecutionId(tenantId, runId);
   if (row?.status === ExecutionRecordStatus.Running || row?.status === ExecutionRecordStatus.Queued)
-    return (await requested(parts, record, command)) ? "asked" : "none";
-  const tree = { tenantId: record.tenantId, rootExecutionId: record.runId };
-  return (await endedLeftover(deps, tree, command)) ? "ended" : "none";
+    return settledRow(parts, row, command);
+  const tree = { tenantId, rootExecutionId: runId };
+  return (await endedLeftover(parts.deps, tree, command)) ? "ended" : "none";
 }
 
 /**
- * The thread's queued roots, cancelled or stopped (`command.kind`): rows withdrawn and their records ended; a record still
- * `queued` whose row a worker claimed gets the request; a `queued` record with no row left (a row ended or erased under it)
- * is ended here, so no record waits for ever.
+ * The thread's queued roots, cancelled or stopped (`command.kind`): a record that was never written is written first, so a cancel
+ * that fails half-way can be asked again; then rows withdrawn and their records ended; a root whose row a
+ * worker claimed gets the request, found by its row — its record may not be written yet (#1609); a `queued` record with no row
+ * left (a row ended or erased under it) is ended here, so no record waits for ever. A root is counted only when it is ended or
+ * was asked to: one that ran to its end first is neither.
  */
 export async function interruptedQueued(
   parts: QueuedInterruptParts,
@@ -211,22 +181,29 @@ export async function interruptedQueued(
   command: CancelCommand,
 ): Promise<QueuedSettlement> {
   const { deps, rootQueue } = parts;
-  const rows = await rootQueue.withdrawQueuedByThread(thread.tenantId, thread.threadId);
-  for (const row of rows) await endedRecord(deps, row, command);
-  const withdrawn = new Set(rows.map((row) => row.executionId));
-  const waiting = (await deps.turns.lastTurns(thread.tenantId, thread.threadId, RECORDS)).filter(
+  const { tenantId, threadId } = thread;
+  const settled: Settled[] = [];
+  const seen = new Set<string>();
+  for (const row of await rootQueue.findOpenByThread(tenantId, threadId))
+    if (row.workflow === deps.config.name && row.status === ExecutionRecordStatus.Queued)
+      await recordBeforeWithdrawal(deps, row);
+  for (const row of await rootQueue.withdrawQueuedByThread(tenantId, threadId)) {
+    seen.add(row.executionId);
+    settled.push(await settledWithdrawn(parts, row, command));
+  }
+  for (const row of await rootQueue.findOpenByThread(tenantId, threadId)) {
+    if (row.workflow !== deps.config.name || seen.has(row.executionId)) continue;
+    seen.add(row.executionId);
+    settled.push(await settledRow(parts, row, command));
+  }
+  const waiting = (await deps.turns.lastTurns(tenantId, threadId, RECORDS)).filter(
     (record): record is Turn & { readonly runId: string } =>
       record.status === QUEUED &&
       record.workflow === deps.config.name &&
       record.runId !== null &&
-      !withdrawn.has(record.runId),
+      !seen.has(record.runId),
   );
-  let askedOf = 0;
-  let endedHere = rows.length;
-  for (const record of waiting) {
-    const settled = await settledRecord(parts, record, command);
-    if (settled === "ended") endedHere += 1;
-    if (settled === "asked") askedOf += 1;
-  }
-  return { withdrawn: endedHere, requested: askedOf };
+  for (const record of waiting) settled.push(await settledRecord(parts, record, command));
+  const count = (kind: Settled): number => settled.filter((one) => one === kind).length;
+  return { withdrawn: count("ended"), requested: count("asked") };
 }

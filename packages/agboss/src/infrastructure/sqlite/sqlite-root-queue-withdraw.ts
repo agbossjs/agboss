@@ -39,6 +39,23 @@ export const withdrawnOfThread = (
     return rows;
   });
 
+/** The roots of a thread that are not over (`Queued`, `Running`), in one statement. */
+export const openOfThread = (
+  connection: SqliteConnection,
+  thread: { readonly tenantId: string; readonly threadId: string },
+): readonly QueuedRootExecution[] =>
+  connection.database
+    .prepare(
+      "SELECT * FROM root_execution_queue WHERE tenant_id = ? AND thread_id = ? AND status IN (?, ?)",
+    )
+    .all(
+      thread.tenantId,
+      thread.threadId,
+      ExecutionRecordStatus.Queued,
+      ExecutionRecordStatus.Running,
+    )
+    .map(rootOf);
+
 /** One queued root, withdrawn; `true` when this call did. */
 export const withdrawnRoot = (
   connection: SqliteConnection,

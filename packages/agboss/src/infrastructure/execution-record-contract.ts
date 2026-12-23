@@ -40,8 +40,12 @@ export abstract class ExecutionRecordRepository {
    * row when it is absent (with the owner and thread the write knows), lock it by its key alone — `SELECT erased_at … WHERE
    * tenant_id = ? AND root_execution_id = ? FOR SHARE` (ADR-0037) —, then test `erased_at` in the row returned. So
    * `markErased` waits for the write or the write sees its mark. A lock that finds no row locks nothing: never skip the seed,
-   * never put `erased_at` in the `WHERE` of the locking read. MongoDB: an upsert that touches the fence document, the
-   * transaction run again on a `WriteConflict` (the ingress and the worker of one tree conflict too, not only an erasure).
+   * never put `erased_at` in the `WHERE` of the locking read. The transaction is READ COMMITTED: under a snapshot taken before
+   * the seed (REPEATABLE READ) the locking read may not see the row; one that returns no row is an error, never "not erased".
+   * MongoDB: an upsert that changes a field of the fence document every time (`$inc: { fenceChecks: 1 }`) — `$setOnInsert` alone
+   * changes nothing on a document that is there, so nothing conflicts and nothing is locked —, the transaction run again on a
+   * `WriteConflict` (the ingress and the worker of one tree conflict too, not only an erasure). The fence row is always the
+   * database's, beside the records: a cluster store (Redis) only mirrors the mark and is never asked here.
    */
   abstract createThread(thread: NewThread): Promise<string>;
   /** Whether the tenant has the thread: another tenant's thread does not exist for it. */

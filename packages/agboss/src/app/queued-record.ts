@@ -1,9 +1,11 @@
+import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { storedStartLine } from "../pii/final-output-mask.js";
 import { checkThreadOwner } from "../run/thread.js";
 import { executionVersions } from "../run/versions.js";
 import type { NewTurn, Turn } from "../turns/index.js";
 import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
+import { isUndecodable, openedQueuedPayload } from "./root-queue-payload.js";
 
 /**
  * The `queued` record of a root accepted into the durable queue (#1614): written once by whoever of the ingress and the
@@ -35,6 +37,21 @@ export async function queuedTurnOf(
     steps: [],
     costUsd: usd(0),
   };
+}
+
+/** The input of a queued row's start, for the task line of a record its ingress never wrote; empty when the payload cannot be read. */
+export async function queuedInputOf(deps: AppDeps, row: QueuedRootExecution): Promise<unknown> {
+  try {
+    const opened =
+      row.payload === null
+        ? undefined
+        : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
+    return opened?.input ?? {};
+  } catch (error) {
+    // a codec this build has no decoder for: only the task line of the record needs the input
+    if (isUndecodable(error)) return {};
+    throw error;
+  }
 }
 
 /** What names a root's thread: its tree, its owner. */
