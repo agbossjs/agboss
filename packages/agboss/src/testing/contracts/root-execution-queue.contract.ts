@@ -11,6 +11,7 @@ import { rootQueueCodecCases } from "./root-execution-queue-codec.cases.js";
 import { rootQueueEdgeCases } from "./root-execution-queue-edge.cases.js";
 import { rootQueuePagingCases } from "./root-execution-queue-paging.cases.js";
 import { rootQueueKeyCases } from "./root-execution-queue-key.cases.js";
+import { rootQueueSlotCases } from "./root-execution-queue-slot.cases.js";
 import { ROOT_QUEUE_WATCH_CASES } from "./root-execution-queue-watch.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
 import type { ContractTarget } from "./instance-context.js";
@@ -218,6 +219,7 @@ export function rootExecutionQueueContract(
   const cases = [
     ...ROOT_QUEUE_CASES,
     ...rootQueueKeyCases(),
+    ...rootQueueSlotCases(),
     ...rootQueueBuildCases(),
     ...rootQueueCodecCases(),
     ...rootQueueEdgeCases(),
