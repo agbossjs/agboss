@@ -10,7 +10,7 @@ export const DIALECT = "bedrock-embeddings";
 const TOKEN_HEADER = "x-amzn-bedrock-input-token-count";
 
 /** What one request returned: its vectors and the tokens it read. */
-export interface Part {
+interface Part {
   readonly vectors: readonly Float32Array[];
   readonly tokens: number | undefined;
 }
