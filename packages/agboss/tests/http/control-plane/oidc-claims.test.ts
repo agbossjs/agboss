@@ -1,0 +1,251 @@
+/**
+ * #1626 (AC2, AC3): what a verified token's claims make of a principal — the actor, its role by the
+ * claim or the issuer's map, the tenants — and the settings read at the start.
+ */
+import { createServer } from "node:http";
+import { describe, expect, it } from "vitest";
+import { ControlPlaneAuthKind } from "../../../src/http/control-plane/auth-result.js";
+import { JwksCache, jwksUriOf } from "../../../src/http/control-plane/jwks-cache.js";
+import {
+  OidcJwtControlPlaneAuthenticator,
+  type OidcJwtControlPlaneOptions,
+} from "../../../src/http/control-plane/oidc-jwt.js";
+import { seconds } from "../../../src/units/index.js";
+import { VirtualClock } from "../../../src/testing/index.js";
+import {
+  AUDIENCE,
+  bearer,
+  ISSUER,
+  JwksServer,
+  signerOf,
+  tokenOf,
+  validClaims,
+} from "./jwt-fixture.js";
+
+const signer = signerOf("ES256", "k1");
+
+async function answerOf(
+  extra: Record<string, unknown>,
+  options: Partial<OidcJwtControlPlaneOptions> = {},
+) {
+  const jwks = await JwksServer.start();
+  try {
+    jwks.keys = [signer.jwk];
+    const clock = new VirtualClock();
+    const auth = new OidcJwtControlPlaneAuthenticator({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      jwksUri: jwks.uri,
+      clock,
+      ...options,
+    });
+    return await auth.authenticate(bearer(tokenOf(signer, validClaims(clock, extra))));
+  } finally {
+    await jwks.stop();
+  }
+}
+
+describe("#1626: the principal of a token", () => {
+  it("takes the actor from sub, the organisation from the named claim, roles and tenants from theirs", async () => {
+    const answer = await answerOf(
+      { roles: "operator", tenants: ["acme", "beta"], org_id: "ops" },
+      { orgIdClaim: "org_id" },
+    );
+    expect(answer).toMatchObject({
+      kind: ControlPlaneAuthKind.Authenticated,
+      principal: {
+        actor: { id: "sre-alice", orgId: "ops" },
+        roles: new Set(["operator"]),
+        allowedTenants: new Set(["acme", "beta"]),
+      },
+    });
+  });
+
+  it("leaves the organisation out when no claim is named, and reads another actor claim", async () => {
+    const answer = await answerOf({ org_id: "ops", email: "a@b.c" }, { actorIdClaim: "email" });
+    expect(answer).toMatchObject({ principal: { actor: { id: "a@b.c" } } });
+    expect(answer).not.toHaveProperty("principal.actor.orgId");
+  });
+
+  it("maps the issuer's role names, ignores others, and unions what a list names", async () => {
+    const roleMap = { "ops-team": ["operator", "viewer"], dpo: "eraser" } as const;
+    const answer = await answerOf(
+      { groups: ["dpo", "ops-team", "random", 7, "admin"] },
+      { rolesClaim: "groups", roleMap },
+    );
+    expect(answer).toMatchObject({
+      principal: { roles: new Set(["eraser", "operator", "viewer"]) },
+    });
+    const inherited = await answerOf({ roles: ["toString", "constructor"] }, { roleMap });
+    expect(inherited).toMatchObject({ kind: ControlPlaneAuthKind.Forbidden });
+  });
+
+  it("without a map, only the four role names are roles", async () => {
+    expect(await answerOf({ roles: ["root", "viewer"] })).toMatchObject({
+      principal: { roles: new Set(["viewer"]) },
+    });
+    expect(await answerOf({ roles: ["root"] })).toEqual({
+      kind: ControlPlaneAuthKind.Forbidden,
+      reason: "the token grants no control-plane role",
+    });
+    expect(await answerOf({ roles: undefined })).toMatchObject({
+      kind: ControlPlaneAuthKind.Forbidden,
+    });
+  });
+
+  it("forbids a token with no tenant, or one that names a tenant that is no key; the default fills a missing claim", async () => {
+    expect(await answerOf({ tenants: undefined })).toEqual({
+      kind: ControlPlaneAuthKind.Forbidden,
+      reason: "the token grants no tenant",
+    });
+    expect(await answerOf({ tenants: [] })).toMatchObject({ kind: ControlPlaneAuthKind.Forbidden });
+    expect(await answerOf({ tenants: ["acme", " x"] })).toMatchObject({
+      kind: ControlPlaneAuthKind.Forbidden,
+    });
+    expect(await answerOf({ tenants: ["acme", 4] })).toMatchObject({
+      kind: ControlPlaneAuthKind.Forbidden,
+    });
+    expect(await answerOf({ tenants: ["acme", "*"] })).toMatchObject({
+      kind: ControlPlaneAuthKind.Forbidden,
+    });
+    expect(await answerOf({ tenants: "acme" })).toMatchObject({
+      principal: { allowedTenants: new Set(["acme"]) },
+    });
+    expect(
+      await answerOf({ tenants: undefined }, { defaultAllowedTenants: ["acme"] }),
+    ).toMatchObject({ principal: { allowedTenants: new Set(["acme"]) } });
+    expect(await answerOf({ tenants: undefined }, { defaultAllowedTenants: "all" })).toMatchObject({
+      principal: { allowedTenants: "all" },
+    });
+    expect(await answerOf({ tenants: ["*"] })).toMatchObject({
+      principal: { allowedTenants: "all" },
+    });
+    expect(await answerOf({ tenants: ["beta"] }, { defaultAllowedTenants: "all" })).toMatchObject({
+      principal: { allowedTenants: new Set(["beta"]) },
+    });
+    expect(
+      await answerOf(
+        { tenants: undefined },
+        { tenantsClaim: "orgs", defaultAllowedTenants: ["acme"] },
+      ),
+    ).toMatchObject({ principal: { allowedTenants: new Set(["acme"]) } });
+    expect(await answerOf({ orgs: ["z"] }, { tenantsClaim: "orgs" })).toMatchObject({
+      principal: { allowedTenants: new Set(["z"]) },
+    });
+  });
+
+  it("refuses an actor that is no key text or no string, and an organisation that is none", async () => {
+    const invalid = {
+      kind: ControlPlaneAuthKind.Unauthenticated,
+      reason: "the credentials are not valid",
+    };
+    expect(await answerOf({ sub: "" })).toMatchObject(invalid);
+    expect(await answerOf({ sub: " alice" })).toMatchObject(invalid);
+    expect(await answerOf({ sub: 42 })).toMatchObject(invalid);
+    expect(await answerOf({ sub: undefined })).toMatchObject(invalid);
+    expect(await answerOf({ org_id: "o\u0000" }, { orgIdClaim: "org_id" })).toMatchObject(invalid);
+    expect(await answerOf({ org_id: 5 }, { orgIdClaim: "org_id" })).toMatchObject(invalid);
+  });
+});
+
+describe("#1626: the settings of the OIDC authenticator", () => {
+  const options = {
+    issuer: ISSUER,
+    audience: AUDIENCE,
+    jwksUri: "https://issuer.example.test/jwks",
+  };
+
+  it("reads an EnvRef from the environment, and fails the start when it is unset or empty", () => {
+    const ref = (variable: string) => ({ variable }) as never;
+    const env = { ISS: ISSUER, AUD: AUDIENCE, URI: "https://issuer.example.test/jwks", EMPTY: "" };
+    expect(
+      () =>
+        new OidcJwtControlPlaneAuthenticator({
+          issuer: ref("ISS"),
+          audience: ref("AUD"),
+          jwksUri: ref("URI"),
+          env,
+        }),
+    ).not.toThrow();
+    expect(
+      () => new OidcJwtControlPlaneAuthenticator({ ...options, issuer: ref("MISSING"), env }),
+    ).toThrow("issuer has no value: the variable MISSING is not set");
+    expect(
+      () => new OidcJwtControlPlaneAuthenticator({ ...options, audience: ref("EMPTY"), env }),
+    ).toThrow("audience has no value");
+    expect(() => new OidcJwtControlPlaneAuthenticator({ ...options, issuer: "" })).toThrow(
+      "issuer is empty",
+    );
+  });
+
+  it.each([
+    "http://issuer.example.test/jwks",
+    "ftp://127.0.0.1/jwks",
+    "https://user:pass@issuer.example.test/jwks",
+    "not a url",
+    "/relative",
+  ])("refuses the key set URL %s", (uri) => {
+    expect(() => jwksUriOf(uri)).toThrow("[control.jwks-uri-insecure]");
+  });
+
+  it("takes https, and http only to this machine", () => {
+    expect(jwksUriOf("https://issuer.example.test/jwks")).toBe("https://issuer.example.test/jwks");
+    for (const host of ["localhost", "127.0.0.1", "[::1]"])
+      expect(jwksUriOf(`http://${host}:9/jwks`)).toBe(`http://${host}:9/jwks`);
+  });
+});
+
+describe("#1626: the key set's transport", () => {
+  it("follows no redirect and gives up on a server that never answers, on the clock", async () => {
+    const redirect = createServer((_req, res) =>
+      res.writeHead(302, { location: "http://127.0.0.1:1/x" }).end(),
+    );
+    await new Promise<void>((resolve) => redirect.listen(0, "127.0.0.1", resolve));
+    const address = redirect.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    const clock = new VirtualClock();
+    const cache = (uri: string, fetcher: typeof fetch) =>
+      new JwksCache({
+        uri,
+        clock,
+        ttl: seconds(60),
+        refreshGap: seconds(10),
+        fetchTimeout: seconds(5),
+        fetch: fetcher,
+      });
+    await expect(
+      cache(`http://127.0.0.1:${String(port)}/jwks`, fetch).keysFor(undefined),
+    ).rejects.toThrow("could not be fetched");
+    redirect.close();
+    const hanging: typeof fetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    const pending = cache("http://127.0.0.1:1/jwks", hanging).keysFor(undefined);
+    const outcome = expect(pending).rejects.toThrow("could not be fetched");
+    await clock.advance(seconds(5));
+    await outcome;
+  });
+
+  it("asks the issuer once for callers that arrive together", async () => {
+    const jwks = await JwksServer.start();
+    try {
+      jwks.keys = [signer.jwk];
+      const clock = new VirtualClock();
+      const cache = new JwksCache({
+        uri: jwks.uri,
+        clock,
+        ttl: seconds(60),
+        refreshGap: seconds(10),
+        fetchTimeout: seconds(5),
+        fetch,
+      });
+      const [first, second] = await Promise.all([cache.keysFor("k1"), cache.keysFor("k1")]);
+      expect(first).toHaveLength(1);
+      expect(second).toHaveLength(1);
+      expect(jwks.requests).toBe(1);
+    } finally {
+      await jwks.stop();
+    }
+  });
+});

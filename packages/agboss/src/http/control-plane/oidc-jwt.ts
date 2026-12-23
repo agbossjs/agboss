@@ -1,0 +1,103 @@
+import type { EnvRef } from "../../environments/env-ref.js";
+import { Clock, systemClock } from "../../infrastructure/clock.js";
+import { minutes, seconds, type Milliseconds } from "../../units/index.js";
+import type { HttpAuthRequest } from "../http-auth.js";
+import {
+  type ControlPlaneAuthenticatorHandler,
+  type ControlPlaneAuthResult,
+} from "./auth-result.js";
+import { bearerTokenOf, invalidToken, missingToken } from "./bearer-header.js";
+import { textOf } from "./config-value.js";
+import { JWKS_DEFAULTS, JwksCache, jwksUriOf } from "./jwks-cache.js";
+import { isKeyFor, isSignedBy, parseJwt, publicKeyOf } from "./jws.js";
+import { principalOf, type ClaimsPolicy } from "./oidc-claims.js";
+import type { ControlPlaneRole } from "./types.js";
+
+/**
+ * `OidcJwtControlPlaneAuthenticator` (#1626, ADR-0047): `Authorization: Bearer <jwt>` verified against
+ * the issuer's JWKS with `node:crypto` alone — an asymmetric algorithm only (RS256/384/512, PS256,
+ * ES256/384, EdDSA; `none` and `HS*` are refused), `iss`, `aud`, a required `exp`, `nbf`, a clock
+ * tolerance on the application's `Clock`. Every refusal says the same thing: nothing of the token
+ * (its claims, its key id, why) reaches the caller or a log.
+ */
+
+/** `new OidcJwtControlPlaneAuthenticator({ … })`. */
+export interface OidcJwtControlPlaneOptions {
+  readonly issuer: string | EnvRef<string>;
+  readonly audience: string | EnvRef<string>;
+  readonly jwksUri: string | EnvRef<string>;
+  /** The claim of the actor's id; default `"sub"`. */
+  readonly actorIdClaim?: string;
+  /** The claim of `PauseActor.orgId` (`"org_id"`); none by default. */
+  readonly orgIdClaim?: string;
+  /** The claim of the role, a string or a list; default `"roles"`. */
+  readonly rolesClaim?: string;
+  /** The issuer's role names as control-plane roles; without it the claim names the roles themselves. */
+  readonly roleMap?: Readonly<Record<string, ControlPlaneRole | readonly ControlPlaneRole[]>>;
+  /** The claim of the tenants, `"*"` or a list; default `"tenants"`. */
+  readonly tenantsClaim?: string;
+  /** The tenants of a token whose claim names none; with neither, such a token is forbidden. */
+  readonly defaultAllowedTenants?: "all" | readonly string[];
+  /** How far a clock may differ from the issuer's; default `seconds(30)`. */
+  readonly clockTolerance?: Milliseconds;
+  /** How long the keys are kept; default `minutes(15)`. An unknown `kid` renews them at most once in `seconds(10)`. */
+  readonly jwksCacheTtl?: Milliseconds;
+  /** The framework's time (a test's `VirtualClock`); the system's by default. */
+  readonly clock?: Clock;
+  /** Where settings given as `EnvRef`s are read; the process's by default. */
+  readonly env?: NodeJS.ProcessEnv;
+  /** The transport of the JWKS request; global `fetch` by default. */
+  readonly fetch?: typeof fetch;
+}
+
+/** Verifies an OIDC access token as a control-plane principal. */
+export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticatorHandler {
+  readonly #policy: ClaimsPolicy;
+  readonly #keys: JwksCache;
+  readonly #clock: Clock;
+
+  constructor(options: OidcJwtControlPlaneOptions) {
+    const env = options.env ?? process.env;
+    this.#clock = options.clock ?? systemClock;
+    this.#policy = {
+      issuer: textOf("issuer", options.issuer, env),
+      audience: textOf("audience", options.audience, env),
+      actorIdClaim: options.actorIdClaim ?? "sub",
+      orgIdClaim: options.orgIdClaim,
+      rolesClaim: options.rolesClaim ?? "roles",
+      roleMap: options.roleMap,
+      tenantsClaim: options.tenantsClaim ?? "tenants",
+      defaultAllowedTenants: options.defaultAllowedTenants,
+      toleranceSeconds: (options.clockTolerance ?? seconds(30)) / 1000,
+    };
+    this.#keys = new JwksCache({
+      uri: jwksUriOf(textOf("jwksUri", options.jwksUri, env)),
+      clock: this.#clock,
+      ttl: options.jwksCacheTtl ?? minutes(15),
+      refreshGap: JWKS_DEFAULTS.refreshGap,
+      fetchTimeout: JWKS_DEFAULTS.fetchTimeout,
+      fetch: options.fetch ?? globalThis.fetch,
+    });
+  }
+
+  async authenticate(request: HttpAuthRequest): Promise<ControlPlaneAuthResult> {
+    const bearer = bearerTokenOf(request.http);
+    if (bearer === "none") return missingToken();
+    const jwt = bearer === "invalid" ? undefined : parseJwt(bearer.token);
+    if (jwt === undefined) return invalidToken();
+    const kid = jwt.header.kid;
+    if (kid !== undefined && typeof kid !== "string") return invalidToken();
+    const candidates = (await this.#keys.keysFor(kid)).filter((key) =>
+      isKeyFor(key, jwt.algorithm),
+    );
+    // no `kid` names a key only when the issuer has one key that could have signed
+    if (candidates.length === 0 || (kid === undefined && candidates.length > 1))
+      return invalidToken();
+    const isSigned = candidates.some((candidate) => {
+      const key = publicKeyOf(candidate);
+      return key !== undefined && isSignedBy(jwt, key);
+    });
+    if (!isSigned) return invalidToken();
+    return principalOf(jwt.claims, this.#policy, this.#clock.now().getTime() / 1000);
+  }
+}
