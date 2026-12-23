@@ -118,6 +118,12 @@ export const applicationWarningsOf = (
   assembled: AssembledApplication,
 ): readonly AssemblyWarning[] => assemblyWarningsOf(assembled);
 
+const pauseListenersOf = (assembled: AssembledApplication): readonly DescribedPauseListener[] =>
+  listenersOf(assembled.providers).flatMap((cls) => {
+    const meta = channelListenerOf(cls);
+    return meta === undefined ? [] : [{ name: meta.name, includePauseIds: meta.includePauseIds }];
+  });
+
 /** The application, described from its assembly. */
 export function describedApplicationOf(assembled: AssembledApplication): ApplicationFacts {
   const names = new Map<Class, string>(
@@ -159,10 +165,7 @@ export function describedApplicationOf(assembled: AssembledApplication): Applica
       ),
     ),
     observers: assembled.observers.map(tokenName),
-    pauseListeners: listenersOf(assembled.providers).flatMap((cls) => {
-      const meta = channelListenerOf(cls);
-      return meta === undefined ? [] : [{ name: meta.name, includePauseIds: meta.includePauseIds }];
-    }),
+    pauseListeners: pauseListenersOf(assembled),
     ...(assembled.schedules.length === 0 ? {} : { schedules: describedSchedulesOf(assembled) }),
     warnings: applicationWarningsOf(assembled).map(warningText),
     ...(assembled.maxConcurrentSteps === undefined

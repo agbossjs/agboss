@@ -13,6 +13,7 @@ import {
   KEY,
   recordIn,
 } from "./schedule-data.js";
+import { scheduleClaimCases } from "./schedule-claim.cases.js";
 import { scheduleDeclareCases } from "./schedule-declare.cases.js";
 import { scheduleFireCases } from "./schedule-fire.cases.js";
 
@@ -86,7 +87,8 @@ export function scheduleContract(target: ContractTarget<ScheduleRepository>): vo
     target,
     [
       { title: "declarations", cases: scheduleDeclareCases() },
-      { title: "claims and fires", cases: scheduleFireCases() },
+      { title: "claims", cases: scheduleClaimCases() },
+      { title: "fires", cases: scheduleFireCases() },
       { title: "erasure", cases: ERASURE_CASES },
     ],
     pingOf,

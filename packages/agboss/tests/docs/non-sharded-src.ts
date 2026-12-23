@@ -1307,6 +1307,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [
     "src/public/app.ts",
+    "src/public/schedules.ts",
     "src/public/build-store-types.ts",
     "src/public/execution-roles.ts",
     "src/public/root-queue.ts",

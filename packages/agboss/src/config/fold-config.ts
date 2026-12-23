@@ -20,7 +20,6 @@ import {
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
 import type { FilePolicyOverlay } from "../files/file-policy.js";
-import type { ScheduleOverlay } from "../schedules/schedule-overlay.js";
 import type {
   A2AAgentOverlay,
   A2AEndpointOverlay,
@@ -94,7 +93,7 @@ export interface FoldedConfig {
   readonly a2aAgents: Readonly<Record<string, A2AAgentOverlay>>;
   readonly mcpServers: Readonly<Record<string, McpServerOverlay>>;
   /** What each `@Schedule` does by its name, the profiles folded. */
-  readonly schedules: Readonly<Record<string, ScheduleOverlay>>;
+  readonly schedules: ReturnType<typeof schedulesOf>;
   /** What each `@Channel` changes by its name (`ttl`, `timeout`), the profiles folded. */
   readonly channels: Readonly<Record<string, ChannelOverlay>>;
   /** How long the pauses of each `@ToolApproval` / `@ExternalTask` wait, by name, the profiles folded. */

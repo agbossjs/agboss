@@ -69,7 +69,8 @@ async function violationsOf(
     (thrown: unknown) => thrown,
   );
   if (error === undefined) return [];
-  if (!(error instanceof ConfigError.GraphRules)) throw error;
+  if (!(error instanceof ConfigError.GraphRules))
+    throw new Error("the assembly failed for another reason", { cause: error });
   return error.violations.map((found) => `[${found.code}] ${found.message}`);
 }
 
@@ -88,7 +89,9 @@ describe("#1615: what a schedule is", () => {
   });
 
   it("an undecorated class and a second schedule of one name are refused together", async () => {
-    class Bare {}
+    class Bare {
+      readonly isDecorated = false;
+    }
     const found = await violationsOf([Bare, scheduleOf(), scheduleOf()]);
 
     expect(found).toEqual([
@@ -148,7 +151,9 @@ describe("#1615: the cadence", () => {
 
 describe("#1615: the start and its input", () => {
   it("a start no workflow of the application has is refused", async () => {
-    class Elsewhere {}
+    class Elsewhere {
+      readonly isListed = false;
+    }
 
     expect(await one({ start: Elsewhere })).toContain("[schedule.start-unlisted]");
   });

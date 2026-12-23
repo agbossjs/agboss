@@ -35,6 +35,8 @@ import {
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { erasedByMap } from "./sqlite-erase-by-map.js";
 import {
+  firedExecutionOf,
+  savedFire,
   savedSchedule,
   scheduleRowAt,
   scheduleRowOf,
@@ -141,13 +143,8 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     return this.#step((): ReserveFireOutcome => {
       const row = this.#heldBy(claim);
       if (row === undefined) return { kind: "claim-lost" };
-      const fired = this.connection.database
-        .prepare(
-          "SELECT execution_id FROM agboss_schedule_fires WHERE application_name = ? AND schedule_name = ? AND slot_at = ?",
-        )
-        .get(claim.application, claim.schedule, fire.slotAt.getTime());
-      if (fired !== undefined)
-        return { kind: "already-fired", executionId: String(fired.execution_id) };
+      const executionId = firedExecutionOf(this.connection.database, claim, fire.slotAt);
+      if (executionId !== undefined) return { kind: "already-fired", executionId };
       const next = reservedRow(row, fire);
       if (next === undefined) return { kind: "stopped" };
       this.#save(next);
@@ -163,20 +160,7 @@ export class SqliteScheduleRepository extends ScheduleRepository {
       const row = this.#heldBy(claim);
       if (row === undefined) return "claim-lost";
       const { fired } = evaluation;
-      if (fired !== undefined)
-        this.connection.database
-          .prepare(
-            `INSERT INTO agboss_schedule_fires (application_name, schedule_name, slot_at, tenant_id, execution_id, fired_at)
-             VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (application_name, schedule_name, slot_at) DO NOTHING`,
-          )
-          .run(
-            claim.application,
-            claim.schedule,
-            fired.slotAt.getTime(),
-            row.record.tenantId,
-            fired.executionId,
-            fired.firedAt.getTime(),
-          );
+      if (fired !== undefined) savedFire(this.connection.database, row.record, fired);
       this.#save(evaluatedRow(row, evaluation));
       return "committed";
     });

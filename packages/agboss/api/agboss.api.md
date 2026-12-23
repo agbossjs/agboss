@@ -10271,6 +10271,11 @@ export enum ScheduleCalendarPolicy {
 }
 
 // @public
+export type ScheduleClassOf<TStart extends Class> = ScheduleInputBuilder<TStart> | {
+    readonly buildInput?: never;
+};
+
+// @public
 export interface ScheduleInputBuilder<TStart extends Class> {
     buildInput(tick: ScheduleTick): ExecutionInputOf<InstanceType<TStart>> | Promise<ExecutionInputOf<InstanceType<TStart>>>;
 }
@@ -10327,6 +10332,12 @@ export interface ScheduleOverlay {
     // (undocumented)
     readonly whenNonWorking?: ScheduleCalendarPolicy | undefined;
 }
+
+// @public
+export type ScheduleRuleCode = "schedule.not-a-schedule" | "schedule.duplicate-name" | "schedule.start-unlisted" | "schedule.cron-invalid" | "schedule.cron-unreachable" | "schedule.timezone-required" | "schedule.timezone-invalid" | "schedule.interval-invalid" | "schedule.input-missing" | "schedule.input-conflict" | "schedule.input-invalid" | "schedule.misfire-grace-invalid" | "schedule.calendar-search-window-invalid" | "schedule.misfire-grace-too-short-for-scale-to-zero";
+
+// @public
+export type ScheduleTenantOf<TInstance> = [StartTenantOf<TInstance>] extends [never] ? TenantValues : ContextValues<StartTenantOf<TInstance>>;
 
 // @public
 export interface ScheduleTick {

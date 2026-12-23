@@ -3,7 +3,7 @@ import { z } from "zod";
 import { readStoredRow } from "../../core/stored-json.js";
 import { ScheduleOverlapPolicy } from "../../schedules/schedule-policies.js";
 import type { ScheduleRow } from "../schedule-row.js";
-import type { ScheduleKey } from "../schedule-store-types.js";
+import type { ScheduleEvaluation, ScheduleKey } from "../schedule-store-types.js";
 
 /**
  * The schedules and their fires on the application's SQLite file (#1615). Pure additions to the file a 0.1.3 build opens:
@@ -164,4 +164,39 @@ export function scheduleRowAt(
     .prepare("SELECT * FROM agboss_schedules WHERE application_name = ? AND schedule_name = ?")
     .get(application, schedule);
   return row === undefined ? undefined : scheduleRowOf(row);
+}
+
+/** The execution the ledger names for a slot; `undefined` = the slot never fired. */
+export function firedExecutionOf(
+  database: DatabaseSync,
+  { application, schedule }: ScheduleKey,
+  slotAt: Date,
+): string | undefined {
+  const row = database
+    .prepare(
+      "SELECT execution_id FROM agboss_schedule_fires WHERE application_name = ? AND schedule_name = ? AND slot_at = ?",
+    )
+    .get(application, schedule, slotAt.getTime());
+  return row === undefined ? undefined : String(row.execution_id);
+}
+
+/** Writes a slot's fire in the ledger; the first of a slot stays. */
+export function savedFire(
+  database: DatabaseSync,
+  { application, schedule, tenantId }: ScheduleRow["record"],
+  fired: NonNullable<ScheduleEvaluation["fired"]>,
+): void {
+  database
+    .prepare(
+      `INSERT INTO agboss_schedule_fires (application_name, schedule_name, slot_at, tenant_id, execution_id, fired_at)
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (application_name, schedule_name, slot_at) DO NOTHING`,
+    )
+    .run(
+      application,
+      schedule,
+      fired.slotAt.getTime(),
+      tenantId,
+      fired.executionId,
+      fired.firedAt.getTime(),
+    );
 }
