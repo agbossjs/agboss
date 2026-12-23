@@ -282,13 +282,15 @@ records (the checkpoint, the task's output) — silently up to 64 KB, with the w
 `LocalDiskFileRepository`, `S3FileRepository` — a bucket
 every instance reaches, on plain `fetch` with Signature Version 4 — both take their settings only from the
 application's `@ObjectStorage` (`LocalDiskDriver({ directory })`, `S3Driver({ bucket, region?, endpoint?, prefix?,
-accessKeyId?, secretAccessKey? })`, each a text or an `env(…)` / `secret(…)` reference); every key within S3's 255-byte segments and 1024-byte keys for every valid id — a long id in pieces, one past 300 characters as its digest —, a file's metadata in its object's body, the S3 `prefix` at most 87 bytes (#904, #1316) —, or your own, proved by
+auth?, accessKeyId?, secretAccessKey?, sessionToken? })`, each a text or an `env(…)` / `secret(…)` reference); every key within S3's 255-byte segments and 1024-byte keys for every valid id — a long id in pieces, one past 300 characters as its digest —, a file's metadata in its object's body, the S3 `prefix` at most 87 bytes (#904, #1316) —, or your own, proved by
 `fileContract`); on leases the instances share, one host's store with files above 256 KB is
 `[a2a.file-store-not-shared]`. A task's files are its own: a step reads no other task's, a task's
 artifact serves only its own. They are removed `@FilePolicy({ ttl })` after
 the task's execution (its whole tree) has ended (`hours(24)` by default, `Ttl.Forever`: never) — never while it runs or
 waits, however long an `INPUT_REQUIRED` task is paused. `Files.save({ ttl })` may keep one file
-for less, never for more.
+for less, never for more. A file saved with a `ttl` after its task's tree has ended ages from the tree's first end (`completedAt + ttl`), on every store, a bucket's too (#1400).
+
+**An S3 bucket's keys (#1400).** `S3Driver({ auth: AwsAuth.iam() })` signs as the role the workload runs as — EKS Pod Identity, IRSA, the ECS task role, the EC2 instance profile, or the keys of the process's variables — with `x-amz-security-token` and no `AWS_ACCESS_KEY_ID` secret to set ([Model providers](Model-providers#cloud-auth-awsauth-azureauth-gcpauth-1618)); keys the bucket refuses as `ExpiredToken` are renewed and the request goes once more. `auth` is not given with `accessKeyId`, `secretAccessKey` or `sessionToken`: `AwsAuth.credentials({ … })` carries those. An erasure of an owner, a thread or a tenant removes the bucket's `completed/`, `completion/` and `expires/` index objects with the files.
 
 **The client.** `execute(input)` sends `FileDto.fromBytes(bytes, { mediaType, filename })`
 (a `raw` part) or `FileDto.fromUrl(url, …)` (a `url` part) in an input's file fields, a

@@ -61,7 +61,8 @@ S8:
   model.missing-provider model.price-invalid pause.incompatible-escalation-target pii.not-a-policy
   pii.secret-required rag.not-a-reranker storage.cluster-needs-durable-lease-store
   storage.database-required storage.driver-invalid storage.not-a-storage storage.providers-conflict
-  storage.retention-conflict storage.secret-shared store.data-map-missing
+  storage.object-driver-needs-database storage.retention-conflict storage.secret-shared
+  store.data-map-missing
   tool-interceptor.not-an-interceptor
   tool-interceptor.target-not-a-tool tool-interceptor.unresolved-tool workflow.file-policy-required
 S9:

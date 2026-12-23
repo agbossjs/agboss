@@ -82,7 +82,11 @@ function filesOf(folder: string): readonly RawRow[] {
 }
 
 /** The SQLite target: one file per test, and the local-disk file store beside it in the same temporary folder. */
-export const sqliteErasureTarget = (): ErasureContractTarget => {
+export const sqliteErasureTarget = (
+  /** The file store over the world's folder, when it is not the folder store itself (#1400). */
+  filesIn: (directory: string) => FileRepository = (directory) =>
+    new LocalDiskFileRepository({ kind: "local-disk", directory }),
+): ErasureContractTarget => {
   let path = temporarySqlitePath();
   return {
     name: "SQLite",
@@ -106,7 +110,7 @@ export const sqliteErasureTarget = (): ErasureContractTarget => {
           executionTrees: new SqliteExecutionTreeRepository(connection),
           checkpointer: new SqliteCheckpointSaver(connection),
           meshRequests: new SqliteMeshRequestRepository(connection),
-          a2aFiles: new LocalDiskFileRepository({ kind: "local-disk", directory: folder }),
+          a2aFiles: filesIn(folder),
           a2aTasks: new SqliteA2ATaskRepository(connection),
           a2aDirectMessages: new SqliteA2ADirectMessageRepository(connection),
           executionHistory: new SqliteExecutionHistoryRepository(connection),

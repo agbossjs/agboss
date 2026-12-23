@@ -153,7 +153,7 @@ The cases that need the application's layer run over the same stores: the `Order
 host's clock steps back (its out-of-order sentinel must carry the run's tenant and be erased with it), an undo that has not drained
 (the request fails closed with nothing erased and its block kept; `abandonUndo` goes on and names the tree; a request asked again
 after the undo drained completes by itself), and the cancel mark a lease take reads (#1238: a read that fails is an error at a take,
-none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The in-memory
+none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The S3 file store's proof is its bucket's raw keys: an erasure of an owner, a thread or a tenant leaves no `files/`, `owners/`, `completion/`, `completed/` or `expires/` object of the erased, an owner that completed with no file left too (#1400). The in-memory
 stores have no raw-row reader: their state is private (the record store is an in-memory SQLite database), so `erasure (in-memory)` is
 not offered; the SQLite file is the proof for the core.
 
