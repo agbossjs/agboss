@@ -13,8 +13,12 @@ import type { OpenedRoot } from "./enqueue-row.js";
  * it, a worker may have claimed it —: what fails after it is logged and left to the worker, which writes it itself.
  */
 
-/** Deletes the blobs `enqueue` offloaded for a root that was not queued: best effort, the sweep of orphans is the net. */
+/**
+ * Deletes the blobs `enqueue` offloaded for a root that was not queued: best effort, the sweep of orphans is the net. Those of a
+ * reserved id stay: another call may have queued this very root with them (#1609), its transport deletes them once it is over.
+ */
 export async function droppedBlobs(parts: EnqueueParts, root: OpenedRoot): Promise<void> {
+  if (root.isReserved) return;
   try {
     await parts.deps.container
       .get(FileRepository)
@@ -31,7 +35,7 @@ export const isKeyed = (root: OpenedRoot): boolean => root.row.idempotencyKeyDig
  * The refusal of a save whose outcome stayed unknown. The row may be there, or land later, so its files stay. Without a key
  * nobody else can hold the root: its tree gets the durable cancel mark, which a worker reads before the first step, so the
  * refused root never runs beside the caller's retry. With a key a replay may have been answered it: no mark, the retry under
- * the key finds the root or queues it.
+ * the key finds the root or queues it. A reserved id is another call's as well: its transport says whether it is over.
  */
 async function refusedUnknown(
   parts: EnqueueParts,
@@ -45,7 +49,7 @@ async function refusedUnknown(
     `whether root ${executionId} was queued is unknown; its enqueue is refused: ${String(error)}`,
     about,
   );
-  if (isKeyed(root)) throw error;
+  if (isKeyed(root) || root.isReserved) throw error;
   try {
     const { writeCancelRequest } = await lazyLoad(import("./cancel-requests.js"));
     await writeCancelRequest(

@@ -87,7 +87,20 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    lease at token 1 (no false `Takeover` row), moves the record `queued -> running` with a compare-and-set under the lease, emits
    `onExecutionStart` and runs the first pass. A lost lease puts the row back (`requeueIfClaimed`); the sweep requeues a `Running` row
    whose record is still `queued` and whose claim is older than a lease, and ends a row whose record is over or at rest
-   (`completeIfClaimed`). Once the record is `running` or `paused` the recovery sweep owns the tree.
+   (`completeIfClaimed`). A root has *begun* once its tree has a checkpoint: a step runs only after the checkpoint before it is saved
+   (`durability: "sync"`). Before that the queue owns the root, whatever its record says; after it the recovery sweep owns the tree
+   (#1609). A slow store therefore never fails a root that ran no step:
+
+   | A worker stops, or a store call is given up on | What is left | Who goes on |
+   | --- | --- | --- |
+   | after the claim, before the record's move | row `Running`, record `queued` or none | the sweep requeues the row once the claim is older than a lease |
+   | the move to `running` is given up on, not applied | record `queued` | the worker puts the row back at once |
+   | the move is given up on, applied (or applied later) | record `running`, no checkpoint | the worker puts the row back; the next claimer takes the lease, sees no checkpoint and begins the root |
+   | after the move, before the first checkpoint | the same, row `Running` | the recovery sweep takes the free lease and puts the row back; it no longer fails the root as having nothing to continue |
+   | the first checkpoint is given up on, applied | record `running`, a checkpoint | the recovery sweep continues the tree |
+
+   The root is begun only by the holder of its tree's lease, so a row put back never starts it twice. An error that is an answer (a
+   refused budget, a store that says no) still ends the root failed.
 10. **The build gate.** The row carries the enqueuing build (`buildId`, `snapshotHash`, `buildSequence`); a worker claims it only if its
     own build may start the workflow and start (R11, ADR-0043), so an older or incompatible build never takes a root it cannot run.
 11. **GDPR.** `ROOT_EXECUTION_QUEUE_DATA_MAP`: a keyed row's payload is tombstoned (`erased = 1`) and kept until its key expires, so a
@@ -96,6 +109,17 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 12. **A2A.** On an `Ingress` instance `a2aHttpListener` queues each task under `withReservedExecutionId(task.taskId)` and a follow-up
     with `app.enqueueResume`; a worker's projection moves the task. A skill with `A2AReply.Message` needs a run made where it is
     answered, so the listener of an `Ingress` instance is not created for it (`ConfigError.Option`, `[a2a.message-skill-on-ingress]`).
+    The task's id is kept before its root's row is saved, so an id that is kept is no proof of a queued root (#1609):
+
+    | The accept stops | A resend of the message | The task without a resend |
+    | --- | --- | --- |
+    | before the id is kept | queues the root | `Failed` (`a2a.start-lost`) after the start timeout |
+    | after the id, before the row | queues the root under the same id: the queue saves a root once by its id, whoever is first | the same |
+    | after the row, before the record | finds the row, writes the record | waits as queued; a worker writes the record |
+    | after the record | changes nothing | waits as queued |
+
+    A task that is answered as over (canceled, start lost, refused) has its tree's cancel mark first: a root queued under its id by an
+    accept that thaws later ends before its first step. A refused accept deletes the root's files only once the root cannot run.
 13. **Observability and the CLI.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` (cluster gauges: aggregate
     with `max`); `agboss run --enqueue` and `agboss dev --role <all|ingress|api|worker>`.
 

@@ -7,6 +7,7 @@ import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { withTreeOrigin } from "./tree-origin.js";
 import type { TreeMoves } from "./tree-moves.js";
+import { isLeftToQueue, type UnbegunRootParts } from "./unbegun-root.js";
 
 /**
  * Continues one `running` root of this workflow (#265 S30) when its lease is free; `signal` stops
@@ -23,6 +24,8 @@ export interface RecoverRootParts {
   readonly policy: IncompatibleResumePolicy | undefined;
   /** The instance's build, for the relation with the one that wrote the checkpoint (#1465); absent: the 0.1.1 rule. */
   readonly ownBuild?: OwnBuild | undefined;
+  /** The durable queue and the leases: a root of the queue that never began is started by a claim, not recovered (#1609). */
+  readonly cancel: Pick<UnbegunRootParts, "rootQueue" | "leases">;
 }
 
 /**
@@ -33,7 +36,7 @@ export interface RecoverRootParts {
  * thread's.
  */
 export const recoverRootOf =
-  ({ deps, moves, current, policy, ownBuild }: RecoverRootParts): RecoverRoot =>
+  ({ deps, moves, current, policy, ownBuild, cancel }: RecoverRootParts): RecoverRoot =>
   async (record, signal) => {
     const { runId, threadId, tenantId } = record;
     if (runId === null) return;
@@ -43,6 +46,8 @@ export const recoverRootOf =
     // a cancel requested, or an undo begun, while its holder was down: ended at once, whatever
     // config it started on (#360, #340 PR 4)
     if (await moves.endIfEnding(interrupted)) return;
+    const { rootQueue, leases } = cancel;
+    if (await isLeftToQueue({ deps, rootQueue, leases }, interrupted)) return;
     const started = {
       workflowVersion: record.configVersion ?? "",
       configHash: record.configHash ?? "",

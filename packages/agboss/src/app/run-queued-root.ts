@@ -1,5 +1,6 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { StoreError } from "../core/error-families/store-errors.js";
 import { unreadableFor } from "./queued-unreadable.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
@@ -15,12 +16,14 @@ import { isCancelMarked } from "./cancel-marks.js";
 import { endCancelled, type CancelParts } from "./cancel-requests.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
+import { errorOfClass } from "./handed-over-error.js";
 import { ensuredQueuedRecord } from "./queued-record.js";
 import { openedQueuedPayload } from "./root-queue-payload.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoves, TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
+import { isUnbegun } from "./unbegun-root.js";
 
 /**
  * A root claimed from the durable queue, run on this instance (#1614, ADR-0045): what a root worker does with a row it
@@ -29,10 +32,12 @@ import { ExecutionStatus } from "./types.js";
  *   2. the thread and the `queued` record exist, idempotently — the ingress may have died after the queue row, or the worker
  *      may be faster than the ingress; a thread of another owner is never adopted;
  *   3. the tree's lease, taken at once or not at all: a taken one puts the row back in the queue;
- *   4. the record moves `queued → running` by compare-and-set under the lease (never an append: one record per run);
+ *   4. the record moves `queued → running` by compare-and-set under the lease (never an append: one record per run); one that is
+ *      `running` already with no checkpoint was moved by a worker that never began it (`unbegun-root.ts`), and is begun here;
  *   5. a cancel or a stop that landed while the row was queued or claimed ends the root before its first step;
  *   6. otherwise the first pass runs through `moves.first` under that lease, on the id the ingress claimed.
- * The caller writes the queue row's end from the answer.
+ * The caller writes the queue row's end from the answer. A store call of unknown outcome before the root began never fails it
+ * (#1609): the row goes back to the queue. The move it gave up on may have landed, or land later: step 4 takes both.
  */
 
 /** What the worker does with the queue row after it ran. */
@@ -41,6 +46,8 @@ export type QueuedRootEnd =
   | { readonly kind: "ended"; readonly status: ExecutionRecordStatus }
   /** The tree's lease is another's: the row goes back to the queue. */
   | { readonly kind: "locked" }
+  /** A store did not answer in time before the root began: no step ran, the row goes back to the queue (#1609). */
+  | { readonly kind: "unstarted" }
   /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
   | { readonly kind: "unreadable" };
 
@@ -61,6 +68,9 @@ const STATUS_OF: Readonly<Record<ExecutionStatus, ExecutionRecordStatus>> = {
   [ExecutionStatus.Stopped]: ExecutionRecordStatus.Stopped,
   [ExecutionStatus.Cancelled]: ExecutionRecordStatus.Cancelled,
 };
+
+/** A record's status is text: it may be compared with this. */
+const RUNNING: string = ExecutionRecordStatus.Running;
 
 const failed: QueuedRootEnd = { kind: "ended", status: ExecutionRecordStatus.Failed };
 
@@ -175,6 +185,15 @@ async function preparedRoot(
   }
 }
 
+/** Whether the record a compare-and-set from `queued` did not move is `running` for a root that never began. */
+const isMovedUnbegun = async (deps: AppDeps, state: TreeState): Promise<boolean> =>
+  (await rootRecordOf(deps, state))?.status === RUNNING && (await isUnbegun(deps, state));
+
+/** Whether a store call of unknown outcome is behind `error`: it was given up on, or its answer was lost. */
+const isStoreUnanswered = (error: unknown): boolean =>
+  errorOfClass(error, StoreError.CallTimeout) !== undefined ||
+  errorOfClass(error, StoreError.OutcomeUnknown) !== undefined;
+
 /** Steps 4 to 6 under the held lease: the record moved, a mark found, or the first pass run. */
 async function runUnderLease(
   parts: QueuedRootParts,
@@ -201,8 +220,9 @@ async function runUnderLease(
     running,
     context,
   );
-  // a cancel or the recovery moved it first: what they made of it is the row's end
-  if (!moved) return endOfMoved(parts, state);
+  // a cancel or the recovery moved it first: what they made of it is the row's end — but for a move of a worker that never
+  // began the root: this worker holds the lease, and begins it
+  if (!moved && !(await isMovedUnbegun(deps, state))) return endOfMoved(parts, state);
   await deps.observer.onExecutionStart(executionEventAt(state, deps));
   if (await isCancelMarked(leases, treeOf(state))) return endedByMark(parts, state, lease);
   const begun = { start: row.start, input, threadId };
@@ -234,6 +254,8 @@ export const queuedRootRunnerOf =
         isHandedOverAway = true;
         return undefined;
       }
+      if (isStoreUnanswered(error) && (await isUnbegun(parts.deps, prepared.state)))
+        return { kind: "unstarted" };
       // a failure of the pass is recorded by it; one before the pass (the budgets) ends the record here
       await failedStart(parts, prepared.state, error);
       return failed;

@@ -3,9 +3,7 @@ import { keyTextRuleOf } from "../core/errors.js";
 import { definedOf } from "../infrastructure/clock.js";
 import { checkedCallerId, treeRead } from "../flow/context/context-values.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
-import { runConfig } from "../run/paused.js";
 import { NotPausedError } from "../run/resume-agent.js";
-import { readingGraphOf } from "../run/run-budgets.js";
 import type { Turn } from "../turns/index.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { cancelledPaused } from "./cancel-paused.js";
@@ -24,6 +22,7 @@ import {
 import type { LiveRuns } from "./live-runs.js";
 import type { TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
+import { hasCheckpoint } from "./unbegun-root.js";
 
 /**
  * One execution tree of a workflow's app by its root execution id (#807, A2A design §4.1.5 and
@@ -49,17 +48,6 @@ async function checkedTree<T>(tree: ExecutionTreeOfThread, read: () => Promise<T
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
     return read();
   });
-}
-
-/** Whether the tree's own checkpoint thread (its root execution id) has a checkpoint. */
-async function hasCheckpoint(
-  parts: CancelParts,
-  tree: { readonly tenantId: string; readonly rootExecutionId: string },
-): Promise<boolean> {
-  const snapshot = await readingGraphOf(parts.deps).getState(
-    runConfig(tree.rootExecutionId, tree.tenantId),
-  );
-  return snapshot.createdAt !== undefined;
 }
 
 /** What a tree's own record says when it runs or ended without a finish; `undefined` for any other record. */
@@ -129,13 +117,24 @@ async function restStateOf(
   }
 }
 
+/** Whether the tree's root waits in the durable queue, or was claimed, with no record written yet (#1609). */
+async function isQueued(
+  { rootQueue }: Pick<ExecutionTreeParts, "rootQueue">,
+  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+): Promise<boolean> {
+  const row = await rootQueue.findByTenantIdAndExecutionId(tree.tenantId, tree.rootExecutionId);
+  return (
+    row?.status === ExecutionRecordStatus.Queued || row?.status === ExecutionRecordStatus.Running
+  );
+}
+
 /**
  * Where a tree is from its durable records: its record on its thread (a failure, a stop, a cancel, a run,
  * an answer — the checkpoints of an ended tree are gone, #1321d), else its paused run or a checkpoint
- * still at a finish, else whether any checkpoint shows it began.
+ * still at a finish, else whether any checkpoint shows it began — or its row in the durable queue that it will.
  */
 export async function executionStateOf(
-  parts: CancelParts,
+  parts: ExecutionTreeParts,
   tree: ExecutionTreeOfThread,
 ): Promise<DurableExecutionState> {
   return checkedTree(tree, async () => {
@@ -143,7 +142,10 @@ export async function executionStateOf(
     const record = await rootRecordOf(parts.deps, state);
     const known = recordStateOf(parts, record) ?? (await restStateOf(parts, state));
     if (known !== undefined) return known;
-    const isBegun = record !== undefined || (await hasCheckpoint(parts, tree));
+    const isBegun =
+      record !== undefined ||
+      (await hasCheckpoint(parts.deps, tree)) ||
+      (await isQueued(parts, tree));
     return { status: isBegun ? DurableExecutionStatus.Running : DurableExecutionStatus.NotStarted };
   });
 }
