@@ -23,6 +23,8 @@ export const seen: { fetch: typeof fetch | undefined } = { fetch: undefined };
 export const store = {
   held: { "prod/api-key": "v1" } as Record<string, string>,
   asked: 0,
+  /** The ids it was asked for, in order. */
+  ids: [] as string[],
   isDown: false,
 };
 
@@ -31,6 +33,7 @@ const provider: SecretSourceProvider = {
   describes: "fake store",
   resolve: (target) => {
     store.asked += 1;
+    store.ids.push(target.secretId);
     const value = store.held[target.secretId];
     return store.isDown || value === undefined
       ? Promise.reject(new Error("down"))
@@ -119,3 +122,39 @@ export class OwnClock extends Clock {
   secrets: [configureSecrets(cloudEnv, driver, { apiKey: "prod/api-key" })],
 })
 export class OwnClockApplication {}
+
+/** The storage's key and a provider's, both an explicit version of a store of one's own asked every few seconds. */
+export const sealingEnv = defineEnv({ idempotency: secret("AGBOSS_IDEMPOTENCY_SECRET") });
+
+@DatabaseStorage({
+  name: "cloud-sealing-storage",
+  driver: SqliteDriver.inMemory(),
+  auditLogTtl: hours(24),
+  ledgerEntriesTtl: hours(24),
+  idempotencySecret: sealingEnv.idempotency,
+})
+class SealingStorage {}
+
+@Application({
+  name: "cloud-sealing-secrets-application",
+  version: "1.0.0",
+  workflows: [BookOrderWorkflow],
+  providers: [KeyHolder],
+  storage: SealingStorage,
+  budgets: TEST_BUDGETS,
+  secrets: [
+    configureSecrets(
+      sealingEnv,
+      provider,
+      { idempotency: { secretId: "prod/idempotency", version: "2026-12-01" } },
+      { refreshInterval: seconds(5) },
+    ),
+    configureSecrets(
+      cloudEnv,
+      provider,
+      { apiKey: { secretId: "prod/api-key", version: "2026-12-01" } },
+      { refreshInterval: seconds(5) },
+    ),
+  ],
+})
+export class SealingSecretsApplication {}

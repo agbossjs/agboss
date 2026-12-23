@@ -1,4 +1,6 @@
 import { isVariableReference, resolveReferences } from "../environments/define-env.js";
+import type { SecretRef } from "../environments/env-ref.js";
+import { variableOfSecretRef } from "../environments/secret.js";
 import type { SecretFieldSelector, SecretKeyBinding } from "../environments/overrides.js";
 
 /**
@@ -14,6 +16,10 @@ type Values = NodeJS.ProcessEnv | undefined;
 /** The selector of a binding, when it is one and not a bare id. */
 export const selectorOf = (target: SecretKeyBinding["target"]): SecretFieldSelector | undefined =>
   typeof target === "object" && "secretId" in target ? target : undefined;
+
+/** The variable of the key a binding stands in for. */
+export const variableOfBinding = (keyed: SecretKeyBinding): string =>
+  variableOfSecretRef(Reflect.get(keyed.contract, keyed.key) as SecretRef);
 
 /** A setting as text: a literal as it is, an `env(…)` by its value when it is read and set, else by the variable it names. */
 function textOf(setting: unknown, values?: Values): string {

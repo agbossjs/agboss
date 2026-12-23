@@ -3,7 +3,7 @@ import type { SecretKeyBinding } from "../environments/overrides.js";
 import { variableOfSecretRef } from "../environments/secret.js";
 import type { SecretRef } from "../environments/env-ref.js";
 import type { AssembledApplication } from "./assemble.js";
-import { isImmutablePin } from "./secret-coordinates.js";
+import { isImmutablePin, variableOfBinding } from "./secret-coordinates.js";
 import { referencesOf } from "./referenced-variables.js";
 
 /**
@@ -27,14 +27,14 @@ const KEY_OPTIONS: ReadonlySet<string> = new Set([
   "anonymisationSecret",
 ]);
 
-export function rotatingEncryptionSecretViolations(
-  assembled: AssembledApplication,
-): RuleViolation[] {
-  const rotating = new Map<string, SecretKeyBinding>();
-  for (const keyed of assembled.secretBindings)
-    if (!isImmutablePin(keyed))
-      rotating.set(variableOfSecretRef(Reflect.get(keyed.contract, keyed.key) as SecretRef), keyed);
-  if (rotating.size === 0) return [];
+/** A key stored data is sealed under: the option that names it, its variable, and what a message calls it. */
+interface SealingKey {
+  readonly option: string;
+  readonly variable: string;
+  readonly what: string;
+}
+
+function sealingKeysOf(assembled: AssembledApplication): SealingKey[] {
   const policies = new Set(
     [...assembled.piiPolicies, ...assembled.workflows.flatMap((one) => one.pii?.classes ?? [])].map(
       (cls) => cls.name,
@@ -45,9 +45,25 @@ export function rotatingEncryptionSecretViolations(
     const isStorageKey = KEY_OPTIONS.has(option) && path === `${owner}.${option}`;
     const isPolicyKey = policies.has(owner) && (option === "secret" || option === "previousSecret");
     if (!isStorageKey && !isPolicyKey) return [];
-    const keyed = rotating.get(variableOfSecretRef(reference as SecretRef));
-    if (keyed === undefined) return [];
     const what = isStorageKey ? `the storage's ${option}` : `the PII policy ${owner}'s ${option}`;
+    return [{ option, variable: variableOfSecretRef(reference as SecretRef), what }];
+  });
+}
+
+/** The variables of the keys stored data is sealed under: a store that holds one is asked once, whatever its interval. */
+export const sealingVariablesOf = (assembled: AssembledApplication): ReadonlySet<string> =>
+  new Set(sealingKeysOf(assembled).map((one) => one.variable));
+
+export function rotatingEncryptionSecretViolations(
+  assembled: AssembledApplication,
+): RuleViolation[] {
+  const rotating = new Map<string, SecretKeyBinding>();
+  for (const keyed of assembled.secretBindings)
+    if (!isImmutablePin(keyed)) rotating.set(variableOfBinding(keyed), keyed);
+  if (rotating.size === 0) return [];
+  return sealingKeysOf(assembled).flatMap(({ option, variable, what }) => {
+    const keyed = rotating.get(variable);
+    if (keyed === undefined) return [];
     return [
       violation(
         "storage.rotating-encryption-secret",

@@ -7,7 +7,8 @@ import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
 import { resolveReferences } from "../environments/define-env.js";
 import { invalidValueError } from "../environments/environment-rules.js";
 import type { AssembledApplication } from "./assemble.js";
-import { isImmutablePin, selectorOf } from "./secret-coordinates.js";
+import { isImmutablePin, selectorOf, variableOfBinding } from "./secret-coordinates.js";
+import { sealingVariablesOf } from "./storage-rotating-secrets.js";
 import type { SecretKeyBinding } from "../environments/overrides.js";
 import { Secret } from "../environments/secret.js";
 import {
@@ -38,6 +39,8 @@ export interface SecretRotationOptions {
   readonly processEnv: NodeJS.ProcessEnv;
   /** The stores' own transport: never a model provider's (a test's stub of those sees no credential traffic). */
   readonly fetch: typeof fetch;
+  /** The variables of the keys stored data is sealed under: pinned, so never asked again whatever their interval. */
+  readonly sealing?: ReadonlySet<string>;
 }
 
 /** What the stores are made with besides the options: the signal that stops their requests when the application closes. */
@@ -104,6 +107,8 @@ function bindingOf(
     options.processEnv,
     `the secret of ${key}`,
   );
+  const isAskedOnce =
+    isVouchedPin(keyed) || options.sealing?.has(variableOfBinding(keyed)) === true;
   return {
     key,
     provider: store.provider,
@@ -111,7 +116,7 @@ function bindingOf(
     jsonKey: selector?.jsonKey,
     version: selector?.version,
     versionId: selector?.versionId,
-    refreshInterval: isVouchedPin(keyed) ? Ttl.Forever : (keyed.refreshInterval ?? store.interval),
+    refreshInterval: isAskedOnce ? Ttl.Forever : (keyed.refreshInterval ?? store.interval),
   };
 }
 
@@ -204,6 +209,7 @@ export async function startedSecrets(
       clock,
       processEnv: overriddenProcessEnv(options, assembled.envOverrides),
       fetch: options.secretsFetch ?? globalThis.fetch,
+      sealing: sealingVariablesOf(assembled),
     });
     return { early, clock, rotation };
   } catch (error) {
