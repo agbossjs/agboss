@@ -19,6 +19,9 @@ import {
 import { SnapshotKind } from "../../src/manifest/manifest-types.js";
 import { plainDataOf } from "../../src/manifest/plain-data.js";
 import { ModelProvider } from "../../src/models/index.js";
+import { AzureOpenAIDriver } from "../../src/models/azure/azure-drivers.js";
+import { AzureAuth } from "../../src/cloud/auth-descriptors.js";
+import { secret } from "../../src/environments/secret.js";
 import { modelProviderOf } from "../../src/models/model-provider.decorator.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { canonicalDigest, sha256Hex, withoutKey } from "../../src/trust/canonical.js";
@@ -102,6 +105,7 @@ const fakeWorkflow = (extra: object = {}): AssembledWorkflow =>
     routers: [],
     prompts: {},
     graph: { nodes: new Map() },
+    modelProviders: [],
     ...{},
   });
 
@@ -359,5 +363,69 @@ describe("#1527: the prompt slot of a tool that declares words for its model", (
         },
       ],
     ]);
+  });
+});
+
+describe("review 0.1.4: the manifest records the temperature that is sent", () => {
+  @ModelProvider({
+    name: "azure-manifest-provider",
+    description: "Azure: sends no temperature a use left unset",
+    driver: AzureOpenAIDriver({
+      endpoint: "https://res.openai.azure.com",
+      auth: AzureAuth.apiKey(secret("AZURE_OPENAI_API_KEY")),
+    }),
+    timeout: seconds(30),
+  })
+  class AzureManifestProvider {}
+
+  const workflowOver = (agents: object) =>
+    asFixture<AssembledWorkflow>({
+      ...fakeWorkflow({
+        defaults: { models: { maxTokens: 100 }, tools: { maxToolCalls: 3 } },
+        agents,
+      }),
+      modelProviders: [AzureManifestProvider],
+    });
+  const digestsOf = (agents: object) =>
+    Object.fromEntries(
+      modelSlotsOf(workflowOver(agents)).map(([key, use]) => [
+        key,
+        modelOf(use).modelIdentityDigest,
+      ]),
+    );
+
+  it("on Azure an unset temperature is absent, so it digests apart from an explicit 0", () => {
+    const slots = Object.fromEntries(
+      modelSlotsOf(
+        workflowOver({
+          unset: { model: "gpt-4.1", modelProvider: "azure-manifest-provider" },
+          zero: { model: "gpt-4.1", modelProvider: "azure-manifest-provider", temperature: 0 },
+        }),
+      ),
+    );
+
+    expect(slots["w/agent:unset"]?.parameters).toStrictEqual({ maxTokens: 100 });
+    expect(slots["w/agent:zero"]?.parameters).toStrictEqual({ temperature: 0, maxTokens: 100 });
+    const digests = digestsOf({
+      unset: { model: "gpt-4.1", modelProvider: "azure-manifest-provider" },
+      zero: { model: "gpt-4.1", modelProvider: "azure-manifest-provider", temperature: 0 },
+    });
+    expect(digests["w/agent:unset"]).not.toBe(digests["w/agent:zero"]);
+  });
+
+  it("any other provider sends 0 for an unset one: recorded as 0, its digest the explicit 0's, as before", () => {
+    const digests = digestsOf({
+      unset: { model: "m", modelProvider: "prov" },
+      zero: { model: "m", modelProvider: "prov", temperature: 0 },
+    });
+
+    expect(digests["w/agent:unset"]).toBe(digests["w/agent:zero"]);
+    expect(digests["w/agent:unset"]).toBe(
+      modelIdentityDigest({
+        provider: "prov",
+        model: "m",
+        generationParameters: { temperature: 0, maxTokens: 100 },
+      }),
+    );
   });
 });
