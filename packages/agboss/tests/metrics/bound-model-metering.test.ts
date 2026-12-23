@@ -93,7 +93,7 @@ const drivers: readonly (readonly [string, () => BaseChatModel])[] = [
         new LateModel(() =>
           Promise.resolve(bedrockOn(bedrockConn([converse([{ text: "hi" }])]).connection)),
         ),
-        {},
+        { ls_provider: "p", ls_model_type: "chat" },
       ),
   ],
 ];
@@ -123,7 +123,7 @@ class Streaming extends BaseChatModel {
   _llmType(): string {
     return "streaming";
   }
-  override bindTools(): Streaming {
+  override bindTools(..._tools: unknown[]): Streaming {
     return new Streaming({});
   }
   _generate(): Promise<ChatResult> {

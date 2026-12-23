@@ -22,7 +22,7 @@ import type {
   BaseMessageLike,
 } from "../langchain-adapter/messages.js";
 import type { ModelCapabilities } from "./capabilities.js";
-import type { LateModel } from "./late-model.js";
+import { LateModel } from "./late-model.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "./handler.js";
 
 /**
