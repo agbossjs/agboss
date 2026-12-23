@@ -56,6 +56,12 @@ export function queueFairnessOf(options: ApplicationOptions): QueueFairness {
 
 const isWhole = (value: unknown): boolean => Number.isInteger(value) && Number(value) >= 1;
 
+/** The problem of a declared cap that is no whole number from 1; none for one that is, or is not declared. */
+const notWhole = (field: string, cap: number | undefined): string[] =>
+  cap === undefined || isWhole(cap)
+    ? []
+    : [`${field} is ${String(cap)}, not a whole number from 1`];
+
 const HINT =
   "@Application({ queueFairness: { maxConcurrentPerTenant: 2 } }) lets one tenant run 2 queued executions at once in the whole cluster";
 
@@ -70,11 +76,11 @@ function problemsOf(options: ApplicationOptions): string[] {
     maxConcurrentPerTenantOnInstance: own,
   } = fairness;
   if (balancing !== undefined && !Object.values(QueueBalancingStrategy).includes(balancing))
-    problems.push(`balancing is ${String(balancing)}, not a QueueBalancingStrategy`);
-  if (cluster !== undefined && !isWhole(cluster))
-    problems.push(`maxConcurrentPerTenant is ${String(cluster)}, not a whole number from 1`);
-  if (own !== undefined && !isWhole(own))
-    problems.push(`maxConcurrentPerTenantOnInstance is ${String(own)}, not a whole number from 1`);
+    problems.push(`balancing is ${balancing}, not a QueueBalancingStrategy`);
+  problems.push(
+    ...notWhole("maxConcurrentPerTenant", cluster),
+    ...notWhole("maxConcurrentPerTenantOnInstance", own),
+  );
   const steps = options.executionLimits?.maxConcurrentSteps;
   if (isWhole(own) && isWhole(steps) && Number(own) > Number(steps))
     problems.push(

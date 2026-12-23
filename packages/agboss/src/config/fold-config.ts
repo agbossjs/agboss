@@ -15,6 +15,7 @@ import {
   foldedShelf,
   memoriesOf,
   pauseTargetsOf,
+  queueFairnessOf,
 } from "./fold-shelves.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
@@ -141,18 +142,6 @@ function envOf(layers: readonly LoadedProfile[]): EnvOverrides<EnvContract>[] {
     }
   }
   return [...byContract].map(([contract, values]) => ({ contract, values }));
-}
-
-/** `{ queueFairness }` as the profiles leave it, later ones winning per field; `{}` when none says (#1616). */
-function queueFairnessOf(layers: readonly LoadedProfile[]): {
-  queueFairness?: QueueFairnessOverlay;
-} {
-  const given = layers.flatMap((layer) =>
-    layer.spec.queueFairness === undefined ? [] : [layer.spec.queueFairness],
-  );
-  return given.length === 0
-    ? {}
-    : { queueFairness: Object.assign({}, ...given) as QueueFairnessOverlay };
 }
 
 function providersOf(
