@@ -20,7 +20,8 @@ import type {
 } from "../flow/observers/audit-log.js";
 import { ToolCallStatus } from "../flow/runtime/tool-calls.js";
 import type { ExecutionTimelineEvent } from "../infrastructure/execution-stream.repository.js";
-import type { RecordedTree, StreamRecording } from "./stream-recording.js";
+import type { RecordedTree } from "./stream-recorder.js";
+import type { StreamRecording } from "./stream-recording.js";
 
 /**
  * The execution stream's other events (#1613): what the application's observers hear — already masked like every observer
@@ -66,11 +67,8 @@ export class ExecutionStreamObserver implements ExecutionObserver {
   async #closed(event: ExecutionEvent): Promise<void> {
     const prefix = `${event.executionId}\u0000`;
     for (const key of this.#started.keys()) if (key.startsWith(prefix)) this.#started.delete(key);
-    await this.recording.left(
-      treeOf(event),
-      event.executionId,
-      event.executionId === event.rootExecutionId,
-    );
+    const isRoot = event.executionId === event.rootExecutionId;
+    await this.recording.left(treeOf(event), event.executionId, isRoot);
   }
 
   async onExecutionStart(event: ExecutionStartEvent): Promise<void> {
@@ -227,13 +225,10 @@ export class ExecutionStreamObserver implements ExecutionObserver {
   }
 
   async onStepHandedOver(event: StepHandedOverEvent): Promise<void> {
+    const { nodeId, visitNumber, idempotencyKey } = event.step;
     await this.#record(event, {
       kind: "step-handed-over",
-      step: {
-        nodeId: event.step.nodeId,
-        visitNumber: event.step.visitNumber,
-        idempotencyKey: event.step.idempotencyKey,
-      },
+      step: { nodeId, visitNumber, idempotencyKey },
       token: event.token,
       holderInstanceId: event.holderInstanceId,
       reason: event.reason,

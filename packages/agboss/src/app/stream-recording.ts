@@ -10,7 +10,7 @@ import type { AttemptTap, StreamTap } from "../run/stream/stream-tap.js";
 import type { StreamDiscardReason, StreamStep } from "../run/types.js";
 import { StreamRetention } from "../application/retention.js";
 import { ms, type Milliseconds } from "../units/index.js";
-import { StreamRecorder, type RecordedEvent } from "./stream-recorder.js";
+import { keyOf, StreamRecorder, type RecordedEvent, type RecordedTree } from "./stream-recorder.js";
 
 /**
  * The execution stream of an application that records it (#1613): one recorder per tree on this instance, shared by
@@ -33,22 +33,11 @@ export interface StreamRecordingParts {
   ) => Promise<{ readonly threadId?: string | undefined; readonly ownerId?: string | undefined }>;
 }
 
-/** The tree a recorder writes: where it is, and whose thread. */
-export interface RecordedTree {
-  readonly tenantId: string;
-  readonly rootExecutionId: string;
-  readonly threadId: string;
-  /** The root's workflow: what the thread's owner is read by. */
-  readonly workflow: string;
-}
-
 /** How often the identity of a tree is asked for before the events of it are given up on (they are asked again with the next event). */
 const IDENTITY_TRIES = 3;
 
 /** Of the events waiting for a recorder, how many are kept: more are dropped, not held for ever. */
 export const BUFFER_LIMIT = 2000;
-
-const keyOf = (tree: RecordedTree): string => `${tree.tenantId}\u0000${tree.rootExecutionId}`;
 
 export class StreamRecording {
   readonly #recorders = new Map<string, Promise<StreamRecorder>>();
@@ -127,8 +116,7 @@ export class StreamRecording {
   began(tree: RecordedTree, executionId: string): void {
     const key = keyOf(tree);
     const active = this.#active.get(key) ?? new Set<string>();
-    active.add(executionId);
-    this.#active.set(key, active);
+    this.#active.set(key, active.add(executionId));
   }
 
   /**

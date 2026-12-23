@@ -18,7 +18,7 @@ import type { ResolvedField } from "../analyse/fields.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { RequiredInputMissingError } from "./hold-errors.js";
 import { missingInputsValueOf } from "./missing-input-answer.js";
-import { askKeyFor, noteAskOpened, type AskIdentity } from "./missing-input-epoch.js";
+import { askKeyFor, type AskIdentity } from "./missing-input-epoch.js";
 import type { PauseTarget } from "./pause-channel.js";
 import { expiryFailureOf, isRunBound, PauseExpirySignal } from "./pause-expiry-failure.js";
 import { ChannelSendError, pauseStep, type PauseQuestion, type PauseStepSite } from "./pause.js";
@@ -221,7 +221,6 @@ export async function suppliedInputsOf(site: MissingInputSite): Promise<Supplied
   }
   const question = questionOf(site, missing);
   const key = await askKeyFor(site.frame, ask.pause, identityOf(site, missing));
-  await noteAskOpened(site.frame, ask.pause, key);
   // a holder past its lease opens no pause and asks nobody (a hand-over): checked right before the ask, as a question step does
   site.frame.execution.lease?.assertHeld();
   const reply = await pauseStep(stepSiteOf(site, ask, { key, missing }, question), question).catch(
