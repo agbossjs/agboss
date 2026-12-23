@@ -10,6 +10,8 @@ import { Text } from "../../src/dto/index.js";
 import { a2aContractsOf } from "../../src/components/assemble-tools.js";
 import { callDtosOf, recordDtosOf, rememberPeerDtos } from "../../src/pii/record-dtos.js";
 import type { DtoClass } from "../../src/dto/types.js";
+import type { Provider } from "../../src/components/injection.js";
+import type { ProviderModule } from "../../src/components/container/registrations.js";
 
 class PathDto {
   @Text({ prompt: "a path's value" })
@@ -55,8 +57,7 @@ const graphOf = (dtos: readonly DtoClass[]) => ({
   dtos: new Map(dtos.map((dto) => [dto.name, dto] as const)),
 });
 
-const moduleOf = (providers: readonly unknown[]) =>
-  ({ owner: "w", providers }) as unknown as Parameters<typeof a2aContractsOf>[1][number];
+const moduleOf = (providers: readonly Provider[]): ProviderModule => ({ owner: "w", providers });
 
 describe("B2: the A2A peers a workflow reaches", () => {
   it("a typed peer with its input and output; an untyped one with none; no service", () => {
