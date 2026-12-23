@@ -166,11 +166,18 @@ support-desk/
   .agents/skills/agboss/            the one copy, committed: every coding agent reads it
     SKILL.md
     .agboss-skills.json             manifest: the version and a sha256 per file
+    references/00-quiz-protocol.md
     references/01-composition-and-architecture.md
     …
     references/12-end-to-end-recipes.md
     references/13-migrating-from-langgraph.md
 ```
+
+`references/00-quiz-protocol.md` (#1662) is the quiz-first protocol the three skills share: before a
+coding agent scaffolds a project or writes a retention, compression, personal-data, budget or cloud-role
+policy the person has not stated, it asks a context-first multiple-choice question in the person's
+language (one at a time, a recommended option first, a gain and a cost per option) and never re-asks what
+the person or the code already says. It never blocks `agboss check` or `agboss gate run`.
 
 `references/13-migrating-from-langgraph.md` (#424) is the guide for moving an existing LangGraph
 graph — `Annotation.Root` state, `addConditionalEdges`, `Command({ goto })`, `Send`, `interrupt()` —
