@@ -179,7 +179,6 @@ export { isMcpFacade } from "./tools/index.js";
 export { allowancesOf } from "./components/allowances.js";
 export * from "./application/internal-application.js";
 export { deferredEnvResolverOf, envResolverOf, profileEnvOf } from "./application/env-overrides.js";
-export { migratedDatabaseOf, type DatabaseMigrationRun } from "./storage/storage-migrate.js";
 export { startsOfApplication, type ApplicationStart } from "./application/application-starts.js";
 export { startInputIssuesOf } from "./flow/runtime/start-input-issues.js";
 // public in `@agboss/core/testing` too (#818); the CLI's `agboss studio` takes it from here
