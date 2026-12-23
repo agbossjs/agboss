@@ -36,6 +36,8 @@ import {
   ChildExecutionQueueRepository,
   InMemoryChildExecutionQueueRepository,
 } from "./child-execution-queue.repository.js";
+import { ReflectionRollupRepository } from "./reflection-rollup.repository.js";
+import { InMemoryReflectionRollupRepository } from "./in-memory-reflection-rollup.repository.js";
 import { RootExecutionQueueRepository } from "./root-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "./in-memory-root-execution-queue.repository.js";
 import { FencedEffectRepository } from "./fenced-effect.repository.js";
@@ -83,6 +85,7 @@ export const INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class,
   [ExecutionHistoryRepository, InMemoryExecutionHistoryRepository],
   [ChildExecutionQueueRepository, InMemoryChildExecutionQueueRepository],
   [RootExecutionQueueRepository, InMemoryRootExecutionQueueRepository],
+  [ReflectionRollupRepository, InMemoryReflectionRollupRepository],
   [FencedEffectRepository, InMemoryFencedEffectRepository],
   [ExecutionAuditLogRepository, InMemoryExecutionAuditLogRepository],
   [OutboundCallRepository, InMemoryOutboundCallRepository],
@@ -214,6 +217,8 @@ export interface Infrastructure {
   readonly childQueue: ChildExecutionQueueRepository;
   /** The roots `app.enqueue` accepted, waiting for a worker (#1614, ADR-0045): durable, in `@DatabaseStorage`. */
   readonly rootQueue: RootExecutionQueueRepository;
+  /** The `$0` reflection rollups and the anomaly reservoir that outlive `historyTtl` (#1664). */
+  readonly reflectionRollups: ReflectionRollupRepository;
   /** The protected writes of steps (#500): their results and the scopes' marks. */
   readonly fencedEffects: FencedEffectRepository;
   /** The audit log (#501): takeovers and hand-overs, always written. */
@@ -267,6 +272,7 @@ export const infrastructureOf = (
   executionHistory: resolve(ExecutionHistoryRepository) as ExecutionHistoryRepository,
   childQueue: resolve(ChildExecutionQueueRepository) as ChildExecutionQueueRepository,
   rootQueue: resolve(RootExecutionQueueRepository) as RootExecutionQueueRepository,
+  reflectionRollups: resolve(ReflectionRollupRepository) as ReflectionRollupRepository,
   fencedEffects: resolve(FencedEffectRepository) as FencedEffectRepository,
   auditLog: resolve(ExecutionAuditLogRepository) as ExecutionAuditLogRepository,
   outboundCalls: resolve(OutboundCallRepository) as OutboundCallRepository,

@@ -1,0 +1,172 @@
+/**
+ * The values of the reflection rollup store (#1664): what an hourly bucket counts, what an anomaly
+ * sample keeps, and what the framework hands the store to add and to read. Counters and names only:
+ * no free text, no PII (the one text a sample holds, its masked preview, arrives sealed).
+ */
+
+/** A fixed latency histogram: counts of `[<=50, <=200, <=500, <=1000, <=2500, <=5000, <=15000, <=60000, >60000]` ms. */
+export type LatencyBuckets = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+/** The six structural reasons a run's trajectory is kept in the anomaly reservoir. */
+export type AnomalyBucketKind =
+  | "judge-human-disagreement"
+  | "negative-feedback"
+  | "tool-approval-intervention"
+  | "tool-spin"
+  | "cycle-saturation"
+  | "incident-or-abandoned-pause";
+
+/** What one node of a workflow counted in a bucket. */
+export interface NodeRollupMetrics {
+  readonly visits: number;
+  readonly errors: number;
+  readonly judgeRetries: number;
+  readonly judgeFailures: number;
+  readonly maxVisitsHits: number;
+  readonly toolSpins: number;
+  readonly guardrailBlocks: number;
+  readonly pauseOpened: number;
+  readonly pauseExpiredOrAbandoned: number;
+  readonly toolApprovalsDeclinedOrEdited: number;
+  readonly inputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly outputTokens: number;
+  readonly spendMicros: number;
+  readonly latencyBuckets: LatencyBuckets;
+}
+
+/**
+ * The key of a bucket: its hour (or day) and the build, profile, experiment slice and shadow flag
+ * its runs belong to. `experimentId` and `variantId` are `""` outside an online experiment (#1665);
+ * all of it is in the primary key, so a canary's runs never merge into the control's.
+ */
+export interface ReflectionBucketKey {
+  readonly tenantId: string;
+  readonly bucketStartMs: number;
+  /** The width the row was written with (`1h` or `1d`); never part of the key, never re-bucketed. */
+  readonly bucketWidthMs: number;
+  readonly workflow: string;
+  readonly buildId: string;
+  readonly profile: string;
+  readonly experimentId: string;
+  readonly variantId: string;
+  readonly isShadowDryRun: boolean;
+}
+
+/** The counters of a bucket: every one adds. */
+export interface ReflectionBucketMetrics {
+  readonly totalRuns: number;
+  readonly succeededRuns: number;
+  readonly failedRuns: number;
+  readonly cancelledRuns: number;
+  readonly heldRuns: number;
+  readonly toolSpinRuns: number;
+  readonly cycleSaturatedRuns: number;
+  readonly guardrailBlockedRuns: number;
+  readonly feedbackPositive: number;
+  readonly feedbackNegative: number;
+  readonly judgePassedRuns: number;
+  readonly judgeFailedRuns: number;
+  readonly judgeHumanDisagreements: number;
+  readonly totalInputTokens: number;
+  readonly totalCachedInputTokens: number;
+  readonly totalOutputTokens: number;
+  readonly totalSpendMicros: number;
+  /** Pure execution time (`endedAt - claimedAt`), without the queue wait. */
+  readonly durationBuckets: LatencyBuckets;
+  /** The queue and cold-start wait (`claimedAt - queuedAt`). */
+  readonly queueWaitBuckets: LatencyBuckets;
+  /** Pauses opened minus closed (a delta may be negative). */
+  readonly openPausedRuns: number;
+  readonly stalledPauseRuns: number;
+  readonly nodes: Readonly<Record<string, NodeRollupMetrics>>;
+  readonly errorCodeCounts: Readonly<Record<string, number>>;
+}
+
+/** An hourly bucket as the store keeps it. */
+export interface ReflectionRollupBucket extends ReflectionBucketKey, ReflectionBucketMetrics {
+  /** The latest expiry any delta gave it. */
+  readonly expiresAt: Date;
+}
+
+/** What a finished run adds to its bucket (and its anomaly sample's ring size). */
+export interface ReflectionRollupDelta extends ReflectionBucketKey {
+  readonly metrics: ReflectionBucketMetrics;
+  readonly expiresAt: Date;
+  /** The ring size of the sample that goes with it (`0..200`); `0` keeps no sample. */
+  readonly anomalyReservoirPerBucket: number;
+}
+
+/** What a feedback adds to its run's bucket. */
+export interface ReflectionFeedbackDelta extends ReflectionBucketKey {
+  readonly feedbackPositive: number;
+  readonly feedbackNegative: number;
+  readonly judgeHumanDisagreements: number;
+  readonly expiresAt: Date;
+  readonly anomalyReservoirPerBucket: number;
+}
+
+/** A run kept in the bounded reservoir: its structure, never its text. */
+export interface ReflectionAnomalySample {
+  readonly tenantId: string;
+  readonly anomalyId: string;
+  readonly executionId: string;
+  readonly threadId: string;
+  readonly ownerId?: string | undefined;
+  readonly workflow: string;
+  readonly buildId: string;
+  readonly profile: string;
+  readonly experimentId?: string | undefined;
+  readonly variantId?: string | undefined;
+  readonly bucketKind: AnomalyBucketKind;
+  readonly recordedAt: Date;
+  readonly primaryNode?: string | undefined;
+  readonly errorCode?: string | undefined;
+  readonly spinPattern?: "identical-calls" | "ping-pong" | "consecutive-errors" | undefined;
+  readonly spendMicros: number;
+  readonly durationMs: number;
+  readonly structuralSummaryJson: string;
+  /** Sealed by the caller (AEAD, `piiSecret`); the store keeps it as given. */
+  readonly maskedPreviewPayload: string | null;
+  readonly expiresAt: Date;
+}
+
+/** Which buckets a read sees: the primary baseline (no experiment, no shadow) or every slice. */
+export type ReflectionScope = "primary" | "all";
+
+/** Which buckets to read. */
+export interface ReflectionQueryFilter {
+  /** `undefined`: every tenant. */
+  readonly tenantId?: string | undefined;
+  /** Buckets starting at or after it. */
+  readonly sinceMs?: number | undefined;
+  /** Buckets starting before it. */
+  readonly untilMs?: number | undefined;
+  readonly workflow?: string | undefined;
+  readonly buildId?: string | undefined;
+  /** An equality filter on top of `scope` (the `primary` scope holds only `""`). */
+  readonly experimentId?: string | undefined;
+  readonly variantId?: string | undefined;
+  readonly scope: ReflectionScope;
+}
+
+/** Which samples to read, newest first. */
+export interface ReflectionAnomalyFilter {
+  readonly tenantId: string;
+  readonly workflow?: string | undefined;
+  readonly bucketKind?: AnomalyBucketKind | undefined;
+  /** Samples recorded at or after it. */
+  readonly sinceMs?: number | undefined;
+  readonly scope: ReflectionScope;
+  readonly limit: number;
+}

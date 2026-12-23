@@ -193,6 +193,30 @@ export function erasedA2aDirectMessages(
   return { ...none(), erased: { a2a_direct_messages: erased } };
 }
 
+/** The reflection rollups (by tenant) and their anomaly samples (by tenant, owner, thread and root). */
+export function erasedReflection(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
+  const isIn = inScopeOf(database, scope);
+  const rollups = deleted(
+    database.reflectionBuckets,
+    (_key, row) => ({ tenantId: row.tenantId }),
+    isIn,
+  );
+  const anomalies = deleted(
+    database.reflectionAnomalies,
+    (_key, row) => ({
+      tenantId: row.tenantId,
+      ownerId: row.ownerId,
+      threadId: row.threadId,
+      rootExecutionId: row.executionId,
+    }),
+    isIn,
+  );
+  return {
+    ...none(),
+    erased: { agboss_reflection_rollups: rollups, agboss_reflection_anomalies: anomalies },
+  };
+}
+
 /** The fenced effects' results: the keys stay, the payload goes. */
 export function tombstonedFencedEffects(
   database: InMemoryDatabase,

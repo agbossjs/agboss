@@ -2172,6 +2172,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "the types and the abstract contract of the reflection rollups (#1664): interfaces, type aliases, an abstract class whose methods have no body, and the two tables' DDL; no logic — the compiler checks every use, and the contract suites run on both stores (shard `reflection` mutates the stores and the arithmetic); the primary key of the DDL is pinned by tests/infrastructure/reflection-rollup-sqlite.test.ts",
+    [
+      "src/infrastructure/reflection-rollup-types.ts",
+      "src/infrastructure/reflection-rollup.repository.ts",
+      "src/infrastructure/sqlite/sqlite-reflection-schema.ts",
+    ],
+  ),
+  ...reviewed(
     "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait, and the orphan look's wake maps by workflow; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
     ["src/application/stopping-sweep.ts"],
   ),

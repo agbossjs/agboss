@@ -1,6 +1,7 @@
 import { it } from "vitest";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
+import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
@@ -15,6 +16,7 @@ import type { PausedExecutionRepository } from "../../infrastructure/paused-exec
 import type { RateLimitRepository } from "../../infrastructure/rate-limit.repository.js";
 import { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 import { childExecutionQueueContract } from "./child-execution-queue.contract.js";
+import { reflectionRollupContract } from "./reflection-rollup.contract.js";
 import { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 import { costLedgerContract } from "./cost-ledger.contract.js";
 import { executionHistoryContract } from "./execution-history.contract.js";
@@ -67,6 +69,8 @@ export interface StoreSet {
   readonly childExecutionQueue?: StoreEntry<ChildExecutionQueueRepository>;
   /** The durable root queue (#1614). */
   readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
+  /** The reflection rollups and the anomaly reservoir (#1664). */
+  readonly reflectionRollup?: StoreEntry<ReflectionRollupRepository>;
   readonly costLedger?: StoreEntry<CostLedgerRepository>;
   readonly executionHistory?: StoreEntry<ExecutionHistoryRepository>;
   readonly executionLease?: StoreEntry<ExecutionLeaseRepository>;
@@ -186,6 +190,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   each(set, stores.checkpointSaver, checkpointSaverContract);
   each(set, stores.childExecutionQueue, childExecutionQueueContract);
   each(set, stores.rootExecutionQueue, rootExecutionQueueContract);
+  each(set, stores.reflectionRollup, reflectionRollupContract);
   each(set, stores.costLedger, costLedgerContract);
   each(set, stores.executionHistory, executionHistoryContract);
   const executionLease = each(set, stores.executionLease, executionLeaseContract);

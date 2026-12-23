@@ -15,6 +15,7 @@ import {
   TREE_FENCES_SCHEMA,
 } from "./sqlite-lease-schema.js";
 import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/sqlite-actors.js";
+import { REFLECTION_SCHEMA } from "./sqlite-reflection-schema.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
 import {
@@ -58,6 +59,8 @@ const BASELINE_DDL: readonly string[] = [
   COST_LEDGER_SCHEMA,
   CHILD_QUEUE_SCHEMA,
   ROOT_QUEUE_SCHEMA,
+  // #1664: pure additions, so a file of an older build opens with no stamp change
+  REFLECTION_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
   // #1613: pure additions, so a 0.1.3 file opens with no stamp change (online-safe, #1617)
@@ -119,6 +122,8 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
+  "agboss_reflection_anomalies",
+  "agboss_reflection_rollups",
   "agboss_tree_fences",
   "checkpoint_writes",
   "checkpoints",

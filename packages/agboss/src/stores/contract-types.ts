@@ -198,6 +198,9 @@ export {
 } from "../infrastructure/a2a-task.repository.js";
 export * from "../infrastructure/a2a-direct-message.repository.js";
 export * from "../infrastructure/root-execution-queue.repository.js";
+export * from "../infrastructure/reflection-rollup.repository.js";
+export { InMemoryReflectionRollupRepository } from "../infrastructure/in-memory-reflection-rollup.repository.js";
+export { SqliteReflectionRollupRepository } from "../infrastructure/sqlite/sqlite-reflection-rollup.repository.js";
 // store contracts whose values the root names as types only (#1324)
 export { CompensationEntryStatus } from "../flow/compensation.js";
 export { InMemoryA2ATaskRepository } from "../infrastructure/in-memory-a2a-task.repository.js";

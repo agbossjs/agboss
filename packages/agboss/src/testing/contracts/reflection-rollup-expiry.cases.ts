@@ -1,0 +1,45 @@
+import { expect } from "vitest";
+import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
+import type { ContractCase } from "./define.js";
+import { deltaOf, HOUR, HOUR_MS, LONG_AFTER, sampleOf } from "./reflection-rollup-data.js";
+
+/** The reflection rollup contract's expiry (#1664): the sweep removes what ran out, buckets first, to its limit. */
+
+const idsOf = async (store: ReflectionRollupRepository): Promise<readonly string[]> =>
+  (await store.listAnomalies({ tenantId: "acme", scope: "all", limit: 100 })).map(
+    (sample) => sample.anomalyId,
+  );
+
+export const REFLECTION_EXPIRY_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
+  {
+    name: "deleteExpiredBefore removes the buckets and samples that expired by now, to its limit, and counts them",
+    run: async ({ first, second }) => {
+      const at = (day: number): Date => new Date(Date.UTC(2027, 0, day));
+      await first.recordRunDelta(
+        deltaOf({ bucketStartMs: HOUR, expiresAt: at(1) }),
+        sampleOf("a", 1, { expiresAt: at(2) }),
+      );
+      await first.recordRunDelta(
+        deltaOf({ bucketStartMs: HOUR + HOUR_MS, expiresAt: at(3) }),
+        sampleOf("b", 2, { expiresAt: at(4) }),
+      );
+      await first.recordRunDelta(
+        deltaOf({ bucketStartMs: HOUR + 2 * HOUR_MS, expiresAt: at(9) }),
+        sampleOf("c", 3, { expiresAt: at(9) }),
+      );
+
+      // the buckets go first: two expired buckets use the whole limit, the expired sample waits
+      expect(await second.deleteExpiredBefore(at(3), 2)).toBe(2);
+      expect(await second.queryBuckets({ scope: "all" })).toHaveLength(1);
+      expect(await idsOf(second)).toEqual(["c", "b", "a"]);
+      expect(await second.deleteExpiredBefore(at(3), 10)).toBe(1);
+      expect(await idsOf(second)).toEqual(["c", "b"]);
+      expect(await second.deleteExpiredBefore(at(4), 10)).toBe(1);
+      expect(await idsOf(second)).toEqual(["c"]);
+      expect(await second.deleteExpiredBefore(at(4), 10)).toBe(0);
+      expect(await second.deleteExpiredBefore(LONG_AFTER, 10)).toBe(2);
+      expect(await second.queryBuckets({ scope: "all" })).toEqual([]);
+      expect(await idsOf(second)).toEqual([]);
+    },
+  },
+];

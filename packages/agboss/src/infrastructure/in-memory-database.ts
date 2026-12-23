@@ -18,6 +18,7 @@ import type { RateLimitLease } from "./rate-limit.repository.js";
 import type { MeshRequestRecord } from "./mesh-request.repository.js";
 import type { A2AMessageRecord, A2ATaskRecord } from "./a2a-task.repository.js";
 import type { FileOwnerCompletion, NewFile } from "./file.repository.js";
+import type { ReflectionAnomalySample, ReflectionRollupBucket } from "./reflection-rollup-types.js";
 import type { A2ADirectMessageRecord } from "./a2a-direct-message.repository.js";
 import type { ExecutionHistoryRecord } from "./execution-history.repository.js";
 import type { QueuedChildExecution } from "./child-execution-queue.repository.js";
@@ -84,6 +85,10 @@ export class InMemoryDatabase {
   readonly childQueue = new Map<string, QueuedChildExecution>();
   /** The queued roots by `tenantId` + `executionId` (#1614), in the order queued. */
   readonly rootQueue = new Map<string, QueuedRootExecution>();
+  /** The reflection rollup buckets (#1664) by their primary key. */
+  readonly reflectionBuckets = new Map<string, ReflectionRollupBucket>();
+  /** The reflection anomaly samples (#1664) by `tenantId` + `anomalyId`. */
+  readonly reflectionAnomalies = new Map<string, ReflectionAnomalySample>();
   /** The wake-ups of the root queue's watchers (#1614): every instance of the test's one database hears an `enqueue`. */
   readonly rootQueueWatchers = new Set<() => void>();
   /** The high-water mark of each lease scope (#500), by `scopeKey`. */

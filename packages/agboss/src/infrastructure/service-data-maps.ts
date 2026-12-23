@@ -226,3 +226,43 @@ export const ROOT_EXECUTION_QUEUE_DATA_MAP: DataMap = {
     ),
   },
 };
+
+/**
+ * The reflection rollups (`ReflectionRollupRepository`, #1664): hourly counters keyed by tenant (counters and names only, no
+ * person's data), and the bounded reservoir of anomaly samples, whose structural trajectory and sealed preview are payloads.
+ */
+export const REFLECTION_ROLLUP_DATA_MAP: DataMap = {
+  collections: {
+    agboss_reflection_rollups: collection(
+      Delete,
+      { [Tenant]: "tenant_id" },
+      {
+        [None]:
+          "tenant_id, bucket_start_ms, workflow, build_id, profile, experiment_id, variant_id, is_shadow, bucket_width_ms, metrics, expires_at",
+      },
+    ),
+  },
+};
+
+/** The anomaly reservoir of the reflection rollups (#1664). */
+export const REFLECTION_ANOMALY_DATA_MAP: DataMap = {
+  collections: {
+    agboss_reflection_anomalies: collection(
+      Delete,
+      { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "thread_id", [Root]: "execution_id" },
+      {
+        [Payload]: "structural_summary, masked_preview",
+        [None]:
+          "tenant_id, anomaly_id, execution_id, thread_id, owner_id, workflow, build_id, profile, experiment_id, variant_id, bucket_kind, recorded_at, primary_node, error_code, spin_pattern, spend_micros, duration_ms, expires_at",
+      },
+    ),
+  },
+};
+
+/** Both of the reflection store's collections: what its classes declare. */
+export const REFLECTION_DATA_MAP: DataMap = {
+  collections: {
+    ...REFLECTION_ROLLUP_DATA_MAP.collections,
+    ...REFLECTION_ANOMALY_DATA_MAP.collections,
+  },
+};
