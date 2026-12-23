@@ -31,11 +31,15 @@ interface Graph {
   readonly dtos: ReadonlyMap<string, DtoClass>;
 }
 
-/** A contract's DTOs, `side` first: what one of its calls' values is masked by before any other class. */
+/** A contract's DTOs, each side's own first: what one of its calls' values is masked by before any other class. */
+const SIDES: Readonly<Record<CallSide, (peer: PeerContract) => readonly (DtoClass | undefined)[]>> =
+  {
+    input: (peer) => [peer.input, peer.output],
+    output: (peer) => [peer.output, peer.input],
+  };
+
 const sidesOf = (peer: PeerContract, side: CallSide): readonly DtoClass[] =>
-  (side === "input" ? [peer.input, peer.output] : [peer.output, peer.input]).filter(
-    (dto) => dto !== undefined,
-  );
+  SIDES[side](peer).filter((dto) => dto !== undefined);
 
 /** The DTOs a record of `graph`'s runs is masked by: its paths' first, then every peer contract's — each class once, by identity. */
 export function recordDtosOf(graph: Graph): ReadonlyMap<string, DtoClass> {

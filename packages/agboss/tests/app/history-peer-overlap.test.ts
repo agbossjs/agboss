@@ -71,6 +71,7 @@ describe("B2: A2A contract DTOs of one shape", () => {
     const [hidden] = maskedCalls(graph, [call("stranger-a2a-agent")]);
     expect(hidden).toMatchObject({ input: HIDDEN_PEER_DATA, output: HIDDEN_PEER_DATA });
     expect(JSON.stringify(hidden)).not.toContain(SECRET);
+    expect(HIDDEN_PEER_DATA).toBe("<hidden: no contract of this A2A agent>");
     const [failed] = maskedCalls(graph, [
       { agent: "stranger-a2a-agent", input: { taskId: "t" }, status: "failed" },
     ]);

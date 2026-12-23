@@ -98,29 +98,35 @@ export function maskedOwnRecords<T extends Own>(
     ...record,
     value: hide(record.value),
   });
-  const fieldsOf =
-    (by: (call: object, side: CallSide) => (value: unknown) => unknown) =>
-    <V extends { readonly input: unknown; readonly output?: unknown }>(call: V): V => ({
-      ...call,
-      input: by(call, "input")(call.input),
-      ...("output" in call ? { output: by(call, "output")(call.output) } : {}),
-    });
+  const fieldsOf = <V extends { readonly input: unknown; readonly output?: unknown }>(
+    call: V,
+  ): V => ({
+    ...call,
+    input: hide(call.input),
+    ...("output" in call ? { output: hide(call.output) } : {}),
+  });
   // an A2A call is masked by its own agent's contract, side by side; an agent of no known contract is hidden whole (review-014 B2)
-  const ofAgent = (call: object, side: CallSide): ((value: unknown) => unknown) => {
-    if (!("agent" in call) || typeof call.agent !== "string") return hide;
-    const dtos = callDtosOf(deps.graph, call.agent, side);
+  const sideOf = (agent: string, side: CallSide): ((value: unknown) => unknown) => {
+    const dtos = callDtosOf(deps.graph, agent, side);
     return dtos === undefined ? () => HIDDEN_PEER_DATA : hideBy(dtos);
   };
+  const a2aFieldsOf = <
+    V extends { readonly agent: string; readonly input: unknown; readonly output?: unknown },
+  >(
+    call: V,
+  ): V => ({
+    ...call,
+    input: sideOf(call.agent, "input")(call.input),
+    ...("output" in call ? { output: sideOf(call.agent, "output")(call.output) } : {}),
+  });
   return {
     ...own,
     ...(own.scope === undefined ? {} : { scope: own.scope.map(valueOf) }),
     ...(own.outdatedValues === undefined
       ? {}
       : { outdatedValues: own.outdatedValues.map(valueOf) }),
-    ...(own.actionCalls === undefined
-      ? {}
-      : { actionCalls: own.actionCalls.map(fieldsOf(() => hide)) }),
-    ...(own.a2aCalls === undefined ? {} : { a2aCalls: own.a2aCalls.map(fieldsOf(ofAgent)) }),
+    ...(own.actionCalls === undefined ? {} : { actionCalls: own.actionCalls.map(fieldsOf) }),
+    ...(own.a2aCalls === undefined ? {} : { a2aCalls: own.a2aCalls.map(a2aFieldsOf) }),
   };
 }
 
