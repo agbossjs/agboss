@@ -8,7 +8,13 @@ import { TEST_IDEMPOTENCY_KEYS } from "../../src/application/idempotency-key.js"
 import { TEST_PSEUDONYM_KEY } from "../../src/pii/application-key.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { minutes, seconds } from "../../src/units/index.js";
-import { CloudSecretsApplication, KeyHolder, store } from "./fixtures/cloud/cloud.application.js";
+import {
+  CloudSecretsApplication,
+  KeyHolder,
+  OwnClockApplication,
+  ownClock,
+  store,
+} from "./fixtures/cloud/cloud.application.js";
 
 const built = {
   processEnv: { AGBOSS_IDEMPOTENCY_SECRET: "test-idempotency-secret" },
@@ -54,5 +60,25 @@ describe("#1619: an application that binds its secrets", () => {
     expect((failure as Error).message).toBe(
       "[environment.secret-fetch-failed] apiKey: fake store answered an error for prod/api-key",
     );
+  });
+});
+
+describe("#1619: the refresh follows the application's own Clock", () => {
+  it("is scheduled on the Clock the application lists, not the system's", async () => {
+    store.held = { "prod/api-key": "v1" };
+    store.asked = 0;
+    store.isDown = false;
+    const { app } = await builtApplicationOf(OwnClockApplication, built, seams);
+    const key = app.resolve(KeyHolder).key;
+    expect(store.asked).toBe(1);
+
+    store.held["prod/api-key"] = "v2";
+    await ownClock.advance(seconds(5));
+
+    expect(store.asked).toBe(2);
+    expect(key.reveal()).toBe("v2");
+    await app.close();
+    await ownClock.advance(minutes(10));
+    expect(store.asked).toBe(2);
   });
 });

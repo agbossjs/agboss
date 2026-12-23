@@ -9,7 +9,9 @@ import {
   SqliteDriver,
   type InferEnv,
 } from "../../../../src/index.js";
-import { hours, seconds } from "../../../../src/units/index.js";
+import { hours, seconds, type Milliseconds } from "../../../../src/units/index.js";
+import { Clock } from "../../../../src/infrastructure/clock.js";
+import { VirtualClock } from "../../../../src/testing/clock.js";
 import type { SecretDriver } from "../../../../src/cloud/secret-driver.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { BookOrderWorkflow } from "../../../app/fixtures/rotation/rotation.application.js";
@@ -72,3 +74,30 @@ class CloudSecretsStorage {}
   secrets: [configureSecrets(cloudEnv, driver, { apiKey: "prod/api-key" })],
 })
 export class CloudSecretsApplication {}
+
+/** The application's own clock (`@Application({ providers })`): a test moves it, never the system's. */
+export const ownClock = new VirtualClock();
+
+@Injectable({ effect: "pure" })
+export class OwnClock extends Clock {
+  now(): Date {
+    return ownClock.now();
+  }
+  sleep(delay: Milliseconds, signal?: AbortSignal): Promise<void> {
+    return ownClock.sleep(delay, signal);
+  }
+  override monotonicNow(): number {
+    return ownClock.monotonicNow();
+  }
+}
+
+@Application({
+  name: "cloud-secrets-own-clock-application",
+  version: "1.0.0",
+  workflows: [BookOrderWorkflow],
+  providers: [KeyHolder, OwnClock],
+  storage: CloudSecretsStorage,
+  budgets: TEST_BUDGETS,
+  secrets: [configureSecrets(cloudEnv, driver, { apiKey: "prod/api-key" })],
+})
+export class OwnClockApplication {}

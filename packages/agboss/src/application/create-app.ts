@@ -105,8 +105,21 @@ export const buildApplication = async (
 ): Promise<BuiltApplication> => {
   // #1619: the secrets a cloud store holds, fetched before anything starts: a failure here has nothing to close
   assertBindingsUnambiguous(assembled);
+  // the refresh runs on the application's own Clock, so it is made now (once: the instance is built on it)
+  const early: unknown[] = [];
+  const clock =
+    seams.clock ??
+    (assembled.secretBindings.length === 0
+      ? undefined
+      : clockOf(assembled.modules, {
+          ...options.container,
+          onCreate: (instance) => {
+            early.push(instance);
+            options.container?.onCreate?.(instance);
+          },
+        }));
   const rotation = await startSecretRotation(assembled.secretBindings, {
-    clock: seams.clock ?? systemClock,
+    clock: clock ?? systemClock,
     processEnv: overriddenProcessEnv(options, assembled.envOverrides),
     fetch: options.providerFetch ?? globalThis.fetch,
   });
@@ -117,6 +130,7 @@ export const buildApplication = async (
       withEnvOverrides(options, assembled.envOverrides, rotation?.secrets),
       {
         ...seams,
+        ...(clock === undefined ? {} : { clock, earlyCreated: early }),
         rotation,
         // #1461: before anything starts — a build that is not the attested one fails closed here, with nothing to close
         build: seams.build ?? (await buildOf(assembled, options, seams)),
@@ -191,6 +205,7 @@ async function builtOn(
   const created: unknown[] = [];
   const onCreate = createdIn(created, options);
   // #1619: the rotating secrets end with the instance, after everything that reads them
+  created.push(...(seams.earlyCreated ?? []));
   if (seams.rotation !== undefined) created.push({ onDestroy: () => seams.rotation?.close() });
   // the clock first: the contexts read their start from it
   const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
