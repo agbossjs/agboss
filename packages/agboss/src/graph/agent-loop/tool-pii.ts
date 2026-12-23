@@ -51,11 +51,11 @@ export async function screenedArguments(
   set: PiiPolicySet | undefined,
   args: Readonly<Record<string, unknown>>,
   known: PiiTokenMap,
-  declared: ReadonlySet<string> = new Set(),
+  declaredNames: () => ReadonlySet<string> = () => new Set(),
 ): Promise<ScreenedArguments> {
   if (set === undefined || set.isEmpty)
     return { masked: { ...args }, blocked: [], tokens: {}, usage: [] };
-  const keys = await searchedKeys(set, args, declared);
+  const keys = await searchedKeys(set, args, declaredNames());
   const blocked: PiiFinding[] = [...keys.findings];
   const usage: UsageRecord[] = [...keys.usage];
   let tokens: PiiTokenMap = {};

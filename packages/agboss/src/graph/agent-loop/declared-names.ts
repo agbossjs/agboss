@@ -3,7 +3,7 @@ import { namesOfSchema } from "../../pii/object-keys.js";
 import type { AnyTool } from "../../tools/index.js";
 import type { AgentDefinition } from "./deps.js";
 
-/** The names a tool's input declares, once per tool; a schema with no JSON form declares none. */
+/** The names a tool's input declares, read once per tool. */
 const toolNames = new WeakMap<object, ReadonlySet<string>>();
 
 function namesOfTool({ input }: Pick<AnyTool, "input">): ReadonlySet<string> {

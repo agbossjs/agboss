@@ -151,7 +151,7 @@ async function startedOf(site: PrepareSite, target: PrepareTarget, own: Own): Pr
   }
   const checked = tool.question === undefined ? args : { ...parsed.value };
   const set = loopPoliciesOf(state, deps);
-  const screened = await screenedArguments(set, checked, known, declaredNamesOfTool(tool));
+  const screened = await screenedArguments(set, checked, known, () => declaredNamesOfTool(tool));
   const refused = await refusedBy(set, screened);
   if (refused === undefined) return { checked, screened };
   return { end: own.end(refused, { usage: screened.usage }) };
@@ -193,10 +193,7 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
   const final =
     input === checked
       ? screened
-      : await screenedArguments(
-          loopPoliciesOf(site.state, deps),
-          input,
-          target.known,
+      : await screenedArguments(loopPoliciesOf(site.state, deps), input, target.known, () =>
           declaredNamesOfTool(target.tool),
         );
   const refusedFinal =

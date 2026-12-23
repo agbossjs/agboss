@@ -129,7 +129,7 @@ describe("a tool's call", () => {
 
   it("runs when only a declared name reads as a value", async () => {
     const set = setOf(PiiKind.Email.mask());
-    const screened = await screenedArguments(set, { [EMAIL]: 1 }, {}, new Set([EMAIL]));
+    const screened = await screenedArguments(set, { [EMAIL]: 1 }, {}, () => new Set([EMAIL]));
     expect(await argumentsRefusalOf(set, screened)).toBeUndefined();
   });
 });
