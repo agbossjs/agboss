@@ -14,7 +14,7 @@ import {
   retentionViolations,
   StreamRetention,
 } from "../../src/application/retention.js";
-import { hours, minutes, ms, seconds, Ttl } from "../../src/units/index.js";
+import { days, hours, minutes, ms, seconds, Ttl } from "../../src/units/index.js";
 
 const CODE = "application.retention-invalid";
 const DEFAULT_HINT =
@@ -44,6 +44,7 @@ describe("#1366: the retentions with their defaults", () => {
       ...given,
       sweepBudgetPerTick: DEFAULT_RETENTION.sweepBudgetPerTick,
       maxStreamEventsPerTree: 10_000,
+      experiments: days(30),
     });
   });
 
@@ -105,6 +106,7 @@ describe("#1366: the retentions with their defaults", () => {
       ledgerEntryRetention: DEFAULT_RETENTION.costLedgerEntries,
       sweepBudgetPerTick: DEFAULT_RETENTION.sweepBudgetPerTick,
       maxStreamEventsPerTree: 10_000,
+      experimentRetention: days(30),
     });
     expect(Object.keys(none)).not.toContain("executionRecordRetention");
   });
@@ -228,7 +230,7 @@ describe("#1366: what a retention may not be", () => {
         pauseRecords: -1,
       }),
     ).toEqual([
-      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, runTtl, sweepBudgetPerTick, executionStream, maxStreamEventsPerTree) — ${DEFAULT_HINT}`,
+      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, runTtl, sweepBudgetPerTick, executionStream, maxStreamEventsPerTree, experiments) — ${DEFAULT_HINT}`,
       `its retention.leaseEvents is renamed: the audit log's rows are kept for retention.auditLog — ${DEFAULT_HINT}`,
       `its retention.meshAnswers is renamed: how long a trusted request's answer is kept is @Mesh({ deduplicationTtl }) — ${DEFAULT_HINT}`,
       `its retention.pauseRecords is -1, not a positive duration — ${hint("pauseRecords")}`,

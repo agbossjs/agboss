@@ -27,6 +27,7 @@ import {
   beatOnlyTimersOf,
   type IsolatedParts,
 } from "./instance-workers.js";
+import { ownTreesOnly } from "./canary.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
 import { stoppingOf, wakesOf } from "./stopping-sweep.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
@@ -188,6 +189,8 @@ export interface InstanceParts extends Pick<
   readonly logs?: { close(deadline: AbortSignal): Promise<void> } | undefined;
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
+  /** Whether it is a canary (#1665): its sweep and timers move only the trees its build took last. */
+  readonly isCanary?: boolean | undefined;
   /** The instance's audit log (#501): its remote children's takeovers and hand-overs. */
   readonly auditLog?: AuditLogWriter;
   /** The instance's pause notices (#940): the pause timers' look, and the fast path's looks. */
@@ -217,17 +220,16 @@ export function stopOf(
   const role = parts.role ?? ExecutionRole.All;
   // #1614: only `All` and `Worker` sweep, claim and tick
   const idle = continuesNothing(parts) || !runsBackground(role) ? idleLooks(clock) : undefined;
+  const moved = parts.isCanary === true ? ownTreesOnly(workflows, parts.ownBuild) : workflows;
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
       records: parts.infrastructure.records,
-      workflows: new Map(
-        workflows.map((workflow) => [workflow.deps.config.name, workflow.recover]),
-      ),
+      workflows: new Map(moved.map((workflow) => [workflow.deps.config.name, workflow.recover])),
       log: parts.log,
       signal: interruption.signal,
-      orphans: new Map(workflows.map((one) => [one.deps.config.name, one.closeOrphan])),
-      ...wakesOf(workflows),
+      orphans: new Map(moved.map((one) => [one.deps.config.name, one.closeOrphan])),
+      ...wakesOf(moved),
       ...retentionSourcesOf(parts.infrastructure, assembled),
       ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
     });
@@ -235,7 +237,7 @@ export function stopOf(
   parts.notices.interruptedBy(interruption.signal);
   const timers =
     idle?.timers === undefined
-      ? instanceTimersOf(parts, workflows, interruption.signal)
+      ? instanceTimersOf(parts, moved, interruption.signal)
       : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
   const stopping = stoppingOf(sweep, [workers, supervisor], stopTimers, parts);

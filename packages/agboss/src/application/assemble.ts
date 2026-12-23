@@ -91,6 +91,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
   /** The ring buffer of a tree's execution stream (`retention.maxStreamEventsPerTree`, #1613). */
   readonly maxStreamEventsPerTree: number;
+  /** `retention.experiments` (#1665): how long an ended online experiment that names no `ttl` stays, with its pins. */
+  readonly experimentRetention: Milliseconds;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */

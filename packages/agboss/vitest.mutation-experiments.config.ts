@@ -15,6 +15,7 @@ export default defineConfig({
     include: [
       "tests/infrastructure/store-conformance.{in-memory,sqlite}.test.ts",
       "tests/experiments/*.test.ts",
+      "tests/application/canary-instance.test.ts",
     ],
   },
 });

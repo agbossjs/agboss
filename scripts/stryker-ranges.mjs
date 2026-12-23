@@ -193,7 +193,7 @@ export function spendShard() {
       "src/components/{spend-recorder,decision-model}.ts",
       "src/application/budget-profile.ts",
       "src/budgets/{budget,budget-overlay,budget-period,budget-rules,budget-spend,execution-deadline}.ts",
-      "src/run/run-budgets.ts",
+      "src/run/{run-budgets,open-budgets}.ts",
     ],
   };
 }

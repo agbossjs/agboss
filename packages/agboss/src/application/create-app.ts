@@ -34,6 +34,7 @@ import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
 import { buildPartsOf, withBuild } from "./instance-own-build.js";
+import { dutiesOf } from "./canary.js";
 import { logSinkOf } from "./log-sink.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
@@ -193,7 +194,7 @@ async function builtOn(
   });
   const common = withBuild(
     {
-      ...{ infrastructure, created, auditLog, processEnv, build, role: options.role },
+      ...{ infrastructure, created, auditLog, processEnv, build, ...dutiesOf(options) },
       ...own,
     },
     instance,

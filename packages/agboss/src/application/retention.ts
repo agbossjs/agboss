@@ -8,7 +8,7 @@ import {
 } from "./retention-stream.js";
 export { StreamRetention } from "./retention-stream.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
-import { hours, ms, Ttl, type Milliseconds } from "../units/index.js";
+import { days, hours, ms, Ttl, type Milliseconds } from "../units/index.js";
 import { shownValueOf } from "../core/shown-value.js";
 
 /**
@@ -92,6 +92,11 @@ export interface RetentionOptions {
   readonly executionStream?: ExecutionStreamRetention;
   /** The ring buffer of one tree's stream: a whole number from 100 to 100,000, default 10,000. */
   readonly maxStreamEventsPerTree?: number;
+  /**
+   * How long an online experiment that ended — promoted or aborted — and its sticky pins stay (#1665), unless the
+   * experiment names its own `ttl`. A running experiment is never removed. Default `days(30)`.
+   */
+  readonly experiments?: Milliseconds;
 }
 
 /** The retentions an application runs with: each set one, else its default (`executionRecords` stays unset). */
@@ -112,6 +117,7 @@ export interface ApplicationRetention {
   /** Unset: the stream is not recorded (unless a stream store is listed). */
   readonly executionStream?: ExecutionStreamRetention;
   readonly maxStreamEventsPerTree: number;
+  readonly experiments: Milliseconds;
 }
 
 /** One look of the retention sweep drains for this long at most (#1661). */
@@ -129,6 +135,7 @@ export const DEFAULT_RETENTION: Readonly<Omit<ApplicationRetention, "executionRe
     costLedgerEntries: hours(24),
     sweepBudgetPerTick: DEFAULT_SWEEP_BUDGET,
     maxStreamEventsPerTree: DEFAULT_STREAM_EVENTS,
+    experiments: days(30),
   });
 
 /** Every field of `RetentionOptions`: a key outside them is a typo, never a silent default. */
@@ -143,6 +150,7 @@ const RETENTION_FIELDS: readonly (keyof RetentionOptions)[] = [
   "sweepBudgetPerTick",
   "executionStream",
   "maxStreamEventsPerTree",
+  "experiments",
 ];
 
 const FOREVER_ALLOWED: ReadonlySet<keyof RetentionOptions> = new Set([
@@ -173,6 +181,7 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
     ...runTtlOf(given),
     sweepBudgetPerTick: given.sweepBudgetPerTick ?? DEFAULT_RETENTION.sweepBudgetPerTick,
     ...streamRetentionOf(given),
+    experiments: given.experiments ?? DEFAULT_RETENTION.experiments,
   };
 }
 
@@ -265,13 +274,8 @@ export const isPlainObject = (value: unknown): value is object =>
   value !== null &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value) as object | null);
 
-/** A retention option of before #834, where it was and where it is now. */
-interface MovedRetention {
-  readonly key: string;
-  readonly now: keyof RetentionOptions;
-}
-
-const MOVED: readonly MovedRetention[] = [
+/** The retention options of before #834: where each was and where it is now. */
+const MOVED: readonly { readonly key: string; readonly now: keyof RetentionOptions }[] = [
   { key: "pauseRecordRetention", now: "pauseRecords" },
   { key: "executionRecordRetention", now: "executionRecords" },
   { key: "leaseEventRetention", now: "auditLog" },
@@ -285,7 +289,7 @@ const MOVED: readonly MovedRetention[] = [
  */
 export function movedRetentionViolations(application: string, options: object): RuleViolation[] {
   const given = options as Readonly<Record<string, unknown>>;
-  const found = MOVED.flatMap(({ key, now }) => {
+  return MOVED.flatMap(({ key, now }) => {
     if (!(key in given)) return [];
     return [
       violation(
@@ -295,7 +299,6 @@ export function movedRetentionViolations(application: string, options: object): 
       ),
     ];
   });
-  return found;
 }
 
 /** How long the sweep keeps each kind of rows (`@Application({ retention })`, #834). */
@@ -311,6 +314,7 @@ export interface AssembledRetentions {
   readonly sweepBudgetPerTick: Milliseconds;
   readonly executionStreamRetention?: ExecutionStreamRetention;
   readonly maxStreamEventsPerTree: number;
+  readonly experimentRetention: Milliseconds;
 }
 
 export const assembledRetentionsOf = (retention: ApplicationRetention): AssembledRetentions => ({
@@ -330,4 +334,5 @@ export const assembledRetentionsOf = (retention: ApplicationRetention): Assemble
     ? {}
     : { executionStreamRetention: retention.executionStream }),
   maxStreamEventsPerTree: retention.maxStreamEventsPerTree,
+  experimentRetention: retention.experiments,
 });

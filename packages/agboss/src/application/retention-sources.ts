@@ -12,7 +12,7 @@ import type { AssembledApplication } from "./assemble.js";
  * What every look of the recovery sweep removes once its retention is over, and where a closed
  * pause's answer is logged before its record goes (#939): the application's stores and retentions.
  */
-/** `runTtl: Ttl.None`: a thread is idle as soon as no run of it is live. */
+/** Nothing kept past now: a thread under `runTtl: Ttl.None` (idle as soon as no run of it is live), a row that names its own end. */
 const NO_KEEPING: Milliseconds = ms(0);
 
 /** The workflows' idle-thread ttls (#1303): each workflow whose memory keeps a thread for a duration. */
@@ -90,6 +90,12 @@ export const retentionSourcesOf = (
       what: "the ended roots of the root queue",
       remove: (cutoff) => infrastructure.rootQueue.deleteExpiredBefore(cutoff),
       retention: assembled.pauseRecordRetention,
+    },
+    // the ended experiments and their pins (#1665): each row carries the end of its own retention, so the cutoff is now
+    {
+      what: "the ended experiments",
+      remove: (cutoff) => infrastructure.experiments.deleteExpiredBefore(cutoff),
+      retention: NO_KEEPING,
     },
     ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),
     fileExpiryOf({

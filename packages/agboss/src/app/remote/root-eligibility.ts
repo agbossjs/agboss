@@ -17,14 +17,22 @@ class RootEligibility {
   #read: { readonly at: number; readonly entries: readonly RootClaimEntry[] } | undefined;
   readonly #newer = new Set<string>();
 
-  constructor(private readonly own: OwnBuild) {}
+  constructor(
+    private readonly own: OwnBuild,
+    private readonly pinnedOnly: boolean,
+  ) {}
 
   async current(): Promise<RootClaimEligibility> {
     const buildSequence = await this.own.refreshedRank();
     const now = this.own.clock.now().getTime();
     if (this.#read === undefined || now - this.#read.at >= RANK_REFRESH_EVERY)
       this.#read = { at: now, entries: await this.#entries() };
-    return { selfBuildId: this.own.ref?.buildId, buildSequence, entries: this.#read.entries };
+    return {
+      selfBuildId: this.own.ref?.buildId,
+      buildSequence,
+      entries: this.#read.entries,
+      ...(this.pinnedOnly ? { pinnedOnly: true } : {}),
+    };
   }
 
   async #entries(): Promise<readonly RootClaimEntry[]> {
@@ -80,11 +88,15 @@ function startKeysOf(
   return keys;
 }
 
-/** The filter of an instance's root claims: none without a build of its own. */
+/** What a canary with no build of its own claims: nothing is pinned to it. */
+const NOTHING: RootClaimEligibility = { buildSequence: 0, entries: [], pinnedOnly: true };
+
+/** The filter of an instance's root claims: none without a build of its own; a canary's (#1665) takes only what is pinned to its build. */
 export const rootEligibilityOf = (
   own: OwnBuild | undefined,
+  isCanary = false,
 ): (() => Promise<RootClaimEligibility>) | undefined => {
-  if (own === undefined) return undefined;
-  const eligibility = new RootEligibility(own);
+  if (own === undefined) return isCanary ? () => Promise.resolve(NOTHING) : undefined;
+  const eligibility = new RootEligibility(own, isCanary);
   return () => eligibility.current();
 };

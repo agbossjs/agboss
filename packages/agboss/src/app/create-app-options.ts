@@ -63,4 +63,10 @@ export interface CreateAppOptions {
    * changes neither its `configHash` nor a `ResumeSnapshot`.
    */
   readonly role?: ExecutionRole | undefined;
+  /**
+   * Whether this process is a canary of its build (#1665, ADR-0048): of the root queue it claims only the roots an experiment
+   * pinned to its build, and it recovers, wakes and expires only the trees its build took last; everything else stays the
+   * primary workers'. Default: `AGBOSS_CANARY` (`true` or `false`), else `false`. Outside the attested manifest, like `role`.
+   */
+  readonly canary?: boolean | undefined;
 }

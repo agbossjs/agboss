@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ExperimentRepository } from "../infrastructure/experiment.repository.js";
+import type { Milliseconds } from "../units/index.js";
+import { TTL_DEFAULT } from "./defaults.js";
 import { ExperimentConflictError, ExperimentNotFoundError } from "./errors.js";
 import {
   abortedRecord,
@@ -20,6 +22,8 @@ export interface ExperimentServiceDeps {
   readonly newSalt?: (() => string) | undefined;
   /** Releases the queued roots of an experiment (of one variant, with its id): `RootExecutionQueueRepository.releasePinnedBuildForExperiment`. */
   readonly release: (experimentId: string, variantId?: string) => Promise<number>;
+  /** `retention.experiments`: how long an experiment that names no `ttl` stays after it ended; default 30 days. */
+  readonly ttl?: Milliseconds | undefined;
   /** How often a compare-and-set that lost is read and decided again; default 5. */
   readonly maxAttempts?: number | undefined;
 }
@@ -42,6 +46,8 @@ export class ExperimentService {
       ...input,
       experimentId: this.deps.newId(),
       stickyBy: input.stickyBy ?? "thread",
+      // kept on the record: whichever instance ends the experiment counts the same retention
+      ttl: input.ttl ?? this.deps.ttl ?? TTL_DEFAULT,
       variants: input.variants.map(activeVariant),
       salt,
       slotMap: allocated(salt, input.mode === ExperimentMode.ShadowMirror ? {} : weights),

@@ -71,6 +71,8 @@ export interface WorkerParts {
   readonly ownBuild?: OwnBuild | undefined;
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
+  /** Whether it is a canary (#1665): it claims only the roots pinned to its build. */
+  readonly isCanary?: boolean | undefined;
 }
 
 /** A worker that stops. */

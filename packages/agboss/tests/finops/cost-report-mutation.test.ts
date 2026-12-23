@@ -129,6 +129,7 @@ describe("#1356: the report of a turn", () => {
       [CostCategory.Pii]: usd(0),
       [CostCategory.Arbiters]: usd(0),
       [CostCategory.Pauses]: usd(0),
+      [CostCategory.ShadowExperiment]: usd(0),
     });
   });
 
@@ -164,7 +165,7 @@ describe("#1356: the report of a turn", () => {
     expect(empty.totalUsd).toBe(0);
     expect([empty.calls, empty.unknownCalls, empty.totalTokens]).toEqual([0, 0, 0]);
     expect(empty.byCaller).toStrictEqual({});
-    expect(Object.values(empty.byCategory)).toEqual(Array(11).fill(0));
+    expect(Object.values(empty.byCategory)).toEqual(Array(12).fill(0));
     expect(empty.trace).toEqual([]);
   });
 });

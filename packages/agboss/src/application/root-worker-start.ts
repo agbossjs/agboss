@@ -34,7 +34,7 @@ export function rootWorkersOf(
       capacity: parts.stepSlots,
       interruption,
       runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
-      eligibility: eligible.rootEligibilityOf(parts.ownBuild),
+      eligibility: eligible.rootEligibilityOf(parts.ownBuild, parts.isCanary),
       codec: infrastructure.payloadCodec,
     }),
   );

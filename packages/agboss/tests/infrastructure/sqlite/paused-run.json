@@ -24,7 +24,8 @@
       "files": 0,
       "pii": 0,
       "arbiters": 0,
-      "pauses": 0
+      "pauses": 0,
+      "shadow-experiment": 0
     },
     "byModel": {
       "m": 0.01
@@ -129,7 +130,8 @@
             "files": 0,
             "pii": 0,
             "arbiters": 0,
-            "pauses": 0
+            "pauses": 0,
+            "shadow-experiment": 0
           },
           "byModel": {
             "m": 0.01

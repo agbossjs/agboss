@@ -1,6 +1,7 @@
 import { contextFieldNamesOf, type ExecutionContextClass } from "./context-values.js";
 import type { ExecutionContext, StepDescriptor, WorkflowClass } from "./execution-context.js";
 import { depthOf, type ExecutionFacts } from "./frame.js";
+import { currentShadowRun } from "../../experiments/shadow-run.js";
 import { ancestorFenceRead, FENCE } from "./execution-fence.js";
 
 /**
@@ -24,6 +25,7 @@ function ownValues(facts: ExecutionFacts, step: StepDescriptor): Readonly<Record
     itemIndex: facts.itemIndex,
     depth: depthOf(facts),
     origin: facts.origin,
+    isShadowExperiment: currentShadowRun() !== undefined,
   };
 }
 

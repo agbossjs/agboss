@@ -159,6 +159,22 @@ describe("AC4: what a build may claim of the root queue", () => {
     expect(rootEligibilityOf(undefined)).toBeUndefined();
   });
 
+  it("#1665: a canary's names its build and takes only the roots pinned to it — none with no build of its own", async () => {
+    builds = [listing("mine", "h-mine", 4)];
+
+    expect(await rootEligibilityOf(await own(), true)?.()).toEqual({
+      selfBuildId: "mine",
+      buildSequence: 4,
+      entries: [{ snapshotHash: "h-mine", entryKey: KEY }],
+      pinnedOnly: true,
+    });
+    expect(await rootEligibilityOf(undefined, true)?.()).toEqual({
+      buildSequence: 0,
+      entries: [],
+      pinnedOnly: true,
+    });
+  });
+
   it("AC4: has the build's own starts, with its rank now, for the snapshot it runs", async () => {
     builds = [listing("mine", "h-mine", 4)];
 

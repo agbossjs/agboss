@@ -14,7 +14,7 @@ import { ExperimentMode, type CreateExperimentInput } from "../../src/experiment
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExperimentRepository } from "../../src/infrastructure/in-memory-experiment.repository.js";
 import type { ExperimentRepository } from "../../src/infrastructure/experiment.repository.js";
-import { days } from "../../src/units/index.js";
+import { days, type Milliseconds } from "../../src/units/index.js";
 
 const NOW = new Date("2026-01-05T09:00:00.000Z");
 
@@ -83,6 +83,21 @@ describe("create", () => {
     expect(weightsOfRing(record.slotMap)).toEqual({ a: 1_000, b: 500 });
     expect(record.variants.map((variant) => variant.status)).toEqual(["active", "active"]);
     expect(await w.repository.find("exp-1")).toEqual(record);
+  });
+
+  it("keeps on the record how long it stays once ended: its own ttl, else the application's, else 30 days", async () => {
+    const made = (ttl?: Milliseconds, own?: Milliseconds) =>
+      new ExperimentService({
+        repository: w.repository,
+        now: () => NOW,
+        newId: () => `ttl-${String(ttl)}-${String(own)}`,
+        release: () => Promise.resolve(0),
+        ttl,
+      }).create({ ...profiles({ a: 100 }), ...(own === undefined ? {} : { ttl: own }) });
+
+    expect((await made(days(7), days(2))).ttl).toBe(days(2));
+    expect((await made(days(7))).ttl).toBe(days(7));
+    expect((await made()).ttl).toBe(days(30));
   });
 
   it("refuses the input that names no experiment, each by its own error", async () => {

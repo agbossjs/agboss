@@ -249,8 +249,8 @@ export class BudgetMeter implements BudgetCheck {
       // its entry's date (#771): a write of it retried after the ledger pruned it is refused
       const entry = this.#entryOf(record);
       own.push(entry);
-      const { ledgerId, madeAt } = entry;
-      return { ...record, ledger: { state: LedgerState.Written, ledgerId, madeAt } };
+      const { ledgerId, madeAt, caller } = entry;
+      return { ...record, caller, ledger: { state: LedgerState.Written, ledgerId, madeAt } };
     });
     this.#tallied.push(...own);
     // a failed write is kept, still counted in the tally: the next write or checkpoint writes it
