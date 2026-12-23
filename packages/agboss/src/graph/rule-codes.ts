@@ -74,8 +74,6 @@ export type RuleCode =
   | "flow.committer-unreachable"
   // the instance's cap on steps (#332), reported at the application's assembly
   | "limits.max-concurrent-steps-invalid"
-  // the tenants' share of the durable queues (#1616)
-  | "limits.max-concurrent-per-tenant-invalid"
   | "limits.max-mesh-hops-invalid"
   // a timer-backed duration above its documented maximum (#1141): it would fire at once
   | "limits.timeout-invalid"
