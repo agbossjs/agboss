@@ -38,33 +38,45 @@ export function drainPlanOf(
   return { preStop, requests: ms(whole - preStop) };
 }
 
+/** The one deadline of a drain: every wait of it ends there, and at `cut()`. */
+export interface DrainDeadline {
+  /** Whether `work` finished in time; `false` once the deadline has passed. */
+  within(work: Promise<unknown>): Promise<boolean>;
+  /** Ends it now: what waits on it stops waiting, and its timer is gone. */
+  cut(): void;
+}
+
+export function deadlineOf(clock: Clock, timeout: Milliseconds): DrainDeadline {
+  const stop = new AbortController();
+  const over = clock.sleep(timeout, stop.signal).then(() => false);
+  return {
+    within: (work) => Promise.race([work.then(() => true), over]),
+    cut: () => {
+      stop.abort();
+    },
+  };
+}
+
 /** What a drain waits for. */
 export interface DrainParts {
   readonly inFlight: ReadonlySet<Promise<void>>;
+  /** How many requests have begun so far. */
+  readonly begun: () => number;
   readonly settled: RouteTable["settled"];
   readonly failed: (error: unknown) => void;
-  readonly clock: Clock;
 }
 
-/** The requests in flight, then the mounts' `settled()`, until both are still. */
-async function idle({ inFlight, settled, failed }: DrainParts): Promise<void> {
+/**
+ * The requests in flight, then the mounts' `settled()`, until a whole pass over the hooks ends with no request begun since it
+ * started: one that began meanwhile may have left background work with a mount whose hook had already answered.
+ */
+export async function idle({ inFlight, begun, settled, failed }: DrainParts): Promise<void> {
+  let before: number;
   do {
     await Promise.all([...inFlight]);
+    before = begun();
     // async: a hook that throws is one that rejects
     const results = await Promise.allSettled(settled.map(async (hook) => hook()));
     for (const result of results) if (result.status === "rejected") failed(result.reason);
-  } while (inFlight.size > 0);
-}
-
-/** Whether the requests in flight and the mounts' `settled()` finished within `timeout`; `false` when it ran out. */
-export async function idleWithin(parts: DrainParts, timeout: Milliseconds): Promise<boolean> {
-  const stop = new AbortController();
-  try {
-    return await Promise.race([
-      idle(parts).then(() => true),
-      parts.clock.sleep(timeout, stop.signal).then(() => false),
-    ]);
-  } finally {
-    stop.abort();
-  }
+  } while (inFlight.size > 0 || begun() !== before);
 }

@@ -42,7 +42,12 @@ const mounts: [string, string, AppHttpOptions][] = [
     "a node webhook",
     "/h",
     {
-      webhooks: [{ path: "/h", listener: { handler: async (req, res) => rejecting(req, res) } }],
+      webhooks: [
+        {
+          path: "/h",
+          listener: { kind: "node-http", handle: async (req, res) => rejecting(req, res) },
+        },
+      ],
     },
   ],
 ];
@@ -172,7 +177,8 @@ describe("#1617 AC1: a raw-body webhook's bound", () => {
       {
         path: "/h",
         listener: {
-          handler: (request: unknown) => {
+          kind: "raw-body",
+          handle: (request) => {
             calls.push(request);
             return Promise.resolve({ status: 200 });
           },
@@ -217,7 +223,10 @@ describe("#1617 AC1: a raw-body webhook's bound", () => {
       webhooks: [
         {
           path: "/h",
-          listener: { handler: () => Promise.resolve({ status: 200, body: 5 as never }) },
+          listener: {
+            kind: "raw-body",
+            handle: () => Promise.resolve({ status: 200, body: 5 as never }),
+          },
         },
       ],
     });
@@ -270,5 +279,67 @@ describe("#1617 AC1: a target the URL parser refuses", () => {
 
     expect(answered).toEqual([400]);
     expect(told).toEqual([]);
+  });
+});
+
+describe("#1617 AC1: what a failed webhook leaves on the wire and in the log", () => {
+  it("a header node refuses is a 502 with its own reason phrase, not that of the answer it replaced", async () => {
+    const { server } = await serve({
+      webhooks: [
+        {
+          path: "/h",
+          listener: {
+            kind: "raw-body",
+            handle: () =>
+              Promise.resolve({ status: 200, headers: { "x-a": "a\r\nset-cookie: b=1" } }),
+          },
+        },
+      ],
+    });
+
+    const answer = await fetch(`${server.url}/h`, { method: "POST", body: "x" });
+
+    expect([answer.status, answer.statusText]).toEqual([502, "Bad Gateway"]);
+    expect(answer.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("an upload its caller gives up is no failure of the adapter: nothing is logged or told", async () => {
+    const told: unknown[] = [];
+    const { fake, server } = await serve({
+      onError: (error) => told.push(error),
+      webhooks: [
+        {
+          path: "/h",
+          listener: { kind: "raw-body", handle: () => Promise.resolve({ status: 200 }) },
+        },
+      ],
+    });
+    const socket = connect(server.port, "127.0.0.1");
+    socket.on("error", () => undefined);
+    socket.write("POST /h HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc");
+    await (await fetch(`${server.url}/livez`)).text();
+
+    socket.destroy();
+    await server.close();
+
+    expect(told).toEqual([]);
+    expect(fake.logged).toEqual([]);
+  });
+
+  it("a handler that ends its answer and then rejects does not cut what is still being sent", async () => {
+    const size = 20_000_000;
+    const { server } = await serve({
+      routes: [
+        {
+          pathPrefix: "/big",
+          handler: (_req, res) => {
+            res.end("x".repeat(size));
+            return Promise.reject(new Error("after the end"));
+          },
+        },
+      ],
+    });
+
+    expect((await (await fetch(`${server.url}/big`)).text()).length).toBe(size);
   });
 });

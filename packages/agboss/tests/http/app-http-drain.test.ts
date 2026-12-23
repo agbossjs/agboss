@@ -108,7 +108,8 @@ describe("#1617 AC1: the drain", () => {
         {
           path: "/h",
           listener: {
-            handler: () => undefined,
+            kind: "node-http",
+            handle: () => undefined,
             settled: () => hooks[0]?.promise ?? Promise.resolve(),
           },
         },

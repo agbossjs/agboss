@@ -139,8 +139,10 @@ await serveAppHttp(app, { port: 8080 });
 ```
 
 The same adapter mounts what the process serves beside the probes — an `@A2AEndpoint` and an `@McpEndpoint`
-(`endpoints`), the webhooks of `@Channel`s (`webhooks`: a node handler `(req, res)` or a raw-body one
-`(request) => Promise<response>`, each with the `settled()` that says its background work is done), any other
+(`endpoints`), the webhooks of `@Channel`s (`webhooks`: a listener says its `kind` — `"raw-body"`, whose
+`handle(request)` is given the request with its body read — `body`, the text, and `rawBody`, the bytes as they were sent, which a signature is checked against — or `"node-http"`, whose
+`handle(req, res)` is given the request itself, its body unread — and may have the `settled()` that says its
+background work is done), any other
 node handler (`routes`) and the remote control plane (`controlPlane`, default `/control/v1`):
 
 <!-- snippet-context
@@ -149,7 +151,8 @@ declare const app: App;
 declare class OrdersA2AEndpoint {}
 declare class DeskMcpEndpoint {}
 declare const slack: {
-  handler: (request: { method: string; url: string; headers: Record<string, string | string[] | undefined>; body: string }) => Promise<{ status: number; body?: string }>;
+  kind: "raw-body";
+  handle: (request: { method: string; url: string; headers: Record<string, string | string[] | undefined>; body: string; rawBody: Uint8Array }) => Promise<{ status: number; body?: string }>;
   settled: () => Promise<void>;
 };
 -->
@@ -164,23 +167,24 @@ const server = await serveAppHttp(app, {
     { endpoint: OrdersA2AEndpoint, base: "/a2a", allowAnonymous: true },
     { endpoint: DeskMcpEndpoint, base: "/mcp", allowAnonymous: true },
   ],
-  webhooks: [{ path: "/hooks/slack", listener: slack }],
+  webhooks: [{ path: "/hooks/slack", listener: slack }], // { kind: "raw-body", handle, settled }
   preStopDrainDelay: seconds(5),
 });
 await server.close({ timeout: seconds(25) });
 ```
 
-Two mounts that take one path — a probe, a webhook, an endpoint's base, a route — are refused when the adapter
-is made (`ConfigError.Option`), before anything listens. `createAppFetchHandler(app, options)` is the same
+Two mounts that take one path — a probe, a webhook, an endpoint's base, a route — and a webhook listener that says no
+`kind` (a bare function) are refused when the adapter is made (`ConfigError.Option`), before anything listens. `createAppFetchHandler(app, options)` is the same
 adapter as `(request: Request) => Promise<Response>` for a runtime that speaks the Web Fetch API, and
 `createAppHttpHandler(app, options)` gives the node `listener`, the `fetch` function and `drain()`.
 
-**The drain.** `close()` — and `SIGTERM`, once — runs in this order: `/readyz` is `503` with `"reason":
+**The drain.** `close()` — and the first `SIGTERM` or `SIGINT` — runs in this order: `/readyz` is `503` with `"reason":
 "stopping"` at once (no store is asked), the connections stay open for `preStopDrainDelay` (the balancer is
-still taking the pod out), then the server stops listening and closes its idle connections, the requests in
-flight and every mount's `settled()` are awaited, then the connections left — an SSE stream, a blocking
-call — are cut, and last `app.close(options)` runs. A webhook's background dispatch (Slack's `ackWithin`) is
-finished before the stores close.
+still taking the pod out), then the server stops listening and closes its idle connections, every answer from then on
+says `Connection: close`, the requests in flight and every mount's `settled()` are awaited, then the connections
+left — an SSE stream, a blocking call, a client that connected and sent nothing — are closed, and last `app.close(options)` runs. A webhook's background dispatch (Slack's `ackWithin`) is
+finished before the stores close. A second signal does not kill the process in the middle of it: it cuts the wait
+and has `app.close` interrupt the running steps at once, as `createApp({ handleSignals: true })` does.
 
 All of the HTTP part, `preStopDrainDelay` included, takes at most `drainTimeout` (default `seconds(10)`), and
 `app.close` then has the whole of its own `shutdownTimeout` (default `seconds(25)`). So the platform's grace

@@ -5,13 +5,13 @@ import type { RawBodyWebhookRequest, RawBodyWebhookResponse } from "./app-http-t
 const PAYLOAD_TOO_LARGE = 413;
 const BAD_GATEWAY = 502;
 
-/** What reading a body came to: its text, `over` its bound, or `gone` — the caller hung up. */
-type BodyRead = { readonly text: string } | "over" | "gone";
+/** What reading a body came to: its bytes, `over` its bound, or `gone` — the caller hung up. */
+type BodyRead = { readonly bytes: Buffer } | "over" | "gone";
 
-/** The body as text; `over` at once when its declared length is above `max`, else at the first byte above it. */
+/** The body whole; `over` at once when its declared length is above `max`, else at the first byte above it. */
 function bodyOf(req: IncomingMessage, max: number): Promise<BodyRead> {
   if (Number(req.headers["content-length"] ?? 0) > max) return Promise.resolve("over");
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
     const take = (chunk: Buffer): void => {
@@ -26,12 +26,14 @@ function bodyOf(req: IncomingMessage, max: number): Promise<BodyRead> {
     };
     req.on("data", take);
     req.once("end", () => {
-      resolve({ text: Buffer.concat(chunks).toString("utf8") });
+      resolve({ bytes: Buffer.concat(chunks) });
     });
-    req.once("close", () => {
+    const gone = (): void => {
       resolve("gone"); // after `end` it changes nothing
-    });
-    req.once("error", reject);
+    };
+    req.once("close", gone);
+    // node's word for a caller that hung up in the middle of its upload
+    req.once("error", gone);
   });
 }
 
@@ -72,12 +74,17 @@ export async function serveRawWebhook(
         method: req.method ?? "POST",
         url: req.url ?? "/",
         headers: req.headers,
-        body: body.text,
+        body: body.bytes.toString("utf8"),
+        rawBody: body.bytes,
       }),
     );
   } catch (error) {
     onError(error);
-    if (!res.headersSent) write(res, { status: BAD_GATEWAY });
-    else res.destroy();
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    res.statusMessage = ""; // a head node refused leaves its own reason phrase here
+    write(res, { status: BAD_GATEWAY });
   }
 }

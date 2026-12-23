@@ -17,6 +17,8 @@ export type {
   HttpRouteMount,
   HttpWebhookListener,
   HttpWebhookMount,
+  NodeHttpWebhookListener,
+  RawBodyWebhookListener,
   NodeHttpHandler,
   RawBodyWebhookRequest,
   RawBodyWebhookResponse,
