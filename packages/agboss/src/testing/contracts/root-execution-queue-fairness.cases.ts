@@ -5,8 +5,13 @@ import type {
 } from "../../infrastructure/root-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
-import type { ContractCase } from "./define.js";
-import { queueFairnessCases, type FairnessSubject } from "./queue-fairness.cases.js";
+import { pingOf, registerContract, type ContractCase } from "./define.js";
+import type { ContractTarget } from "./instance-context.js";
+import {
+  queueFairnessCases,
+  withoutCapabilities,
+  type FairnessSubject,
+} from "./queue-fairness.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
 
 /**
@@ -50,7 +55,7 @@ const stamped = (id: string, tenantId: string, at: number, snapshotHash: string)
     buildSequence: 1,
   });
 
-export const rootQueueFairnessCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
+const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
   ...queueFairnessCases(ROOTS),
   {
     name: "fair claim (#1616): a root the build may not start is skipped and charges no one (#1465 R11)",
@@ -70,3 +75,19 @@ export const rootQueueFairnessCases = (): readonly ContractCase<RootExecutionQue
     },
   },
 ];
+
+/**
+ * The fair claim of a root queue (#1616), standalone: `rootExecutionQueueContract` does not include it, so a store that does not
+ * take `fairness` yet passes its contract, and one that does runs this suite beside it. The target may be the same one: its
+ * `capabilities` are of the other contract's cases and are left out here.
+ */
+export function rootQueueFairnessContract(
+  target: ContractTarget<RootExecutionQueueRepository>,
+): void {
+  registerContract(
+    "root queue fairness contract",
+    withoutCapabilities(target),
+    [{ cases: ROOT_FAIRNESS_CASES }],
+    pingOf,
+  );
+}

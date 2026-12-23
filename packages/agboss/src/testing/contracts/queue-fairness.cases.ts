@@ -3,6 +3,7 @@ import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { hours } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
+import type { ContractTarget } from "./instance-context.js";
 
 /**
  * #1616: how a claim of a durable queue shares what waits between tenants. The same cases run on the child queue and on the root
@@ -230,4 +231,16 @@ export function queueFairnessCases<TStore>(
     ...excludeCases(subject, queue),
     ...idleCases(queue),
   ];
+}
+
+/** The target of a queue's own contract without the capabilities it declares there: the fair claim's cases check none. */
+export function withoutCapabilities<TStore>(
+  target: ContractTarget<TStore>,
+): ContractTarget<TStore> {
+  return {
+    name: target.name,
+    instance: (context) => target.instance(context),
+    ...(target.reset === undefined ? {} : { reset: target.reset.bind(target) }),
+    ...(target.close === undefined ? {} : { close: target.close.bind(target) }),
+  };
 }

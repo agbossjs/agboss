@@ -74,6 +74,9 @@ export function checkpointSaverContract(target: ContractTarget<BaseCheckpointSav
 export function childExecutionQueueContract(target: ContractTarget<ChildExecutionQueueRepository>): void;
 
 // @public
+export function childQueueFairnessContract(target: ContractTarget<ChildExecutionQueueRepository>): void;
+
+// @public
 export interface ClusterLeaseSet {
     readonly cluster: ExecutionLeaseRepository;
     readonly database: ExecutionIdStore;
@@ -328,6 +331,9 @@ export interface RawRow {
 export function rootExecutionQueueContract(target: ContractTarget<RootExecutionQueueRepository>): void;
 
 // @public
+export function rootQueueFairnessContract(target: ContractTarget<RootExecutionQueueRepository>): void;
+
+// @public
 export function runConformanceSabotage(options: ConformanceSabotageOptions): Promise<SabotageRun>;
 
 // @public
@@ -451,6 +457,9 @@ export interface StoreSet {
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
     readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
 }
+
+// @public
+export function tenantQueueStateErasureContract(target: ErasureContractTarget, collection?: string): void;
 
 // @public
 export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
