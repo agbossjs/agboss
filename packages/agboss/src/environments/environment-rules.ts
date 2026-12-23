@@ -7,7 +7,8 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 
 /** A rule of the environment: a variable that is not set, or one whose value does not fit. */
-export type EnvironmentRule = "environment.missing-variable" | "environment.invalid-value";
+export type EnvironmentRule =
+  "environment.missing-variable" | "environment.invalid-value" | "environment.secret-fetch-failed";
 
 /** `[environment.missing-variable] text`. */
 export const missingVariable = (text: string): string => `[environment.missing-variable] ${text}`;
@@ -27,4 +28,11 @@ export const invalidValueError = (text: string): ConfigError.Environment =>
   new ConfigError.Environment({
     envCode: "environment.invalid-value",
     message: invalidValue(text),
+  });
+
+/** The error of a secret a store could not give (#1619): the key, the store and the secret's id — never what the store answered. */
+export const secretFetchFailedError = (text: string): ConfigError.Environment =>
+  new ConfigError.Environment({
+    envCode: "environment.secret-fetch-failed",
+    message: `[environment.secret-fetch-failed] ${text}`,
   });

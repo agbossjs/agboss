@@ -172,6 +172,11 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
+  // #1619: a secret a cloud store rotates under the running application — the live cell, the fail-closed start, the fail-open refresh, the refusal
+  "environments-secrets": {
+    configFile: "vitest.mutation-environments-secrets.config.ts",
+    mutate: ["src/environments/secret.ts", "src/environments/secret-*.ts"],
+  },
   "models-bedrock": models.bedrockShard(),
   "models-azure": models.azureShard(),
   // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
