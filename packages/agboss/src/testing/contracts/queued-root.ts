@@ -29,3 +29,19 @@ export const rootsOfThread = (fields: Partial<QueuedRootsOfThread> = {}): Queued
   ownerId: undefined,
   ...fields,
 });
+
+/** When the business key of a root usually runs out: a day after the contract's clock starts. */
+export const TOMORROW = new Date("2026-01-06T09:00:00Z");
+
+/** A root under business key digest `key` with fingerprint `print`, living until `until`. */
+export const keyedRoot = (
+  id: string,
+  key: string,
+  print: string,
+  until: Date | null,
+): QueuedRootExecution =>
+  queuedRoot(id, {
+    idempotencyKeyDigest: key,
+    fingerprint: print,
+    idempotencyExpiresAt: until,
+  });

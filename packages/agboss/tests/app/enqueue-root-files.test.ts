@@ -79,7 +79,7 @@ describe("#1609 S1: the files of a root that waits in the queue", () => {
       await ingress.ready();
       const saved = vi.spyOn(EnqueueFiles.prototype, "save");
       const records = ingress.resolve(ExecutionRecordRepository);
-      const enqueue = () => ingress.enqueue(built.Start, INPUT as never, options as never);
+      const enqueue = () => ingress.enqueue(built.Start, INPUT as never, options);
       if (fault === "record" || fault === "look")
         vi.spyOn(records, "appendIfRunAbsent").mockRejectedValueOnce(new Error(BLINK));
       if (fault === "thread") {

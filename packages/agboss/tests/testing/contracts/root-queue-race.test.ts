@@ -14,7 +14,7 @@ import type {
 } from "../../../src/testing/contracts/erasure-data.js";
 import { sqliteErasureTarget } from "../../infrastructure/contracts/erasure-world.js";
 
-const RACE = /^a root queued \(the root queue's enqueue\), written while its tree is marked/;
+const RACE = "a root queued (the root queue's enqueue), written while its tree is marked";
 
 /** The set with a root queue whose `enqueue` locks nothing: the check, a round trip, the insert. */
 function lockless(stores: ErasureStores): ErasureStores {
@@ -60,12 +60,12 @@ describe("#1609 S5: the erasure contract holds the root queue's enqueue to its l
     for (const one of erasureCases(target).filter(({ knownFailing }) => knownFailing === undefined))
       await one.run().catch(() => failed.push(one.name));
 
-    expect(failed).toEqual([expect.stringMatching(RACE)]);
+    expect(failed).toEqual([expect.stringContaining(RACE)]);
   }, 60_000);
 
   it("the case is there for every set with a root queue", () => {
-    expect(erasureCases(sqliteErasureTarget()).filter(({ name }) => RACE.test(name))).toHaveLength(
-      1,
-    );
+    expect(
+      erasureCases(sqliteErasureTarget()).filter(({ name }) => name.startsWith(RACE)),
+    ).toHaveLength(1);
   });
 });

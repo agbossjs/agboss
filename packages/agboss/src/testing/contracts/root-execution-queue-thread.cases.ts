@@ -65,24 +65,7 @@ async function waiting(queue: RootExecutionQueueRepository): Promise<readonly st
 const without = (gone: readonly string[]): readonly string[] =>
   IDS.filter((id) => !gone.includes(id)).sort();
 
-export const rootQueueThreadCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
-  ...CALLS.flatMap(([whose, fields, expected]) =>
-    [false, true].map((isKeyed) => ({
-      name: `roots of two owners, workflows and tenants wait on one thread id${isKeyed ? ", each with a business key" : ""}: ${whose} are found and withdrawn, every other one still waits (#1609)`,
-      run: async ({
-        first,
-        second,
-      }: Parameters<ContractCase<RootExecutionQueueRepository>["run"]>[0]) => {
-        await queueAll(first, isKeyed);
-
-        expect(idsOf(await second.findOpenByThread(rootsOfThread(fields)))).toEqual(expected);
-        expect(idsOf(await second.withdrawQueuedByThread(rootsOfThread(fields)))).toEqual(expected);
-
-        expect(await waiting(first)).toEqual(without(expected));
-        expect(await first.findOpenByThread(rootsOfThread(fields))).toEqual([]);
-      },
-    })),
-  ),
+const FIXED_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
   {
     name: "the open roots of a thread are its queued and its claimed ones: none of another thread or tenant, none that is over",
     run: async ({ first, second }) => {
@@ -111,4 +94,39 @@ export const rootQueueThreadCases = (): readonly ContractCase<RootExecutionQueue
       expect(idsOf(await second.findOpenByThread(rootsOfThread()))).toEqual(["r-2"]);
     },
   },
+  {
+    name: "a claim and a withdrawal of one root never both win",
+    run: async ({ first, second }) => {
+      await first.enqueue(queuedRoot("r-1"));
+
+      const [claimed, withdrawn] = await Promise.all([
+        first.claimNextQueued(),
+        second.withdrawQueuedByExecutionId("default", "r-1"),
+      ]);
+
+      expect(claimed !== undefined).toBe(!withdrawn);
+      expect(await second.withdrawQueuedByExecutionId("default", "r-1")).toBe(false);
+    },
+  },
+];
+
+export const rootQueueThreadCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
+  ...CALLS.flatMap(([whose, fields, expected]) =>
+    [false, true].map((isKeyed) => ({
+      name: `roots of two owners, workflows and tenants wait on one thread id${isKeyed ? ", each with a business key" : ""}: ${whose} are found and withdrawn, every other one still waits (#1609)`,
+      run: async ({
+        first,
+        second,
+      }: Parameters<ContractCase<RootExecutionQueueRepository>["run"]>[0]) => {
+        await queueAll(first, isKeyed);
+
+        expect(idsOf(await second.findOpenByThread(rootsOfThread(fields)))).toEqual(expected);
+        expect(idsOf(await second.withdrawQueuedByThread(rootsOfThread(fields)))).toEqual(expected);
+
+        expect(await waiting(first)).toEqual(without(expected));
+        expect(await first.findOpenByThread(rootsOfThread(fields))).toEqual([]);
+      },
+    })),
+  ),
+  ...FIXED_CASES,
 ];
