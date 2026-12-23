@@ -87,6 +87,11 @@ export class GcpTokenSource {
     return this.#cache.get();
   }
 
+  /** How long the token in hand still holds; none when there is none. */
+  remainingMs(): number | undefined {
+    return this.#cache.remainingMs();
+  }
+
   /** The API refused `token`: it is not used again. */
   rejected(token: string): void {
     this.#cache.rejected((held) => held === token);

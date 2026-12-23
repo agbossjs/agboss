@@ -1,0 +1,81 @@
+import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
+import type { Clock } from "../infrastructure/clock.js";
+import type { TextSetting } from "../models/model-driver.js";
+import { REFRESH_AHEAD_MS } from "./refreshing-cache.js";
+
+/**
+ * What a database driver asks of a cloud login (#1619): a short-lived token it puts where the password goes.
+ * `createSource` makes the one source of a connection pool; every connect (a pool checkout, a `LISTEN` reconnect,
+ * a migration) asks it for the token of the moment, so no pool is rebuilt and no transaction is cut when a token
+ * is renewed. A token is renewed `REFRESH_AHEAD_MS` before it ends, one exchange at a time, and one the server
+ * refused is never handed out again.
+ */
+
+/** What a source is made with: the driver's connection url, its clock and its transport. */
+export interface DatabaseAuthContext {
+  /** The driver's url: the defaults of a host, a port and a user come from it. Never quoted in an error. */
+  readonly url: string;
+  readonly clock: Clock;
+  /** The raw `fetch` of credential requests (default: the platform's); never a model's. */
+  readonly fetch?: typeof fetch;
+  /** The process's variables, which the AWS credential chain reads and nothing else does. */
+  readonly environment: NodeJS.ProcessEnv;
+}
+
+export interface DatabaseAuthSource {
+  /** A token with time left, renewed behind the caller near its end; one exchange for every caller at once. */
+  token(): Promise<string>;
+  /** The most recent token this source handed out, for a driver whose handshake is synchronous (`mysql2`). */
+  peekToken(): string | undefined;
+  /** Makes sure a valid token is held before a checkout. */
+  warm(): Promise<string>;
+  /** The server refused `token` (`28P01`, `1045`, `WRONGPASS`): the next connect mints a new one. */
+  rejected(token: string): void;
+  /** How long until the held token is due for renewal (a live re-AUTH timer); none while no token is held. */
+  nextRefreshInMs(): number | undefined;
+}
+
+export interface DatabaseAuthProvider {
+  readonly kind: "rds-iam" | "cloud-sql-iam" | "redis-iam" | "custom";
+  /** What `agboss describe` says; never a value. */
+  readonly describes: string;
+  readonly requiresTls: boolean;
+  /** The settings the driver reads from the process when it starts, passed back resolved to `createSource`. */
+  readonly parameters: Readonly<Record<string, TextSetting>>;
+  readonly secrets: Readonly<Record<string, SecretRef | OptionalSecretRef>>;
+  createSource(
+    resolved: Readonly<Record<string, string | undefined>>,
+    context: DatabaseAuthContext,
+  ): DatabaseAuthSource;
+}
+
+/** What a source needs of the cache holding its token. */
+export interface TokenCell {
+  rejected(token: string): void;
+  remainingMs(): number | undefined;
+}
+
+/** The source of a token held in `cell`. */
+export function databaseAuthSourceOf(
+  read: () => Promise<string>,
+  cell: TokenCell,
+): DatabaseAuthSource {
+  let last: string | undefined;
+  const token = async (): Promise<string> => {
+    last = await read();
+    return last;
+  };
+  return {
+    token,
+    warm: token,
+    peekToken: () => last,
+    rejected(rejectedToken) {
+      cell.rejected(rejectedToken);
+      if (last === rejectedToken) last = undefined;
+    },
+    nextRefreshInMs() {
+      const left = cell.remainingMs();
+      return left === undefined ? undefined : Math.max(0, left - REFRESH_AHEAD_MS);
+    },
+  };
+}

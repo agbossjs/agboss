@@ -1,0 +1,121 @@
+/**
+ * #1619: MongoDB's IAM login — `MONGODB-AWS` credentials and `MONGODB-OIDC` access tokens, taken from the same
+ * sources as every other database token.
+ */
+import { describe, expect, it } from "vitest";
+import { AwsAuth, GcpAuth } from "../../src/cloud/auth-descriptors.js";
+import { CloudSqlIamAuth } from "../../src/cloud/db-iam-auth.js";
+import { MongoIamAuth } from "../../src/cloud/db-mongo-auth.js";
+import { secret } from "../../src/environments/secret.js";
+import { minutes } from "../../src/units/index.js";
+import { newClock, on, routed } from "./cloud.fixture.js";
+
+const KEYS = { "aws.accessKeyId": "AKIDEXAMPLE", "aws.secretAccessKey": "SECRETEXAMPLE" };
+const URL_ = "mongodb://cluster.internal/app";
+
+describe("#1619: MongoIamAuth", () => {
+  it("aws-iam is the MONGODB-AWS mechanism, with TLS, as a frozen descriptor", () => {
+    const auth = MongoIamAuth({
+      kind: "aws-iam",
+      region: "eu-west-1",
+      auth: AwsAuth.credentials({ accessKeyId: secret("A"), secretAccessKey: secret("B") }),
+    });
+
+    expect(Object.isFrozen(auth)).toBe(true);
+    expect(auth.kind).toBe("mongo-iam");
+    expect(auth.mechanism).toBe("MONGODB-AWS");
+    expect(auth.requiresTls).toBe(true);
+    expect(auth.describes).toBe("mongo-iam aws (aws-credentials)");
+    expect(auth.parameters).toEqual({ region: "eu-west-1" });
+  });
+
+  it("aws-iam gives the keys the chain holds, dynamically, and tells when they are due for renewal", async () => {
+    const clock = newClock();
+    const auth = MongoIamAuth({
+      kind: "aws-iam",
+      region: "eu-west-1",
+      auth: AwsAuth.credentials({ accessKeyId: secret("A"), secretAccessKey: secret("B") }),
+    });
+    if (auth.mechanism !== "MONGODB-AWS") throw new Error("not the AWS mechanism");
+    const source = auth.createSource(
+      { region: "eu-west-1", ...KEYS, "aws.sessionToken": "SESSION" },
+      { url: URL_, clock, environment: {} },
+    );
+    expect(source.nextRefreshInMs()).toBeUndefined();
+
+    expect(await source.credentials()).toEqual({
+      accessKeyId: "AKIDEXAMPLE",
+      secretAccessKey: "SECRETEXAMPLE",
+      sessionToken: "SESSION",
+    });
+    // long-lived keys never come due
+    expect(source.nextRefreshInMs()).toBeUndefined();
+  });
+
+  it("aws-iam with temporary keys comes due five minutes before they end", async () => {
+    const clock = newClock();
+    const stub = routed(
+      on("GET", "http://169.254.170.23/", () =>
+        Response.json({
+          AccessKeyId: "POD",
+          SecretAccessKey: "s",
+          Token: "t",
+          Expiration: new Date(clock.now().getTime() + minutes(60)).toISOString(),
+        }),
+      ),
+    );
+    const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
+    if (auth.mechanism !== "MONGODB-AWS") throw new Error("not the AWS mechanism");
+    const source = auth.createSource(
+      { region: "r" },
+      {
+        url: URL_,
+        clock,
+        fetch: stub.fetch,
+        environment: { AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.23/v1/credentials" },
+      },
+    );
+
+    await source.credentials();
+    expect(source.nextRefreshInMs()).toBe(minutes(55));
+    await clock.advance(minutes(10));
+    expect(source.nextRefreshInMs()).toBe(minutes(45));
+  });
+
+  it("oidc is the MONGODB-OIDC mechanism over the token of any database auth provider", async () => {
+    const stub = routed(
+      on("GET", "http://metadata.google.internal/", () =>
+        Response.json({ access_token: "oidc-token", expires_in: 3600 }),
+      ),
+    );
+    const clock = newClock();
+    const auth = MongoIamAuth({
+      kind: "oidc",
+      tokenProvider: CloudSqlIamAuth({ auth: GcpAuth.workloadIdentity() }),
+    });
+    if (auth.mechanism !== "MONGODB-OIDC") throw new Error("not the OIDC mechanism");
+    expect(auth.describes).toBe("mongo-iam oidc (cloud-sql-iam (gcp-workload-identity))");
+    expect(auth.requiresTls).toBe(true);
+
+    const source = auth.createSource({}, { url: URL_, clock, fetch: stub.fetch, environment: {} });
+
+    expect(await source.token()).toBe("oidc-token");
+    expect(source.nextRefreshInMs()).toBe(minutes(55));
+    source.rejected("oidc-token");
+    expect(source.peekToken()).toBeUndefined();
+  });
+
+  it("both mechanisms ask for TLS whatever their token provider says", () => {
+    const provider = { ...CloudSqlIamAuth(), requiresTls: false };
+    expect(MongoIamAuth({ kind: "oidc", tokenProvider: provider }).requiresTls).toBe(true);
+  });
+
+  it("oidc carries the settings and secrets of its token provider", () => {
+    const provider = CloudSqlIamAuth({
+      auth: GcpAuth.serviceAccount(secret("GCP_KEY"), { tokenUrl: "https://token.example/" }),
+    });
+    const auth = MongoIamAuth({ kind: "oidc", tokenProvider: provider });
+    expect(auth.parameters).toEqual(provider.parameters);
+    expect(auth.secrets).toEqual(provider.secrets);
+  });
+});

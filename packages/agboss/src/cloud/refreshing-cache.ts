@@ -89,6 +89,13 @@ export class RefreshingCache<T> {
     return (await this.#refresh()).value;
   }
 
+  /** How long the value in hand still holds, on the clock's monotonic time; none when there is no valid one. */
+  remainingMs(): number | undefined {
+    const held = this.#held;
+    const left = held === undefined ? 0 : this.#remaining(held);
+    return left > 0 ? left : undefined;
+  }
+
   /** The server refused `value`: it is not used again; one exchange follows the first caller that asks. */
   rejected(matches: (value: T) => boolean): void {
     if (this.#held !== undefined && matches(this.#held.value)) this.#held = undefined;
