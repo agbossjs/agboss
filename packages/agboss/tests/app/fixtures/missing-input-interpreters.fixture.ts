@@ -3,7 +3,6 @@ import { Application } from "../../../src/application/application.js";
 import {
   ChannelInterpretation,
   ChannelInterpreter,
-  type ChannelInterpreterInput,
 } from "../../../src/channels/channel-interpreter.js";
 import type { Class } from "../../../src/components/injection.js";
 import { HoldReason, inline } from "../../../src/index.js";
@@ -18,9 +17,7 @@ export const interpreted: string[] = [];
 /** Reads "pay <amount> for <order>, <note>"; anything else is not understood. */
 @ChannelInterpreter({ name: "ask-code-channel-interpreter" })
 export class AskCodeInterpreter {
-  interpret({
-    reply,
-  }: ChannelInterpreterInput<AskCodeInterpreter>): ChannelInterpretation<unknown> {
+  interpret({ reply }: { readonly reply: string }): ChannelInterpretation<unknown> {
     interpreted.push(reply);
     const said = /^pay (\d+) for (\S+), (.+)$/u.exec(reply);
     return said === null

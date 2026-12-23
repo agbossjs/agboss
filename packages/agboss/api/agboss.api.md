@@ -880,6 +880,7 @@ export type AskedDecision = DecisionRequest | FeatureRequest;
 export interface AskMissingInputPolicy {
     readonly assignees?: readonly string[];
     readonly channel?: Class;
+    readonly channelInterpreter?: Class;
     readonly enabled?: boolean;
     readonly timeout?: Milliseconds;
 }
@@ -5865,6 +5866,7 @@ export enum HoldEscalationStage {
 export class HoldMissingInputAskDto {
     // (undocumented)
     expected: HoldMissingInputFieldDto[];
+    expectedReply: string;
     // (undocumented)
     fields: string[];
     // (undocumented)
@@ -5875,6 +5877,8 @@ export class HoldMissingInputAskDto {
 
 // @public
 export class HoldMissingInputFieldDto {
+    // (undocumented)
+    description: string;
     // (undocumented)
     dtoName: string;
     // (undocumented)
@@ -8655,6 +8659,7 @@ export namespace PauseError {
     export type StepKeyMismatch = ErrorVariant<PauseErrorKind.StepKeyMismatch, "pause.step-key-mismatch">;
     export type UninterpretableReply = ErrorVariant<PauseErrorKind.UninterpretableReply, "pause.uninterpretable-reply"> & {
         readonly reason?: string | undefined;
+        readonly expected?: string | undefined;
     };
     export type UnknownPause = ErrorVariant<PauseErrorKind.UnknownPause, "pause.unknown-pause">;
     export type UpdateContended = ErrorVariant<PauseErrorKind.UpdateContended, "pause.update-contended"> & {
@@ -13182,6 +13187,7 @@ export interface ZlibCodecOptions {
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "field".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "slot".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "dtoName".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "description".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "producers".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "workflow".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "node".

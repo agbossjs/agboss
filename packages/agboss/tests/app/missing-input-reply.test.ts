@@ -96,7 +96,7 @@ describe("a reply to the ask, with no interpreter", () => {
 
   test("several are missing: the reply is their JSON object", async ({ app, recoverApp }) => {
     const ask = await askOf(app, recoverApp);
-    expect(asked.sent[0]?.input.expectedReply).toBe(BOTH);
+    expect(asked.sent[0]?.input).toMatchObject({ expectedReply: BOTH });
 
     const done = await ask.reply(JSON.stringify({ order: ORDER, note: NOTE }));
 

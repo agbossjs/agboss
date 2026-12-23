@@ -27,7 +27,7 @@ class FlagDto {
 }
 class ToneDto {
   @Enum(["warm", "dry"])
-  tone!: string;
+  tone!: "warm" | "dry";
 }
 class NoteDto {
   @Text({ prompt: "a note" })

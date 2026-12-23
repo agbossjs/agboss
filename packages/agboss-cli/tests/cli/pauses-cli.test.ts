@@ -303,7 +303,7 @@ describe("AC1: agboss pauses answer", () => {
       "--decision",
       ANSWER,
       "--answered-by",
-      "ops-1",
+      "ops-queue",
     ]);
     const again = await operator(cwd, [
       "pauses",
@@ -312,7 +312,7 @@ describe("AC1: agboss pauses answer", () => {
       "--decision",
       ANSWER,
       "--answered-by",
-      "ops-1",
+      "ops-queue",
     ]);
 
     expect(answered.code, answered.call.stderr).toBe(0);
@@ -405,7 +405,7 @@ describe("AC1: agboss pauses answer", () => {
         "--decision",
         ANSWER,
         "--answered-by",
-        "ops-1",
+        "ops-queue",
         "--json",
       ],
       cwd,

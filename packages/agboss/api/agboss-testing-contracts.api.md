@@ -22,9 +22,8 @@ export function a2aTaskContract(target: ContractTarget<A2ATaskRepository>): void
 
 // @public
 export interface ChannelTransportApp {
-    listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
     resolve<T>(token: Class<T>): T;
-    resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
 }
 
 // @public
@@ -49,15 +48,6 @@ export interface ChannelTransportHarness {
     upstreamEdits(pauseId: string): number;
     webhookRequest(answer: TransportAnswer): TransportWebhookRequest | Promise<TransportWebhookRequest>;
 }
-
-// @public
-export type ChannelTransportScope = {
-    readonly tenantId?: string;
-    readonly allTenants?: never;
-} | {
-    readonly allTenants: true;
-    readonly tenantId?: never;
-};
 
 // @public
 export interface ChannelTransportTarget {
@@ -227,15 +217,18 @@ export function executionTreeContract(target: ContractTarget<ExecutionTreeReposi
 
 // @public
 export class FakeTransportApp implements ChannelTransportApp {
-    constructor(clock?: Clock);
-    listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    constructor(clock?: Clock, options?: {
+        readonly unansweredWhy?: string;
+    });
+    enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
+    failWith(error: Error): void;
+    forgetPause(): void;
     get logged(): readonly LogEntry[];
-    get queries(): readonly ((PausesQuery & ChannelTransportScope) | undefined)[];
+    get lookups(): readonly SeenLookup[];
     get recorded(): readonly SeenResume[];
     recordExternalRef(externalRef: string): void;
     refuse(actorId: string): void;
     resolve<T>(token: Class<T>): T;
-    resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
     get seen(): readonly SeenResume[];
 }
 
@@ -348,6 +341,14 @@ export interface SabotageRun {
     readonly cases: readonly SabotageCase[];
     failedIn(suite: string): readonly SabotageCase[];
     readonly isFailed: boolean;
+}
+
+// @public
+export interface SeenLookup {
+    // (undocumented)
+    readonly filter: PauseFilter;
+    // (undocumented)
+    readonly tenantId?: string;
 }
 
 // @public
@@ -552,6 +553,8 @@ export interface VirtualClockOptions {
 //
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "messages".
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "tasks".
+// src/testing/contracts/channel-transport-data.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/testing/contracts/channel-transport-data.ts - (ae-undocumented) Missing documentation for "filter".
 // src/testing/contracts/data-map.contract.ts - (ae-undocumented) Missing documentation for "schema".
 // src/testing/contracts/data-map.contract.ts - (ae-undocumented) Missing documentation for "collections".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "leases".
