@@ -1,13 +1,13 @@
+import type { BuildOptions } from "../app/app-deps.js";
+import { stopComponents } from "../components/container/lifecycle.js";
+import { clockOf } from "./application-container.js";
+import { overriddenProcessEnv } from "./env-overrides.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
 import { resolveReferences } from "../environments/define-env.js";
 import { invalidValueError } from "../environments/environment-rules.js";
-import type { SecretRef } from "../environments/env-ref.js";
-import { variableOfSecretRef } from "../environments/secret.js";
-import { VariableReference } from "../environments/variables.js";
 import type { AssembledApplication } from "./assemble.js";
-import { coordinateOf, selectorOf } from "./secret-coordinates.js";
-import { referencesOf } from "./referenced-variables.js";
+import { isImmutablePin, selectorOf } from "./secret-coordinates.js";
 import type { SecretKeyBinding } from "../environments/overrides.js";
 import { Secret } from "../environments/secret.js";
 import {
@@ -16,7 +16,7 @@ import {
   type SecretSourceProvider,
 } from "../environments/secret-runtime.js";
 import type { SecretDriver } from "../cloud/secret-driver.js";
-import type { Milliseconds, Ttl } from "../units/index.js";
+import { Ttl, type Milliseconds } from "../units/index.js";
 
 /**
  * The secrets a cloud store holds, for one application instance (#1619): each store's settings read from the process,
@@ -41,7 +41,9 @@ export interface SecretRotationOptions {
 }
 
 /** What the stores are made with besides the options: the signal that stops their requests when the application closes. */
-type StoreSignal = { readonly signal: AbortSignal };
+interface StoreSignal {
+  readonly signal: AbortSignal;
+}
 
 const isDriver = (source: SecretKeyBinding["source"]): source is SecretDriver => "create" in source;
 
@@ -74,6 +76,20 @@ function storeOf(
   };
 }
 
+/** Whether the store itself says the binding's content never changes: nothing is left to ask it again for. */
+const isVouchedPin = (keyed: SecretKeyBinding): boolean =>
+  isImmutablePin(keyed) &&
+  (isDriver(keyed.source) || keyed.source.isImmutableVersion !== undefined);
+
+/** Refuses a `versionId` of a driver that reads none. */
+function assertVersionIdTaken({ key, source, target }: SecretKeyBinding): void {
+  if (selectorOf(target)?.versionId === undefined || !isDriver(source)) return;
+  if (source.supportsVersionId !== true)
+    throw invalidValueError(
+      `${key}: ${source.describes} takes no versionId (only AWS Secrets Manager does): a version it does not read would pin nothing`,
+    );
+}
+
 /** The manager's binding of one key: its store, its secret's id (an `env(…)` read now), key and version. */
 function bindingOf(
   keyed: SecretKeyBinding,
@@ -82,17 +98,7 @@ function bindingOf(
 ): SecretBinding {
   const { key, target } = keyed;
   const selector = selectorOf(target);
-  if (
-    selector?.versionId !== undefined &&
-    "create" in keyed.source &&
-    keyed.source.supportsVersionId !== true
-  )
-    throw invalidValueError(
-      key +
-        ": " +
-        keyed.source.describes +
-        " takes no versionId (only AWS Secrets Manager does): a version it does not read would pin nothing",
-    );
+  assertVersionIdTaken(keyed);
   const settings = resolveReferences(
     { secretId: selector === undefined ? target : selector.secretId },
     options.processEnv,
@@ -105,9 +111,22 @@ function bindingOf(
     jsonKey: selector?.jsonKey,
     version: selector?.version,
     versionId: selector?.versionId,
-    refreshInterval: keyed.refreshInterval ?? store.interval,
+    refreshInterval: isVouchedPin(keyed) ? Ttl.Forever : (keyed.refreshInterval ?? store.interval),
   };
 }
+
+/** A log that hands each line to the log of the moment. */
+const forwarding = (sinkOf: () => FrameworkLog): FrameworkLog => ({
+  info: (...line) => {
+    sinkOf().info(...line);
+  },
+  warn: (...line) => {
+    sinkOf().warn(...line);
+  },
+  error: (...line) => {
+    sinkOf().error(...line);
+  },
+});
 
 /**
  * Fetches every bound secret; none when nothing is bound. A store that cannot be reached, a secret it does not have
@@ -123,11 +142,7 @@ export async function startSecretRotation(
   const manager = new SecretRotationManager({
     clock: options.clock,
     fetch: options.fetch,
-    log: {
-      info: (code, message, subject) => sink.info(code, message, subject),
-      warn: (code, message, subject) => sink.warn(code, message, subject),
-      error: (code, message, subject) => sink.error(code, message, subject),
-    },
+    log: forwarding(() => sink),
   });
   const withSignal = { ...options, signal: stop.signal };
   const stores = new Map<SecretKeyBinding["source"], ReturnType<typeof storeOf>>();
@@ -141,8 +156,8 @@ export async function startSecretRotation(
     const held = await manager.start([...bindings.keys()]);
     const secrets = new Map<unknown, Secret>();
     for (const [binding, secret] of held) {
-      const keyed = bindings.get(binding) as SecretKeyBinding;
-      secrets.set(Reflect.get(keyed.contract, keyed.key), secret);
+      const keyed = bindings.get(binding);
+      if (keyed !== undefined) secrets.set(Reflect.get(keyed.contract, keyed.key), secret);
     }
     return {
       secrets,
@@ -161,42 +176,39 @@ export async function startSecretRotation(
   }
 }
 
-/**
- * A variable a store holds is one secret for every reader (#1619): the framework reads some keys by the variable's name
- * and the rest by their reference, so the same name bound twice to different secrets, or bound and also read from the
- * process by another reference, would give two readers two values. Refused at the start, naming the variable and the
- * keys, never a value.
- */
-export function assertBindingsUnambiguous(assembled: AssembledApplication): void {
-  const bound = assembled.secretBindings;
-  const byVariable = new Map<string, SecretKeyBinding[]>();
-  for (const keyed of bound) {
-    const variable = variableOfSecretRef(Reflect.get(keyed.contract, keyed.key) as SecretRef);
-    byVariable.set(variable, [...(byVariable.get(variable) ?? []), keyed]);
-  }
-  const refs = new Set(bound.map((keyed) => Reflect.get(keyed.contract, keyed.key) as unknown));
-  const others = referencesOf(assembled);
-  for (const [variable, keyed] of byVariable) {
-    const keys = keyed.map((one) => one.key).join(", ");
-    if (new Set(keyed.map((one) => coordinateOf(one))).size > 1)
-      throw invalidValueError(
-        variable + " is bound to two different secrets (" + keys + "): one variable is one secret",
-      );
-    const stray = others.find(
-      (found) =>
-        !refs.has(found.reference) &&
-        (found.reference instanceof VariableReference
-          ? found.reference.variable
-          : variableOfSecretRef(found.reference as SecretRef)) === variable,
-    );
-    if (stray !== undefined)
-      throw invalidValueError(
-        variable +
-          " is bound to a secrets store (" +
-          keys +
-          ") and also read from the process by " +
-          stray.path +
-          ": bind every reader or none",
-      );
+/** What an instance's secrets start with. */
+export interface SecretStart {
+  /** What the container made for the Clock, before the instance: destroyed with it, or here when the start fails. */
+  readonly early: unknown[];
+  readonly clock: Clock | undefined;
+  readonly rotation: SecretRotation | undefined;
+}
+
+/** The secrets of an instance, fetched before anything of it starts (#1619): a failure here leaves nothing to close. */
+export async function startedSecrets(
+  assembled: AssembledApplication,
+  options: BuildOptions,
+  given: Clock | undefined,
+): Promise<SecretStart> {
+  const bindings = options.cloudSecrets === false ? [] : assembled.secretBindings;
+  if (bindings.length === 0) return { early: [], clock: given, rotation: undefined };
+  const early: unknown[] = [];
+  const onCreate = (instance: unknown): void => {
+    early.push(instance);
+    options.container?.onCreate?.(instance);
+  };
+  // the refresh runs on the application's own Clock, so it is made now (once: the instance is built on it)
+  const clock = given ?? clockOf(assembled.modules, { ...options.container, onCreate });
+  try {
+    const rotation = await startSecretRotation(bindings, {
+      clock,
+      processEnv: overriddenProcessEnv(options, assembled.envOverrides),
+      fetch: options.secretsFetch ?? globalThis.fetch,
+    });
+    return { early, clock, rotation };
+  } catch (error) {
+    // what the container made for the Clock is destroyed: nothing else holds it
+    await stopComponents(early).catch(() => undefined);
+    throw error;
   }
 }

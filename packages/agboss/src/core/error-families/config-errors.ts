@@ -110,10 +110,7 @@ export declare namespace ConfigError {
   export type Environment = ErrorVariant<ConfigErrorKind.Environment, "config.environment"> & {
     /** The rule it breaks, as the message's `[…]` names it: an unset variable, or a value that does not fit. */
     readonly envCode?:
-      | "environment.missing-variable"
-      | "environment.invalid-value"
-      | "environment.secret-fetch-failed"
-      | undefined;
+      `environment.${"missing-variable" | "invalid-value" | "secret-fetch-failed"}` | undefined;
   };
   /** A profile is not valid. */
   export type Profile = ErrorVariant<ConfigErrorKind.Profile, "config.profile">;

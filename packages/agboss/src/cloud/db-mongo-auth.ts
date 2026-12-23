@@ -5,15 +5,15 @@ import { AwsCredentialSource } from "./aws-credentials.js";
 import {
   authenticated,
   type DatabaseAuthContext,
-  DatabaseAuthProvider,
-  DatabaseAuthSource,
+  type DatabaseAuthSource,
+  type DatabaseTokenProvider,
 } from "./db-auth-source.js";
 import { prefixed, required, resolvedAwsOf, type Resolved } from "./db-auth-resolve.js";
 import { REFRESH_AHEAD_MS } from "./refreshing-cache.js";
 
 /**
  * MongoDB's IAM login (#1619): `MONGODB-AWS` takes the keys of the workload's role, `MONGODB-OIDC` an access token
- * of any `DatabaseAuthProvider` (Google's, or your own). The driver hands the source to the `mongodb` client's
+ * of any `DatabaseTokenProvider` (Google's, or your own). The driver hands the source to the `mongodb` client's
  * credential callback, so every new connection of the pool, the change-stream watcher and a migration read the
  * current credential.
  */
@@ -42,23 +42,25 @@ interface MongoAuthBase {
   readonly kind: "mongo-iam";
   readonly describes: string;
   readonly requiresTls: true;
-  readonly parameters: DatabaseAuthProvider["parameters"];
-  readonly secrets: DatabaseAuthProvider["secrets"];
+  readonly parameters: DatabaseTokenProvider["parameters"];
+  readonly secrets: DatabaseTokenProvider["secrets"];
 }
 
 export interface MongoAwsAuth extends MongoAuthBase {
-  readonly mechanism: "MONGODB-AWS";
+  /** The server's `MONGODB-AWS`. */
+  readonly mechanism: "aws-iam";
   createSource(resolved: Resolved, context: DatabaseAuthContext): MongoAwsSource;
 }
 
 export interface MongoOidcAuth extends MongoAuthBase {
-  readonly mechanism: "MONGODB-OIDC";
+  /** The server's `MONGODB-OIDC`. */
+  readonly mechanism: "oidc";
   createSource(resolved: Resolved, context: DatabaseAuthContext): DatabaseAuthSource;
 }
 
 export type MongoIamOptions =
   | { readonly kind: "aws-iam"; readonly region: TextSetting; readonly auth?: AwsAuth }
-  | { readonly kind: "oidc"; readonly tokenProvider: DatabaseAuthProvider };
+  | { readonly kind: "oidc"; readonly tokenProvider: DatabaseTokenProvider };
 
 function awsSourceOf(
   auth: AwsAuth,
@@ -72,11 +74,11 @@ function awsSourceOf(
     fetch: context.fetch ?? globalThis.fetch,
     clock: context.clock,
   });
-  let endsAt: number | undefined;
+  let last: { readonly accessKeyId: string; readonly endsAt: number | undefined } | undefined;
   const credentials = () =>
     authenticated("mongo-iam", async () => {
       const held = await keys.credentials();
-      endsAt = held.expiresAt;
+      last = { accessKeyId: held.accessKeyId, endsAt: held.expiresAt };
       return {
         accessKeyId: held.accessKeyId,
         secretAccessKey: held.secretAccessKey,
@@ -84,12 +86,15 @@ function awsSourceOf(
       };
     });
   const remainingMs = (): number | undefined =>
-    endsAt === undefined ? undefined : Math.max(0, endsAt - context.clock.now().getTime());
+    last?.endsAt === undefined
+      ? undefined
+      : Math.max(0, last.endsAt - context.clock.now().getTime());
   return {
     credentials,
     warm: credentials,
     rejected: (accessKeyId) => {
       keys.rejected(accessKeyId);
+      if (last?.accessKeyId === accessKeyId) last = undefined;
     },
     remainingMs,
     nextRefreshInMs: () => {
@@ -106,7 +111,7 @@ export function MongoIamAuth(options: MongoIamOptions): MongoAwsAuth | MongoOidc
     const { tokenProvider } = options;
     const oidc: MongoOidcAuth = {
       kind: "mongo-iam",
-      mechanism: "MONGODB-OIDC",
+      mechanism: "oidc",
       describes: `mongo-iam oidc (${tokenProvider.describes})`,
       requiresTls: true,
       parameters: tokenProvider.parameters,
@@ -119,7 +124,7 @@ export function MongoIamAuth(options: MongoIamOptions): MongoAwsAuth | MongoOidc
   const settings = awsSettingsOf(auth);
   const aws: MongoAwsAuth = {
     kind: "mongo-iam",
-    mechanism: "MONGODB-AWS",
+    mechanism: "aws-iam",
     describes: `mongo-iam aws (${settings.label})`,
     requiresTls: true,
     parameters: Object.freeze({ region: options.region, ...prefixed("aws.", settings.parameters) }),

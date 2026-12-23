@@ -3,7 +3,7 @@ import type { SecretKeyBinding } from "../environments/overrides.js";
 import { variableOfSecretRef } from "../environments/secret.js";
 import type { SecretRef } from "../environments/env-ref.js";
 import type { AssembledApplication } from "./assemble.js";
-import { selectorOf } from "./secret-coordinates.js";
+import { isImmutablePin } from "./secret-coordinates.js";
 import { referencesOf } from "./referenced-variables.js";
 
 /**
@@ -26,18 +26,6 @@ const KEY_OPTIONS: ReadonlySet<string> = new Set([
   "previousIdempotencySecret",
   "anonymisationSecret",
 ]);
-
-/**
- * Whether the binding names content that never changes: an exact `versionId`, or a version the store says is immutable (a
- * numeric Google or Vault KV v2 version). A stage (`AWSCURRENT`), `latest`, an alias and `Ttl.Forever` alone are no pin: they
- * stop the polling of one instance, and every pod that starts after a rotation still reads the new value.
- */
-export function isImmutablePin(keyed: SecretKeyBinding): boolean {
-  const selector = selectorOf(keyed.target);
-  if (selector?.versionId !== undefined) return true;
-  if (selector?.version === undefined) return false;
-  return keyed.source.isImmutableVersion?.(selector.version) === true;
-}
 
 export function rotatingEncryptionSecretViolations(
   assembled: AssembledApplication,
@@ -63,7 +51,7 @@ export function rotatingEncryptionSecretViolations(
     return [
       violation(
         "storage.rotating-encryption-secret",
-        `${what} is held by ${keyed.source.describes} and can change under a running application: pin it with an immutable version (an exact versionId on AWS, a numeric version on Google and Vault KV v2 — never a stage, latest or Ttl.Forever alone: a pod started after a rotation reads the new value), and ${ROLLOUT[option] ?? "roll a new key out by a rollout"}`,
+        `${what} is held by ${keyed.source.describes} and can change under a running application: pin it with an immutable version (an exact versionId on AWS, a numeric version on Google and Vault KV v2, an explicit version of a store of your own — never a stage, latest or Ttl.Forever alone: a pod started after a rotation reads the new value), and ${ROLLOUT[option] ?? "roll a new key out by a rollout"}`,
         [assembled.name],
       ),
     ];

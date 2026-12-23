@@ -56,6 +56,7 @@ export type ResolvedAwsAuth =
 
 /** What a credential source works with. */
 export interface AwsCredentialSourceOptions {
+  /** Read at every use: a getter gives keys that rotate. */
   readonly auth: ResolvedAwsAuth;
   readonly region: string;
   /** The process's variables (`ProviderSettingSource.env`): the chain reads them, nothing else does. */
@@ -90,6 +91,13 @@ export const stsEndpointOf = (region: string): string =>
 
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
 
+/** The keys an application gave, fit for a header. */
+const givenKeysOf = (keys: AwsTemporaryCredentials): AwsTemporaryCredentials =>
+  checkedKeys(keys, {
+    accessKeyId: "AwsAuth.credentials accessKeyId",
+    sessionToken: "AwsAuth.credentials sessionToken",
+  });
+
 export class AwsCredentialSource {
   readonly #options: AwsCredentialSourceOptions;
   readonly #clock: Clock;
@@ -107,11 +115,7 @@ export class AwsCredentialSource {
     this.#clock = options.clock ?? systemClock;
     this.#base = new RefreshingCache(() => this.#fromChain(), this.#clock);
     const { auth } = options;
-    if (auth.kind === "credentials")
-      checkedKeys(auth.keys, {
-        accessKeyId: "AwsAuth.credentials accessKeyId",
-        sessionToken: "AwsAuth.credentials sessionToken",
-      });
+    if (auth.kind === "credentials") givenKeysOf(auth.keys);
     this.#metadataFetch = credentialFetchOf(
       options.fetch,
       this.#clock,
@@ -137,9 +141,9 @@ export class AwsCredentialSource {
   }
 
   /** Keys with more than five minutes left, renewed once for every caller that waits. */
-  credentials(): Promise<AwsTemporaryCredentials> {
+  async credentials(): Promise<AwsTemporaryCredentials> {
     const { auth } = this.#options;
-    return auth.kind === "credentials" ? Promise.resolve(auth.keys) : this.#top.get();
+    return auth.kind === "credentials" ? givenKeysOf(auth.keys) : await this.#top.get();
   }
 
   /** The service refused `accessKeyId`'s keys (`ExpiredToken`): they are not used again; the next caller renews. */

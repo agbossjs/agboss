@@ -72,21 +72,20 @@ describe("#1619: AwsSecretsManagerProvider", () => {
     const lease = await call({ secretId: "prod/db" });
 
     expect(lease).toEqual({ value: '{"password":"p"}', version: "ver-1" });
-    const asked = stub.asked[0];
-    expect(asked?.url).toBe("https://secretsmanager.eu-west-1.amazonaws.com/");
-    expect(asked?.method).toBe("POST");
-    expect(asked?.headers["x-amz-target"]).toBe("secretsmanager.GetSecretValue");
-    expect(asked?.headers["content-type"]).toBe("application/x-amz-json-1.1");
-    expect(asked?.headers.authorization).toMatch(
+    const [asked] = stub.asked;
+    if (asked === undefined) throw new Error("nothing was asked");
+    expect(asked.url).toBe("https://secretsmanager.eu-west-1.amazonaws.com/");
+    expect(asked.method).toBe("POST");
+    expect(asked.headers["x-amz-target"]).toBe("secretsmanager.GetSecretValue");
+    expect(asked.headers["content-type"]).toBe("application/x-amz-json-1.1");
+    expect(asked.headers.authorization).toMatch(
       /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/eu-west-1\/secretsmanager\/aws4_request, SignedHeaders=[a-z0-9;-]*host[a-z0-9;-]*, Signature=[0-9a-f]{64}$/,
     );
-    expect(asked?.headers["x-amz-content-sha256"]).toBe(
-      createHash("sha256")
-        .update(asked?.body ?? "")
-        .digest("hex"),
+    expect(asked.headers["x-amz-content-sha256"]).toBe(
+      createHash("sha256").update(asked.body).digest("hex"),
     );
-    expect(JSON.parse(asked?.body ?? "")).toEqual({ SecretId: "prod/db" });
-    expect(asked?.redirect).toBe("error");
+    expect(JSON.parse(asked.body)).toEqual({ SecretId: "prod/db" });
+    expect(asked.redirect).toBe("error");
   });
 
   it("asks for a version stage when it is given one, and only then", async () => {
@@ -270,10 +269,9 @@ describe("#1619: GcpSecretManagerProvider", () => {
     await call({ secretId: "api-key", version: "3" });
     await call({ secretId: "../other" });
 
-    expect(stub.asked.filter((one) => one.url.includes("secretmanager"))[0]?.url).toBe(
-      `${GCP_URL}3:access`,
-    );
-    expect(stub.asked.filter((one) => one.url.includes("secretmanager"))[1]?.url).toBe(
+    const [first, second] = stub.asked.filter((one) => one.url.includes("secretmanager"));
+    expect(first?.url).toBe(`${GCP_URL}3:access`);
+    expect(second?.url).toBe(
       "https://secretmanager.googleapis.com/v1/projects/my-proj/secrets/..%2Fother/versions/latest:access",
     );
   });

@@ -1,16 +1,7 @@
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
 import type { StoreOutcomeSource } from "../../infrastructure/store-call-timeout.js";
 import type { Milliseconds } from "../../units/index.js";
-import {
-  callTimeoutMessageOf,
-  ledgerCutoffInvalidMessageOf,
-  ledgerEntryExpiredMessageOf,
-  ledgerEntryInvalidMessageOf,
-  outcomeUnknownMessageOf,
-  payloadTooLargeMessageOf,
-  unknownCompressionCodecMessageOf,
-  unreadableRecordMessageOf,
-} from "./store-error-messages.js";
+import { STORE_ERROR_VARIANTS } from "./store-error-messages.js";
 import { withOf } from "./store-error-of.js";
 export type { StoreErrorOfKind, StoreErrorStatics } from "./store-error-of.js";
 import type { StoreErrorStatics } from "./store-error-of.js";
@@ -233,30 +224,6 @@ export const StoreError: FamilyConstructor<
     name: "StoreError",
     code: "store",
     kinds: StoreErrorKind,
-    variants: {
-      OutcomeUnknown: [outcomeUnknownMessageOf],
-      CallTimeout: [callTimeoutMessageOf],
-      UnreadableRecord: [unreadableRecordMessageOf, undefined, { hidden: ["ids"] }],
-      Mismatch: ["the store does not match what the application declares"],
-      LiveLeases: ["the store holds live leases"],
-      SchemaMissing: ["the store has no schema"],
-      SchemaTooNew: ["the store's schema is newer than this version"],
-      MigrationChanged: ["an applied migration changed"],
-      SettingsInvalid: ["the store's settings are not valid"],
-      DeploymentUnsupported: ["the store's deployment is not supported"],
-      DurabilityInsufficient: ["the store does not make writes durable enough"],
-      CollationInvalid: ["the store's collation is not the one required"],
-      LedgerMarkMissing: ["a ledger entry has no mark"],
-      LeaseKeyConflict: ["a lease key is held under another scope"],
-      ObjectStorage: ["an object storage call failed"],
-      LedgerCutoffInvalid: [ledgerCutoffInvalidMessageOf],
-      LedgerEntryExpired: [ledgerEntryExpiredMessageOf],
-      LedgerEntryInvalid: [ledgerEntryInvalidMessageOf],
-      ClusterLeaseBehind: ["the cluster's lease is behind the database's lease row"],
-      LockTimeout: ["the store's lock stayed held by another process past the wait"],
-      PayloadTooLarge: [payloadTooLargeMessageOf],
-      UnknownCompressionCodec: [unknownCompressionCodecMessageOf],
-      DatabaseAuthFailed: ["the cloud login of a database gave no credential"],
-    },
+    variants: STORE_ERROR_VARIANTS,
   }),
 );

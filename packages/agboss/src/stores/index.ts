@@ -261,22 +261,5 @@ export { StoreHoldPoint } from "../testing/holds/store-points.js";
 // the checkpoint saver contract (#1553): the classes the runtime compiles with
 export * from "./checkpoint-saver.js";
 
-// the tokens of a database's IAM login, signed with no SDK (#1619): a store package puts them where the password goes
-export {
-  CloudSqlIamAuth,
-  RdsIamAuth,
-  RedisIamAuth,
-  type DatabaseAuthContext,
-  type DatabaseAuthProvider,
-  type DatabaseAuthSource,
-  type RdsIamOptions,
-  type RedisIamOptions,
-} from "../cloud/db-iam-auth.js";
-export {
-  MongoIamAuth,
-  type MongoAwsAuth,
-  type MongoAwsCredentials,
-  type MongoAwsSource,
-  type MongoIamOptions,
-  type MongoOidcAuth,
-} from "../cloud/db-mongo-auth.js";
+// the cloud logins of a database (#1619)
+export * from "./database-auth.js";

@@ -32,6 +32,18 @@ export class SecretStoreError extends AGBossError {
   }
 }
 
+const OWN = new WeakSet<SecretStoreError>();
+
+/** A failure of one of the framework's stores: its message is made of names, statuses and limits, so it may be shown. */
+export function ownStoreError(options: SecretStoreErrorOptions): SecretStoreError {
+  const error = new SecretStoreError(options);
+  OWN.add(error);
+  return error;
+}
+
+/** Whether `error` came from the framework's own stores: another store's message may quote what it was answered. */
+export const isOwnStoreError = (error: SecretStoreError): boolean => OWN.has(error);
+
 /** A secret and its envelope fit in a few kilobytes. */
 const MOST_BYTES = 1024 * 1024;
 
@@ -49,13 +61,10 @@ export interface SecretRequest {
 /** The body of the store's 2xx answer, as text. */
 export async function secretRequest(request: SecretRequest): Promise<string> {
   const { what } = request;
-  const timer = timeoutOn(
-    request.clock,
-    request.timeout,
-    () =>
-      new SecretStoreError({
-        message: `${what} did not answer within ${String(request.timeout)} ms`,
-      }),
+  const timer = timeoutOn(request.clock, request.timeout, () =>
+    ownStoreError({
+      message: `${what} did not answer within ${String(request.timeout)} ms`,
+    }),
   );
   const signal = AbortSignal.any([request.signal, timer.signal]);
   try {
@@ -65,14 +74,14 @@ export async function secretRequest(request: SecretRequest): Promise<string> {
     );
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
-      throw new SecretStoreError({
+      throw ownStoreError({
         message: `${what} answered ${String(response.status)}`,
         status: response.status,
       });
     }
     const bytes = await untilAborted(bytesWithin(response, MOST_BYTES), signal);
     if (bytes === undefined)
-      throw new SecretStoreError({
+      throw ownStoreError({
         message: `${what} answered more than ${String(MOST_BYTES)} bytes`,
       });
     return new TextDecoder().decode(bytes);
@@ -80,7 +89,7 @@ export async function secretRequest(request: SecretRequest): Promise<string> {
     if (error instanceof SecretStoreError) throw error;
     if (timer.signal.aborted) throw timer.signal.reason;
     // no cause: the platform's error may quote a header's value
-    throw new SecretStoreError({ message: `${what} could not be reached` });
+    throw ownStoreError({ message: `${what} could not be reached` });
   } finally {
     timer.release();
   }
@@ -99,6 +108,6 @@ export async function withCredential<T>(
     return await untilAborted(get(), signal);
   } catch (cause) {
     if (cause instanceof SecretStoreError) throw cause;
-    throw new SecretStoreError({ message: what + " credentials could not be had", cause });
+    throw ownStoreError({ message: what + " credentials could not be had", cause });
   }
 }

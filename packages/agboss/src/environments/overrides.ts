@@ -56,16 +56,20 @@ export function processEnvWith(
   const carried: NodeJS.ProcessEnv = { ...processEnv };
   // the framework reads a few keys (the storage's, the PII policies') by variable name from this very object: a variable a
   // cloud store holds is the value it had at the start there, never the process's own (#1619; those keys are pinned)
-  for (const [reference, value] of extra)
-    if (
-      (reference instanceof Secret || reference instanceof OptionalSecretReference) &&
-      value instanceof Secret &&
-      isResolvedSecret(value)
-    )
-      carried[variableOfAny(reference)] = value.reveal();
+  for (const [reference, value] of extra) {
+    const variable = secretVariableOf(reference);
+    if (variable !== undefined && value instanceof Secret && isResolvedSecret(value))
+      carried[variable] = value.reveal();
+  }
   Object.defineProperty(carried, OVERRIDES, { value: byReference });
   return carried;
 }
+
+/** The variable of a secret reference; none for any other. */
+const secretVariableOf = (reference: unknown): string | undefined =>
+  reference instanceof Secret || reference instanceof OptionalSecretReference
+    ? variableOfAny(reference)
+    : undefined;
 
 const variableOfAny = (ref: Secret | OptionalSecretReference): string =>
   ref instanceof OptionalSecretReference ? ref.variable : variableOfSecret(ref);
@@ -174,6 +178,20 @@ export function configureSecrets<TContract extends EnvContract>(
     bindings: Object.freeze(Object.fromEntries(bound)),
     refreshInterval: options.refreshInterval,
   });
+}
+
+/** How an instance reaches the stores its secrets are in. */
+export interface SecretStoreOptions {
+  /**
+   * The raw HTTP client of the cloud secret stores (#1619; default: global fetch). Never `providerFetch`: a test's stub of
+   * the model providers must not see credential traffic.
+   */
+  readonly secretsFetch?: typeof fetch;
+  /**
+   * Whether the secrets `configureSecrets` binds are fetched from their stores (default true). `testWith` and the test
+   * builders say false unless the test opts in: a test reads the process and calls no cloud.
+   */
+  readonly cloudSecrets?: boolean;
 }
 
 /** One key of a `defineEnv` and where its secret is: what the start of the application fetches. */

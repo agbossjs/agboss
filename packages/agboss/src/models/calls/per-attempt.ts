@@ -50,7 +50,7 @@ export interface PerAttemptRequestInit extends RequestInit {
   readonly [ANSWER_BYTES_AT_MOST]?: number;
 }
 
-const isPerAttempt = (init: RequestInit | undefined): init is PerAttemptRequestInit =>
+export const isPerAttempt = (init: RequestInit | undefined): init is PerAttemptRequestInit =>
   init !== undefined && HEADERS_PER_ATTEMPT in init;
 
 /** The caller's bound on the answer's body, when it set one. */

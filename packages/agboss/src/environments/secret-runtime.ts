@@ -1,4 +1,3 @@
-import { ConfigError } from "../core/error-families/config-errors.js";
 import { AGBossError } from "../core/errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
@@ -138,7 +137,7 @@ export class SecretRotationManager {
   /** Stops every timer, aborts every fetch in flight and waits for them to end; a late answer changes nothing. */
   async close(): Promise<void> {
     this.#stop.abort();
-    await Promise.allSettled(this.#groups.map((group) => group.flight));
+    await Promise.allSettled(this.#groups.map((group) => group.flight ?? Promise.resolve()));
   }
 
   #secretOf(group: Group, cell: Cell): Secret {
@@ -149,7 +148,11 @@ export class SecretRotationManager {
         });
       return cell.value;
     });
-    registry.set(secret, { refresh: (refused) => this.#invalidate(group, cell, refused) });
+    registry.set(secret, {
+      refresh: (refused) => {
+        this.#invalidate(group, cell, refused);
+      },
+    });
     return secret;
   }
 
@@ -189,9 +192,8 @@ export class SecretRotationManager {
           group.backoff === 0 ? FIRST_BACKOFF : Math.min(group.backoff * 2, MOST_BACKOFF);
         group.isFailing = true;
         this.#warn(
-          error instanceof ConfigError.Environment
-            ? error.message
-            : failureText(group.bindings, error),
+          // made by `#fetch`, of the framework's own words
+          error instanceof Error ? error.message : failureText(group.bindings, undefined),
         );
       })
       .finally(() => {
@@ -220,18 +222,21 @@ export class SecretRotationManager {
         { fetch, clock, signal: this.#stop.signal },
       );
     } catch (error) {
-      throw isStart ? secretFetchFailedError(failureText(group.bindings, error)) : error;
+      // whatever the store threw, its message is not kept: it may quote what the store was answered
+      const text = failureText(group.bindings, error);
+      throw isStart ? secretFetchFailedError(text) : new Error(text);
     }
     if (this.#stop.signal.aborted && !isStart) return;
-    const values = group.cells.map((cell) =>
-      valueOfPayload(lease.value, cell.binding.jsonKey, first.provider.defaultJsonKey),
-    );
-    const bad = values.findIndex((value) => value === undefined);
-    if (bad !== -1)
-      throw secretFetchFailedError(unusableText(group.bindings[bad] as SecretBinding));
-    group.cells.forEach((cell, index) => {
-      cell.value = values[index] as string;
+    const values = group.cells.map((cell) => {
+      const value = valueOfPayload(
+        lease.value,
+        cell.binding.jsonKey,
+        first.provider.defaultJsonKey,
+      );
+      if (value === undefined) throw secretFetchFailedError(unusableText(cell.binding));
+      return { cell, value };
     });
+    for (const { cell, value } of values) cell.value = value;
     // a ttl that is no positive number is no lease at all
     group.ttl =
       lease.ttl !== undefined && Number.isFinite(lease.ttl) && lease.ttl > 0

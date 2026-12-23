@@ -26,11 +26,18 @@ export interface SecretDriver {
   readonly kind: "aws-secrets-manager" | "gcp-secret-manager" | "vault";
   /** What `agboss describe` says; never a value. */
   readonly describes: string;
-  /** How often the store is asked again (a lease's own ttl may ask sooner); `Ttl.Forever` never. */
+  /** How often the store is asked again (a lease's own ttl may ask sooner); `Ttl.Forever` asks once, at start, and pins nothing. */
   readonly refreshInterval: Milliseconds | Ttl.Forever;
   /** The settings the application reads from the process when it starts, passed back resolved to `create`. */
   readonly parameters: Readonly<Record<string, TextSetting>>;
   readonly secrets: Readonly<Record<string, SecretRef | OptionalSecretRef>>;
+  /**
+   * Which store it is, by the settings that say where (a region, a project, an address and a mount) and none that say who logs
+   * in: two drivers of one place hold the same secrets. All of `parameters` when it does not say.
+   */
+  readonly place?: Readonly<Record<string, TextSetting>>;
+  /** The JSON key a binding that names none reads (Vault's `value`). */
+  readonly defaultJsonKey?: string;
   /**
    * Whether `version` names content that never changes (a numeric Google or Vault KV v2 version). A store that has none — an
    * AWS version stage, `latest`, KV v1 — pins by nothing but an exact id (`supportsVersionId`).

@@ -7,21 +7,8 @@ import {
   HEADERS_PER_ATTEMPT,
   type PerAttemptRequestInit,
 } from "../resilient-fetch.js";
+import { wireHeadersOf } from "../wire-headers.js";
 import { errorOfResponse, isExpiredToken, MOST_ANSWER_BYTES } from "./bedrock-errors.js";
-
-/**
- * The headers as the platform takes them. A value it refuses (a line break) would be quoted in its error: the
- * refusal names none of them, and keeps no cause.
- */
-function wireHeadersOf(headers: Readonly<Record<string, string>>): Headers {
-  try {
-    return new Headers(headers);
-  } catch {
-    throw new ConfigError.ModelProvider({
-      message: "Bedrock: a request header holds a character a header cannot carry",
-    });
-  }
-}
 
 /** Headers with their names lowercased: one header per name, the later of a clash of case kept. */
 const lowercased = (headers: Readonly<Record<string, string>>): Record<string, string> =>
@@ -115,14 +102,17 @@ export class BedrockTransport {
     path: string,
   ): Promise<{ readonly headers: Headers; readonly accessKeyId: string }> {
     const credentials = await this.#parts.source.credentials();
-    const wire = wireHeadersOf({
-      ...lowercased(this.#parts.headers ?? {}),
-      "content-type": "application/json",
-      accept:
-        request.operation === "converse-stream"
-          ? "application/vnd.amazon.eventstream"
-          : "application/json",
-    });
+    const wire = wireHeadersOf(
+      {
+        ...lowercased(this.#parts.headers ?? {}),
+        "content-type": "application/json",
+        accept:
+          request.operation === "converse-stream"
+            ? "application/vnd.amazon.eventstream"
+            : "application/json",
+      },
+      "Bedrock",
+    );
     const signature = signAwsRequest(
       {
         method: "POST",

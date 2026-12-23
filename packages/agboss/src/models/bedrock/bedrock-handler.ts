@@ -25,7 +25,10 @@ export function transportOf(
     region: regionOf(connection),
     fetch: connection.fetch,
     source: credentialSourceOf(protocol, connection),
-    headers: connection.headers,
+    // read for each request: a rotated header is the next one's (#1619)
+    get headers() {
+      return connection.headers;
+    },
     clock: connection.clock,
   });
 }

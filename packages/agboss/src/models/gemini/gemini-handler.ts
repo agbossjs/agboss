@@ -45,21 +45,27 @@ function tokenUrlOf(given: string | undefined, fromKey: string | undefined): str
 
 /** A service account's OAuth2 access token as the bearer of every request, renewed when the API refuses it. */
 function bearerAuth(connection: ProviderConnection): GeminiAuth {
-  const account = serviceAccountOf(
-    secretOf(connection, "VertexGeminiDriver", "service-account key"),
-  );
-  const source = new VertexTokenSource(account, {
-    tokenUrl: tokenUrlOf(connection.parameters?.tokenUrl, account.tokenUri),
-    fetch: connection.fetch,
-    clock: connection.clock,
-  });
+  const keyOf = (): string => secretOf(connection, "VertexGeminiDriver", "service-account key");
+  const sourceOf = (key: string): { readonly key: string; readonly source: VertexTokenSource } => {
+    const account = serviceAccountOf(key);
+    const source = new VertexTokenSource(account, {
+      tokenUrl: tokenUrlOf(connection.parameters?.tokenUrl, account.tokenUri),
+      fetch: connection.fetch,
+      clock: connection.clock,
+    });
+    return { key, source };
+  };
+  let held = sourceOf(keyOf());
   return {
     headers: async () => {
-      const token = await source.token();
+      // a rotated key signs the next exchange (#1619): the token of the old one ends with it
+      const key = keyOf();
+      if (key !== held.key) held = sourceOf(key);
+      const token = await held.source.token();
       return { headers: { authorization: `Bearer ${token}` }, credential: token };
     },
     refused: (token) => {
-      source.rejected(token);
+      held.source.rejected(token);
     },
   };
 }
@@ -105,7 +111,10 @@ export class GeminiHandler implements ProviderHandler {
     const made = new GeminiTransport({
       baseUrl: connection.baseUrl,
       fetch: connection.fetch,
-      headers: connection.headers,
+      // read for each request: a rotated header is the next one's (#1619)
+      get headers() {
+        return connection.headers;
+      },
       auth: this.flavour.authOf(connection),
     });
     this.#transports.set(connection, made);

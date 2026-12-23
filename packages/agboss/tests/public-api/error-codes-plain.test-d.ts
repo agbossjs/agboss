@@ -52,7 +52,10 @@ describe("#906 D1: every error class has a literal code on its instance", () => 
     expectTypeOf<AppCloseTimeoutError["code"]>().toEqualTypeOf<"test.close-timeout">();
     expectTypeOf<ConfigError.Environment["code"]>().toEqualTypeOf<"config.environment">();
     expectTypeOf<ConfigError.Environment["envCode"]>().toEqualTypeOf<
-      "environment.missing-variable" | "environment.invalid-value" | "environment.secret-fetch-failed" | undefined
+      | "environment.missing-variable"
+      | "environment.invalid-value"
+      | "environment.secret-fetch-failed"
+      | undefined
     >();
   });
 

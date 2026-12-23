@@ -137,17 +137,13 @@ function checkSecrets(secrets: unknown): void {
       !isPlain(one.bindings) ||
       !isPlain(one.source)
     )
-      throw invalid(
-        "defineConfig: secrets takes configureSecrets(appEnv, store, { … }), one per defineEnv and store",
-      );
+      throw invalid("defineConfig: secrets takes configureSecrets(appEnv, store, { … }) values");
     const { contract } = one;
     const named = Object.keys(one.bindings).filter(
       (key) => !isSecretReference(Reflect.get(contract, key)),
     );
     if (named.length > 0)
-      throw invalid(
-        `defineConfig: secrets binds ${named.join(", ")}, which is no secret(…) of its defineEnv`,
-      );
+      throw invalid(`defineConfig: secrets binds ${named.join(", ")}, no secret(…) of its env`);
   }
 }
 
