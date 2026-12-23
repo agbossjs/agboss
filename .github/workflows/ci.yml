@@ -18,6 +18,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of its older commit, which nobody waits for. Every other run (a push to
+# main, the nightly, a dispatch) is a group of its own, so it is never cancelled and never waits.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Mutation testing (Stryker, #533, #626) is not a job here: a pull request's CI would run every shard its change touches
 # (the 7 h run of a change that touched all 79). It runs in two other places: locally before the merge, the shards the
 # change touches (`npm run mutation:touched`, QUALITY.md), and every night, every shard cold (mutation-nightly.yml, which

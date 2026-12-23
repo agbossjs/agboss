@@ -121,11 +121,20 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
     expect(read(".github/workflows/mutation-nightly.yml")).toContain("cold: true");
   });
 
+  it("a new push cancels the older run of its own pull request, and no other run", () => {
+    const ci = read(".github/workflows/ci.yml");
+
+    expect(ci).toContain(
+      "\nconcurrency:\n  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n" +
+        "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
+    );
+  });
+
   // The user's decision of 2026-12-23: the heavy jobs leave the pull request, they do not leave CI.
   it("a pull request skips engines-floor, the faults shards and the merged coverage; main, the nightly and a dispatch run them", () => {
     const ci = read(".github/workflows/ci.yml");
     const on = ci.slice(ci.indexOf("\non:"), ci.indexOf("\npermissions:"));
-    const job = (name: string) => ci.slice(ci.indexOf(`\n  ${name}:`)).split(/\n  \S/)[1] ?? "";
+    const job = (name: string) => ci.slice(ci.indexOf(`\n  ${name}:`)).split(/\n {2}\S/)[1] ?? "";
     const heavy = "if: ${{ github.event_name != 'pull_request' }}";
 
     expect(on).toContain("pull_request:");
@@ -139,9 +148,10 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
     expect(ci.slice(ci.indexOf("\n  coverage:"))).toMatch(
       new RegExp(`^\\n  coverage:\\n    needs: tests\\n    ${heavy.replace(/[$.{}|']/g, "\\$&")}`),
     );
-    const matrix = job("tests").match(
-      /matrix: \$\{\{ fromJSON\(github\.event_name == 'pull_request' && '(.*)' \|\| '(.*)'\) \}\}/,
-    );
+    const matrix =
+      /matrix: \$\{\{ fromJSON\(github\.event_name == 'pull_request' && '(.*)' \|\| '(.*)'\) \}\}/.exec(
+        job("tests"),
+      );
     expect(matrix).not.toBeNull();
     expect(matrix?.[1]).toContain('"project":"unit"');
     expect(matrix?.[1]).not.toContain("faults");
