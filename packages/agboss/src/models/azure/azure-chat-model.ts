@@ -18,9 +18,9 @@ import { eventsOf } from "../anthropic/anthropic-sse.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
 import { textWithin } from "../../cloud/bounded-body.js";
-import { parsedJson } from "../calls/event-stream.js";
+import { answeredChat } from "../transport/answered-chat.js";
 import { MOST_ANSWER_BYTES } from "./azure-errors.js";
-import { messageOfResponse } from "./azure-response.js";
+import { messageOfResponse, spentOfResponse } from "./azure-response.js";
 import { CompletionAssembly } from "./azure-stream.js";
 import type { AzureTransport } from "./azure-transport.js";
 import { azureRequestOf, type AzureRoute } from "./azure-url.js";
@@ -126,12 +126,17 @@ export class AzureChatModel extends BaseChatModel<AzureCallOptions> {
   ): Promise<ChatResult> {
     const { url, body } = this.#requestOf(messages, options, false);
     const response = await this.parts.transport.post(url, body, options.signal);
-    const answer: unknown = parsedJson(
-      await textWithin(response, MOST_ANSWER_BYTES, "Azure OpenAI's completion"),
-    );
-    const { message } = messageOfResponse(answer, this.parts.connection.provider);
-    if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
-    return { generations: [{ text: message.text, message }] };
+    const { provider } = this.parts.connection;
+    return answeredChat({
+      input: estimatedInputOf(body),
+      text: () => textWithin(response, MOST_ANSWER_BYTES, "Azure OpenAI's completion"),
+      spentOf: (answer) => spentOfResponse(answer, provider),
+      read: async (answer) => {
+        const { message } = messageOfResponse(answer, provider);
+        if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
+        return { generations: [{ text: message.text, message }] };
+      },
+    });
   }
 
   /** The streamed call: each chunk as its event comes; a stream that fails mid-way carries what it had used (#1399). */

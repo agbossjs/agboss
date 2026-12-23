@@ -1,4 +1,5 @@
 import { tracedDecision, tracedEmbedding, tracedRoute } from "./gateway-spans.js";
+import { chargedDecision } from "./charged-decision.js";
 import { servedDecisionOf } from "./decisions-failover.js";
 import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { billedDecisionRecord, withDecisionSpend } from "../finops/failed-decision.js";
@@ -10,6 +11,7 @@ import type { ResolvedModelSettings } from "../config/types.js";
 import {
   createJevRouter,
   createLlmRouter,
+  routerCaller,
   type RouteOutcome,
   type RouteRequest,
   type RouterEngine,
@@ -163,8 +165,9 @@ async function decisionOf(
 ): Promise<DecisionOutcome> {
   checkDecisionRequest(request);
   const { state, questions } = request;
+  const charge = { caller, model, provider: modelProvider, pricing: clients.pricing };
   const raw = await withOperation(operationOfCaller(caller), () =>
-    clients.jevClient({ model, state, questions }, modelProvider),
+    chargedDecision(charge, () => clients.jevClient({ model, state, questions }, modelProvider)),
   );
   // a fallback that answered is who the call is recorded under, as its own model (#1313d)
   const by = servedDecisionOf(raw);
@@ -209,7 +212,16 @@ export function createModelGateway(clients: ModelClients): DecidingGateway {
       ? createJevRouter({
           name: router,
           model: model.model,
-          client: (request) => clients.jevClient(request, model.modelProvider),
+          client: (request) =>
+            chargedDecision(
+              {
+                caller: routerCaller(router),
+                model: model.model,
+                provider: model.modelProvider,
+                pricing: clients.pricing,
+              },
+              () => clients.jevClient(request, model.modelProvider),
+            ),
           provider: model.modelProvider,
           servedBy: servedDecisionOf,
           ...(clients.pricing === undefined ? {} : { pricing: clients.pricing }),

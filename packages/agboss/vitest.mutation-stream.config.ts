@@ -31,6 +31,10 @@ export default defineConfig({
       "tests/finops/charged-call.test.ts",
       "tests/finops/charged-call-shared-abort.test.ts",
       "tests/models/transport/failed-call.test.ts",
+      "tests/models/transport/unusable-chat-answers.test.ts",
+      "tests/models/fallback-chain-spend.test.ts",
+      "tests/metrics/decision-broken-answers.test.ts",
+      "tests/finops/paid-then-failed.test.ts",
     ],
   },
 });

@@ -11,11 +11,11 @@ import type { ChatRequest } from "../handler.js";
 import { temperatureOf } from "../sampling.js";
 import { toolDefinitionsOf } from "../transport/messages.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
+import { answeredChat, estimatedTokensOfJson } from "../transport/answered-chat.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
 import type { ModelProviderToolDefinition } from "../transport/transport.js";
 import { GeminiAnswer, type GeminiEnd } from "./gemini-answer.js";
 import { requestBodyOf } from "./gemini-request.js";
-import { parsedJson } from "../calls/event-stream.js";
 import { GeminiResponseError, responseOf } from "./gemini-response.js";
 import { eventsOf } from "./gemini-stream.js";
 import type { GeminiMethod, GeminiTransport } from "./gemini-transport.js";
@@ -97,16 +97,11 @@ export class GeminiChatModel extends BaseChatModel {
 
   private send(
     method: GeminiMethod,
-    messages: readonly BaseMessage[],
-    options: this["ParsedCallOptions"],
+    body: ReturnType<typeof requestBodyOf>,
+    signal: AbortSignal | undefined,
   ): Promise<Response> {
-    const body = this.bodyOf(messages, options);
-    return this.parts.transport.post(
-      this.parts.request.settings.model,
-      method,
-      body,
-      options.signal,
-    );
+    const { transport, request } = this.parts;
+    return transport.post(request.settings.model, method, body, signal);
   }
 
   async _generate(
@@ -115,21 +110,25 @@ export class GeminiChatModel extends BaseChatModel {
     runManager?: CallbackManagerForLLMRun,
   ): Promise<ChatResult> {
     const answer = new GeminiAnswer(this.parts.request.settings.model);
-    try {
-      const response = await this.send("generateContent", messages, options);
-      // a body that is no JSON is no object either: the answer that names no field
-      const delta = answer.add(responseOf(parsedJson(await response.text())));
-      const end = answer.end();
-      const message = new AIMessage({
-        content: delta.text,
-        tool_calls: [...delta.calls],
-        ...endFieldsOf(end),
-      });
-      if (delta.text !== "") await runManager?.handleLLMNewToken(delta.text);
-      return { generations: [{ text: delta.text, message }] };
-    } catch (error) {
-      throw spendOf(error, answer);
-    }
+    const body = this.bodyOf(messages, options);
+    const response = await this.send("generateContent", body, options.signal);
+    return answeredChat({
+      input: estimatedTokensOfJson(JSON.stringify(body)),
+      text: () => response.text(),
+      spentOf: () => (answer.spent === undefined ? undefined : { usage: answer.spent }),
+      read: async (given) => {
+        // a body that is no JSON is no object either: the answer that names no field
+        const delta = answer.add(responseOf(given));
+        const end = answer.end();
+        const message = new AIMessage({
+          content: delta.text,
+          tool_calls: [...delta.calls],
+          ...endFieldsOf(end),
+        });
+        if (delta.text !== "") await runManager?.handleLLMNewToken(delta.text);
+        return { generations: [{ text: delta.text, message }] };
+      },
+    });
   }
 
   override async *_streamResponseChunks(
@@ -139,7 +138,11 @@ export class GeminiChatModel extends BaseChatModel {
   ): AsyncGenerator<ChatGenerationChunk> {
     const answer = new GeminiAnswer(this.parts.request.settings.model);
     try {
-      const { body } = await this.send("streamGenerateContent", messages, options);
+      const { body } = await this.send(
+        "streamGenerateContent",
+        this.bodyOf(messages, options),
+        options.signal,
+      );
       if (body === null) throw new GeminiResponseError("body");
       for await (const event of eventsOf(body)) {
         const { text, calls } = answer.add(event);

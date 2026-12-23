@@ -47,9 +47,13 @@ export function pricedDecisionRecord(
 /**
  * `pricedDecisionRecord`, and told to the model meters (#1612): the one place a decision's final record — a valid
  * answer's, or that of one billed and unusable — is counted, once; `readDecision`'s own is not (its copy is priced here).
+ * The meters are told `model`, the one asked, as the call was counted (review 0.1.4 M1); the ledger keeps the reported name.
  */
-export const recordedDecision: typeof pricedDecisionRecord = (record, raw, model, pricing) =>
-  tellUsage(pricedDecisionRecord(record, raw, model, pricing));
+export const recordedDecision: typeof pricedDecisionRecord = (record, raw, model, pricing) => {
+  const priced = pricedDecisionRecord(record, raw, model, pricing);
+  tellUsage({ ...priced, model });
+  return priced;
+};
 
 /** The record with the tokens the answer reported, else its own. */
 const countedOf = (record: UsageRecord, usage: Usage): UsageRecord => ({

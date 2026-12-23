@@ -1,5 +1,9 @@
 import { DecisionError } from "../core/error-families/decision-errors.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
+import { parsedJson } from "../models/calls/event-stream.js";
+import { billedAnswer } from "../models/transport/billed-answer.js";
+import { ZERO_USAGE } from "../finops/usage.js";
+import { tokensOfChars } from "../finops/failed-decision.js";
 import { timeoutError, timeoutOn } from "../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type {
@@ -45,6 +49,9 @@ type WireQuestion =
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Where an answer that is no JSON object is kept: its size is what the call is estimated by (review 0.1.4 M2). */
+const UNPARSED = "unparsed";
 
 /** A question as the Decisions API takes it: a `boolean` question is `noul` there. */
 function toWireQuestion(question: DecisionQuestion): WireQuestion {
@@ -156,6 +163,7 @@ export function createJevClient(
   const url = jevDecisionsUrl(connection.baseUrl, connection.path);
   const key = connection.apiKey;
   return async (request) => {
+    const sent = JSON.stringify({ ...request, questions: toWireQuestions(request.questions) });
     const timer = timeoutOn(clock, timeout, timeoutError);
     try {
       const response = await fetchImpl(url, {
@@ -165,7 +173,7 @@ export function createJevClient(
           ...(key === undefined || key === "" ? {} : { Authorization: `Bearer ${key}` }),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ ...request, questions: toWireQuestions(request.questions) }),
+        body: sent,
         signal: timer.signal,
       });
       if (!response.ok) {
@@ -183,8 +191,13 @@ export function createJevClient(
           body: clean,
         });
       }
-      const body: unknown = await response.json();
-      return fromWireResponse(body);
+      const text = await billedAnswer(
+        () => ({ usage: { ...ZERO_USAGE, inputTokens: tokensOfChars(sent.length) } }),
+        () => response.text(),
+      );
+      const body = parsedJson(text);
+      // the provider answered and billed it: a body that is no JSON is an answer that fits no question, not a failed call
+      return isRecord(body) ? fromWireResponse(body) : { [UNPARSED]: text };
     } finally {
       timer.release();
     }

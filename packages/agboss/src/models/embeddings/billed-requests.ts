@@ -1,5 +1,6 @@
 import { ZERO_USAGE } from "../../finops/usage.js";
 import { billedAnswer } from "../transport/billed-answer.js";
+import { partialSpendOf } from "../transport/stream-partial.js";
 import { estimatedTokensOf } from "./embedding-wire.js";
 
 /**
@@ -37,8 +38,12 @@ export class BilledRequests {
 export function billedEmbedding<T>(ask: (billed: BilledRequests) => Promise<T>): Promise<T> {
   const billed = new BilledRequests();
   return billedAnswer(
-    () =>
-      billed.isEmpty ? undefined : { usage: { ...ZERO_USAGE, inputTokens: billed.inputTokens() } },
+    (error) => {
+      if (billed.isEmpty) return undefined;
+      // the request that failed the call may itself have been answered, and broken off: its share is the error's
+      const broken = partialSpendOf(error)?.usage.inputTokens ?? 0;
+      return { usage: { ...ZERO_USAGE, inputTokens: billed.inputTokens() + broken } };
+    },
     () => ask(billed),
   );
 }

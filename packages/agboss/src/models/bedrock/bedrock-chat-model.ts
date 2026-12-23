@@ -17,10 +17,10 @@ import type { Reasoning } from "../reasoning.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
 import { textWithin } from "../../cloud/bounded-body.js";
-import { parsedJson } from "../calls/event-stream.js";
+import { answeredChat } from "../transport/answered-chat.js";
 import { MOST_ANSWER_BYTES } from "./bedrock-errors.js";
 import { eventsOf } from "./bedrock-frames.js";
-import { messageOfResponse } from "./bedrock-response.js";
+import { messageOfResponse, spentOfResponse } from "./bedrock-response.js";
 import { MessageAssembly } from "./bedrock-stream.js";
 import type { ToolBinding } from "./bedrock-tools.js";
 import type { BedrockTransport } from "./bedrock-transport.js";
@@ -118,14 +118,19 @@ export class BedrockChatModel extends BaseChatModel {
     options: this["ParsedCallOptions"],
     runManager?: CallbackManagerForLLMRun,
   ): Promise<ChatResult> {
-    const response = await this.#post(this.#bodyOf(messages, options), "converse", options.signal);
-    const body: unknown = parsedJson(
-      await textWithin(response, MOST_ANSWER_BYTES, "Bedrock's Converse"),
-    );
+    const request = this.#bodyOf(messages, options);
+    const response = await this.#post(request, "converse", options.signal);
     const { provider } = this.parts.connection;
-    const { message } = messageOfResponse(body, provider, this.parts.settings.model);
-    if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
-    return { generations: [{ text: message.text, message }] };
+    return answeredChat({
+      input: estimatedInputOf(request),
+      text: () => textWithin(response, MOST_ANSWER_BYTES, "Bedrock's Converse"),
+      spentOf: (body) => spentOfResponse(body, provider),
+      read: async (body) => {
+        const { message } = messageOfResponse(body, provider, this.parts.settings.model);
+        if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
+        return { generations: [{ text: message.text, message }] };
+      },
+    });
   }
 
   /** The streamed call: each chunk as its event comes; a stream that fails mid-way carries what it had used (#1399). */

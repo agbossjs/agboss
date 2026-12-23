@@ -2,10 +2,11 @@ import { StepError } from "../../core/error-families/step-errors.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { AIMessageChunk, BaseMessage } from "../../langchain-adapter/messages.js";
 import { shownMessagesOf } from "../../models/messages.js";
+import { answeredUsageOf, reportToFrame } from "../../finops/charged-call.js";
 import { originalErrorOf } from "../../models/transport/failed-call.js";
 import type { ToolDefinition } from "../../langchain-adapter/models.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
-import { NO_PROVIDER, recordUsage, type UsageRecord } from "../../finops/usage.js";
+import { NO_PROVIDER, type UsageRecord } from "../../finops/usage.js";
 import { withSortedKeys } from "../../flow/runtime/json.js";
 import { toolDefinitionOf } from "../../tools/index.js";
 import type { AsyncNode } from "../types.js";
@@ -91,6 +92,21 @@ function checkSpent(
   deps.budgets.check([...state.usage, ...spent], state.flowPath, usage);
 }
 
+/** What `onModelEnd` is told of an answered call. */
+const endedOf = (model: string, response: AIMessageChunk, spent: UsageRecord) => ({
+  model,
+  provider: spent.provider,
+  caller: spent.caller,
+  content: response.text,
+  usage: {
+    inputTokens: spent.inputTokens,
+    outputTokens: spent.outputTokens,
+    cacheReadTokens: spent.cacheReadTokens,
+    cacheWriteTokens: spent.cacheWriteTokens,
+  },
+  costUsd: spent.costUsd,
+});
+
 /** The model call between its observer events; a failed call fails the agent with the loop's spend. */
 async function observedCall(
   state: AgentLoopStateType,
@@ -127,23 +143,16 @@ async function observedCall(
     },
   );
   attempt?.end(); // what was held back for a possible PII token is text now (#1007)
-  const usageRecord = recordUsage(name, binding.settings, response);
-  const ended = {
-    model: modelName,
-    provider: usageRecord.provider,
-    caller: name,
-    content: response.text,
-    usage: {
-      inputTokens: usageRecord.inputTokens,
-      outputTokens: usageRecord.outputTokens,
-      cacheReadTokens: usageRecord.cacheReadTokens,
-      cacheWriteTokens: usageRecord.cacheWriteTokens,
-    },
-    costUsd: usageRecord.costUsd,
-  };
-  await reportNodeEvent((base) => deps.observer?.onModelEnd({ ...base, ...ended }));
   // what providers that failed before a fallback answered billed is recorded under them (#1399)
   const earlier = earlierSpendOf(deps, request.messages, response);
+  // an answer that cannot be priced fails the visit: all that was paid for it goes to the step (review 0.1.4 L4)
+  const sink = (records: readonly UsageRecord[]): void => {
+    reportToFrame([...request.usage, ...earlier, ...records]);
+  };
+  const spec = { caller: name, settings: binding.settings, sink };
+  const usageRecord = answeredUsageOf(spec, response);
+  const ended = endedOf(modelName, response, usageRecord);
+  await reportNodeEvent((base) => deps.observer?.onModelEnd({ ...base, ...ended }));
   return { response, records: [...earlier, usageRecord] };
 }
 

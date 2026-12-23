@@ -7,13 +7,13 @@ import { withPartialSpend, type PartialSpend } from "./stream-partial.js";
  * when `read` fails, so it says what was known at that moment; none when nothing was billed yet.
  */
 export async function billedAnswer<T>(
-  spent: () => PartialSpend | undefined,
+  spent: (error: unknown) => PartialSpend | undefined,
   read: () => T | Promise<T>,
 ): Promise<T> {
   try {
     return await read();
   } catch (error) {
-    const spend = spent();
+    const spend = spent(error);
     throw spend === undefined ? error : withPartialSpend(error, spend);
   }
 }

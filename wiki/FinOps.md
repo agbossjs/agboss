@@ -413,6 +413,22 @@ and the counters reset on restart; a durable driver (`SqliteDriver`, #265, #1321
 instances on one file and survives a restart (a file written before budgets has its old per-workflow
 day counters dropped).
 
+#### A call that failed after its answer (#1399)
+
+A provider that answered 2xx has billed the call, so it is recorded once, under the caller, provider and model that
+made it, whatever becomes of the answer:
+
+- **An answer that cannot be used** (cut inside a tool call, another shape, no JSON) or **a stream cut or aborted
+  mid-way**: the usage the provider reported, else an estimate from the sizes of the request and of what came.
+- **A 2xx whose body breaks off or stalls** (chat, decisions, embeddings): an estimate of the request.
+- **A fallback chain**: each provider that was billed before it failed, under its own name and price, beside the one
+  that answered — also when none did.
+- **An answer with no price** (`ConfigError.ModelCost`): its tokens at 0 USD, `CostSource.Unpriced`; the call still fails.
+
+Not recorded, since nothing says it was billed: a call that timed out, was aborted or lost its connection before any
+answer. Nor is an attempt whose 2xx body broke off when the retry policy made the call again: only the call's last
+attempt is.
+
 #### A lost pass: Unknown cost (#853)
 
 A model call sent by a pass that dies before its answer (a `kill -9`, a frozen instance) is billed

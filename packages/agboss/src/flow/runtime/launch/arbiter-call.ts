@@ -2,9 +2,10 @@ import { ConfigError } from "../../../core/error-families/config-errors.js";
 import { chatMessagesOf } from "../../../models/messages.js";
 import { HumanMessage } from "../../../langchain-adapter/messages.js";
 import type { ResolvedModelSettings, RouterModel } from "../../../config/types.js";
-import { chargedCall } from "../../../finops/charged-call.js";
+import { originalErrorOf } from "../../../models/transport/failed-call.js";
+import { answeredUsageOf, chargedCall } from "../../../finops/charged-call.js";
 import { decisionSpendOf } from "../../../finops/failed-decision.js";
-import { recordUsage, type UsageRecord } from "../../../finops/usage.js";
+import type { UsageRecord } from "../../../finops/usage.js";
 import { lazyLoad } from "../../../infrastructure/clock.js";
 import { ModelKind } from "../../../llm/decision-errors.js";
 import {
@@ -85,7 +86,7 @@ function invokeOf(
       sink: (r: readonly UsageRecord[]) => call.spent.push(...r),
     };
     const reply = await chargedCall(spec, (callbacks) => chat.invoke(asked, { callbacks }));
-    call.spent.push(recordUsage(caller, settings, reply));
+    call.spent.push(answeredUsageOf(spec, reply));
     return reading === undefined ? reply.text : reading.revealed(reply.text);
   };
 }
@@ -126,7 +127,7 @@ function decideOf(
       .catch((error: unknown) => {
         const billed = decisionSpendOf(error);
         if (billed !== undefined) call.spent.push(billed); // an answer it billed and could not use (#1399)
-        throw error;
+        throw originalErrorOf(error);
       });
     const decided = withFeatureAnswers(outcome, sent);
     call.spent.push(decided.usage);

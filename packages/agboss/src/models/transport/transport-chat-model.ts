@@ -13,7 +13,8 @@ import { runModelCall, type ResilienceOptions } from "../calls/attempt-runner.js
 import { systemClock } from "../../infrastructure/clock.js";
 import type { PromptCaching } from "../prompt-caching.js";
 import type { Reasoning } from "../reasoning.js";
-import { aiMessageOf, providerMessagesOf, toolDefinitionsOf } from "./messages.js";
+import { aiMessageOf, providerMessagesOf, toolDefinitionsOf, reportedSpendOf } from "./messages.js";
+import { billedAnswer } from "./billed-answer.js";
 import { chunksOf } from "./transport-chunks.js";
 import { transportCarrier, type TransportCall } from "./transport-carrier.js";
 import { transportStreamCarrier, type TransportStreamCall } from "./transport-stream.js";
@@ -117,7 +118,15 @@ export class TransportChatModel extends BaseChatModel {
     const { complete } = await this.parts.calls();
     const carrier = transportCarrier(complete, this.requestOf(messages), signal, provider);
     const response: unknown = await runModelCall(resilience, carrier, signal);
-    return aiMessageOf(response, settings.model, provider);
+    return this.messageOf(response, settings.model, provider);
+  }
+
+  /** The message of an answer; one that is none fails the call with the usage it reported (review 0.1.4 H1). */
+  private messageOf(response: unknown, model: string, provider: string): Promise<AIMessage> {
+    return billedAnswer(
+      () => reportedSpendOf(response),
+      () => aiMessageOf(response, model, provider),
+    );
   }
 
   async _generate(
@@ -132,7 +141,7 @@ export class TransportChatModel extends BaseChatModel {
       const response = await this.streamed(stream, messages, options.signal, async (text) => {
         if (text !== "") await runManager?.handleLLMNewToken(text);
       });
-      const message = aiMessageOf(response, settings.model, provider);
+      const message = await this.messageOf(response, settings.model, provider);
       return { generations: [{ text: message.text, message }] };
     }
     const message = await this.completed(messages, options.signal);
@@ -185,7 +194,7 @@ export class TransportChatModel extends BaseChatModel {
     try {
       for await (const next of reading) {
         if (typeof next !== "string") {
-          yield this.chunkOf(aiMessageOf(next, settings.model, provider), "");
+          yield this.chunkOf(await this.messageOf(next, settings.model, provider), "");
         } else if (next !== "") {
           const chunk = new ChatGenerationChunk({
             message: new AIMessageChunk({ content: next }),

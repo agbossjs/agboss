@@ -7,8 +7,17 @@ export interface FailedCallFacts {
   readonly spend?: PartialSpend | undefined;
   /** Who was serving a call that fell back, and what those before it had spent. */
   readonly trace?: FailoverTrace | undefined;
-  /** A failed embedding call's spend, priced by the gateway (review 0.1.4 I-4). */
+  /** The spend of a failed embedding or decision call, priced by the gateway (review 0.1.4 I-4, M2). */
   readonly billed?: UsageRecord | undefined;
+  /** The providers of a decision's chain that were billed before the call failed, in the order they were asked. */
+  readonly decisions?: readonly BilledDecision[] | undefined;
+}
+
+/** A provider asked for a decision whose answer broke off, and what it was billed (review 0.1.4 M2). */
+export interface BilledDecision {
+  readonly provider: string;
+  readonly model: string;
+  readonly spend: PartialSpend;
 }
 
 /** The errors this module made — one per failed call, never one a call was given — with what each carries. */

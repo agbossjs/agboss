@@ -28,6 +28,7 @@ import {
   withChunkCounter,
 } from "../../src/graph/agent-loop/chunk-counter.js";
 import { ModelCost } from "../../src/models/cost.js";
+import { originalErrorOf } from "../../src/models/transport/failed-call.js";
 import {
   failoverTraceOf,
   partialSpendOf as partialSpendOfError,
@@ -114,15 +115,18 @@ describe("#1356: a decision that was answered and could not be used", () => {
     ).toMatchObject({ costSource: CostSource.Unpriced });
   });
 
-  it("is carried by the error, found through its causes, and a thrown text is wrapped so it is never dropped", () => {
+  it("is carried by this call's own error, found through its causes, never by the original other calls may share", () => {
     const record = billedDecisionRecord(call, {}, {});
     const own = new Error("own");
-    const outer = new Error("outer", { cause: new Error("middle", { cause: own }) });
+    const carrier = withDecisionSpend(own, record);
+    const outer = new Error("outer", { cause: new Error("middle", { cause: carrier }) });
 
-    expect(withDecisionSpend(own, record)).toBe(own);
-    expect(decisionSpendOf(own)).toBe(record);
+    expect(originalErrorOf(carrier)).toBe(own);
+    expect(carrier.message).toBe("own");
+    expect(decisionSpendOf(carrier)).toBe(record);
+    expect(decisionSpendOf(own)).toBeUndefined();
     expect(decisionSpendOf(outer)).toBe(record);
-    const wrapped = withDecisionSpend("a text", record) as Error;
+    const wrapped = withDecisionSpend("a text", record);
     expect(wrapped).toBeInstanceOf(Error);
     expect(wrapped.message).toBe("a text");
     expect(wrapped.cause).toBe("a text");
@@ -655,7 +659,7 @@ describe("#1356: a failed call's records, the cases that settle which are spend"
     for (const wrapped of [
       withPartialSpend(null, spend),
       withFailoverTrace(null, trace),
-      withDecisionSpend(null, record) as Error,
+      withDecisionSpend(null, record),
     ]) {
       expect(wrapped).toBeInstanceOf(Error);
       expect(wrapped.message).toBe("null");

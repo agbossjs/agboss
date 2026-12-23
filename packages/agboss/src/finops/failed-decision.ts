@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { factOf, failedCallWith } from "../models/transport/failed-call.js";
+import type { PartialSpend } from "../models/transport/stream-partial.js";
 import { NO_PROVIDER } from "./no-provider.js";
 import { usd } from "../units/index.js";
 import { CostSource } from "./cost-source.js";
@@ -13,7 +15,8 @@ import { ZERO_USAGE, type UsageRecord } from "./usage.js";
  */
 
 const CHARS_PER_TOKEN = 4;
-const tokensOfChars = (chars: number): number => Math.ceil(chars / CHARS_PER_TOKEN);
+/** The tokens of `chars` characters, estimated. */
+export const tokensOfChars = (chars: number): number => Math.ceil(chars / CHARS_PER_TOKEN);
 
 const ReportedUsage = z.object({
   model: z.string().optional(),
@@ -93,28 +96,19 @@ export function billedDecisionRecord(
     : estimatedRecord(base, reported, { request: sizeOf(request), response: sizeOf(response) });
 }
 
-const spends = new WeakMap<object, UsageRecord>();
+/** The record of a decision that failed after its provider answered 2xx: what the failed call carries, unpriced. */
+export const partialDecisionRecord = (call: DecisionCall, spend: PartialSpend): UsageRecord => ({
+  caller: call.caller,
+  model: call.model,
+  provider: call.provider ?? NO_PROVIDER,
+  ...spend.usage,
+  costUsd: usd(0),
+  costSource: CostSource.Unpriced,
+});
 
-/** `error` carrying the record of what its failed decision call spent (a non-object is wrapped). */
-export function withDecisionSpend(error: unknown, record: UsageRecord): unknown {
-  const carrier: object =
-    typeof error === "object" && error !== null
-      ? error
-      : new Error(String(error), { cause: error });
-  spends.set(carrier, record);
-  return carrier;
-}
+/** An error of this one decision call, carrying the record of what it spent: never `error` itself (review 0.1.4 B2). */
+export const withDecisionSpend = (error: unknown, record: UsageRecord): Error =>
+  failedCallWith(error, { billed: record });
 
 /** The record a failed decision call carries: the error's, or one of its causes'. */
-export function decisionSpendOf(error: unknown): UsageRecord | undefined {
-  // a cause that is no object is no key of the map: its read gives none, and it has no cause to follow
-  for (
-    let cause: unknown = error;
-    cause !== undefined;
-    cause = cause instanceof Error ? cause.cause : undefined
-  ) {
-    const found = spends.get(cause as object);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
+export const decisionSpendOf = (error: unknown): UsageRecord | undefined => factOf(error, "billed");

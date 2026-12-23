@@ -18,6 +18,7 @@ import {
   withFailoverTrace,
   type EarlierShare,
 } from "./transport/stream-partial.js";
+import { failedChainOf, sharesOf } from "./fallback-shares.js";
 import { originalErrorOf } from "./transport/failed-call.js";
 import { markedChunk, streamedAnswer } from "./fallback-stream.js";
 import { discardStreamedText } from "./stream-discard.js";
@@ -123,12 +124,16 @@ export class FallbackChatModel extends BaseChatModel {
     }
   }
 
-  /** The call served by the first of the chain that answers; the last one's error when none does. */
+  /**
+   * The call served by the first of the chain that answers; the last one's error when none does. What each provider
+   * before it was billed before it failed goes with the answer, or with the error (review 0.1.4 H4).
+   */
   private async viaFallback(
     messages: BaseMessage[],
     signal: AbortSignal | undefined,
     failed?: unknown,
   ): Promise<BaseMessage> {
+    const earlier: EarlierShare[] = [...sharesOf(failed)];
     let last = failed;
     for (const hop of this.parts.hops) {
       await this.#told(hop, last);
@@ -138,10 +143,11 @@ export class FallbackChatModel extends BaseChatModel {
           messagesForDialect(messages, hop.dialect),
           signal,
         );
-        return markedFallbackMessage(answer, hop);
+        return markedFallbackMessage(answer, hop, earlier);
       } catch (error) {
-        if (!isFailoverError(error, signal)) throw error;
-        last = error;
+        last = failedChainOf(error, hop, earlier);
+        if (!isFailoverError(error, signal)) throw last;
+        earlier.push(...sharesOf(error, hop));
       }
     }
     throw last;
@@ -236,15 +242,12 @@ export class FallbackChatModel extends BaseChatModel {
         if (!opened) throw error;
         if (told.text) await discardStreamedText(runManager, errorText(error));
         // the primary billed what it streamed before it died: its share, recorded under it (#1399)
-        const share: EarlierShare = {
-          reported: partialSpendOf(error),
-          chars: told.chars,
-        };
+        const share = { reported: partialSpendOf(error), chars: told.chars };
         return this.streamedViaFallback(
           messages,
           runManager,
           signal,
-          told.text ? [share] : [],
+          told.text || share.reported !== undefined ? [share] : [],
           error,
         );
       }

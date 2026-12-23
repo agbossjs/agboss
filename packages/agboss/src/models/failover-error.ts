@@ -1,3 +1,4 @@
+import { ConfigError } from "../core/error-families/config-errors.js";
 import { ModelCallError } from "./circuit-breaker.js";
 import { originalErrorOf } from "./transport/failed-call.js";
 import { ModelProviderFailureError } from "./transport/failure-error.js";
@@ -97,6 +98,8 @@ export function isFailoverError(error: unknown, caller: AbortSignal | undefined)
     if (cause instanceof ModelCallError) return cause.code === "model.circuit-open";
     // a transport says it itself: a timeout, a 429, a server error or the network, all the provider's
     if (cause instanceof ModelProviderFailureError) return true;
+    // an answer that is no completion (`completionFetch`): it came and was billed, whatever the client calls its error
+    if (cause instanceof ConfigError.ModelProvider) return false;
   }
   const status = statusOf(error);
   if (status === undefined) return isNetworkFailure(error);

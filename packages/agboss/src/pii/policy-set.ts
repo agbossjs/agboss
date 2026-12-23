@@ -7,6 +7,7 @@ import { maskedText, withoutOverlaps, type MaskedText, type PiiFinding } from ".
 import { DetectionMode, type RuntimePiiPolicy } from "./runtime-policy.js";
 import type { PiiTokenMap } from "./tokens.js";
 import { PiiKeyPurpose, purposeDigestOf } from "./key-hierarchy.js";
+import { searchedBy } from "./policy-searches.js";
 import { hashableOf, hashedPoliciesOf, policyKeyIdsOf } from "./policy-hash.js";
 
 /**
@@ -211,15 +212,10 @@ export class PiiPolicySet {
   ): Promise<MaskedSearch> {
     // an empty text is searched by nobody: no model detector is asked, so nothing is spent
     if (text === "") return { masked: { text, tokens: {}, blocked: [] }, usage: [] };
-    const searches = await Promise.all(this.policies.map((policy) => policy.find(text, mode)));
-    const findings = [
-      ...searches.flatMap((search) => search.findings),
-      ...valueFindings(text, this.values, this.fieldKey, this.previous.fieldKey),
-    ];
-    return {
-      masked: maskedText(text, withoutOverlaps(findings), known, isPlaceholder),
-      usage: searches.flatMap((search) => search.usage),
-    };
+    const found = await searchedBy(this.policies, text, mode);
+    const values = valueFindings(text, this.values, this.fieldKey, this.previous.fieldKey);
+    const findings = withoutOverlaps([...found.findings, ...values]);
+    return { masked: maskedText(text, findings, known, isPlaceholder), usage: found.usage };
   }
 
   /** What the formats find, applied at once (the log); a block rule shows as `<kind>`. */

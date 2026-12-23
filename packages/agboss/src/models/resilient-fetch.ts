@@ -17,6 +17,8 @@ import {
   renewedOnStatusOf,
   untilAborted,
 } from "./calls/per-attempt.js";
+import { requestSpendOf } from "./transport/answered-chat.js";
+import { billedAnswer } from "./transport/billed-answer.js";
 import { releasedAtBodyEnd } from "./calls/response-usage.js";
 import {
   failureOfError,
@@ -41,6 +43,10 @@ const isEventStream = (response: Response): boolean =>
 /** Whether an answer is Bedrock's binary `application/vnd.amazon.eventstream` (#1618). */
 const isBinaryEventStream = (response: Response): boolean =>
   response.headers.get("content-type")?.includes("application/vnd.amazon.eventstream") === true;
+
+/** A 2xx answer that is not streamed: its provider billed it, also when its body breaks off or stalls (review 0.1.4 H1). */
+const isPlainAnswer = (response: Response): boolean =>
+  response.ok && !isEventStream(response) && !isBinaryEventStream(response);
 
 /** What a streamed call's end means to the breaker (#1005): its success or failure is told at the end. */
 const toldTo =
@@ -202,15 +208,10 @@ function httpCarrier(
         if (refused !== undefined) return refused;
         // a streamed request answered 200 without events (#1049): JSON is told as a stream (a failure, not ok, as it is)
         const response = await readAsStream(sent, init);
-        const attempt = await outcomeOf(
-          response,
-          failure,
-          init?.signal,
-          clock,
-          breaker,
-          limits,
-          signal,
-          mostBytes,
+        const attempt = await billedAnswer(
+          () => (isPlainAnswer(response) ? requestSpendOf(init) : undefined),
+          () =>
+            outcomeOf(response, failure, init?.signal, clock, breaker, limits, signal, mostBytes),
         );
         // a failure's body is not read here: it may never end, and the call is retried or ends as it is
         return failure === undefined ? await withRefusal(attempt, sent.status, init) : attempt;
