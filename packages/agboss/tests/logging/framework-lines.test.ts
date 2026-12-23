@@ -36,6 +36,8 @@ import {
   SecretCodePolicy,
 } from "./logging.fixture.js";
 
+type MaskArguments = Parameters<typeof applicationPiiMaskOf>;
+
 beforeEach(resetLogged);
 
 /** Sees a run's start, then breaks with a value of its own: the framework says so in its log. */
@@ -255,13 +257,16 @@ describe("the application's own mask", () => {
   it("tells how many strings of a value it gave up on, a workflow's policies included", async () => {
     const told: number[] = [];
     const mask = applicationPiiMaskOf(
-      asFixture({ piiPolicies: [] }),
-      asFixture({}),
-      asFixture({}),
+      asFixture<MaskArguments[0]>({ piiPolicies: [] }),
+      asFixture<MaskArguments[1]>({}),
+      asFixture<MaskArguments[2]>({}),
       {
         processEnv: {},
         fieldKey: "k",
-        contexts: asFixture({ tenantContext: Object, executionContext: Object }),
+        contexts: asFixture<MaskArguments[3]["contexts"]>({
+          tenantContext: Object,
+          executionContext: Object,
+        }),
         onMaskFailed: (strings) => {
           told.push(strings);
         },

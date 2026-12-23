@@ -211,7 +211,10 @@ function writeLine({ logger, masks }: LogMaking, entry: LogEntry): void {
     ? undefined
     : lateWrites.get(logger);
   if (late === undefined)
-    logger.write({ ...entry, message: masks.reduce((text, mask) => mask.text(text), entry.message) });
+    logger.write({
+      ...entry,
+      message: masks.reduce((text, mask) => mask.text(text), entry.message),
+    });
   else late(entry, masks);
 }
 

@@ -1,7 +1,12 @@
 import type { ApplicationContainer, ContainerOptions } from "../components/container/container.js";
 import type { Class } from "../components/injection.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
-import { frameworkLogOf, withLateWrite, type FrameworkLog, type Logger } from "../infrastructure/logger.js";
+import {
+  frameworkLogOf,
+  withLateWrite,
+  type FrameworkLog,
+  type Logger,
+} from "../infrastructure/logger.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { maskedLoggerOf, viewOfLogger } from "../pii/masked-logger.js";

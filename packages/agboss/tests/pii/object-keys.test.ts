@@ -11,11 +11,17 @@ import { declaredNamesOf, declaredNamesOfTool } from "../../src/graph/agent-loop
 import { JudgeReading } from "../../src/graph/agent-loop/judge-reading.js";
 import { argumentsRefusalOf, screenedArguments } from "../../src/graph/agent-loop/tool-pii.js";
 import { AIMessage, HumanMessage } from "../../src/langchain-adapter/messages.js";
-import { maskForModel, modelReadingMaskOf } from "../../src/pii/model-boundary.js";
+import {
+  maskForModel,
+  modelReadingMaskOf,
+  type ModelReadingMask,
+} from "../../src/pii/model-boundary.js";
 import { freeKeysOf, namesOfDtos, namesOfSchema } from "../../src/pii/object-keys.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
 import { asFixture } from "../helpers/as-fixture.js";
+
+type ToolSchema = NonNullable<Parameters<typeof declaredNamesOfTool>[0]>;
 
 const EMAIL = "alice@example.com";
 const setOf = (rule: PiiRule, asked: string[] = []): PiiPolicySet =>
@@ -130,7 +136,9 @@ describe("a tool's call", () => {
 
 describe("a judge's chat", () => {
   it("is refused for a key of a past call, without the value", async () => {
-    const reading = new JudgeReading(asFixture(modelReadingMaskOf(setOf(PiiKind.Email.mask()))));
+    const reading = new JudgeReading(
+      asFixture<ModelReadingMask>(modelReadingMaskOf(setOf(PiiKind.Email.mask()))),
+    );
     const refusal: unknown = await reading
       .input([callOf({ [EMAIL]: 1 })])
       .catch((error: unknown) => error);
@@ -156,11 +164,19 @@ describe("the names a schema declares", () => {
       c: z.union([z.object({ d: z.number() }), z.null()]),
     });
     expect([...namesOfSchema(z.toJSONSchema(input))].sort()).toEqual(["a", "b", "c", "d"]);
-    expect([...declaredNamesOfTool(asFixture({ input }))].sort()).toEqual(["a", "b", "c", "d"]);
+    expect([...declaredNamesOfTool(asFixture<ToolSchema>({ input }))].sort()).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
     expect([...declaredNamesOfTool(undefined)]).toEqual([]);
     const definition = { parameters: z.toJSONSchema(z.object({ answer: z.string() })) };
     const names = declaredNamesOf(
-      asFixture({ tools: [{ input }], answerTools: { tools: [{ definition }] } }),
+      asFixture<Parameters<typeof declaredNamesOf>[0]>({
+        tools: [{ input }],
+        answerTools: { tools: [{ definition }] },
+      }),
     );
     expect([...names].sort()).toEqual(["a", "answer", "b", "c", "d"]);
   });
