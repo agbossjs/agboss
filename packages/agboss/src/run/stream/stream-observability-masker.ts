@@ -29,6 +29,8 @@ export class StreamObservabilityMasker {
   #chain: Promise<void> = Promise.resolve();
   #isDropped = false;
   #isScheduled = false;
+  /** A cut could not be proven, or the mask failed: what is said after it is never shown, whatever it is. */
+  #isFailed = false;
   readonly #isEmpty: boolean;
   readonly #mask: ObservabilityMask;
 
@@ -94,6 +96,12 @@ export class StreamObservabilityMasker {
   async #drained(isEnd: boolean): Promise<void> {
     while (!this.#isDropped && this.#text !== "") {
       const text = this.#text;
+      if (this.#isFailed) {
+        // the boundary of what was dropped was never proven: a value may straddle it, so nothing after it is shown
+        this.#text = this.#text.slice(text.length);
+        this.#out(MASK_FAILED);
+        continue;
+      }
       if (isEnd) {
         this.#text = "";
         this.#out(await this.#maskedAsync(text));
@@ -103,6 +111,7 @@ export class StreamObservabilityMasker {
       if (cut === undefined || cut === FAILED) {
         // a mask that cannot say whether a cut is safe, or nothing provable within the cap: the text is never shown raw
         if (cut === FAILED || text.length >= WINDOW_CAP) {
+          this.#isFailed = true;
           this.#text = this.#text.slice(text.length);
           this.#out(MASK_FAILED);
         }

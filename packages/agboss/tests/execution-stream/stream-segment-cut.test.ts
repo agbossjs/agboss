@@ -39,10 +39,20 @@ describe("isProvenCut / provenCutOf", () => {
     const cards = (text: string): Promise<string> =>
       Promise.resolve(text.replaceAll("1111 1111", "<card>"));
     const text = `${pad}1111 1111${pad}`;
+    const whole = await cards(text);
 
-    expect(await isProvenCut(text, LOOKAHEAD + 4, cards)).toBe(false);
-    expect(await isProvenCut(text, LOOKAHEAD + 9, cards)).toBe(true);
-    expect(await isProvenCut(text, LOOKAHEAD, cards)).toBe(true);
+    expect(await isProvenCut(text, LOOKAHEAD + 4, cards, whole)).toBe(false);
+    expect(await isProvenCut(text, LOOKAHEAD + 9, cards, whole)).toBe(true);
+    expect(await isProvenCut(text, LOOKAHEAD, cards, whole)).toBe(true);
+  });
+
+  it("a match longer than the lookahead is caught: the whole text is what the halves are read against", async () => {
+    const value = "ab ".repeat(100);
+    const long = (text: string): Promise<string> => Promise.resolve(text.replaceAll(value, "<v>"));
+    const text = `${pad}${value}${pad}`;
+
+    expect(await isProvenCut(text, LOOKAHEAD + 150, long, await long(text))).toBe(false);
+    expect(await isProvenCut(text, LOOKAHEAD, long, await long(text))).toBe(true);
   });
 
   it("the latest proven cut is the answer, an unproven one is skipped, none is undefined", async () => {

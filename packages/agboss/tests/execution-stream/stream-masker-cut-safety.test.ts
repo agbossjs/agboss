@@ -104,6 +104,61 @@ describe("a cut never lies across a value", () => {
   });
 });
 
+describe("a match longer than the lookahead", () => {
+  it("is proven against the whole buffered text: a cut inside a 300-character match is never made", async () => {
+    const value = "abc ".repeat(75);
+    @PiiPolicy({ name: "cut-long-pii-policy", action: PiiAction.mask() })
+    class Long implements PiiPolicyHandler {
+      findMatches(text: string): readonly PiiMatch[] {
+        const at = text.indexOf(value);
+        return at < 0 ? [] : [{ start: at, end: at + value.length }];
+      }
+    }
+    const long = observabilityMaskOf(
+      new PiiPolicySet([policyOf(Long)], "field-key"),
+      undefined,
+      clock,
+    );
+    const out: string[] = [];
+    const masker = new StreamObservabilityMasker(long, (delta) => out.push(delta), false);
+
+    masker.push(`${"fill ".repeat(760)}${value}${"tail ".repeat(20)}`);
+    await masker.end();
+
+    expect(out.join("")).not.toContain("abc abc");
+  });
+});
+
+describe("a failure is sticky for the attempt", () => {
+  it("after a cut that cannot be proven, everything said later is MASK_FAILED, never raw", async () => {
+    // the mask's answer on a whole differs from its answers on the parts at every place: nothing can be proven
+    const unstable = {
+      text: (text: string) => text,
+      value: (text: string) => Promise.resolve(`${text}#`),
+      isSyncOnly: false,
+    };
+    const out: string[] = [];
+    const masker = new StreamObservabilityMasker(
+      unstable as never,
+      (delta) => out.push(delta),
+      false,
+    );
+
+    masker.push("word ".repeat(Math.ceil(WINDOW_CAP / 5) + 40));
+    await masker.end();
+    const failed = out.length;
+    expect(out).toEqual([MASK_FAILED]);
+
+    masker.push("AFTERFAIL value that straddles ");
+    masker.push("the dropped prefix");
+    await masker.end();
+
+    expect(out.slice(failed).every((delta) => delta === MASK_FAILED)).toBe(true);
+    expect(out.length).toBeGreaterThan(failed);
+    expect(out.join("")).not.toContain("AFTERFAIL");
+  });
+});
+
 describe("no cut can be proven: fail closed", () => {
   it("a text past the window's cap with a value at every place is MASK_FAILED, never raw", async () => {
     // a detector whose answer changes with the cut at every place: nothing can be proven
