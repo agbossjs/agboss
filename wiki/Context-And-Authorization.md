@@ -392,3 +392,42 @@ role or no tenant is `403`; one that is not valid is `401` with one answer for e
 token. An OIDC token is checked for `iss`, `aud`, `exp` (required), `nbf`, within `clockTolerance` (30 s) on the application's clock;
 only asymmetric algorithms verify (RS256/384/512, PS256, ES256/384, EdDSA). The issuer's keys are cached for 15 minutes and renewed
 at most once in ten seconds when a token names a key they do not hold; an issuer that cannot be read answers `500`, not `401`.
+
+### Serving it
+
+`controlPlaneHttpListener(app, { authenticator })` is the listener: a `(req, res)` function for any `node:http` server, serving only
+paths under its `base` (`/control/v1`). The application serves nothing of the control plane until it is mounted, and it cannot be
+mounted without an authenticator. Every request is authenticated before it is routed — a stranger gets `401` even for a route
+that does not exist — then the route's capability and tenant are checked, then it runs.
+
+<!-- snippet-context
+import { createServer } from "node:http";
+import { controlPlaneHttpListener, StaticBearerControlPlaneAuthenticator, secret, type AnyTenantApp } from "@agboss/core";
+declare const app: AnyTenantApp;
+-->
+
+```ts
+const server = createServer(
+  controlPlaneHttpListener(app, {
+    authenticator: new StaticBearerControlPlaneAuthenticator({
+      tokens: [
+        { token: secret("OPS_BOT_TOKEN"), actor: { id: "ops-bot" }, roles: ["viewer"], allowedTenants: "all" },
+      ],
+    }),
+    rateLimit: { burst: 20, perSecond: 5 }, // per caller; none by default
+  }),
+);
+```
+
+An application's own authenticator is a `@ControlPlaneAuthenticator()` class listed in `@Application({ services })` and named by the
+listener's `authenticator`; its `authenticate(request)` answers with `ControlPlaneAuthResult.authenticated({ actor, roles, allowedTenants })`,
+`.unauthenticated(reason)` or `.forbidden(reason)`.
+
+The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` (`includePauseIds=true` and `pauseId=` need an
+`operator` or `admin`: a pause's id is the right to answer it), `/threads/:id/history`, `/holds`, `/executions` (`compact=true`),
+`/executions/stats`, `/executions/pending-outbound`, `/executions/:id`, `/executions/:id/audit`, `/executions/:id/outbound`,
+`/executions/:id/stream` (server-sent events) and `/snapshots` (a caller of every tenant). A request names its tenant with
+`?tenantId=` (`default` when it names none) or `?allTenants=true`, and a tenant the caller's token does not reach is `403
+control.tenant-forbidden`. A parameter a route does not take is `400`. Every answer is `{ "ok": true, "data": … }` or
+`{ "ok": false, "error": { "code", "message" } }`; the message is the plane's own fixed text. A client that was told `--actor` sends it
+as `X-AGBoss-Expected-Actor`; when it is not the authenticated principal the request is `403 control.actor-mismatch` and nothing runs.

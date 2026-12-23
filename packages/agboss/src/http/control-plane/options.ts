@@ -1,0 +1,23 @@
+import type { IncomingMessage } from "node:http";
+import type { Class } from "../../components/injection.js";
+import type { Bytes } from "../../units/index.js";
+import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
+import type { ControlPlaneRateLimit } from "./rate-limit.js";
+
+/** `controlPlaneHttpListener(app, options)` (#1626, ADR-0047). */
+export interface ControlPlaneHttpOptions {
+  /**
+   * Who calls: a `@ControlPlaneAuthenticator` class listed in `@Application({ services })`, or a built-in
+   * authenticator instance. Required: there is no anonymous control plane.
+   */
+  readonly authenticator:
+    Class<ControlPlaneAuthenticatorHandler> | ControlPlaneAuthenticatorHandler;
+  /** The path it serves; default `"/control/v1"`. */
+  readonly base?: string | undefined;
+  /** The largest JSON request body read: over it `413`, nothing run. By default `kilobytes(256)`. */
+  readonly maxBodySize?: Bytes | undefined;
+  /** A per-caller token bucket; none by default. Over it `429` with `Retry-After`. */
+  readonly rateLimit?: ControlPlaneRateLimit | undefined;
+  /** Told of an error the listener or the authenticator hit, with the request: its text never goes on the wire. */
+  readonly onError?: ((error: unknown, req: IncomingMessage) => void) | undefined;
+}
