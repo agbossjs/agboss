@@ -5,6 +5,8 @@ import type { HealthReport } from "../health/health-check.js";
 export interface JsonAnswer {
   readonly status: number;
   readonly body: unknown;
+  /** The whole report a probe answered the verdict of: for the host's log, never for the caller. */
+  readonly report?: HealthReport;
 }
 
 /** What a probe tells a caller who may be anyone: the verdict, never a component, a reason or a name. */
@@ -21,7 +23,7 @@ const UNAVAILABLE = 503;
 /** What `/livez` answers: `200` while the instance lives (`status` is not `Unhealthy`), else `503`, with the report. */
 export async function livenessOf<TApp>(app: App<TApp>): Promise<JsonAnswer> {
   const report: HealthReport = await app.checkLiveness();
-  return { status: report.isAlive ? OK : UNAVAILABLE, body: aggregateOf(report) };
+  return { status: report.isAlive ? OK : UNAVAILABLE, body: aggregateOf(report), report };
 }
 
 /**
@@ -46,7 +48,7 @@ export async function readinessOf<TApp>(
     };
   const report = await app.checkReadiness();
   const isReady = options.readyWhenBusy ? report.isAlive : report.isReady;
-  return { status: isReady ? OK : UNAVAILABLE, body: aggregateOf(report) };
+  return { status: isReady ? OK : UNAVAILABLE, body: aggregateOf(report), report };
 }
 
 /** The host's own path (`detailedHealthPath`): ready as `/readyz` is, with the whole report — components and reasons. */
@@ -54,3 +56,13 @@ export async function detailOf<TApp>(app: App<TApp>): Promise<JsonAnswer> {
   const report = await app.checkReadiness();
   return { status: report.isReady ? OK : UNAVAILABLE, body: report };
 }
+
+/** The components that are not healthy, as a line a log reads: `Name (degraded): why`. */
+export const reportLineOf = (report: HealthReport): string =>
+  report.components
+    .filter((component) => component.status !== "healthy")
+    .map(
+      (component) =>
+        `${component.name} (${component.status})${component.reason === undefined ? "" : `: ${component.reason}`}`,
+    )
+    .join("; ");

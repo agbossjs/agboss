@@ -60,6 +60,49 @@ describe("#1617 AC1: the probes", () => {
     }
   });
 
+  it("a probe that answers 503 tells the log and onError why, with the components and reasons the caller is not told", async () => {
+    const told: { error: unknown; url: string | undefined }[] = [];
+    const { fake, handler } = adapter({
+      onError: (error, req) => told.push({ error, url: req.url }),
+    });
+    const down = {
+      ...reportOf(HealthStatus.Unhealthy),
+      components: [
+        {
+          name: "PostgresStore",
+          kind: "store",
+          status: HealthStatus.Unhealthy,
+          reason: "connect ECONNREFUSED",
+        },
+        { name: "Cache", kind: "store", status: HealthStatus.Healthy },
+      ],
+    };
+    fake.health = { liveness: down as never, readiness: down as never };
+
+    const answer = await handler.fetch(get("/readyz"));
+
+    expect(answer.status).toBe(503);
+    expect(await answer.text()).not.toContain("ECONNREFUSED");
+    expect(fake.logged).toHaveLength(1);
+    expect(fake.logged[0]).toMatchObject({ level: "warn", code: "http.probe-not-ready" });
+    expect(fake.logged[0]?.message).toContain("PostgresStore (unhealthy): connect ECONNREFUSED");
+    expect(fake.logged[0]?.message).not.toContain("Cache");
+    expect(told).toHaveLength(1);
+    expect((told[0]?.error as Error).message).toContain("PostgresStore (unhealthy)");
+    expect(told[0]?.url).toBe("/readyz");
+    await handler.fetch(get("/livez"));
+    expect(fake.logged).toHaveLength(2);
+  });
+
+  it("a probe that answers 200 says nothing to the log", async () => {
+    const { fake, handler } = adapter();
+
+    await handler.fetch(get("/livez"));
+    await handler.fetch(get("/readyz"));
+
+    expect(fake.logged).toEqual([]);
+  });
+
   it("the full report is served only on the path the host names, and is not a probe's", async () => {
     const detailed = {
       ...reportOf(HealthStatus.Healthy),

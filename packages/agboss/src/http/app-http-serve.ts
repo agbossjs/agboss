@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { App } from "../app/types.js";
+import type { HealthReport } from "../health/health-check.js";
 import { detailOf, livenessOf, readinessOf, type JsonAnswer } from "./app-http-probes.js";
 import type { RouteTable } from "./app-http-routes.js";
 import type { AppHttpOptions } from "./app-http-types.js";
 import { serveRawWebhook } from "./app-http-webhook.js";
 
+const OK_STATUS = 200;
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
 const METHOD_NOT_ALLOWED = 405;
@@ -17,6 +19,8 @@ export interface Serving {
   readonly options: AppHttpOptions;
   readonly isDraining: () => boolean;
   readonly failed: (error: unknown, req?: IncomingMessage) => void;
+  /** A probe answered `503`: the whole report, for the log and `onError`. */
+  readonly unhealthy: (report: HealthReport, req: IncomingMessage) => void;
 }
 
 function writeJson(res: ServerResponse, answer: JsonAnswer): void {
@@ -63,14 +67,15 @@ async function serveProbe(
     readyWhenBusy: options.readyWhenBusy ?? false,
     isDraining: serving.isDraining(),
   };
-  writeJson(
-    res,
+  const answer =
     kind === "liveness"
       ? await livenessOf(app)
       : kind === "detail"
         ? await detailOf(app)
-        : await readinessOf(app, readiness),
-  );
+        : await readinessOf(app, readiness);
+  if (answer.status !== OK_STATUS && answer.report !== undefined && kind !== "detail")
+    serving.unhealthy(answer.report, req);
+  writeJson(res, answer);
 }
 
 /** Serves one request: the probe, the webhook or the node handler its path names, or `404`; resolves when it is answered. */

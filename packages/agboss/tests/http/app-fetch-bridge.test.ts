@@ -302,4 +302,26 @@ describe("#1617 AC1: fetch through a node listener", () => {
     expect(reply?.destroyed).toBe(true);
     expect(reply?.writableLength).toBe(0);
   });
+
+  it("a stream cancelled while writes wait behind a held one destroys the response first and takes no later byte", async () => {
+    let reply: ServerResponse | undefined;
+    const afterCancel: boolean[] = [];
+    const answer = await fetchedThrough((_req, res) => {
+      reply = res;
+      res.writeHead(200);
+      res.write(Buffer.alloc(65_536));
+      for (let part = 0; part < 5; part += 1) res.write("small");
+    }, request("/"));
+    const queued = reply?.writableLength ?? 0;
+
+    await answer.body?.cancel();
+    afterCancel.push(reply?.destroyed === true);
+    for (let tick = 0; tick < 10; tick += 1)
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(queued).toBeGreaterThan(65_536);
+    expect(afterCancel).toEqual([true]);
+    expect(reply?.writableLength).toBe(0);
+    expect(reply?.writableFinished).toBe(false);
+  });
 });

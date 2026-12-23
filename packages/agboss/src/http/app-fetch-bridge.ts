@@ -84,8 +84,9 @@ function bodyStream(
       },
       pull: hooks.release,
       cancel() {
-        hooks.release();
+        // destroy first: what is released then finds a response that is gone and writes nothing more
         hooks.cancel();
+        hooks.release();
       },
     },
     new ByteLengthQueuingStrategy({ highWaterMark: BODY_QUEUE_BYTES }),
@@ -108,13 +109,14 @@ function responseReader(
   readonly fail: () => void;
 } {
   let head = Buffer.alloc(0);
+  let isCancelled = false;
   let body: ReadableStreamDefaultController<Uint8Array> | undefined;
   const { release, hold } = holdingWhile(() => (body?.desiredSize ?? 1) <= 0);
   return {
     release,
     hold,
     read(chunk) {
-      if (chunk.length === 0) return; // a flush, not a part of the body
+      if (chunk.length === 0 || isCancelled) return; // a flush, or bytes of a response nobody reads any more
       if (body !== undefined) {
         body.enqueue(new Uint8Array(chunk));
         return;
@@ -128,7 +130,11 @@ function responseReader(
         answer(new Response(null, { status, headers }));
         return;
       }
-      const stream = bodyStream(rest, { release, cancel }, (controller) => {
+      const stop = (): void => {
+        isCancelled = true;
+        cancel();
+      };
+      const stream = bodyStream(rest, { release, cancel: stop }, (controller) => {
         body = controller;
       });
       answer(new Response(stream, { status, headers }));

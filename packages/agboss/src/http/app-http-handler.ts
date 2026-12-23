@@ -4,6 +4,8 @@ import type { App, CloseOptions } from "../app/types.js";
 import { Clock } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { seconds, type Milliseconds } from "../units/index.js";
+import type { HealthReport } from "../health/health-check.js";
+import { reportLineOf } from "./app-http-probes.js";
 import { fetchedThrough } from "./app-fetch-bridge.js";
 import { serveRequest } from "./app-http-serve.js";
 import { routeTableOf, type RouteTable } from "./app-http-routes.js";
@@ -86,9 +88,16 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
     if (req !== undefined) notifyHost(options.onError, error, req);
   };
 
+  // the caller of a probe is told the verdict; the host is told why
+  const unhealthy = (report: HealthReport, req: IncomingMessage): void => {
+    const why = `${report.status}: ${reportLineOf(report)}`;
+    log.warn("http.probe-not-ready", `a probe answered 503 (${why})`);
+    notifyHost(options.onError, new Error(`a probe answered 503 (${why})`), req);
+  };
+
   const listener = (req: IncomingMessage, res: ServerResponse): void => {
     const task: Promise<void> = serveRequest(
-      { app, routes, options, isDraining: () => isDraining, failed },
+      { app, routes, options, isDraining: () => isDraining, failed, unhealthy },
       req,
       res,
     )
