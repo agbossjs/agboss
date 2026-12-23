@@ -1,4 +1,11 @@
-import { constants, createPublicKey, verify, type JsonWebKey, type KeyObject } from "node:crypto";
+import {
+  constants,
+  createPublicKey,
+  verify,
+  type JsonWebKey,
+  type KeyObject,
+  type VerifyKeyObjectInput,
+} from "node:crypto";
 
 /**
  * A compact JWS read and verified with `node:crypto` alone (#1626): the asymmetric algorithms only —
@@ -13,23 +20,36 @@ const MIN_RSA_BITS = 2048;
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/u;
 
-/** How one algorithm verifies: the digest, the key type and curve its key must have, the padding or encoding. */
+/** How one algorithm verifies: the digest, the key type and curve its key must have, and the options `verify` takes. */
 interface Algorithm {
   readonly digest: string | null;
   readonly kty: "RSA" | "EC" | "OKP";
   readonly crv?: string;
-  readonly pss?: true;
-  readonly rsaDigestBytes?: number;
+  readonly options: (key: KeyObject) => VerifyKeyObjectInput;
 }
 
+const pkcs1 = (key: KeyObject): VerifyKeyObjectInput => ({
+  key,
+  padding: constants.RSA_PKCS1_PADDING,
+});
+/** The salt of RSASSA-PSS is the digest's length (RFC 7518, 3.5): any other is refused. */
+const pss =
+  (saltLength: number) =>
+  (key: KeyObject): VerifyKeyObjectInput => ({
+    key,
+    padding: constants.RSA_PKCS1_PSS_PADDING,
+    saltLength,
+  });
+const raw = (key: KeyObject): VerifyKeyObjectInput => ({ key, dsaEncoding: "ieee-p1363" });
+
 const ALGORITHMS: Readonly<Record<string, Algorithm>> = {
-  RS256: { digest: "sha256", kty: "RSA" },
-  RS384: { digest: "sha384", kty: "RSA" },
-  RS512: { digest: "sha512", kty: "RSA" },
-  PS256: { digest: "sha256", kty: "RSA", pss: true, rsaDigestBytes: 32 },
-  ES256: { digest: "sha256", kty: "EC", crv: "P-256" },
-  ES384: { digest: "sha384", kty: "EC", crv: "P-384" },
-  EdDSA: { digest: null, kty: "OKP", crv: "Ed25519" },
+  RS256: { digest: "sha256", kty: "RSA", options: pkcs1 },
+  RS384: { digest: "sha384", kty: "RSA", options: pkcs1 },
+  RS512: { digest: "sha512", kty: "RSA", options: pkcs1 },
+  PS256: { digest: "sha256", kty: "RSA", options: pss(32) },
+  ES256: { digest: "sha256", kty: "EC", crv: "P-256", options: raw },
+  ES384: { digest: "sha384", kty: "EC", crv: "P-384", options: raw },
+  EdDSA: { digest: null, kty: "OKP", crv: "Ed25519", options: raw },
 };
 
 /** A token taken apart: its header and payload, the signed bytes and the signature. */
@@ -63,15 +83,15 @@ export function parseJwt(token: string): ParsedJwt | undefined {
   const [head, body, tail] = parts as [string, string, string];
   const header = objectOf(head);
   const claims = objectOf(body);
-  const algorithm = header?.alg;
   if (header === undefined || claims === undefined) return undefined;
+  const algorithm = header.alg;
   if (typeof algorithm !== "string" || !Object.hasOwn(ALGORITHMS, algorithm)) return undefined;
   if (header.crit !== undefined) return undefined;
   return {
     header,
     claims,
     algorithm,
-    signed: Buffer.from(`${head}.${body}`, "ascii"),
+    signed: Buffer.from(`${head}.${body}`),
     signature: Buffer.from(tail, "base64url"),
   };
 }
@@ -88,35 +108,22 @@ export function isKeyFor(
   return jwk.alg === undefined || jwk.alg === algorithm;
 }
 
-/** The key of a JWK; `undefined` when it is not a usable public key (an RSA modulus under 2048 bits included). */
-export function publicKeyOf(jwk: JsonWebKey): KeyObject | undefined {
-  if (Object.hasOwn(jwk, "d")) return undefined;
-  try {
-    const key = createPublicKey({ key: jwk, format: "jwk" });
-    const bits = key.asymmetricKeyDetails?.modulusLength;
-    return key.asymmetricKeyType === "rsa" && (bits === undefined || bits < MIN_RSA_BITS)
-      ? undefined
-      : key;
-  } catch {
-    return undefined;
-  }
+/** The key of a JWK; throws when it is not a usable public key (a private one, an RSA modulus under 2048 bits, any other malformed one). */
+function publicKeyOf(jwk: JsonWebKey): KeyObject {
+  if (Object.hasOwn(jwk, "d")) throw new Error("a private key");
+  const key = createPublicKey({ key: jwk, format: "jwk" });
+  const { modulusLength = 0 } = key.asymmetricKeyDetails ?? {};
+  if (key.asymmetricKeyType === "rsa" && modulusLength < MIN_RSA_BITS)
+    throw new Error("a weak key");
+  return key;
 }
 
-/** Whether `key` signed the token under its algorithm. */
-export function isSignedBy(jwt: ParsedJwt, key: KeyObject): boolean {
+/** Whether the key `jwk` signed the token under its algorithm: a key that is unusable, or of another type, signed nothing. */
+export function isSignedBy(jwt: ParsedJwt, jwk: JsonWebKey): boolean {
   const spec = ALGORITHMS[jwt.algorithm];
   if (spec === undefined) return false;
-  const options =
-    spec.kty === "RSA"
-      ? {
-          key,
-          padding:
-            spec.pss === true ? constants.RSA_PKCS1_PSS_PADDING : constants.RSA_PKCS1_PADDING,
-          ...(spec.rsaDigestBytes === undefined ? {} : { saltLength: spec.rsaDigestBytes }),
-        }
-      : { key, dsaEncoding: "ieee-p1363" as const };
   try {
-    return verify(spec.digest, jwt.signed, options, jwt.signature);
+    return verify(spec.digest, jwt.signed, spec.options(publicKeyOf(jwk)), jwt.signature);
   } catch {
     return false;
   }

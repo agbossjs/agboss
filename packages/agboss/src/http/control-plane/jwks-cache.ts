@@ -1,7 +1,7 @@
 import type { JsonWebKey } from "node:crypto";
 import { bytesWithin } from "../../cloud/bounded-body.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { timeoutOn, type Clock } from "../../infrastructure/clock.js";
+import type { Clock } from "../../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
 
 /**
@@ -53,14 +53,14 @@ export function jwksUriOf(text: string): string {
   return url.href;
 }
 
-const keysOf = (body: string): readonly Jwk[] | undefined => {
+/** The keys of an answer's body; `undefined` when it is no key set (an absent body is none). */
+const keysOf = (body: Uint8Array | undefined): readonly Jwk[] | undefined => {
   try {
-    const parsed: unknown = JSON.parse(body);
-    const keys =
-      typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "keys") : undefined;
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
+    const keys: unknown = Reflect.get(Object(parsed), "keys");
     if (!Array.isArray(keys)) return undefined;
     return keys
-      .filter((key): key is Jwk => typeof key === "object" && key !== null)
+      .filter((key): key is Jwk => typeof key === "object" && key !== null && !Array.isArray(key))
       .slice(0, MAX_KEYS);
   } catch {
     return undefined;
@@ -120,28 +120,26 @@ export class JwksCache {
 
   async #fetch(): Promise<void> {
     this.#attemptedAt = this.#now();
-    const timeout = timeoutOn(
-      this.options.clock,
-      this.options.fetchTimeout,
-      () => new JwksUnavailableError(),
-    );
+    const abort = new AbortController();
+    const release = new AbortController();
+    // the fetch is given up on after `fetchTimeout` on the clock, and the timer let go once it has answered
+    void this.options.clock.sleep(this.options.fetchTimeout, release.signal).then(() => {
+      abort.abort();
+    });
     try {
       const response = await this.options.fetch(this.options.uri, {
         redirect: "error",
         headers: { accept: "application/json" },
-        signal: timeout.signal,
+        signal: abort.signal,
       });
-      const bytes = response.ok ? await bytesWithin(response, MAX_JWKS_BYTES) : undefined;
-      const keys = bytes === undefined ? undefined : keysOf(new TextDecoder().decode(bytes));
+      const keys = keysOf(response.ok ? await bytesWithin(response, MAX_JWKS_BYTES) : undefined);
       if (keys === undefined) throw new JwksUnavailableError();
       this.#keys = keys;
       this.#fetchedAt = this.#now();
     } catch {
-      // the stale keys are no longer vouched for: an expired set is dropped, a fresh one stays for a retry
-      if (this.#isExpired()) this.#keys = undefined;
       throw new JwksUnavailableError();
     } finally {
-      timeout.release();
+      release.abort();
     }
   }
 }

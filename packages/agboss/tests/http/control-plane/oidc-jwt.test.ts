@@ -182,6 +182,40 @@ describe("#1626: OidcJwtControlPlaneAuthenticator", () => {
     expect(jwks.requests).toBe(2);
   });
 
+  it("takes any key of a kid that signed, and asks nothing for a kid that is no text", async () => {
+    const { clock, auth } = setup();
+    const right = signerOf("ES256", "dup");
+    const wrong = signerOf("ES256", "dup");
+    const broken = {
+      kty: "EC",
+      crv: "P-256",
+      x: "AA",
+      y: "AA",
+      kid: "dup",
+      alg: "ES256",
+      use: "sig",
+    };
+    jwks.keys = [wrong.jwk, broken, right.jwk];
+    expect((await auth.authenticate(bearer(tokenOf(right, validClaims(clock))))).kind).toBe(
+      ControlPlaneAuthKind.Authenticated,
+    );
+    expect(
+      await auth.authenticate(bearer(tokenOf(signerOf("ES256", "dup"), validClaims(clock)))),
+    ).toEqual(INVALID);
+    await clock.advance(seconds(10));
+    expect(await auth.authenticate(bearer(tokenOf(right, validClaims(clock), { kid: 7 })))).toEqual(
+      INVALID,
+    );
+    expect(jwks.requests).toBe(1);
+  });
+
+  it("refuses a key that names itself for another use or a private key of the issuer's", async () => {
+    const { clock, auth } = setup();
+    const signer = signerOf("ES256", "k1");
+    jwks.keys = [{ ...signer.jwk, d: "AA" }];
+    expect(await auth.authenticate(bearer(tokenOf(signer, validClaims(clock))))).toEqual(INVALID);
+  });
+
   it("drops a retired key at the next renewal, and renews after the ttl, never before", async () => {
     const { clock, auth } = setup();
     const old = signerOf("ES256", "old");
