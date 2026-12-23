@@ -3,12 +3,15 @@ import type { CloseOptions } from "../app/types.js";
 import type { Class } from "../components/injection.js";
 import type { Bytes, Milliseconds } from "../units/index.js";
 
-/** What a raw-body `@Channel` webhook listener is given (#1617): the request with its body read, as text. */
+/** What a raw-body `@Channel` webhook listener is given (#1617): the request with its body read. */
 export interface RawBodyWebhookRequest {
   readonly method: string;
   readonly url: string;
   readonly headers: IncomingHttpHeaders;
+  /** The body as UTF-8 text. */
   readonly body: string;
+  /** The body byte for byte as it was sent: what a signature is computed over — a text loses the bytes that are not UTF-8. */
+  readonly rawBody: Uint8Array;
 }
 
 /** What a raw-body webhook listener answers. */
@@ -25,23 +28,28 @@ export interface RawBodyWebhookResponse {
  */
 export type NodeHttpHandler = (req: IncomingMessage, res: ServerResponse) => unknown;
 
+/** A webhook listener that is given the request with its body read: what a signature is checked against. */
+export interface RawBodyWebhookListener {
+  readonly kind: "raw-body";
+  readonly handle: (request: RawBodyWebhookRequest) => Promise<RawBodyWebhookResponse>;
+  /** The most the adapter reads; default `megabytes(1)`. Over it the answer is `413` and `handle` is not called. */
+  readonly maxBodyBytes?: Bytes;
+  readonly settled?: () => Promise<void>;
+}
+
+/** A webhook listener that is given node's request and response as they are, its body unread. */
+export interface NodeHttpWebhookListener {
+  readonly kind: "node-http";
+  readonly handle: NodeHttpHandler;
+  readonly settled?: () => Promise<void>;
+}
+
 /**
- * A webhook listener of a `@Channel` (`@agboss/slack`, `@agboss/github`, `@agboss/telegram`) in one of two shapes: a node
- * handler `(req, res) => void` (it declares two parameters), or a raw-body handler `(request) => Promise<response>` — the
- * adapter reads the body, at most `maxBodyBytes` (`megabytes(1)` by default; over it `413`, nothing run). A listener that
- * names `maxBodyBytes` is the raw-body one. `settled()` resolves when what the listener accepted in the background is done:
- * the drain awaits it before the application closes.
+ * A webhook listener of a `@Channel` (`@agboss/slack`, `@agboss/github`, `@agboss/telegram`), by the `kind` it says; one that
+ * says none is a `ConfigError.Option` when the adapter is made. `settled()` resolves when what the listener accepted in the
+ * background is done: the drain awaits it before the application closes.
  */
-export type HttpWebhookListener =
-  | {
-      readonly handler: NodeHttpHandler;
-      readonly settled?: () => Promise<void>;
-    }
-  | {
-      readonly handler: (request: RawBodyWebhookRequest) => Promise<RawBodyWebhookResponse>;
-      readonly maxBodyBytes?: Bytes;
-      readonly settled?: () => Promise<void>;
-    };
+export type HttpWebhookListener = RawBodyWebhookListener | NodeHttpWebhookListener;
 
 /** An `@A2AEndpoint` or an `@McpEndpoint` listed in `@Application({ endpoints })`, served at `base`. */
 export interface HttpEndpointMount {
@@ -127,13 +135,13 @@ export interface ServeAppHttpOptions extends AppHttpOptions {
   readonly port?: number;
   /** Default `"0.0.0.0"`. */
   readonly host?: string;
-  /** Default `true`: `SIGTERM` and `SIGINT` run `close()` once, and the process exits `0` after it. */
+  /** Default `true`: the first `SIGTERM` or `SIGINT` runs `close()`, and the process exits `0` after it; a second one cuts the drain and interrupts the running steps at once. */
   readonly handleSignals?: boolean;
 }
 
 export interface RunningAppHttpServer {
   readonly port: number;
   readonly url: string;
-  /** `/readyz` → `503`, the idle connections closed, the requests in flight and every `settled()` awaited (at most `drainTimeout`), then `app.close(options)`. */
+  /** `/readyz` → `503`, the idle connections closed, the requests in flight and every `settled()` awaited (at most `drainTimeout`), every connection closed, then `app.close(options)`. */
   close(options?: CloseOptions): Promise<void>;
 }

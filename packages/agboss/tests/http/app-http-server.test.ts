@@ -121,7 +121,11 @@ describe("#1617 AC1: serveAppHttp", () => {
       webhooks: [
         {
           path: "/hooks/slack",
-          listener: { handler: () => Promise.resolve({ status: 200 }), settled: () => settled },
+          listener: {
+            kind: "raw-body",
+            handle: () => Promise.resolve({ status: 200 }),
+            settled: () => settled,
+          },
         },
       ],
     });

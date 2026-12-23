@@ -8,8 +8,13 @@ import { describe, expect, it } from "vitest";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { HealthStatus } from "../../src/health/health-check.js";
 import { createAppHttpHandler } from "../../src/http/app-http-handler.js";
-import type { AppHttpOptions, RawBodyWebhookRequest } from "../../src/http/app-http-types.js";
+import type {
+  AppHttpOptions,
+  HttpWebhookListener,
+  RawBodyWebhookRequest,
+} from "../../src/http/app-http-types.js";
 import { kilobytes } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { fakeApp, reportOf } from "./fixtures/fake-app.js";
 
 const URL_OF = "http://adapter.test";
@@ -245,7 +250,7 @@ describe("#1617 AC1: webhooks, routes and the control plane", () => {
 
   it("a node webhook is served at its exact path, its request as the caller sent it", async () => {
     const { handler } = adapter({
-      webhooks: [{ path: "/hooks/github", listener: { handler: echo("gh") } }],
+      webhooks: [{ path: "/hooks/github", listener: { kind: "node-http", handle: echo("gh") } }],
     });
 
     const answer = await handler.fetch(get("/hooks/github?x=1", { method: "POST", body: "{}" }));
@@ -263,7 +268,8 @@ describe("#1617 AC1: webhooks, routes and the control plane", () => {
         {
           path: "/hooks/slack",
           listener: {
-            handler: (request: RawBodyWebhookRequest) => {
+            kind: "raw-body",
+            handle: (request: RawBodyWebhookRequest) => {
               seen.push(request);
               return Promise.resolve({
                 status: 201,
@@ -287,6 +293,7 @@ describe("#1617 AC1: webhooks, routes and the control plane", () => {
         url: "/hooks/slack?a=b",
         headers: expect.objectContaining({ "x-sig": "s" }) as unknown,
         body: "payload=é",
+        rawBody: Buffer.from("payload=é"),
       },
     ]);
     expect(answer.status).toBe(201);
@@ -295,20 +302,20 @@ describe("#1617 AC1: webhooks, routes and the control plane", () => {
     expect(await answer.text()).toBe("ok");
   });
 
-  it("a raw-body webhook that names maxBodyBytes is raw even when its handler takes two parameters, and a body over it is 413 with the handler not called", async () => {
+  it("a body over maxBodyBytes is 413 with the handler not called, one of that size is handled", async () => {
     let calls = 0;
-    const handler = (_request: unknown, _second?: unknown): Promise<{ status: number }> => {
+    const handle = (): Promise<{ status: number }> => {
       calls += 1;
       return Promise.resolve({ status: 204 });
     };
-    const { handler: adapted } = adapter({
+    const { handler } = adapter({
       webhooks: [
-        { path: "/h", listener: { handler: handler as never, maxBodyBytes: kilobytes(1) } },
+        { path: "/h", listener: { kind: "raw-body", handle, maxBodyBytes: kilobytes(1) } },
       ],
     });
 
-    const over = await adapted.fetch(get("/h", { method: "POST", body: "x".repeat(1025) }));
-    const exact = await adapted.fetch(get("/h", { method: "POST", body: "x".repeat(1024) }));
+    const over = await handler.fetch(get("/h", { method: "POST", body: "x".repeat(1025) }));
+    const exact = await handler.fetch(get("/h", { method: "POST", body: "x".repeat(1024) }));
 
     expect([over.status, exact.status, calls]).toEqual([413, 204, 1]);
   });
@@ -320,7 +327,8 @@ describe("#1617 AC1: webhooks, routes and the control plane", () => {
         {
           path: "/h",
           listener: {
-            handler: () => {
+            kind: "raw-body",
+            handle: () => {
               calls += 1;
               return Promise.resolve({ status: 200 });
             },
@@ -335,6 +343,32 @@ describe("#1617 AC1: webhooks, routes and the control plane", () => {
     expect([over.status, within.status, calls]).toEqual([413, 200, 1]);
   });
 
+  it("a raw-body listener is given the very bytes beside the text: a body that is not UTF-8 keeps its signature", async () => {
+    const seen: { body: string; rawBody: Uint8Array }[] = [];
+    const { handler } = adapter({
+      webhooks: [
+        {
+          path: "/h",
+          listener: {
+            kind: "raw-body",
+            handle: ({ body, rawBody }) => {
+              seen.push({ body, rawBody });
+              return Promise.resolve({ status: 200 });
+            },
+          },
+        },
+      ],
+    });
+    const bytes = Uint8Array.of(0xef, 0xbb, 0xbf, 0x7b, 0xff, 0xfe, 0x7d);
+
+    await handler.fetch(new Request("http://adapter.test/h", { method: "POST", body: bytes }));
+    await handler.fetch(new Request("http://adapter.test/h", { method: "POST" }));
+
+    expect([...(seen[0]?.rawBody ?? [])]).toEqual([...bytes]);
+    expect(seen[0]?.body).toBe(Buffer.from(bytes).toString("utf8"));
+    expect(seen[1]).toEqual({ body: "", rawBody: Buffer.alloc(0) });
+  });
+
   it("a raw-body listener that rejects is a 502 with no text of the error on the wire, told to onError", async () => {
     const told: unknown[] = [];
     const { fake, handler } = adapter({
@@ -342,7 +376,10 @@ describe("#1617 AC1: webhooks, routes and the control plane", () => {
       webhooks: [
         {
           path: "/h",
-          listener: { handler: () => Promise.reject(new Error("secret-token-in-message")) },
+          listener: {
+            kind: "raw-body",
+            handle: () => Promise.reject(new Error("secret-token-in-message")),
+          },
         },
       ],
     });
@@ -419,13 +456,106 @@ describe("#1617 AC1: webhooks, routes and the control plane", () => {
   });
 });
 
+describe("#1617 AC1: the kind of a webhook listener is said, never guessed from its parameters", () => {
+  const post = () => get("/h", { method: "POST", body: "signed" });
+  const answerOf = async (listener: HttpWebhookListener) =>
+    adapter({ webhooks: [{ path: "/h", listener }] }).handler.fetch(post());
+
+  it("a raw-body handler gets the read body however it declares its parameters", async () => {
+    const bodies: string[] = [];
+    const taken = (request: RawBodyWebhookRequest) => {
+      bodies.push(request.body);
+      return Promise.resolve({ status: 200 });
+    };
+    const handles = [
+      taken,
+      (...args: [RawBodyWebhookRequest]) => taken(...args),
+      (request: RawBodyWebhookRequest, _more = "a default", _last?: string) => taken(request),
+      taken.bind(undefined),
+      (request: RawBodyWebhookRequest, _second?: unknown, _third?: unknown) => taken(request),
+    ];
+
+    for (const handle of handles)
+      expect((await answerOf({ kind: "raw-body", handle })).status).toBe(200);
+
+    expect(bodies).toEqual(handles.map(() => "signed"));
+  });
+
+  it("a node handler gets the request with its body unread, however it declares its parameters", async () => {
+    const node = (req: IncomingMessage, res: ServerResponse): void => {
+      req.setEncoding("utf8");
+      req.on("data", (part: string) => res.write(part));
+      req.on("end", () => res.end());
+    };
+    const handles: ((req: IncomingMessage, res: ServerResponse) => void)[] = [
+      node,
+      (...args: [IncomingMessage, ServerResponse]) => {
+        node(...args);
+      },
+      node.bind(undefined),
+    ];
+
+    for (const handle of handles)
+      expect(await (await answerOf({ kind: "node-http", handle })).text()).toBe("signed");
+  });
+
+  it("a listener that is an object with state keeps it: handle and settled are called on it", async () => {
+    class Channel {
+      readonly kind = "raw-body";
+      readonly seen: string[] = [];
+      handle(request: RawBodyWebhookRequest): Promise<{ status: number }> {
+        this.seen.push(request.body);
+        return Promise.resolve({ status: 200 });
+      }
+      settled(): Promise<void> {
+        this.seen.push("settled");
+        return Promise.resolve();
+      }
+    }
+    const listener = new Channel();
+    const { handler } = adapter({ webhooks: [{ path: "/h", listener }] });
+
+    expect((await handler.fetch(post())).status).toBe(200);
+    await handler.drain();
+
+    expect(listener.seen).toEqual(["signed", "settled"]);
+  });
+
+  const nothing = (): void => undefined;
+  const unsaid: [string, object | undefined][] = [
+    ["no kind", { handle: nothing }],
+    ["another kind", { kind: "webhook", handle: nothing }],
+    ["a bare function", nothing],
+    ["nothing", undefined],
+  ];
+  it.each(unsaid)(
+    "%s is refused when the adapter is made, naming the two kinds",
+    (_name, listener) => {
+      const webhooks = [{ path: "/h", listener: asFixture<HttpWebhookListener>(listener) }];
+
+      expect(() => adapter({ webhooks })).toThrow(ConfigError.Option);
+      expect(() => adapter({ webhooks })).toThrow(
+        /webhooks\[0\]\.listener.*"raw-body".*"node-http"/u,
+      );
+    },
+  );
+
+  it("a kind with no handle is refused, naming it", () => {
+    const listener = asFixture<HttpWebhookListener>({ kind: "raw-body", handler: () => undefined });
+
+    expect(() => adapter({ webhooks: [{ path: "/h", listener }] })).toThrow(
+      /webhooks\[0\]\.listener has no handle/u,
+    );
+  });
+});
+
 describe("#1617 AC1: mounts that take one path are refused at construction", () => {
   const route = (pathPrefix: string) => ({ pathPrefix, handler: () => undefined });
 
   it.each([
     [
       "a probe and a webhook",
-      { webhooks: [{ path: "/livez", listener: { handler: () => undefined } }] },
+      { webhooks: [{ path: "/livez", listener: { kind: "node-http", handle: () => undefined } }] },
     ],
     ["a route over the probes", { routes: [route("/")] }],
     ["two routes", { routes: [route("/a"), route("/a/b")] }],

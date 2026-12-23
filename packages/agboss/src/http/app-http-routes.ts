@@ -1,9 +1,11 @@
 import type { App } from "../app/types.js";
+import { ConfigError } from "../core/error-families/config-errors.js";
 import { checkedMounts, PathKind, type PathMount } from "./app-http-paths.js";
 import { endpointListenerOf } from "./app-http-endpoints.js";
 import type {
   AppHttpOptions,
   HttpWebhookListener,
+  HttpWebhookMount,
   NodeHttpHandler,
   RawBodyWebhookRequest,
   RawBodyWebhookResponse,
@@ -37,16 +39,42 @@ interface Entry extends PathMount {
   readonly settled?: (() => Promise<void>) | undefined;
 }
 
-/** A webhook listener in one of its two shapes: a raw-body one names `maxBodyBytes`, or takes one parameter. */
-function webhookTargetOf(listener: HttpWebhookListener): Target {
-  const { handler } = listener;
-  if ("maxBodyBytes" in listener || handler.length < 2)
-    return {
-      kind: "raw",
-      handler: handler as (request: RawBodyWebhookRequest) => Promise<RawBodyWebhookResponse>,
-      maxBodyBytes: "maxBodyBytes" in listener ? listener.maxBodyBytes : undefined,
-    };
-  return { kind: "node", handler: handler as NodeHttpHandler };
+const refused = (message: string): ConfigError.Option =>
+  new ConfigError.Option({
+    message: `[http.webhook-listener-invalid] ${message} — nothing was listened on`,
+  });
+
+/**
+ * What a webhook listener answers with, by the `kind` it says: a listener with none (a bare function, one written in plain
+ * JavaScript) is refused here, since a wrong guess gives a signature check no raw body.
+ */
+function webhookTargetOf(listener: HttpWebhookListener, label: string): Target {
+  // checked though typed: a JavaScript host, or a channel of another version, gives anything
+  const given = listener as Partial<HttpWebhookListener> | undefined;
+  if (given?.kind !== "raw-body" && given?.kind !== "node-http")
+    throw refused(
+      `${label}.listener says no kind: { kind: "raw-body", handle: (request) => response } gets the body read, for a signature; { kind: "node-http", handle: (req, res) => … } gets the request itself`,
+    );
+  if (typeof given.handle !== "function")
+    throw refused(`${label}.listener has no handle, the function its kind calls`);
+  return listener.kind === "raw-body"
+    ? {
+        kind: "raw",
+        handler: (request) => listener.handle(request),
+        maxBodyBytes: listener.maxBodyBytes,
+      }
+    : { kind: "node", handler: (req, res) => listener.handle(req, res) };
+}
+
+function webhookEntry({ path, listener }: HttpWebhookMount, at: number): Entry {
+  const label = `webhooks[${String(at)}]`;
+  return {
+    kind: PathKind.Exact,
+    path,
+    label: `${label}.path`,
+    target: webhookTargetOf(listener, label),
+    settled: listener.settled === undefined ? undefined : async () => listener.settled?.(),
+  };
 }
 
 const detailEntries = (options: AppHttpOptions): Entry[] =>
@@ -80,13 +108,7 @@ function entriesOf<TApp>(app: App<TApp>, options: AppHttpOptions): Entry[] {
       label: `endpoints[${String(at)}].base`,
       target: { kind: "node", handler: endpointListenerOf(app, mount, hosted) } as const,
     })),
-    ...(options.webhooks ?? []).map((mount, at) => ({
-      kind: PathKind.Exact,
-      path: mount.path,
-      label: `webhooks[${String(at)}].path`,
-      target: webhookTargetOf(mount.listener),
-      settled: mount.listener.settled,
-    })),
+    ...(options.webhooks ?? []).map(webhookEntry),
     ...(options.routes ?? []).map((mount, at) => ({
       kind: PathKind.Prefix,
       path: mount.pathPrefix,

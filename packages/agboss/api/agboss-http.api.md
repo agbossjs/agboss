@@ -77,14 +77,7 @@ export interface HttpRouteMount {
 }
 
 // @public
-export type HttpWebhookListener = {
-    readonly handler: NodeHttpHandler;
-    readonly settled?: () => Promise<void>;
-} | {
-    readonly handler: (request: RawBodyWebhookRequest) => Promise<RawBodyWebhookResponse>;
-    readonly maxBodyBytes?: Bytes;
-    readonly settled?: () => Promise<void>;
-};
+export type HttpWebhookListener = RawBodyWebhookListener | NodeHttpWebhookListener;
 
 // @public
 export interface HttpWebhookMount {
@@ -98,13 +91,34 @@ export interface HttpWebhookMount {
 export type NodeHttpHandler = (req: IncomingMessage, res: ServerResponse) => unknown;
 
 // @public
-export interface RawBodyWebhookRequest {
+export interface NodeHttpWebhookListener {
     // (undocumented)
+    readonly handle: NodeHttpHandler;
+    // (undocumented)
+    readonly kind: "node-http";
+    // (undocumented)
+    readonly settled?: () => Promise<void>;
+}
+
+// @public
+export interface RawBodyWebhookListener {
+    // (undocumented)
+    readonly handle: (request: RawBodyWebhookRequest) => Promise<RawBodyWebhookResponse>;
+    // (undocumented)
+    readonly kind: "raw-body";
+    readonly maxBodyBytes?: Bytes;
+    // (undocumented)
+    readonly settled?: () => Promise<void>;
+}
+
+// @public
+export interface RawBodyWebhookRequest {
     readonly body: string;
     // (undocumented)
     readonly headers: IncomingHttpHeaders;
     // (undocumented)
     readonly method: string;
+    readonly rawBody: Uint8Array;
     // (undocumented)
     readonly url: string;
 }
@@ -145,11 +159,16 @@ export interface ServeAppHttpOptions extends AppHttpOptions {
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "method".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "url".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "headers".
-// src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "body".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "status".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "body".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "contentType".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "headers".
+// src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "handle".
+// src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "settled".
+// src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "handle".
+// src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "settled".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "endpoint".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "authenticator".
 // src/http/app-http-types.ts - (ae-undocumented) Missing documentation for "allowAnonymous".

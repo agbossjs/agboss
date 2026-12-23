@@ -5,7 +5,7 @@ import { Clock } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { logLineOf, reportLineOf } from "./app-http-probes.js";
 import { fetchedThrough } from "./app-fetch-bridge.js";
-import { drainPlanOf, idleWithin } from "./app-http-drain.js";
+import { deadlineOf, drainPlanOf, idle, type DrainDeadline } from "./app-http-drain.js";
 import { serveRequest, type Serving } from "./app-http-serve.js";
 import { routeTableOf } from "./app-http-routes.js";
 import type { AppHttpHandler, AppHttpOptions } from "./app-http-types.js";
@@ -31,10 +31,14 @@ export interface AppHttpAdapter {
   readonly handler: AppHttpHandler;
   /** `/readyz` is `503` from this call on. */
   begin(): void;
-  /** Waits `preStopDrainDelay`. */
-  waitPreStop(): Promise<void>;
-  /** Waits for the requests in flight and the mounts' `settled()`, at most what `preStopDrainDelay` left of `drainTimeout`; `false` when it ran out. */
-  waitIdle(): Promise<boolean>;
+  /** Waits `preStopDrainDelay`, or until `signal` aborts. */
+  waitPreStop(signal?: AbortSignal): Promise<void>;
+  /** Every answer from this call on, those being made included, says `Connection: close`: no request follows it on its connection. */
+  closeConnections(): void;
+  /** The deadline of the rest of the drain, from now: what `preStopDrainDelay` left of `drainTimeout`. */
+  deadline(): DrainDeadline;
+  /** Waits for the requests in flight and the mounts' `settled()`, until `deadline` at most. */
+  waitIdle(deadline: DrainDeadline): Promise<boolean>;
 }
 
 /** How the adapter says what went wrong: the log is told what, `onError` the whole of it. */
@@ -71,48 +75,84 @@ function reportersOf(
   return { failed, probed };
 }
 
-/** `createAppHttpHandler` with its drain in phases (`serveAppHttp` closes idle connections between them). */
+/** The requests an adapter is serving, and what its drain asks of them. */
+function requestsOf(serving: Serving) {
+  const { failed } = serving;
+  const inFlight = new Set<Promise<void>>();
+  const answering = new Set<ServerResponse>();
+  let begun = 0;
+  let isClosing = false;
+
+  const refuse = (error: unknown, req: IncomingMessage, res: ServerResponse): void => {
+    failed(error, req);
+    if (res.headersSent) {
+      // an answer that was ended is whole, though it may still be on its way out
+      if (!res.writableEnded) res.destroy();
+      return;
+    }
+    // what the handler set for the answer it did not give (a length, a cookie) is not this one's
+    for (const name of res.getHeaderNames()) res.removeHeader(name);
+    res.writeHead(INTERNAL_ERROR).end();
+  };
+
+  const listener = (req: IncomingMessage, res: ServerResponse): void => {
+    begun += 1;
+    if (isClosing) res.shouldKeepAlive = false;
+    answering.add(res);
+    const task: Promise<void> = serveRequest(serving, req, res)
+      .catch((error: unknown) => {
+        refuse(error, req, res);
+      })
+      .finally(() => {
+        inFlight.delete(task);
+        answering.delete(res);
+      });
+    inFlight.add(task);
+  };
+
+  return {
+    listener,
+    closeConnections: (): void => {
+      isClosing = true;
+      for (const res of answering) res.shouldKeepAlive = false;
+    },
+    idle: (): Promise<void> =>
+      idle({ inFlight, begun: () => begun, settled: serving.routes.settled, failed }),
+  };
+}
+
+/** `createAppHttpHandler` with its drain in phases (`serveAppHttp` closes its connections between them). */
 export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHttpAdapter {
   const plan = drainPlanOf(options);
   const routes = routeTableOf(app, options);
   const clock = app.resolve(Clock);
   const log = frameworkLogOf(app.resolve(Logger), clock);
-  const inFlight = new Set<Promise<void>>();
   let isDraining = false;
-
-  const { failed, probed } = reportersOf(options, log);
-
-  const listener = (req: IncomingMessage, res: ServerResponse): void => {
-    const task: Promise<void> = serveRequest(
-      { app, routes, options, isDraining: () => isDraining, failed, probed },
-      req,
-      res,
-    )
-      .catch((error: unknown) => {
-        failed(error, req);
-        if (res.headersSent) {
-          res.destroy();
-          return;
-        }
-        // what the handler set for the answer it did not give (a length, a cookie) is not this one's
-        for (const name of res.getHeaderNames()) res.removeHeader(name);
-        res.writeHead(INTERNAL_ERROR).end();
-      })
-      .finally(() => inFlight.delete(task));
-    inFlight.add(task);
-  };
+  const {
+    listener,
+    closeConnections,
+    idle: allIdle,
+  } = requestsOf({
+    app,
+    routes,
+    options,
+    isDraining: () => isDraining,
+    ...reportersOf(options, log),
+  });
 
   const begin = (): void => {
     isDraining = true;
   };
-  const waitPreStop = async (): Promise<void> => {
-    if (plan.preStop > 0) await clock.sleep(plan.preStop);
+  const waitPreStop = async (signal?: AbortSignal): Promise<void> => {
+    if (plan.preStop > 0) await clock.sleep(plan.preStop, signal);
   };
-  const waitIdle = (): Promise<boolean> =>
-    idleWithin({ inFlight, settled: routes.settled, failed, clock }, plan.requests);
+  const deadline = (): DrainDeadline => deadlineOf(clock, plan.requests);
+  const waitIdle = (until: DrainDeadline): Promise<boolean> => until.within(allIdle());
   return {
     begin,
     waitPreStop,
+    closeConnections,
+    deadline,
     waitIdle,
     handler: {
       listener,
@@ -120,7 +160,9 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
       async drain(): Promise<void> {
         begin();
         await waitPreStop();
-        await waitIdle();
+        const until = deadline();
+        await waitIdle(until);
+        until.cut();
       },
     },
   };
