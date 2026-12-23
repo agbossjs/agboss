@@ -1,4 +1,5 @@
 import { newRunId } from "./new-run-id.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import { usd } from "../units/index.js";
 import { systemClock } from "../infrastructure/clock.js";
 import type { UsageRecord } from "../finops/usage.js";
@@ -113,7 +114,12 @@ const budgetLeftOf = (meter: { budgetUsd(): number; remainingTokens(): number })
 async function openedRecord<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   turn: Parameters<AgentExecutionDeps<TName>["turns"]["append"]>[0],
-  site: { readonly runId: string; readonly ownerId: string | undefined },
+  site: {
+    readonly runId: string;
+    readonly ownerId: string | undefined;
+    readonly isNewThread: boolean;
+    readonly signal: AbortSignal | undefined;
+  },
   queued?: string,
 ): Promise<string> {
   const { runId } = site;
@@ -125,6 +131,8 @@ async function openedRecord<TName extends string>(
   const { id } = await appendedOnThread(deps.turns, turn, {
     workflow: deps.config.name,
     ownerId: site.ownerId,
+    isNewThread: site.isNewThread,
+    signal: site.signal,
   });
   await deps.buildStamp?.stamp(turn.tenantId, runId);
   return id;
@@ -170,7 +178,12 @@ async function runOnce<TName extends string>(
     turnId = await openedRecord(
       deps,
       { ...base, ...runningOutcome([], usd(0)) },
-      { runId, ownerId: options.ownerId },
+      {
+        runId,
+        ownerId: options.ownerId,
+        isNewThread: known === undefined,
+        signal: options.signal,
+      },
       turnId,
     );
     const graph = executionGraphOf(deps, { budgets: budgets.meter });
@@ -185,6 +198,8 @@ async function runOnce<TName extends string>(
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);
   } catch (error) {
+    // the thread went to another owner before the run's first record: nothing of this run is written on it, not even its failure
+    if (turnId === undefined && error instanceof ExecutionError.ThreadOwnerMismatch) throw error;
     const cause = outcomeError(error, options.signal, failureBeforePauseOf(config, runId, error));
     throw await failureRecorded(deps, base, cause, { turnId, spent });
   }

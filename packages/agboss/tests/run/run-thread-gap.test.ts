@@ -7,7 +7,12 @@ import { createSqliteTurnStore, type TurnStore } from "../../src/turns/index.js"
 import { fakeDeps, routeTo, runText } from "../helpers.js";
 
 /** A store that, once, takes every idle thread of the workflow right after the run's thread was made (`createThread`) or checked (`hasThread`). */
-function sweptAfter(turns: TurnStore, workflow: string, call: "createThread" | "hasThread") {
+function sweptAfter(
+  turns: TurnStore,
+  workflow: string,
+  call: "createThread" | "hasThread",
+  beforeMade: (threadId: string) => Promise<unknown> = () => Promise.resolve(),
+) {
   let looked = false;
   const look = async (): Promise<void> => {
     if (looked) return;
@@ -18,6 +23,8 @@ function sweptAfter(turns: TurnStore, workflow: string, call: "createThread" | "
   return {
     ...turns,
     createThread: async (...args: Parameters<TurnStore["createThread"]>) => {
+      // the thread is made again: whoever is quicker made it first
+      if (looked && args[0].threadId !== undefined) await beforeMade(args[0].threadId);
       const id = await turns.createThread(...args);
       if (call === "createThread") await look();
       return id;
@@ -59,5 +66,44 @@ describe("C3: a look between the thread and the running record of a run", () => 
     expect(rest).toEqual([]);
     expect(record?.threadId).toBe("chat");
     expect(await turns.threadOwner(workflow, "default", "chat")).toEqual({ owner: "alice" });
+  });
+
+  it("another owner who took the id in the gap keeps his thread: nothing of this run is written on it", async () => {
+    const turns = createSqliteTurnStore(":memory:", () => new Date());
+    const base = await depsOf(turns);
+    const workflow = base.config.name;
+    const taken = (threadId: string) =>
+      turns.createThread({ workflow, tenantId: "default", threadId, ownerId: "bob" });
+    const deps = { ...base, turns: sweptAfter(turns, workflow, "createThread", taken) };
+
+    await expect(runText("Hi", deps)).rejects.toThrow(/belongs to another owner/u);
+
+    const [thread] = await turns.byStatus("failed", 10);
+    expect(thread).toBeUndefined();
+    expect(await turns.byStatus("answered", 10)).toEqual([]);
+  });
+
+  it("a run that was stopped meanwhile does not bring its thread back", async () => {
+    const turns = createSqliteTurnStore(":memory:", () => new Date());
+    const base = await depsOf(turns);
+    const stop = new AbortController();
+    const deps = { ...base, turns: sweptAfter(turns, base.config.name, "createThread") };
+    stop.abort();
+
+    await expect(runText("Hi", deps, { signal: stop.signal })).rejects.toThrow();
+
+    expect(await turns.byStatus("answered", 10)).toEqual([]);
+  });
+
+  it("a thread a caller named that is gone stays gone: it might be an erased one", async () => {
+    const turns = createSqliteTurnStore(":memory:", () => new Date());
+    const base = await depsOf(turns);
+    const workflow = base.config.name;
+    await turns.createThread({ workflow, tenantId: "default", threadId: "chat" });
+    const deps = { ...base, turns: sweptAfter(turns, workflow, "hasThread") };
+
+    await expect(runText("Hi", deps, { threadId: "chat" })).rejects.toThrow(/swept/u);
+
+    expect(await turns.hasThread(workflow, "default", "chat")).toBe(false);
   });
 });
