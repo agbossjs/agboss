@@ -213,9 +213,7 @@ describe("evaluateVariants: collecting, promote, inconclusive (#1665 AC5)", () =
 
 describe("isStale (#1665)", () => {
   it("an experiment past maxDuration (14 days by default) is stale, never earlier", () => {
-    expect(
-      isStale({ createdAt: new Date(START), maxDuration: undefined }, START + 14 * 24 * HOUR),
-    ).toBe(false);
+    expect(isStale({ createdAt: new Date(START) }, START + 14 * 24 * HOUR)).toBe(false);
     expect(
       isStale({ createdAt: new Date(START), maxDuration: undefined }, START + 14 * 24 * HOUR + 1),
     ).toBe(true);
