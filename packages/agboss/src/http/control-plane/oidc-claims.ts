@@ -21,17 +21,17 @@ export interface ClaimsPolicy {
 
 type Claims = Readonly<Record<string, unknown>>;
 
-const listOf = (value: unknown): readonly unknown[] | undefined =>
-  Array.isArray(value) ? (value as unknown[]) : typeof value === "string" ? [value] : undefined;
+/** A claim read as a list: its items, or the one string it is; any other value is no list. */
+const listOf = (value: unknown): readonly unknown[] =>
+  Array.isArray(value) ? (value as unknown[]) : typeof value === "string" ? [value] : [];
 
 /** Whether the token is within its life (`exp` required, `nbf` when named) and is ours (`iss`, `aud`). */
 function isAdmitted(claims: Claims, policy: ClaimsPolicy, now: number): boolean {
   const { exp, nbf, iss, aud } = claims;
-  if (typeof exp !== "number" || !Number.isFinite(exp)) return false;
-  if (exp + policy.toleranceSeconds <= now) return false;
+  if (!Number.isFinite(exp) || (exp as number) + policy.toleranceSeconds <= now) return false;
   if (nbf !== undefined && (typeof nbf !== "number" || nbf - policy.toleranceSeconds > now))
     return false;
-  return iss === policy.issuer && (listOf(aud) ?? []).includes(policy.audience);
+  return iss === policy.issuer && listOf(aud).includes(policy.audience);
 }
 
 const keyText = (value: unknown): value is string =>
@@ -39,7 +39,7 @@ const keyText = (value: unknown): value is string =>
 
 const rolesOf = (claims: Claims, policy: ClaimsPolicy): ReadonlySet<ControlPlaneRole> => {
   const roles = new Set<ControlPlaneRole>();
-  for (const named of listOf(claims[policy.rolesClaim]) ?? []) {
+  for (const named of listOf(claims[policy.rolesClaim])) {
     if (typeof named !== "string") continue;
     const mapped =
       policy.roleMap === undefined
@@ -47,7 +47,7 @@ const rolesOf = (claims: Claims, policy: ClaimsPolicy): ReadonlySet<ControlPlane
         : Object.hasOwn(policy.roleMap, named)
           ? policy.roleMap[named]
           : undefined;
-    for (const role of listOf(mapped) ?? []) if (isControlPlaneRole(role)) roles.add(role);
+    for (const role of listOf(mapped)) if (isControlPlaneRole(role)) roles.add(role);
   }
   return roles;
 };
