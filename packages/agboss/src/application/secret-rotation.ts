@@ -14,7 +14,7 @@ import {
   type SecretBinding,
   type SecretSourceProvider,
 } from "../environments/secret-runtime.js";
-import type { SecretDriver } from "../cloud/secret-driver.js";
+import type { RefreshInterval, SecretDriver } from "../cloud/secret-driver.js";
 import type { Milliseconds, Ttl } from "../units/index.js";
 
 /**
@@ -44,7 +44,7 @@ const isDriver = (source: SecretKeyBinding["source"]): source is SecretDriver =>
 function storeOf(
   source: SecretKeyBinding["source"],
   options: SecretRotationOptions,
-): { provider: SecretSourceProvider; interval: Milliseconds | Ttl.Forever | undefined } {
+): { provider: SecretSourceProvider; interval: RefreshInterval | undefined } {
   if (!isDriver(source)) return { provider: source, interval: undefined };
   const settings = resolveReferences(
     { ...source.parameters, ...source.secrets },
@@ -62,6 +62,20 @@ function storeOf(
     provider: source.create(resolved, { clock, fetch, environment: processEnv }),
     interval: source.refreshInterval,
   };
+}
+
+/** An interval as the manager takes it: a variable it names is read now, and an unset one fails the start naming it. */
+function intervalOf(
+  given: RefreshInterval | undefined,
+  options: SecretRotationOptions,
+): Milliseconds | Ttl.Forever | undefined {
+  if (given === undefined || typeof given !== "object") return given;
+  const { interval } = resolveReferences(
+    { interval: given },
+    options.processEnv,
+    "a secrets refresh interval",
+  );
+  return interval as Milliseconds | Ttl.Forever;
 }
 
 /** The manager's binding of one key: its store, its secret's id (an `env(…)` read now), key and version. */
@@ -83,7 +97,7 @@ function bindingOf(
     secretId: settings.secretId as string,
     jsonKey: selector?.jsonKey,
     version: selector?.version,
-    refreshInterval: keyed.refreshInterval ?? store.interval,
+    refreshInterval: intervalOf(keyed.refreshInterval ?? store.interval, options),
   };
 }
 

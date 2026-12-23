@@ -285,3 +285,78 @@ describe("#1619: a custom store's refresh", () => {
     await rotation?.close();
   });
 });
+
+describe("#1619: a refresh interval an environment variable names", () => {
+  const driverWith = (
+    refreshInterval: SecretDriver["refreshInterval"],
+    store: ReturnType<typeof storeOf>,
+  ): SecretDriver => ({
+    kind: "vault",
+    describes: "fake driver",
+    refreshInterval,
+    parameters: {},
+    secrets: {},
+    create: () => store.provider,
+  });
+
+  it("env.duration is read at the start and is the interval", async () => {
+    const store = storeOf({ id: "v1" });
+    const { rotation, clock } = await rotationOf(
+      [
+        configureSecrets(appEnv, driverWith(env.duration("CLOUD_REFRESH"), store), {
+          apiKey: "id",
+        }),
+      ],
+      { CLOUD_REFRESH: "5s" },
+    );
+
+    await clock.advance(seconds(4));
+    expect(store.asked).toHaveLength(1);
+    await clock.advance(seconds(1));
+    expect(store.asked).toHaveLength(2);
+    await rotation?.close();
+  });
+
+  it("env.ttl may say forever: the store is asked once", async () => {
+    const store = storeOf({ id: "v1" });
+    const { rotation, clock } = await rotationOf(
+      [configureSecrets(appEnv, driverWith(env.ttl("CLOUD_REFRESH"), store), { apiKey: "id" })],
+      { CLOUD_REFRESH: "forever" },
+    );
+
+    await clock.advance(minutes(60 * 24 * 30));
+
+    expect(store.asked).toHaveLength(1);
+    await rotation?.close();
+  });
+
+  it("an unset variable fails the start naming it, before any fetch", async () => {
+    const store = storeOf({ id: "v1" });
+    const failure = await rotationOf([
+      configureSecrets(appEnv, driverWith(env.duration("CLOUD_REFRESH"), store), { apiKey: "id" }),
+    ]).catch((error: unknown) => error);
+
+    expect((failure as Error).message).toContain("CLOUD_REFRESH");
+    expect(store.asked).toEqual([]);
+  });
+
+  it("configureSecrets' own interval can be one too, and wins", async () => {
+    const store = storeOf({ id: "v1" });
+    const { rotation, clock } = await rotationOf(
+      [
+        configureSecrets(
+          appEnv,
+          driverWith(minutes(60), store),
+          { apiKey: "id" },
+          { refreshInterval: env.duration("CLOUD_REFRESH") },
+        ),
+      ],
+      { CLOUD_REFRESH: "5s" },
+    );
+
+    await clock.advance(seconds(5));
+
+    expect(store.asked).toHaveLength(2);
+    await rotation?.close();
+  });
+});

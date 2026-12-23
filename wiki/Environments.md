@@ -182,7 +182,7 @@ unchanged (`secret("API_KEY")`); `dev` and `testWith` still read the process and
 
 - `configureSecrets(appEnv, store, { apiKey: "prod/api-key" })`; a binding is a secret id, or `{ secretId, jsonKey?, version? }`
   (`jsonKey` reads one property of a JSON secret; `version` is an AWS version stage, a Google version or a Vault KV v2 version).
-  A fourth argument `{ refreshInterval }` sets how often a custom store is asked again.
+  A fourth argument `{ refreshInterval }` sets how often a custom store is asked again. Every `refreshInterval` is a duration, `Ttl.Forever`, or an `env.duration("…")` / `env.ttl("…")` read once at the start (a variable that is unset fails the start; the pinning rule below counts only a literal `Ttl.Forever` or a `version`).
 - The stores, from `@agboss/core/cloud`, with no SDK: `AwsSecretsManagerProvider({ region, auth?, endpoint?, refreshInterval?, timeout? })`,
   `GcpSecretManagerProvider({ project, auth?, … })`, `VaultSecretProvider({ address, namespace?, auth, engine?, … })` (KV v1 and v2; a
   static token, the Kubernetes service account's JWT or an AWS IAM login, renewed before its lease ends), or your own `SecretSourceProvider`

@@ -1,6 +1,5 @@
-import type { SecretDriver } from "../cloud/secret-driver.js";
+import type { RefreshInterval, SecretDriver } from "../cloud/secret-driver.js";
 import type { TextSetting } from "../models/model-driver.js";
-import type { Milliseconds, Ttl } from "../units/index.js";
 import type { EnvContract, OptionalSecretRef, SecretRef } from "./env-ref.js";
 import type { SecretSourceProvider } from "./secret-runtime.js";
 import {
@@ -134,13 +133,13 @@ export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
   readonly source: SecretDriver | SecretSourceProvider;
   readonly bindings: Readonly<Record<string, SecretBindingTarget>>;
   /** How often the store is asked again; over the store's own (a driver's `refreshInterval`). `Ttl.Forever` never. */
-  readonly refreshInterval?: Milliseconds | Ttl.Forever | undefined;
+  readonly refreshInterval?: RefreshInterval | undefined;
 }
 
 /** What else `configureSecrets` takes. */
 export interface SecretsOptions {
   /** Over the driver's own; for a custom store, which has none, the way to ask it again (its leases' ttl may ask sooner). */
-  readonly refreshInterval?: Milliseconds | Ttl.Forever;
+  readonly refreshInterval?: RefreshInterval;
 }
 
 /**
@@ -179,7 +178,7 @@ export interface SecretKeyBinding {
   readonly key: string;
   readonly source: SecretDriver | SecretSourceProvider;
   readonly target: SecretBindingTarget;
-  readonly refreshInterval?: Milliseconds | Ttl.Forever | undefined;
+  readonly refreshInterval?: RefreshInterval | undefined;
 }
 
 /** What `defineConfig({ secrets })` and `@Application({ secrets })` take: one `configureSecrets(…)` or a list. */

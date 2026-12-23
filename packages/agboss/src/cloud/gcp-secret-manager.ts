@@ -5,6 +5,7 @@ import { prefixed, required, resolvedGcpOf } from "./db-auth-resolve.js";
 import { GcpTokenSource } from "./gcp-auth.js";
 import {
   DEFAULT_REFRESH_INTERVAL,
+  type RefreshInterval,
   type SecretDriver,
   type SecretDriverContext,
 } from "./secret-driver.js";
@@ -29,7 +30,7 @@ export interface GcpSecretManagerOptions {
   /** A local emulator or a private endpoint; default `https://secretmanager.googleapis.com`. */
   readonly endpoint?: TextSetting;
   /** Default fifteen minutes; `Ttl.Forever` pins the secret. */
-  readonly refreshInterval?: Milliseconds | Ttl.Forever;
+  readonly refreshInterval?: RefreshInterval;
   /** How long one request may take; default ten seconds. */
   readonly timeout?: Milliseconds;
 }

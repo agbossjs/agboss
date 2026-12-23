@@ -9,6 +9,7 @@ import { AwsCredentialSource } from "./aws-credentials.js";
 import { prefixed, required, resolvedAwsOf } from "./db-auth-resolve.js";
 import {
   DEFAULT_REFRESH_INTERVAL,
+  type RefreshInterval,
   type SecretDriver,
   type SecretDriverContext,
 } from "./secret-driver.js";
@@ -51,7 +52,7 @@ export interface VaultSecretOptions {
   /** Default `{ mount: "secret", kvVersion: 2 }`. */
   readonly engine?: { readonly mount?: string; readonly kvVersion?: 1 | 2 };
   /** Default fifteen minutes; `Ttl.Forever` pins the secret. */
-  readonly refreshInterval?: Milliseconds | Ttl.Forever;
+  readonly refreshInterval?: RefreshInterval;
   /** How long one request may take; default ten seconds. */
   readonly timeout?: Milliseconds;
 }

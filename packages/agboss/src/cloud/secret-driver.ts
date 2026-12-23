@@ -1,4 +1,4 @@
-import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
+import type { EnvRef, OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { SecretSourceProvider } from "../environments/secret-runtime.js";
 import type { TextSetting } from "../models/model-driver.js";
@@ -8,6 +8,13 @@ import { minutes, type Milliseconds, type Ttl } from "../units/index.js";
  * A cloud secret store as the application declares it (#1619): a frozen descriptor — no network, no crypto, nothing
  * loaded — until the application starts, resolves its settings and asks for the store (`create`).
  */
+
+/**
+ * How often a store is asked again: a duration, `Ttl.Forever` (never), or an `env.duration(…)` / `env.ttl(…)` read once when the
+ * application starts.
+ */
+export type RefreshInterval =
+  Milliseconds | Ttl.Forever | EnvRef<Milliseconds> | EnvRef<Milliseconds | Ttl.Forever>;
 
 /** What a store is made with. */
 export interface SecretDriverContext {
@@ -25,7 +32,7 @@ export interface SecretDriver {
   /** What `agboss describe` says; never a value. */
   readonly describes: string;
   /** How often the store is asked again (a lease's own ttl may ask sooner); `Ttl.Forever` never. */
-  readonly refreshInterval: Milliseconds | Ttl.Forever;
+  readonly refreshInterval: RefreshInterval;
   /** The settings the application reads from the process when it starts, passed back resolved to `create`. */
   readonly parameters: Readonly<Record<string, TextSetting>>;
   readonly secrets: Readonly<Record<string, SecretRef | OptionalSecretRef>>;
