@@ -1,5 +1,6 @@
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
+import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import type { ExecutionStreamRepository } from "../../infrastructure/execution-stream.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
@@ -41,6 +42,7 @@ export interface ErasureStores {
   readonly executionHistory?: ExecutionHistoryRepository;
   readonly childQueue?: ChildExecutionQueueRepository;
   readonly rootQueue?: RootExecutionQueueRepository;
+  readonly reflectionRollups?: ReflectionRollupRepository;
   readonly executionStreams?: ExecutionStreamRepository;
   readonly fencedEffects?: FencedEffectRepository;
   readonly outboundCalls?: OutboundCallRepository;

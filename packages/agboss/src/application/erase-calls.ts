@@ -16,6 +16,30 @@ import type { AnyTenantApp } from "../app/types.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { InstanceSurface } from "./compose-app.js";
 
+/**
+ * The infrastructure stores `app.eraseData` erases through, by the infrastructure's name for them (#1471, #1664): a store that
+ * keeps a person's data and is not here survives an erasure — `tests/application/erase-surface-guard.test.ts` fails it. The
+ * lease store is the surface's `leases`, the job's home.
+ */
+export const ERASE_STORE_KEYS = [
+  "records",
+  "pausedExecutions",
+  "executionTrees",
+  "checkpointer",
+  "meshRequests",
+  "a2aTasks",
+  "a2aFiles",
+  "a2aDirectMessages",
+  "executionHistory",
+  "childQueue",
+  "rootQueue",
+  "reflectionRollups",
+  "fencedEffects",
+  "outboundCalls",
+  "executionStreams",
+  "auditLog",
+] as const;
+
 /** What `app.eraseData` reaches of an instance beyond the stores `InstanceSurface` has (#1471). */
 export type EraseStores = Pick<
   Infrastructure,
@@ -28,6 +52,7 @@ export type EraseStores = Pick<
   | "a2aDirectMessages"
   | "childQueue"
   | "rootQueue"
+  | "reflectionRollups"
   | "fencedEffects"
   | "outboundCalls"
   | "executionStreams"
@@ -58,23 +83,12 @@ export const ragTargetsOf =
 /** What the engine erases through on an instance: its stores, its lease store the jobs' home, its execution control. */
 const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): EraseSurface => ({
   leases: surface.executionLeases,
-  stores: {
-    records: surface.records,
-    pausedExecutions: surface.pausedExecutions,
-    executionTrees: surface.executionTrees,
-    checkpointer: rawSaverOf(surface.checkpointer),
-    meshRequests: surface.meshRequests,
-    a2aTasks: surface.a2aTasks,
-    a2aFiles: surface.a2aFiles,
-    a2aDirectMessages: surface.a2aDirectMessages,
-    executionHistory: surface.executionHistory,
-    childQueue: surface.childQueue,
-    rootQueue: surface.rootQueue,
-    fencedEffects: surface.fencedEffects,
-    outboundCalls: surface.outboundCalls,
-    executionStreams: surface.executionStreams,
-    auditLog: surface.auditLog,
-  },
+  stores: Object.fromEntries(
+    ERASE_STORE_KEYS.map((key) => [
+      key,
+      key === "checkpointer" ? rawSaverOf(surface[key]) : surface[key],
+    ]),
+  ),
   control: executionControlOf(app()),
   rags: surface.rags(),
   clock: surface.clock,
