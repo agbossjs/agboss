@@ -11,7 +11,13 @@ export function queueFairnessShard() {
       "src/application/queue-fairness.ts",
       "src/infrastructure/tenant-fairness.ts",
       "src/infrastructure/in-memory-tenant-queue.ts",
+      "src/infrastructure/in-memory-waiting-rows.ts",
+      "src/infrastructure/in-memory-root-queue-claims.ts",
+      "src/infrastructure/in-memory-child-queue-ops.ts",
       "src/infrastructure/sqlite/sqlite-tenant-queue-state.ts",
+      "src/infrastructure/sqlite/sqlite-fair-claim.ts",
+      "src/infrastructure/sqlite/sqlite-child-queue-claim.ts",
+      "src/infrastructure/sqlite/sqlite-root-queue-claim.ts",
     ],
   };
 }

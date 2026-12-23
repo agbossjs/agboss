@@ -85,6 +85,11 @@ function addedColumns(database: DatabaseSync): void {
     ["root_execution_queue", "payload_codec", "TEXT"],
     // #1616: the tenant's weight in a `TenantWeighted` claim; NULL = 1
     ["child_execution_queue", "tenant_weight", "INTEGER"],
+    // #1616: a claimed row that waits for its remote children, and what its claim was charged; NULL = at work, nothing
+    ["child_execution_queue", "is_waiting", "INTEGER"],
+    ["child_execution_queue", "fair_charge", "INTEGER"],
+    ["root_execution_queue", "is_waiting", "INTEGER"],
+    ["root_execution_queue", "fair_charge", "INTEGER"],
   ];
   for (const [table, column, type] of added) {
     const columns = database.prepare(`PRAGMA table_info(${table})`).all();

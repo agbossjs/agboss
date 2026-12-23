@@ -8,8 +8,8 @@
  * `storeConformance({ name, stores: { executionLease, fencedEffect, … } })` (#526) runs every
  * contract a store set claims in one call and refuses a set that leaves a fencing contract out.
  *
- * `childQueueFairnessContract`, `rootQueueFairnessContract` and `tenantQueueStateErasureContract` (#1616) are the fair claim's:
- * standalone, for a queue that takes `fairness` — no other contract, `storeConformance` included, runs them.
+ * `childQueueFairnessContract`, `rootQueueFairnessContract`, `tenantCapContract` (both queues of one backing store, with its leases
+ * when it keeps them) and `tenantQueueStateErasureContract` (#1616) are the fair claim's: standalone, for a queue that takes `fairness` — no other contract, `storeConformance` included, runs them.
  *
  * `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` (#1520, #1565) is a channel transport
  * package's: forged and replayed webhooks refused, an answer resumed once as the verified actor (by webhook and with no
@@ -37,7 +37,11 @@ export {
   type DataMapTarget,
 } from "./data-map.contract.js";
 export { erasureContract } from "./erasure.contract.js";
-export { tenantQueueStateErasureContract } from "./tenant-queue-state-erasure.contract.js";
+export {
+  tenantQueueStateErasureContract,
+  type TenantQueueStateNames,
+} from "./tenant-queue-state-erasure.contract.js";
+export { tenantCapContract, type TenantCapStores } from "./tenant-cap.contract.js";
 export type { ErasureStores, ErasureContractTarget, ErasureWorld, RawRow } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";

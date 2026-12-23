@@ -3,8 +3,9 @@ import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
+import { fairRowOf } from "./sqlite-fair-claim.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
-import { chargedTenant, fairFilterSql, fairOrderSql } from "./sqlite-tenant-queue-state.js";
+import { chargedTenant, givenBack } from "./sqlite-tenant-queue-state.js";
 
 /** The claim of the root queue (#1614, #1616) on its table: what it may take, how, who claims and when. */
 
@@ -29,31 +30,64 @@ export function claimedRootOf(
   claim: RootClaim,
 ): QueuedRootExecution | undefined {
   const { fairness, at, instanceId } = claim;
-  const eligible = eligibleRootSql(claim.eligibility);
-  const skipped = claim.codecs === undefined ? undefined : unreadRootSql(claim.codecs, "q");
-  const fair = fairFilterSql(fairness, "q");
-  const order = fairOrderSql(fairness, at, "q", { base: "q.queued_at, q.execution_id" });
-  const row = database
-    .prepare(
-      `SELECT * FROM root_execution_queue q WHERE status = ? AND erased = 0${eligible.sql}${
-        skipped === undefined ? "" : ` AND NOT ${skipped.sql}`
-      }${fair.sql}${order.sql} LIMIT 1`,
-    )
-    .get(
-      ExecutionRecordStatus.Queued,
-      ...eligible.params,
-      ...(skipped?.params ?? []),
-      ...fair.params,
-      ...order.params,
-    );
+  const build = eligibleRootSql(claim.eligibility);
+  const skipped = claim.codecs === undefined ? undefined : unreadRootSql(claim.codecs, "f");
+  const eligible = {
+    sql: `${build.sql}${skipped === undefined ? "" : ` AND NOT ${skipped.sql}`}`,
+    params: [...build.params, ...(skipped?.params ?? [])],
+  };
+  const row =
+    fairness === undefined
+      ? database
+          .prepare(
+            `SELECT * FROM root_execution_queue f WHERE status = ? AND erased = 0${eligible.sql}
+             ORDER BY f.queued_at, f.execution_id LIMIT 1`,
+          )
+          .get(ExecutionRecordStatus.Queued, ...eligible.params)
+      : fairRowOf(database, { table: "root_execution_queue", eligible }, fairness, at);
   if (row === undefined) return undefined;
   const root = rootOf(row);
-  chargedTenant(database, { tenantId: root.tenantId, weight: root.tenantWeight }, fairness, at);
+  const fairCharge = chargedTenant(database, root, fairness, at);
   database
     .prepare(
-      `UPDATE root_execution_queue SET status = ?, instance_id = ?, claimed_at = ?
-       WHERE tenant_id = ? AND execution_id = ?`,
+      `UPDATE root_execution_queue SET status = ?, instance_id = ?, claimed_at = ?,
+         is_waiting = NULL, fair_charge = ? WHERE tenant_id = ? AND execution_id = ?`,
     )
-    .run(ExecutionRecordStatus.Running, instanceId, at, root.tenantId, root.executionId);
-  return { ...root, status: ExecutionRecordStatus.Running, instanceId, claimedAt: new Date(at) };
+    .run(
+      ExecutionRecordStatus.Running,
+      instanceId,
+      at,
+      fairCharge ?? null,
+      root.tenantId,
+      root.executionId,
+    );
+  return {
+    ...root,
+    status: ExecutionRecordStatus.Running,
+    instanceId,
+    claimedAt: new Date(at),
+    fairCharge,
+  };
+}
+
+/** The root of this very claim, `Queued` again and its tenant given back what it was charged; whether it was. Call it in a transaction. */
+export function requeuedRoot(
+  database: DatabaseSync,
+  claim: { readonly tenantId: string; readonly executionId: string; readonly claimedAt: number },
+): boolean {
+  givenBack(database, "root_execution_queue", claim);
+  const { changes } = database
+    .prepare(
+      `UPDATE root_execution_queue SET status = ?, instance_id = NULL, claimed_at = NULL,
+         is_waiting = NULL, fair_charge = NULL
+       WHERE tenant_id = ? AND execution_id = ? AND status = ? AND claimed_at = ?`,
+    )
+    .run(
+      ExecutionRecordStatus.Queued,
+      claim.tenantId,
+      claim.executionId,
+      ExecutionRecordStatus.Running,
+      claim.claimedAt,
+    );
+  return Number(changes) === 1;
 }

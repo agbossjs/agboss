@@ -1,30 +1,50 @@
 import { expect } from "vitest";
 import type { ChildClaimEligibility } from "../../infrastructure/child-claim.js";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
+import { ChildPlacement } from "../../flow/child-placement.js";
+import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
-import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
+import { queueFairnessGroups } from "./queue-fairness.cases.js";
 import {
-  queueFairnessCases,
+  ROUND_ROBIN,
+  cappedAt,
+  neededOf,
   withoutCapabilities,
   type FairnessSubject,
-} from "./queue-fairness.cases.js";
+  type LeavingRunning,
+} from "./queue-fairness-subject.js";
 import { queuedChild as child } from "./queued-child.js";
 
 /**
- * #1616 on the child queue: the cases every queue passes (`queueFairnessCases`) over its children; a deeper child goes before a
+ * #1616 on the child queue: the cases every queue passes (`queueFairnessGroups`) over its children; a deeper child goes before a
  * shallower one whatever its tenant's turn (a parent that waits for it can always finish); and a child the claiming build may
  * not continue (#1465) never charges its tenant.
  */
 
 const START = Date.parse("2026-01-05T09:00:00Z");
 const ENTRY = "items-workflow:items-workflow:launch";
-const ROUND_ROBIN = { strategy: QueueBalancingStrategy.TenantRoundRobin };
+
+type Store = ChildExecutionQueueRepository;
+
+/** A child's pass that ended with `status`, as its worker says it. */
+const ended = (
+  status:
+    ExecutionRecordStatus.Answered | ExecutionRecordStatus.Paused | ExecutionRecordStatus.Failed,
+): LeavingRunning<Store> => ({
+  how: `completeByTenantIdAndExecutionId as ${status}`,
+  leave: (store, tenant, id) => store.completeByTenantIdAndExecutionId(tenant, id, { status }),
+});
+
+/** Saves the claimed row again with its claim, as a worker that got no lease does. */
+async function putBack(store: Store, tenant: string, id: string): Promise<boolean> {
+  const claimed = await store.findByTenantIdAndExecutionId(tenant, id);
+  return claimed !== undefined && store.saveIfAbsent(claimed);
+}
 
 /** The child queue under the shared cases. */
-const CHILDREN: FairnessSubject<ChildExecutionQueueRepository> = {
-  isCapped: false,
+const CHILDREN: FairnessSubject<Store> = {
   save: async (store, row) => {
     await store.saveIfAbsent(
       child(row.id, {
@@ -38,6 +58,17 @@ const CHILDREN: FairnessSubject<ChildExecutionQueueRepository> = {
     (await store.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness))?.executionId,
   end: (store, tenant, id) =>
     store.completeByTenantIdAndExecutionId(tenant, id, { status: ExecutionRecordStatus.Answered }),
+  putBack,
+  markWaiting: (store, tenant, id, isWaiting) =>
+    neededOf("markWaitingForChildren", store.markWaitingForChildren?.(tenant, id, isWaiting)),
+  hasQueuedUnderCap: (store, fairness) =>
+    neededOf("hasQueuedUnderCap", store.hasQueuedUnderCap?.(fairness)),
+  leaving: [
+    ended(ExecutionRecordStatus.Answered),
+    ended(ExecutionRecordStatus.Paused),
+    ended(ExecutionRecordStatus.Failed),
+    { how: "saveIfAbsent of its own claim", leave: putBack },
+  ],
 };
 
 /** The claim of a build of rank 1 that proved only the snapshot `h1` compatible. */
@@ -57,7 +88,6 @@ const stamped = (id: string, tenantId: string, at: number, snapshotHash: string)
   });
 
 const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>[] = [
-  ...queueFairnessCases(CHILDREN),
   {
     name: "fair claim (#1616): the deepest child goes first, whatever its tenant's turn",
     run: async ({ first }) => {
@@ -73,22 +103,41 @@ const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>
     },
   },
   {
-    name: "fair claim (#1616): maxConcurrentPerTenant never holds a child back, though its running rows count toward it",
+    name: "fair claim (#1616): a tree deleted from the queue frees the places of its running children",
     run: async ({ first, second }) => {
-      for (const [id, at] of [
-        ["A-1", 0],
-        ["A-2", 1],
-        ["A-3", 2],
-      ] as const)
-        await CHILDREN.save(first, { tenant: "A", id, at });
-      const capped = {
-        strategy: QueueBalancingStrategy.TenantRoundRobin,
-        maxConcurrentPerTenant: 1,
-      };
+      await CHILDREN.save(first, { tenant: "A", id: "A-1", at: 0 });
+      expect(await CHILDREN.claim(first, cappedAt(1))).toBe("A-1");
+      await first.saveIfAbsent(child("A-other", { tenantId: "A", rootExecutionId: "root-2" }));
+      expect(await CHILDREN.claim(second, cappedAt(1))).toBeUndefined();
 
-      expect(await CHILDREN.claim(first, capped)).toBe("A-1");
-      expect(await CHILDREN.claim(second, capped)).toBe("A-2");
-      expect(await CHILDREN.claim(first, capped)).toBe("A-3");
+      await first.deleteAllByTenantIdAndRootExecutionId("A", "root-1");
+
+      expect(await CHILDREN.claim(second, cappedAt(1))).toBe("A-other");
+    },
+  },
+  {
+    name: "fair claim (#1616): a deeper child of a tenant at its cap waits, and another tenant's shallower one goes",
+    run: async ({ first }) => {
+      await CHILDREN.save(first, { tenant: "A", id: "A-1", at: 0 });
+      expect(await CHILDREN.claim(first, cappedAt(1))).toBe("A-1");
+      await first.saveIfAbsent(child("A-deep", { tenantId: "A", depth: 5 }));
+      await CHILDREN.save(first, { tenant: "B", id: "B-1", at: 9 });
+
+      expect(await CHILDREN.claim(first, cappedAt(1))).toBe("B-1");
+      expect(await CHILDREN.claim(first, cappedAt(1))).toBeUndefined();
+    },
+  },
+  {
+    name: "fair claim (#1616): hasQueuedUnderCap counts an isolated worker's child, which no cap holds",
+    run: async ({ first }) => {
+      await CHILDREN.save(first, { tenant: "A", id: "A-1", at: 0 });
+      expect(await CHILDREN.claim(first, cappedAt(1))).toBe("A-1");
+      await first.saveIfAbsent(
+        child("A-isolated", { tenantId: "A", placement: ChildPlacement.IsolatedWorker }),
+      );
+
+      expect(await CHILDREN.hasQueuedUnderCap(first, cappedAt(1))).toBe(true);
+      expect(await CHILDREN.claim(first, cappedAt(1))).toBeUndefined();
     },
   },
   {
@@ -109,6 +158,24 @@ const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>
       ).toBeUndefined();
     },
   },
+  {
+    name: "fair claim (#1616): the build's filter holds under a cap and with excluded tenants (#1465)",
+    run: async ({ first }) => {
+      await first.saveIfAbsent(stamped("A-1", "A", 0, "h2"));
+      await first.saveIfAbsent(stamped("A-2", "A", 1, "h1"));
+      await first.saveIfAbsent(stamped("A-3", "A", 2, "h1"));
+      await first.saveIfAbsent(stamped("B-1", "B", 3, "h2"));
+      await first.saveIfAbsent(stamped("B-2", "B", 4, "h1"));
+      const claimed = async (fairness: QueueClaimFairness) =>
+        (await first.claimFirstByStatusQueuedOrderByDepthDesc(BUILD, fairness))?.executionId;
+
+      expect(await claimed({ ...cappedAt(1), excludeTenantIds: ["B"] })).toBe("A-2");
+      expect(await claimed({ ...cappedAt(1), excludeTenantIds: ["B"] })).toBeUndefined();
+      expect(await claimed(cappedAt(1))).toBe("B-2");
+      expect(await claimed(cappedAt(1))).toBeUndefined();
+      expect(await claimed(cappedAt(2))).toBe("A-3");
+    },
+  },
 ];
 
 /**
@@ -122,7 +189,7 @@ export function childQueueFairnessContract(
   registerContract(
     "child queue fairness contract",
     withoutCapabilities(target),
-    [{ cases: CHILD_FAIRNESS_CASES }],
+    queueFairnessGroups(CHILDREN, CHILD_FAIRNESS_CASES),
     pingOf,
   );
 }

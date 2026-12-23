@@ -35,6 +35,13 @@ export interface QueuedRootExecution {
   readonly payload: string | null;
   /** The tenant's weight in a `TenantWeighted` claim (#1616): its `TenantContext.weight` when queued, kept in the row; `1` by default. */
   readonly tenantWeight: number;
+  /**
+   * Whether the claimed row only waits for its remote children (#1616, `markWaitingForChildren`): it is then not at work and takes no
+   * place under `maxConcurrentPerTenant`. Set by the worker that moves it, cleared by every claim, requeue and end.
+   */
+  readonly isWaiting?: boolean | undefined;
+  /** What the fair claim charged the row's tenant (#1616), kept while the row is claimed: given back when the claim is put back. */
+  readonly fairCharge?: number | undefined;
   readonly queuedAt: Date;
   /** The instance that claimed it (`applicationContext.instanceId`). */
   readonly instanceId?: string | undefined;
@@ -97,8 +104,9 @@ export abstract class RootExecutionQueueRepository {
    * Atomic: a root is claimed once. With `eligibility` (#1465 R11) it skips every row the claiming build may not start; with
    * `codecs` (#1689) every row whose payload codec the claimer cannot read, and the later rows of that row's thread. With
    * `fairness` (#1616) the tenant is chosen by its strategy instead of the longest wait, and a row whose tenant is at
-   * `maxConcurrentPerTenant` (its `Running` roots and children together) or in `excludeTenantIds` is skipped — in the same atomic
-   * step, so a row the build or the cap skips never charges its tenant.
+   * `maxConcurrentPerTenant` (its roots and children at work, counted together: `markWaitingForChildren`) or in `excludeTenantIds` is
+   * skipped — in the same atomic step, so a row the build or the cap skips never charges its tenant, and two claims at once never
+   * take a tenant over its cap. A store that does so declares `static readonly claimsFairly = true`.
    */
   abstract claimNextQueued(
     eligibility?: RootClaimEligibility,
@@ -111,7 +119,10 @@ export abstract class RootExecutionQueueRepository {
    * nothing by codec, and the worker meets an unread row when it claims it.
    */
   codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
-  /** Queues a claimed root again (its worker could not take the tree's lease): only when it is still the claim made at `claimedAt`. */
+  /**
+   * Queues a claimed root again (its worker could not take the tree's lease): only when it is still the claim made at `claimedAt`. What
+   * a fair claim charged its tenant is given back in the same step (#1616).
+   */
   abstract requeueIfClaimed(
     tenantId: string,
     executionId: string,
@@ -148,7 +159,10 @@ export abstract class RootExecutionQueueRepository {
   abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */
   abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
-  /** Removes the ended rows that ended before `cutoff` and whose business key ran out by then; how many. */
+  /**
+   * Removes the ended rows that ended before `cutoff` and whose business key ran out by then; how many. With them go, uncounted, the
+   * tenants' virtual times no claim touched since `cutoff` and the system's virtual time has passed (#1616): they say nothing more.
+   */
   abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
   /** How many roots are `Queued` and `Running` over every tenant, and when the longest-waiting queued one was queued: one round trip. */
   abstract countByStatus(): Promise<RootExecutionQueueCounts>;
@@ -162,6 +176,21 @@ export abstract class RootExecutionQueueRepository {
    * `agboss.cluster.queue.tenants_active` reports — a number, never a tenant. Optional: a store without it reports none.
    */
   countActiveTenants?(): Promise<number>;
+  /**
+   * Marks a claimed root as waiting for its remote children, or at work again (#1616); `false` when it is not this store's `Running` or
+   * `Paused` root. A waiting row takes no place under `maxConcurrentPerTenant`, so a tenant whose parents fill its cap can still run
+   * their children. Never refused: a parent that goes on may take its tenant over the cap. Needed by a store that `claimsFairly`.
+   */
+  markWaitingForChildren?(
+    tenantId: string,
+    executionId: string,
+    isWaiting: boolean,
+  ): Promise<boolean>;
+  /**
+   * Whether a `Queued` root waits whose tenant `fairness` lets run one more (#1616): a read, nothing is claimed. A worker whose claim found
+   * nothing tells by it a cap that holds the rows back from a build that may not start them. Needed by a store that `claimsFairly`.
+   */
+  hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
   /** Tells the workers a root was queued (PostgreSQL `NOTIFY`): called after `enqueue`. Optional. */
   notifyWorkAvailable?(): Promise<void>;
 }

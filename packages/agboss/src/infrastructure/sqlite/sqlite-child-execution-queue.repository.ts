@@ -4,7 +4,7 @@ import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
-import { childOf, dateOf, DepthRow, eligibleSql } from "./sqlite-child-queue-rows.js";
+import { childOf, dateOf, DepthRow } from "./sqlite-child-queue-rows.js";
 import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
 import { savedChildOf } from "./sqlite-child-queue-save.js";
 import { Injectable } from "../../components/decorators.js";
@@ -18,15 +18,11 @@ import {
   type QueuedChildExecution,
 } from "../child-execution-queue.repository.js";
 import type { ChildClaimEligibility } from "../child-claim.js";
-import { ChildPlacement } from "../../flow/child-placement.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import {
-  activeTenantCount,
-  chargedTenant,
-  fairFilterSql,
-  fairOrderSql,
-} from "./sqlite-tenant-queue-state.js";
+import { claimedChildOf } from "./sqlite-child-queue-claim.js";
+import { hasRowUnderCap } from "./sqlite-fair-claim.js";
+import { activeTenantCount, markedWaiting } from "./sqlite-tenant-queue-state.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
 
 /**
@@ -43,6 +39,7 @@ import type { QueueClaimFairness } from "../tenant-fairness.js";
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
+  static readonly claimsFairly = true;
 
   constructor(
     private readonly connection: SqliteConnection,
@@ -79,50 +76,11 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     eligibility?: ChildClaimEligibility,
     fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
-    const { database } = this.connection;
-    const eligible = eligibleSql(eligibility);
-    const now = this.clock.now().getTime();
-    const fair = fairFilterSql(fairness, "q", "q.depth");
-    const order = fairOrderSql(fairness, now, "q", { depth: "q.depth DESC", base: "q.queued_at" });
-    const { instanceId } = this.applicationContext;
-    const claimed = this.connection.transaction((): QueuedChildExecution | undefined => {
-      const row = database
-        .prepare(
-          `SELECT * FROM child_execution_queue q WHERE status = ?
-             AND (placement IS NULL OR placement <> ?)
-             AND (exclude_instance_id IS NULL OR exclude_instance_id <> ?)${eligible.sql}${fair.sql}
-           ${order.sql} LIMIT 1`,
-        )
-        .get(
-          ExecutionRecordStatus.Queued,
-          ChildPlacement.IsolatedWorker,
-          instanceId,
-          ...eligible.params,
-          ...fair.params,
-          ...order.params,
-        );
-      if (row === undefined) return undefined;
-      const child = childOf(row);
-      chargedTenant(
-        database,
-        { tenantId: child.tenantId, weight: child.tenantWeight },
-        fairness,
-        now,
-      );
-      database
-        .prepare(
-          `UPDATE child_execution_queue SET status = ?, instance_id = ?, claimed_at = ?
-           WHERE tenant_id = ? AND execution_id = ?`,
-        )
-        .run(ExecutionRecordStatus.Running, instanceId, now, child.tenantId, child.executionId);
-      return {
-        ...child,
-        status: ExecutionRecordStatus.Running,
-        instanceId,
-        claimedAt: new Date(now),
-      };
-    });
-    return Promise.resolve(claimed);
+    const at = this.clock.now().getTime();
+    const claim = { eligibility, fairness, at, instanceId: this.applicationContext.instanceId };
+    return Promise.resolve(
+      this.connection.transaction(() => claimedChildOf(this.connection.database, claim)),
+    );
   }
 
   findQueuedIsolatedWorkerChildren(
@@ -157,7 +115,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   ): Promise<boolean> {
     const { changes } = this.connection.database
       .prepare(
-        `UPDATE child_execution_queue SET status = ?, ended_at = ?, failure = ?
+        `UPDATE child_execution_queue SET status = ?, ended_at = ?, failure = ?, is_waiting = NULL, fair_charge = NULL
          WHERE tenant_id = ? AND execution_id = ? AND status = ? AND instance_id = ?`,
       )
       .run(
@@ -193,6 +151,22 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
 
   override countActiveTenants(): Promise<number> {
     return Promise.resolve(activeTenantCount(this.connection.database));
+  }
+
+  override markWaitingForChildren(
+    tenantId: string,
+    executionId: string,
+    isWaiting: boolean,
+  ): Promise<boolean> {
+    const row = { tenantId, executionId, isWaiting };
+    return Promise.resolve(markedWaiting(this.connection.database, "child_execution_queue", row));
+  }
+
+  override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
+    const now = this.clock.now().getTime();
+    return Promise.resolve(
+      hasRowUnderCap(this.connection.database, "child_execution_queue", fairness, now),
+    );
   }
 
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */

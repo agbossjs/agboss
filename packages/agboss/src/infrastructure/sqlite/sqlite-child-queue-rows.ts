@@ -35,10 +35,27 @@ const QueueRow = z.object({
   build_sequence: z.number().nullable(),
   entry_key: z.string().nullable(),
   tenant_weight: z.number().nullable(),
+  is_waiting: z.number().nullable(),
+  fair_charge: z.number().nullable(),
 });
 
 export const dateOf = (millis: number | null): Date | undefined =>
   millis === null ? undefined : new Date(millis);
+
+/** What the row keeps of the build that queued it (#1465). */
+const buildOf = (parsed: z.infer<typeof QueueRow>) => ({
+  buildId: parsed.build_id ?? undefined,
+  snapshotHash: parsed.snapshot_hash ?? undefined,
+  buildSequence: parsed.build_sequence ?? undefined,
+  entryKey: parsed.entry_key ?? undefined,
+});
+
+/** What the row keeps for the fair claim (#1616). */
+const shareOf = (parsed: z.infer<typeof QueueRow>) => ({
+  tenantWeight: parsed.tenant_weight ?? undefined,
+  isWaiting: parsed.is_waiting === 1 ? true : undefined,
+  fairCharge: parsed.fair_charge ?? undefined,
+});
 
 /** A row as the contract gives it back. */
 export function childOf(row: unknown): QueuedChildExecution {
@@ -60,11 +77,8 @@ export function childOf(row: unknown): QueuedChildExecution {
     failure: parsed.failure ?? undefined,
     placement: parsed.placement ?? undefined,
     excludeInstanceId: parsed.exclude_instance_id ?? undefined,
-    buildId: parsed.build_id ?? undefined,
-    snapshotHash: parsed.snapshot_hash ?? undefined,
-    buildSequence: parsed.build_sequence ?? undefined,
-    entryKey: parsed.entry_key ?? undefined,
-    tenantWeight: parsed.tenant_weight ?? undefined,
+    ...buildOf(parsed),
+    ...shareOf(parsed),
   };
 }
 

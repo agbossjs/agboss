@@ -74,6 +74,20 @@ export const claimedRoot = (
   status: ExecutionRecordStatus.Running,
   instanceId,
   claimedAt: at,
+  isWaiting: undefined,
+});
+
+/** The row as its claim ended it at `at`: `status`, and nothing left of what the claim counted by (#1616). */
+export const endedRoot = (
+  root: QueuedRootExecution,
+  status: ExecutionRecordStatus,
+  at: Date,
+): QueuedRootExecution => ({
+  ...root,
+  status,
+  endedAt: at,
+  isWaiting: undefined,
+  fairCharge: undefined,
 });
 
 /** The row as a business key's digests and fingerprints leave it once it ran out: no key, a row that replays nothing. */

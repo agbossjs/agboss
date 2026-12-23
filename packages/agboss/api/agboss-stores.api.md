@@ -516,13 +516,16 @@ export interface ChildExecutionQueueCounts {
 
 // @public
 export abstract class ChildExecutionQueueRepository {
-    abstract claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    abstract claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
     abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
+    countActiveTenants?(): Promise<number>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
+    hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
+    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
@@ -3032,6 +3035,21 @@ export interface PreviousLeaseHolder {
 }
 
 // @public
+export enum QueueBalancingStrategy {
+    Fifo = "fifo",
+    TenantLeastInFlight = "tenant-least-in-flight",
+    TenantRoundRobin = "tenant-round-robin",
+    TenantWeighted = "tenant-weighted"
+}
+
+// @public
+export interface QueueClaimFairness {
+    readonly excludeTenantIds?: readonly string[] | undefined;
+    readonly maxConcurrentPerTenant?: number | undefined;
+    readonly strategy: QueueBalancingStrategy;
+}
+
+// @public
 export interface QueuedChildExecution {
     readonly buildId?: string | undefined;
     // (undocumented)
@@ -3044,7 +3062,9 @@ export interface QueuedChildExecution {
     readonly excludeInstanceId?: string | undefined;
     readonly executionId: string;
     readonly failure?: string | undefined;
+    readonly fairCharge?: number | undefined;
     readonly instanceId?: string | undefined;
+    readonly isWaiting?: boolean | undefined;
     readonly parentExecutionId: string;
     readonly placement?: ChildPlacement | undefined;
     readonly queuedAt: Date;
@@ -3055,6 +3075,7 @@ export interface QueuedChildExecution {
     readonly snapshotHash?: string | undefined;
     readonly status: ExecutionRecordStatus;
     readonly tenantId: string;
+    readonly tenantWeight?: number | undefined;
     readonly workflow: string;
 }
 
@@ -3071,12 +3092,14 @@ export interface QueuedRootExecution {
     readonly executionId: string;
     // (undocumented)
     readonly experimentId?: string | undefined;
+    readonly fairCharge?: number | undefined;
     readonly fingerprint?: string | undefined;
     readonly idempotencyExpiresAt?: Date | null | undefined;
     readonly idempotencyKeyDigest?: string | undefined;
     readonly instanceId?: string | undefined;
     // (undocumented)
     readonly isShadowDryRun?: boolean | undefined;
+    readonly isWaiting?: boolean | undefined;
     // (undocumented)
     readonly ownerId?: string | undefined;
     readonly payload: string | null;
@@ -3258,15 +3281,18 @@ export interface RootExecutionQueueCounts {
 
 // @public
 export abstract class RootExecutionQueueRepository {
-    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs, fairness?: QueueClaimFairness): Promise<QueuedRootExecution | undefined>;
     codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    countActiveTenants?(): Promise<number>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
+    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean): Promise<boolean>;
     notifyWorkAvailable?(): Promise<void>;
     abstract ping(): Promise<void>;
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;

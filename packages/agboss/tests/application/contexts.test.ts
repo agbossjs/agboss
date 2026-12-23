@@ -160,6 +160,30 @@ describe("#261 AC4: the values are validated before the first step and frozen", 
     expect(Object.isFrozen(tenant.units[0])).toBe(false);
   });
 
+  test.for([0, -1, 1001, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    "#1616: a tenant's weight of %s is refused: a whole number from 1 to 1000",
+    async (weight, { app }) => {
+      await expect(
+        app.execute(
+          BedRequestWorkflowStart,
+          { text: "a bed" },
+          { tenant: { ...haifa, weight }, execution: levi },
+        ),
+      ).rejects.toThrow(/invalid ClinicTenantContext: weight/);
+      expect(clinicSeen.readings).toHaveLength(0);
+    },
+  );
+
+  test("#1616: the greatest weight, 1000, is taken as it is", async ({ app, mockModel }) => {
+    mockModel(BedAgent).thenReturn(replyWith(BedsDto, { text: "none" }));
+    await app.execute(
+      BedRequestWorkflowStart,
+      { text: "a bed" },
+      { tenant: { ...haifa, weight: 1000 }, execution: levi },
+    );
+    expect(clinicSeen.readings[0]).toMatchObject({ weight: 1000 });
+  });
+
   test("a resume runs on the values the execution started with; it takes only the tenant's id", async ({
     app,
     mockModel,

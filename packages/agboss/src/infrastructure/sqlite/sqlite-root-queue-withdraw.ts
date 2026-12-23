@@ -1,7 +1,9 @@
+import type { DatabaseSync } from "node:sqlite";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { rootOf } from "./sqlite-root-queue-rows.js";
+import { prunedStates } from "./sqlite-tenant-queue-state.js";
 
 /** Withdrawing queued roots from `root_execution_queue` (#1614): each in one transaction with the read of the row, so a claim and a withdrawal of one row never both win. */
 
@@ -55,3 +57,19 @@ export const withdrawnRoot = (
     withdrawn(connection, rootOf(row), at);
     return true;
   });
+
+/**
+ * The ended roots that ended before `cutoff` and whose business key ran out by then, deleted; how many. The tenants' virtual times that
+ * say nothing more go with them, uncounted (#1616). Call it in a transaction.
+ */
+export function expiredRootsDeleted(database: DatabaseSync, cutoff: number): number {
+  const { changes } = database
+    .prepare(
+      `DELETE FROM root_execution_queue WHERE ended_at IS NOT NULL AND ended_at < ?
+         AND (idempotency_key_digest IS NULL
+              OR (idempotency_expires_at IS NOT NULL AND idempotency_expires_at <= ?))`,
+    )
+    .run(cutoff, cutoff);
+  prunedStates(database, cutoff);
+  return Number(changes);
+}

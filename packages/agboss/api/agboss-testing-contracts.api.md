@@ -459,7 +459,25 @@ export interface StoreSet {
 }
 
 // @public
-export function tenantQueueStateErasureContract(target: ErasureContractTarget, collection?: string): void;
+export function tenantCapContract(target: ContractTarget<TenantCapStores>): void;
+
+// @public
+export interface TenantCapStores {
+    // (undocumented)
+    readonly childQueue: ChildExecutionQueueRepository;
+    readonly leases?: ExecutionLeaseRepository;
+    // (undocumented)
+    readonly rootQueue: RootExecutionQueueRepository;
+}
+
+// @public
+export function tenantQueueStateErasureContract(target: ErasureContractTarget, names?: TenantQueueStateNames): void;
+
+// @public
+export interface TenantQueueStateNames {
+    readonly claimedTotal?: string;
+    readonly collection?: string;
+}
 
 // @public
 export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
