@@ -23,6 +23,13 @@ export interface Route {
   readonly handle: (context: RouteContext) => Promise<unknown>;
 }
 
+/** The value of the path's `:name`; a route that asks for a name its path does not have is a defect. */
+export function pathValue(context: RouteContext, name: string): string {
+  const value = context.params[name];
+  if (value === undefined) throw new TypeError(`the route has no :${name}`);
+  return value;
+}
+
 /** The route of a request and the values of its path; `undefined` for a path no route has. */
 export function matched(
   routes: readonly Route[],
@@ -36,7 +43,7 @@ export function matched(
     if (pattern.length !== parts.length) continue;
     const params: Record<string, string> = {};
     const fits = pattern.every((segment, index) => {
-      const part = parts[index] as string;
+      const part = parts[index] ?? "";
       if (!segment.startsWith(":")) return segment === part;
       params[segment.slice(1)] = part;
       return part !== "";

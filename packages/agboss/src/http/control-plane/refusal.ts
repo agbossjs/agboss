@@ -17,7 +17,7 @@ export class ControlPlaneRefusal extends Error {
   }
 }
 
-/** One JSON answer. */
+/** One JSON answer; no cache keeps it: it holds what only this caller may read. */
 export function sendJson(
   res: ServerResponse,
   status: number,
@@ -25,7 +25,11 @@ export function sendJson(
   headers: Readonly<Record<string, string>> = {},
 ): void {
   res
-    .writeHead(status, { "content-type": "application/json", ...headers })
+    .writeHead(status, {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      ...headers,
+    })
     .end(JSON.stringify(body));
 }
 

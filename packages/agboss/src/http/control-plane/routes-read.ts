@@ -6,7 +6,7 @@ import { writeExecutionSse } from "../execution-sse.js";
 import { compactExecutionOf } from "./compact-execution.js";
 import { queryOf } from "./query.js";
 import { ControlPlaneRefusal } from "./refusal.js";
-import type { Route, RouteContext } from "./route-types.js";
+import { pathValue, type Route, type RouteContext } from "./route-types.js";
 import { requireAllTenants, requireCapability, scopeOf, tenantOf } from "./scope.js";
 
 /** The read routes of `/control/v1` (#1626): what a `viewer` may do. Each one is scoped to the caller's tenants. */
@@ -89,16 +89,16 @@ async function pendingOutbound(context: RouteContext): Promise<unknown> {
 /** The kept execution of the tenant, or `404`: another tenant's is none. */
 async function recordOf(context: RouteContext): Promise<ExecutionHistoryRecord> {
   queryOf(context.query, { own: ["tenantId"] });
-  const record = await context.app.getExecution(context.params.id as string, {
+  const record = await context.app.getExecution(pathValue(context, "id"), {
     tenantId: tenantOf(context),
   });
   if (record === undefined) throw notFound("records.not-found", "no kept execution has this id");
   return record;
 }
 
-const treeOf = (context: RouteContext) => {
+const treeOf = (context: RouteContext): { tenantId: string; rootExecutionId: string } => {
   queryOf(context.query, { own: ["tenantId"] });
-  return { tenantId: tenantOf(context), rootExecutionId: context.params.id as string };
+  return { tenantId: tenantOf(context), rootExecutionId: pathValue(context, "id") };
 };
 
 const HOLDS = {
@@ -107,13 +107,12 @@ const HOLDS = {
   own: ["tenantId", "allTenants"],
 } as const;
 
-const STREAM = { texts: ["afterSequence"], own: ["tenantId"] } as const;
+const STREAM = { numbers: ["afterSequence"], own: ["tenantId"] } as const;
 
 /** The execution's stream as server-sent events: another tenant's execution is `404`, the cursor `Last-Event-ID` or `afterSequence`. */
 async function stream(context: RouteContext): Promise<undefined> {
-  const { afterSequence } = queryOf(context.query, STREAM);
-  const cursor = afterSequence === undefined ? {} : { afterSequence: Number(afterSequence) };
-  await writeExecutionSse(context.app, context.params.id as string, context.req, context.res, {
+  const cursor = queryOf(context.query, STREAM);
+  await writeExecutionSse(context.app, pathValue(context, "id"), context.req, context.res, {
     tenantId: tenantOf(context),
     ...cursor,
   });
@@ -126,7 +125,7 @@ export const READ_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/health",
     capability: "read",
-    handle: async (context) => {
+    handle: async (context: RouteContext): Promise<unknown> => {
       queryOf(context.query, { own: ["probe"] });
       const probe = context.query.get("probe") ?? "readiness";
       if (probe !== "readiness" && probe !== "liveness")
@@ -143,9 +142,9 @@ export const READ_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/threads/:threadId/history",
     capability: "read",
-    handle: (context) => {
+    handle: (context: RouteContext): Promise<unknown> => {
       queryOf(context.query, { own: ["tenantId"] });
-      return context.app.getStatusHistory(context.params.threadId as string, {
+      return context.app.getStatusHistory(pathValue(context, "threadId"), {
         tenantId: tenantOf(context),
       });
     },
@@ -154,7 +153,7 @@ export const READ_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/holds",
     capability: "read",
-    handle: (context) =>
+    handle: (context: RouteContext): Promise<unknown> =>
       context.app.listHeld({
         ...(queryOf(context.query, HOLDS) as ListHeldQuery),
         ...scopeOf(context),
@@ -173,20 +172,21 @@ export const READ_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/executions/:id/audit",
     capability: "read",
-    handle: (context) => context.app.auditLogOf(treeOf(context)),
+    handle: (context: RouteContext): Promise<unknown> => context.app.auditLogOf(treeOf(context)),
   },
   {
     method: "GET",
     path: "/executions/:id/outbound",
     capability: "read",
-    handle: (context) => context.app.outboundCallsOf(treeOf(context)),
+    handle: (context: RouteContext): Promise<unknown> =>
+      context.app.outboundCallsOf(treeOf(context)),
   },
   { method: "GET", path: "/executions/:id/stream", capability: "read", handle: stream },
   {
     method: "GET",
     path: "/snapshots",
     capability: "read",
-    handle: (context) => {
+    handle: (context: RouteContext): Promise<unknown> => {
       queryOf(context.query, {});
       requireAllTenants(context);
       return context.app.exportLiveSnapshots();
