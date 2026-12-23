@@ -115,6 +115,9 @@ describe("#481 AC1: the published entry", () => {
         "ragSourceContract",
         "endedTreeMetadataContract",
         "threadPruningContract",
+        "childQueueFairnessContract",
+        "rootQueueFairnessContract",
+        "tenantQueueStateErasureContract",
         "effectKeyForTesting",
         "channelTransportContract",
         "FakeTransportApp",
@@ -189,6 +192,10 @@ describe("#481 AC1: each contract registers its cases under the target's name", 
       ["two watches of one instance are woken alike, and each closes on its own (#777)", "skip"],
       ["erasure is not proven: no erasure target given", "skip"],
     ]);
+  });
+
+  it("#1616: the fair claim's cases are in no suite of storeConformance: a queue that takes no fairness passes its contract", () => {
+    expect(run.cases.filter((found) => found.name.includes("#1616"))).toEqual([]);
   });
 
   it("every suite ends with the ping case", () => {

@@ -11,7 +11,6 @@ import { QUEUE_BUILD_CASES } from "./child-execution-queue-build.cases.js";
 import { QUEUE_BUILD_RACE_CASES } from "./child-execution-queue-build-race.cases.js";
 import { QUEUE_DEPTH_CASES } from "./child-execution-queue-depth.cases.js";
 import { QUEUE_PLACEMENT_CASES } from "./child-execution-queue-placement.cases.js";
-import { childQueueFairnessCases } from "./child-execution-queue-fairness.cases.js";
 import { QUEUE_WATCH_CASES } from "./child-execution-queue-watch.cases.js";
 import { nulCaseName, NUL_TEXT } from "./nul-text.js";
 import { queuedChild as child } from "./queued-child.js";
@@ -161,7 +160,6 @@ export function childExecutionQueueContract(
     ...QUEUE_BUILD_CASES,
     ...QUEUE_BUILD_RACE_CASES,
     ...QUEUE_DEPTH_CASES,
-    ...childQueueFairnessCases(),
     ...QUEUE_WATCH_CASES,
   ];
   registerContract("child execution queue contract", target, [{ cases }], pingOf);

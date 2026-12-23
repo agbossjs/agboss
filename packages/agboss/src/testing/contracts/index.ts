@@ -8,6 +8,9 @@
  * `storeConformance({ name, stores: { executionLease, fencedEffect, … } })` (#526) runs every
  * contract a store set claims in one call and refuses a set that leaves a fencing contract out.
  *
+ * `childQueueFairnessContract`, `rootQueueFairnessContract` and `tenantQueueStateErasureContract` (#1616) are the fair claim's:
+ * standalone, for a queue that takes `fairness` — no other contract, `storeConformance` included, runs them.
+ *
  * `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` (#1520, #1565) is a channel transport
  * package's: forged and replayed webhooks refused, an answer resumed once as the verified actor (by webhook and with no
  * inbound port), an answer off the pause's card refused, a refused person refused, each lifecycle notice applied once per
@@ -34,10 +37,13 @@ export {
   type DataMapTarget,
 } from "./data-map.contract.js";
 export { erasureContract } from "./erasure.contract.js";
+export { tenantQueueStateErasureContract } from "./tenant-queue-state-erasure.contract.js";
 export type { ErasureStores, ErasureContractTarget, ErasureWorld, RawRow } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";
 export { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
+export { childQueueFairnessContract } from "./child-execution-queue-fairness.cases.js";
+export { rootQueueFairnessContract } from "./root-execution-queue-fairness.cases.js";
 export { costLedgerContract } from "./cost-ledger.contract.js";
 export { executionHistoryContract } from "./execution-history.contract.js";
 export { executionLeaseContract } from "./execution-lease.contract.js";

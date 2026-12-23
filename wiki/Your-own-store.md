@@ -679,6 +679,10 @@ capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core
   without it — and fails on a store that has it (`[store-conformance.capability-not-declared]`):
   the suite reads what the store claims, not its shape. A capability that is no `StoreCapability`,
   or not one of that contract's, fails the file (`[store-conformance.invalid-capabilities]`).
+- **The fair claim has contracts of its own** (#1616), which `storeConformance` does not run: a queue whose claim takes `fairness`
+  (`QueueClaimFairness`) calls `rootQueueFairnessContract(target)`, `childQueueFairnessContract(target)` and, for the tenants'
+  virtual time under an erasure, `tenantQueueStateErasureContract(erasureTarget, collection?)`. A queue that ignores the parameter
+  passes every other contract; its claims keep the order of 0.1.3 and no `maxConcurrentPerTenant`.
 - **The races the suites run**, each round after round, in both orders:
   - a zombie's write racing its lease's release, the next take and the new holder's write of the
     same key: one business row;

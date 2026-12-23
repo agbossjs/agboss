@@ -1,6 +1,12 @@
 import { expect } from "vitest";
 import type { EraseSelection } from "../../app/erase-types.js";
-import { ACTORS, CanaryLedger, SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
+import {
+  ACTORS,
+  CanaryLedger,
+  SUBJECTS,
+  type Canary,
+  type ErasureContractTarget,
+} from "./erasure-data.js";
 import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
 import { erasurePollCases } from "./erasure-poll-cases.js";
@@ -8,8 +14,6 @@ import { LATE_WRITERS, type LateWriter } from "./erasure-late.js";
 import { LEASE_LATE_WRITERS } from "./erasure-late-leases.js";
 import { STREAM_LATE_WRITERS } from "./erasure-late-stream.js";
 import { plantAll } from "./erasure-plant.js";
-import { actorCase } from "./erasure-actor-case.js";
-import { tenantStateCase } from "./erasure-tenant-state-case.js";
 import { actorBearingOf, gapsOf, hitsOf, undeclaredIn } from "./erasure-sweep.js";
 import { erased, expectNone, expectSame, inWorld, treeCanaries, where } from "./erasure-world.js";
 
@@ -112,6 +116,38 @@ const strictCase = (
     }),
 });
 
+const actorCase = (target: ErasureContractTarget): ErasureCase => ({
+  name: "an actor's anonymisation leaves its id nowhere in the raw rows, every other actor's id and every other canary where they were",
+  run: () =>
+    inWorld(target, async (world) => {
+      const { pausedExecutions, executionHistory } = world.world.stores;
+      if (pausedExecutions === undefined && executionHistory === undefined) {
+        // no pause and no history: nothing the plan can name an actor in, and the case proves nothing
+        expect(pausedExecutions).toBeUndefined();
+        return;
+      }
+      await plantAll(world.world.stores, world.ledger);
+      const [subject] = ACTORS;
+      if (subject === undefined) throw new Error("the contract has no actor");
+      const actorCanaries = (own: boolean): Canary[] =>
+        ACTORS.filter((one) => (one === subject) === own).map((one) => ({
+          subject: "actor",
+          field: `actor of ${one.tenantId}`,
+          text: one.actorId,
+        }));
+      const before = await world.world.rawRows();
+      await erased(world, { tenantId: subject.tenantId, actorId: subject.actorId });
+      const after = await world.world.rawRows();
+      expect(
+        where(hitsOf(before, actorCanaries(true))),
+        "the plan names this actor somewhere, or the case proves nothing",
+      ).not.toStrictEqual([]);
+      expectNone(where(hitsOf(after, actorCanaries(true))), "still in the rows");
+      const kept = [...actorCanaries(false), ...treeCanaries(world.ledger, () => true)];
+      expectSame(where(hitsOf(before, kept)), where(hitsOf(after, kept)), "another's rows touched");
+    }),
+});
+
 const planCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "the plan plants a canary in every payload and identity column the data map names, each read back from the raw rows",
   run: () =>
@@ -185,7 +221,6 @@ export const erasureCases = (
   undeclaredCase(target),
   ...SCOPES.map((scope) => scopeCase(target, scope)),
   ...SCOPES.slice(1).map((scope) => strictCase(target, scope)),
-  tenantStateCase(target),
   actorCase(target),
   ...erasurePollCases(target),
   ...(withFaults

@@ -1,5 +1,4 @@
-import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
-import { SUBJECTS, type CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
+import type { CanaryLedger, ErasureStores, Subject } from "./erasure-data.js";
 import { queuedRoot } from "./queued-root.js";
 
 /**
@@ -33,20 +32,4 @@ export async function plantRootQueue(
       fingerprint: `fingerprint-${keyed}`,
     }),
   );
-  // a claim under a fair strategy leaves the tenant's virtual time in the queue's state (#1616): the oldest root of the one tenant
-  // (every other tenant of the plan excluded) is claimed, so the time left is the subject's tenant's
-  const fair = `${rootExecutionId}-fair`;
-  await queue.enqueue(
-    queuedRoot(fair, {
-      tenantId,
-      ownerId,
-      threadId,
-      queuedAt: new Date(0),
-      payload: JSON.stringify({ input: ledger.of(subject, "rootQueue.fairPayload") }),
-    }),
-  );
-  await queue.claimNextQueued(undefined, undefined, {
-    strategy: QueueBalancingStrategy.TenantRoundRobin,
-    excludeTenantIds: SUBJECTS.map((one) => one.tenantId).filter((one) => one !== tenantId),
-  });
 }
