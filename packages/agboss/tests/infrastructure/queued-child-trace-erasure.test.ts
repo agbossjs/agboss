@@ -57,7 +57,7 @@ describe("#1611: the queued child's tracestate is erased with its row", () => {
     const scope = { kind: ErasureKind.Tenant, tenantId: "gone" } as const;
     const done = await queue.eraseData({ scope, keys: () => keysOf({ leases }, scope) });
 
-    expect(done.erased).toStrictEqual({ child_execution_queue: 1 });
+    expect(done.erased).toStrictEqual({ child_execution_queue: 1, tenant_queue_state: 0 });
     expect(await queue.findByTenantIdAndExecutionId("gone", "c-1")).toBeUndefined();
     expect(await queue.findByTenantIdAndExecutionId("kept", "c-2")).toBeDefined();
   });

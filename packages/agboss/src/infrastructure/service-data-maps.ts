@@ -5,6 +5,7 @@
  */
 
 import type { DataMap } from "./data-map.js";
+import { TENANT_QUEUE_STATE_COLLECTIONS } from "./queue-state-data-map.js";
 import {
   Payload,
   Amount,
@@ -197,9 +198,10 @@ export const CHILD_EXECUTION_QUEUE_DATA_MAP: DataMap = {
       {
         [Payload]: "run, failure",
         [None]:
-          "tenant_id, execution_id, root_execution_id, parent_execution_id, root_workflow, workflow, depth, status, queued_at, instance_id, claimed_at, ended_at, placement, exclude_instance_id, build_id, snapshot_hash, build_sequence, entry_key",
+          "tenant_id, execution_id, root_execution_id, parent_execution_id, root_workflow, workflow, depth, status, queued_at, instance_id, claimed_at, ended_at, placement, exclude_instance_id, build_id, snapshot_hash, build_sequence, entry_key, tenant_weight",
       },
     ),
+    ...TENANT_QUEUE_STATE_COLLECTIONS,
   },
 };
 
@@ -224,5 +226,6 @@ export const ROOT_EXECUTION_QUEUE_DATA_MAP: DataMap = {
           "tenant_id, execution_id, thread_id, owner_id, workflow, start_name, status, tenant_weight, queued_at, instance_id, claimed_at, ended_at, build_id, snapshot_hash, build_sequence, idempotency_key_digest, fingerprint, idempotency_expires_at, schedule_slot_key, target_build_id, target_profile, experiment_id, variant_id, is_shadow_dry_run, erased, payload_codec",
       },
     ),
+    ...TENANT_QUEUE_STATE_COLLECTIONS,
   },
 };

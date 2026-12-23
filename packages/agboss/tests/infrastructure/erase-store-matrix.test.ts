@@ -269,7 +269,7 @@ describe.each([
       cleared: {},
       notSelected: ["mesh_requests"],
     });
-    expect(done.queue?.notSelected).toStrictEqual([]);
+    expect(done.queue?.notSelected).toStrictEqual(["tenant_queue_state"]);
   });
 
   it("a tenant's erasure erases every row of the tenant, mesh requests too, and no other tenant's", async () => {
@@ -284,7 +284,7 @@ describe.each([
       trees: "d",
       history: "d",
     });
-    expect(done.queue?.erased).toStrictEqual({ child_execution_queue: 3 });
+    expect(done.queue?.erased).toStrictEqual({ child_execution_queue: 3, tenant_queue_state: 0 });
     expect(done.mesh?.erased).toStrictEqual({ mesh_requests: 3 });
     expect(done.mesh?.notSelected).toStrictEqual([]);
     expect(done.tasks?.erased).toStrictEqual({ a2a_tasks: 3, a2a_messages: 6 });

@@ -2,7 +2,8 @@ import { defineConfig } from "vitest/config";
 
 /**
  * The tests Stryker runs on the tenants' share of the durable queues (#1616, shard `queue-fairness` of `stryker.config.mjs`):
- * the options and their rule, the profiles' fields. One process, no sockets.
+ * the options and their rule, the profiles' fields, the pure rules of the order and the cap, and the two queues' contracts on the
+ * in-memory and the SQLite store. One process, no sockets.
  */
 export default defineConfig({
   test: {
@@ -10,6 +11,11 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: ["tests/flow/analyse/queue-fairness-rules.test.ts"],
+    include: [
+      "tests/flow/analyse/queue-fairness-rules.test.ts",
+      "tests/infrastructure/tenant-fairness.test.ts",
+      "tests/infrastructure/queue-fairness.contract.test.ts",
+      "tests/infrastructure/tenant-queue-state-erasure.test.ts",
+    ],
   },
 });

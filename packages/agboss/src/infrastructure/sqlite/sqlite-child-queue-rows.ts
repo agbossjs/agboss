@@ -34,6 +34,7 @@ const QueueRow = z.object({
   snapshot_hash: z.string().nullable(),
   build_sequence: z.number().nullable(),
   entry_key: z.string().nullable(),
+  tenant_weight: z.number().nullable(),
 });
 
 export const dateOf = (millis: number | null): Date | undefined =>
@@ -63,6 +64,7 @@ export function childOf(row: unknown): QueuedChildExecution {
     snapshotHash: parsed.snapshot_hash ?? undefined,
     buildSequence: parsed.build_sequence ?? undefined,
     entryKey: parsed.entry_key ?? undefined,
+    tenantWeight: parsed.tenant_weight ?? undefined,
   };
 }
 

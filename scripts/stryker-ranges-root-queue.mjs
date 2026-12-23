@@ -38,6 +38,7 @@ export function rootQueueShard() {
       "src/infrastructure/in-memory-root-execution-queue.repository.ts",
       "src/infrastructure/in-memory-root-queue-ops.ts",
       "src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts",
+      "src/infrastructure/sqlite/sqlite-root-queue-claim.ts",
       "src/infrastructure/sqlite/sqlite-root-queue-reads.ts",
       "src/infrastructure/sqlite/sqlite-root-queue-rows.ts",
       "src/infrastructure/sqlite/sqlite-root-queue-save.ts",

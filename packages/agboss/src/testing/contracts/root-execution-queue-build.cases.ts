@@ -4,6 +4,7 @@ import type {
   RootExecutionQueueRepository,
 } from "../../infrastructure/root-execution-queue.repository.js";
 import type { ContractCase } from "./define.js";
+import { rootQueueFairnessCases } from "./root-execution-queue-fairness.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
 
 /**
@@ -114,5 +115,8 @@ const ROOT_QUEUE_BUILD_CASES: readonly ContractCase<RootExecutionQueueRepository
   },
 ];
 
-export const rootQueueBuildCases = (): readonly ContractCase<RootExecutionQueueRepository>[] =>
-  ROOT_QUEUE_BUILD_CASES;
+/** The build's cases (#1465), and the fair claim's (#1616: a claim takes a tenant's row and a build's filter in one step). */
+export const rootQueueBuildCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
+  ...ROOT_QUEUE_BUILD_CASES,
+  ...rootQueueFairnessCases(),
+];

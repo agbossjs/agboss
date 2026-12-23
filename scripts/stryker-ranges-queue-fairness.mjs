@@ -7,6 +7,11 @@
 export function queueFairnessShard() {
   return {
     configFile: "vitest.mutation-queue-fairness.config.ts",
-    mutate: ["src/application/queue-fairness.ts"],
+    mutate: [
+      "src/application/queue-fairness.ts",
+      "src/infrastructure/tenant-fairness.ts",
+      "src/infrastructure/in-memory-tenant-queue.ts",
+      "src/infrastructure/sqlite/sqlite-tenant-queue-state.ts",
+    ],
   };
 }

@@ -28,6 +28,7 @@ import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
+import type { TenantQueueState } from "./tenant-fairness.js";
 
 /**
  * The rows of the in-memory defaults of the shared contracts (#265): leases, tree keys and
@@ -84,6 +85,8 @@ export class InMemoryDatabase {
   readonly childQueue = new Map<string, QueuedChildExecution>();
   /** The queued roots by `tenantId` + `executionId` (#1614), in the order queued. */
   readonly rootQueue = new Map<string, QueuedRootExecution>();
+  /** The virtual time of each tenant that claimed from a queue under a fair strategy (#1616), by `tenantId`. */
+  readonly tenantQueueState = new Map<string, TenantQueueState>();
   /** The wake-ups of the root queue's watchers (#1614): every instance of the test's one database hears an `enqueue`. */
   readonly rootQueueWatchers = new Set<() => void>();
   /** The high-water mark of each lease scope (#500), by `scopeKey`. */

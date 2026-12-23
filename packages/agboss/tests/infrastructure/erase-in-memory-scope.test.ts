@@ -5,12 +5,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
+import { erasedChildQueue } from "../../src/infrastructure/in-memory-erase-child-queue.js";
 import { markedInMemoryErased } from "../../src/infrastructure/in-memory-erasure-reach.js";
 import {
   compareText,
   erasedA2aDirectMessages,
   erasedA2aTasks,
-  erasedChildQueue,
   erasedExecutionTrees,
   erasedHistory,
   erasedMeshRequests,
@@ -160,9 +160,11 @@ describe("what each deleter takes", () => {
     const database = seeded();
     database.childQueue.set("q1", { tenantId: "a", ownerId: "o1" } as never);
     database.childQueue.set("q2", { tenantId: "a", ownerId: "o2" } as never);
+    // the tenant's virtual time (#1616) is keyed by the tenant alone: an owner's erasure does not select it
     expect(erasedChildQueue(database, owner("a", "o1"))).toEqual({
       ...empty,
       erased: { child_execution_queue: 1 },
+      notSelected: ["tenant_queue_state"],
     });
     expect([...database.childQueue.keys()]).toEqual(["q2"]);
   });

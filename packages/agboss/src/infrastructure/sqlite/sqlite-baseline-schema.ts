@@ -30,6 +30,7 @@ import {
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
   ROOT_QUEUE_SCHEMA,
+  TENANT_QUEUE_STATE_SCHEMA,
 } from "./sqlite-tables.js";
 
 /**
@@ -58,6 +59,7 @@ const BASELINE_DDL: readonly string[] = [
   COST_LEDGER_SCHEMA,
   CHILD_QUEUE_SCHEMA,
   ROOT_QUEUE_SCHEMA,
+  TENANT_QUEUE_STATE_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
   // #1613: pure additions, so a 0.1.3 file opens with no stamp change (online-safe, #1617)
@@ -81,6 +83,8 @@ function addedColumns(database: DatabaseSync): void {
     ["agboss_tree_fences", "pending_steer", "TEXT"],
     // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
     ["root_execution_queue", "payload_codec", "TEXT"],
+    // #1616: the tenant's weight in a `TenantWeighted` claim; NULL = 1
+    ["child_execution_queue", "tenant_weight", "INTEGER"],
   ];
   for (const [table, column, type] of added) {
     const columns = database.prepare(`PRAGMA table_info(${table})`).all();
@@ -147,5 +151,6 @@ export const BASELINE_TABLES: readonly string[] = [
   "rate_limit_slots",
   "rate_limit_window_entries",
   "root_execution_queue",
+  "tenant_queue_state",
   "thread_status_transitions",
 ];

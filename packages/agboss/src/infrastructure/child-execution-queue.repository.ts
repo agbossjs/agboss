@@ -1,6 +1,7 @@
 import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
-import { erasing, erasedChildQueue } from "./in-memory-erase.js";
+import { erasing } from "./in-memory-erase.js";
+import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import { ChildPlacement } from "../flow/child-placement.js";
 import { Injectable } from "../components/decorators.js";
@@ -15,6 +16,8 @@ import {
   queueCountsOf,
 } from "./child-queue-order.js";
 import { mayClaim, type ChildClaimEligibility } from "./child-claim.js";
+import { activeTenantsIn, fairlyClaimed } from "./in-memory-tenant-queue.js";
+import type { QueueClaimFairness } from "./tenant-fairness.js";
 import type {
   ChildExecutionEnd,
   ChildExecutionQueueCounts,
@@ -22,56 +25,9 @@ import type {
 } from "./child-queue-results.js";
 
 export type { ChildExecutionEnd, ChildExecutionQueueCounts, ChildExecutionQueueWatch };
+export type { QueueClaimFairness, QueuedChildExecution };
+import type { QueuedChildExecution } from "./queued-child-execution.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-
-/** One queued child execution, as the queue keeps it (#333 PR 2). */
-export interface QueuedChildExecution {
-  /** The tenant of its tree. */
-  readonly tenantId: string;
-  /** The child's own execution id. */
-  readonly executionId: string;
-  /** The root of its tree. */
-  readonly rootExecutionId: string;
-  /** The execution that launched it. */
-  readonly parentExecutionId: string;
-  /** The application's workflow whose tree it is (its root's): how a worker finds the child's graph. */
-  readonly rootWorkflow: string;
-  /** The child workflow's `name`. */
-  readonly workflow: string;
-  /** Its level in the tree, from 2: the deepest are claimed first. */
-  readonly depth: number;
-  /** `Queued` → `Running` (claimed) → `Paused` (waiting for an answer) or `Answered` / `Failed`. */
-  readonly status: ExecutionRecordStatus;
-  /** What the worker runs it with (framework data, JSON): its first state, thread and parents. */
-  readonly run: string;
-  /** When its parent queued it (the framework's clock). */
-  readonly queuedAt: Date;
-  /** The instance that claimed it (`applicationContext.instanceId`). */
-  readonly instanceId?: string | undefined;
-  /** When it was claimed. */
-  readonly claimedAt?: Date | undefined;
-  /** When it ended. */
-  readonly endedAt?: Date | undefined;
-  /** A failed child's error (framework data, JSON: the names, codes and messages of its chain). */
-  readonly failure?: string | undefined;
-  /** Where it runs (#1286); absent = any worker claims it. An `IsolatedWorker` row is never claimed by the general workers. */
-  readonly placement?: ChildPlacement | undefined;
-  /**
-   * The instance that must not claim it (#1286, `OtherWorker`): the one that queued it. A claim by this
-   * instance skips the row; kept across a requeue.
-   */
-  readonly excludeInstanceId?: string | undefined;
-  /**
-   * The build that queued it (#1465, ADR-0043): its `buildId`, the hash of its resume snapshot, its rank, and where the
-   * child was launched from — `entryKey`, `"${rootWorkflow}:${parentWorkflow}:${launchingNode}"`. A claim by another build
-   * takes the row only when it may continue it (`ChildClaimEligibility`). Absent on a row queued by an instance that
-   * has no build (a store of its own written before the build store): it is claimed as before.
-   */
-  readonly buildId?: string | undefined;
-  readonly snapshotHash?: string | undefined;
-  readonly buildSequence?: number | undefined;
-  readonly entryKey?: string | undefined;
-}
 
 /**
  * Infrastructure (#333 PR 2, ADR-0022): the queue of child executions launched with
@@ -101,10 +57,14 @@ export abstract class ChildExecutionQueueRepository {
    * instance: `Running`, with its `instanceId` and `claimedAt`. Atomic: a child is claimed once.
    * Skips a row whose `excludeInstanceId` is this instance (`OtherWorker`, #1286) and a row whose
    * `placement` is `IsolatedWorker` (its own process claims it, #1286b). With `eligibility` (#1465) it skips every
-   * row the claiming build may not continue — in the same atomic step, so of two builds the one that may takes it.
+   * row the claiming build may not continue — in the same atomic step, so of two builds the one that may takes it. With
+   * `fairness` (#1616) the deepest still goes first, then the tenant its strategy serves, then the longest waiting; a row whose
+   * tenant is at `maxConcurrentPerTenant` (its `Running` roots and children together) or in `excludeTenantIds` is skipped, in the
+   * same atomic step: a row the build or the cap skips never charges its tenant.
    */
   abstract claimFirstByStatusQueuedOrderByDepthDesc(
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined>;
   /**
    * The `Queued` children with `placement` `IsolatedWorker`, the deepest first, then the longest
@@ -168,6 +128,11 @@ export abstract class ChildExecutionQueueRepository {
    * a child queued in this process wakes the claimer at once, any other at the sweep.
    */
   watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
+  /**
+   * How many tenants have a `Queued` or `Running` row in this store's queues, roots and children together (#1616): what
+   * `agboss.cluster.queue.tenants_active` reports — a number, never a tenant. Optional: a store without it reports none.
+   */
+  countActiveTenants?(): Promise<number>;
 }
 
 /**
@@ -226,14 +191,17 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   claimFirstByStatusQueuedOrderByDepthDesc(
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
-    const [first] = generalClaimable(
+    const now = this.clock.now();
+    const queued = generalClaimable(
       this.database.childQueue.values(),
       this.applicationContext.instanceId,
       eligibility,
     );
+    const first = fairlyClaimed(this.database, queued, (row) => row.depth, { fairness, now });
     if (first === undefined) return Promise.resolve(undefined);
-    const claimed = claimedRow(first, this.applicationContext.instanceId, this.clock.now());
+    const claimed = claimedRow(first, this.applicationContext.instanceId, now);
     this.database.childQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);
     return Promise.resolve(claimed);
   }
@@ -305,6 +273,10 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   countByStatus(): Promise<ChildExecutionQueueCounts> {
     return Promise.resolve(queueCountsOf(this.database.childQueue.values()));
+  }
+
+  countActiveTenants(): Promise<number> {
+    return Promise.resolve(activeTenantsIn(this.database));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

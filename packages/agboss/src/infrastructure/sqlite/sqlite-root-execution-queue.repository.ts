@@ -19,10 +19,13 @@ import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "../roo
 import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
+import { rootOf } from "./sqlite-root-queue-rows.js";
 import { savedRoot } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
 import { withdrawnOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
+import { activeTenantCount } from "./sqlite-tenant-queue-state.js";
+import { claimedRootOf } from "./sqlite-root-queue-claim.js";
+import type { QueueClaimFairness } from "../tenant-fairness.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -69,36 +72,17 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   claimNextQueued(
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedRootExecution | undefined> {
-    const { database } = this.connection;
-    const eligible = eligibleRootSql(eligibility);
-    const skipped = codecs === undefined ? undefined : unreadRootSql(codecs, "q");
-    const at = this.clock.now().getTime();
     const { instanceId } = this.applicationContext;
-    const claimed = this.connection.transaction((): QueuedRootExecution | undefined => {
-      const row = database
-        .prepare(
-          `SELECT * FROM root_execution_queue q WHERE status = ? AND erased = 0${eligible.sql}${
-            skipped === undefined ? "" : ` AND NOT ${skipped.sql}`
-          } ORDER BY queued_at, execution_id LIMIT 1`,
-        )
-        .get(ExecutionRecordStatus.Queued, ...eligible.params, ...(skipped?.params ?? []));
-      if (row === undefined) return undefined;
-      const root = rootOf(row);
-      database
-        .prepare(
-          `UPDATE root_execution_queue SET status = ?, instance_id = ?, claimed_at = ?
-           WHERE tenant_id = ? AND execution_id = ?`,
-        )
-        .run(ExecutionRecordStatus.Running, instanceId, at, root.tenantId, root.executionId);
-      return {
-        ...root,
-        status: ExecutionRecordStatus.Running,
-        instanceId,
-        claimedAt: new Date(at),
-      };
-    });
-    return Promise.resolve(claimed);
+    const claim = { eligibility, codecs, fairness, at: this.clock.now().getTime(), instanceId };
+    return Promise.resolve(
+      this.connection.transaction(() => claimedRootOf(this.connection.database, claim)),
+    );
+  }
+
+  override countActiveTenants(): Promise<number> {
+    return Promise.resolve(activeTenantCount(this.connection.database));
   }
 
   override codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked> {

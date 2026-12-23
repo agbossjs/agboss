@@ -134,15 +134,6 @@ export function erasedExecutionStreams(
   };
 }
 
-/** The queued children. */
-export function erasedChildQueue(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
-  const isIn = inScopeOf(database, scope);
-  return {
-    ...none(),
-    erased: { child_execution_queue: deleted(database.childQueue, (_key, row) => row, isIn) },
-  };
-}
-
 /** The mesh requests: tenant-keyed, so a tenant erasure reaches them and an owner's or a thread's does not. */
 export function erasedMeshRequests(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
   if (scope.kind !== ErasureKind.Tenant) return { ...none(), notSelected: ["mesh_requests"] };

@@ -138,7 +138,7 @@ describe.each([
 
     expect(done.erased).toStrictEqual({ root_execution_queue: 1 });
     expect(done.tombstoned).toStrictEqual({ root_execution_queue: 3 });
-    expect(done.notSelected).toStrictEqual([]);
+    expect(done.notSelected).toStrictEqual(["tenant_queue_state"]);
     expect(await rowOf(stack, "plain-queued")).toBeUndefined();
     for (const id of ["keyed-queued", "keyed-running", "keyed-answered"]) {
       const row = await rowOf(stack, id);

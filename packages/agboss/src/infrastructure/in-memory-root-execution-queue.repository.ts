@@ -10,6 +10,7 @@ import {
   claimableIn,
   codecBlockedIn,
   enqueuedIn,
+  releasedPinnedIn,
   withdrawnOfThreadIn,
   withdrawnRootIn,
 } from "./in-memory-root-queue-ops.js";
@@ -28,6 +29,8 @@ import {
   type QueuedRootExecution,
 } from "./root-execution-queue.repository.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
+import { activeTenantsIn, fairlyClaimed } from "./in-memory-tenant-queue.js";
+import type { QueueClaimFairness } from "./tenant-fairness.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
 /** Whether the key of an in-memory row is one of a queued row the claim may take. */
@@ -76,11 +79,14 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   claimNextQueued(
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedRootExecution | undefined> {
     return stepOf(() => {
-      const [first] = claimableIn(this.database, eligibility, codecs).sort(rootClaimOrder);
+      const now = this.clock.now();
+      const queued = claimableIn(this.database, eligibility, codecs).sort(rootClaimOrder);
+      const first = fairlyClaimed(this.database, queued, () => 1, { fairness, now });
       if (first === undefined) return undefined;
-      const claimed = claimedRoot(first, this.applicationContext.instanceId, this.clock.now());
+      const claimed = claimedRoot(first, this.applicationContext.instanceId, now);
       this.database.rootQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);
       return claimed;
     });
@@ -163,17 +169,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    return stepOf(() => {
-      let count = 0;
-      for (const [key, root] of [...this.database.rootQueue]) {
-        if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
-          continue;
-        count += 1;
-        if (root.isShadowDryRun === true) this.database.rootQueue.delete(key);
-        else this.database.rootQueue.set(key, { ...root, targetBuildId: undefined });
-      }
-      return count;
-    });
+    return stepOf(() => releasedPinnedIn(this.database, experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
@@ -208,6 +204,10 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
 
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(rootCountsOf(this.database.rootQueue.values()));
+  }
+
+  override countActiveTenants(): Promise<number> {
+    return Promise.resolve(activeTenantsIn(this.database));
   }
 
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {

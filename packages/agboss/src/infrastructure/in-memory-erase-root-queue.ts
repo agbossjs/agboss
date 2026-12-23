@@ -2,6 +2,7 @@ import type { ErasureScope, StoreErasure } from "./execution-erasure.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";
+import { erasedTenantQueueState } from "./in-memory-tenant-queue.js";
 
 /**
  * The queued roots (#1614): a row with a business key is tombstoned — its payload goes, `erased` is raised, the key stays so a
@@ -30,10 +31,11 @@ export function erasedRootQueue(database: InMemoryDatabase, scope: ErasureScope)
       tombstoned += 1;
     }
   }
+  const state = erasedTenantQueueState(database, scope);
   return {
-    erased: { root_execution_queue: erased },
+    erased: { root_execution_queue: erased, ...state.erased },
     tombstoned: { root_execution_queue: tombstoned },
     cleared: {},
-    notSelected: [],
+    notSelected: state.notSelected,
   };
 }

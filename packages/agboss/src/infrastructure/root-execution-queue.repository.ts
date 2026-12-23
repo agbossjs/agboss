@@ -6,6 +6,9 @@ import {
   type RunningRootPage,
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
+import type { QueueClaimFairness } from "./tenant-fairness.js";
+
+export type { QueueClaimFairness };
 
 export type { EnqueueRootOutcome, RootClaimEligibility, RootExecutionQueueCounts, RunningRootPage };
 export type { CodecBlocked, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
@@ -30,7 +33,7 @@ export interface QueuedRootExecution {
    * `{ input, contexts, deadlineAt?, inboundMesh?, traceparent? }`; `null` once an erasure tombstoned the row.
    */
   readonly payload: string | null;
-  /** The tenant's weight in a fair claim (#1616); `1` until then. */
+  /** The tenant's weight in a `TenantWeighted` claim (#1616): its `TenantContext.weight` when queued, kept in the row; `1` by default. */
   readonly tenantWeight: number;
   readonly queuedAt: Date;
   /** The instance that claimed it (`applicationContext.instanceId`). */
@@ -92,11 +95,15 @@ export abstract class RootExecutionQueueRepository {
   /**
    * Claims the longest-waiting `Queued` root for this instance: `Running`, with its `instanceId` and `claimedAt`.
    * Atomic: a root is claimed once. With `eligibility` (#1465 R11) it skips every row the claiming build may not start; with
-   * `codecs` (#1689) every row whose payload codec the claimer cannot read, and the later rows of that row's thread.
+   * `codecs` (#1689) every row whose payload codec the claimer cannot read, and the later rows of that row's thread. With
+   * `fairness` (#1616) the tenant is chosen by its strategy instead of the longest wait, and a row whose tenant is at
+   * `maxConcurrentPerTenant` (its `Running` roots and children together) or in `excludeTenantIds` is skipped — in the same atomic
+   * step, so a row the build or the cap skips never charges its tenant.
    */
   abstract claimNextQueued(
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedRootExecution | undefined>;
   /**
    * The rows `claimNextQueued` skips for `codecs` (#1689): `count` of the `Queued` rows it passes over — the unread ones and the
@@ -150,6 +157,11 @@ export abstract class RootExecutionQueueRepository {
    * names no root, a wake-up lost costs at most one sweep. Optional: a store without it is never woken from outside.
    */
   watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
+  /**
+   * How many tenants have a `Queued` or `Running` row in this store's queues, roots and children together (#1616): what
+   * `agboss.cluster.queue.tenants_active` reports — a number, never a tenant. Optional: a store without it reports none.
+   */
+  countActiveTenants?(): Promise<number>;
   /** Tells the workers a root was queued (PostgreSQL `NOTIFY`): called after `enqueue`. Optional. */
   notifyWorkAvailable?(): Promise<void>;
 }

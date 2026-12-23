@@ -30,10 +30,12 @@ export const CHILD_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS child_execution_qu
   depth INTEGER NOT NULL, status TEXT NOT NULL, run TEXT NOT NULL, queued_at INTEGER NOT NULL,
   instance_id TEXT, claimed_at INTEGER, ended_at INTEGER, failure TEXT,
   placement TEXT, exclude_instance_id TEXT,
-  build_id TEXT, snapshot_hash TEXT, build_sequence INTEGER, entry_key TEXT,
+  build_id TEXT, snapshot_hash TEXT, build_sequence INTEGER, entry_key TEXT, tenant_weight INTEGER,
   PRIMARY KEY (tenant_id, execution_id));
 CREATE INDEX IF NOT EXISTS child_execution_queue_claims
-  ON child_execution_queue (status, depth DESC, queued_at);`;
+  ON child_execution_queue (status, depth DESC, queued_at);
+CREATE INDEX IF NOT EXISTS child_execution_queue_running
+  ON child_execution_queue (tenant_id) WHERE status = 'running';`;
 
 /**
  * The durable queue of root executions (#1614, `RootExecutionQueueRepository`): one row per accepted root, its payload
@@ -57,7 +59,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS root_execution_queue_slot
 CREATE INDEX IF NOT EXISTS root_execution_queue_claims
   ON root_execution_queue (status, tenant_id, queued_at);
 CREATE INDEX IF NOT EXISTS root_execution_queue_thread
-  ON root_execution_queue (tenant_id, thread_id, status);`;
+  ON root_execution_queue (tenant_id, thread_id, status);
+CREATE INDEX IF NOT EXISTS root_execution_queue_running
+  ON root_execution_queue (tenant_id) WHERE status = 'running';`;
+
+/**
+ * What the two queues keep of each tenant for the fair claim (#1616): its virtual time and how many claims it made. A pure addition
+ * to a file a 0.1.3 build opens — `CREATE … IF NOT EXISTS`, no stamp change — and a build that does not know it never reads it.
+ */
+export const TENANT_QUEUE_STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS tenant_queue_state (
+  tenant_id TEXT NOT NULL PRIMARY KEY, virtual_time REAL NOT NULL,
+  claimed_total INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);`;
 
 /**
  * The execution streams (#1613): a head per tree (the ring buffer's first and last sequence, whether the tree ended, when its

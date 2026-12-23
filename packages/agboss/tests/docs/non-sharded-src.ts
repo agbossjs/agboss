@@ -284,6 +284,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/data-map-builders.ts",
       "src/infrastructure/store-data-maps.ts",
       "src/infrastructure/service-data-maps.ts",
+      "src/infrastructure/queue-state-data-map.ts",
       "src/infrastructure/execution-stream-data-map.ts",
       "src/describe/data-map.ts",
       "src/rag/rag-data-map.ts",
@@ -2170,6 +2171,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/root-execution-queue.repository.ts",
       "src/infrastructure/root-queue-results.ts",
     ],
+  ),
+  ...reviewed(
+    "the type of a queued child (#333): one interface, moved out of `child-execution-queue.repository.ts` as it was to keep it under the line limit and re-exported there; no logic — the compiler checks every use, and the contract suites run on both stores",
+    ["src/infrastructure/queued-child-execution.ts"],
   ),
   ...reviewed(
     "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait, and the orphan look's wake maps by workflow; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",

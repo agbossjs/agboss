@@ -140,3 +140,16 @@ export function codecBlockedIn(
   const { unread, waiting } = skippedForCodecs([...database.rootQueue.values()], codecs);
   return { count: unread.length + waiting.length, rows: unread.slice(0, limit) };
 }
+
+/** The queued roots of an aborted experiment (#1665): a shadow fork is removed, any other loses its build pin; how many. */
+export function releasedPinnedIn(database: InMemoryDatabase, experimentId: string): number {
+  let count = 0;
+  for (const [key, root] of [...database.rootQueue]) {
+    if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
+      continue;
+    count += 1;
+    if (root.isShadowDryRun === true) database.rootQueue.delete(key);
+    else database.rootQueue.set(key, { ...root, targetBuildId: undefined });
+  }
+  return count;
+}

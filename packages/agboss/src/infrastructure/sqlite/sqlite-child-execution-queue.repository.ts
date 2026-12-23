@@ -21,6 +21,13 @@ import type { ChildClaimEligibility } from "../child-claim.js";
 import { ChildPlacement } from "../../flow/child-placement.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import {
+  activeTenantCount,
+  chargedTenant,
+  fairFilterSql,
+  fairOrderSql,
+} from "./sqlite-tenant-queue-state.js";
+import type { QueueClaimFairness } from "../tenant-fairness.js";
 
 /**
  * `ChildExecutionQueueRepository` on the application's SQLite file (#333 PR 2): one row per queued
@@ -70,27 +77,38 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
 
   claimFirstByStatusQueuedOrderByDepthDesc(
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
     const { database } = this.connection;
     const eligible = eligibleSql(eligibility);
     const now = this.clock.now().getTime();
+    const fair = fairFilterSql(fairness, "q");
+    const order = fairOrderSql(fairness, now, "q", { depth: "q.depth DESC", base: "q.queued_at" });
     const { instanceId } = this.applicationContext;
     const claimed = this.connection.transaction((): QueuedChildExecution | undefined => {
       const row = database
         .prepare(
-          `SELECT * FROM child_execution_queue WHERE status = ?
+          `SELECT * FROM child_execution_queue q WHERE status = ?
              AND (placement IS NULL OR placement <> ?)
-             AND (exclude_instance_id IS NULL OR exclude_instance_id <> ?)${eligible.sql}
-           ORDER BY depth DESC, queued_at LIMIT 1`,
+             AND (exclude_instance_id IS NULL OR exclude_instance_id <> ?)${eligible.sql}${fair.sql}
+           ${order.sql} LIMIT 1`,
         )
         .get(
           ExecutionRecordStatus.Queued,
           ChildPlacement.IsolatedWorker,
           instanceId,
           ...eligible.params,
+          ...fair.params,
+          ...order.params,
         );
       if (row === undefined) return undefined;
       const child = childOf(row);
+      chargedTenant(
+        database,
+        { tenantId: child.tenantId, weight: child.tenantWeight },
+        fairness,
+        now,
+      );
       database
         .prepare(
           `UPDATE child_execution_queue SET status = ?, instance_id = ?, claimed_at = ?
@@ -171,6 +189,10 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
       .prepare("DELETE FROM child_execution_queue WHERE tenant_id = ? AND root_execution_id = ?")
       .run(tenantId, rootExecutionId);
     return Promise.resolve();
+  }
+
+  override countActiveTenants(): Promise<number> {
+    return Promise.resolve(activeTenantCount(this.connection.database));
   }
 
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
