@@ -31,6 +31,7 @@ export type EraseStores = Pick<
   | "fencedEffects"
   | "outboundCalls"
   | "executionStreams"
+  | "experiments"
   | "actorKeyring"
 >;
 
@@ -73,6 +74,7 @@ const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): Eras
     fencedEffects: surface.fencedEffects,
     outboundCalls: surface.outboundCalls,
     executionStreams: surface.executionStreams,
+    experiments: surface.experiments,
     auditLog: surface.auditLog,
   },
   control: executionControlOf(app()),

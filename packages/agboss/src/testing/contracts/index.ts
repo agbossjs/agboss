@@ -49,6 +49,7 @@ export {
 } from "./execution-lease-cluster.contract.js";
 export { executionAuditLogContract } from "./execution-audit-log.contract.js";
 export { executionStreamContract } from "./execution-stream.contract.js";
+export { experimentContract } from "./experiment.contract.js";
 export { executionRecordContract } from "./execution-record.contract.js";
 export {
   fencedEffectContract,

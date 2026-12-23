@@ -129,6 +129,15 @@ export const SHARDS = {
       "src/http/{execution-sse-frames,execution-sse-serve}.ts",
     ],
   },
+  // #1665: online experiments — the ring, the statistics, the stores with their sticky pins
+  experiments: {
+    configFile: "vitest.mutation-experiments.config.ts",
+    mutate: [
+      "src/experiments/types.ts",
+      "src/infrastructure/{experiment.repository,in-memory-experiment.repository,experiment-query}.ts",
+      "src/infrastructure/sqlite/{sqlite-experiment.repository,sqlite-experiment-rows}.ts",
+    ],
+  },
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
   "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),

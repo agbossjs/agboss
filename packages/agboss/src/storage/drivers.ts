@@ -19,6 +19,7 @@ import {
   SqliteExecutionLeaseRepository,
 } from "../infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteExecutionStreamRepository } from "../infrastructure/sqlite/sqlite-execution-stream.repository.js";
+import { SqliteExperimentRepository } from "../infrastructure/sqlite/sqlite-experiment.repository.js";
 import { SqliteExecutionHistoryRepository } from "../infrastructure/sqlite/sqlite-execution-history.repository.js";
 import { SqliteExecutionRecordRepository } from "../infrastructure/sqlite/sqlite-execution-record.repository.js";
 import { SqliteExecutionTreeRepository } from "../infrastructure/sqlite/sqlite-execution-tree.repository.js";
@@ -65,6 +66,7 @@ export const SQLITE_STORES = [
   SqliteExecutionAuditLogRepository,
   SqliteOutboundCallRepository,
   SqliteExecutionStreamRepository,
+  SqliteExperimentRepository,
 ] as const;
 
 const sqlite = (

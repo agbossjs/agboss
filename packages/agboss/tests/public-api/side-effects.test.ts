@@ -151,8 +151,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
+ * 1,960 at #1665 (the root loads about 1,943 here): the experiment store — its contract, in-memory and SQLite stores, their
+ * rows, query helpers, data map and the experiment types and record schema, nine modules; the ring and the statistics of the
+ * next parts are loaded on first use.
  */
-const MODULE_BUDGET = 1_940;
+const MODULE_BUDGET = 1_960;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

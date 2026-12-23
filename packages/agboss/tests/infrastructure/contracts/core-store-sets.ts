@@ -12,6 +12,7 @@ import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";
 import { InMemoryExecutionStreamRepository } from "../../../src/infrastructure/execution-stream.repository.js";
+import { InMemoryExperimentRepository } from "../../../src/infrastructure/in-memory-experiment.repository.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryMeshRequestRepository } from "../../../src/infrastructure/mesh-request.repository.js";
 import { InMemoryA2ATaskRepository } from "../../../src/infrastructure/in-memory-a2a-task.repository.js";
@@ -28,6 +29,7 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteExecutionRecordRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-record.repository.js";
 import { SqliteExecutionStreamRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-stream.repository.js";
+import { SqliteExperimentRepository } from "../../../src/infrastructure/sqlite/sqlite-experiment.repository.js";
 import { SqliteExecutionTreeRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-tree.repository.js";
 import { SqliteMeshRequestRepository } from "../../../src/infrastructure/sqlite/sqlite-mesh-request.repository.js";
 import { SqliteA2ATaskRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
@@ -92,6 +94,7 @@ export const inMemoryStores = (): StoreSet => ({
   executionStream: inMemoryTarget(
     ({ database }) => new InMemoryExecutionStreamRepository(database),
   ),
+  experiment: inMemoryTarget(({ database }) => new InMemoryExperimentRepository(database)),
   executionTree: inMemoryTarget(({ database }) => new InMemoryExecutionTreeRepository(database)),
   fencedEffect: inMemoryTarget(inMemoryFencedEffects(false)),
   meshRequest: inMemoryTarget(({ database }) => new InMemoryMeshRequestRepository(database)),
@@ -150,6 +153,7 @@ export const sqliteStores = (): StoreSet => ({
   executionStream: sqliteTarget(
     ({ connection }) => new SqliteExecutionStreamRepository(connection()),
   ),
+  experiment: sqliteTarget(({ connection }) => new SqliteExperimentRepository(connection())),
   executionTree: sqliteTarget(({ connection }) => new SqliteExecutionTreeRepository(connection())),
   fencedEffect: sqliteTarget(sqliteFencedEffects),
   meshRequest: sqliteTarget(({ connection }) => new SqliteMeshRequestRepository(connection())),

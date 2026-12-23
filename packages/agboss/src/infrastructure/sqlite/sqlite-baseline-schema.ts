@@ -5,6 +5,7 @@ import {
   STEP_INDEX,
   UNREADABLE_STEP_INDEX,
 } from "./sqlite-checkpoint-rows.js";
+import { EXPERIMENT_SCHEMA } from "./sqlite-experiment-rows.js";
 import { DIRECT_SCHEMA } from "./sqlite-a2a-direct-message-rows.js";
 import { SCHEMA as A2A_TASKS_SCHEMA } from "./sqlite-a2a-task-rows.js";
 import { STATUS_TRANSITIONS_SCHEMA } from "../../turns/index.js";
@@ -62,6 +63,8 @@ const BASELINE_DDL: readonly string[] = [
   EXECUTION_TREE_SCHEMA,
   // #1613: pure additions, so a 0.1.3 file opens with no stamp change (online-safe, #1617)
   EXECUTION_STREAM_SCHEMA,
+  // #1665: pure additions again (the experiments and their sticky pins)
+  EXPERIMENT_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
@@ -119,6 +122,8 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
+  "agboss_experiment_sticky_pins",
+  "agboss_experiments",
   "agboss_tree_fences",
   "checkpoint_writes",
   "checkpoints",

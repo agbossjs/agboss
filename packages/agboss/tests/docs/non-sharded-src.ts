@@ -285,6 +285,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/store-data-maps.ts",
       "src/infrastructure/service-data-maps.ts",
       "src/infrastructure/execution-stream-data-map.ts",
+      "src/infrastructure/experiment-data-map.ts",
       "src/describe/data-map.ts",
       "src/rag/rag-data-map.ts",
       "src/rag/sqlite-fts-data-map.ts",
@@ -1297,6 +1298,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "wiring moved out of `createWorkflowDeps` for the line limit: a workflow's components at start and the budgets the container makes lazily; no decision of its own; covered by tests/llm/feature-record.test.ts",
     ["src/app/components-and-budgets.ts"],
   ),
+  ...reviewed(
+    "the experiment record's types and its stored schema (#1665): interfaces with no code, and the zod schema the stores read a stored document back through — a value of the wrong type is StoreError.UnreadableRecord there; no spend, lease or routing decision; covered by tests/experiments/experiment-store-units.test.ts and the experiment contract",
+    ["src/experiments/record.ts", "src/experiments/record-schema.ts"],
+  ),
   ...reviewed("a polyfill", ["src/polyfills/**"]),
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [
@@ -1310,6 +1315,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/error-types.ts",
     "src/public/features.ts",
     "src/public/execution-stream.ts",
+    "src/public/experiments.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
     "src/public/flow-types.ts",

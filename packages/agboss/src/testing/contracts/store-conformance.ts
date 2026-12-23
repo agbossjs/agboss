@@ -5,6 +5,7 @@ import type { RootExecutionQueueRepository } from "../../infrastructure/root-exe
 import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
 import type { ExecutionStreamRepository } from "../../infrastructure/execution-stream.repository.js";
+import type { ExperimentRepository } from "../../infrastructure/experiment.repository.js";
 import type { ExecutionAuditLogRepository } from "../../infrastructure/execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import type { ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
@@ -20,6 +21,7 @@ import { costLedgerContract } from "./cost-ledger.contract.js";
 import { executionHistoryContract } from "./execution-history.contract.js";
 import { executionAuditLogContract } from "./execution-audit-log.contract.js";
 import { executionStreamContract } from "./execution-stream.contract.js";
+import { experimentContract } from "./experiment.contract.js";
 import { executionLeaseContract } from "./execution-lease.contract.js";
 import { executionRecordContract } from "./execution-record.contract.js";
 import { executionTreeContract } from "./execution-tree.contract.js";
@@ -73,6 +75,8 @@ export interface StoreSet {
   readonly executionAuditLog?: StoreEntry<ExecutionAuditLogRepository>;
   readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
   readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
+  /** The online experiments and their sticky pins (#1665). */
+  readonly experiment?: StoreEntry<ExperimentRepository>;
   readonly executionTree?: StoreEntry<ExecutionTreeRepository>;
   readonly fencedEffect?: StoreEntry<FencedEffectTarget>;
   readonly meshRequest?: StoreEntry<MeshRequestRepository>;
@@ -172,6 +176,10 @@ const each = <TStore>(
   return target;
 };
 
+/** The names of the contracts a set gives a store of. */
+const claimedOf = (stores: StoreSet): string[] =>
+  Object.entries(stores).flatMap(([key, store]) => (store === undefined ? [] : [key]));
+
 /**
  * Runs, in its own vitest file, every contract `options.stores` claims and the store set's
  * cases; throws `StoreConformanceError` for a set whose fencing contracts do not hold together.
@@ -179,9 +187,7 @@ const each = <TStore>(
 export function storeConformance(options: StoreConformanceOptions): void {
   const set = options;
   const { stores, without = [] } = set;
-  const claimed = Object.entries(stores).flatMap(([key, store]) =>
-    store === undefined ? [] : [key],
-  );
+  const claimed = claimedOf(stores);
   checkStoreSet({ name: set.name, claimed, without, interleavings: set.interleavings });
   each(set, stores.checkpointSaver, checkpointSaverContract);
   each(set, stores.childExecutionQueue, childExecutionQueueContract);
@@ -192,6 +198,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   each(set, stores.executionAuditLog, executionAuditLogContract);
   each(set, stores.executionRecord, executionRecordContract);
   each(set, stores.executionStream, executionStreamContract);
+  each(set, stores.experiment, experimentContract);
   each(set, stores.executionTree, executionTreeContract);
   // the set's own suite shows an opt-out (#543): its contracts do not show it again
   const fencing = optOutOf(set, false);

@@ -79,6 +79,7 @@ export const TIMEOUTS_MS = {
   logging: 120_000,
   tracing: 120_000,
   "execution-stream": 120_000,
+  experiments: 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
   "ledger-run": 120_000,

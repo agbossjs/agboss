@@ -1,3 +1,4 @@
+import type { ExperimentRecord, StickyPin } from "../experiments/record.js";
 import {
   cancelFencedOf,
   erasedFencedOf,
@@ -96,6 +97,10 @@ export class InMemoryDatabase {
   readonly executionStreams = new Map<string, InMemoryStream>();
   /** Who is woken when a tree's stream moves (#1613, `watchTree`), by `tenantId` + `rootExecutionId`. */
   readonly executionStreamWatchers = new Map<string, Set<() => void>>();
+  /** The online experiments (#1665) by id. */
+  readonly experiments = new Map<string, ExperimentRecord>();
+  /** The sticky assignments of experiments (#1665) by their key (`pinKeyOf`). */
+  readonly experimentPins = new Map<string, StickyPin>();
   /** The audit log (#501), in the order saved. */
   readonly executionAuditLog: ExecutionAuditEventRecord[] = [];
   /** The intents of calls that leave the system (#505), by scope, idempotency key and name, in the order recorded. */

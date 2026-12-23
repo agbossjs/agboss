@@ -48,6 +48,8 @@ import {
   ExecutionStreamRepository,
   InMemoryExecutionStreamRepository,
 } from "./execution-stream.repository.js";
+import { ExperimentRepository } from "./experiment.repository.js";
+import { InMemoryExperimentRepository } from "./in-memory-experiment.repository.js";
 import { OutboundCallRepository } from "./outbound-call.repository.js";
 import { InMemoryOutboundCallRepository } from "./in-memory-outbound-call.repository.js";
 import { Idempotency } from "../app/idempotency.js";
@@ -87,6 +89,7 @@ export const INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class,
   [ExecutionAuditLogRepository, InMemoryExecutionAuditLogRepository],
   [OutboundCallRepository, InMemoryOutboundCallRepository],
   [ExecutionStreamRepository, InMemoryExecutionStreamRepository],
+  [ExperimentRepository, InMemoryExperimentRepository],
   // #899: how a file is transcribed for a model — the built-in calls the agent's vision model
   [FileTranscriber, ModelFileTranscriber],
   // #899: how a file is redacted — the built-in calls the agent's vision model for an image's regions
@@ -222,6 +225,8 @@ export interface Infrastructure {
   readonly outboundCalls: OutboundCallRepository;
   /** The executions' streams (#1613): the timeline of each tree, readable from any instance. */
   readonly executionStreams: ExecutionStreamRepository;
+  /** The online experiments and their sticky assignments (#1665, ADR-0048). */
+  readonly experiments: ExperimentRepository;
   /**
    * What the holders of leases take and renew them in, and their timers (the background renewal,
    * the local expiry) sleep on — a test's `leases.freeze` gate (#471); absent = `executionLeases` on
@@ -271,6 +276,7 @@ export const infrastructureOf = (
   auditLog: resolve(ExecutionAuditLogRepository) as ExecutionAuditLogRepository,
   outboundCalls: resolve(OutboundCallRepository) as OutboundCallRepository,
   executionStreams: resolve(ExecutionStreamRepository) as ExecutionStreamRepository,
+  experiments: resolve(ExperimentRepository) as ExperimentRepository,
 });
 
 export { reusableInfrastructure } from "./reusable-infrastructure.js";
