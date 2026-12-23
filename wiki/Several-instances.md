@@ -46,6 +46,7 @@ a **PostgreSQL** and a **MongoDB** one ([below](#postgresql--several-instances-o
 | `MeshRequestRepository`     | `SqliteMeshRequestRepository`     | `mesh_requests`                   |
 | `ExecutionHistoryRepository` | `SqliteExecutionHistoryRepository` | `execution_history` ([Execution history](Execution-history)) |
 | `ChildExecutionQueueRepository` | `SqliteChildExecutionQueueRepository` | `child_execution_queue` ([below](#children-on-any-instance-333)) |
+| `ScheduleRepository` | `SqliteScheduleRepository` | `agboss_schedules`, `agboss_schedule_fires` ([Schedules](Schedules)): one instance at a time evaluates a schedule |
 | `OutboundCallRepository` | `SqliteOutboundCallRepository` | `outbound_calls`, and the idempotent write's marks ([below](#calls-that-leave-the-system-505)) |
 
 Every row carries the tenant (#261): the threads and the records `tenant_id`, `paused_executions`

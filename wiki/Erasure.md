@@ -160,3 +160,5 @@ not offered; the SQLite file is the proof for the core.
 ## The execution stream (#1613)
 
 `ExecutionStreamRepository` keeps one timeline of events per execution tree. Its two collections, `execution_stream_heads` and `execution_stream_events`, are deleted by tenant, owner, thread and root; the event is masked before it is kept and carries no actor, so an actor's anonymisation never rewrites a stream row. Every write and every read looks at the tree's `erased_at` inside its own step and fails with `ExecutionError.Erased`, so a writer frozen across an erasure leaves nothing in the raw rows.
+
+`ScheduleRepository` (#1615) keeps two collections. A row of `agboss_schedule_fires` goes with the tree it started. A row of `agboss_schedules` belongs to a tenant, so only a tenant's erasure reaches it: the operator's pause reason is cleared, and the schedule is paused for good with `erased_at` set. It cannot be resumed, and a deployment that declares it for the same tenant leaves it erased; an erasure of an owner or a thread names the collection in `notSelected`.

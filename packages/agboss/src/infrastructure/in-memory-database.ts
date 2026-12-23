@@ -24,6 +24,8 @@ import type { QueuedChildExecution } from "./child-execution-queue.repository.js
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
 import type { InMemoryStream } from "./execution-stream.repository.js";
+import type { InMemoryScheduleFire } from "./in-memory-schedule.repository.js";
+import type { ScheduleRow } from "./schedule-row.js";
 import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
@@ -96,6 +98,10 @@ export class InMemoryDatabase {
   readonly executionStreams = new Map<string, InMemoryStream>();
   /** Who is woken when a tree's stream moves (#1613, `watchTree`), by `tenantId` + `rootExecutionId`. */
   readonly executionStreamWatchers = new Map<string, Set<() => void>>();
+  /** The schedules (#1615) by application and name: the row and its claim. */
+  readonly schedules = new Map<string, ScheduleRow>();
+  /** The slots that fired (#1615), by application, schedule and slot. */
+  readonly scheduleFires = new Map<string, InMemoryScheduleFire>();
   /** The audit log (#501), in the order saved. */
   readonly executionAuditLog: ExecutionAuditEventRecord[] = [];
   /** The intents of calls that leave the system (#505), by scope, idempotency key and name, in the order recorded. */

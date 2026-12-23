@@ -4,6 +4,7 @@ import type { ChildExecutionQueueRepository } from "../../infrastructure/child-e
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
+import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
 import type { ExecutionStreamRepository } from "../../infrastructure/execution-stream.repository.js";
 import type { ExecutionAuditLogRepository } from "../../infrastructure/execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
@@ -19,6 +20,7 @@ import { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 import { costLedgerContract } from "./cost-ledger.contract.js";
 import { executionHistoryContract } from "./execution-history.contract.js";
 import { executionAuditLogContract } from "./execution-audit-log.contract.js";
+import { scheduleContract } from "./schedule.contract.js";
 import { executionStreamContract } from "./execution-stream.contract.js";
 import { executionLeaseContract } from "./execution-lease.contract.js";
 import { executionRecordContract } from "./execution-record.contract.js";
@@ -73,6 +75,7 @@ export interface StoreSet {
   readonly executionAuditLog?: StoreEntry<ExecutionAuditLogRepository>;
   readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
   readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
+  readonly schedule?: StoreEntry<ScheduleRepository>;
   readonly executionTree?: StoreEntry<ExecutionTreeRepository>;
   readonly fencedEffect?: StoreEntry<FencedEffectTarget>;
   readonly meshRequest?: StoreEntry<MeshRequestRepository>;
@@ -192,6 +195,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   each(set, stores.executionAuditLog, executionAuditLogContract);
   each(set, stores.executionRecord, executionRecordContract);
   each(set, stores.executionStream, executionStreamContract);
+  each(set, stores.schedule, scheduleContract);
   each(set, stores.executionTree, executionTreeContract);
   // the set's own suite shows an opt-out (#543): its contracts do not show it again
   const fencing = optOutOf(set, false);

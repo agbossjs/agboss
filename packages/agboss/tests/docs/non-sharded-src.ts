@@ -289,6 +289,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/store-data-maps.ts",
       "src/infrastructure/service-data-maps.ts",
       "src/infrastructure/execution-stream-data-map.ts",
+      "src/infrastructure/schedule-data-map.ts",
       "src/describe/data-map.ts",
       "src/rag/rag-data-map.ts",
       "src/rag/sqlite-fts-data-map.ts",
@@ -1314,6 +1315,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/error-types.ts",
     "src/public/features.ts",
     "src/public/execution-stream.ts",
+    "src/public/schedule-store.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
     "src/public/flow-types.ts",
@@ -2186,6 +2188,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the execution stream's declarations (#1613): the events' types and the server-sent events' entry that loads its server on first use; the stream's store, its reader, its masker, its recorder and the serving of it are mutated by the shard `execution-stream`; no spend, lease or deadline of a step is decided here; covered by tests/execution-stream/watch-execution.test.ts and tests/execution-stream/execution-sse.test.ts",
     ["src/infrastructure/execution-stream-types.ts", "src/http/execution-sse.ts"],
+  ),
+  ...reviewed(
+    "the types of the schedules' store (#1615): what its rows, claims, reservations and commits look like; the store, its transitions and its rows are mutated by the shard `schedules`; covered by the schedule contract of tests/infrastructure/store-conformance.sqlite.test.ts",
+    ["src/infrastructure/schedule-store-types.ts"],
   ),
   ...reviewed(
     "the opening of an application's execution streams for reading (#1613): it assembles the application and creates its stores as `openExecutionHistory` does and hands the CLI the reader `watchExecutionOf` (mutated by the shard `execution-stream`) over them; nothing runs, no step, spend, lease or deadline; covered by tests/execution-stream/open-execution-stream.test.ts and, through the CLI, the executions-watch test of its package",

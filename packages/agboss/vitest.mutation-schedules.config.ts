@@ -21,6 +21,8 @@ export default defineConfig({
       "tests/schedules/schedule-rules.test.ts",
       "tests/schedules/schedule-describe.test.ts",
       "tests/config/schedule-shelf.test.ts",
+      "tests/infrastructure/store-conformance.{in-memory,sqlite}.test.ts",
+      "tests/infrastructure/sqlite/sqlite-schedule.test.ts",
     ],
   },
 });
