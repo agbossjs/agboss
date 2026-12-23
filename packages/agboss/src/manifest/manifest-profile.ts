@@ -1,3 +1,4 @@
+import { temperatureOf } from "../models/sampling.js";
 import { canonicalDigest, sha256Hex, withoutKey } from "../trust/canonical.js";
 import { modelIdentityDigest } from "../trust/digests.js";
 import { versionOf } from "../turns/index.js";
@@ -83,8 +84,11 @@ export function chatUse(
   workflow: AssembledWorkflow,
 ): ModelUse {
   const resolved = resolveSettings(settings, workflow.config.defaults.models);
+  // the temperature as most providers send it: an unset one reads as its default, so a manifest does not move
   const parameters = Object.fromEntries(
-    Object.entries(resolved).filter(([key]) => !OWN_KEYS.has(key)),
+    Object.entries({ ...resolved, temperature: temperatureOf(resolved) }).filter(
+      ([key]) => !OWN_KEYS.has(key),
+    ),
   );
   return {
     model: resolved.model,

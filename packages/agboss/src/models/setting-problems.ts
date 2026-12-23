@@ -80,7 +80,8 @@ function parameterProblems(
   if (parameters === undefined || settings === undefined) return [];
   const takes = (...names: string[]): boolean => names.some((name) => parameters.includes(name));
   return [
-    ...(takes("temperature")
+    // a temperature set nowhere is sent by no provider that takes none: only one set is refused
+    ...(takes("temperature") || settings.temperature === undefined
       ? []
       : [
           unsupported(

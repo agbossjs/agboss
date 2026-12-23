@@ -11,36 +11,10 @@ import {
   promptMessageOf,
 } from "./config-error-messages.js";
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
+import { ConfigErrorKind } from "./config-error-kinds.js";
 
-/** The kinds of `ConfigError`: `switch (error.kind)` is exhaustive. */
-export enum ConfigErrorKind {
-  GraphRules = "graph-rules",
-  FlowSyntax = "flow-syntax",
-  NotAWorkflowStart = "not-a-workflow-start",
-  WorkingCalendar = "working-calendar",
-  Component = "component",
-  Prompt = "prompt",
-  NoDefaultRouter = "no-default-router",
-  Environment = "environment",
-  Profile = "profile",
-  ModelProvider = "model-provider",
-  ModelSettings = "model-settings",
-  ModelKind = "model-kind",
-  Dto = "dto",
-  Unit = "unit",
-  PromptCaching = "prompt-caching",
-  RateLimitPolicy = "rate-limit-policy",
-  CircuitBreakerPolicy = "circuit-breaker-policy",
-  Reasoning = "reasoning",
-  RetryPolicy = "retry-policy",
-  EvalCase = "eval-case",
-  RagIndex = "rag-index",
-  WorkflowLoad = "workflow-load",
-  ApplicationLoad = "application-load",
-  Tool = "tool",
-  Option = "option",
-  ModelCost = "model-cost",
-}
+// the kinds live apart (the family is at the file's line budget); they are this module's as before
+export { ConfigErrorKind };
 
 /** The application's declaration is wrong: a rule of the graph, a component, a prompt, an environment, a profile, a model's settings. Found at assembly or load, before any model call. */
 export type ConfigError =
@@ -54,6 +28,7 @@ export type ConfigError =
   | ConfigError.Environment
   | ConfigError.Profile
   | ConfigError.ModelProvider
+  | ConfigError.CredentialsUnavailable
   | ConfigError.ModelSettings
   | ConfigError.ModelKind
   | ConfigError.Dto
@@ -115,6 +90,14 @@ export declare namespace ConfigError {
   export type Profile = ErrorVariant<ConfigErrorKind.Profile, "config.profile">;
   /** A model provider is not valid. */
   export type ModelProvider = ErrorVariant<ConfigErrorKind.ModelProvider, "config.model-provider">;
+  /**
+   * A model provider has no credentials at all (review 0.1.4 M-5): its `auth` was left out, no cloud workload's
+   * credentials are hinted at, and the instance metadata service never answered. Not an outage: no fallback hides it.
+   */
+  export type CredentialsUnavailable = ErrorVariant<
+    ConfigErrorKind.CredentialsUnavailable,
+    "config.credentials-unavailable"
+  >;
   /** A model's settings do not fit it. */
   export type ModelSettings = ErrorVariant<
     ConfigErrorKind.ModelSettings,
@@ -194,6 +177,7 @@ export const ConfigError: FamilyConstructor<
     Environment: ConfigError.Environment;
     Profile: ConfigError.Profile;
     ModelProvider: ConfigError.ModelProvider;
+    CredentialsUnavailable: ConfigError.CredentialsUnavailable;
     ModelSettings: ConfigError.ModelSettings;
     ModelKind: ConfigError.ModelKind;
     Dto: ConfigError.Dto;
@@ -226,6 +210,7 @@ export const ConfigError: FamilyConstructor<
     Environment: ["the environment is not valid"],
     Profile: ["a profile is not valid"],
     ModelProvider: ["a model provider is not valid"],
+    CredentialsUnavailable: ["a model provider has no credentials"],
     ModelSettings: [modelSettingsMessageOf],
     ModelKind: [modelKindMessageOf],
     Dto: ["a DTO class is not valid"],

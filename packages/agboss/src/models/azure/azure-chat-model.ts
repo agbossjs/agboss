@@ -97,6 +97,7 @@ export class AzureChatModel extends BaseChatModel<AzureCallOptions> {
         provider: connection.provider,
         model: settings.model,
         bodyModel: model,
+        mode: route.mode,
         maxTokens: settings.maxTokens,
         temperature: settings.temperature,
         reasoning,

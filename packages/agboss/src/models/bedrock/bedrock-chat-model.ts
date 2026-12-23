@@ -1,3 +1,4 @@
+import { temperatureOf } from "../sampling.js";
 import type { CallbackManagerForLLMRun } from "../../langchain-adapter/runnables.js";
 import {
   BaseChatModel,
@@ -87,7 +88,7 @@ export class BedrockChatModel extends BaseChatModel {
           provider: connection.provider,
           model: settings.model,
           maxTokens: settings.maxTokens,
-          temperature: settings.temperature,
+          temperature: temperatureOf(settings),
           reasoning,
           promptCaching,
           messages,

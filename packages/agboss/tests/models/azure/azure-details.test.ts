@@ -12,10 +12,7 @@ import { describe, expect, it } from "vitest";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { blockOfPart } from "../../../src/models/content.js";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
-import {
-  azureCapabilitiesOf,
-  isReasoningModel,
-} from "../../../src/models/azure/azure-capabilities.js";
+import { azureCapabilitiesOf } from "../../../src/models/azure/azure-capabilities.js";
 import {
   AzureError,
   errorOfObject,
@@ -47,21 +44,6 @@ describe("#1618 AC4: the capabilities of a model by its canonical name (review 0
   ])("%s: served, nothing declared — the provider says what it takes", (model) => {
     expect(azureCapabilitiesOf(model)).toEqual({ model });
   });
-
-  it.each([
-    ["o1", true],
-    ["o3-mini", true],
-    ["o4-mini", true],
-    ["gpt-5", true],
-    ["gpt-4.1", false],
-    ["gpt-4o", false],
-    ["x-o3", false],
-  ])(
-    "%s is shaped as an OpenAI reasoning model when its reasoning is off: %s",
-    (model, reasons) => {
-      expect(isReasoningModel(model)).toBe(reasons);
-    },
-  );
 });
 
 describe("#1618 AC2: where each mode sends a request", () => {
@@ -188,6 +170,7 @@ describe("#1618 AC2: the request body", () => {
     provider: "azure-test",
     model: "gpt-4.1",
     bodyModel: undefined,
+    mode: "deployments",
     maxTokens: 100,
     temperature: 0.5,
     reasoning: Reasoning.off(),
@@ -206,20 +189,20 @@ describe("#1618 AC2: the request body", () => {
   it("a model's body is messages, its ceiling and its temperature; the deployment of a body that names one comes first", () => {
     expect(chatBodyOf(input())).toEqual({
       messages: [{ role: "user", content: "hi" }],
-      max_tokens: 100,
+      max_completion_tokens: 100,
       temperature: 0.5,
     });
     expect(Object.keys(chatBodyOf(input({ bodyModel: "corp" })))).toEqual([
       "model",
       "messages",
-      "max_tokens",
+      "max_completion_tokens",
       "temperature",
     ]);
     expect(chatBodyOf(input({ bodyModel: "corp" })).model).toBe("corp");
   });
 
-  it("a reasoning model: max_completion_tokens, its effort when it has one, no temperature; with reasoning off, no effort", () => {
-    const reasoner = input({ model: "o4-mini" });
+  it("an effort: max_completion_tokens and the effort, no temperature; a budget refused; reasoning off with no temperature set: neither", () => {
+    const reasoner = input({ model: "o4-mini", temperature: undefined });
 
     expect(
       chatBodyOf({ ...reasoner, reasoning: Reasoning.on({ effort: ReasoningEffort.High }) }),

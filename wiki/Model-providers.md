@@ -383,6 +383,12 @@ error's body is read up to 1 MiB. The role needs
   `[model.unknown-model]`. What the wire has no word for is refused where the request is made: an hour of caching
   (Bedrock keeps five minutes), an effort on Claude (it takes a budget), a budget on Nova (it takes an effort), a
   reasoning setting on a family with no reasoning field.
+- **No credentials at all.** With `auth` left out, no cloud workload's credential variables
+  (`AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_CONTAINER_CREDENTIALS_*`, `IDENTITY_ENDPOINT`, `AZURE_FEDERATED_TOKEN_FILE`,
+  `GCE_METADATA_HOST`, `KUBERNETES_SERVICE_HOST`) and an instance metadata service that never answered in the process
+  and does not answer now, a call fails with `ConfigError.CredentialsUnavailable` — not an outage, so no fallback hides
+  a forgotten key — and the framework's log says so once (`model-provider.credentials-unavailable`). An explicit
+  `AwsAuth.iam()`, any of those variables, or a metadata service that answered once keeps its silence an outage.
 - **Prompt caching.** At most four `cachePoint` blocks, the API's ceiling: after the last tool, the last
   system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
   text or a `reasoningContent`.
@@ -444,10 +450,10 @@ deployment name (a text or an `env(…)`): the request body is shaped by the can
   `AzureError` of status 400. `knownModels` is kept as part of the provider's identity.
 - **Caching and reasoning.** `PromptCaching.on({ key })` sends `prompt_cache_key`, a day's retention
   `prompt_cache_retention: "24h"`; an hour is refused where the request is made. The reported `cached_tokens` are
-  the cache reads, exact. `Reasoning.on({ effort })` is sent to any model as `reasoning_effort`, its answer bounded by
-  `max_completion_tokens`, with no `temperature`; a budget is refused (Azure takes an effort). With reasoning off, an
-  OpenAI reasoning model by its canonical name (`o1`, `o3`, `o4`, `gpt-5`…) is bounded by `max_completion_tokens`
-  with no `temperature`, any other by `max_tokens` and `temperature`.
+  the cache reads, exact. The body follows the use's settings, never a model's name: `Reasoning.on({ effort })` is
+  `reasoning_effort` with `max_completion_tokens` and no `temperature` (a budget is refused); reasoning off is
+  `max_completion_tokens` — `max_tokens` in `foundry` mode — with a `temperature` only when one is set (a
+  temperature set nowhere is sent by no Azure request). What a model refuses is an `AzureError` of status 400.
 - **Streams.** `stream_options: { include_usage: true }`; the first chunk Azure sends can carry no choice, only the
   prompt's content-filter annotation (`prompt_filter_results`), and is skipped. A `content_filter` finish reason is
   kept as `FinishReason.ContentFilter`. An `error` event is the status its code means — `rate_limit_exceeded` a

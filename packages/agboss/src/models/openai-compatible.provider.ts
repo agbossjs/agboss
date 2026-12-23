@@ -1,3 +1,4 @@
+import { temperatureOf } from "./sampling.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ChatOpenAI } from "../langchain-adapter/openai.js";
 import { loadChatOpenAI, loadedChatOpenAI } from "../langchain-adapter/openai.js";
@@ -44,7 +45,7 @@ export abstract class OpenAiCompatibleProvider<
       new Client({
         apiKey: connection.apiKey ?? "none",
         model: settings.model,
-        temperature: settings.temperature,
+        temperature: temperatureOf(settings),
         maxTokens: settings.maxTokens,
         // the provider's client owns timeouts and retries (its retry policy and circuit breaker)
         maxRetries: 0,

@@ -46,7 +46,8 @@ export function bedrockShard() {
 export function azureShard() {
   return {
     configFile: "vitest.mutation-azure.config.ts",
-    mutate: ["src/models/azure/*.ts"],
+    // review 0.1.4 Q2: the temperature a provider sends when none is set (Azure sends none)
+    mutate: ["src/models/azure/*.ts", "src/models/sampling.ts"],
   };
 }
 

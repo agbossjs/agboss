@@ -1,3 +1,4 @@
+import { temperatureOf } from "../sampling.js";
 import type { CallbackManagerForLLMRun } from "../../langchain-adapter/runnables.js";
 import {
   BaseChatModel,
@@ -80,7 +81,7 @@ export class TransportChatModel extends BaseChatModel {
       model: settings.model,
       messages: providerMessagesOf(messages, provider),
       tools: this.tools,
-      temperature: settings.temperature,
+      temperature: temperatureOf(settings),
       maxTokens: settings.maxTokens,
       reasoning,
       promptCaching,

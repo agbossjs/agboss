@@ -1,3 +1,4 @@
+import { DEFAULT_TEMPERATURE } from "../models/sampling.js";
 import {
   defaultSourceOf,
   defaultsLevelsOf,
@@ -70,7 +71,7 @@ export function maxResultSizeLabel(bundle: AssembledWorkflow, tool: AnyTool): st
 /** `defaults: temperature 0 (ask-application) · maxTokens 512 (own) · uncompactedTurns 5 (ask-workflow)`. */
 export function agentDefaultsLine(bundle: AssembledWorkflow, agent: AgentSettings): string {
   const { defaults } = bundle.config;
-  const temperature = agent.temperature ?? defaults.models.temperature;
+  const temperature = agent.temperature ?? defaults.models.temperature ?? DEFAULT_TEMPERATURE;
   const maxTokens = agent.maxTokens ?? defaults.models.maxTokens;
   const window = agent.uncompactedTurns ?? defaults.uncompactedTurns;
   const parts = [
