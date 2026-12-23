@@ -11,6 +11,7 @@ import {
   type ReflectionRollupBucket,
   type ReflectionRollupDelta,
 } from "../reflection-rollup.repository.js";
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { answerOf } from "./sqlite-a2a-task-rows.js";
@@ -48,6 +49,8 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
   recordRunDelta(delta: ReflectionRollupDelta, anomaly?: ReflectionAnomalySample): Promise<void> {
     return answerOf(() => {
       this.connection.transaction(() => {
+        // the tree's terminal fence first: a frozen writer thawing after the erasure writes nothing (#1664)
+        refusedIfErased(this.connection.database, delta, "recordReflection");
         this.#add(delta);
         if (anomaly !== undefined && delta.anomalyReservoirPerBucket > 0)
           this.#keep(anomaly, delta.anomalyReservoirPerBucket);

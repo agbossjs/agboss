@@ -101,6 +101,8 @@ export interface ReflectionRollupBucket extends ReflectionBucketKey, ReflectionB
 
 /** What a finished run adds to its bucket (and its anomaly sample's ring size). */
 export interface ReflectionRollupDelta extends ReflectionBucketKey {
+  /** The root execution the delta is of: the store refuses it, with its sample, once that tree was erased. */
+  readonly rootExecutionId: string;
   readonly metrics: ReflectionBucketMetrics;
   readonly expiresAt: Date;
   /** The ring size of the sample that goes with it (`0..200`); `0` keeps no sample. */
@@ -109,6 +111,8 @@ export interface ReflectionRollupDelta extends ReflectionBucketKey {
 
 /** What a feedback adds to its run's bucket. */
 export interface ReflectionFeedbackDelta extends ReflectionBucketKey {
+  /** The root execution the feedback is on: refused, with its sample, once that tree was erased. */
+  readonly rootExecutionId: string;
   readonly feedbackPositive: number;
   readonly feedbackNegative: number;
   readonly judgeHumanDisagreements: number;

@@ -50,6 +50,7 @@ export const metricsOf = (
 /** A delta of `hour` for the application's tenant "acme" and its workflow "support"; `over` changes any field. */
 export const deltaOf = (over: Partial<ReflectionRollupDelta> = {}): ReflectionRollupDelta => ({
   tenantId: "acme",
+  rootExecutionId: "run-1",
   bucketStartMs: HOUR,
   bucketWidthMs: HOUR_MS,
   workflow: "support",
@@ -69,6 +70,7 @@ export const feedbackOf = (
   over: Partial<ReflectionFeedbackDelta> = {},
 ): ReflectionFeedbackDelta => ({
   tenantId: "acme",
+  rootExecutionId: "run-1",
   bucketStartMs: HOUR,
   bucketWidthMs: HOUR_MS,
   workflow: "support",

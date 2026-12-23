@@ -104,6 +104,7 @@ export function runRollupOf(facts: EndedRunFacts, settings: ReflectionSettings):
   return {
     delta: {
       tenantId: facts.tenantId,
+      rootExecutionId: facts.executionId,
       bucketStartMs: Math.floor(facts.endedAt.getTime() / width) * width,
       bucketWidthMs: width,
       workflow: facts.workflow,

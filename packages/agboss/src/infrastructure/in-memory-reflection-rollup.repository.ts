@@ -1,6 +1,7 @@
 import { Injectable } from "../components/decorators.js";
 import { erasing, erasedReflection } from "./in-memory-erase.js";
 import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
 import { REFLECTION_DATA_MAP } from "./service-data-maps.js";
 import { bucketOfDelta, feedbackAsRunDelta, mergedBucket } from "./reflection-rollup-merge.js";
@@ -52,6 +53,8 @@ export class InMemoryReflectionRollupRepository extends ReflectionRollupReposito
 
   recordRunDelta(delta: ReflectionRollupDelta, anomaly?: ReflectionAnomalySample): Promise<void> {
     return stepOf(() => {
+      // the tree's terminal fence first: a frozen writer thawing after the erasure writes nothing (#1664)
+      refusedIfErasedInMemory(this.database, delta, "recordReflection");
       const key = bucketKeyOf(delta);
       const kept = this.database.reflectionBuckets.get(key);
       this.database.reflectionBuckets.set(

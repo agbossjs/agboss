@@ -152,6 +152,7 @@ export const feedbackMetrics = (delta: ReflectionFeedbackDelta): ReflectionBucke
 /** The delta a feedback is, as a run delta of no run. */
 export const feedbackAsRunDelta = (delta: ReflectionFeedbackDelta): ReflectionRollupDelta => ({
   ...keyOf(delta),
+  rootExecutionId: delta.rootExecutionId,
   metrics: feedbackMetrics(delta),
   expiresAt: delta.expiresAt,
   anomalyReservoirPerBucket: delta.anomalyReservoirPerBucket,

@@ -17,7 +17,11 @@ import type { ReflectionRollupRepository } from "../../src/infrastructure/reflec
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteReflectionRollupRepository } from "../../src/infrastructure/sqlite/sqlite-reflection-rollup.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
-import { deltaOf, sampleOf } from "../../src/testing/contracts/reflection-rollup-data.js";
+import {
+  deltaOf,
+  feedbackOf,
+  sampleOf,
+} from "../../src/testing/contracts/reflection-rollup-data.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 import type { ErasableStore } from "../../src/infrastructure/execution-erasure.js";
@@ -153,5 +157,40 @@ describe.each([
 
     expect(again.erased.agboss_reflection_anomalies ?? 0).toBe(0);
     expect(await samplesOf(stack, "acme")).toEqual(["a", "b"]);
+  });
+
+  it("refuses a delta and its sample written for a tree that was erased: nothing of it is kept, counters included", async () => {
+    const stack = make();
+    await stack.leases.markErased({
+      tenantId: "acme",
+      rootExecutionId: "run-gone",
+      threadId: "t-9",
+      ownerId: "u-9",
+    });
+    const late = sampleOf("late", 0, { executionId: "run-gone", ownerId: "u-9", threadId: "t-9" });
+
+    await expect(
+      stack.store.recordRunDelta(deltaOf({ rootExecutionId: "run-gone" }), late),
+    ).rejects.toThrow(/erased/u);
+    await expect(
+      stack.store.recordFeedbackDelta(feedbackOf({ rootExecutionId: "run-gone" }), late),
+    ).rejects.toThrow(/erased/u);
+
+    expect(await bucketsOf(stack)).toBe(0);
+    expect(await samplesOf(stack, "acme")).toEqual([]);
+  });
+
+  it("keeps writing for the runs of a tree that was not erased, and of another tenant's tree of the same id", async () => {
+    const stack = make();
+    await stack.leases.markErased({
+      tenantId: "globex",
+      rootExecutionId: "run-1",
+      threadId: "t-9",
+      ownerId: "u-9",
+    });
+
+    await stack.store.recordRunDelta(deltaOf({ rootExecutionId: "run-1" }), sampleOf("kept", 0));
+
+    expect(await samplesOf(stack, "acme")).toEqual(["kept"]);
   });
 });

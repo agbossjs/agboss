@@ -55,6 +55,7 @@ export function feedbackRollupOf(
   const width = settings.bucketWidthMs;
   const delta: ReflectionFeedbackDelta = {
     tenantId: run.tenantId,
+    rootExecutionId: run.executionId,
     bucketStartMs: Math.floor(feedback.recordedAt.getTime() / width) * width,
     bucketWidthMs: width,
     workflow: run.workflow,
