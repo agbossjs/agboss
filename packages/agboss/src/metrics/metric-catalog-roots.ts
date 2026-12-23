@@ -20,12 +20,12 @@ export const ROOT_METRICS = {
   queueTenantsActive: gauge(
     "agboss.cluster.queue.tenants_active",
     "{tenant}",
-    "Tenants with at least one queued or running root or child in the durable queues (#1616): a count, never a tenant (aggregate with max)",
+    "Tenants with at least one queued or running root or child in the durable queues (#1616): a count, never a tenant; with the two queues on two stores, the larger of their counts, so a tenant in only one of them may be missed (aggregate with max)",
   ),
   queueQuotaSkips: counter(
     "agboss.instance.queue.quota_skips",
     "{look}",
-    "Looks of this instance at a queue that found rows waiting and a free step slot, yet claimed none because the waiting tenants were at their concurrency cap (#1616): `queue` is root or child, `scope` is cluster (maxConcurrentPerTenant) or instance (maxConcurrentPerTenantOnInstance)",
+    "Looks of this instance at a queue that found rows waiting and a free step slot, yet claimed none because every waiting tenant was at its concurrency cap (#1616; a row its build may not start is no skip): `queue` is root or child, `scope` is cluster (maxConcurrentPerTenant holds them all) or instance (maxConcurrentPerTenantOnInstance does)",
     ["queue", "scope"],
   ),
 } as const satisfies Readonly<Record<string, MetricSpec>>;

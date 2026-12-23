@@ -18,6 +18,7 @@ import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
 import { releasedUnlessUsed, requeuedOf } from "./pre-held.js";
+import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 
 /**
@@ -43,12 +44,26 @@ export interface ChildWorkerParts extends QueuedChildParts {
    * and its rank, which the store's atomic claim keeps to. Absent: an instance with no build of its own claims as before.
    */
   readonly eligibility?: (() => Promise<ChildClaimEligibility>) | undefined;
-  /** The tenants' share of the queue (#1616): the claim's fairness (a child is never held by a cap). */
+  /** The tenants' share of the queue (#1616): the claim's fairness and caps, and what is counted when a cap holds rows back. */
   readonly fairness?: QueueFairnessWiring | undefined;
 }
 
 export interface ChildWorkers {
   stop(): Promise<void>;
+}
+
+/** One claim of a look: what the build may continue (#1465) and what the tenants' share asks (#1616) go to the store's one atomic claim. */
+async function claimedChild({
+  queue,
+  eligibility,
+  fairness,
+}: ChildWorkerParts): Promise<QueuedChildExecution | undefined> {
+  const mayClaim = await eligibility?.();
+  const claimWith = (share?: QueueClaimFairness) =>
+    queue.claimFirstByStatusQueuedOrderByDepthDesc(mayClaim, share);
+  const claimed = await (fairness?.claimed("child", claimWith) ?? claimWith());
+  if (claimed === undefined) await fairness?.skippedWhileWaiting("child", queue);
+  return claimed;
 }
 
 class Workers implements ChildWorkers {
@@ -69,9 +84,11 @@ class Workers implements ChildWorkers {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
     this.#onQueued = () => void this.#look();
     const unq = remoteChildSignals.onQueued(this.#onQueued);
+    const unp = parts.fairness?.whenPlaceFreed(this.#onQueued);
     const unr = remoteChildSignals.onRunning((row) => void this.#reclaim(row));
     this.#unsubscribe = () => {
       unq();
+      unp?.();
       unr();
     };
     this.#watch = new ChildQueueWatch(parts.queue, this.#onQueued, parts.log);
@@ -104,16 +121,19 @@ class Workers implements ChildWorkers {
     const deferred = force ? undefined : this.#pacing.deferred(() => this.#look());
     if (deferred !== undefined) return deferred;
     this.#asked += 1;
-    this.#looking ??= this.#drainLooks().finally(() => {
-      this.#looking = undefined;
-    });
+    this.#looking ??= this.#drainLooks();
     return this.#looking;
   }
 
+  /** The looks asked for, one after another; it ends in the same turn as its last check, so a look asked right then starts the next. */
   async #drainLooks(): Promise<void> {
-    while (this.#asked > 0 && !this.#stopped.signal.aborted) {
-      this.#asked = 0;
-      await this.#claimAll();
+    try {
+      while (this.#asked > 0 && !this.#stopped.signal.aborted) {
+        this.#asked = 0;
+        await this.#claimAll();
+      }
+    } finally {
+      this.#looking = undefined;
     }
   }
 
@@ -127,11 +147,7 @@ class Workers implements ChildWorkers {
 
   async #claim(): Promise<QueuedChildExecution | undefined> {
     try {
-      const fairness = this.parts.fairness?.claim("child");
-      return await this.parts.queue.claimFirstByStatusQueuedOrderByDepthDesc(
-        await this.parts.eligibility?.(),
-        fairness,
-      );
+      return await claimedChild(this.parts);
     } catch (error) {
       this.parts.log.warn(
         "child-queue.failed",
@@ -144,11 +160,11 @@ class Workers implements ChildWorkers {
 
   #start(row: QueuedChildExecution): void {
     const key = treeKeyOf(row.tenantId, row.executionId);
-    this.parts.fairness?.entered(row.tenantId);
+    this.parts.fairness?.entered(row);
     const stopClaiming = remoteChildSignals.enterClaim(key);
     const finish = (ran: boolean): void => {
       this.#running.delete(key);
-      this.parts.fairness?.left(row.tenantId);
+      this.parts.fairness?.left(row);
       remoteChildSignals.ended(key);
       if (ran) void this.#look();
     };
@@ -171,6 +187,7 @@ class Workers implements ChildWorkers {
     }
     if (lease === undefined) {
       this.#pacing.refused(key);
+      this.parts.fairness?.putBack("child", tenantId);
       await requeueIfStillClaimed(this.parts.queue, row, this.#onQueued);
       return false;
     }

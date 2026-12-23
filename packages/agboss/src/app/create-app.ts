@@ -89,6 +89,8 @@ export async function buildApp(
   const leases = executionLeasesOf(leasing.repository, leasing.clock, {
     events: parts.auditLog,
     stopping: live.interruption,
+    // #1616: a queued root that waits for its remote children leaves its tenant's place to them
+    waitingRows: parts.infrastructure.rootQueue,
   });
   const owned = (access: ThreadAccess) => checkThreadOwner(deps.turns, deps.config.name, access);
   const known = (access: ThreadAccess) => checkThreadAccess(deps.turns, deps.config.name, access);

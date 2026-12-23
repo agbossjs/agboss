@@ -1,5 +1,6 @@
 import { claimCodecsOf } from "../../infrastructure/root-claim.js";
 import type { QueuedRootExecution } from "../../infrastructure/root-execution-queue.repository.js";
+import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import type { RootWorkerParts } from "./root-workers.js";
 import { skipsLogged } from "./root-skips.js";
 
@@ -14,15 +15,12 @@ export async function claimedByLook(
   try {
     const eligibility = await parts.eligibility?.();
     const codecs = claimCodecsOf(parts.codec, parts.clock);
-    const fairness = parts.fairness?.claim("root");
-    const claimed = await parts.queue.claimNextQueued(eligibility, codecs, fairness);
+    const claimWith = (fairness?: QueueClaimFairness) =>
+      parts.queue.claimNextQueued(eligibility, codecs, fairness);
+    const claimed = await (parts.fairness?.claimed("root", claimWith) ?? claimWith());
     if (claimed !== undefined) return claimed;
     if (codecs !== undefined) await skipsLogged(parts, codecs);
-    await parts.fairness?.skippedWhileWaiting(
-      "root",
-      fairness,
-      async () => (await parts.queue.countByStatus()).queued,
-    );
+    await parts.fairness?.skippedWhileWaiting("root", parts.queue);
     return undefined;
   } catch (error) {
     parts.log.warn("root-queue.failed", `the root queue could not be read: ${String(error)}`, {});

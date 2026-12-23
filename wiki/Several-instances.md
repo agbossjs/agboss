@@ -2017,38 +2017,47 @@ queued roots (`app.enqueue`, `@Schedule`) and `AnyWorker` children — and caps 
   executionLimits: { maxConcurrentSteps: 4 },
   queueFairness: {
     balancing: QueueBalancingStrategy.TenantRoundRobin, // the default when `tenantContext` is declared, else `Fifo`
-    maxConcurrentPerTenant: 2,           // a tenant's running roots + children, over the whole cluster
+    maxConcurrentPerTenant: 2,           // a tenant's roots + children at work, over the whole cluster
     maxConcurrentPerTenantOnInstance: 1, // the same on one instance, at most `maxConcurrentSteps`
   },
 })
 class Orders {}
 ```
 
-- **Order.** A claim takes the deepest child first (a parent waiting for its children is never starved by a root), then the tenant the
-  strategy serves, then the longest waiting. `TenantRoundRobin` serves the waiting tenants in turn; `TenantWeighted` charges a claim
-  `1000 / weight` of virtual time, the weight being the `TenantContext.weight` the row was queued with, so a tenant of weight 3 gets three
-  claims to the weight-1 tenant's one; `TenantLeastInFlight` serves the tenant with the fewest running rows first, then by virtual time;
-  `Fifo` is the order of 0.1.3 and keeps no state. A tenant's virtual time is `GREATEST(virtual_time, now) + 1000 / weight` after each of its
-  claims, so a tenant that was idle for an hour has no credit to burst with.
+- **Order.** A claim takes the deepest child first, then the tenant the strategy serves, then the longest waiting. `TenantRoundRobin`
+  serves the waiting tenants in turn; `TenantWeighted` in proportion to `TenantContext.weight` — a whole number from 1 to 1000, 1 when none
+  is given, as it was when the row was queued — so a tenant of weight 3 gets three claims to the weight-1 tenant's one;
+  `TenantLeastInFlight` serves the tenant with the fewest runs at work first, then in turn; `Fifo` is the order of 0.1.3 and keeps no
+  state.
+- **Whose turn it is** is a virtual time, never the clock, so the order is the same for claims a millisecond or an hour apart. A claim
+  starts at `start = GREATEST(virtual_time, V)`, `V` being the latest start of any tenant, and leaves its tenant at `start + 1 000 000`
+  (`TenantWeighted`: divided by the weight). A tenant that was idle comes back at `V`: it has no credit to burst with, and one that had the
+  queue to itself owes nothing for it. A claim that is put back — another worker holds the lease — gives its charge back.
 - **One atomic step.** The store orders, filters and charges in the same atomic claim as the build's gate ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)):
   a row skipped because its build cannot start it never charges its tenant or takes one of its places.
-- **The cap counts live rows.** `maxConcurrentPerTenant` is the number of the tenant's `Running` roots and children in the store, counted at
-  each claim — never a counter — so a worker killed with `SIGKILL` leaks no place: its row ends, or is queued again by the sweep, and the
-  place is free.
-- **A cap never deadlocks a tree.** A child (depth 2 or more) counts toward its tenant's total but is never held back by a cap, neither
-  `maxConcurrentPerTenant` nor `maxConcurrentPerTenantOnInstance`: the root that waits for it holds a place, so a cap its roots fill would
-  keep the tree from ever finishing. No new root of the tenant is claimed while its running roots and children are at the cap or above it;
-  a tenant goes over its cap only by the children of roots it already runs, and comes back under it as they end.
-- **The cap of one instance.** `maxConcurrentPerTenantOnInstance` keeps one instance from running more of a tenant's roots than that (the tenant is excluded from
-  that instance's claim while it is at the cap), counting roots and children together.
-- **No polling.** A look that finds rows held by a cap claims none and waits: for a claim of this instance to end, a root queued, or the
-  sweep (every 30 s). A place freed by *another* instance is found at the next of these. `agboss.instance.queue.quota_skips` counts such looks.
-- **Stores.** The in-memory and SQLite queues keep one table of the tenants' virtual time (`tenant_queue_state`, deleted by the tenant's
-  erasure). With both queues in one database `maxConcurrentPerTenant` is exact: a claim counts the tenant's running roots and children
-  together. With the root queue in a database and the child queue in another store (Redis) it is approximate: a claim counts the rows of
-  its own store only, so running children do not hold back a new root there, and only `maxConcurrentPerTenantOnInstance` — each instance's
-  own count of the roots and children it runs — still adds the two. `rootQueueFairnessContract` and `childQueueFairnessContract` hold a
-  store to the same order ([Your own store](Your-own-store)).
+- **What a cap counts: the tenant's runs at work**, roots and children together, read from the store at each claim, never a counter. A run is
+  not at work, and holds no place, while it only waits for its remote children, once its worker's lease ran out (30 s after a `SIGKILL`),
+  or while its tree is under a hold of the framework. So a run nobody can continue, such as one of a build that is gone, blocks nothing.
+- **Children are capped like roots.** A root that fans out to 100 `AnyWorker` children under a cap of 2 runs two of them at a time; the
+  other slots of the cluster take other tenants' roots and children. A root waits only for children that may run now, never for those a
+  cap holds.
+- **A cap never deadlocks a tree**, at any cap and depth: a parent that waits leaves its place to its child. When its children ended it goes
+  on at once, without a new claim, so for a moment a tenant may have more at work than its cap: as many more as it has parents that go on.
+- **A resumed run is never held back.** A paused root that is answered continues at once, whatever the cap. It counts as at work, so the
+  tenant's queued roots and children wait until it is under its cap again. Many pauses answered together take a tenant over its cap.
+- **An `IsolatedWorker` child** counts as at work and is not held back by a cap: its process is started for that one child.
+- **The cap of one instance.** `maxConcurrentPerTenantOnInstance` counts the same way what this instance claimed from the queues, and
+  leaves the tenants at the cap out of its claims. A tree the instance continues after a pause or a crash is not in it.
+- **No polling.** A look that finds rows held by a cap claims none and waits: for a claim of this process to end or its run to wait for
+  children, a row queued, or the sweep (every 30 s). A place freed by *another* process is found at the next of these.
+  `agboss.instance.queue.quota_skips` counts the looks at which a cap held every waiting row.
+- **Stores.** The in-memory and SQLite queues claim fairly. On a queue that does not say so (`static readonly claimsFairly = true`) the
+  application is refused at its start, `[application.fair-queue-required]`, when a cap is set or the balancing is not `Fifo` — with a
+  `tenantContext` too, whose default is `TenantRoundRobin`: set `balancing: QueueBalancingStrategy.Fifo` there. `@agboss/postgres`, `@agboss/mongodb`
+  and `@agboss/redis` do not claim fairly yet. The tenants' virtual time is one table (`tenant_queue_state`, deleted by the tenant's
+  erasure). With both queues and the leases in one database `maxConcurrentPerTenant` is exact. With the two queues in two stores each
+  counts its own rows only, so a tenant may have the cap in each; `maxConcurrentPerTenantOnInstance` still adds the two. What a store must
+  do: [Your own store](Your-own-store#a-queue-that-claims-fairly-1616).
 - **Metrics.** `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips` ([Metrics](Metrics)); neither carries a tenant.
 
 ## Limits

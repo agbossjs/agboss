@@ -77,6 +77,7 @@ export type ExtraRuleCode =
   | "limits.loop-policy-invalid"
   // the tenants' share of the durable queues (#1616), reported by `src/application/queue-fairness.ts`
   | "limits.max-concurrent-per-tenant-invalid"
+  | "application.fair-queue-required"
   // a declared `softLimits` (#1550): a factor not above 1 or a ceiling not above 0
   | "soft-limits.invalid-threshold"
   | ContextRuleCode

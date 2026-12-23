@@ -23,6 +23,7 @@ import { channelListenerRuleViolations } from "../pause/channel-listener.js";
 import { workingCalendarNameViolations } from "../calendar/calendar-source.js";
 import { meshRuleViolations } from "../mesh/mesh-rules.js";
 import { providersOf } from "./listed-providers.js";
+import { fairQueueViolations } from "./queue-fairness.js";
 import { storeBackendViolations } from "./implementations.js";
 import {
   leaseCheckReasonViolations,
@@ -200,6 +201,8 @@ export function applicationRuleViolations(
     // an opt-out of the atomic lease check says why, or it does not assemble (#1455, Decision 104)
     ...leaseCheckReasonViolations(options.name, providersOf(options)),
     ...storeBackendViolations(options.name, providersOf(options)),
+    // a tenant's share of the queues is kept by the queue's claim, or refused (#1616)
+    ...fairQueueViolations(options, providersOf(options)),
     // every listed store says where personal data lies in its rows (#1470)
     ...storeDataMapViolations(options.name, providersOf(options)),
     // an application serving A2A on shared leases keeps its tasks shared too (#824)

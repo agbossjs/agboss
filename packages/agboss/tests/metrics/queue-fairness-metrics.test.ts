@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { QueueFairnessWiring } from "../../src/app/remote/queue-fairness-wiring.js";
+import type { QueueClaimFairness } from "../../src/infrastructure/tenant-fairness.js";
 import { MetricKind, METRICS } from "../../src/metrics/metric-catalog.js";
 import { counterOf } from "../../src/metrics/metrics-observer.js";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
@@ -76,22 +77,33 @@ describe("#1616 AC4: the skips a cap counts", () => {
         counter.add(1, { ...skip });
       },
     );
-    wiring.entered("acme");
-
-    const look = (waiting: () => Promise<number>) =>
-      wiring.skippedWhileWaiting("root", wiring.claim("root"), waiting);
-    await look(() => Promise.resolve(2));
-    await look(() => Promise.resolve(1));
-    wiring.left("acme");
-    await look(() => Promise.resolve(1));
+    const row = { tenantId: "acme", executionId: "r-1" };
+    /** A queue with `queued` rows, all of one tenant: they may run now under a share `isOpen` says so of. */
+    const look = (queued: number, isOpen: (share: QueueClaimFairness) => boolean) =>
+      wiring.skippedWhileWaiting("root", {
+        countByStatus: () => Promise.resolve({ queued, running: 0, oldestQueuedAt: undefined }),
+        hasQueuedUnderCap: (share) => Promise.resolve(isOpen(share)),
+      });
+    wiring.entered(row);
+    // the cluster has a place, this instance has none
+    await look(2, (share) => share.excludeTenantIds === undefined);
+    await look(1, (share) => share.excludeTenantIds === undefined);
+    // the cluster has none
+    await look(1, () => false);
+    // the row may run now, so something else held it: its build, its codec
+    await look(1, () => true);
+    wiring.left(row);
+    await look(1, () => false);
     // no row waits, or the store cannot say: no cap held anything back
-    await look(() => Promise.resolve(0));
-    await look(() => Promise.reject(new Error("the store is down")));
+    await look(0, () => false);
+    await wiring.skippedWhileWaiting("root", {
+      countByStatus: () => Promise.reject(new Error("the store is down")),
+    });
 
     const points = (await collect(meter)).get(SKIPS)?.points ?? [];
     expect(points).toHaveLength(2);
     expect(points).toContainEqual({ attributes: { queue: "root", scope: "instance" }, value: 2 });
-    expect(points).toContainEqual({ attributes: { queue: "root", scope: "cluster" }, value: 1 });
+    expect(points).toContainEqual({ attributes: { queue: "root", scope: "cluster" }, value: 2 });
     expect(JSON.stringify(points)).not.toContain("acme");
   });
 });

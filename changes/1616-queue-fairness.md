@@ -6,12 +6,16 @@ issue: 1616
 **Fair claiming between tenants and a cap on what one tenant runs** (#1616): `@Application({ queueFairness: { balancing, maxConcurrentPerTenant,
 maxConcurrentPerTenantOnInstance } })` (and a `queueFairness` key in a profile) makes the workers claim the durable queues — queued roots and
 `AnyWorker` children — in turn between tenants (`TenantRoundRobin`, the default when `tenantContext` is declared; `TenantWeighted` by
-`TenantContext.weight`; `TenantLeastInFlight`; `Fifo` keeps the order of 0.1.3), and keeps one tenant to its cap of running roots and children, in
-the cluster and on an instance. The order, the cap and a tenant's virtual time are one atomic step of the claim of the in-memory and SQLite
-queues, and the running rows are counted live, so a worker killed with `SIGKILL` leaks no place. `[limits.max-concurrent-per-tenant-invalid]`
-refuses a cap that is no whole number from 1 and an instance cap above `maxConcurrentSteps`. New metrics `agboss.cluster.queue.tenants_active` and
-`agboss.instance.queue.quota_skips` (labels `queue`, `scope`; never a tenant). Store contract: `claimNextQueued(eligibility, codecs, fairness)` and
-`claimFirstByStatusQueuedOrderByDepthDesc(eligibility, fairness)` take a `QueueClaimFairness`, `QueuedChildExecution.tenantWeight`,
-`countActiveTenants()`, the data-map collection `tenant_queue_state`; and three standalone contracts,
-`rootQueueFairnessContract`, `childQueueFairnessContract` and `tenantQueueStateErasureContract` (no part of `storeConformance`). A child of a
-running root counts toward the cap and is never held back by it, so a cap cannot deadlock a tree.
+`TenantContext.weight`, now a whole number from 1 to 1000; `TenantLeastInFlight`; `Fifo` keeps the order of 0.1.3), and keeps one tenant to its
+cap of roots and children at work, in the cluster and on an instance. The order, the cap and a tenant's virtual time are one atomic step of the
+claim of the in-memory and SQLite queues; the order reads no clock. Children are capped like roots; a run that only waits for its remote
+children leaves its place to them, so a cap of 1 deadlocks no tree, and a run whose worker died, or whose tree is held, holds no place once its
+lease ran out. A paused run that is answered is never held back. `[limits.max-concurrent-per-tenant-invalid]` refuses a cap that is no whole
+number from 1 and an instance cap above `maxConcurrentSteps`; `[application.fair-queue-required]` refuses a cap, or a balancing other than
+`Fifo`, on a queue store that does not claim fairly — `@agboss/postgres`, `@agboss/mongodb` and `@agboss/redis` do not yet: with a `tenantContext`
+set `balancing: QueueBalancingStrategy.Fifo` there. New metrics `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips`
+(labels `queue`, `scope`; never a tenant). Store contract, all optional and declared by `static readonly claimsFairly = true`:
+`claimNextQueued(eligibility, codecs, fairness)` and `claimFirstByStatusQueuedOrderByDepthDesc(eligibility, fairness)` take a `QueueClaimFairness`,
+`markWaitingForChildren()`, `hasQueuedUnderCap()`, `countActiveTenants()`, the row fields `tenantWeight`, `isWaiting` and `fairCharge`, the
+data-map collection `tenant_queue_state`; and four standalone contracts, `rootQueueFairnessContract`, `childQueueFairnessContract`,
+`tenantCapContract` and `tenantQueueStateErasureContract` (no part of `storeConformance`).

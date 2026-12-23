@@ -6,13 +6,24 @@
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../../src/application/assemble.js";
 import type { ApplicationOptions } from "../../../src/application/application.js";
+import { applicationRuleViolations } from "../../../src/application/application-rules.js";
 import { limitViolations } from "../../../src/application/limit-rules.js";
 import {
+  fairQueueViolations,
   queueFairnessOf,
   queueFairnessViolations,
 } from "../../../src/application/queue-fairness.js";
+import { provide, type Provider } from "../../../src/components/injection.js";
 import { ProfileError } from "../../../src/config/profile-error.js";
 import { TenantContext } from "../../../src/flow/context/tenant-context.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
+import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
+import { RootExecutionQueueRepository } from "../../../src/infrastructure/root-execution-queue.repository.js";
+import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
+import { VirtualClock } from "../../../src/testing/clock.js";
+import { applicationOn } from "../../infrastructure/contracts/store-kinds.js";
 import { QueueBalancingStrategy } from "../../../src/models/index.js";
 import { FairApplication } from "../../config/fixtures/fairness-app/fairness.application.js";
 
@@ -195,6 +206,83 @@ describe("#1616 AC1: profiles", () => {
   it("an empty queueFairness is refused as a profile (give at least one setting)", async () => {
     await expect(applicationOf(FairApplication, { profile: "empty" })).rejects.toBeInstanceOf(
       ProfileError,
+    );
+  });
+});
+
+/** A root queue written before the fair claim: it takes the parameter and ignores it. */
+class PlainRoots extends InMemoryRootExecutionQueueRepository {
+  static override readonly claimsFairly = false as never;
+}
+
+/** A child queue that says it claims fairly and has no way to mark a waiting parent: a cap would deadlock its trees. */
+class HalfFairChildren extends InMemoryChildExecutionQueueRepository {
+  static readonly isHalfFair = true;
+}
+Object.defineProperty(HalfFairChildren.prototype, "markWaitingForChildren", { value: undefined });
+
+describe("#1616 M2: [application.fair-queue-required]", () => {
+  const { Fifo, TenantWeighted } = QueueBalancingStrategy;
+  const violationsOf = (rest: Partial<ApplicationOptions>, ...providers: Provider[]) =>
+    fairQueueViolations(options(rest), providers);
+
+  it("the core's queues keep any share; a store that claims in arrival order is fine when no share is asked", () => {
+    const asked = { queueFairness: { balancing: TenantWeighted, maxConcurrentPerTenant: 2 } };
+    expect(
+      violationsOf(
+        asked,
+        InMemoryRootExecutionQueueRepository,
+        InMemoryChildExecutionQueueRepository,
+        SqliteRootExecutionQueueRepository,
+        SqliteChildExecutionQueueRepository,
+        VirtualClock,
+      ),
+    ).toEqual([]);
+    expect(violationsOf({}, PlainRoots)).toEqual([]);
+    expect(
+      violationsOf(
+        { tenantContext: PlanTenant, queueFairness: { balancing: Fifo } },
+        PlainRoots,
+        HalfFairChildren,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [{ queueFairness: { maxConcurrentPerTenant: 2 } }, "asks for maxConcurrentPerTenant:"],
+    [
+      { queueFairness: { maxConcurrentPerTenantOnInstance: 2 } },
+      "asks for maxConcurrentPerTenantOnInstance:",
+    ],
+    [{ queueFairness: { balancing: TenantWeighted } }, 'asks for balancing: "tenant-weighted":'],
+    [
+      { tenantContext: PlanTenant },
+      'asks for balancing: "tenant-round-robin" (the default with a tenantContext):',
+    ],
+  ])("a store that does not claim fairly is refused for %o", (rest, asks) => {
+    const [found, ...others] = violationsOf(rest, PlainRoots);
+    expect(others).toEqual([]);
+    expect(found?.code).toBe("application.fair-queue-required");
+    expect(found?.message).toContain("PlainRoots does not claim fairly between tenants");
+    expect(found?.message).toContain(asks);
+    expect(found?.message).toContain("balancing: QueueBalancingStrategy.Fifo");
+  });
+
+  it("one that says it does and lacks what a cap needs is refused; so is a store given as a value", () => {
+    const rest = { queueFairness: { maxConcurrentPerTenant: 1 } };
+    const value = new PlainRoots(
+      new VirtualClock(),
+      applicationOn("fair", "w-1"),
+      new InMemoryDatabase(),
+    );
+    expect(violationsOf(rest, HalfFairChildren)).toHaveLength(1);
+    expect(violationsOf(rest, provide(RootExecutionQueueRepository, value))).toHaveLength(1);
+  });
+
+  it("the assembly refuses the application by its rule", () => {
+    const fair = options({ queueFairness: { maxConcurrentPerTenant: 2 }, providers: [PlainRoots] });
+    expect(applicationRuleViolations(FairApplication, fair).map((found) => found.code)).toContain(
+      "application.fair-queue-required",
     );
   });
 });

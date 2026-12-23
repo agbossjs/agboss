@@ -40,7 +40,7 @@ S8:
   application.lease-check-not-atomic
   a2a.file-store-not-shared a2a.file-store-required a2a.message-skill-pause
   a2a.message-store-not-shared a2a.task-store-not-shared a2a.unpriced-foreign-peer
-  application.ambiguous-start application.endpoint-unknown-start
+  application.ambiguous-start application.endpoint-unknown-start application.fair-queue-required
   application.idempotency-key-required application.isolated-worker-invalid application.no-workflows
   application.not-a-workflow application.not-an-endpoint application.store-backend-mismatch
   application.store-backend-undeclared application.store-descriptor-invalid

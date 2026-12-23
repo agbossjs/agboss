@@ -89,7 +89,8 @@ const launchesAnywhere = (workflows: readonly BuiltApp[]): boolean =>
 /** The leases of the instance's lease holders (its child workers), on its leasing (#471). */
 function leasesOf(infrastructure: Infrastructure, events?: AuditLogWriter): ExecutionLeases {
   const { repository, clock } = leasingOf(infrastructure);
-  return executionLeasesOf(repository, clock, { events });
+  // #1616: a child that waits for its own remote children leaves its tenant's place to them
+  return executionLeasesOf(repository, clock, { events, waitingRows: infrastructure.childQueue });
 }
 
 /**
