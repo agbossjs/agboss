@@ -151,10 +151,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
- * 1,940 with #1689's fence-row GC over main (three modules more: the in-memory stores' probe rows, the local-disk file
- * store's erase and probe, the stores an erasure and the GC both ask; the GC itself loads on first use).
+ * 1,945 with #1689's fence-row GC over main (the root loads 1,937 here, three modules more: the in-memory stores' probe
+ * rows, the local-disk file store's erase and probe, the stores an erasure and the GC both ask; the GC itself loads on
+ * first use). CI counts a few modules more than a local run: the step leaves room for them.
  */
-const MODULE_BUDGET = 1_940;
+const MODULE_BUDGET = 1_945;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

@@ -423,7 +423,7 @@ describe.each([
     expect(world.hasFence("lease-back")).toBe(true);
   });
 
-  it("#1689 re-review: a tree whose lease row is back is mirrored as any other — only a swept key with no row is refused", async () => {
+  it("#1689 re-review: a tree whose lease row is back is mirrored like every other — only a swept key with no row is refused", async () => {
     const world = worldOf();
     const lease = await endedTree(world, "cluster-back");
     await world.clock.advance(minutes(10));
