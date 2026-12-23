@@ -55,6 +55,7 @@ export function jwksUriOf(text: string): string {
 
 /** The keys of an answer's body; `undefined` when it is no key set (an absent body is none). */
 const keysOf = (body: Uint8Array | undefined): readonly Jwk[] | undefined => {
+  // prettier-ignore
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
     // what is no list has no `filter`: the catch answers it as it answers a body that is no JSON
@@ -62,8 +63,9 @@ const keysOf = (body: Uint8Array | undefined): readonly Jwk[] | undefined => {
     return keys
       .filter((key): key is Jwk => typeof key === "object" && key !== null && !Array.isArray(key))
       .slice(0, MAX_KEYS);
-    // Stryker disable next-line BlockStatement: an empty catch answers `undefined` as well
-  } catch {
+  }
+  // Stryker disable next-line BlockStatement: equivalent: an empty catch leaves the function with `undefined`, as its return does
+  catch {
     return undefined;
   }
 };
