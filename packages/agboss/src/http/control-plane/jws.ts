@@ -62,13 +62,15 @@ export interface ParsedJwt {
 }
 
 const objectOf = (segment: string): Record<string, unknown> | undefined => {
+  // prettier-ignore
   try {
     const value: unknown = JSON.parse(Buffer.from(segment, "base64url").toString("utf8"));
     return typeof value === "object" && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : undefined;
-    // Stryker disable next-line BlockStatement: an empty catch answers `undefined` as well
-  } catch {
+  }
+  // Stryker disable next-line BlockStatement: equivalent: an empty catch leaves the function with `undefined`, as its return does
+  catch {
     return undefined;
   }
 };
