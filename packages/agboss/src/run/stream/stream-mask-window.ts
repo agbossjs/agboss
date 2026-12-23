@@ -30,10 +30,18 @@ function* spacesUpTo(text: string, limit: number): Generator<number> {
   for (let at = limit; at >= 1; at -= 1) if (/\s/u.test(text.charAt(at - 1))) yield at;
 }
 
+/** `at`, or the place before it when it stands inside a character of two units (an emoji). */
+const wholeAt = (text: string, at: number): number =>
+  /[\uDC00-\uDFFF]/.test(text.charAt(at)) && /[\uD800-\uDBFF]/.test(text.charAt(at - 1))
+    ? at - 1
+    : at;
+
 /** Any place up to `limit`, latest first, each step back twice the last: past the longest value in a few tries. */
-function* placesUpTo(limit: number): Generator<number> {
-  if (limit >= 1) yield limit;
-  for (let back = 1; back < limit; back *= 2) yield limit - back;
+export function* placesUpTo(text: string, limit: number): Generator<number> {
+  for (let back = 0; back < limit; back = back === 0 ? 1 : 2 * back) {
+    const at = wholeAt(text, limit - back);
+    if (at >= 1) yield at;
+  }
 }
 
 /**
@@ -62,7 +70,7 @@ export function settledOf(
     if (settled !== undefined) return settled;
   }
   if (text.length > WINDOW_CAP)
-    for (const at of placesUpTo(limit)) {
+    for (const at of placesUpTo(text, limit)) {
       const settled = settledAt(at);
       if (settled !== undefined) return settled;
     }

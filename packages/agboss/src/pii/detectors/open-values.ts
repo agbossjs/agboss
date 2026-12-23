@@ -1,5 +1,5 @@
 import { PiiKind } from "../kinds.js";
-import { PRIVATE_KEY } from "./formats.js";
+import { openPrivateKeyAt } from "./private-key.js";
 
 /**
  * The kinds a detector tells only once a later part of the value has arrived, and whose length, or the gap inside them, has
@@ -10,14 +10,12 @@ import { PRIVATE_KEY } from "./formats.js";
  * a short prefix on and only grow (an API key, a password's value), so a cut inside them changes what the mask says.
  */
 
-/** A header still being said (`-----BEGIN RSA PRIV`), or whole with nothing after it. */
-const PARTIAL_HEADER = /-----BEGIN [A-Z ]*-{0,5}$/;
-const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----$/;
+/** The longest address (RFC 5321 gives a path 256 characters): a longer run of its characters (base64, a digest) begins none. */
+const ADDRESS_CAP = 256;
 
-function openPrivateKeyAt(text: string): number {
-  for (const block of text.matchAll(PRIVATE_KEY))
-    if (!PRIVATE_KEY_END.test(block[0])) return block.index;
-  return text.search(PARTIAL_HEADER);
+function openAddressAt(text: string): number {
+  const at = text.search(/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]*)?$/);
+  return at < 0 ? at : Math.max(at, text.length - ADDRESS_CAP);
 }
 
 /** Where a value of the kind may have begun that the text ends inside; negative for none. */
@@ -27,10 +25,7 @@ const OPEN_AT: ReadonlyMap<PiiKind, (text: string) => number> = new Map<
 >([
   [PiiKind.PrivateKey, openPrivateKeyAt],
   [PiiKind.Jwt, (text) => text.search(/(?<![\w-])eyJ[\w-]*(?:\.[\w-]*){0,2}$/)],
-  [
-    PiiKind.Email,
-    (text) => text.search(/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]*)?$/),
-  ],
+  [PiiKind.Email, openAddressAt],
   [PiiKind.Password, (text) => text.search(/\b(?:password|passwd|pwd)\b\s*(?:[:=]\s*)?$/i)],
   [
     PiiKind.GeoCoordinates,

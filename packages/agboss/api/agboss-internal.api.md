@@ -5392,13 +5392,13 @@ export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profil
 export const UNATTESTED_BUILD: StartedBuild;
 
 // @public
+export function uninspectableDatabaseOf(storage: AssembledStorage | undefined): MigrationRefusedError | undefined;
+
+// @public
 export interface UnknownCostTally {
     recorded(workflow: string, count: number): void;
     unrecorded(workflow: string): void;
 }
-
-// @public
-export function uninspectableDatabaseOf(storage: AssembledStorage | undefined): MigrationRefusedError | undefined;
 
 // @public
 export const unmasked: EventMask;

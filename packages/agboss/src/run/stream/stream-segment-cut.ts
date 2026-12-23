@@ -1,3 +1,4 @@
+import { placesUpTo } from "./stream-mask-window.js";
 import { afterShown, type ShownText } from "./stream-shown-context.js";
 
 /**
@@ -24,21 +25,28 @@ export interface CutLimits {
   readonly openAt: number;
 }
 
+/** The signs that end a sentence or a part of one in a script that writes no space after them. */
+const WIDE_ENDS = "。！？．｡、，";
+
 /**
- * The places a cut may be made, latest first: after a sentence end (`[.!?]` and a whitespace, or a line's end); and, once
- * `isLong`, after any whitespace. Never inside a run without whitespace: such a run is not cut at all. Scanned backwards from
- * the newest place the limits allow, it stops at `CUT_TRIES` found — never a regex over the whole buffer.
+ * The places a cut may be made, latest first: after a sentence end (`[.!?]` and a whitespace, a line's end, a wide sign such as
+ * `。`); once `isLong`, after any whitespace; and in a long text with neither (minified JSON) at any place, each step back twice the
+ * last. Any of them is only a place to try: the cut is made where the proof holds. Scanned backwards from the newest place the limits
+ * allow, it stops at `CUT_TRIES` found — never a regex over the whole buffer.
  */
 export function cutCandidates(text: string, limits: CutLimits): number[] {
   const found: number[] = [];
   const latest = Math.min(text.length - limits.holdback, limits.openAt);
   for (let at = latest; at >= 1 && found.length < CUT_TRIES; at -= 1) {
     const before = text.charAt(at - 1);
+    if (WIDE_ENDS.includes(before)) found.push(at);
     if (!isSpace(before)) continue;
     const isSentenceEnd = before === "\n" || ".!?".includes(text.charAt(at - 2));
     if (isSentenceEnd || limits.isLong) found.push(at);
   }
-  return found;
+  return found.length === 0 && limits.isLong
+    ? [...placesUpTo(text, latest)].slice(0, CUT_TRIES)
+    : found;
 }
 
 /** A proven cut: its place, and the text before it as the proof masked it — what is shown, never a second answer of the mask. */
