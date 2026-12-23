@@ -3,7 +3,7 @@ import { InterruptMode } from "@agboss/core";
 import type { CommandSpec, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { flag, text, type OptionSpec } from "./options.js";
-import { ACTOR, OPERATOR_BASE, ORG, TENANT, YES } from "./operator-options.js";
+import { ACTOR, OPERATOR_REMOTE, ORG, TENANT, YES } from "./operator-options.js";
 
 const MODES: readonly string[] = Object.values(InterruptMode);
 
@@ -58,7 +58,7 @@ export const THREADS_COMMAND: CommandSpec = {
       usage:
         "agboss threads cancel <threadId> (--dry-run | --yes) [--owner <ownerId> | --actor <id> [--org <orgId>] --any-owner] [--reason <text>] [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<threadId>",
-      options: [...CALLER, ...CONFIRM, ...OPERATOR_BASE],
+      options: [...CALLER, ...CONFIRM, ...OPERATOR_REMOTE],
       description:
         "Cancels the thread's execution and runs the saga's undo (compensateWith) of what it did: a payment is refunded. It cannot be taken back, so it needs --dry-run (reports { dryRun, threadId, tenantId, wouldAffect: running | paused | none } and writes nothing) or --yes. The result is { cancelled }: false when the thread had neither a running nor a paused execution.",
       examples: [
@@ -91,7 +91,7 @@ export const THREADS_COMMAND: CommandSpec = {
       usage:
         "agboss threads stop <threadId> (--dry-run | --yes) [--mode <after-step|immediate>] [--owner <ownerId> | --actor <id> [--org <orgId>] --any-owner] [--reason <text>] [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<threadId>",
-      options: [...CALLER, MODE, ...CONFIRM, ...OPERATOR_BASE],
+      options: [...CALLER, MODE, ...CONFIRM, ...OPERATOR_REMOTE],
       description:
         "Halts the thread's execution for good: a running one after its step in flight (--mode immediate: at once), a paused one at once. Nothing is undone. It needs --dry-run (reports what it would reach, writes nothing) or --yes. The result is { state }: stopped, stopping (the holder is winding down) or not-running.",
       examples: [
@@ -121,7 +121,7 @@ export const THREADS_COMMAND: CommandSpec = {
       usage:
         "agboss threads pause <threadId> [--mode <after-step|immediate>] [--owner <ownerId> | --actor <id> [--org <orgId>] --any-owner] [--reason <text>] [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<threadId>",
-      options: [...CALLER, MODE, ...OPERATOR_BASE],
+      options: [...CALLER, MODE, ...OPERATOR_REMOTE],
       description:
         "Freezes the thread's execution; nothing is lost and agboss threads unpause continues it. Reversible, so it needs no confirmation. The result is { state }: paused, pausing (it parks at its step boundary) or not-running.",
       examples: [
@@ -146,7 +146,7 @@ export const THREADS_COMMAND: CommandSpec = {
       usage:
         "agboss threads unpause <threadId> [--owner <ownerId> | --actor <id> [--org <orgId>] --any-owner] [--reason <text>] [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<threadId>",
-      options: [...CALLER, ...OPERATOR_BASE],
+      options: [...CALLER, ...OPERATOR_REMOTE],
       description:
         "Lifts the freeze and continues the execution, which may call a model and spend, and may pause again at a business pause (the result then says it is paused). Reversible, so it needs no confirmation. A thread that is not frozen from outside is pause.not-paused.",
       examples: [{ command: "agboss threads unpause thread-42 --owner alice --json" }],
@@ -170,7 +170,7 @@ export const THREADS_COMMAND: CommandSpec = {
       usage:
         "agboss threads history <threadId> [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<threadId>",
-      options: [TENANT, ...OPERATOR_BASE],
+      options: [TENANT, ...OPERATOR_REMOTE],
       description:
         "One row per change of the thread's status (running, paused, stopping, cancelled, finished, …) with its trigger, the operator's reason and actor when a command gave them. An actor erased by agboss erase actor reads as its pseudonym (anon:…). Empty for an unknown thread, another tenant's thread, or one whose workflow keeps no history once it ended.",
       examples: [{ command: "agboss threads history thread-42 --json" }],

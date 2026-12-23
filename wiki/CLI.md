@@ -526,6 +526,26 @@ under review), and never for the variables that say which CI runs, where the tru
 goes or what time it is (`GITHUB_*`, `AGBOSS_*`, `HOME`, `PATH`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
 `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `TZ`, …): the process's own environment alone speaks for those (#863).
 
+### `--remote`: the operator commands against a running instance (#1626)
+
+`agboss health`, `pauses`, `threads` and `executions` (`list`, `get`, `audit`, `outbound`, `pending-outbound`, `feedback`) take
+`--remote <url>` (or `AGBOSS_REMOTE_URL`): they call the instance's [control plane](Context-And-Authorization) instead of booting
+the project's application, so they need no project files and no database credentials — a URL and a token — and run from any
+directory. The answers are the same envelope and the same exit codes as a local call.
+
+- **The token** is never an argument: it is read from `AGBOSS_REMOTE_TOKEN`, the variable `--token-env <VAR>` names, a file only
+  its owner can read (`--token-file <path>`, mode `0600`: else `remote.token-file-unsafe`, exit 2) or stdin (`--token-stdin`).
+- **The URL** must be `https`; plain `http` is accepted for this machine (`localhost`, `127.0.0.1`, `[::1]`: a `kubectl
+  port-forward`) and for another host only with `--allow-insecure-http` (else `remote.insecure-url`, exit 2, before anything is
+  sent). It carries no credentials, query or fragment, and redirects are not followed.
+- **No local application**: `--profile`, `--application` and `--ephemeral` are refused (`remote.local-option-unsupported`).
+- **Who acts** is the token's: `--actor` is optional (`--any-owner` needs none), and when given it is only what the user expects to
+  be — a token of someone else is refused with `control.actor-mismatch` (exit 2) before anything runs. A role or a tenant the token
+  lacks is `control.capability-forbidden` or `remote.forbidden` (exit 2); a token the instance does not accept, `remote.unauthenticated`.
+
+The other operator commands (`holds`, `steer`, `erase`, `snapshots`, `executions export | stats | watch`) and `agboss mcp-cli` do not
+take `--remote` yet; the control plane has their routes.
+
 ### The CLI an agent operates (#1494)
 
 Most calls to `agboss` are made by coding agents in a shell with no terminal. The CLI describes itself, so

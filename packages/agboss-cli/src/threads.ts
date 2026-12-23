@@ -15,7 +15,8 @@ import {
 import { usageError } from "./cli/errors.js";
 import { actorOf, assertConfirmed, idArgument, tenantOf } from "./cli/operator-options.js";
 import { checkedKeyOption } from "./cli/run-context.js";
-import { openLocalOperatorSurface } from "./operator/local-surface.js";
+import { openOperatorSurface } from "./operator/open-surface.js";
+import { isRemote } from "./operator/remote-options.js";
 import type { OperatorSurface } from "./operator/operator-surface.js";
 import { operatorErrorOf } from "./operator/refusals.js";
 
@@ -38,7 +39,8 @@ function callerOf(context: CommandContext, command: string) {
   const actor = actorOf(context, command);
   const anyOwner = flagOption(context.values, "any-owner");
   // refused here, before the application starts, as the application refuses it before any store is read
-  if (anyOwner && actor === undefined)
+  // remotely the operator is the token's: --actor is only what the user expects to be
+  if (anyOwner && actor === undefined && !isRemote(context))
     throw usageError(
       command,
       "usage.option-value",
@@ -170,7 +172,7 @@ export const handle: CommandHandler = async (context) => {
     );
   const threadId = idArgument(context, `${COMMAND} ${name}`, "threadId");
   const plan = verb(context);
-  const surface = await openLocalOperatorSurface(context, { registersBuild: plan.registersBuild });
+  const surface = await openOperatorSurface(context, { registersBuild: plan.registersBuild });
   try {
     return await plan.run(surface, threadId);
   } catch (error) {

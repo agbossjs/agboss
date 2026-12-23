@@ -2,7 +2,7 @@
 import type { ExitCodeDoc, LeafCommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
-import { OPERATOR_BASE, TENANT } from "./operator-options.js";
+import { OPERATOR_REMOTE, TENANT } from "./operator-options.js";
 
 /** What a read of the kept executions exits with: records the application does not keep are a language problem (#401). */
 export const READ_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
@@ -64,7 +64,7 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
       }),
       text("outcome", "<label>", "what came of it for the person, a label like --kind"),
       TENANT,
-      ...OPERATOR_BASE,
+      ...OPERATOR_REMOTE,
     ],
     description:
       "Appends the entry to the execution's history row in one atomic step, while it runs, rests or has ended. Append-only: it changes nothing else. The result is { appended }: false when this tenant has no execution of that id (records.not-found, exit 3).",

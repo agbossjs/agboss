@@ -1,0 +1,312 @@
+/**
+ * #1626 (AC5): the operator commands run against `--remote` from an empty directory with no database credentials — the same
+ * envelope and exit codes as a local call — and refuse what would send a token somewhere it should not go.
+ */
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  controlPlaneHttpListener,
+  secret,
+  StaticBearerControlPlaneAuthenticator,
+  type AnyTenantApp,
+} from "@agboss/core";
+import { agboss, envelope } from "../cli/agboss.js";
+
+const ENV = {
+  VIEWER: "viewer-token-value",
+  OPERATOR: "operator-token-value",
+  ACME: "acme-token-value",
+};
+const TOKEN = { viewer: ENV.VIEWER, operator: ENV.OPERATOR, acme: ENV.ACME };
+
+const calls: { method: string; args: unknown[] }[] = [];
+let outcomes = new Map<string, unknown>();
+
+function fakeApp(): AnyTenantApp {
+  const app: Record<string, unknown> = {
+    resolve: () => ({ now: () => new Date(), monotonicNow: () => 0, write: () => undefined }),
+  };
+  for (const method of [
+    "checkReadiness",
+    "checkLiveness",
+    "listPauses",
+    "getStatusHistory",
+    "cancel",
+    "getExecution",
+    "listExecutions",
+  ])
+    app[method] = (...args: unknown[]) => {
+      calls.push({ method, args });
+      const outcome = outcomes.has(method) ? outcomes.get(method) : { method };
+      return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
+    };
+  return app as never;
+}
+
+let server: Server;
+let origin: string;
+let empty: string;
+beforeEach(async () => {
+  calls.length = 0;
+  outcomes = new Map<string, unknown>([
+    ["checkReadiness", { status: "healthy", components: [] }],
+    ["checkLiveness", { status: "healthy", components: [] }],
+  ]);
+  const authenticator = new StaticBearerControlPlaneAuthenticator({
+    env: ENV,
+    tokens: [
+      {
+        token: secret("VIEWER"),
+        actor: { id: "viewer-vera" },
+        roles: ["viewer"],
+        allowedTenants: "all",
+      },
+      {
+        token: secret("OPERATOR"),
+        actor: { id: "sre-olga" },
+        roles: ["operator"],
+        allowedTenants: "all",
+      },
+      {
+        token: secret("ACME"),
+        actor: { id: "acme-ann" },
+        roles: ["operator"],
+        allowedTenants: ["acme"],
+      },
+    ],
+  });
+  server = createServer(controlPlaneHttpListener(fakeApp(), { authenticator }));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  empty = mkdtempSync(join(tmpdir(), "agboss-1626-remote-"));
+});
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  rmSync(empty, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+const run = async (
+  argv: string[],
+  token: string | null = TOKEN.operator,
+  env: NodeJS.ProcessEnv = {},
+) => {
+  const result = await agboss([...argv, "--json"], empty, {
+    ...(token === null ? {} : { AGBOSS_REMOTE_TOKEN: token }),
+    ...env,
+  });
+  return {
+    result,
+    body: envelope(result) as { result?: unknown; error?: { code: string; exitCode: number } },
+  };
+};
+
+describe("#1626 AC5: --remote from a directory with no project", () => {
+  it("health: the control plane's report, as a local call's envelope", async () => {
+    outcomes.set("checkReadiness", {
+      status: "healthy",
+      isAlive: true,
+      isReady: true,
+      isBusy: false,
+      components: [],
+    });
+    const { result, body } = await run(["health", "--remote", origin]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(body.result).toMatchObject({ status: "healthy", isReady: true });
+    outcomes.set("checkLiveness", { status: "healthy", components: [] });
+    const live = await run(["health", "--remote", `${origin}/control/v1/`, "--probe", "liveness"]);
+    expect(live.result.code).toBe(0);
+    expect(calls.map((call) => call.method)).toEqual(["checkReadiness", "checkLiveness"]);
+  });
+
+  it("takes the remote from the environment too", async () => {
+    outcomes.set("checkReadiness", { status: "healthy", components: [] });
+    const { result } = await run(["health"], TOKEN.viewer, { AGBOSS_REMOTE_URL: origin });
+    expect(result.code, result.stderr).toBe(0);
+  });
+
+  it("pauses list: the query goes as asked, dates come back as dates", async () => {
+    outcomes.set("listPauses", {
+      items: [{ pauseKey: "k", tenantId: "acme", askedAt: "2026-01-01T00:00:00.000Z" }],
+    });
+    const { result, body } = await run(
+      ["pauses", "list", "--remote", origin, "--tenant", "acme", "--limit", "5"],
+      TOKEN.viewer,
+    );
+    expect(result.code, result.stderr).toBe(0);
+    expect(body.result).toMatchObject({
+      items: [{ pauseKey: "k", askedAt: "2026-01-01T00:00:00.000Z" }],
+    });
+    expect(calls[0]?.args).toEqual([{ tenantId: "acme", limit: 5, includePauseIds: false }]);
+  });
+
+  it("a viewer's --include-pause-ids is refused by the server: exit 2, control.capability-forbidden", async () => {
+    const { result, body } = await run(
+      ["pauses", "list", "--remote", origin, "--include-pause-ids"],
+      TOKEN.viewer,
+    );
+    expect(result.code).toBe(2);
+    expect(body.error).toMatchObject({ code: "control.capability-forbidden", exitCode: 2 });
+    expect(calls).toEqual([]);
+  });
+
+  it("an operator of one tenant is refused another: exit 2, remote.forbidden", async () => {
+    const { result, body } = await run(
+      ["pauses", "list", "--remote", origin, "--tenant", "other-co"],
+      TOKEN.acme,
+    );
+    expect([result.code, body.error?.code]).toEqual([2, "remote.forbidden"]);
+  });
+
+  it("threads cancel: the actor is the token's — no --actor needed, even for --any-owner — and a different --actor is refused", async () => {
+    const cancelled = await run([
+      "threads",
+      "cancel",
+      "t1",
+      "--remote",
+      origin,
+      "--any-owner",
+      "--yes",
+      "--reason",
+      "r",
+    ]);
+    expect(cancelled.result.code, cancelled.result.stderr).toBe(0);
+    expect(calls[0]).toEqual({
+      method: "cancel",
+      args: ["t1", { anyOwner: true, reason: "r", tenantId: "default", actor: { id: "sre-olga" } }],
+    });
+    const spoof = await run([
+      "threads",
+      "cancel",
+      "t1",
+      "--remote",
+      origin,
+      "--actor",
+      "someone-else",
+      "--yes",
+    ]);
+    expect([spoof.result.code, spoof.body.error?.code]).toEqual([2, "control.actor-mismatch"]);
+    expect(calls).toHaveLength(1);
+    const same = await run([
+      "threads",
+      "cancel",
+      "t1",
+      "--remote",
+      origin,
+      "--actor",
+      "sre-olga",
+      "--yes",
+    ]);
+    expect(same.result.code).toBe(0);
+  });
+
+  it("threads history, executions get (absent is none) and the application's refusals keep their exit codes", async () => {
+    outcomes.set("getStatusHistory", [
+      {
+        seq: 1,
+        fromStatus: null,
+        toStatus: "running",
+        trigger: "start",
+        at: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    expect((await run(["threads", "history", "t1", "--remote", origin])).result.code).toBe(0);
+    outcomes.set("getExecution", undefined);
+    const absent = await run(["executions", "get", "e1", "--remote", origin]);
+    expect(absent.result.code).toBe(3);
+    outcomes.set("cancel", Object.assign(new Error("x"), {}));
+    const failed = await run(["threads", "cancel", "t1", "--remote", origin, "--yes"]);
+    expect([failed.result.code, failed.body.error?.code]).toEqual([1, "remote.server-error"]);
+  });
+
+  it("is told when its token is not accepted", async () => {
+    const { result, body } = await run(["health", "--remote", origin], "not-a-token");
+    expect([result.code, body.error?.code]).toEqual([2, "remote.unauthenticated"]);
+    expect(JSON.stringify(result)).not.toContain("not-a-token");
+  });
+
+  it("is told when the control plane cannot be reached, with nothing of the token", async () => {
+    const { result, body } = await run(["health", "--remote", "http://127.0.0.1:1"]);
+    expect([result.code, body.error?.code]).toEqual([1, "remote.unreachable"]);
+    expect(JSON.stringify(result)).not.toContain(TOKEN.operator);
+  });
+});
+
+describe("#1626 AC5: what is refused before a token is sent", () => {
+  it("plain http to a host that is not this machine, unless it is allowed", async () => {
+    const fetcher = vi.fn();
+    const { result, body } = await run(["health", "--remote", "http://remote-prod.example.com"]);
+    expect([result.code, body.error?.code]).toEqual([2, "remote.insecure-url"]);
+    expect(fetcher).not.toHaveBeenCalled();
+    const allowed = await run([
+      "health",
+      "--remote",
+      "http://127.0.0.1:1",
+      "--allow-insecure-http",
+    ]);
+    expect(allowed.body.error?.code).toBe("remote.unreachable");
+    const lan = await run(["health", "--remote", "http://10.0.0.7:9", "--allow-insecure-http"]);
+    expect(lan.body.error?.code).toBe("remote.unreachable");
+  });
+
+  it.each([
+    "ftp://x.example.com",
+    "not a url",
+    "https://user:pass@x.example.com",
+    "https://x.example.com?token=1",
+    "https://x.example.com#f",
+  ])("a url that is not a base: %s", async (url) => {
+    const { result, body } = await run(["health", "--remote", url]);
+    expect([result.code, body.error?.code]).toEqual([2, "remote.url-invalid"]);
+  });
+
+  it("the options that boot a local application", async () => {
+    for (const option of [["--profile", "prod"], ["--application", "x.ts"], ["--ephemeral"]]) {
+      const { result, body } = await run(["health", "--remote", origin, ...option]);
+      expect([result.code, body.error?.code]).toEqual([2, "remote.local-option-unsupported"]);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("a token that is missing, ambiguous or not a token", async () => {
+    expect((await run(["health", "--remote", origin], null)).body.error?.code).toBe(
+      "remote.token-missing",
+    );
+    expect(
+      (await run(["health", "--remote", origin, "--token-stdin", "--token-env", "X"])).body.error
+        ?.code,
+    ).toBe("remote.token-ambiguous");
+    expect((await run(["health", "--remote", origin], "has space")).body.error?.code).toBe(
+      "remote.token-invalid",
+    );
+    expect(
+      (
+        await run(["health", "--remote", origin, "--token-env", "MY_TOKEN"], null, {
+          MY_TOKEN: TOKEN.viewer,
+        })
+      ).result.code,
+    ).toBe(0);
+  });
+
+  it("a token file others can read, and one only its owner can", async () => {
+    const file = join(empty, "token");
+    writeFileSync(file, `${TOKEN.viewer}\n`);
+    chmodSync(file, 0o644);
+    const loose = await run(["health", "--remote", origin, "--token-file", file], null);
+    expect([loose.result.code, loose.body.error?.code]).toEqual([2, "remote.token-file-unsafe"]);
+    chmodSync(file, 0o600);
+    expect(
+      (await run(["health", "--remote", origin, "--token-file", file], null)).result.code,
+    ).toBe(0);
+    expect(
+      (await run(["health", "--remote", origin, "--token-file", "token"], null)).result.code,
+    ).toBe(0);
+    chmodSync(empty, 0o700);
+    const dir = await run(["health", "--remote", origin, "--token-file", empty], null);
+    expect(dir.body.error?.code).toBe("remote.token-file-unsafe");
+  });
+});
