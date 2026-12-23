@@ -15,7 +15,7 @@ import { CliError } from "../../src/cli/errors.js";
 import type { HoldoutStage } from "../../src/cli/gate-eval-holdout.js";
 import { remainingOf } from "../../src/cli/gate-eval-remaining.js";
 import { evalPlanOf } from "../../src/cli/gate-eval-plan.js";
-import { evalRunValuesOf, evalStage } from "../../src/cli/gate-eval-stage.js";
+import { evalRunValuesOf, evalStage, withEval } from "../../src/cli/gate-eval-stage.js";
 import { readGatesPolicy, type GatesPolicy, type Trigger } from "../../src/cli/gates-policy.js";
 
 const APPLICATION = new URL("../fixtures/cli/gate-eval/gate-eval.application.ts", import.meta.url)
@@ -154,6 +154,56 @@ describe("#1468: the holdout seam", () => {
 
     expect(stage.report.status).toBe("passed");
     expect(stage.summary?.suites).toEqual(["second-eval-suite", "steady-eval-suite"]);
+  });
+
+  it("a gap keeps its finding for the verdict summary: the code, the suite and the rates, with each suite's cases by name (#1629)", async () => {
+    const { policy, cwd } = policyOf("schedule", SCHEDULE);
+    const holdout: HoldoutStage = {
+      admit: () => undefined,
+      run: () =>
+        new CliError("quality", "eval.holdout-gap", "gap on HIDDEN_CASE_ID_994", {
+          details: { suite: "steady-eval-suite", gap: 0.4, holdoutMaxGap: 0.1, cases: ["HIDDEN"] },
+        }),
+    };
+
+    const stage = await evalStage(contextOf(cwd, {}), "schedule", policy, holdout);
+    const outcome = withEval({ result: { trigger: "schedule" } }, stage);
+
+    expect(stage.result).toEqual({
+      holdout: {
+        code: "eval.holdout-gap",
+        suite: "steady-eval-suite",
+        gap: 0.4,
+        holdoutMaxGap: 0.1,
+      },
+    });
+    expect(stage.verdicts?.map((one) => one.suite)).toEqual([
+      "second-eval-suite",
+      "steady-eval-suite",
+    ]);
+    expect(outcome.result).toMatchObject({
+      holdout: { code: "eval.holdout-gap" },
+      evalVerdicts: [{ suite: "second-eval-suite" }, { suite: "steady-eval-suite" }],
+    });
+    expect(JSON.stringify(outcome.result)).not.toContain("HIDDEN");
+  });
+
+  it("a pass keeps each suite's totals as well (#1629)", async () => {
+    const { policy, cwd } = policyOf("schedule", SCHEDULE);
+    const holdout: HoldoutStage = { admit: () => undefined, run: () => undefined };
+
+    const stage = await evalStage(contextOf(cwd, {}), "schedule", policy, holdout);
+
+    expect(stage.verdicts).toHaveLength(2);
+    for (const one of stage.verdicts ?? [])
+      expect(one).toMatchObject({ failedCases: [], passedCases: one.totalCases });
+    expect(withEval({ result: {} }, stage).result).toHaveProperty("evalVerdicts");
+    expect(withEval({ result: {} }, { ...stage, verdicts: [] }).result).not.toHaveProperty(
+      "evalVerdicts",
+    );
+    expect(withEval({ result: {} }, { ...stage, verdicts: undefined }).result).not.toHaveProperty(
+      "evalVerdicts",
+    );
   });
 
   it("a visible suite that failed never reaches the hidden set", async () => {

@@ -15,6 +15,8 @@ import { afterRunRefusalOf } from "./gate-eval-ratchets.js";
 import { admittedOf, holdoutRunOf, NO_HOLDOUT, type HoldoutStage } from "./gate-eval-holdout.js";
 import { evalPlanOf, type EvalPlan } from "./gate-eval-plan.js";
 import { spentOfReports, type StageSpend } from "./gate-stage-spend.js";
+import type { GateSuiteEvalVerdict } from "./gate-summary-types.js";
+import { caseVerdictsOf, holdoutFindingOf } from "./gate-verdicts.js";
 import type { Stop } from "./gate-stop.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
@@ -46,6 +48,8 @@ export interface EvalStage {
   readonly drift?: readonly SuiteDrift[];
   /** What the stage's models spent (#726, the period ledger); absent when the stage cannot say, which counts its whole limit. */
   readonly spent?: StageSpend;
+  /** Each suite's cases by name, on a pass and on a failure alike (#1629): `result.evalVerdicts`, for the verdict summary. */
+  readonly verdicts?: readonly GateSuiteEvalVerdict[];
   /** What a stage adds to `gate run`'s result beside `eval` and `drift` (#726: `modelSwitch`). */
   readonly result?: Readonly<Record<string, unknown>>;
 }
@@ -204,10 +208,24 @@ export async function evalStage(
     const warnings = outcome.warnings ?? [];
     const reports = reportsOf(outcome);
     const spent = spentOfReports(reports);
+    const verdicts = caseVerdictsOf(reports);
     if (outcome.failure !== undefined)
-      return { ...stopOf(outcome.failure), warnings, drift: driftOfStage(reports), spent };
+      return {
+        ...stopOf(outcome.failure),
+        warnings,
+        drift: driftOfStage(reports),
+        spent,
+        verdicts,
+      };
     const hidden = await holdoutRunOf(context, plan, holdout, reports);
-    if (hidden !== undefined) return { ...stopOf(hidden), warnings, spent };
+    if (hidden !== undefined)
+      return {
+        ...stopOf(hidden),
+        warnings,
+        spent,
+        verdicts,
+        result: { holdout: holdoutFindingOf(hidden) },
+      };
     // a node no approved case ran live (#867), then a p95 ratchet gone past (#1550)
     const late = await afterRunRefusalOf(runContextOf(context, trigger, plan), {
       trigger,
@@ -215,13 +233,14 @@ export async function evalStage(
       reports,
     });
     if (late !== undefined)
-      return { ...stopOf(late), warnings, drift: driftOfStage(reports), spent };
+      return { ...stopOf(late), warnings, drift: driftOfStage(reports), spent, verdicts };
     return {
       report: { stage: "eval", status: "passed", exitCode: 0 },
       warnings,
       summary: summaryOf(plan, outcome, reports),
       drift: driftOfStage(reports),
       spent,
+      verdicts,
     };
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
@@ -237,6 +256,9 @@ export function withEval(outcome: CommandOutcome, said: EvalStage): CommandOutco
       ...(outcome.result as object),
       ...(said.summary === undefined ? {} : { eval: said.summary }),
       ...(said.drift === undefined || said.drift.length === 0 ? {} : { drift: said.drift }),
+      ...(said.verdicts === undefined || said.verdicts.length === 0
+        ? {}
+        : { evalVerdicts: said.verdicts }),
       ...said.result,
     },
     warnings: [...(outcome.warnings ?? []), ...said.warnings],
