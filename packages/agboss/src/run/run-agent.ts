@@ -18,6 +18,7 @@ import { inStartFrame, openExecutionBudgets, recorder, type PassBudgets } from "
 import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import { streamConfig } from "./stream-config.js";
 import { finishRun } from "./finish.js";
+import { appendedOnThread } from "./append-on-thread.js";
 import { openThread } from "./thread.js";
 import { memoryBeforeRun } from "./compact-before-run.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
@@ -112,15 +113,19 @@ const budgetLeftOf = (meter: { budgetUsd(): number; remainingTokens(): number })
 async function openedRecord<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   turn: Parameters<AgentExecutionDeps<TName>["turns"]["append"]>[0],
-  runId: string,
+  site: { readonly runId: string; readonly ownerId: string | undefined },
   queued?: string,
 ): Promise<string> {
+  const { runId } = site;
   // a queued root's record is `running` already (#1614): the run completes it, never appends another — the build that runs it names itself
   if (queued !== undefined) {
     await deps.buildStamp?.stamp(turn.tenantId, runId);
     return queued;
   }
-  const { id } = await deps.turns.append(turn);
+  const { id } = await appendedOnThread(deps.turns, turn, {
+    workflow: deps.config.name,
+    ownerId: site.ownerId,
+  });
   await deps.buildStamp?.stamp(turn.tenantId, runId);
   return id;
 }
@@ -162,7 +167,12 @@ async function runOnce<TName extends string>(
     // the compactions due run before the thread is read: a CompactionError fails it here (S132)
     const read = await memoryBeforeRun(deps, before);
     // the record is `running` while the tree moves: what recovery continues (#265 S30)
-    turnId = await openedRecord(deps, { ...base, ...runningOutcome([], usd(0)) }, runId, turnId);
+    turnId = await openedRecord(
+      deps,
+      { ...base, ...runningOutcome([], usd(0)) },
+      { runId, ownerId: options.ownerId },
+      turnId,
+    );
     const graph = executionGraphOf(deps, { budgets: budgets.meter });
     const memory = { history: read.history, memory: read.memory, usage: [...read.usage] };
     const kept = { budgetUsd, budgets: budgets.records, ...memory, runId };
