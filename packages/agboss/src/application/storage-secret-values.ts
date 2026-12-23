@@ -67,7 +67,8 @@ export function assertSealingValuesApart(
   const violations = keys.flatMap((key) => {
     const held = given.find((one) => one.variable === key.variable);
     assertNoOuterSpace(key, held);
-    const value = held?.value ?? processEnv[key.variable] ?? "";
+    // what a server is sent of a value is without its outer white space
+    const value = (held?.value ?? processEnv[key.variable] ?? "").trim();
     if (value === "") return [];
     // the storage's own keys may be one another's (a rollout's two versions), and so may the policies'
     const kin = new Set(

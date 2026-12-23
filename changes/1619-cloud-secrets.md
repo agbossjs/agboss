@@ -21,7 +21,9 @@ version is asked once, whatever the refresh interval; so is every key a storage 
 stores have their own transport (`secretsFetch`), never the model providers'. A 401 (and a 403 of Bedrock that names a bad
 credential, Google's 400 of an API key or an `invalid_grant`) refreshes the secret the refused request carried, naming the value and at most once
 a second; the other secrets of the request are only fetched again, never withheld. A key that cannot be renewed is the provider's failure, and
-an error answer that echoes a secret comes back without it.
+an error answer that echoes a secret — in its body, its status text or a header, as it is, trimmed, JSON-escaped or percent-encoded — comes back
+without it. One trailing line break of a store's value (a secret saved from a file) is dropped, so the value sent, compared and scrubbed is one; a key
+stored data is sealed under loses nothing: outer white space refuses the start.
 
 The same secret spelled another way is found: an ARN and its name, a default endpoint and its URL, a slash more, a JSON key left out. Once the
 stores have answered and before anything is built, a sealing key equal to, or inside, the value of another bound secret refuses the start,

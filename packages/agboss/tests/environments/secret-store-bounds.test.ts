@@ -157,3 +157,42 @@ describe("#1619: a number of a JSON secret", () => {
     expect(valueOfPayload(`{"pin":${number}}`, "pin")).toBe(value);
   });
 });
+
+describe("#1619: the line break a file ends with", () => {
+  const revealed = async (payload: string, sealing?: ReadonlySet<string>) => {
+    const provider: SecretSourceProvider = {
+      kind: "own",
+      describes: "own store",
+      resolve: () => Promise.resolve({ value: payload }),
+    };
+    const rotation = await startSecretRotation(
+      mergedSecrets([
+        configureSecrets(env, provider, {
+          apiKey: payload.startsWith("{") ? { secretId: "s", jsonKey: "k" } : "s",
+        }),
+      ]),
+      { clock: new VirtualClock(), fetch, processEnv: {}, ...(sealing && { sealing }) },
+    );
+    const value = rotation?.secrets.get(env.apiKey)?.reveal();
+    await rotation?.close();
+    return value;
+  };
+
+  it.each([
+    ["key\n", "key"],
+    ["key\r\n", "key"],
+    ["key\n\n", "key\n"],
+    [" key ", " key "],
+    ['{"k":"key\\n"}', "key"],
+  ])("one is no part of a secret, whole or a field: %j is %j", async (payload, value) => {
+    expect(await revealed(payload)).toBe(value);
+  });
+
+  it("a secret of nothing else is no usable value", async () => {
+    await expect(revealed("\n")).rejects.toThrow("answered no usable value");
+  });
+
+  it("a key stored data is sealed under is kept as the store gives it: its white space is refused, not dropped", async () => {
+    expect(await revealed("key\n", new Set(["BOUNDS_KEY"]))).toBe("key\n");
+  });
+});

@@ -33,6 +33,13 @@ function textOf(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+/**
+ * The one place that decides what a store's secret loses (#1619): the line break a file ends with, once. The value sent, compared
+ * and scrubbed is then one value. Other white space is the secret's own; a key stored data is sealed under loses nothing (its
+ * outer white space refuses the start: `assertSealingValuesApart`), and a variable of the process is read as it is.
+ */
+export const withoutLineEnd = (value: string): string => value.replace(/\r?\n$/, "");
+
 /** The text of `payload` a binding reads: the whole text, or the string or number property `jsonKey` of a JSON object. */
 export function valueOfPayload(
   payload: string,

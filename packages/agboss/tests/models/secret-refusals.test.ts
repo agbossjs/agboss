@@ -432,6 +432,97 @@ describe("#1619: a server that echoes a secret in its refusal", () => {
     await manager.close();
   });
 
+  /** What an error answer that `echo`es the credential shows, once the transport of a driver holding `value` gave it. */
+  const shownOf = async (
+    value: string,
+    echo: (sent: Headers) => Response,
+    headers = (key: string): Record<string, string> => ({ authorization: `Bearer ${key}` }),
+  ): Promise<string> => {
+    const env = { REFUSED_KEY: value };
+    const connection = connectionOf(
+      {
+        ...modelProviderOf(StudioProvider),
+        driver: OpenAiCompatibleDriver({ baseUrl: "https://llm.test/v1", apiKey: key }),
+        retryPolicy: undefined,
+      } as KeptModelProviderOptions,
+      {
+        env,
+        requireKeys: true,
+        send: (_input, init) => Promise.resolve(echo(new Headers(init?.headers))),
+      },
+    );
+    const response = await connection.fetch("https://llm.test/v1/chat", {
+      method: "POST",
+      headers: headers(value),
+    });
+    return [response.statusText, inspect([...response.headers]), await response.text()].join("\n");
+  };
+  const credentialOf = (sent: Headers): string =>
+    (sent.get("authorization") ?? "").replace(/^\S+ /u, "");
+
+  it.each(["key-of-a-file\n", " key-of-a-file\r\n", "\tkey-of-a-file "])(
+    "a header is sent without the white space around the key, and scrubbed as it was sent: %j",
+    async (value) => {
+      const shown = await shownOf(
+        value,
+        (sent) => {
+          // what the platform puts on the wire
+          expect(sent.get("x-api-key")).toBe("key-of-a-file");
+          return new Response(`bad key ${String(sent.get("x-api-key"))}.`, { status: 401 });
+        },
+        (header) => ({ "x-api-key": header }),
+      );
+      expect(shown).not.toContain("key-of-a-file");
+      expect(shown).toContain("bad key [key].");
+    },
+  );
+
+  it("an echo in the status text and in a header is scrubbed, with a body or none; other headers are kept", async () => {
+    for (const body of [null, "no body names it"]) {
+      const shown = await shownOf(
+        "sk-canary-1",
+        (sent) =>
+          new Response(body, {
+            status: 401,
+            statusText: `Bad ${credentialOf(sent)}`,
+            headers: [
+              ["www-authenticate", `Bearer error="invalid", token="${credentialOf(sent)}"`],
+              ["set-cookie", "a=1"],
+              ["set-cookie", "b=2"],
+              ["retry-after", "7"],
+            ],
+          }),
+      );
+      expect(shown).not.toContain("canary");
+      expect(shown).toContain("Bad [key]");
+      for (const kept of ["retry-after", "'7'", "a=1", "b=2"]) expect(shown).toContain(kept);
+    }
+  });
+
+  it.each([
+    ["percent-encoded in a URL", encodeURIComponent],
+    [
+      "percent-encoded in lower case",
+      (sent: string) => encodeURIComponent(sent).replace(/%../gu, (hex) => hex.toLowerCase()),
+    ],
+    ["as a form's field", (sent: string) => new URLSearchParams({ k: sent }).toString().slice(2)],
+  ])("a key echoed %s is scrubbed", async (_what, encoded) => {
+    const shown = await shownOf(
+      "canary/+=(1) end",
+      (sent) => new Response(`GET /v1?key=${encoded(credentialOf(sent))}&x=1`, { status: 400 }),
+    );
+    expect(shown).toContain("GET /v1?key=[key]&x=1");
+  });
+
+  it("the base64 a Basic header sent is scrubbed as it was sent", async () => {
+    const shown = await shownOf(
+      "canary-password",
+      (sent) => new Response(`refused ${credentialOf(sent)}`, { status: 401 }),
+      (value) => ({ authorization: `Basic ${Buffer.from(`user:${value}`).toString("base64")}` }),
+    );
+    expect(shown).toContain("refused [key]");
+  });
+
   it("a derived bearer is scrubbed too, and the provider's words are kept", async () => {
     const store = storeOf(serviceAccountJson());
     const vertex = VertexGeminiDriver({

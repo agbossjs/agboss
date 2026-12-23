@@ -69,6 +69,8 @@ export interface SecretBinding {
   readonly versionId?: string | undefined;
   /** How often to ask the store; `Ttl.Forever` never; a lease's own ttl may ask sooner (not for `Ttl.Forever`). */
   readonly refreshInterval?: Milliseconds | Ttl.Forever | undefined;
+  /** Stored data is sealed under it: the value is kept to the letter, for one dropped would be another key. */
+  readonly isSealing?: boolean | undefined;
   /** How long one fetch may take; none: as long as the store's own bounds let it. */
   readonly timeout?: Milliseconds | undefined;
 }

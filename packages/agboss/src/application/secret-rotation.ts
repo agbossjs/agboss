@@ -95,9 +95,13 @@ function assertVersionIdTaken({ key, source, target }: SecretKeyBinding): void {
     );
 }
 
+/** Whether stored data is sealed under the binding's secret. */
+const isSealing = (keyed: SecretKeyBinding, sealing: SecretRotationOptions["sealing"]): boolean =>
+  sealing?.has(variableOfBinding(keyed)) === true;
+
 /** Whether the binding is never asked again: its content never changes, or stored data is sealed under what the start read. */
 const isAskedOnce = (keyed: SecretKeyBinding, sealing: SecretRotationOptions["sealing"]): boolean =>
-  isVouchedPin(keyed) || sealing?.has(variableOfBinding(keyed)) === true;
+  isVouchedPin(keyed) || isSealing(keyed, sealing);
 
 /** How long one fetch may take: a driver bounds each of its own requests; a store of one's own is bounded here. */
 const timeoutOf = ({ timeout, source }: SecretKeyBinding): Milliseconds | undefined =>
@@ -124,6 +128,7 @@ function bindingOf(
     jsonKey: selector?.jsonKey,
     version: selector?.version,
     versionId: selector?.versionId,
+    isSealing: isSealing(keyed, options.sealing),
     timeout: timeoutOf(keyed),
     refreshInterval: isAskedOnce(keyed, options.sealing)
       ? Ttl.Forever

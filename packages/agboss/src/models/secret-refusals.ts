@@ -55,9 +55,9 @@ function isCarried(value: string, init: RequestInit | undefined): boolean {
   );
 }
 
-/** The bearer of the request, which may be derived from a secret: what an echo must not show either. */
-function bearerOf(init: RequestInit | undefined): string[] {
-  const token = /^Bearer (.+)$/i.exec(new Headers(init?.headers).get("authorization") ?? "")?.[1];
+/** What the request authorized itself with after the scheme — a bearer made from a secret, the base64 of a `Basic` one —: an echo must not show it either. */
+function tokenSentOf(init: RequestInit | undefined): string[] {
+  const token = /^\S+\s+(.+)$/.exec(new Headers(init?.headers).get("authorization") ?? "")?.[1];
   return token === undefined ? [] : [token];
 }
 
@@ -75,7 +75,7 @@ export function refusalsOf(send: ProviderFetch, sent: readonly SentSecret[]): Pr
       }
     return response.ok
       ? response
-      : withoutEchoed(response, [...sent.map((one) => one.value), ...bearerOf(init)]);
+      : withoutEchoed(response, [...sent.map((one) => one.value), ...tokenSentOf(init)]);
   };
 }
 
