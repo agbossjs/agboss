@@ -1,0 +1,9 @@
+---
+section: Added
+issue: 1617
+---
+
+**An N-1 build reads a SQLite file an online-safe step migrated** (#1617, ADR-0044, supersedes ADR-0034): `agboss_schema` keeps
+`min_reader_version` beside the version (stamp `110`, the first, with `109`); a build opening a file above its own version
+opens it as it is when the file's `min_reader_version` is at most its own, and refuses it with `StoreError.SchemaTooNew`
+otherwise. `StorageSchemaReport.minReaderVersion` says it, and `agboss db status` reports such a file as `current`.

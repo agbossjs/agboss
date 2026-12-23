@@ -7,16 +7,24 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
  * The schema version of a SQLite file (#1104), kept in the table `agboss_schema` — not in
  * `PRAGMA user_version`, which the turn store already counts its own migrations in on this very file
  * (`src/turns/schema.ts`). `102` is the 0.1.2 baseline (`100` was 0.1.1's, #1321c; #1336 moved the trees' marks onto their own
- * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`; #1471 added the keys of `agboss_tree_fences`, the erasure tables and the keys of the fenced effects and outbound calls, `103` → `104`; #1471 added `execution_ids.root_execution_id`, `104` → `105`; #1471 let an erasure be cancelled in phase 1, so the active-job index leaves a cancelled job out, `105` → `106`; #1471 added the actor index, the actor rewrites and the sealed actor id of an erasure job, `106` → `107`, the released 0.1.2 baseline; #1529 added `agboss_tree_fences.pending_steer`, `107` → `108` — the first stamp a file is migrated to, `MIGRATED_FROM`; #1614 added `root_execution_queue`, `108` → `109`): the whole schema in one place
+ * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`; #1471 added the keys of `agboss_tree_fences`, the erasure tables and the keys of the fenced effects and outbound calls, `103` → `104`; #1471 added `execution_ids.root_execution_id`, `104` → `105`; #1471 let an erasure be cancelled in phase 1, so the active-job index leaves a cancelled job out, `105` → `106`; #1471 added the actor index, the actor rewrites and the sealed actor id of an erasure job, `106` → `107`, the released 0.1.2 baseline; #1529 added `agboss_tree_fences.pending_steer`, `107` → `108` — the first stamp a file is migrated to, `MIGRATED_FROM`; #1614 added `root_execution_queue`, `108` → `109`; #1617 added the column `agboss_schema.min_reader_version`, `109` → `110`, the first file an `N-1` build reads): the whole schema in one place
  * (`sqlite-baseline-schema.ts`). It is above every number a 0.1.0 or development build ever wrote
  * (`1`, then `2` from #1117; `0` is "no stamp"), so no older stamp can pass for it. Only a file
  * with no table of the baseline is stamped; a 0.1.0 or development file (any older stamp, or
  * tables without one) is refused, never read or migrated — it must be recreated. A build opening a
- * file stamped above its own refuses it (`StoreError.SchemaTooNew`) before it writes a row — the
- * refusal the PostgreSQL store makes with its own `PostgresSchemaTooNewError` (it takes this
+ * file stamped above its own refuses it (`StoreError.SchemaTooNew`) before it writes a row, unless the file's
+ * `min_reader_version` is at most this build's: an online-safe step of a later build only added what this one does
+ * not read, so it opens the file as it is, writing no stamp (#1617, ADR-0044) — the refusal the PostgreSQL store makes with its own `PostgresSchemaTooNewError` (it takes this
  * variant when that store is ported to 0.1.1).
  */
-export const SQLITE_SCHEMA_VERSION = 109;
+export const SQLITE_SCHEMA_VERSION = 110;
+
+/**
+ * The oldest build that may read a file this build stamps (#1617): the stamp `110` only adds the column of this
+ * number, which a `109` build never reads. A later online-safe step stamps its own version and keeps this number
+ * while a build at it still reads the file correctly; a step that does not raises it to its own version.
+ */
+export const SQLITE_MIN_READER_VERSION = 109;
 
 /**
  * The stamp of the released 0.1.2 baseline (#1529): a file at it is migrated, not refused — its stamp moves
@@ -43,9 +51,10 @@ function schemaTooNew(applied: number, expected: number): StoreError.SchemaTooNe
 export const SCHEMA_TABLE = "agboss_schema";
 
 const STAMP_TABLE = `CREATE TABLE IF NOT EXISTS ${SCHEMA_TABLE} (
-  id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);`;
+  id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, min_reader_version INTEGER NOT NULL DEFAULT ${String(SQLITE_MIN_READER_VERSION)});`;
 
 const VersionRow = z.looseObject({ version: z.number() });
+const MinReaderRow = z.looseObject({ min_reader_version: z.number() });
 
 /** The stamp of the file: 0 when it has none (a 0.1.0 file, or a new one — told apart by its tables). */
 export function stampOf(database: DatabaseSync): number {
@@ -55,6 +64,29 @@ export function stampOf(database: DatabaseSync): number {
   if (table === undefined) return 0;
   const row = database.prepare(`SELECT version FROM ${SCHEMA_TABLE} WHERE id = 1`).get();
   return row === undefined ? 0 : VersionRow.parse(row).version;
+}
+
+const hasMinReaderColumn = (database: DatabaseSync): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM pragma_table_info('${SCHEMA_TABLE}') WHERE name = 'min_reader_version'`,
+    )
+    .get() !== undefined;
+
+/**
+ * The oldest build that reads the file: its column `min_reader_version`, or — in a file of a build before `110`, which
+ * had no such column — the file's own stamp, since every such build refuses a stamp above its own.
+ */
+export function minReaderOf(database: DatabaseSync): number {
+  if (!hasMinReaderColumn(database)) return stampOf(database);
+  const row = database.prepare(`SELECT min_reader_version FROM ${SCHEMA_TABLE} WHERE id = 1`).get();
+  return MinReaderRow.parse(row).min_reader_version;
+}
+
+/** A stamp above this build's is read as it is when its `min_reader_version` is at most this build's; else refused. */
+function readableOrRefused(database: DatabaseSync, applied: number): void {
+  if (minReaderOf(database) > SQLITE_SCHEMA_VERSION)
+    throw schemaTooNew(applied, SQLITE_SCHEMA_VERSION);
 }
 
 /** The refusal of a file that predates the 0.1.2 baseline: no stamp, or an older one, beside tables. Names no value of the file. */
@@ -97,18 +129,24 @@ export function checkedSchemaVersion(database: DatabaseSync): void {
 function stampedOrRefused(database: DatabaseSync): void {
   const seen = stampOf(database);
   if (seen === SQLITE_SCHEMA_VERSION) return;
-  if (seen > SQLITE_SCHEMA_VERSION) throw schemaTooNew(seen, SQLITE_SCHEMA_VERSION);
+  if (seen > SQLITE_SCHEMA_VERSION) return readableOrRefused(database, seen);
   database.exec("BEGIN IMMEDIATE");
   try {
     const applied = stampOf(database);
-    if (applied > SQLITE_SCHEMA_VERSION) throw schemaTooNew(applied, SQLITE_SCHEMA_VERSION);
-    if (applied < SQLITE_SCHEMA_VERSION) {
+    if (applied > SQLITE_SCHEMA_VERSION) readableOrRefused(database, applied);
+    else if (applied < SQLITE_SCHEMA_VERSION) {
       const isMigrated = applied >= MIGRATED_FROM;
       if (!isMigrated && (applied !== 0 || holdsAgbossTables(database))) throw predatesBaseline();
       database.exec(STAMP_TABLE);
+      if (!hasMinReaderColumn(database))
+        database.exec(
+          `ALTER TABLE ${SCHEMA_TABLE} ADD COLUMN min_reader_version INTEGER NOT NULL DEFAULT ${String(SQLITE_MIN_READER_VERSION)}`,
+        );
       database
-        .prepare(`INSERT OR REPLACE INTO ${SCHEMA_TABLE} (id, version) VALUES (1, ?)`)
-        .run(SQLITE_SCHEMA_VERSION);
+        .prepare(
+          `INSERT OR REPLACE INTO ${SCHEMA_TABLE} (id, version, min_reader_version) VALUES (1, ?, ?)`,
+        )
+        .run(SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION);
     }
     database.exec("COMMIT");
   } catch (error) {
