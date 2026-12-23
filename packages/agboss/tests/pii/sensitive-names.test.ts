@@ -47,6 +47,47 @@ describe("#1763: a JSON text with a key given twice", () => {
   });
 });
 
+describe("#1763: a key whose escapes are escaped", () => {
+  /** `card` as a key with its first letter escaped, the escape's own backslash escaped `times` times over. */
+  const keyOf = (times: number): string => `\\u005c${"u005c".repeat(times - 1)}u0063ard`;
+  /** `text` as the JSON text of a JSON text, `times` times. */
+  const wrapped = (text: string, times: number): string => {
+    let shown = text;
+    for (let time = 0; time < times; time += 1) shown = JSON.stringify(shown);
+    return shown;
+  };
+
+  it.each([1, 2, 3])("%i times: hidden nested, in a duplicate key, cut and in prose", (times) => {
+    const key = keyOf(times);
+    for (const levels of [0, 1, 2, 3])
+      for (const text of [
+        `{"${key}":"${CARD}"}`,
+        `{"a":"{\\"${key}\\":\\"${CARD}\\"}"}`,
+        `{"a":"{\\"${key}\\":\\"${CARD}\\"}","a":null}`,
+        `{"${key}":"${CARD}","${key}":null}`,
+        `{"${key}":"${CARD}`,
+        `Result: {"${key}":"${CARD}"}`,
+      ]) {
+        const value = wrapped(text, levels);
+        expect(hidden(value)).not.toContain(CARD);
+        expect(hidden({ payload: value })).not.toContain(CARD);
+        expect(holdsNamed(names, value)).toBe(true);
+      }
+  });
+
+  it.each(["\\x63ard", "\\u{63}ard"])("written %s: hidden", (key) => {
+    expect(hidden(`${key}: ${CARD}`)).not.toContain(CARD);
+  });
+
+  it.each([
+    ["non-ASCII text escaped once", String.raw`{"note":"\u043f\u0440\u0438\u0432\u0435\u0442"}`],
+    ["the same inside a JSON text", String.raw`"{\"note\":\"\\u043f\\u0440\"}"`],
+    ["a path with \\u and \\x", String.raw`C:\users\xampp`],
+  ])("%s stays as it is written", (_, text) => {
+    expect(hiddenByName(names, text, displayMask)).toBe(text);
+  });
+});
+
 describe("#1763: a name in another Unicode form", () => {
   it.each([
     ["composed", ComposedDto],

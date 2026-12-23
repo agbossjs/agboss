@@ -73,7 +73,7 @@ function hiddenText(
 /** Whether the text of `call`'s error may quote a field `deps`' workflow declares sensitive. */
 const mayQuoteSensitive = (deps: TreeDeps, call: OutboundCallRecord): boolean =>
   (isA2ACall(call) && mayQuoteContract(deps.graph, call.target)) ||
-  holdsNamed(recordNamesOf(deps), parsedJson(call.request)?.value ?? call.request);
+  holdsNamed(recordNamesOf(deps), call.request);
 
 /** The error of a failed call: its text hidden whole when it may quote what `callers` declare sensitive. */
 function hiddenFailure(

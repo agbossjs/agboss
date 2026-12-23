@@ -738,7 +738,8 @@ same on every attempt, replay and holder.
   as a placeholder every field named like a `sensitive` one of the workflow's DTOs, its tools', its contexts' or its peers' —
   by name, at any depth, also in a request that is no DTO's value and in a text that is JSON — then mask by the workflow's
   policies. A text that is not JSON as a whole and has such a name anywhere in it is hidden whole
-  (`<hidden: it may hold a sensitive field>`): a `sensitive` field named `id`, `name` or `text` hides many ordinary texts, so
+  (`<hidden: it may hold a sensitive field>`), as is one longer than 1 MiB, one of more than eight JSON texts one inside the
+  other, and one with an escape of an escape (`\u005cu0063`) or a `\x63`: a `sensitive` field named `id`, `name` or `text` hides many ordinary texts, so
   give such a field a telling name (`cardNumber`). Prose that quotes a value **without** its field's name is not found by
   name: that is the work of the PII policies, so declare one for the kinds you expect. The text of a
   failed call's error may quote the request: when that holds such a field, or the A2A agent's contract declares one, it is

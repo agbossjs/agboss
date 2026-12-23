@@ -78,35 +78,43 @@ export function recordNamesOf({ graph, contexts }: RecordNamesDeps): SensitiveNa
   return names;
 }
 
-/** What a text that is no JSON shows when a sensitive field's name occurs in it: nothing of it. */
+/** What a text shows when it may hold a sensitive field and is not read as data: nothing of it. */
 export const HIDDEN_TEXT = "<hidden: it may hold a sensitive field>";
 
 /** The longest text that is read; a longer one is hidden whole. */
 const MAX_TEXT_LENGTH = 1_048_576;
 
-/** How many JSON texts, one inside the other, are read; one deeper is a text like any other. */
+/** How many JSON texts, one inside the other, are read; one deeper is hidden whole. */
 const MAX_NESTED_TEXTS = 8;
 
-/** The object, list or text that `text` is the JSON of, as a whole. */
-function dataIn(text: string, depth: number): { readonly value: unknown } | undefined {
-  if (depth >= MAX_NESTED_TEXTS || text.length > MAX_TEXT_LENGTH || !/^\s*["[{]/u.test(text))
-    return undefined;
-  return parsedJson(text);
-}
+/** Whether `text` is written as JSON of an object, a list or a text. */
+const isDataLike = (text: string): boolean => /^\s*["[{]/u.test(text);
 
-/** `text` with its `\\u0063` escapes, however often escaped, as the letters they are. A match starts a run of backslashes. */
+/** `text` with its `\u0063` escapes, however many backslashes each has, as the letters they are: one pass. */
 const unescaped = (text: string): string =>
+  // a match starts a run of backslashes: a long run is read once
   text.replace(/(?<!\\)\\+u([\da-f]{4})/giu, (_, code: string) =>
     String.fromCharCode(parseInt(code, 16)),
   );
 
-/** Whether one of `names` occurs in `text`, as a key, in a sentence or inside another word, or it is too long to tell. */
+/** An escape that one pass leaves: an escaped escape, or one JSON does not have. */
+const ESCAPE_LEFT = /\\(?:u\{|u[\da-f]{4}|x[\da-f]{2})/iu;
+
+/** Whether nothing can be told of `text`: too long, too deep, or with escapes left. No name is looked for in it. */
+const isUntold = (text: string, depth: number): boolean =>
+  text.length > MAX_TEXT_LENGTH ||
+  (depth >= MAX_NESTED_TEXTS && isDataLike(text)) ||
+  ESCAPE_LEFT.test(unescaped(text));
+
+/** Whether one of `names` occurs in `text`: as a key, in a sentence or inside another word. */
 function namesOne(names: SensitiveNames, text: string): boolean {
-  if (names.size === 0) return false;
-  if (text.length > MAX_TEXT_LENGTH) return true;
   const plain = nameKeyOf(unescaped(text));
   return [...names.keys()].some((name) => plain.includes(name));
 }
+
+/** The object, list or text that `text` is the JSON of, as a whole. */
+const dataIn = (text: string): { readonly value: unknown } | undefined =>
+  isDataLike(text) ? parsedJson(text) : undefined;
 
 /** A field that is no `sensitive` one but is kept as its summary (#1689), given its value with the sensitive fields below hidden. */
 export type SummaryOf = (name: string) => ((shown: unknown) => unknown) | undefined;
@@ -138,8 +146,9 @@ function hiddenField(walk: NamesWalk, name: string, item: unknown): unknown {
 }
 
 function hiddenText(walk: NamesWalk, text: string): string {
+  if (isUntold(text, walk.depth)) return walk.names.size === 0 ? text : HIDDEN_TEXT;
   const isNamed = namesOne(walk.names, text);
-  const data = dataIn(text, walk.depth);
+  const data = dataIn(text);
   if (data === undefined) return isNamed ? HIDDEN_TEXT : text;
   const shown = JSON.stringify(hiddenIn({ ...walk, depth: walk.depth + 1 }, data.value));
   // written again when a name is in it: of a key given twice parsing keeps the last, and the text holds both
@@ -161,8 +170,8 @@ function hiddenIn(walk: NamesWalk, value: unknown): unknown {
 /**
  * `value` with every field that has one of `names` through `mask`, at every depth. No class is asked: a value that looks
  * like a DTO's may hold a field more anywhere below, so a match never decides whether a field is hidden (#1763). A text
- * that is JSON as a whole is read as data; any other that has such a name in it is hidden whole. A text that quotes a
- * value without its field's name cannot be found by name: that is the PII policies' work.
+ * that is JSON as a whole is read as data; any other that has such a name in it, and one nothing can be told of, is hidden
+ * whole. A text that quotes a value without its field's name cannot be found by name: that is the PII policies' work.
  */
 export const hiddenByName = (
   names: SensitiveNames,
@@ -171,18 +180,27 @@ export const hiddenByName = (
   summaryOf: SummaryOf = NO_SUMMARY,
 ): unknown => hiddenIn({ names, mask, summaryOf, depth: 0 }, value);
 
-/** Whether `value` holds a field of `names` with a value, or a text with such a name in it: what an error may quote. */
-export function holdsNamed(names: SensitiveNames, value: unknown): boolean {
-  if (typeof value === "string") return namesOne(names, value);
-  if (Array.isArray(value)) return value.some((item: unknown) => holdsNamed(names, item));
+function textHoldsNamed(names: SensitiveNames, text: string, depth: number): boolean {
+  if (isUntold(text, depth) || namesOne(names, text)) return true;
+  const data = dataIn(text);
+  return data !== undefined && isNamedIn(names, data.value, depth + 1);
+}
+
+function isNamedIn(names: SensitiveNames, value: unknown, depth: number): boolean {
+  if (typeof value === "string") return textHoldsNamed(names, value, depth);
+  if (Array.isArray(value)) return value.some((item: unknown) => isNamedIn(names, item, depth));
   if (typeof value !== "object" || value === null) return false;
   return Object.entries(value).some(
     ([name, item]: [string, unknown]) =>
       item !== null &&
       item !== undefined &&
-      (names.has(nameKeyOf(name)) || holdsNamed(names, item)),
+      (names.has(nameKeyOf(name)) || isNamedIn(names, item, depth)),
   );
 }
+
+/** Whether `value` holds a field of `names` with a value, or a text that may hold one: what an error may quote. */
+export const holdsNamed = (names: SensitiveNames, value: unknown): boolean =>
+  names.size > 0 && isNamedIn(names, value, 0);
 
 /** What a record shows in place of an error's text that no mask can be trusted with. */
 export const HIDDEN_ERROR_TEXT = "<hidden: it may quote a sensitive field>";
