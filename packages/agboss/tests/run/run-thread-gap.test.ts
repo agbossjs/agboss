@@ -3,6 +3,7 @@
  * inside that gap, however long the gap is, never loses the run: its thread is made again for it and the record is written.
  */
 import { describe, expect, it } from "vitest";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { createSqliteTurnStore, type TurnStore } from "../../src/turns/index.js";
 import { fakeDeps, routeTo, runText } from "../helpers.js";
 
@@ -76,7 +77,7 @@ describe("C3: a look between the thread and the running record of a run", () => 
       turns.createThread({ workflow, tenantId: "default", threadId, ownerId: "bob" });
     const deps = { ...base, turns: sweptAfter(turns, workflow, "createThread", taken) };
 
-    await expect(runText("Hi", deps)).rejects.toThrow(/belongs to another owner/u);
+    await expect(runText("Hi", deps)).rejects.toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
 
     const [thread] = await turns.byStatus("failed", 10);
     expect(thread).toBeUndefined();
@@ -102,7 +103,9 @@ describe("C3: a look between the thread and the running record of a run", () => 
     await turns.createThread({ workflow, tenantId: "default", threadId: "chat" });
     const deps = { ...base, turns: sweptAfter(turns, workflow, "hasThread") };
 
-    await expect(runText("Hi", deps, { threadId: "chat" })).rejects.toThrow(/swept/u);
+    await expect(runText("Hi", deps, { threadId: "chat" })).rejects.toBeInstanceOf(
+      ExecutionError.UnknownThread,
+    );
 
     expect(await turns.hasThread(workflow, "default", "chat")).toBe(false);
   });

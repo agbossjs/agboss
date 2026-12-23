@@ -1,4 +1,3 @@
-import { checkThreadOwner } from "./thread.js";
 import type { NewTurn, Turn, TurnStore } from "../turns/index.js";
 
 /** Where a run writes its first record: its workflow, its owner, whether it minted the thread, and whether it was stopped. */
@@ -18,7 +17,7 @@ export interface FirstWrite {
  * - the thread of this run's own minting (nobody else holds its id), or its owner's tombstone: a thread that is gone with
  *   an owner or a caller's id might as well be erased, and stays gone (the refusal is the caller's);
  * - never for a run that was stopped meanwhile;
- * - the owner is checked again after the thread was made (another owner may have taken the id since), before anything is written.
+ * - the owner is compared by the store in the write itself (`expected`), so another owner who took the id since is refused and nothing is written.
  * A refusal for any other reason is rethrown as it came.
  */
 export async function appendedOnThread(
@@ -26,18 +25,17 @@ export async function appendedOnThread(
   turn: NewTurn,
   site: FirstWrite,
 ): Promise<Turn> {
+  const ownerId = site.isNewThread ? undefined : site.ownerId;
   try {
-    return await turns.append(turn);
+    return await turns.append(turn, undefined, { ownerId });
   } catch (error) {
     const { workflow, isNewThread, signal } = site;
     const { tenantId, threadId } = turn;
     const thread = await turns.threadOwner(workflow, tenantId, threadId);
-    const ownerId = isNewThread ? undefined : site.ownerId;
     const isTombstone = thread?.isSwept === true && thread.owner === ownerId;
     const isMinted = thread === undefined && isNewThread;
     if (signal?.aborted === true || !(isTombstone || isMinted)) throw error;
     await turns.createThread({ workflow, tenantId, threadId, ownerId });
-    await checkThreadOwner(turns, workflow, { tenantId, threadId, ownerId });
-    return turns.append(turn);
+    return turns.append(turn, undefined, { ownerId });
   }
 }

@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { StatusLog } from "./status-log.js";
 import { recordTransitionOf, type StatusContext } from "./status-transition.js";
 import { storedTextOf, toTurn } from "./schema.js";
-import type { Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
+import type { ExpectedThread, Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { TurnStatus } from "./types.js";
 
 /** The current time (the application's clock, given by the caller). */
@@ -37,6 +38,12 @@ function inWriteTransaction<T>(db: DatabaseSync, write: () => T): T {
   }
 }
 
+const ExpectedRow = z.object({
+  bundle: z.string(),
+  owner: z.string().nullable(),
+  is_swept: z.number(),
+});
+
 const outcomeParams = (o: TurnOutcome): SQLInputValue[] => [
   storedTextOf(o.replyWith),
   o.status,
@@ -46,8 +53,30 @@ const outcomeParams = (o: TurnOutcome): SQLInputValue[] => [
   o.costUsd,
 ];
 
+/** The thread a write expected (review 0.1.4, C3): in the write's own transaction, its workflow and owner are the Turn's and the caller's. */
+function checkedThread(db: DatabaseSync, t: Turn, expected: ExpectedThread): void {
+  const row = db
+    .prepare(
+      `SELECT t.bundle, o.owner, t.is_swept FROM threads t
+       LEFT JOIN thread_owners o ON o.tenant_id = t.tenant_id AND o.thread_id = t.id
+       WHERE t.tenant_id = ? AND t.id = ?`,
+    )
+    .get(t.tenantId, t.threadId);
+  const found = row === undefined ? undefined : ExpectedRow.parse(row);
+  if (found === undefined || found.is_swept === 1 || found.bundle !== t.workflow)
+    throw new ExecutionError.UnknownThread({
+      message: `Unknown thread "${t.threadId}" for "${t.workflow}"`,
+    });
+  if ((found.owner ?? undefined) !== expected.ownerId)
+    throw new ExecutionError.ThreadOwnerMismatch({
+      message: `Thread "${t.threadId}" belongs to another owner`,
+      details: { thread: t.threadId },
+    });
+}
+
 /** The row of a Turn, and its thread's activity (the caller's transaction holds both). */
-function insertTurn(db: DatabaseSync, t: Turn): void {
+function insertTurn(db: DatabaseSync, t: Turn, expected?: ExpectedThread): void {
+  if (expected !== undefined) checkedThread(db, t, expected);
   // a swept thread (#1303c) takes no record until its owner creates it again: the tombstone is
   // cleared only by `createThread`, which checks the owner
   const { changes } = db.prepare(TOUCH_THREAD).run(t.createdAt, t.tenantId, t.threadId);
@@ -186,11 +215,11 @@ export function turnWrites(
       return Promise.resolve(isDone);
     },
     // in a promise's executor: a refused write (a swept thread) rejects, never throws at the call
-    append: (turn, context) =>
+    append: (turn, context, expected) =>
       new Promise<Turn>((resolve) => {
         const t: Turn = { ...turn, id: randomUUID(), createdAt: now().toISOString() };
         inWriteTransaction(db, () => {
-          insertTurn(db, t);
+          insertTurn(db, t, expected);
           appendedStatus(log, now, t, t.status, context);
         });
         resolve(t);

@@ -67,6 +67,11 @@ export interface Turn {
 
 export type NewTurn = Omit<Turn, "id" | "createdAt">;
 
+/** Who a caller expects a thread to belong to: the owner its write was made for, `undefined` for none. */
+export interface ExpectedThread {
+  readonly ownerId: string | undefined;
+}
+
 /** A memory note of consecutive turns of a thread (compaction). Never re-compacted. */
 export interface Summary {
   readonly id: string;
@@ -184,7 +189,16 @@ export interface TurnStore extends MemoryStore, BuildStore {
     tenantId: string,
     threadId: string,
   ) => Promise<{ readonly owner: string | undefined; readonly isSwept?: true } | undefined>;
-  readonly append: (turn: NewTurn, context?: StatusContext) => Promise<Turn>;
+  /**
+   * Appends a record. With `expected` (review 0.1.4, C3) the thread's workflow and owner are compared with the Turn's workflow and
+   * `expected.ownerId` (`undefined`: none) in the very write that keeps the record: a thread of another workflow or another
+   * owner is `ExecutionError.ThreadOwnerMismatch`, one that is gone or swept `ExecutionError.UnknownThread` — nothing written.
+   */
+  readonly append: (
+    turn: NewTurn,
+    context?: StatusContext,
+    expected?: ExpectedThread,
+  ) => Promise<Turn>;
   /**
    * Appends the Turn only while its run (`turn.runId`, in its tenant) has none yet — one atomic step (#1614, ADR-0045): of an
    * ingress that queued a root and the worker that claimed it, whoever comes second finds the first's record and writes

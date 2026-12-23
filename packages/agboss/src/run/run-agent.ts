@@ -198,10 +198,32 @@ async function runOnce<TName extends string>(
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);
   } catch (error) {
-    // the thread went to another owner before the run's first record: nothing of this run is written on it, not even its failure
-    if (turnId === undefined && error instanceof ExecutionError.ThreadOwnerMismatch) throw error;
     const cause = outcomeError(error, options.signal, failureBeforePauseOf(config, runId, error));
-    throw await failureRecorded(deps, base, cause, { turnId, spent });
+    throw await failureRecorded(deps, base, cause, {
+      turnId,
+      spent,
+      ownerId: known === undefined ? undefined : options.ownerId,
+    });
+  }
+}
+
+/**
+ * The failed record of a run that never wrote its `running` one, on the thread it was made for: the store compares the owner in
+ * the write (`expected`), and a thread that went to another owner or is gone keeps nothing of this run — not even its failure.
+ */
+async function failedOnThread<TName extends string>(
+  deps: AgentExecutionDeps<TName>,
+  turn: Parameters<AgentExecutionDeps<TName>["turns"]["append"]>[0],
+  ownerId: string | undefined,
+): Promise<void> {
+  try {
+    await deps.turns.append(turn, undefined, { ownerId });
+  } catch (error) {
+    if (
+      !(error instanceof ExecutionError.ThreadOwnerMismatch) &&
+      !(error instanceof ExecutionError.UnknownThread)
+    )
+      throw error;
   }
 }
 
@@ -213,15 +235,19 @@ function failureRecorded<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   base: TurnBase,
   cause: unknown,
-  run: { readonly turnId: string | undefined; readonly spent: readonly UsageRecord[] },
+  run: {
+    readonly turnId: string | undefined;
+    readonly spent: readonly UsageRecord[];
+    readonly ownerId: string | undefined;
+  },
 ): Promise<unknown> {
-  const { turnId, spent } = run;
+  const { turnId, spent, ownerId } = run;
   const unwind = turnId === undefined ? undefined : deps.compensation?.rootUnwind;
   return recordFailure(
     cause,
     (ended) =>
       turnId === undefined
-        ? deps.turns.append({ ...base, ...failedOutcome(ended, spent) })
+        ? failedOnThread(deps, { ...base, ...failedOutcome(ended, spent) }, ownerId)
         : deps.turns.complete(turnId, failedOutcome(ended, spent)),
     unwind,
   );
