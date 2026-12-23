@@ -141,8 +141,7 @@ export class FaultPauseWorkflowFinish {}
   defaults: { actions: { timeout: seconds(3600) } },
   name: "fault-pause-workflow",
   version: "1.0.0",
-  runTtl: days(7),
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FaultPauseWorkflowStart)
       .toAction(FaultReserveAction)
@@ -213,8 +212,7 @@ export class FaultExpiringWorkflowFinish {}
   defaults: { actions: { timeout: seconds(3600) } },
   name: "fault-expiring-workflow",
   version: "1.0.0",
-  runTtl: days(7),
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FaultExpiringWorkflowStart)
       .toAction(FaultReserveAction)

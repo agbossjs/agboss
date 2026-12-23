@@ -31,7 +31,8 @@ const onStart = (source: Class): PathBuilder<PathSource> =>
   fromSource({ kind: ComponentKind.WorkflowStart, node: source });
 
 const toWorkflow = (target: Class): PathBuilder<undefined> =>
-  subPathFrom({ kind: "side" }).toWorkflow(target);
+  subPathFrom({ kind: "side" })
+    .toWorkflow(target);
 
 @WorkflowStart({
   name: "fault-order-workflow-start",
@@ -50,8 +51,7 @@ export class FaultOrderWorkflowFinish {}
 @Workflow({
   name: "fault-order-workflow",
   version: "1.0.0",
-  runTtl: days(7),
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   placement: ChildPlacement.AnyWorker,
   flow: [
     onStart(FaultOrderWorkflowStart)
@@ -96,8 +96,7 @@ export class FaultBatchWorkflowFinish {}
 @Workflow({
   name: "fault-batch-workflow",
   version: "1.0.0",
-  runTtl: days(7),
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FaultBatchWorkflowStart)
       .forEachItem(toWorkflow(FaultOrderWorkflow), { takeFirst: 8, maxConcurrency: 4 })

@@ -838,6 +838,7 @@ export enum ComponentKind {
     Rag = "rag",
     RagReranker = "rag-reranker",
     Router = "router",
+    Schedule = "schedule",
     Tool = "tool",
     ToolApproval = "tool-approval",
     ToolInterceptor = "tool-interceptor",

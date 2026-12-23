@@ -39,7 +39,7 @@ export type ScheduleCadence =
   | { readonly every: Milliseconds; readonly timeZone?: string; readonly cron?: never };
 
 /** The tenant of a start's application: its declared `tenantContext`'s values, else the built-in ones. */
-type ScheduleTenantOf<TInstance> = [StartTenantOf<TInstance>] extends [never]
+export type ScheduleTenantOf<TInstance> = [StartTenantOf<TInstance>] extends [never]
   ? TenantValues
   : ContextValues<StartTenantOf<TInstance>>;
 
@@ -110,7 +110,7 @@ export interface ScheduleMeta {
 }
 
 /** What a class under `@Schedule` may be: empty, or with a `buildInput` that gives the start's input. */
-type ScheduleClassOf<TStart extends Class> =
+export type ScheduleClassOf<TStart extends Class> =
   ScheduleInputBuilder<TStart> | { readonly buildInput?: never };
 
 const DEFAULTS = {

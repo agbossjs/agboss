@@ -738,6 +738,7 @@ export interface ApplicationOptions {
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
     readonly retention?: RetentionOptions;
+    readonly schedules?: readonly Class[];
     readonly services?: readonly ServiceEntry[];
     readonly storage?: ApplicationStorage;
     readonly tenantContext?: TenantContextClass;
@@ -2280,6 +2281,7 @@ export enum ComponentKind {
     Rag = "rag",
     RagReranker = "rag-reranker",
     Router = "router",
+    Schedule = "schedule",
     Tool = "tool",
     ToolApproval = "tool-approval",
     ToolInterceptor = "tool-interceptor",
@@ -2500,6 +2502,7 @@ export interface ConfigSpec {
     readonly modelProviders?: Readonly<Record<string, ModelProviderOverlay>>;
     readonly piiPolicies?: Readonly<Record<string, ComponentModelConfig>>;
     readonly ragRerankers?: Readonly<Record<string, ComponentModelConfig>>;
+    readonly schedules?: Readonly<Record<string, ScheduleOverlay>>;
     readonly storage?: ApplicationOptions["storage"];
     readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
     readonly workflows?: Readonly<Record<string, WorkflowConfig>>;
@@ -4697,7 +4700,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -10248,6 +10251,107 @@ export interface S3DriverOptions {
 }
 
 // @public
+export function Schedule<const TStart extends Class, const TDeps extends readonly Token[] = []>(options: ScheduleOptions<TStart, TDeps>): <TClass extends new (...args: ResolvedAll<TDeps>) => ScheduleClassOf<TStart>>(value: TClass) => TClass;
+
+// @public
+export type ScheduleCadence = {
+    readonly cron: string;
+    readonly timeZone: string;
+    readonly every?: never;
+} | {
+    readonly every: Milliseconds;
+    readonly timeZone?: string;
+    readonly cron?: never;
+};
+
+// @public
+export enum ScheduleCalendarPolicy {
+    NextWorkingInstant = "next-working-instant",
+    Skip = "skip"
+}
+
+// @public
+export interface ScheduleInputBuilder<TStart extends Class> {
+    buildInput(tick: ScheduleTick): ExecutionInputOf<InstanceType<TStart>> | Promise<ExecutionInputOf<InstanceType<TStart>>>;
+}
+
+// @public
+export enum ScheduleMisfirePolicy {
+    CatchUpOne = "catch-up-one",
+    FireLatestWithinGrace = "fire-latest-within-grace"
+}
+
+// @public
+export type ScheduleOptions<TStart extends Class = Class, TDeps extends readonly Token[] = readonly Token[]> = ScheduleCadence & {
+    readonly name: string;
+    readonly description?: string;
+    readonly start: TStart;
+    readonly input?: ExecutionInputOf<InstanceType<TStart>>;
+    readonly tenant?: ScheduleTenantOf<InstanceType<TStart>>;
+    readonly calendar?: WorkingCalendarSource;
+    readonly whenNonWorking?: ScheduleCalendarPolicy;
+    readonly calendarSearchWindow?: Milliseconds;
+    readonly overlapPolicy?: ScheduleOverlapPolicy;
+    readonly misfirePolicy?: ScheduleMisfirePolicy;
+    readonly misfireGrace?: Milliseconds;
+    readonly enabled?: boolean;
+    readonly timeout?: Milliseconds;
+    readonly deps?: TDeps;
+};
+
+// @public
+export enum ScheduleOverlapPolicy {
+    AllowParallel = "allow-parallel",
+    BufferOne = "buffer-one",
+    Skip = "skip"
+}
+
+// @public
+export interface ScheduleOverlay {
+    // (undocumented)
+    readonly calendarSearchWindow?: Milliseconds | undefined;
+    readonly cron?: string | undefined;
+    // (undocumented)
+    readonly enabled?: boolean | undefined;
+    readonly every?: Milliseconds | undefined;
+    // (undocumented)
+    readonly misfireGrace?: Milliseconds | undefined;
+    // (undocumented)
+    readonly misfirePolicy?: ScheduleMisfirePolicy | undefined;
+    // (undocumented)
+    readonly overlapPolicy?: ScheduleOverlapPolicy | undefined;
+    // (undocumented)
+    readonly timeout?: Milliseconds | undefined;
+    // (undocumented)
+    readonly timeZone?: string | undefined;
+    // (undocumented)
+    readonly whenNonWorking?: ScheduleCalendarPolicy | undefined;
+}
+
+// @public
+export interface ScheduleTick {
+    // (undocumented)
+    readonly firedAt: Date;
+    readonly isBufferedCatchUp: boolean;
+    readonly scheduledFor: Date;
+    // (undocumented)
+    readonly scheduleName: string;
+    readonly timeZone: string;
+}
+
+// @public
+export class ScheduleTickDto {
+    // (undocumented)
+    readonly firedAt: string;
+    // (undocumented)
+    readonly scheduledFor: string;
+    // (undocumented)
+    readonly scheduleName: string;
+    // (undocumented)
+    readonly timeZone: string;
+}
+
+// @public
 export interface ScopedTree {
     // (undocumented)
     readonly isCancelRequested: boolean;
@@ -14650,6 +14754,20 @@ export interface ZlibCodecOptions {
 // src/run/types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "turnId".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "data".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "enabled".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "timeZone".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "whenNonWorking".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "calendarSearchWindow".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "overlapPolicy".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "misfirePolicy".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "misfireGrace".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "timeout".
+// src/schedules/schedule-tick.dto.ts - (ae-undocumented) Missing documentation for "scheduleName".
+// src/schedules/schedule-tick.dto.ts - (ae-undocumented) Missing documentation for "scheduledFor".
+// src/schedules/schedule-tick.dto.ts - (ae-undocumented) Missing documentation for "firedAt".
+// src/schedules/schedule-tick.dto.ts - (ae-undocumented) Missing documentation for "timeZone".
+// src/schedules/schedule.decorator.ts - (ae-undocumented) Missing documentation for "scheduleName".
+// src/schedules/schedule.decorator.ts - (ae-undocumented) Missing documentation for "firedAt".
 // src/storage/compression.ts - (ae-undocumented) Missing documentation for "compress".
 // src/storage/compression.ts - (ae-undocumented) Missing documentation for "decompress".
 // src/storage/compression.ts - (ae-undocumented) Missing documentation for "minBytes".
