@@ -7,8 +7,10 @@ export function filesPiiShard() {
     mutate: [
       "src/files/*.ts",
       // the keys and tokens; the hashing, the masking and the spend of the policies' model detectors, taken up by a search
-      // and carried by a refusal
-      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash}.ts",
+      // and carried by a refusal; #1713: an embedding's placeholders (no token), what an action's model calls read through
+      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading}.ts",
+      // the masking of a text under the policies: the lines of its walk, where a mutant is a value that goes unmasked
+      "src/pii/masking.ts:55-100",
       // #1703: media in a decision's state PII cannot mask (the guard), and the builders that refuse an address
       "src/{llm/{decision-media,media-audit},pii/decision-media-guard}.ts",
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value;
@@ -16,8 +18,7 @@ export function filesPiiShard() {
       "src/pii/{final-output-mask,observed-value}.ts",
       "src/app/history-finish.ts",
       // #1401: a checkpoint sealed at rest under the piiSecret, and its infrastructure (the rule `pii-secret-rule.ts` is reviewed as not sharded)
-      "src/app/sealed-checkpointer.ts",
-      "src/application/sealed-infrastructure.ts",
+      "src/{app/sealed-checkpointer,application/sealed-infrastructure}.ts",
     ],
   };
 }

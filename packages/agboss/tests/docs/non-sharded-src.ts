@@ -1272,7 +1272,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/index.ts",
       "src/pii/inheritance.ts",
       "src/pii/kinds.ts",
-      "src/pii/masking.ts",
       "src/pii/message-mask.ts",
       "src/pii/no-observability-mask.ts",
       "src/pii/no-pii.ts",
