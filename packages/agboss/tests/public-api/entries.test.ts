@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import * as a2a from "../../src/a2a/index.js";
 import * as dto from "../../src/dto/index.js";
 import * as evals from "../../src/eval/index.js";
+import * as http from "../../src/http/index.js";
 import * as root from "../../src/index.js";
 import * as internal from "../../src/internal.js";
 import * as mcp from "../../src/mcp/index.js";
@@ -26,6 +27,7 @@ const ENTRIES: Readonly<Record<string, object>> = {
   "./mcp": mcp,
   "./rag": rag,
   "./a2a": a2a,
+  "./http": http,
   "./eval": evals,
   "./stores": stores,
   "./internal": internal,

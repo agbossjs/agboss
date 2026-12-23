@@ -5,17 +5,16 @@ process alive — restart it otherwise — and may it take traffic. An applicati
 both (#300): `app.checkLiveness()` and `app.checkReadiness()`. The framework opens no port and no
 endpoint: the project's own server exposes the two methods.
 
-| Probe | What it checks | I/O |
-| --- | --- | --- |
-| `app.checkLiveness()` | the application — `Unhealthy` (`stopping`) from `app.close()` on; the recovery loop and the pause timers — `Unhealthy` (`stopped`, or `stuck: …` when the last sweep or tick ended more than three intervals ago on the `Clock`); the build and the sealed packages, when the instance checks them | none |
-| `app.checkReadiness()` | liveness's components; one `ping()` per storage component; every model provider's circuit breaker (open or half-open → `Degraded`); the executions the framework holds (`Degraded` while any); every `@HealthCheck` of `@Application({ healthChecks })` | one round trip per storage component, the breakers' state, one read of the holds, the project's checks |
+| Probe                  | What it checks                                                                                                                                                                                                                                                                                     | I/O                                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `app.checkLiveness()`  | the application — `Unhealthy` (`stopping`) from `app.close()` on; the recovery loop and the pause timers — `Unhealthy` (`stopped`, or `stuck: …` when the last sweep or tick ended more than three intervals ago on the `Clock`); the build and the sealed packages, when the instance checks them | none                                                                                                   |
+| `app.checkReadiness()` | liveness's components; one `ping()` per storage component; every model provider's circuit breaker (open or half-open → `Degraded`); the executions the framework holds (`Degraded` while any); every `@HealthCheck` of `@Application({ healthChecks })`                                            | one round trip per storage component, the breakers' state, one read of the holds, the project's checks |
 
 Neither call ever rejects. Readiness runs its checks at once, each under its own timeout on the
 application's `Clock` (stores and model providers `seconds(2)`, a project check its `timeout`); a
 check that throws or passes its timeout is that component's `Unhealthy`, its `reason` the error's
 message or `timed out after 2 s`. No check calls a model: a provider's breaker is read from
 `RateLimitRepository`, where every instance keeps it ([Model providers](Model-providers#retry-rate-limit-and-circuit-breaker)).
-
 
 Probes say whether an instance can serve. How full it is — every step slot of
 `@Application({ maxConcurrentSteps })` taken — is no component: it is `isBusy` on the report
@@ -118,9 +117,12 @@ class without the decorator), `[name.kind-suffix]` (a name without `-health-chec
 In Kubernetes and the platforms like it — the periods, the thresholds and why liveness must outlast a
 frozen pod's takeover: [Deploying on Kubernetes](Deploying-on-Kubernetes).
 
-The project's server maps the reports to its probe endpoints — here with `node:http`: `Unhealthy`
-is `503`, anything else `200` (a `Degraded` instance still serves: its fallback provider answers,
-or its calls fail fast while the breaker is open).
+`@agboss/core/http` serves them with no dependency beyond `node:http` (#1617): `/livez` and
+`/health/live`, `/readyz` and `/health/ready`, the body the report as JSON. Liveness is `503` once the instance
+is `Unhealthy`; readiness is `503` when it is not `isReady` — `Unhealthy`, **or busy**: while every step slot
+of `@Application({ maxConcurrentSteps })` is taken `/readyz` answers `503` with `"isBusy": true`, so the load
+balancer sends the next request to another instance (`readyWhenBusy: true` keeps a busy instance in rotation).
+A `Degraded` instance is ready: its fallback provider answers, or its calls fail fast while the breaker is open.
 
 <!-- snippet-context
 import type { App } from "@agboss/core";
@@ -128,26 +130,55 @@ declare const app: App;
 -->
 
 ```ts
-import { createServer } from "node:http";
-import { HealthStatus, type HealthReport } from "@agboss/core";
+import { serveAppHttp } from "@agboss/core/http";
 
-/** The probe a path asks for; `undefined` for any other path. */
-const probeOf = (path: string | undefined): Promise<HealthReport> | undefined =>
-  path === "/livez" ? app.checkLiveness() : path === "/readyz" ? app.checkReadiness() : undefined;
-
-createServer((request, response) => {
-  const probe = probeOf(request.url);
-  if (probe === undefined) {
-    response.writeHead(404).end();
-    return;
-  }
-  void probe.then((report) => {
-    const statusCode = report.status === HealthStatus.Unhealthy ? 503 : 200;
-    response.writeHead(statusCode, { "content-type": "application/json" });
-    response.end(JSON.stringify(report));
-  });
-}).listen(8080);
+// listens on 8080; SIGTERM and SIGINT close it in order and the process exits 0
+await serveAppHttp(app, { port: 8080 });
 ```
+
+The same adapter mounts what the process serves beside the probes — an `@A2AEndpoint` and an `@McpEndpoint`
+(`endpoints`), the webhooks of `@Channel`s (`webhooks`: a node handler `(req, res)` or a raw-body one
+`(request) => Promise<response>`, each with the `settled()` that says its background work is done), any other
+node handler (`routes`) and the remote control plane (`controlPlane`, default `/control/v1`):
+
+<!-- snippet-context
+import type { App } from "@agboss/core";
+declare const app: App;
+declare class OrdersA2AEndpoint {}
+declare class DeskMcpEndpoint {}
+declare const slack: {
+  handler: (request: { method: string; url: string; headers: Record<string, string | string[] | undefined>; body: string }) => Promise<{ status: number; body?: string }>;
+  settled: () => Promise<void>;
+};
+-->
+
+```ts
+import { serveAppHttp } from "@agboss/core/http";
+import { seconds } from "@agboss/core/units";
+
+const server = await serveAppHttp(app, {
+  publicUrl: "https://agents.example.com",
+  endpoints: [
+    { endpoint: OrdersA2AEndpoint, base: "/a2a", allowAnonymous: true },
+    { endpoint: DeskMcpEndpoint, base: "/mcp", allowAnonymous: true },
+  ],
+  webhooks: [{ path: "/hooks/slack", listener: slack }],
+  preStopDrainDelay: seconds(5),
+});
+await server.close({ timeout: seconds(25) });
+```
+
+Two mounts that take one path — a probe, a webhook, an endpoint's base, a route — are refused when the adapter
+is made (`ConfigError.Option`), before anything listens. `createAppFetchHandler(app, options)` is the same
+adapter as `(request: Request) => Promise<Response>` for a runtime that speaks the Web Fetch API, and
+`createAppHttpHandler(app, options)` gives the node `listener`, the `fetch` function and `drain()`.
+
+**The drain.** `close()` — and `SIGTERM`, once — runs in this order: `/readyz` is `503` with `"reason":
+"stopping"` at once (no store is asked), the connections stay open for `preStopDrainDelay` (the balancer is
+still taking the pod out), then the server stops listening and closes its idle connections, the requests in
+flight and every mount's `settled()` are awaited — at most the close's `timeout`, `seconds(25)` as `app.close`
+by default, then the connections left are cut —, and last `app.close(options)` runs with all of its own
+`shutdownTimeout`. A webhook's background dispatch (Slack's `ackWithin`) is finished before the stores close.
 
 During a rolling deploy the stopping instance turns `Unhealthy` as soon as `app.close()` (or
 SIGTERM) begins, so the orchestrator stops sending it requests while it drains its running
