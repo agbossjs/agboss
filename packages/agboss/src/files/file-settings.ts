@@ -38,8 +38,6 @@ export interface ResolvedModelFiles {
   fetchPool?: { -readonly [K in keyof FileFetchPool]: FileFetchPool[K] } | undefined;
   answerFiles: AnswerFiles;
   guardToolResultFiles: boolean;
-  /** Whether the built-in redactor verifies its copy with a second model call. */
-  verifyRedaction: boolean;
   transcriptionModel: string;
   redactionModel: string;
   redactionValues: RedactionValues;
@@ -75,7 +73,6 @@ function behaviourOf(layered: FileDefaults) {
   return {
     answerFiles: layered.answerFiles ?? AnswerFiles.SeenInVisit,
     guardToolResultFiles: layered.guardToolResultFiles ?? true,
-    verifyRedaction: layered.verifyRedaction ?? false,
     transcriptionModel: layered.transcriptionModel ?? DEFAULT_FILE_MODEL,
     redactionModel: layered.redactionModel ?? DEFAULT_FILE_MODEL,
     redactionValues: layered.redactionValues ?? RedactionValues.SameProvider,

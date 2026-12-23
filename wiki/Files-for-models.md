@@ -37,11 +37,11 @@ export class InvoiceReaderAgent {}
 
 ## Sources
 
-| Source | Files | Needs |
-| --- | --- | --- |
-| `FileSource.Input` (default) | the `FileDto` fields of the agent's input | nothing |
-| `FileSource.ToolResults` | the `FileDto` fields of a tool's output; the tool message stays text, a user message with the parts follows | nothing |
-| `FileSource.History` | the files of the turns the agent remembers: a turn keeps a descriptor, never bytes | an `FileRepository` that keeps files (`[files.history-needs-store]`) |
+| Source                       | Files                                                                                                       | Needs                                                                |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `FileSource.Input` (default) | the `FileDto` fields of the agent's input                                                                   | nothing                                                              |
+| `FileSource.ToolResults`     | the `FileDto` fields of a tool's output; the tool message stays text, a user message with the parts follows | nothing                                                              |
+| `FileSource.History`         | the files of the turns the agent remembers: a turn keeps a descriptor, never bytes                          | an `FileRepository` that keeps files (`[files.history-needs-store]`) |
 
 A history file is read through the guarded path as a copy under the execution that reads it: only a file of a
 root execution of the same tenant and thread is read, never another thread's or tenant's. A file that
@@ -50,11 +50,11 @@ an agent can hand it back in its answer.
 
 ## Views
 
-| View | What the model reads |
-| --- | --- |
-| `FileView.Original` | the file as a content part (an image, a PDF, audio, video) or as text (`text/*`, `application/json`) |
-| `FileView.Redacted` | a copy with every PII kind the agent's policies name blacked out, made by a `FileRedactor` |
-| `FileView.Transcription` | a text transcription by a `FileTranscriber`, masked by the policies' rules like any text |
+| View                     | What the model reads                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `FileView.Original`      | the file as a content part (an image, a PDF, audio, video) or as text (`text/*`, `application/json`) |
+| `FileView.Redacted`      | a copy with every PII kind the agent's policies name blacked out, made by a `FileRedactor`           |
+| `FileView.Transcription` | a text transcription by a `FileTranscriber`, masked by the policies' rules like any text             |
 
 The default view is `Original`, and `Transcription` where PII policies apply to the agent. Every file goes in
 every view the agent has, each under its own heading: `### document (from start, file 1 of 2: invoice.pdf,
@@ -149,14 +149,6 @@ redactor `supports` is `[files.no-redactor]`. A redacted copy is kept in the fil
 else inline in the execution's state up to 64 KB (`[files.redacted-needs-store]` for limits that allow more).
 Spend is billed under `files:transcriber` / `files:redactor` (`CostCategory.Files`), the budget checked
 before each call, and a copy is made once per execution for its file, redactor and policies.
-
-`verifyRedaction: true` (`ModelFiles.of`, `defaults.files`; default `false`) adds a second look for flows where a digit left visible
-is a breach: the built-in asks its model the same question about the painted copy, and a copy in which it still finds any
-target or value fails the step with `StepError.FileMaskingFailed` (`step.file-masking-failed`, "redaction verification still found
-personal data in the redacted image") — the copy reaches no model, guardrail or store. It costs two `files:redactor` calls per
-file, both billed, the budget checked before the second, and a verified copy is cached apart from an unverified one. `agboss describe`
-shows `verified redaction` and `describe --json` carries `verifyRedaction: true` for such an agent. It is a second guess of the same
-kind of model, a guardrail and not a guarantee: for a guarantee use a redactor of your own (Presidio Image, a document service).
 
 ## Guardrails, judges and answers
 

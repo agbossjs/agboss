@@ -26,12 +26,6 @@ export interface RedactOptions {
   readonly tenantId: string;
 }
 
-/** What a verified redaction (`verifyRedaction`) is given: its budget check, made before the second call. */
-export interface RedactionVerification {
-  /** Throws when the execution's budgets leave no room for the second model call. */
-  readonly beforeModelCall: () => void;
-}
-
 /** What a redaction is asked to hide: the kinds and values, before the call's own signal and tenant are set. */
 export type RedactionPlan = Pick<RedactOptions, "targets" | "values">;
 
@@ -43,8 +37,6 @@ export interface RedactionResult {
   readonly found: readonly PiiTarget[];
   /** The model call's tokens, for a redactor that calls one. */
   readonly usage?: UsageRecord;
-  /** Every model call the redaction made, in order (a verified redaction made two); absent: `usage` alone. */
-  readonly usages?: readonly UsageRecord[];
   /** What a project's own service cost; billed as `CostSource.Tool` under `files:redactor`. */
   readonly cost?: Usd;
 }
@@ -84,7 +76,6 @@ export class ModelImageRedactor extends FileRedactor {
     file: FileContent,
     options: RedactOptions,
     log?: FrameworkLog,
-    verification?: RedactionVerification,
   ): Promise<RedactionResult> {
     // a span of its own (#1611): the file's media type and size, never its bytes
     return withSpan(
@@ -97,7 +88,7 @@ export class ModelImageRedactor extends FileRedactor {
           "agboss.file.bytes": file.bytes.length,
         },
       },
-      async () => (await work()).redacted(binding, agent, file, options, undefined, log, verification),
+      async () => (await work()).redacted(binding, agent, file, options, undefined, log),
     );
   }
 

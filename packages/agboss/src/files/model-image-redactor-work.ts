@@ -7,7 +7,7 @@ import type { ModelBinding } from "../llm/registry.js";
 import { contentOf } from "../models/content.js";
 import { PiiKind, type PiiTarget } from "../pii/kinds.js";
 import { sha256Of, type FileContent } from "./file-bytes.js";
-import type { RedactionResult, RedactionVerification, RedactOptions } from "./file-redactor.js";
+import type { RedactionResult, RedactOptions } from "./file-redactor.js";
 import { boxOf, MAX_REGIONS, type Region } from "./redaction-regions.js";
 import { answeredRegions, UNKNOWN_TARGET_CODE } from "./model-image-redactor-answer.js";
 import { chargedCall, reportToFrame } from "../finops/charged-call.js";
@@ -176,55 +176,7 @@ async function paintedOf(
     .toBuffer();
 }
 
-/**
- * The second look (`verifyRedaction`): the painted copy is asked the same question. A model that still
- * finds a target or a value in it — any region at all — fails the redaction: the copy is never handed on.
- * What the first call spent is reported to the execution when the second one cannot be made or fails, since
- * no result carries it then.
- */
-async function verified(
-  binding: ModelBinding,
-  agent: string,
-  image: Upright,
-  painted: Buffer,
-  first: UsageRecord,
-  context: {
-    readonly options: RedactOptions;
-    readonly limits: RedactorLimits;
-    readonly log: FrameworkLog;
-    readonly verification: RedactionVerification;
-  },
-): Promise<UsageRecord> {
-  const { options, limits, log, verification } = context;
-  let second;
-  try {
-    verification.beforeModelCall();
-    second = await regionsAsked(
-      binding,
-      agent,
-      { ...image, data: painted },
-      options,
-      limits.maxRegions,
-      log,
-    );
-  } catch (error) {
-    reportToFrame([first]);
-    throw error;
-  }
-  if (second.regions.length > 0) {
-    reportToFrame([first, second.usage]);
-    throw new StepError.FileMaskingFailed({
-      agent,
-      reason: "redaction verification still found personal data in the redacted image",
-    });
-  }
-  return second.usage;
-}
-
-/**
- * One redaction: the file's copy with the regions the model found painted black — and, when `verification`
- * is given, a second model call on that copy that must find nothing.
- */
+/** One redaction: the file's copy with the regions the model found painted black. */
 export async function redacted(
   binding: ModelBinding,
   agent: string,
@@ -232,7 +184,6 @@ export async function redacted(
   options: RedactOptions,
   limits: RedactorLimits = DEFAULT_LIMITS,
   log: FrameworkLog = SILENT_LOG,
-  verification?: RedactionVerification,
 ): Promise<RedactionResult> {
   const sharp = await sharpOf(agent);
   const image = await uprightOf(sharp, file, agent, limits.maxPixels);
@@ -258,25 +209,11 @@ export async function redacted(
   const found = [...new Set(regions.map((region) => region.target))].flatMap(
     (target) => PiiKind.fromId(target) ?? [],
   );
-  const second =
-    verification === undefined
-      ? undefined
-      : await verified(binding, agent, image, bytes, usage, {
-          options,
-          limits,
-          log,
-          verification,
-        });
   const copy: FileContent = {
     mediaType: MEDIA_TYPES[image.format],
     ...(file.filename === undefined ? {} : { filename: file.filename }),
     bytes,
     sha256: sha256Of(bytes),
   };
-  return {
-    file: copy,
-    found: found satisfies readonly PiiTarget[],
-    usage,
-    ...(second === undefined ? {} : { usages: [usage, second] }),
-  };
+  return { file: copy, found: found satisfies readonly PiiTarget[], usage };
 }

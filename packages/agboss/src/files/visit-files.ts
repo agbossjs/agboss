@@ -50,15 +50,8 @@ export interface FileRuntime {
   readonly transcriberKey: () => string;
   /** Whether the application's redactor makes a redacted copy of this media type (#899 §5). */
   readonly supportsRedaction: (mediaType: string) => boolean;
-  /**
-   * The redacted copy of a file; the call's spend is the result's `usages` (else its `usage`). `beforeModelCall`
-   * checks the budgets before a model call beyond the first (a verified redaction's second).
-   */
-  readonly redact: (
-    file: FileContent,
-    plan: RedactionPlan,
-    beforeModelCall: () => void,
-  ) => Promise<RedactionResult>;
+  /** The redacted copy of a file; the call's spend is the result's `usage`. */
+  readonly redact: (file: FileContent, plan: RedactionPlan) => Promise<RedactionResult>;
   /** The root executions of the thread the execution runs in (#899 §3): the owners a history file may have. */
   readonly threadOwners: () => Promise<readonly string[]>;
   /** Names the redactor and its model: part of a redacted copy's cache key. */

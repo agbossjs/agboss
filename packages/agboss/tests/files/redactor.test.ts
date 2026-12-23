@@ -29,8 +29,6 @@ import { SILENT_LOG } from "../../src/infrastructure/logger.js";
 import { PiiKind } from "../../src/pii/kinds.js";
 import { seconds } from "../../src/units/index.js";
 import { runNodeReporting } from "../helpers/process.js";
-import { runInFrame } from "../../src/flow/context/frame.js";
-import { testFrame } from "../helpers/frame.js";
 import { usd } from "../../src/units/index.js";
 
 const settings = {
@@ -266,10 +264,10 @@ describe("AC3: the regions' rules and padding", () => {
   });
 
   it("boxOf applies 20% horizontal and line-height minimum padding clamped to image bounds", () => {
-    const box = boxOf({ target: "card-number", x: 0.3, y: 0.3, w: 0.5, h: 0.04 }, 1000, 1000);
-    // 20 % of 500 px each way: 200 → left 100, right 1000 (clamped at the edge: 0.3 + 0.5 + 0.2)
-    expect(box.left).toBeGreaterThanOrEqual(99);
-    expect(box.left).toBeLessThanOrEqual(100);
+    const box = boxOf({ target: "card-number", x: 0.5, y: 0.3, w: 0.5, h: 0.04 }, 1000, 1000);
+    // 20 % of 500 px each way: 100 → left 400; the right side would pass 1000, so it is clamped there
+    expect(box.left).toBeGreaterThanOrEqual(399);
+    expect(box.left).toBeLessThanOrEqual(400);
     expect(box.left + box.width).toBe(1000);
     // 65 % of a region's height above and below: 0.04 × 1000 = 40 px → 26 px each way
     expect(box.top).toBeGreaterThanOrEqual(273);
@@ -587,172 +585,11 @@ describe("#1257: the work is bound by the image's header and the number of regio
 
 describe("AC3: the model is told to cover every glyph of a datum (#899, 0.1.4)", () => {
   it("REDACTOR_SYSTEM asks for the span from before the first glyph to after the last, and wider when in doubt", () => {
-    expect(REDACTOR_SYSTEM).toMatch(/every character, digit, separator, prefix, suffix, ascender and descender/u);
+    expect(REDACTOR_SYSTEM).toMatch(
+      /every character, digit, separator, prefix, suffix, ascender and descender/u,
+    );
     expect(REDACTOR_SYSTEM).toMatch(/slightly before its first glyph to slightly after its last/u);
     expect(REDACTOR_SYSTEM).toMatch(/err wider, never tighter/u);
     expect(REDACTOR_SYSTEM).toContain('"ID:"');
-  });
-});
-
-describe("AC3: verifyRedaction looks at the painted copy once more", () => {
-  const NONE = '{"regions":[]}';
-  const verification = (beforeModelCall: () => void = () => undefined) => ({ beforeModelCall });
-
-  it("verifyRedaction passes when pass 2 finds zero regions and fails closed with FileMaskingFailed when pass 2 still sees PII", async () => {
-    const file = await imageOf();
-    const clean = bindingAnswering(REGION, NONE);
-    const passed = await redacted(
-      clean,
-      "reader-agent",
-      file,
-      OPTIONS,
-      undefined,
-      SILENT_LOG,
-      verification(),
-    );
-
-    expect(passed.found).toEqual([PiiKind.CardNumber]);
-    expect(passed.usages?.map((record) => record.caller)).toEqual([
-      "files:redactor",
-      "files:redactor",
-    ]);
-    expect(passed.usage).toBe(passed.usages?.[0]);
-    expect(await pixelAt(passed.file.bytes, 30, 20)).toEqual([0, 0, 0]);
-
-    const leaking = bindingAnswering(REGION, REGION);
-    const error = await redacted(
-      leaking,
-      "reader-agent",
-      file,
-      OPTIONS,
-      undefined,
-      SILENT_LOG,
-      verification(),
-    ).catch((thrown: unknown) => thrown);
-
-    expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
-    expect((error as StepError.FileMaskingFailed).code).toBe("step.file-masking-failed");
-    expect((error as StepError.FileMaskingFailed).reason).toBe(
-      "redaction verification still found personal data in the redacted image",
-    );
-  });
-
-  it("an unknown-target region found in pass 2 is a leak too", async () => {
-    const odd = '{"regions":[{"target":"something","x":0.1,"y":0.1,"w":0.2,"h":0.2}]}';
-
-    const error = await redacted(
-      bindingAnswering(REGION, odd),
-      "reader-agent",
-      await imageOf(),
-      OPTIONS,
-      undefined,
-      SILENT_LOG,
-      verification(),
-    ).catch((thrown: unknown) => thrown);
-
-    expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
-    expect((error as StepError.FileMaskingFailed).reason).toContain("verification still found");
-  });
-
-  it("pass 2 is asked about the painted copy, not the original", async () => {
-    const binding = bindingAnswering(REGION, NONE);
-    const seen: string[] = [];
-    const invoke = binding.model.invoke.bind(binding.model);
-    binding.model.invoke = ((messages: unknown, config: unknown) => {
-      const human = (messages as { content: unknown }[])[1];
-      seen.push(JSON.stringify(human?.content));
-      return invoke(messages as never, config as never);
-    }) as typeof binding.model.invoke;
-    const result = await redacted(
-      binding,
-      "reader-agent",
-      await imageOf(),
-      OPTIONS,
-      undefined,
-      SILENT_LOG,
-      verification(),
-    );
-
-    const painted = Buffer.from(result.file.bytes).toString("base64");
-    expect(seen).toHaveLength(2);
-    expect(seen[0]).not.toContain(painted);
-    expect(seen[1]).toContain(painted);
-  });
-
-  it("without verification one call is made, even when no region was found", async () => {
-    const binding = bindingAnswering(NONE, REGION);
-    const spy = vi.spyOn(binding.model, "invoke");
-
-    const result = await redacted(binding, "reader-agent", await imageOf(), OPTIONS);
-
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(result.usages).toBeUndefined();
-  });
-
-  it("with verification an empty first answer still gets its second look", async () => {
-    const binding = bindingAnswering(NONE, NONE);
-    const spy = vi.spyOn(binding.model, "invoke");
-
-    const result = await redacted(
-      binding,
-      "reader-agent",
-      await imageOf(),
-      OPTIONS,
-      undefined,
-      SILENT_LOG,
-      verification(),
-    );
-
-    expect(spy).toHaveBeenCalledTimes(2);
-    expect(result.usages).toHaveLength(2);
-  });
-
-  it("a second answer that is unusable fails closed, and the first call's spend is reported", async () => {
-    const reported: string[] = [];
-    const frame = testFrame();
-
-    const error = await runInFrame(
-      {
-        ...frame,
-        services: { ...frame.services, reportUsage: (record) => reported.push(record.caller) },
-      },
-      async () =>
-        redacted(
-          bindingAnswering(REGION, "no json"),
-          "reader-agent",
-          await imageOf(),
-          OPTIONS,
-          undefined,
-          SILENT_LOG,
-          verification(),
-        ).catch((thrown: unknown) => thrown),
-    );
-
-    expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
-    expect(reported).toEqual(["files:redactor"]);
-  });
-
-  it("a leak reports both calls' spend, since no result carries it", async () => {
-    const reported: string[] = [];
-    const frame = testFrame();
-
-    await runInFrame(
-      {
-        ...frame,
-        services: { ...frame.services, reportUsage: (record) => reported.push(record.caller) },
-      },
-      async () =>
-        redacted(
-          bindingAnswering(REGION, REGION),
-          "reader-agent",
-          await imageOf(),
-          OPTIONS,
-          undefined,
-          SILENT_LOG,
-          verification(),
-        ).catch(() => undefined),
-    );
-
-    expect(reported).toEqual(["files:redactor", "files:redactor"]);
   });
 });

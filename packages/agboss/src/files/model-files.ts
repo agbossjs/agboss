@@ -77,12 +77,6 @@ export interface ModelFilesOptions {
   readonly answerFiles?: AnswerFiles;
   /** Input guardrails also check files from tool results (true). */
   readonly guardToolResultFiles?: boolean;
-  /**
-   * The built-in image redactor looks at its own redacted copy once more, with a second model call (twice the
-   * redaction's cost): a copy that still shows a target or a value fails the step instead of reaching the
-   * model (`false`: one call). For flows where a digit left visible is a breach.
-   */
-  readonly verifyRedaction?: boolean;
 }
 
 /** `defaults.files` on `@Workflow` / `@Application`: the agent's settings and the models of the built-ins. */

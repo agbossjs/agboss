@@ -159,20 +159,6 @@ describe("[files.invalid-setting]: numbers and answerFiles", () => {
     ]);
   });
 
-  it("verifyRedaction that is no boolean is [files.invalid-setting]; true and false are valid", async () => {
-    const { name, found } = await patchedBy({ verifyRedaction: "true" as never });
-    const on = await patchedBy({ verifyRedaction: true });
-
-    expect(found).toEqual([
-      expect.objectContaining({
-        code: "files.invalid-setting",
-        message: `${name}: files — verifyRedaction is not a boolean`,
-        nodes: [name],
-      }),
-    ]);
-    expect(on.found).toEqual([]);
-  });
-
   it("an answerFiles that is none", async () => {
     const { name, found } = await patchedBy({ answerFiles: ["some"].join("") as never });
 

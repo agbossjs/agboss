@@ -36,11 +36,7 @@ export const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 export interface RuntimeOver {
   readonly store?: FileRepository;
   readonly supports?: (mediaType: string) => boolean;
-  readonly redact?: (
-    file: FileContent,
-    plan: RedactionPlan,
-    beforeModelCall: () => void,
-  ) => Promise<RedactionResult>;
+  readonly redact?: (file: FileContent, plan: RedactionPlan) => Promise<RedactionResult>;
   readonly maxFileSize?: number;
   readonly sendsValues?: boolean;
 }
