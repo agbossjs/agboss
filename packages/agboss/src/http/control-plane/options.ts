@@ -24,6 +24,12 @@ export interface ControlPlaneHttpOptions {
    * proxy sets (its `X-Forwarded-For`, parsed as you trust it).
    */
   readonly clientAddress?: ((req: IncomingMessage) => string) | undefined;
+  /**
+   * What a request offers as its credential, as the authenticator reads it (with `rateLimit`): its `Authorization` header unless
+   * you say otherwise — an authenticator that reads a cookie or another header must name it here. A request that offers
+   * none is counted by its address only. The credential is held as a hash.
+   */
+  readonly credentialKey?: ((req: IncomingMessage) => string | undefined) | undefined;
   /** Told of an error the listener or the authenticator hit, with the request: its text never goes on the wire. */
   readonly onError?: ((error: unknown, req: IncomingMessage) => void) | undefined;
 }
