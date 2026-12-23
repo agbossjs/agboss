@@ -57,10 +57,18 @@ export async function detailOf<TApp>(app: App<TApp>): Promise<JsonAnswer> {
   return { status: report.isReady ? OK : UNAVAILABLE, body: report };
 }
 
-/** The components that are not healthy, as a line a log reads: `Name (degraded): why`. */
+const unhealthy = (report: HealthReport): HealthReport["components"] =>
+  report.components.filter((component) => component.status !== "healthy");
+
+/** The components that are not healthy as the log may read them: name, kind and status — never a reason, which may be a raw dependency error. */
+export const logLineOf = (report: HealthReport): string =>
+  unhealthy(report)
+    .map((component) => `${component.name} (${component.kind}, ${component.status})`)
+    .join("; ");
+
+/** The same with the reasons: for the host's `onError` alone, which may carry raw dependency text. */
 export const reportLineOf = (report: HealthReport): string =>
-  report.components
-    .filter((component) => component.status !== "healthy")
+  unhealthy(report)
     .map(
       (component) =>
         `${component.name} (${component.status})${component.reason === undefined ? "" : `: ${component.reason}`}`,

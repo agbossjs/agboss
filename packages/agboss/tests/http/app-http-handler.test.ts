@@ -85,13 +85,40 @@ describe("#1617 AC1: the probes", () => {
     expect(await answer.text()).not.toContain("ECONNREFUSED");
     expect(fake.logged).toHaveLength(1);
     expect(fake.logged[0]).toMatchObject({ level: "warn", code: "http.probe-not-ready" });
-    expect(fake.logged[0]?.message).toContain("PostgresStore (unhealthy): connect ECONNREFUSED");
+    expect(fake.logged[0]?.message).toContain("PostgresStore (store, unhealthy)");
+    expect(fake.logged[0]?.message).not.toContain("ECONNREFUSED");
     expect(fake.logged[0]?.message).not.toContain("Cache");
     expect(told).toHaveLength(1);
-    expect((told[0]?.error as Error).message).toContain("PostgresStore (unhealthy)");
+    expect((told[0]?.error as Error).message).toContain(
+      "PostgresStore (unhealthy): connect ECONNREFUSED",
+    );
+    expect(told[0]?.error).toHaveProperty("report.components");
     expect(told[0]?.url).toBe("/readyz");
     await handler.fetch(get("/livez"));
     expect(fake.logged).toHaveLength(2);
+  });
+
+  it("a reason that carries credentials or a newline never reaches the log", async () => {
+    const { fake, handler } = adapter({ onError: () => undefined });
+    const down = {
+      ...reportOf(HealthStatus.Unhealthy),
+      components: [
+        {
+          name: "PostgresStore",
+          kind: "store",
+          status: HealthStatus.Unhealthy,
+          reason: "connect failed https://user:secret@db.internal/app\nforged log line",
+        },
+      ],
+    };
+    fake.health = { liveness: down as never, readiness: down as never };
+
+    await handler.fetch(get("/readyz"));
+
+    const logged = JSON.stringify(fake.logged);
+    expect(logged).not.toContain("secret");
+    expect(logged).not.toContain("forged");
+    expect(logged).toContain("PostgresStore");
   });
 
   it("a probe that answers 200 says nothing to the log", async () => {

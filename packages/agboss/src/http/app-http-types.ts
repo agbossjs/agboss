@@ -94,7 +94,10 @@ export interface AppHttpOptions {
   readonly controlPlane?: ControlPlaneHttpMount;
   /** How long to wait after `/readyz` flips to `503` before the connections are closed; default none. */
   readonly preStopDrainDelay?: Milliseconds;
-  /** Told of an error a listener hit, with its request: for the host's logging, never put on the wire. */
+  /**
+   * Told of what the adapter could not serve, and of each probe that answered `503`: then the error is the whole health report
+   * (`error.report`), whose reasons may carry raw dependency text (a URL with credentials, control characters) — the host's to keep out of its logs.
+   */
   readonly onError?: (error: unknown, req: IncomingMessage) => void;
 }
 
