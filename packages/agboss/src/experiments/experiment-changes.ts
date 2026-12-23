@@ -8,7 +8,12 @@ import {
 } from "./experiment-input.js";
 import type { ExperimentRecord, ExperimentVariantRecord } from "./record.js";
 import { allocated, reweighted } from "./slot-ring.js";
-import { ExperimentMode, FULL_BPS, type ExperimentVariantSpec } from "./types.js";
+import {
+  ExperimentMode,
+  FULL_BPS,
+  type ExperimentVariantSpec,
+  type VariantStatus,
+} from "./types.js";
 
 /** The changes of an experiment (#1665) as pure functions of the record: a lost compare-and-set decides again on the winner's. */
 
@@ -98,7 +103,7 @@ export function abortedRecord(
 ): ExperimentRecord {
   const variant = variantOf(record, variantId);
   if (!isOpen(variant)) return record;
-  const status = by === "guardrail" ? "aborted-by-guardrail" : "aborted-by-operator";
+  const status: VariantStatus = by === "guardrail" ? "aborted-by-guardrail" : "aborted-by-operator";
   const variants = record.variants.map((one) =>
     one === variant ? { ...one, weightBps: 0, status } : one,
   );

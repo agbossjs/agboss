@@ -1,4 +1,5 @@
 import type { ExperimentRepository } from "../infrastructure/experiment.repository.js";
+import { MAX_CONCURRENT_SHADOWS_DEFAULT } from "./defaults.js";
 import type { ExperimentRecord, ExperimentVariantRecord, StickyPinKey } from "./record.js";
 import { unitOfSubject, variantOfSubject } from "./slot-ring.js";
 import { CONTROL, ExperimentMode, type StickyBy } from "./types.js";
@@ -19,6 +20,11 @@ export interface Assignment {
   readonly mode: ExperimentMode;
   readonly profile?: string | undefined;
   readonly buildId?: string | undefined;
+}
+
+/** A shadow variant an execution is mirrored into, with the cap its experiment puts on the shadows queued and running at once. */
+export interface MirrorAssignment extends Assignment {
+  readonly maxConcurrentShadows: number;
 }
 
 export interface ExperimentRouterDeps {
@@ -58,8 +64,9 @@ function stickyKeyOf(
 
 /**
  * Routes a root execution through the online experiments of its workflow (#1665, ADR-0048). The first assignment of a subject
- * — a thread, an owner, a tenant or an execution, as the experiment says — is its slot's owner on the ring and is pinned
- * (control too), so a later reweight never moves a conversation; a pin whose variant was aborted answers control.
+ * — a thread, an owner or a tenant, as the experiment says — is its slot's owner on the ring and is pinned (control too), so a
+ * later reweight never moves a conversation; a pin whose variant was aborted answers control. An execution is a subject of its
+ * own that never comes back: it is not pinned, its slot alone answers.
  */
 export class ExperimentRouter {
   constructor(private readonly deps: ExperimentRouterDeps) {}
@@ -75,41 +82,50 @@ export class ExperimentRouter {
       experimentId: record.experimentId,
       ...stickyKeyOf(record, subject),
     };
-    const pinned =
-      (await this.deps.repository.findPin(key)) ??
-      (await this.deps.repository.pin({
+    const slotted = variantOfSubject(record.slotMap, record.salt, key.subjectKey);
+    const variantId =
+      key.kind === "execution" ? slotted : await this.#pinned(key, slotted, subject);
+    if (variantId === CONTROL) return undefined;
+    const variant = record.variants.find((one) => one.variantId === variantId);
+    return variant !== undefined && isOpen(variant) ? assignmentOf(record, variant) : undefined;
+  }
+
+  /** The variant `key` is pinned to: `slotted`, unless a pin was written before. */
+  async #pinned(key: StickyPinKey, slotted: string, subject: RoutedSubject): Promise<string> {
+    const { repository, now } = this.deps;
+    const kept =
+      (await repository.findPin(key)) ??
+      (await repository.pin({
         ...key,
-        variantId: variantOfSubject(record.slotMap, record.salt, key.subjectKey),
+        variantId: slotted,
         threadId: subject.threadId,
         ownerId: subject.ownerId,
-        createdAt: this.deps.now(),
+        createdAt: now(),
       }));
-    if (pinned.variantId === CONTROL) return undefined;
-    const variant = record.variants.find((one) => one.variantId === pinned.variantId);
-    return variant !== undefined && isOpen(variant) ? assignmentOf(record, variant) : undefined;
+    return kept.variantId;
   }
 
   /**
    * The shadow variants this execution is mirrored into: each open variant of an active `ShadowMirror` experiment whose own point
-   * of the execution falls under its `mirrorBps`, at most `maxConcurrentShadows` (default 4) per experiment, in the order of the variants.
+   * of the execution falls under its `mirrorBps`, in the order of the variants. The cap is for whoever queues them.
    */
-  async mirrors(subject: RoutedSubject): Promise<readonly Assignment[]> {
-    const mirrored: Assignment[] = [];
-    for (const record of (await this.#active(subject)).filter(
-      (one) => one.mode === ExperimentMode.ShadowMirror,
-    ))
-      mirrored.push(
-        ...record.variants
+  async mirrors(subject: RoutedSubject): Promise<readonly MirrorAssignment[]> {
+    const active = await this.#active(subject);
+    return active
+      .filter((record) => record.mode === ExperimentMode.ShadowMirror)
+      .flatMap((record) =>
+        record.variants
           .filter(
             (variant) =>
               isOpen(variant) &&
               unitOfSubject(record.salt, variant.variantId, subject.executionId) <
                 variant.weightBps,
           )
-          .slice(0, record.maxConcurrentShadows ?? 4)
-          .map((variant) => assignmentOf(record, variant)),
+          .map((variant) => ({
+            ...assignmentOf(record, variant),
+            maxConcurrentShadows: record.maxConcurrentShadows ?? MAX_CONCURRENT_SHADOWS_DEFAULT,
+          })),
       );
-    return mirrored;
   }
 
   #active(subject: RoutedSubject): Promise<readonly ExperimentRecord[]> {

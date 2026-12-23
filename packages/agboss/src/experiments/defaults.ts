@@ -7,6 +7,9 @@ export const MAX_DURATION_DEFAULT = days(14);
 /** How long a finished experiment and its pins are kept. */
 export const TTL_DEFAULT = days(30);
 
+/** The shadow runs of one experiment that may be queued and running at once. */
+export const MAX_CONCURRENT_SHADOWS_DEFAULT = 4;
+
 /** The family-wise error of a verdict across the variants and the looks. */
 export const FAMILY_ALPHA = 0.05;
 
