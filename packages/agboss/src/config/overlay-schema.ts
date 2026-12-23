@@ -9,6 +9,11 @@ import {
 import { Ttl } from "../units/index.js";
 import { ChildPlacement } from "../flow/child-placement.js";
 import { isPauseTimeout } from "../channels/channel-rules.js";
+import {
+  ScheduleCalendarPolicy,
+  ScheduleMisfirePolicy,
+  ScheduleOverlapPolicy,
+} from "../schedules/schedule-policies.js";
 
 /** Every field optional at every depth; unknown keys rejected (a typo surfaces with its path). */
 export function deepPartial(schema: z.ZodType): z.ZodType {
@@ -169,6 +174,25 @@ export const McpServerOverlaySchema = z
   })
   .refine((one) => Object.keys(one).length > 0, { error: "give at least one setting" });
 
+/** What a profile changes of one `@Schedule`, by its name; the bounds of each value are the assembly's rules. */
+export const ScheduleOverlaySchema = z
+  .strictObject({
+    enabled: z.boolean().optional(),
+    cron: z.string().min(1).optional(),
+    every: z.number().positive().optional(),
+    timeZone: z.string().min(1).optional(),
+    whenNonWorking: z.enum(ScheduleCalendarPolicy).optional(),
+    calendarSearchWindow: z.number().positive().optional(),
+    overlapPolicy: z.enum(ScheduleOverlapPolicy).optional(),
+    misfirePolicy: z.enum(ScheduleMisfirePolicy).optional(),
+    misfireGrace: z.number().positive().optional(),
+    timeout: z.number().positive().optional(),
+  })
+  .refine((one) => Object.keys(one).length > 0, { error: "give at least one setting" })
+  .refine((one) => one.cron === undefined || one.every === undefined, {
+    error: "give cron or every, not both",
+  });
+
 /** What a profile changes of the application's `@Mesh`, by its name. */
 export const MeshOverlaySchema = z
   .strictObject({
@@ -239,6 +263,8 @@ export const ScalarOverlaySchema = z.strictObject({
   a2aAgents: z.record(kebab, A2AAgentOverlaySchema).optional(),
   /** An `@McpServer`'s bounds, price and address, by its name. */
   mcpServers: z.record(kebab, McpServerOverlaySchema).optional(),
+  /** What a `@Schedule` does, by its name. */
+  schedules: z.record(kebab, ScheduleOverlaySchema).optional(),
   /** The settings of an `@Channel` by its name. */
   channels: z.record(kebab, ChannelOverlaySchema).optional(),
   /** The application's `@Mesh` limits, by its name. */

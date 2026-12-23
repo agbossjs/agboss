@@ -52,6 +52,7 @@ export {
   describeAssembledApplication,
   type ApplicationDescription,
 } from "./describe/describe-application.js";
+export { scheduleTimesOf } from "./describe/schedules.js";
 export {
   describedTreeOf,
   type DescribedChild,
@@ -221,10 +222,8 @@ export {
 export { cronSlots } from "./schedules/cron-slots.js";
 export {
   calendarProbeOf,
-  DEFAULT_CALENDAR_SEARCH_WINDOW,
   isDueSlot,
   nextDueSlot,
-  ScheduleCalendarPolicy,
   type CalendarProbe,
   type DueSlot,
   type NoDueSlot,
@@ -234,4 +233,7 @@ export {
 export { everySlots } from "./schedules/interval-slots.js";
 export type { RawSlots, SlotSpan } from "./schedules/raw-slots.js";
 export { planMisfire, type MisfireInput, type MisfirePlan } from "./schedules/misfire-plan.js";
-export { DEFAULT_MISFIRE_GRACE, ScheduleMisfirePolicy } from "./schedules/misfire-policy.js";
+export {
+  DEFAULT_CALENDAR_SEARCH_WINDOW,
+  DEFAULT_MISFIRE_GRACE,
+} from "./schedules/schedule-policies.js";

@@ -15,6 +15,7 @@
 - [Guards](Guards)
 - [CLI — agboss](CLI)
 - [App — @Application and createApp](App)
+- [Schedules](Schedules)
 - [Several instances](Several-instances)
 - [Running on PostgreSQL](Running-on-PostgreSQL)
 - [Running on Redis](Running-on-Redis)

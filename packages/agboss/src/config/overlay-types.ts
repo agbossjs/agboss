@@ -10,6 +10,7 @@ import type { BudgetOverlay } from "../budgets/budget-overlay.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
 import type { FilePolicyOverlay } from "../files/file-policy.js";
+import type { ScheduleOverlay } from "../schedules/schedule-overlay.js";
 import type { PayloadCompressor } from "../storage/compression.js";
 import type { AgentSettings, AgentsConfig, CompactionSettings } from "./settings-types.js";
 
@@ -206,6 +207,11 @@ export interface ConfigSpec {
   readonly a2aAgents?: Readonly<Record<string, A2AAgentOverlay>>;
   /** The bounds, price and address of each `@McpServer`, by its `name`. */
   readonly mcpServers?: Readonly<Record<string, McpServerOverlay>>;
+  /**
+   * What each `@Schedule` does under this profile, by its `name`: `enabled`, its cadence (`cron` or `every`, with
+   * `timeZone`), its policies and its bounds. The rules, `describe` and the scheduler read the same values.
+   */
+  readonly schedules?: Readonly<Record<string, ScheduleOverlay>>;
   /** The model the built-in file transcriber reads each agent's transcribed files with, by the agent's `name`. */
   readonly fileTranscribers?: Readonly<Record<string, FileModelOverlay>>;
   /** The model the built-in image redactor hides values with for each agent, by the agent's `name`. */

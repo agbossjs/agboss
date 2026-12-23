@@ -118,6 +118,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "budgets",
     "observers",
     "healthChecks",
+    "schedules",
     "modelProvider",
     "mesh",
     "endpoints",

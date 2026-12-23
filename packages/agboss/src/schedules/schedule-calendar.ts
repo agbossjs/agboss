@@ -1,17 +1,10 @@
 import type { WorkingCalendarHandler } from "../calendar/working-calendar.js";
 import { workingMinutes } from "../units/index.js";
 import type { RawSlots } from "./raw-slots.js";
+import { DEFAULT_CALENDAR_SEARCH_WINDOW, ScheduleCalendarPolicy } from "./schedule-policies.js";
 
 /** One working millisecond: the unit has no constructor of its own, a minute over 60,000 is exactly it. */
 const ONE_WORKING_MS = workingMinutes(1 / 60_000);
-
-/** What a schedule does with a slot that falls outside working time (#1615). */
-export enum ScheduleCalendarPolicy {
-  /** The slot is dropped. */
-  Skip = "skip",
-  /** The slot waits for the next working instant, unless the next slot comes first or together. */
-  NextWorkingInstant = "next-working-instant",
-}
 
 /** One due slot: its identity (the raw slot, what the fence keys on), when it runs, and what was passed over. */
 export interface DueSlot {
@@ -47,9 +40,6 @@ export function calendarProbeOf(handler: WorkingCalendarHandler, tenantId: strin
     },
   };
 }
-
-/** The search window of `nextDueSlot` when a schedule gives no `calendarSearchWindow`: 365 days (#1615 Q13). */
-export const DEFAULT_CALENDAR_SEARCH_WINDOW = 365 * 86_400_000;
 
 /** Why no slot is due: the cadence has no raw slot left, or the calendar leaves none open within the window (a dormant schedule). */
 export type NoDueSlotReason = "no-raw-slot" | "no-slot-within-window";

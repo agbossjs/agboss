@@ -1,0 +1,119 @@
+# Schedules
+
+A `@Schedule` starts a workflow again and again: at the times of a cron, or every interval (#1615). It is a class of the
+project, listed in `@Application({ schedules })`, checked with the rest of the application at assembly.
+
+**Status:** this page describes the declaration, its rules, its profile settings and `agboss describe`. The scheduler that
+fires the slots is a later part of #1615: until it is in, a listed schedule starts nothing.
+
+```ts no-check: needs the project's own workflow
+// src/reports/schedules/morning-digest.schedule.ts
+import { Schedule, ScheduleCalendarPolicy, Weekday, WorkingWeek } from "@agboss/core";
+import { DigestWorkflowStart } from "../digest.workflow.js";
+
+const officeWeek = WorkingWeek.of({
+  timeZone: "Europe/Berlin",
+  days: [Weekday.Monday, Weekday.Tuesday, Weekday.Wednesday, Weekday.Thursday, Weekday.Friday],
+  hours: [{ from: "09:00", to: "18:00" }],
+});
+
+@Schedule({
+  name: "morning-digest-schedule",
+  cron: "0 9 * * *",
+  timeZone: "Europe/Berlin",
+  start: DigestWorkflowStart,
+  calendar: officeWeek,
+  whenNonWorking: ScheduleCalendarPolicy.Skip,
+})
+export class MorningDigestSchedule {}
+```
+
+## The options
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `name` | — | kebab-case, ends with `-schedule`, unique in the application: the key its state is kept under |
+| `cron` + `timeZone`, or `every` | — | the cadence, one of the two; `timeZone` is required with a cron |
+| `start` | — | the `@WorkflowStart` a slot starts, of a workflow the application lists |
+| `input` | — | the same input for every slot; or a `buildInput(tick)` method, never both |
+| `tenant` | the built-in tenant | whose runs they are; required when the application declares a `tenantContext` |
+| `calendar`, `whenNonWorking` | none, `Skip` | the working time a slot must fall in, and what happens to one outside it |
+| `calendarSearchWindow` | `days(365)` | how far past a closed slot an open one is looked for |
+| `overlapPolicy` | `Skip` | a slot that comes due while the previous run is not over: `Skip`, `BufferOne`, `AllowParallel` |
+| `misfirePolicy`, `misfireGrace` | `FireLatestWithinGrace`, `minutes(15)` | what happens to slots missed in an outage; the grace is at least `seconds(10)` |
+| `enabled` | `true` | `false`: listed, never fired |
+| `timeout` | `seconds(15)` | how long the calendar and `buildInput` may take for one slot, at most 24 hours |
+| `deps` | none | what the class's constructor gets |
+
+## The cadence
+
+A **cron** has five fields: minute, hour, day of month, month, day of week. Each is `*`, a number, a range `a-b`, a step
+`*/n` or `a-b/n`, or a list of those; months and days may be named (`JAN`, `MON`), and Sunday is `0` or `7`.
+
+- When both the day of month and the day of week are restricted, a date matches if **either** does, as in Vixie cron. A
+  field that starts with `*` counts as unrestricted, so `*/2` in the day of month with `MON` means Mondays that are also odd days.
+- Clocks going forward: a slot in the missing hour fires once, at the instant the clock jumps. Clocks going back: a slot in
+  the repeated hour fires once, on its first pass.
+- A cron that no date can match (`0 0 30 2 *`) is refused at assembly.
+
+An **interval** (`every: minutes(30)`) is counted from 1970-01-01T00:00Z, not from the start of a process, so every instance
+sees the same slots. It is from 10 seconds to 365 days.
+
+## The input
+
+| The start takes | The schedule needs |
+| --- | --- |
+| nothing, or a class whose fields are all optional | nothing |
+| `ScheduleTickDto` | nothing: it gets the slot (`scheduleName`, `scheduledFor`, `firedAt`, `timeZone`) |
+| anything else | `input`, or a `buildInput(tick)` method |
+
+`buildInput` only reads: a dependency that writes is `[effect.read-only-kind]` in `agboss check`, and it may be called more
+than once for one slot. A schedule has no caller, so an application whose `executionContext` has required fields cannot be scheduled.
+
+## A schedule with no working slot
+
+When the calendar closes every slot, the schedule is **dormant**. The search starts at the first slot of the cadence and
+goes `calendarSearchWindow` further, so a cron whose next date is years away is not dormant for that alone. A dormant
+schedule is not an error: `agboss describe` says it and names the window.
+
+## Profiles
+
+A profile changes a schedule by its name, in the `schedules` shelf of `defineConfig` or of a YAML profile. A `cron` or an
+`every` there replaces the declared cadence whole:
+
+```yaml
+schedules:
+  morning-digest-schedule:
+    enabled: false
+```
+
+A name the application has no schedule for is a `ProfileError`.
+
+## What describe shows
+
+```text
+schedules
+  morning-digest-schedule: cron "0 9 * * *" in Europe/Berlin → digest-workflow (digest-workflow-start) · calendar working-week (skip) · overlap skip · misfire fire-latest-within-grace (15 min)
+    next 2026-12-28T08:00:00.000Z, 2026-12-29T08:00:00.000Z, 2026-12-30T08:00:00.000Z
+```
+
+The instants are in the text only; `--json` holds the declaration, which does not change with the clock. A calendar that is
+a class of the project is not asked: the line then shows the slots before the calendar and says so.
+
+## The rules
+
+| Rule | Broken by |
+| --- | --- |
+| `[schedule.not-a-schedule]` | a listed class without `@Schedule` |
+| `[schedule.duplicate-name]` | two schedules of one name |
+| `[schedule.start-unlisted]` | a `start` no listed workflow has |
+| `[schedule.cron-invalid]` | a cron outside the grammar; both cadences, or neither |
+| `[schedule.cron-unreachable]` | a cron no date can ever match |
+| `[schedule.timezone-required]`, `[schedule.timezone-invalid]` | a cron without a time zone; a name that is no IANA zone |
+| `[schedule.interval-invalid]` | `every` out of its bounds, or not whole milliseconds |
+| `[schedule.input-missing]`, `[schedule.input-conflict]`, `[schedule.input-invalid]` | an input or a tenant that is missing, given twice, or refused by its class |
+| `[schedule.misfire-grace-invalid]`, `[schedule.calendar-search-window-invalid]` | a duration out of its bounds |
+| `[schedule.misfire-grace-too-short-for-scale-to-zero]` (a warning) | a grace under 2 minutes on an application that scales to zero |
+
+The calendar's own rules are `[working-calendar.invalid]` ([Pauses](Pauses)), and a `timeout` out of its bounds is
+`[limits.timeout-invalid]`.

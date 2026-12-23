@@ -10,7 +10,7 @@ import { planMisfire } from "../../src/schedules/misfire-plan.js";
 import {
   DEFAULT_MISFIRE_GRACE,
   ScheduleMisfirePolicy,
-} from "../../src/schedules/misfire-policy.js";
+} from "../../src/schedules/schedule-policies.js";
 
 const MINUTE = 60_000;
 

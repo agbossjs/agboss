@@ -3,7 +3,7 @@
  * cold start, a long evaluation. Of the missed slots S1..Sn only the latest, Sn, can fire — never a backfill —; the
  * others are counted for the metric. The count is a number, not rows: nothing is written per skipped slot.
  */
-import { ScheduleMisfirePolicy } from "./misfire-policy.js";
+import { ScheduleMisfirePolicy } from "./schedule-policies.js";
 import type { RawSlots } from "./raw-slots.js";
 
 export interface MisfireInput {

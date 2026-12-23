@@ -22,6 +22,7 @@ import { tokenName } from "../components/injection.js";
 import { allowanceLines, describedAllowancesOf, type DescribedAllowance } from "./allowances.js";
 import { dataMapLines, describedDataMapsOf, type DescribedDataMap } from "./data-map.js";
 import { modelProvidersOfApplication, type DescribedModelProvider } from "./model-providers.js";
+import { describedSchedulesOf, type DescribedSchedule } from "./schedules.js";
 import { listenersOf, channelListenerOf } from "../pause/channel-listener.js";
 
 /**
@@ -77,6 +78,8 @@ export interface ApplicationFacts {
   readonly observers: readonly string[];
   /** Its `@ChannelListener`s (#940): each pause of the application is told to every one. */
   readonly pauseListeners: readonly DescribedPauseListener[];
+  /** Its `@Schedule`s as the profiles leave them (#1615), in the order listed; absent = none. */
+  readonly schedules?: readonly DescribedSchedule[];
   readonly warnings: readonly string[];
   /** `@Application({ maxConcurrentSteps })` (#332): the instance's cap on steps; absent = none. */
   readonly maxConcurrentSteps?: number;
@@ -160,6 +163,7 @@ export function describedApplicationOf(assembled: AssembledApplication): Applica
       const meta = channelListenerOf(cls);
       return meta === undefined ? [] : [{ name: meta.name, includePauseIds: meta.includePauseIds }];
     }),
+    ...(assembled.schedules.length === 0 ? {} : { schedules: describedSchedulesOf(assembled) }),
     warnings: applicationWarningsOf(assembled).map(warningText),
     ...(assembled.maxConcurrentSteps === undefined
       ? {}

@@ -15,10 +15,12 @@ import {
   foldedShelf,
   memoriesOf,
   pauseTargetsOf,
+  schedulesOf,
 } from "./fold-shelves.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
 import type { FilePolicyOverlay } from "../files/file-policy.js";
+import type { ScheduleOverlay } from "../schedules/schedule-overlay.js";
 import type {
   A2AAgentOverlay,
   A2AEndpointOverlay,
@@ -91,6 +93,8 @@ export interface FoldedConfig {
   /** What each `@A2AAgent` and `@McpServer` changes by its name, the profiles folded. */
   readonly a2aAgents: Readonly<Record<string, A2AAgentOverlay>>;
   readonly mcpServers: Readonly<Record<string, McpServerOverlay>>;
+  /** What each `@Schedule` does by its name, the profiles folded. */
+  readonly schedules: Readonly<Record<string, ScheduleOverlay>>;
   /** What each `@Channel` changes by its name (`ttl`, `timeout`), the profiles folded. */
   readonly channels: Readonly<Record<string, ChannelOverlay>>;
   /** How long the pauses of each `@ToolApproval` / `@ExternalTask` wait, by name, the profiles folded. */
@@ -117,6 +121,7 @@ export const unchangedConfig = (profiles: readonly string[]): FoldedConfig => ({
   a2aEndpoints: {},
   a2aAgents: {},
   mcpServers: {},
+  schedules: {},
   toolApprovals: {},
   externalTasks: {},
   componentModels: {},
@@ -227,6 +232,7 @@ export function foldedConfigOf(
     a2aEndpoints: a2aEndpointsOf(layers),
     a2aAgents: foldedSettings(layers, "a2aAgents"),
     mcpServers: foldedSettings(layers, "mcpServers"),
+    schedules: schedulesOf(layers),
     toolApprovals: pauseTargetsOf(layers, "toolApprovals"),
     externalTasks: pauseTargetsOf(layers, "externalTasks"),
     componentModels: componentModelsOf(layers),

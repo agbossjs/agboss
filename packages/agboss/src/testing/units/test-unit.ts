@@ -112,7 +112,7 @@ export type UnitRunnerOf<TClass extends Class> =
  * Whether a class is a single-purpose component by its one method (#996): a channel's `send`, a
  * selector's `selectChannel`, a calendar's `addWorkingTime`, an authenticator's `authenticate`, a
  * code reranker's `rerank`, a budget's `limit` / `maxSpend`, a health check's `check` (its result is
- * a `HealthCheckResult`, a guardrail's is not), a provider's `complete` / `decide`, a redactor's
+ * a `HealthCheckResult`, a guardrail's is not), a schedule's `buildInput`, a provider's `complete` / `decide`, a redactor's
  * `redact`, a transcriber's `transcribe`.
  */
 export type IsComponentUnit<TInstance> = TInstance extends
@@ -124,6 +124,7 @@ export type IsComponentUnit<TInstance> = TInstance extends
   | { maxSpend(): unknown }
   | { limit(): unknown }
   | { check(ctx: never): HealthCheckResult | Promise<HealthCheckResult> }
+  | { buildInput(tick: never): unknown }
   | { complete(request: never): unknown }
   | { redact(file: never, options: never): unknown }
   | { transcribe(file: never, options: never): unknown }
@@ -157,7 +158,7 @@ function factoryOf(component: Class): UnitFactory | undefined {
 }
 
 const SUPPORTED =
-  "@Action, @Router, @Arbiter, @Tool, @Judge, @Rag, @InputGuardrail / @OutputGuardrail, @PiiPolicy, @Memory, @ToolInterceptor, a pause target's channel interpreter, @Channel, @ChannelSelector, @WorkingCalendar, @HttpAuthenticator, a code @RagReranker, @Budget, @HealthCheck, a custom @ModelProvider, a FileRedactor or FileTranscriber (a service, an observer, a channel listener or an @A2AAgent: testService; an @Agent: testAgent; a DTO: testDto)";
+  "@Action, @Router, @Arbiter, @Tool, @Judge, @Rag, @InputGuardrail / @OutputGuardrail, @PiiPolicy, @Memory, @ToolInterceptor, a pause target's channel interpreter, @Channel, @ChannelSelector, @WorkingCalendar, @HttpAuthenticator, a code @RagReranker, @Budget, @HealthCheck, @Schedule, a custom @ModelProvider, a FileRedactor or FileTranscriber (a service, an observer, a channel listener or an @A2AAgent: testService; an @Agent: testAgent; a DTO: testDto)";
 
 /**
  * One component on its own (#1328): `testUnit(SearchTool)`, `testUnit(RiskRouter, { model: routeTo(…) })`.

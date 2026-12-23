@@ -60,6 +60,7 @@ export { defineConfig, type ConfigOverlay } from "./config/define-config.js";
 export type { BudgetOverlay } from "./budgets/budget-overlay.js";
 export type { MemoryOverlay } from "./memory/memory.decorator.js";
 export type { PauseTargetOverlay } from "./channels/pause-targets.js";
+export type { ScheduleOverlay } from "./schedules/schedule-overlay.js";
 export type {
   A2AAgentOverlay,
   A2AEndpointOverlay,

@@ -137,6 +137,11 @@ export interface ApplicationOptions {
    */
   readonly healthChecks?: readonly Class[];
   /**
+   * The recurring starts of the application (#1615): `@Schedule` classes, the only place they are listed — created by the
+   * container. Each due slot starts one root execution across every instance that shares the storage.
+   */
+  readonly schedules?: readonly Class[];
+  /**
    * The `@ModelProvider` class every model of the application is served from unless its workflow
    * or its component names another (#1313): `Component.modelProvider ?? Workflow.modelProvider ??
    * Application.modelProvider`. List it in `providers`.

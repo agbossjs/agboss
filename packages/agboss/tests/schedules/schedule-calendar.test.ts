@@ -10,12 +10,14 @@ import { cronSlots } from "../../src/schedules/cron-slots.js";
 import type { RawSlots } from "../../src/schedules/raw-slots.js";
 import {
   calendarProbeOf,
-  DEFAULT_CALENDAR_SEARCH_WINDOW,
   isDueSlot,
   nextDueSlot,
-  ScheduleCalendarPolicy,
   type CalendarProbe,
 } from "../../src/schedules/schedule-calendar.js";
+import {
+  DEFAULT_CALENDAR_SEARCH_WINDOW,
+  ScheduleCalendarPolicy,
+} from "../../src/schedules/schedule-policies.js";
 
 const OFFICE = WorkingWeek.of({
   timeZone: "Europe/Berlin",

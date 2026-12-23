@@ -18,6 +18,9 @@ export default defineConfig({
       "tests/schedules/schedule-calendar.test.ts",
       "tests/schedules/misfire-and-interval.test.ts",
       "tests/schedules/raw-slots.test.ts",
+      "tests/schedules/schedule-rules.test.ts",
+      "tests/schedules/schedule-describe.test.ts",
+      "tests/config/schedule-shelf.test.ts",
     ],
   },
 });

@@ -6,7 +6,7 @@ import { ATOMIC_TEST_OF, AtomicTest } from "../../src/testing/unit-kinds.js";
 describe("#996: the atomic test of each component kind", () => {
   it("classifies exactly the kinds there are, none twice, none missing", () => {
     expect(Object.keys(ATOMIC_TEST_OF).sort()).toEqual(Object.values(ComponentKind).sort());
-    expect(Object.values(ComponentKind)).toHaveLength(41);
+    expect(Object.values(ComponentKind)).toHaveLength(42);
   });
 
   it("names a runner of every kind that has behaviour; only declared data has none", () => {
@@ -35,6 +35,7 @@ describe("#996: the atomic test of each component kind", () => {
       ComponentKind.RagReranker,
       ComponentKind.Budget,
       ComponentKind.HealthCheck,
+      ComponentKind.Schedule,
       ComponentKind.ModelProvider,
     ];
     for (const kind of unit) expect(ATOMIC_TEST_OF[kind]).toBe(AtomicTest.Unit);

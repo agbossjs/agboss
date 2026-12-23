@@ -16,6 +16,7 @@ import {
   type DescribedExecutionBudget,
   type DescribedPauseListener,
 } from "./application.js";
+import type { DescribedSchedule } from "./schedules.js";
 import { type DescribedModelProvider } from "./model-providers.js";
 import type { DescribedStorage } from "../storage/storage-assembly.js";
 import { describedChannelsOf, type DescribedChannel } from "./channels.js";
@@ -63,6 +64,8 @@ export interface DescribedApplication {
   /** What each component allows (`@AllowInProcessState`, `@AllowAmbientEffects`), sorted by component (#1460). */
   readonly allowances: readonly DescribedAllowance[];
   readonly pauseListeners: readonly DescribedPauseListener[];
+  /** Its `@Schedule`s as the profiles leave them (#1615); absent = none. Their next instants are in the text only: this data is the same whenever it is read. */
+  readonly schedules?: readonly DescribedSchedule[];
   readonly warnings: readonly string[];
   /** The name of its default calendar for working time; absent = none. */
   readonly workingCalendar?: string;
