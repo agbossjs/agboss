@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { TurnStore } from "./types.js";
+import type { ErasedWriteGuard, TurnStore } from "./types.js";
+import { inWriteTransaction } from "./writes.js";
 
 /** Where new thread ids come from: the application's `IdGenerator` (#313); random by default. */
 export interface ThreadIds {
@@ -78,37 +79,65 @@ function threadOwnerOf(
   return { owner: owner ?? undefined, ...(isSwept === 1 ? { isSwept: true as const } : {}) };
 }
 
+/** The thread's rows, inside the caller's transaction: its own id or a minted one, and its owner; its id. */
+function createdThread(
+  db: DatabaseSync,
+  threadIds: ThreadIds,
+  thread: {
+    readonly workflow: string;
+    readonly tenantId: string;
+    readonly ownerId: string | undefined;
+    readonly threadId: string | undefined;
+    readonly createdAt: string;
+  },
+): string {
+  const { workflow, tenantId, ownerId, threadId, createdAt } = thread;
+  const insert = (id: string): boolean => {
+    const { changes } = db
+      .prepare(
+        `INSERT INTO threads (id, bundle, created_at, tenant_id, last_active_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(tenant_id, id) DO NOTHING`,
+      )
+      .run(id, workflow, createdAt, tenantId, createdAt);
+    return Number(changes) === 1;
+  };
+  const id = threadId ?? mintedThreadId(threadIds, insert);
+  const isCreated = threadId === undefined || insert(id);
+  if (!isCreated) claimExisting(db, { tenantId, threadId: id, ownerId, at: createdAt });
+  if (isCreated && ownerId !== undefined) {
+    db.prepare("INSERT INTO thread_owners (tenant_id, thread_id, owner) VALUES (?, ?, ?)").run(
+      tenantId,
+      id,
+      ownerId,
+    );
+  }
+  return id;
+}
+
 export function threadMethods(
   db: DatabaseSync,
   now: Now,
   threadIds: ThreadIds,
+  refuseErased: ErasedWriteGuard,
 ): Pick<TurnStore, "createThread" | "hasThread" | "threadOwner"> {
   return {
     // a caller's own id (#262 Q4) may be created twice at once: the first one keeps it; a minted
     // one that the tenant has already (#550: ids minted from 1 again on a shared database) is
     // never handed out — the next one is minted
     // in a promise's executor: a refused mint (#578, #613) rejects, never throws at the call
-    createThread: ({ workflow, tenantId, ownerId, threadId }) =>
+    // one write transaction: the erased check of the tree it is created for (#1614) and the rows land together
+    createThread: ({ workflow, tenantId, ownerId, threadId, rootExecutionId }) =>
       new Promise<string>((resolve) => {
-        const createdAt = now().toISOString();
-        const insert = (id: string): boolean => {
-          const { changes } = db
-            .prepare(
-              `INSERT INTO threads (id, bundle, created_at, tenant_id, last_active_at) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(tenant_id, id) DO NOTHING`,
-            )
-            .run(id, workflow, createdAt, tenantId, createdAt);
-          return Number(changes) === 1;
-        };
-        const id = threadId ?? mintedThreadId(threadIds, insert);
-        const isCreated = threadId === undefined || insert(id);
-        if (!isCreated) claimExisting(db, { tenantId, threadId: id, ownerId, at: createdAt });
-        if (isCreated && ownerId !== undefined) {
-          db.prepare(
-            "INSERT INTO thread_owners (tenant_id, thread_id, owner) VALUES (?, ?, ?)",
-          ).run(tenantId, id, ownerId);
-        }
-        resolve(id);
+        resolve(
+          inWriteTransaction(db, () => {
+            if (rootExecutionId !== undefined)
+              refuseErased({ tenantId, rootExecutionId }, "createThread");
+            return createdThread(db, threadIds, {
+              ...{ workflow, tenantId, ownerId, threadId },
+              createdAt: now().toISOString(),
+            });
+          }),
+        );
       }),
     threadOwner: (bundle, tenantId, threadId) =>
       Promise.resolve(threadOwnerOf(db, { bundle, tenantId, threadId })),

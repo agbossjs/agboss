@@ -93,7 +93,7 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
   });
 
   makeTest()(
-    "AC4: an ingress that died before it wrote the record: the cancel writes the cancelled record, a late ingress never regresses it",
+    "AC4: an ingress whose record write failed: the cancel writes the cancelled record, a late write never regresses it",
     async ({ apps, clock }) => {
       const { ingress, worker } = instancesOf({ apps });
       await ingress.ready();
@@ -104,9 +104,10 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
         late = () => append(turn, context);
         return Promise.reject(new Error("the ingress died"));
       });
+      // past the queue's commit the root runs: a failed record write is the worker's to repeat, never a rejection (review B1)
       await expect(
         ingress.enqueue(SearchStart, INPUT as never, { threadId: "t-early" }),
-      ).rejects.toThrow("the ingress died");
+      ).resolves.toMatchObject({ status: "queued" });
       const row = (await ingress.resolve(RootExecutionQueueRepository).countByStatus()).queued;
       expect(row).toBe(1);
 

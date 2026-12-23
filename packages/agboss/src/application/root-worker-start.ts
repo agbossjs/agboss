@@ -24,19 +24,25 @@ export function rootWorkersOf(
   const started = Promise.all([
     lazyLoad(import("../app/remote/root-workers.js")),
     lazyLoad(import("../app/remote/root-eligibility.js")),
-  ]).then(([workers, eligible]) =>
-    workers.startRootWorkers({
-      queue: infrastructure.rootQueue,
-      childQueue: infrastructure.childQueue,
-      records: infrastructure.records,
-      clock: infrastructure.clock,
-      log,
-      capacity: parts.stepSlots,
-      interruption,
-      runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
-      eligibility: eligible.rootEligibilityOf(parts.ownBuild),
-      codec: infrastructure.payloadCodec,
-    }),
-  );
+  ])
+    .then(([workers, eligible]) =>
+      workers.startRootWorkers({
+        queue: infrastructure.rootQueue,
+        childQueue: infrastructure.childQueue,
+        records: infrastructure.records,
+        clock: infrastructure.clock,
+        log,
+        capacity: parts.stepSlots,
+        interruption,
+        runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
+        eligibility: eligible.rootEligibilityOf(parts.ownBuild),
+        codec: infrastructure.payloadCodec,
+      }),
+    )
+    .catch((error: unknown) => {
+      // a start that failed (its module, its parts) claims nothing: logged, never an unhandled rejection that ends the process
+      log.error("root-queue.start-failed", `the root workers did not start: ${String(error)}`);
+      return NONE;
+    });
   return { stop: async () => (await started).stop() };
 }

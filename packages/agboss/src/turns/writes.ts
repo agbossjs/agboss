@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { StatusLog } from "./status-log.js";
 import { recordTransitionOf, type StatusContext } from "./status-transition.js";
 import { storedTextOf, toTurn } from "./schema.js";
-import type { Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
+import type { ErasedWriteGuard, Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
 import type { TurnStatus } from "./types.js";
 
 /** The current time (the application's clock, given by the caller). */
@@ -23,7 +23,7 @@ const TOUCH_THREAD_OF_TURN = `UPDATE threads SET last_active_at = ? WHERE (tenan
  * (the idle sweep never sees a finished Turn on a thread that looks idle): `BEGIN IMMEDIATE`, unless
  * the connection already is in a transaction.
  */
-function inWriteTransaction<T>(db: DatabaseSync, write: () => T): T {
+export function inWriteTransaction<T>(db: DatabaseSync, write: () => T): T {
   const isOpen = (): boolean => db.isTransaction;
   if (isOpen()) return write();
   db.exec("BEGIN IMMEDIATE");
@@ -198,11 +198,15 @@ export function turnWrites(
   };
 }
 
-/** `appendIfRunAbsent` (#1614): a run's record written once, whoever of the ingress and the worker comes first. */
+/**
+ * `appendIfRunAbsent` (#1614): a run's record written once, whoever of the ingress and the worker comes first — never for a
+ * tree that was erased (`refuseErased`, first in the transaction): a late writer brings back no record of it.
+ */
 export function appendOnceWrites(
   db: DatabaseSync,
   now: Now,
   log: StatusLog,
+  refuseErased: ErasedWriteGuard,
 ): Pick<TurnStore, "appendIfRunAbsent"> {
   return {
     // the check and the insert are one write transaction: of two instances exactly one inserts
@@ -210,6 +214,11 @@ export function appendOnceWrites(
       new Promise((resolve) => {
         resolve(
           inWriteTransaction(db, () => {
+            if (turn.runId !== null)
+              refuseErased(
+                { tenantId: turn.tenantId, rootExecutionId: turn.runId },
+                "appendIfRunAbsent",
+              );
             const found = runRecordOf(db, turn.tenantId, turn.runId);
             if (found !== undefined) return { turn: found, isNew: false };
             const t: Turn = { ...turn, id: randomUUID(), createdAt: now().toISOString() };

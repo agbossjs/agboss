@@ -196,7 +196,7 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
     expect(made.turns.lastTurns).toHaveBeenCalledWith("default", "th-1", 20);
   });
 
-  it("AC4: a record whose row waits is left to the withdrawal, one whose row ended is ended, a claimed row is asked", async () => {
+  it("AC4: a record whose row reads queued again is withdrawn now (review A4), one whose row ended is ended, a claimed row is asked", async () => {
     const made = rig({
       queue: {
         "r-1": rowOf("r-1"),
@@ -208,8 +208,12 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
 
     const settled = await interruptedQueued(made.parts, thread, { ownerId: "o-1", reason: "why" });
 
-    expect(settled).toEqual({ withdrawn: 1, requested: 1 });
-    expect(made.turns.completeIfStatus.mock.calls.map(([id]) => id)).toEqual(["turn-r-2"]);
+    expect(settled).toEqual({ withdrawn: 2, requested: 1 });
+    expect(made.rootQueue.withdrawQueuedByExecutionId.mock.calls).toEqual([["default", "r-1"]]);
+    expect(made.turns.completeIfStatus.mock.calls.map(([id]) => id)).toEqual([
+      "turn-r-1",
+      "turn-r-2",
+    ]);
     expect(made.leases.requestCancel).toHaveBeenCalledTimes(1);
     expect(made.leases.requestCancel).toHaveBeenCalledWith(
       { tenantId: "default", rootExecutionId: "r-3" },
@@ -220,6 +224,20 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
       CANCEL_REQUEST_KEY,
       { requestedAt: NOW.toISOString(), ownerId: "o-1", reason: "why" },
     );
+  });
+
+  it("A4: a row that reads queued again and is claimed before the withdrawal is asked, as a claimed one: the worker reads the request", async () => {
+    const made = rig({
+      queue: { "r-1": rowOf("r-1") },
+      records: [recordOf("r-1", "queued")],
+      withdraws: false,
+    });
+
+    const settled = await interruptedQueued(made.parts, thread, {});
+
+    expect(settled).toEqual({ withdrawn: 0, requested: 1 });
+    expect(made.turns.completeIfStatus).not.toHaveBeenCalled();
+    expect(made.leases.requestCancel).toHaveBeenCalledTimes(1);
   });
 
   it("AC4: a request with no asker is written for nobody; a stop is written as a stop with its mode", async () => {

@@ -51,7 +51,11 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → `rootQueue.enqueue`
    (the commit point and the deduplication) → the thread and the root's `queued` record, written by `(tenantId, runId)` at most once
    (`appendIfRunAbsent`: whoever of the ingress and a fast worker comes first writes it, nobody moves `running` back to `queued`) →
-   wake the workers. A crash anywhere leaves a row a worker repairs: it creates the thread and the record itself.
+   wake the workers. A crash anywhere leaves a row a worker repairs: it creates the thread and the record itself. Past the commit
+   the root runs whatever happens, so a failure of these writes is logged and the root answered, never rejected (review 0.1.4 B1:
+   a rejection made a caller's retry queue a second root); only a thread of another owner (the row withdrawn) and an erasure that
+   finished meanwhile reject. The thread (`createThread` with `rootExecutionId`), the record and the build stamp each refuse a tree
+   whose fence is erased, in their own transaction, whoever writes them (review 0.1.4 I-3): nothing of an erased root comes back.
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array
    `[tenantId, executionId, ownerId, threadId, workflow, start]`: a row moved to another owner, thread or workflow does not open. With
@@ -84,7 +88,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 ## Consequences
 
 - Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
-  (#1628).
+  (#1628); `createThread` with `NewThread.rootExecutionId`, `appendIfRunAbsent` and `BuildStore.stampExecution` refuse an erased tree
+  (`ExecutionError.Erased`) inside the write's transaction — three late writers of the erasure contract.
 - SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are online-safe
   for an `N-1` instance (ADR-0044).
 - A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.

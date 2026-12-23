@@ -1,6 +1,7 @@
 import { storedStartLine } from "../pii/final-output-mask.js";
+import { checkThreadOwner } from "../run/thread.js";
 import { executionVersions } from "../run/versions.js";
-import type { NewTurn } from "../turns/index.js";
+import type { NewTurn, Turn } from "../turns/index.js";
 import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
 
@@ -34,4 +35,27 @@ export async function queuedTurnOf(
     steps: [],
     costUsd: usd(0),
   };
+}
+
+/**
+ * The thread and the `queued` record of a root the queue holds (#1614), as the ingress and the worker that claimed its row both
+ * ensure them: the thread created for the root's tree, never adopted from another owner (`ExecutionError.ThreadOwnerMismatch`),
+ * then the record once by `(tenantId, runId)`. Both writes refuse a tree an erasure finished (`ExecutionError.Erased`, checked
+ * in each write's own transaction): a late writer never brings back the thread or the record of an erased root.
+ */
+export async function ensuredQueuedRecord(
+  deps: AppDeps,
+  root: Parameters<typeof queuedTurnOf>[1] & { readonly ownerId: string | undefined },
+): Promise<Turn> {
+  const { tenantId, threadId, ownerId, executionId } = root;
+  const workflow = deps.config.name;
+  await deps.turns.createThread({
+    workflow,
+    tenantId,
+    threadId,
+    ownerId,
+    rootExecutionId: executionId,
+  });
+  await checkThreadOwner(deps.turns, workflow, { tenantId, threadId, ownerId });
+  return (await deps.turns.appendIfRunAbsent(await queuedTurnOf(deps, root))).turn;
 }

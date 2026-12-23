@@ -127,6 +127,12 @@ export interface NewThread {
   readonly ownerId?: string | undefined;
   /** The caller's own id; none → a new one is made. */
   readonly threadId?: string | undefined;
+  /**
+   * The root execution the thread is created for (#1614: a queued root's ingress, its worker): the store refuses the write
+   * with `ExecutionError.Erased` once that tree's fence is erased, checked in the insert's own transaction — so a late writer
+   * never brings back the thread of an erased owner. None: no tree is checked.
+   */
+  readonly rootExecutionId?: string | undefined;
 }
 
 /** What changes when a paused Turn finishes. */
@@ -169,6 +175,13 @@ export interface TurnTree {
   readonly tenantId: string;
   readonly rootExecutionId: string;
 }
+
+/**
+ * Refuses a write of `writer` for an erased tree (#1471, #1614): throws `ExecutionError.Erased` when the tree's fence row is
+ * erased. Called first inside the write's own transaction, on the backend of the lease store's fence rows; a Turn store off
+ * that backend checks none.
+ */
+export type ErasedWriteGuard = (tree: TurnTree, writer: string) => void;
 
 /** Durable memory of runs: threads, Turns, their quality scores and conversation summaries. */
 export interface TurnStore extends MemoryStore, BuildStore {

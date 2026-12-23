@@ -11,6 +11,7 @@ import { keyOf } from "./fenced-effect-data.js";
 import { recordOf } from "./execution-history-data.js";
 import { pauseOf } from "./paused-execution-data.js";
 import { QUEUE_LATE_WRITERS } from "./erasure-late-queues.js";
+import { RECORD_LATE_WRITERS } from "./erasure-late-records.js";
 
 /**
  * The writers of the erasure contract's fault cases (#1472, #1453 decisions 25 and 46): an instance frozen inside a write of
@@ -192,6 +193,7 @@ export const LATE_WRITERS: readonly LateWriter[] = [
       }) ?? Promise.resolve(),
   },
   ...QUEUE_LATE_WRITERS,
+  ...RECORD_LATE_WRITERS,
   {
     name: "a key of the tree's shared state",
     run: (w) =>

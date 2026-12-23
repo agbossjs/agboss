@@ -8,7 +8,6 @@ import type { QueuedRootExecution } from "../infrastructure/root-execution-queue
 import { runningOutcome, failedOutcome } from "../run/execute.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
-import { checkThreadOwner } from "../run/thread.js";
 import { StatusTrigger } from "../turns/index.js";
 import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
@@ -16,7 +15,7 @@ import { isCancelMarked } from "./cancel-marks.js";
 import { endCancelled, type CancelParts } from "./cancel-requests.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
-import { queuedTurnOf } from "./queued-record.js";
+import { ensuredQueuedRecord } from "./queued-record.js";
 import { openedQueuedPayload } from "./root-queue-payload.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
@@ -165,23 +164,15 @@ async function preparedRoot(
     await failedStart(parts, state, error);
     return failed;
   }
-  await deps.turns.createThread({ workflow: deps.config.name, tenantId, threadId, ownerId });
   try {
-    await checkThreadOwner(deps.turns, deps.config.name, { tenantId, threadId, ownerId });
+    const root = { executionId, threadId, tenantId, ownerId, start: row.start, input };
+    const turn = await ensuredQueuedRecord(deps, root);
+    return { state, contexts, input, turnId: turn.id };
   } catch (error) {
     // another owner's thread is never adopted (two owners raced one id): the root is refused
     if (error instanceof ExecutionError.ThreadOwnerMismatch) return failed;
     throw error;
   }
-  const queued = await queuedTurnOf(deps, {
-    executionId,
-    threadId,
-    tenantId,
-    start: row.start,
-    input,
-  });
-  const { turn } = await deps.turns.appendIfRunAbsent(queued);
-  return { state, contexts, input, turnId: turn.id };
 }
 
 /** Steps 4 to 6 under the held lease: the record moved, a mark found, or the first pass run. */

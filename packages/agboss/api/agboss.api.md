@@ -7774,6 +7774,7 @@ export type NewSummary = Omit<Summary, "id" | "createdAt">;
 // @public
 export interface NewThread {
     readonly ownerId?: string | undefined;
+    readonly rootExecutionId?: string | undefined;
     readonly tenantId: string;
     readonly threadId?: string | undefined;
     readonly workflow: string;

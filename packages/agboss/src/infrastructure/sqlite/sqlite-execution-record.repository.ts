@@ -33,6 +33,7 @@ import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 
 /**
  * `ExecutionRecordRepository` on the application's SQLite file (#265, S32): threads, records,
@@ -70,6 +71,10 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
+          // the fence rows of this file, read first in the write's own transaction (#1614)
+          refuseErased: (tree, writer) => {
+            refusedIfErased(connection.database, tree, writer);
+          },
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
