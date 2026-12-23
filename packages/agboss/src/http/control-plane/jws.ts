@@ -122,10 +122,11 @@ function publicKeyOf(jwk: JsonWebKey): KeyObject {
 
 /** Whether the key `jwk` signed the token under its algorithm: a key that is unusable, or of another type, signed nothing. */
 export function isSignedBy(jwt: ParsedJwt, jwk: JsonWebKey): boolean {
+  const spec = ALGORITHMS[jwt.algorithm];
+  if (spec === undefined) return false;
+  const { digest, options } = spec;
   try {
-    // an algorithm outside the table has no spec: the catch says it signed nothing
-    const spec = ALGORITHMS[jwt.algorithm] as Algorithm;
-    return verify(spec.digest, jwt.signed, spec.options(publicKeyOf(jwk)), jwt.signature);
+    return verify(digest, jwt.signed, options(publicKeyOf(jwk)), jwt.signature);
   } catch {
     return false;
   }

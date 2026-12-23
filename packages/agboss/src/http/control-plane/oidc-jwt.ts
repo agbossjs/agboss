@@ -78,6 +78,10 @@ function checkedSettings(options: OidcJwtControlPlaneOptions): void {
     throw refused("clockTolerance is not negative");
 }
 
+/** Whether a token's `typ` header is the one required, compared without case; anything passes when none is required. */
+const isOfType = (typ: unknown, required: string | undefined): boolean =>
+  required === undefined || (typeof typ === "string" && typ.toLowerCase() === required);
+
 /** Verifies an OIDC access token as a control-plane principal. */
 export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticatorHandler {
   readonly #policy: ClaimsPolicy;
@@ -118,11 +122,7 @@ export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticat
     const jwt = bearer === "invalid" ? undefined : parseJwt(bearer.token);
     if (jwt === undefined) return invalidToken();
     const { typ, kid } = jwt.header;
-    if (
-      this.#tokenType !== undefined &&
-      !(typeof typ === "string" && typ.toLowerCase() === this.#tokenType)
-    )
-      return invalidToken();
+    if (!isOfType(typ, this.#tokenType)) return invalidToken();
     if (kid !== undefined && typeof kid !== "string") return invalidToken();
     const candidates = (await this.#keys.keysFor(kid)).filter((key) =>
       isKeyFor(key, jwt.algorithm),
