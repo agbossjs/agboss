@@ -98,7 +98,7 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
     | `pauses/:id/answer`                                          | the second is refused: a pause is answered once                                     |
     | `pauses/:id/reassign`, `/timeout`, `snapshots/activate`      | the same state; a relative timeout counts from the second                           |
     | `executions/export`                                          | writes nothing in the application                                                   |
-    | thread `steer`, `executions/:id/feedback` (and the CLI's `score-sample`) | **appends again**: read the history before asking twice                 |
+    | thread `steer`, `executions/:id/feedback` | **appends again**: read the history before asking twice                 |
 
 ## Consequences
 
