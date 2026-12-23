@@ -4235,7 +4235,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
 // @public
 export abstract class ExecutionRecordRepository {
     abstract addSummary(summary: NewSummary): Promise<Summary>;
-    abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+    abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
     abstract appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
         readonly turn: Turn;
         readonly isNew: boolean;
@@ -4625,6 +4625,12 @@ export interface ExpectationQuery {
 
 // @public
 export type ExpectationSource = "execution-history" | "eval";
+
+// @public
+export interface ExpectedThread {
+    // (undocumented)
+    readonly ownerId: string | undefined;
+}
 
 // @public
 export interface ExpiredContext<TTarget> {
@@ -10793,7 +10799,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     addSummary(summary: NewSummary): Promise<Summary>;
     readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
     // (undocumented)
-    append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+    append(...call: Parameters<ExecutionRecordRepository["append"]>): Promise<Turn>;
     // (undocumented)
     appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
         readonly turn: Turn;
@@ -14745,6 +14751,7 @@ export interface ZlibCodecOptions {
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "modelVersion".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "configHash".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "NewTurn".
+// src/turns/types.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "id".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "workflow".

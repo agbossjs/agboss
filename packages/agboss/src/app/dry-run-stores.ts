@@ -9,7 +9,6 @@ import type {
   PinnedRun,
   NewSummary,
   NewThread,
-  NewTurn,
   StatusContext,
   Summary,
   ThreadStatusTransition,

@@ -36,7 +36,9 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
 
       expect(refusals.map((one) => one.status)).toEqual(["rejected", "rejected", "rejected"]);
       for (const one of refusals)
-        expect(one).toMatchObject({ reason: expect.any(ExecutionError.ThreadOwnerMismatch) });
+        expect(one).toMatchObject({
+          reason: expect.any(ExecutionError.ThreadOwnerMismatch) as unknown,
+        });
       expect((await first.lastTurns("default", owned, 10)).map(({ runId }) => runId)).toEqual([
         "r1",
       ]);
