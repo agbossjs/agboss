@@ -50,6 +50,7 @@ const FILE_DEFAULTS = optionKeys<FileDefaults>()([
   "allowedMediaTypes",
   "answerFiles",
   "guardToolResultFiles",
+  "verifyRedaction",
   "transcriptionModel",
   "redactionModel",
   "redactionValues",

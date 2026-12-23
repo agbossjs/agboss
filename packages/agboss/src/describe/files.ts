@@ -21,6 +21,8 @@ export interface AgentFilesSnapshot {
   readonly transcriptionModel?: string;
   /** The vision model of the built-in redactor, for an agent that reads a redacted view. */
   readonly redactionModel?: string;
+  /** Present (true) only for an agent whose built-in redactor verifies its copy with a second call. */
+  readonly verifyRedaction?: true;
 }
 
 export const filesSnapshotOf = (files: ResolvedModelFiles): AgentFilesSnapshot => ({
@@ -36,6 +38,7 @@ export const filesSnapshotOf = (files: ResolvedModelFiles): AgentFilesSnapshot =
     ? { transcriptionModel: files.transcriptionModel }
     : {}),
   ...(files.views.includes(FileView.Redacted) ? { redactionModel: files.redactionModel } : {}),
+  ...(files.verifyRedaction ? { verifyRedaction: true as const } : {}),
 });
 
 /** `files: input, tool-results → original, redacted (5 files, 64 KB each, 20 MB in all) · answer: seen-in-visit`. */
@@ -47,7 +50,8 @@ const lineOf = (name: string, files: ResolvedModelFiles): string => {
   return (
     `  ${name}: ${files.sources.join(", ")} → ${files.views.join(", ")}` +
     ` (${String(files.maxFiles)} files, ${kb(files.maxFileSize)} each, ${kb(files.maxTotalFileSize)} in all)` +
-    ` · answer files: ${files.answerFiles}`
+    ` · answer files: ${files.answerFiles}` +
+    (files.verifyRedaction ? " · verified redaction" : "")
   );
 };
 

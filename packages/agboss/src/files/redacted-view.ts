@@ -174,8 +174,8 @@ export async function redactedViewOf(
   if (cached !== undefined) return shown(await keptContentOf(batch, parsed(cached)));
   const asked = await askedOf(batch, mask);
   batch.beforeModelCall();
-  const result = await runtime.redact(content, asked);
-  const spent = result.usage === undefined ? [] : [result.usage];
+  const result = await runtime.redact(content, asked, batch.beforeModelCall);
+  const spent = result.usages ?? (result.usage === undefined ? [] : [result.usage]);
   for (const kind of result.found.flatMap(kindsOf)) {
     const refusal = await mask.refusalForKind(kind);
     if (refusal !== undefined) throw refusal;

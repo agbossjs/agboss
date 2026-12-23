@@ -87,6 +87,44 @@ describe("AC2: describe shows an agent's files", () => {
   });
 });
 
+describe("AC3: describe shows a verified redaction", () => {
+  it("the text and the JSON name verifyRedaction only for an agent that sets it", async () => {
+    const verified = await snapshotOf({
+      files: ModelFiles.of({
+        views: [FileView.Redacted],
+        allowedMediaTypes: ["image/png"],
+        verifyRedaction: true,
+      }),
+      piiPolicies: [MaskingPolicy],
+    });
+    const plain = await snapshotOf({
+      files: ModelFiles.of({ views: [FileView.Redacted], allowedMediaTypes: ["image/png"] }),
+      piiPolicies: [MaskingPolicy],
+    });
+
+    expect(verified.lines.join("\n")).toContain("· verified redaction");
+    expect(agentOf(verified.snapshot)?.files).toMatchObject({ verifyRedaction: true });
+    expect(plain.lines.join("\n")).not.toContain("verified redaction");
+    expect(agentOf(plain.snapshot)?.files).not.toHaveProperty("verifyRedaction");
+  });
+
+  it("verifyRedaction is a new version of the agent: the config hash changes with it", async () => {
+    const hashOf = async (verifyRedaction: boolean) =>
+      (
+        await snapshotOf({
+          files: ModelFiles.of({
+            views: [FileView.Redacted],
+            allowedMediaTypes: ["image/png"],
+            verifyRedaction,
+          }),
+          piiPolicies: [MaskingPolicy],
+        })
+      ).snapshot.configHash;
+
+    expect(await hashOf(true)).not.toBe(await hashOf(false));
+  });
+});
+
 describe("AC2: the config hash follows what reaches the model", () => {
   const hashOf = async (options: Parameters<typeof readerApplication>[0]) =>
     (await snapshotOf(options)).snapshot.configHash;
