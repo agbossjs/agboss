@@ -1,9 +1,9 @@
 import { expect } from "vitest";
 import type { ChildClaimEligibility } from "../../infrastructure/child-claim.js";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
-import { ChildPlacement } from "../../flow/child-placement.js";
 import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
+import { ISOLATED_FAIRNESS_CASES } from "./child-queue-isolated-fairness.cases.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
 import { queueFairnessGroups } from "./queue-fairness.cases.js";
@@ -128,19 +128,6 @@ const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>
     },
   },
   {
-    name: "fair claim (#1616): hasQueuedUnderCap counts an isolated worker's child, which no cap holds",
-    run: async ({ first }) => {
-      await CHILDREN.save(first, { tenant: "A", id: "A-1", at: 0 });
-      expect(await CHILDREN.claim(first, cappedAt(1))).toBe("A-1");
-      await first.saveIfAbsent(
-        child("A-isolated", { tenantId: "A", placement: ChildPlacement.IsolatedWorker }),
-      );
-
-      expect(await CHILDREN.hasQueuedUnderCap(first, cappedAt(1))).toBe(true);
-      expect(await CHILDREN.claim(first, cappedAt(1))).toBeUndefined();
-    },
-  },
-  {
     name: "fair claim (#1616): a child the build may not continue is skipped and charges no one (#1465)",
     run: async ({ first }) => {
       await first.saveIfAbsent(stamped("A-1", "A", 0, "h2"));
@@ -189,7 +176,7 @@ export function childQueueFairnessContract(
   registerContract(
     "child queue fairness contract",
     withoutCapabilities(target),
-    queueFairnessGroups(CHILDREN, CHILD_FAIRNESS_CASES),
+    queueFairnessGroups(CHILDREN, [...CHILD_FAIRNESS_CASES, ...ISOLATED_FAIRNESS_CASES]),
     pingOf,
   );
 }

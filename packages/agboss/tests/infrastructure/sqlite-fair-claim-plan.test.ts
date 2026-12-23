@@ -3,7 +3,14 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import { fairRowOf, hasRowUnderCap } from "../../src/infrastructure/sqlite/sqlite-fair-claim.js";
-import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
+import {
+  claimedRootOf,
+  type RootClaim,
+} from "../../src/infrastructure/sqlite/sqlite-root-queue-claim.js";
+import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
+import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
 const TABLES = ["child_execution_queue", "root_execution_queue"] as const;
 
@@ -21,6 +28,25 @@ function plansOf(read: (database: DatabaseSync) => unknown): string[] {
       .map((step) => String(step.detail)),
   );
 }
+
+describe("#1616: the plan of a root claim with no fairness", () => {
+  const BUILD: Pick<RootClaim, "eligibility" | "codecs"> = {
+    eligibility: { buildSequence: 1, entries: [{ snapshotHash: "h1", entryKey: "w:s" }] },
+    codecs: { known: ["c1"], giveUpBefore: new Date(0) },
+  };
+
+  it.each([
+    { name: "any build", reads: { eligibility: undefined, codecs: undefined } },
+    { name: "a build's allowlist and the payload codecs it reads", reads: BUILD },
+  ])("$name: the longest waiting root is the first of an index, nothing is sorted", ({ reads }) => {
+    const steps = plansOf((database) =>
+      claimedRootOf(database, { ...reads, fairness: undefined, at: 0, instanceId: "i" }),
+    );
+
+    expect(steps[0]).toBe("SCAN f USING INDEX root_execution_queue_oldest");
+    expect(steps.filter((step) => step.includes("TEMP B-TREE"))).toEqual([]);
+  });
+});
 
 describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
   it.each(Object.values(QueueBalancingStrategy))(
@@ -46,4 +72,36 @@ describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
       expect(steps.filter((step) => /TEMP B-TREE FOR (LAST|RIGHT)/.test(step))).toEqual([]);
     },
   );
+});
+
+describe("#1616: the order of a root claim with no fairness", () => {
+  it("is the time queued, then the id, whichever tenant and whichever row came first", async () => {
+    const path = temporarySqlitePath();
+    const roots = new SqliteRootExecutionQueueRepository(
+      connectionTo(path),
+      new VirtualClock(),
+      applicationOn(path),
+    );
+    // 40 rows of 3 tenants over 6 instants, saved in an order that is neither the time's nor the id's
+    const rows = Array.from({ length: 40 }, (_, index) => {
+      const number = (index * 17) % 40;
+      return { id: `r-${String(number).padStart(2, "0")}`, at: (number * 7) % 6 };
+    });
+    for (const [index, { id, at }] of rows.entries())
+      await roots.enqueue(
+        queuedRoot(id, {
+          tenantId: `t-${String(index % 3)}`,
+          threadId: id,
+          queuedAt: new Date(Date.parse("2026-01-05T09:00:00Z") + at),
+        }),
+      );
+    const claimed: (string | undefined)[] = [];
+    for (let index = 0; index <= rows.length; index += 1)
+      claimed.push((await roots.claimNextQueued())?.executionId);
+
+    const expected = rows
+      .toSorted((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+      .map((row) => row.id);
+    expect(claimed).toEqual([...expected, undefined]);
+  });
 });

@@ -2045,7 +2045,10 @@ class Orders {}
   on at once, without a new claim, so for a moment a tenant may have more at work than its cap: as many more as it has parents that go on.
 - **A resumed run is never held back.** A paused root that is answered continues at once, whatever the cap. It counts as at work, so the
   tenant's queued roots and children wait until it is under its cap again. Many pauses answered together take a tenant over its cap.
-- **An `IsolatedWorker` child** counts as at work and is not held back by a cap: its process is started for that one child.
+- **An `IsolatedWorker` child** is held by `maxConcurrentPerTenant` and charged for as any other. An instance starts processes only for
+  children that may run now, in their tenants' turns; the process claims its child within the cap, and one that finds the place taken
+  exits, its child still queued. `maxConcurrentPerTenantOnInstance` starts no process for a tenant at that cap, and does not count the
+  processes that run: a process is an instance of its own, and the one that started it cannot see that it only waits for its children.
 - **The cap of one instance.** `maxConcurrentPerTenantOnInstance` counts the same way what this instance claimed from the queues, and
   leaves the tenants at the cap out of its claims. A tree the instance continues after a pause or a crash is not in it.
 - **No polling.** A look that finds rows held by a cap claims none and waits: for a claim of this process to end or its run to wait for

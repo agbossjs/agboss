@@ -86,14 +86,17 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   findQueuedIsolatedWorkerChildren(
     limit: number,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<readonly QueuedChildExecution[]> {
-    return Promise.resolve(queuedIsolatedOf(this.connection.database, limit, eligibility));
+    const read = { eligibility, fairness, at: this.clock.now().getTime() };
+    return Promise.resolve(queuedIsolatedOf(this.connection.database, limit, read));
   }
 
   claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
     const at = this.clock.now().getTime();
     const claim = {
@@ -102,6 +105,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
       instanceId: this.applicationContext.instanceId,
       at,
       eligibility,
+      fairness,
     };
     return Promise.resolve(
       this.connection.transaction(() => isolatedClaimOf(this.connection, claim)),

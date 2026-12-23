@@ -124,3 +124,37 @@ export function fairlyFirst<T extends { readonly tenantId: string }>(
   }
   return best;
 }
+
+/**
+ * The first `limit` of `candidates` (in the base order, the deepest first) that may run now, in the order claims one after another would
+ * take them: each tenant's rows as many as it has places, each charged after the one before it. What an instance starts processes by.
+ */
+export function fairlyRanked<
+  T extends { readonly tenantId: string; readonly tenantWeight?: number | undefined },
+>(candidates: readonly T[], depthOf: (row: T) => number, view: FairView, limit: number): T[] {
+  const { strategy, maxConcurrentPerTenant, excludeTenantIds } = view.fairness;
+  const next = new Map<string, { readonly active: number; readonly start: number }>();
+  const ranked: { readonly row: T; readonly active: number; readonly start: number }[] = [];
+  for (const row of candidates) {
+    const { tenantId } = row;
+    const turn = next.get(tenantId) ?? {
+      active: view.activeOf(tenantId),
+      start: virtualStartOf(view.stateOf(tenantId), view.systemTime),
+    };
+    if (excludeTenantIds?.includes(tenantId) === true) continue;
+    if (maxConcurrentPerTenant !== undefined && turn.active >= maxConcurrentPerTenant) continue;
+    ranked.push({ row, ...turn });
+    const start = turn.start + chargeOf(strategy, row.tenantWeight);
+    next.set(tenantId, { active: turn.active + 1, start });
+  }
+  const isByTurn = strategy !== QueueBalancingStrategy.Fifo;
+  const isByLoad = strategy === QueueBalancingStrategy.TenantLeastInFlight;
+  // a stable sort: equal on every key keeps the base order
+  ranked.sort(
+    (a, b) =>
+      depthOf(b.row) - depthOf(a.row) ||
+      (isByLoad ? a.active - b.active : 0) ||
+      (isByTurn ? a.start - b.start : 0),
+  );
+  return ranked.slice(0, limit).map(({ row }) => row);
+}

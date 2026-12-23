@@ -21,6 +21,7 @@ import {
   ExternalTask,
   Ttl,
 } from "../../../../src/index.js";
+import { QueueBalancingStrategy } from "../../../../src/models/index.js";
 import { env } from "../../../../src/environments/index.js";
 import { hours, usd, days, seconds } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
@@ -235,6 +236,8 @@ export class IsolatedProcessStorage {}
   version: "1.0.0",
   workflows: [IsolatedRunRootWorkflow, IsolatedAskRootWorkflow],
   isolatedWorker: { entry: import.meta.url },
+  // #1616: one isolated child of a tenant at work at a time
+  queueFairness: { balancing: QueueBalancingStrategy.TenantRoundRobin, maxConcurrentPerTenant: 1 },
   budgets: TEST_BUDGETS,
   storage: IsolatedProcessStorage,
   providers: [IsolatedChannel],

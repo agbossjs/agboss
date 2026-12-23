@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-import { ChildPlacement } from "../../flow/child-placement.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
 import {
@@ -94,7 +93,7 @@ export function fairRowOf(
   return database.prepare(`SELECT * FROM ${queue.table} WHERE rowid = ?`).get(chosen.id ?? null);
 }
 
-/** Whether a queued row's tenant has room under `fairness`, or a queued child is an isolated worker's, which no cap holds. */
+/** Whether a queued row's tenant has room under `fairness`. */
 export function hasRowUnderCap(
   database: DatabaseSync,
   table: FairQueue["table"],
@@ -103,19 +102,12 @@ export function hasRowUnderCap(
 ): boolean {
   const tables = tablesOf(table, fairness.maxConcurrentPerTenant !== undefined, now);
   const filter = tenantFilterSql(fairness, "w");
-  const hasRoom =
+  return (
     database
       .prepare(
         `${tables.sql} SELECT 1 FROM waiting w LEFT JOIN active a ON a.tenant_id = w.tenant_id
          WHERE 1${filter.sql} LIMIT 1`,
       )
-      .get(...tables.params, ...filter.params) !== undefined;
-  if (hasRoom || table === "root_execution_queue") return hasRoom;
-  return (
-    database
-      .prepare(
-        `SELECT 1 FROM ${table} INDEXED BY ${table}_isolated WHERE status = 'queued' AND placement = '${ChildPlacement.IsolatedWorker}' LIMIT 1`,
-      )
-      .get() !== undefined
+      .get(...tables.params, ...filter.params) !== undefined
   );
 }

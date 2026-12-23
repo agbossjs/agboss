@@ -8,6 +8,7 @@
  *   cancel    — a child holds; the execution is cancelled.
  *   pause     — a child pauses at a question in its fork; the answer is resumed.
  *   crash     — a child holds; its fork is killed (SIGKILL) and the child is taken over and finished.
+ *   capped    — two executions of one tenant under a cap of 1: the second child waits for the first (#1616).
  *   teardown  — a child holds; the application closes.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -74,6 +75,17 @@ function ledger(): Record<string, number> {
   }
 }
 
+/** The status of each child in the queue. */
+function childStatuses(): string[] {
+  const database = new DatabaseSync(file);
+  try {
+    const rows = database.prepare("SELECT status FROM child_execution_queue").all();
+    return rows.map((row) => String(row.status)).sort();
+  } finally {
+    database.close();
+  }
+}
+
 const item = (name: string) => ({ name, delay: 0, outcome: "ok" });
 const app = await createAppWith(IsolatedProcessApplication, { processEnv: process.env });
 const here = app.resolve(ApplicationContext).instanceId;
@@ -126,6 +138,16 @@ if (mode === "run") {
     { actor: { id: "reviewer-1" } },
   );
   await summary({ ...afterPause, resumedStatus: done.status, output: done.output });
+} else if (mode === "capped") {
+  const calls = ["t-1", "t-2"].map((threadId) =>
+    execute(app, IsolatedRunRootWorkflowStart, item("hold"), { threadId }),
+  );
+  // the first child holds in its fork; the second is held in the queue, or is in a fork of its own beside it
+  await until(() => startedBy("start") !== undefined && childStatuses().length === 2);
+  const statuses = childStatuses();
+  writeFileSync(join(dir, "release"), "");
+  const outs = await Promise.all(calls);
+  await summary({ status: outs.map((out) => out.status).join(), childStatuses: statuses });
 } else if (mode === "crash") {
   const call = execute(app, IsolatedRunRootWorkflowStart, item("hold"), { threadId: "t-crash" });
   call.catch(() => undefined);

@@ -757,6 +757,11 @@ keep it, a worker's death included, and the contracts have a case for each.
 **Leases on another store.** When the leases live on a cluster (Redis) and the queue in a database, the mirrored lease row never runs out by
 itself (`CLUSTER_LEASE_EXPIRY`): a dead worker's place is free when another instance takes the tree over, not at the lease's end.
 
+**The children of a process of their own** (`placement` `IsolatedWorker`). `claimIsolatedWorkerByTenantIdAndExecutionId` takes `fairness` too: it
+claims nothing when the tenant is excluded or at its cap, else it charges the tenant (4.), in one transaction and under the tenant's lock.
+`findQueuedIsolatedWorkerChildren` takes it to name only the children that may run now: of each tenant as many as it has places, by depth,
+then in the order claims one after another would take them. It charges no one.
+
 **Two more methods**, optional on the contract and needed with `claimsFairly`: `markWaitingForChildren(tenantId, executionId, isWaiting)`, on a
 `running` or `paused` row, and `hasQueuedUnderCap(fairness)`. A store with `watchQueued` wakes the claimers when a row starts to wait as when
 one is queued: the place it leaves is its child's.

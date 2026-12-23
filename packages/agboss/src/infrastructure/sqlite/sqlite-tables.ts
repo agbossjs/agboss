@@ -38,7 +38,7 @@ CREATE INDEX IF NOT EXISTS child_execution_queue_claims
 CREATE INDEX IF NOT EXISTS child_execution_queue_running
   ON child_execution_queue (tenant_id) WHERE status = 'running';
 CREATE INDEX IF NOT EXISTS child_execution_queue_isolated
-  ON child_execution_queue (depth) WHERE status = 'queued' AND placement = 'isolated-worker';
+  ON child_execution_queue (tenant_id, depth DESC, queued_at, execution_id) WHERE status = 'queued' AND placement = 'isolated-worker';
 CREATE INDEX IF NOT EXISTS child_execution_queue_tenants
   ON child_execution_queue (depth DESC, tenant_id, queued_at, execution_id) WHERE status = 'queued';`;
 
@@ -67,6 +67,8 @@ CREATE INDEX IF NOT EXISTS root_execution_queue_thread
   ON root_execution_queue (tenant_id, thread_id, status);
 CREATE INDEX IF NOT EXISTS root_execution_queue_running
   ON root_execution_queue (tenant_id) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS root_execution_queue_oldest
+  ON root_execution_queue (queued_at, execution_id) WHERE status = 'queued' AND erased = 0;
 CREATE INDEX IF NOT EXISTS root_execution_queue_tenants
   ON root_execution_queue (tenant_id, queued_at, execution_id) WHERE status = 'queued' AND erased = 0;`;
 

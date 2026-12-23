@@ -18,6 +18,7 @@ export default defineConfig({
       "tests/infrastructure/tenant-queue-state-erasure.test.ts",
       "tests/app/queue-fairness-workers.test.ts",
       "tests/app/queue-fairness-places.test.ts",
+      "tests/app/queue-fairness-isolated.test.ts",
       "tests/app/queue-fairness-trees.test.ts",
       "tests/app/waiting-mark.test.ts",
       "tests/metrics/queue-fairness-metrics.test.ts",

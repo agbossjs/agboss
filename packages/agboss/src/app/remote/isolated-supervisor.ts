@@ -12,6 +12,7 @@ import type { SlotHold } from "../../flow/runtime/launch/slot-queue.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
 import type { ProfileSelection } from "../../config/profile-names.js";
 import type { StepHolds } from "../step-slots.js";
+import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 
 /**
@@ -23,6 +24,8 @@ import { ChildQueueWatch } from "./child-queue-watch.js";
  * `Queued` again (the child was paused and resumed; its fork died and a live worker reclaimed it)
  * is forked again. Each live fork holds one of the instance's step slots (#332), so an instance
  * with `maxConcurrentSteps` never runs more forks than it has slots; without a cap there is no limit.
+ * With `queueFairness` (#1616) it forks only for a child whose tenant has a place, in the tenants' turns, and looks again when a place is
+ * free. The fork's own claim holds the cap and is charged: one refused there exits, and its child is forked for again.
  */
 
 /** What a fork is started with: its child, the entry module and the profiles of the instance. */
@@ -61,6 +64,8 @@ export interface IsolatedSupervisorParts {
   readonly slots?: StepHolds | undefined;
   /** What this instance's build may fork a process for (#1465): the claim's filter, as `ChildWorkerParts.eligibility`. */
   readonly eligibility?: (() => Promise<ChildClaimEligibility>) | undefined;
+  /** The tenants' share of the queue (#1616): which children may have a process now. */
+  readonly fairness?: QueueFairnessWiring | undefined;
   /** Aborted at the end of the instance's stop (its shutdown timeout): the forks still there are ended. */
   readonly deadline: AbortSignal;
 }
@@ -94,7 +99,12 @@ class Supervisor implements IsolatedSupervisor {
 
   constructor(private readonly parts: IsolatedSupervisorParts) {
     const onQueued = (): void => void this.#look();
-    this.#unsubscribe = remoteChildSignals.onQueued(onQueued);
+    const offQueued = remoteChildSignals.onQueued(onQueued);
+    const offPlaces = parts.fairness?.whenPlaceFreed(onQueued);
+    this.#unsubscribe = () => {
+      offQueued();
+      offPlaces?.();
+    };
     this.#watch = new ChildQueueWatch(parts.queue, onQueued, parts.log);
     this.#loop = this.#sweep();
   }
@@ -147,6 +157,7 @@ class Supervisor implements IsolatedSupervisor {
       rows = await queue.findQueuedIsolatedWorkerChildren(
         LOOK_LIMIT,
         await this.parts.eligibility?.(),
+        this.parts.fairness?.claim(),
       );
     } catch (error) {
       log.warn("child-queue.failed", `the child queue could not be read: ${String(error)}`, {});
@@ -209,6 +220,7 @@ class Supervisor implements IsolatedSupervisor {
     void handle.exited.then(() => {
       this.#forks.delete(key);
       hold?.release();
+      this.parts.fairness?.placeFreed();
       if (!this.#stopped.signal.aborted) void this.#look();
     });
   }

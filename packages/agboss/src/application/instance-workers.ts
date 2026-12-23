@@ -159,6 +159,7 @@ function temporaryDatabasePathOf(assembled: AssembledApplication): string | unde
 export function isolatedSupervisorOf(
   assembled: AssembledApplication,
   parts: WorkerParts,
+  fairness?: QueueFairnessWiring,
 ): Stoppable {
   const entry = assembled.isolatedWorker?.entry;
   // an eval attempt forks nothing: its virtual worker runs the isolated children in place (#884)
@@ -187,6 +188,7 @@ export function isolatedSupervisorOf(
       slots: parts.stepSlots,
       eligibility: eligible.eligibilityOf(parts.ownBuild),
       deadline: parts.stepsAtStop.signal,
+      fairness,
     }),
   );
   return { stop: async () => (await started).stop() };
@@ -243,6 +245,6 @@ export function workersOf(
         await Promise.all([children.stop(), roots.stop()]);
       },
     },
-    supervisor: isolatedSupervisorOf(assembled, parts),
+    supervisor: isolatedSupervisorOf(assembled, parts, fairness),
   };
 }

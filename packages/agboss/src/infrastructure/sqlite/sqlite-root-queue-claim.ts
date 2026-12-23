@@ -21,6 +21,14 @@ export interface RootClaim {
 }
 
 /**
+ * The longest waiting root the build may start. The index is named, and is in the order of the claim: without statistics the planner takes
+ * the one of the claims, whose order has the tenant first, and sorts every queued row.
+ */
+const oldestSql = (eligible: string): string =>
+  `SELECT * FROM root_execution_queue f INDEXED BY root_execution_queue_oldest
+   WHERE f.status = 'queued' AND f.erased = 0${eligible} ORDER BY f.queued_at, f.execution_id LIMIT 1`;
+
+/**
  * Claims the root for the instance: the `Queued` row the build may start and the codecs allow, of the tenant the strategy serves
  * (the longest waiting without one), `Running` with the claimer and the time — and its tenant charged for it, in the same
  * transaction. Call it in a transaction (`BEGIN IMMEDIATE`): of two instances on one file exactly one claims a root.
@@ -38,12 +46,7 @@ export function claimedRootOf(
   };
   const row =
     fairness === undefined
-      ? database
-          .prepare(
-            `SELECT * FROM root_execution_queue f WHERE status = ? AND erased = 0${eligible.sql}
-             ORDER BY f.queued_at, f.execution_id LIMIT 1`,
-          )
-          .get(ExecutionRecordStatus.Queued, ...eligible.params)
+      ? database.prepare(oldestSql(eligible.sql)).get(...eligible.params)
       : fairRowOf(database, { table: "root_execution_queue", eligible }, fairness, at);
   if (row === undefined) return undefined;
   const root = rootOf(row);

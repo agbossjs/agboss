@@ -45,6 +45,11 @@ export class QueueFairnessWiring {
   /** A claim ended on this instance: with a cap, the place it leaves may be another row's, a root's or a child's. */
   left({ tenantId, executionId }: ClaimedRow): void {
     this.#running.delete(treeKeyOf(tenantId, executionId));
+    this.placeFreed();
+  }
+
+  /** The process of an isolated child is gone: with a cap, the place its claim had may be another row's. */
+  placeFreed(): void {
     if (this.hasCaps) remoteChildSignals.placeFreed();
   }
 

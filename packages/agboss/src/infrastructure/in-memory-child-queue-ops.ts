@@ -1,11 +1,16 @@
-import { ChildPlacement } from "../flow/child-placement.js";
 import type { ChildClaimEligibility } from "./child-claim.js";
-import { canRequeue, claimedRow, fairClaimOrder, generalClaimable } from "./child-queue-order.js";
+import {
+  canRequeue,
+  claimedRow,
+  fairClaimOrder,
+  generalClaimable,
+  isolatedClaimable,
+} from "./child-queue-order.js";
 import type { ChildExecutionEnd } from "./child-queue-results.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
-import { anyUnderCap, fairlyClaimed, givenBackIn } from "./in-memory-tenant-queue.js";
+import { anyUnderCap, fairlyClaimed, fairlyListed, givenBackIn } from "./in-memory-tenant-queue.js";
 import type { QueuedChildExecution } from "./queued-child-execution.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
 
@@ -75,7 +80,34 @@ export function endedChildIn(
   return true;
 }
 
-/** `ChildExecutionQueueRepository.hasQueuedUnderCap`: an isolated worker's child is held by no cap. */
+/** `ChildExecutionQueueRepository.findQueuedIsolatedWorkerChildren`. */
+export function listedIsolatedIn(
+  database: InMemoryDatabase,
+  limit: number,
+  { eligibility, fairness, now }: Omit<InMemoryChildClaim, "instanceId">,
+): readonly QueuedChildExecution[] {
+  const queued = isolatedClaimable(database.childQueue.values(), eligibility);
+  if (fairness === undefined) return queued.slice(0, limit);
+  queued.sort(fairClaimOrder);
+  return fairlyListed(database, queued, (row) => row.depth, { fairness, now, limit });
+}
+
+/** `ChildExecutionQueueRepository.claimIsolatedWorkerByTenantIdAndExecutionId` of the child `key`: the fair claim of that one row. */
+export function claimedIsolatedIn(
+  database: InMemoryDatabase,
+  key: string,
+  { instanceId, eligibility, fairness, now }: InMemoryChildClaim,
+): QueuedChildExecution | undefined {
+  const stored = database.childQueue.get(key);
+  const queued = isolatedClaimable(stored === undefined ? [] : [stored], eligibility);
+  const child = fairlyClaimed(database, queued, (row) => row.depth, { fairness, now });
+  if (child === undefined) return undefined;
+  const claimed = claimedRow(child, instanceId, now);
+  database.childQueue.set(key, claimed);
+  return claimed;
+}
+
+/** `ChildExecutionQueueRepository.hasQueuedUnderCap`. */
 export function hasChildUnderCap(
   database: InMemoryDatabase,
   claim: { readonly fairness: QueueClaimFairness; readonly now: Date },
@@ -83,8 +115,5 @@ export function hasChildUnderCap(
   const queued = [...database.childQueue.values()].filter(
     (child) => child.status === ExecutionRecordStatus.Queued,
   );
-  return (
-    queued.some((child) => child.placement === ChildPlacement.IsolatedWorker) ||
-    anyUnderCap(database, queued, claim)
-  );
+  return anyUnderCap(database, queued, claim);
 }

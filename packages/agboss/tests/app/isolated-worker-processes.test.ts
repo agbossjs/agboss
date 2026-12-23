@@ -38,6 +38,7 @@ interface Summary {
   readonly output?: { readonly name: string };
   readonly spend?: number;
   readonly cancelled?: boolean;
+  readonly childStatuses?: readonly string[];
   readonly firstFork?: number;
   readonly resumedStatus?: string;
   readonly killed?: number;
@@ -116,6 +117,15 @@ describe("#1286b: an IsolatedWorker child runs in a process of its own", () => {
     expect(done?.executionId).toBe(starts[0]?.executionId);
     expect(summary.alive[String(summary.killed)]).toBe(false);
   }, 150_000);
+
+  it("#1616: under a cap of 1 a tenant's second child waits for the first one's process to end, then runs in its own", async () => {
+    const summary = await drive("capped");
+
+    expect(summary.status).toBe("finished,finished");
+    expect(summary.childStatuses).toEqual(["queued", "running"]);
+    expect(summary.lines.map((line) => line.phase)).toEqual(["start", "done", "start", "done"]);
+    expect(new Set(phases(summary, "start").map((line) => line.pid)).size).toBe(2);
+  }, 90_000);
 
   it("closing the application ends its forks: none is left running", async () => {
     const summary = await drive("teardown");

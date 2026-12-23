@@ -3,6 +3,8 @@
  * lost leases and holds — the pure rules of `tenant-fairness.ts` against the one SQL statement that restates them.
  */
 import { describe, expect, it } from "vitest";
+import { ChildPlacement } from "../../src/flow/child-placement.js";
+import type { QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import type { QueueClaimFairness } from "../../src/infrastructure/tenant-fairness.js";
@@ -30,6 +32,19 @@ interface Claimed {
   readonly executionId: string;
   readonly claimedAt: Date;
   readonly isRoot: boolean;
+}
+
+/** The claim by id of the isolated child at `pick` of all that are queued, whether its tenant has a place or not. */
+async function isolatedOf(
+  children: QueuePair["children"],
+  pick: number,
+  fairness: QueueClaimFairness,
+): Promise<QueuedChildExecution | undefined> {
+  const all = await children.findQueuedIsolatedWorkerChildren(100);
+  const ids = all.map((row) => `${row.executionId} ${row.tenantId}`).sort();
+  const [id, tenantId] = ids[pick % Math.max(ids.length, 1)]?.split(" ") ?? [];
+  if (id === undefined || tenantId === undefined) return undefined;
+  return children.claimIsolatedWorkerByTenantIdAndExecutionId(tenantId, id, undefined, fairness);
 }
 
 /** One step of the history, played on a pair: what it answered, in words. */
@@ -73,6 +88,7 @@ class History {
       rootExecutionId: `${id}-root`,
       parentExecutionId: `${id}-root`,
       depth: 2 + this.#draw(3),
+      ...(this.#draw(3) === 0 ? { placement: ChildPlacement.IsolatedWorker } : {}),
     });
     return async ({ children }) => `queued ${id} ${String(await children.saveIfAbsent(child))}`;
   }
@@ -88,16 +104,22 @@ class History {
 
   #claim(): Step {
     const fairness = this.#fairness();
-    const isRoot = this.#draw(2) === 0;
+    const kind = this.#draw(3);
+    const isRoot = kind === 0;
+    const pick = this.#draw(5);
     const isLeased = this.#draw(4) > 0;
     return async ({ roots, children, leases }) => {
-      const room = [
+      const room: unknown[] = [
         await roots.hasQueuedUnderCap?.(fairness),
         await children.hasQueuedUnderCap?.(fairness),
       ];
+      const listed = await children.findQueuedIsolatedWorkerChildren(5, undefined, fairness);
+      room.push(...listed.map((row) => row.executionId));
       const row = isRoot
         ? await roots.claimNextQueued(undefined, undefined, fairness)
-        : await children.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness);
+        : kind === 1
+          ? await children.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness)
+          : await isolatedOf(children, pick, fairness);
       if (row?.claimedAt === undefined) return `none, room ${room.join()}`;
       const { tenantId, executionId, claimedAt } = row;
       if (

@@ -6,6 +6,7 @@ import {
   chargedState,
   chargeOf,
   fairlyFirst,
+  fairlyRanked,
   keepsVirtualTime,
   mayClaimFairly,
   type FairView,
@@ -128,6 +129,18 @@ export function fairlyClaimed<
     chargedState(view.stateOf(first.tenantId), view.systemTime, fairCharge, now),
   );
   return { ...first, fairCharge };
+}
+
+/** The rows of `queued` — in the base order, the deepest first — that may run now, in their turns, at most `limit`: a read. */
+export function fairlyListed<
+  T extends { readonly tenantId: string; readonly tenantWeight?: number | undefined },
+>(
+  database: InMemoryDatabase,
+  queued: readonly T[],
+  depthOf: (row: T) => number,
+  read: { readonly fairness: QueueClaimFairness; readonly now: Date; readonly limit: number },
+): T[] {
+  return fairlyRanked(queued, depthOf, fairViewOf(database, read.fairness, read.now), read.limit);
 }
 
 /** A claim put back in the queue: its tenant gets back what it was charged, so a claim that ran nothing costs no turn. */

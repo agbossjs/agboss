@@ -2,18 +2,19 @@ import { stepOf } from "./in-memory-step.js";
 import { erasing } from "./in-memory-erase.js";
 import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
-import { ChildPlacement } from "../flow/child-placement.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
-import { claimedRow, isolatedClaimable, queueCountsOf } from "./child-queue-order.js";
-import { mayClaim, type ChildClaimEligibility } from "./child-claim.js";
+import { queueCountsOf } from "./child-queue-order.js";
+import type { ChildClaimEligibility } from "./child-claim.js";
 import { activeTenantsIn } from "./in-memory-tenant-queue.js";
 import {
   claimedChildIn,
+  claimedIsolatedIn,
   endedChildIn,
   hasChildUnderCap,
+  listedIsolatedIn,
   savedChildIn,
 } from "./in-memory-child-queue-ops.js";
 import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
@@ -73,22 +74,26 @@ export abstract class ChildExecutionQueueRepository {
   /**
    * The `Queued` children with `placement` `IsolatedWorker`, the deepest first, then the longest
    * waiting, at most `limit` (#1286b): what an instance's supervisor forks a process for. A read —
-   * nothing is claimed.
+   * nothing is claimed. With `fairness` (#1616) only those that may run now — no more of a tenant than it has places under
+   * `maxConcurrentPerTenant`, none of `excludeTenantIds` — and, of one depth, in the order of their tenants' turns.
    */
   abstract findQueuedIsolatedWorkerChildren(
     limit: number,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<readonly QueuedChildExecution[]>;
   /**
    * The targeted claim of an `IsolatedWorker` child (#1286b): claims that one child for this instance
    * — `Running`, with its `instanceId` and `claimedAt` — when it is `Queued` and its `placement` is
    * `IsolatedWorker`; `undefined` otherwise. Atomic like the general claim: of two forks of one child
-   * exactly one gets it. With `eligibility` (#1465) a child the claiming build may not continue is not claimed.
+   * exactly one gets it. With `eligibility` (#1465) a child the claiming build may not continue is not claimed. With `fairness`
+   * (#1616) neither is a child whose tenant is at its cap or excluded, and a claim is charged to the tenant as the general one is.
    */
   abstract claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined>;
   /**
    * Ends a child this instance claimed (`Running`, its `instanceId`); `false` when it is not this
@@ -149,8 +154,8 @@ export abstract class ChildExecutionQueueRepository {
     isWaiting: boolean,
   ): Promise<boolean>;
   /**
-   * Whether a `Queued` child waits that may run now under `fairness` (#1616) — its tenant has room, or it is an `IsolatedWorker` child,
-   * which no cap holds: a read, nothing is claimed. A root is claimed only while there is none. Needed by a store that `claimsFairly`.
+   * Whether a `Queued` child of any placement waits that may run now under `fairness` (#1616), its tenant having room: a read,
+   * nothing is claimed. A root is claimed only while there is none. Needed by a store that `claimsFairly`.
    */
   hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
 }
@@ -206,28 +211,21 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   findQueuedIsolatedWorkerChildren(
     limit: number,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<readonly QueuedChildExecution[]> {
-    return Promise.resolve(
-      isolatedClaimable(this.database.childQueue.values(), eligibility).slice(0, limit),
-    );
+    const read = { eligibility, fairness, now: this.clock.now() };
+    return stepOf(() => listedIsolatedIn(this.database, limit, read));
   }
 
   claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
-    const key = treeKeyOf(tenantId, executionId);
-    const stored = this.database.childQueue.get(key);
-    if (
-      stored?.status !== ExecutionRecordStatus.Queued ||
-      stored.placement !== ChildPlacement.IsolatedWorker ||
-      !mayClaim(stored, eligibility)
-    )
-      return Promise.resolve(undefined);
-    const claimed = claimedRow(stored, this.applicationContext.instanceId, this.clock.now());
-    this.database.childQueue.set(key, claimed);
-    return Promise.resolve(claimed);
+    const { instanceId } = this.applicationContext;
+    const claim = { instanceId, eligibility, fairness, now: this.clock.now() };
+    return stepOf(() => claimedIsolatedIn(this.database, treeKeyOf(tenantId, executionId), claim));
   }
 
   completeByTenantIdAndExecutionId(
