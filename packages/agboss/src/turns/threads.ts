@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { ErasedWriteGuard, TurnStore } from "./types.js";
 import { inWriteTransaction } from "./writes.js";
 
@@ -40,8 +41,12 @@ function claimExisting(
   if (row === undefined) return;
   const { owner, is_swept: isSwept } = OwnerRow.parse(row);
   if (isSwept !== 1) return;
+  // another owner's thread, as `checkThreadOwner` refuses it (#1609: a plain error put a worker's row back for ever)
   if (owner !== ownerId)
-    throw new Error("the thread belongs to another owner: it is not created again");
+    throw new ExecutionError.ThreadOwnerMismatch({
+      message: `Thread "${threadId}" belongs to another owner`,
+      details: { thread: threadId },
+    });
   db.prepare(
     "UPDATE threads SET is_swept = 0, last_active_at = ? WHERE tenant_id = ? AND id = ?",
   ).run(at, tenantId, threadId);

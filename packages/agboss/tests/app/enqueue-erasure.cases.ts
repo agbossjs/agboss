@@ -183,8 +183,8 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
   );
   makeTest()(
     "I-3: an ingress frozen after the queue's commit while the owner's erasure completes: it brings back no thread, record or build stamp, and its enqueue is refused as erased",
-    async ({ apps }) => {
-      const { ingress, api } = instancesOf({ apps });
+    async ({ apps, clock }) => {
+      const { ingress, api, worker } = instancesOf({ apps });
       await Promise.all([ingress.ready(), api.ready()]);
       const records = ingress.resolve(ExecutionRecordRepository);
       const prototype = Object.getPrototypeOf(records) as ExecutionRecordRepository;
@@ -215,9 +215,17 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
       expect(report.status).toBe("completed");
       release();
 
-      expect(await enqueued).toBeInstanceOf(ExecutionError.Erased);
+      const refusal = await enqueued;
+      expect(refusal).toBeInstanceOf(ExecutionError.Erased);
       expect(await records.threadOwner("job-search-workflow", "default", "t-late")).toBeUndefined();
       expect(await records.lastTurns("default", "t-late", 10)).toEqual([]);
+      const executionId = (refusal as ExecutionError.Erased).rootExecutionId;
+      expect(executionId).toEqual(expect.any(String));
+      expect(await records.builds.executionBuild("default", String(executionId))).toBeUndefined();
+      // a worker that looks finds nothing to run of the erased root
+      await worker.ready();
+      await clock.advance(seconds(31));
+      await clock.advance(seconds(31));
       expect(seen.actions).toHaveLength(0);
     },
   );

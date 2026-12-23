@@ -51,11 +51,13 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → `rootQueue.enqueue`
    (the commit point and the deduplication) → the thread and the root's `queued` record, written by `(tenantId, runId)` at most once
    (`appendIfRunAbsent`: whoever of the ingress and a fast worker comes first writes it, nobody moves `running` back to `queued`) →
-   wake the workers. A crash anywhere leaves a row a worker repairs: it creates the thread and the record itself. Past the commit
-   the root runs whatever happens, so a failure of these writes is logged and the root answered, never rejected (review 0.1.4 B1:
-   a rejection made a caller's retry queue a second root); only a thread of another owner (the row withdrawn) and an erasure that
-   finished meanwhile reject. The thread (`createThread` with `rootExecutionId`), the record and the build stamp each refuse a tree
-   whose fence is erased, in their own transaction, whoever writes them (review 0.1.4 I-3): nothing of an erased root comes back.
+   wake the workers. A crash anywhere leaves a row a worker repairs: it creates the thread and the record itself. A failure of
+   the thread or the record past the commit withdraws the root first — atomically against a claim, its business key forgotten
+   (`withdrawQueuedByExecutionId(…, { forgetKey: true })`) — and refuses the call, so nobody is answered a root no cancel can reach
+   for want of its thread (review 0.1.4 B1 and PR review F1); only a root a worker claimed first is answered and left to it. A
+   failure of the stamp or the wake-up is logged. The thread (`createThread` with `rootExecutionId`), the record and the build
+   stamp each refuse a tree whose fence is erased, under the fence row's lock for their transaction (`FOR SHARE`, ADR-0037),
+   whoever writes them (review 0.1.4 I-3): nothing of an erased root comes back.
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array
    `[tenantId, executionId, ownerId, threadId, workflow, start]`: a row moved to another owner, thread or workflow does not open. With
@@ -89,7 +91,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 
 - Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
   (#1628); `createThread` with `NewThread.rootExecutionId`, `appendIfRunAbsent` and `BuildStore.stampExecution` refuse an erased tree
-  (`ExecutionError.Erased`) inside the write's transaction — three late writers of the erasure contract.
+  (`ExecutionError.Erased`) holding the fence row's lock (`FOR SHARE` in SQL, a fence-document write on MongoDB) for the write's
+  transaction — three late writers of the erasure contract —, and `withdrawQueuedByExecutionId` takes `{ forgetKey }`.
 - SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are online-safe
   for an `N-1` instance (ADR-0044).
 - A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.

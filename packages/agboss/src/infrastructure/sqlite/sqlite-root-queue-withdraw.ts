@@ -5,10 +5,15 @@ import { rootOf } from "./sqlite-root-queue-rows.js";
 
 /** Withdrawing queued roots from `root_execution_queue` (#1614): each in one transaction with the read of the row, so a claim and a withdrawal of one row never both win. */
 
-/** A queued row removed — or, with a business key, kept `Cancelled` with no payload. */
-function withdrawn(connection: SqliteConnection, root: QueuedRootExecution, at: number): void {
+/** A queued row removed — or, with a business key not forgotten, kept `Cancelled` with no payload. */
+function withdrawn(
+  connection: SqliteConnection,
+  root: QueuedRootExecution,
+  at: number,
+  forgetKey = false,
+): void {
   const { database } = connection;
-  if (root.idempotencyKeyDigest === undefined) {
+  if (forgetKey || root.idempotencyKeyDigest === undefined) {
     database
       .prepare("DELETE FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ?")
       .run(root.tenantId, root.executionId);
@@ -39,11 +44,12 @@ export const withdrawnOfThread = (
     return rows;
   });
 
-/** One queued root, withdrawn; `true` when this call did. */
+/** One queued root, withdrawn (with `forgetKey`, removed whatever its key); `true` when this call did. */
 export const withdrawnRoot = (
   connection: SqliteConnection,
   at: number,
   root: { readonly tenantId: string; readonly executionId: string },
+  forgetKey?: boolean,
 ): boolean =>
   connection.transaction(() => {
     const row = connection.database
@@ -52,6 +58,6 @@ export const withdrawnRoot = (
       )
       .get(root.tenantId, root.executionId, ExecutionRecordStatus.Queued);
     if (row === undefined) return false;
-    withdrawn(connection, rootOf(row), at);
+    withdrawn(connection, rootOf(row), at, forgetKey);
     return true;
   });

@@ -9,6 +9,7 @@ import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
+  type WithdrawOptions,
 } from "../root-execution-queue.repository.js";
 import type {
   EnqueueRootOutcome,
@@ -159,9 +160,14 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(withdrawnOfThread(this.connection, at, { tenantId, threadId }));
   }
 
-  withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
+  withdrawQueuedByExecutionId(
+    tenantId: string,
+    executionId: string,
+    options?: WithdrawOptions,
+  ): Promise<boolean> {
     const at = this.clock.now().getTime();
-    return Promise.resolve(withdrawnRoot(this.connection, at, { tenantId, executionId }));
+    const root = { tenantId, executionId };
+    return Promise.resolve(withdrawnRoot(this.connection, at, root, options?.forgetKey));
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {

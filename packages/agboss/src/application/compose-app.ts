@@ -225,12 +225,12 @@ export function instanceAppOf(
   parts: InstanceAppParts,
 ): Pick<BuiltApplication, "app" | "infrastructure" | "closed" | "log"> {
   const { infrastructure, log, build } = parts;
-  const { stop, sweep, timers, erasures } = stopOf(assembled, workflows, parts);
+  const { stop, erasures, ...probes } = stopOf(assembled, workflows, parts);
   const warnings = startupWarningsOf(assembled, workflows);
   if (build !== undefined) logBuild(log, build);
   if (parts.quiet !== true)
     logStart(log, parts.contexts.application, assembled.workflows, warnings);
-  const health = instanceHealthOf(assembled, workflows, { stop, sweep, timers, ...parts });
+  const health = instanceHealthOf(assembled, workflows, { stop, ...probes, ...parts });
   const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },

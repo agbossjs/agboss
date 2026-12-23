@@ -129,8 +129,8 @@ export interface NewThread {
   readonly threadId?: string | undefined;
   /**
    * The root execution the thread is created for (#1614: a queued root's ingress, its worker): the store refuses the write
-   * with `ExecutionError.Erased` once that tree's fence is erased, checked in the insert's own transaction — so a late writer
-   * never brings back the thread of an erased owner. None: no tree is checked.
+   * with `ExecutionError.Erased` once that tree's fence is erased, under the fence row's lock for the insert's transaction
+   * (`FOR SHARE` in SQL, ADR-0037) — so a late writer never brings back the thread of an erased owner. None: no tree is checked.
    */
   readonly rootExecutionId?: string | undefined;
 }

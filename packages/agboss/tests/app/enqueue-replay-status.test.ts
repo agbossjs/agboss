@@ -1,5 +1,5 @@
 /**
- * Review 0.1.4 A5: a replayed `app.enqueue` answers the first root's status as it is now — its record's — never the end of its
+ * Review 0.1.4 A5 (and PR review F1's keyed refusal): a replayed `app.enqueue` answers the first root's status as it is now — its record's — never the end of its
  * first pass the queue row keeps: a root that rested `paused` and was answered since replays `answered`. In-memory and SQLite.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, vi } from "vitest";
@@ -38,42 +38,70 @@ const outcomeOf = (status: ExecutionRecordStatus) => ({
 
 for (const storage of ["memory", "sqlite"] as const)
   describe(`review 0.1.4 A5: the status of a replayed enqueue (${storage})`, () => {
-    const test = testWith(sealedJobSearchApplication(storage), { instances: ERASURE_INSTANCES });
+    // one application, and on SQLite one file, per case
+    const test = () =>
+      testWith(sealedJobSearchApplication(storage), { instances: ERASURE_INSTANCES });
 
-    test("A5: a root whose first pass rested paused and that was answered since replays answered", async ({
-      apps,
-    }) => {
-      const [ingress] = apps;
-      if (ingress === undefined) throw new Error("an ingress instance");
-      await ingress.ready();
-      const options = { idempotencyKey: "order:replay" };
-      const root = await ingress.enqueue(SearchStart, INPUT as never, options);
-      // its first pass rests paused: the row's end, written once by the worker that ran it
-      const queue = ingress.resolve(RootExecutionQueueRepository);
-      const claimed = await queue.claimNextQueued();
-      expect(claimed).toMatchObject({ executionId: root.executionId });
-      expect(
-        await queue.completeIfClaimed(
-          "default",
-          root.executionId,
-          claimed?.claimedAt ?? new Date(),
-          ExecutionRecordStatus.Paused,
-        ),
-      ).toBe(true);
-      // its record moved on: running, paused, then resumed and answered
-      const records = ingress.resolve(ExecutionRecordRepository);
-      const turn = await records.findByTenantIdAndRunId("default", root.executionId);
-      const id = turn?.id ?? "";
-      const { Queued, Paused, Answered } = ExecutionRecordStatus;
-      expect(await records.completeIfStatus(id, Queued, outcomeOf(Paused))).toBe(true);
-      expect(await records.completeIfStatus(id, Paused, outcomeOf(Answered))).toBe(true);
+    test()(
+      "A5: a root whose first pass rested paused and that was answered since replays answered",
+      async ({ apps }) => {
+        const [ingress] = apps;
+        if (ingress === undefined) throw new Error("an ingress instance");
+        await ingress.ready();
+        const options = { idempotencyKey: "order:replay" };
+        const root = await ingress.enqueue(SearchStart, INPUT as never, options);
+        // its first pass rests paused: the row's end, written once by the worker that ran it
+        const queue = ingress.resolve(RootExecutionQueueRepository);
+        const claimed = await queue.claimNextQueued();
+        expect(claimed).toMatchObject({ executionId: root.executionId });
+        expect(
+          await queue.completeIfClaimed(
+            "default",
+            root.executionId,
+            claimed?.claimedAt ?? new Date(),
+            ExecutionRecordStatus.Paused,
+          ),
+        ).toBe(true);
+        // its record moved on: running, paused, then resumed and answered
+        const records = ingress.resolve(ExecutionRecordRepository);
+        const turn = await records.findByTenantIdAndRunId("default", root.executionId);
+        const id = turn?.id ?? "";
+        const { Queued, Paused, Answered } = ExecutionRecordStatus;
+        expect(await records.completeIfStatus(id, Queued, outcomeOf(Paused))).toBe(true);
+        expect(await records.completeIfStatus(id, Paused, outcomeOf(Answered))).toBe(true);
 
-      const replayed = await ingress.enqueue(SearchStart, INPUT as never, options);
+        const replayed = await ingress.enqueue(SearchStart, INPUT as never, options);
 
-      expect(replayed).toMatchObject({
-        executionId: root.executionId,
-        deduplicated: true,
-        status: "answered",
-      });
-    });
+        expect(replayed).toMatchObject({
+          executionId: root.executionId,
+          deduplicated: true,
+          status: "answered",
+        });
+      },
+    );
+    test()(
+      "F1: a keyed root refused past the commit (its thread failed) leaves no tombstone: a retry under the key queues it anew",
+      async ({ apps }) => {
+        const [ingress] = apps;
+        if (ingress === undefined) throw new Error("an ingress instance");
+        await ingress.ready();
+        const records = ingress.resolve(ExecutionRecordRepository);
+        vi.spyOn(records, "createThread").mockRejectedValueOnce(new Error("the store blinked"));
+        const options = { idempotencyKey: "order:refused" };
+
+        await expect(ingress.enqueue(SearchStart, INPUT as never, options)).rejects.toThrow(
+          "the store blinked",
+        );
+        const again = await ingress.enqueue(SearchStart, INPUT as never, options);
+
+        expect(again).toMatchObject({ deduplicated: false, status: "queued" });
+        const queue = ingress.resolve(RootExecutionQueueRepository);
+        expect(await queue.countByStatus()).toMatchObject({ queued: 1, running: 0 });
+        expect(
+          await queue.findByTenantIdAndExecutionId("default", again.executionId),
+        ).toMatchObject({
+          status: "queued",
+        });
+      },
+    );
   });

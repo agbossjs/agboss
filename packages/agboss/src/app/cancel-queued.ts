@@ -1,3 +1,4 @@
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type {
   QueuedRootExecution,
@@ -85,15 +86,20 @@ export async function endedRecord(
     await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Queued, outcome, context);
     return;
   }
-  await deps.turns.createThread({
-    workflow: row.workflow,
-    tenantId: row.tenantId,
-    threadId: row.threadId,
-    ownerId: row.ownerId,
-    rootExecutionId: row.executionId,
-  });
-  const queued = await queuedTurnOf(deps, { ...row, input: await inputOf(deps, row) });
-  await deps.turns.appendIfRunAbsent({ ...queued, ...outcome }, context);
+  try {
+    await deps.turns.createThread({
+      workflow: row.workflow,
+      tenantId: row.tenantId,
+      threadId: row.threadId,
+      ownerId: row.ownerId,
+      rootExecutionId: row.executionId,
+    });
+    const queued = await queuedTurnOf(deps, { ...row, input: await inputOf(deps, row) });
+    await deps.turns.appendIfRunAbsent({ ...queued, ...outcome }, context);
+  } catch (error) {
+    // its tree was erased since (an erasure's phase 2): nothing of it is kept, and that is its end (#1609)
+    if (!(error instanceof ExecutionError.Erased)) throw error;
+  }
 }
 
 /** A queued record whose row is claimed by a worker: the request written on its tree for the worker to read; `true` while it is not over. */

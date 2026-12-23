@@ -122,9 +122,9 @@ describe("#1614 AC3: A2A task intake on an Ingress instance", () => {
   );
 
   roles(
-    "review B1: a thread write failing after the root was queued leaves the task to the worker — never FAILED while its root runs",
-    async ({ apps, clock, mockModel }) => {
-      mockModel(DeskClerkAgent).thenReturn(callTool(ConfirmOrderTool, { orderId: "7" }));
+    "review B1, F1: a thread write failing after the root was queued withdraws it: the task is FAILED and nothing ever runs it",
+    // no model is scripted: a turn of the withdrawn root would fail the test
+    async ({ apps, clock }) => {
       const { ingress, worker } = instancesOf(apps);
       const url = await serverOf(ingress);
       const records = ingress.resolve(ExecutionRecordRepository);
@@ -132,16 +132,13 @@ describe("#1614 AC3: A2A task intake on an Ingress instance", () => {
 
       const accepted = taskOf(await rpc(url, "SendMessage", sendDesk("m-b1")));
 
+      await untilState(url, accepted.id, "TASK_STATE_FAILED");
       const queue = ingress.resolve(RootExecutionQueueRepository);
-      await until(
-        async () =>
-          (await queue.findByTenantIdAndExecutionId("default", accepted.id)) !== undefined,
-        "the root queued",
-      );
+      expect(await queue.findByTenantIdAndExecutionId("default", accepted.id)).toBeUndefined();
       await worker.ready();
       await clock.advance(seconds(31));
-      await untilState(url, accepted.id, "TASK_STATE_INPUT_REQUIRED");
-      expect(seen.confirmations).toHaveLength(1);
+      expect(seen.confirmations).toEqual([]);
+      expect(await stateOf(url, accepted.id)).toBe("TASK_STATE_FAILED");
     },
   );
 

@@ -1,12 +1,10 @@
-import { FileRepository } from "../infrastructure/file.repository.js";
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
-import { ExecutionError } from "../core/error-families/run-errors.js";
 import { erasedFencedOf } from "./cancel-fenced.js";
 import { checkedRequest, requestOf } from "./enqueue-checks.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
-import { ensuredQueuedRecord } from "./queued-record.js";
+import { droppedBlobs, recordedRoot } from "./enqueue-recorded.js";
 import { openedRoot, type OpenedRoot } from "./enqueue-row.js";
 import type { EnqueuedExecution, EnqueueOptions } from "./enqueue-types.js";
 import type { WorkflowApp } from "./workflow-app.js";
@@ -26,8 +24,10 @@ import type { WorkflowApp } from "./workflow-app.js";
  *      write refuses a tree an erasure finished meanwhile (`ExecutionError.Erased`: the root never runs, and nothing of it
  *      comes back);
  *   5. wake the workers.
- * Past step 3 the root runs whatever happens here: a failure of steps 4 and 5 is logged and the root answered — the worker that
- * claims it writes the thread and the record itself —, never thrown, so a caller's retry never queues a second root.
+ * Past step 3 the root runs unless it is withdrawn: a failure of the thread or the record withdraws it (atomically against a
+ * claim, its key forgotten) and refuses the call — nobody is answered a root whose thread is not there to cancel it by —; only a
+ * root a worker claimed first (or whose withdrawal failed too) is answered, its worker writing the thread and the record. A
+ * failure of the stamp or the wake-up is logged (`enqueue-recorded.ts`).
  */
 
 /** The root `enqueue` answers for a row the queue holds. */
@@ -60,17 +60,6 @@ async function statusNowOf(
   );
 }
 
-/** Deletes the blobs `enqueue` offloaded for a root that was not queued: best effort, the sweep of orphans is the net. */
-async function droppedBlobs(parts: EnqueueParts, root: OpenedRoot): Promise<void> {
-  try {
-    await parts.deps.container
-      .get(FileRepository)
-      .deleteByOwner({ tenantId: root.tenantId, ownerId: root.executionId });
-  } catch {
-    // an orphan sweep removes them: the refusal being answered is what matters
-  }
-}
-
 /** What a queue that did not take the root answers: the first root of a replayed key, or the refusal. */
 async function refusedAnswer(
   parts: EnqueueParts,
@@ -95,55 +84,6 @@ async function refusedAnswer(
     rootExecutionId: root.executionId,
     token: 0,
     name: "app.enqueue",
-  });
-}
-
-/** The root's tree refused its bookkeeping: an erasure of it finished since the queue took it — the root never runs. */
-const isErasedMeanwhile = (error: unknown): boolean => error instanceof ExecutionError.Erased;
-
-/**
- * A bookkeeping write that failed after the commit point: the root is queued and runs all the same — the worker that claims it
- * writes the thread, the record and its stamp itself —, so `enqueue` answers it; only a refusal that means it never runs (its
- * tree erased meanwhile) is thrown.
- */
-function deferred(parts: EnqueueParts, root: OpenedRoot, what: string, error: unknown): void {
-  if (isErasedMeanwhile(error)) throw error;
-  parts.deps.log.warn(
-    "root-queue.bookkeeping-deferred",
-    `root ${root.executionId} is queued; its ${what} is left to the worker that claims it: ${String(error)}`,
-    { executionId: root.executionId, tenantId: root.tenantId },
-  );
-}
-
-/**
- * The thread and the root's `queued` record, the build stamp, the wake-up: once the queue holds the root. A thread of another
- * owner refuses the root (withdrawn; a worker that claimed it first refuses it too); any other failure is deferred to the worker.
- */
-async function recordedRoot(parts: EnqueueParts, root: OpenedRoot): Promise<void> {
-  const { deps } = parts;
-  const { tenantId, executionId } = root;
-  try {
-    await ensuredQueuedRecord(deps, root);
-  } catch (error) {
-    if (error instanceof ExecutionError.ThreadOwnerMismatch) {
-      // two owners racing one thread id: the first created it, the other's root is withdrawn and refused — as `execute` does
-      await parts.rootQueue.withdrawQueuedByExecutionId(tenantId, executionId).catch(() => false);
-      await droppedBlobs(parts, root);
-      throw error;
-    }
-    deferred(parts, root, "thread and record", error);
-  }
-  await stampedAndWoken(parts, root);
-}
-
-/** The root's build stamp and the workers' wake-up: a failure of either is deferred, as the record's is. */
-async function stampedAndWoken(parts: EnqueueParts, root: OpenedRoot): Promise<void> {
-  const { tenantId, executionId } = root;
-  await parts.deps.buildStamp?.stamp(tenantId, executionId).catch((error: unknown) => {
-    deferred(parts, root, "build stamp", error);
-  });
-  await Promise.resolve(parts.rootQueue.notifyWorkAvailable?.()).catch((error: unknown) => {
-    deferred(parts, root, "wake-up", error);
   });
 }
 

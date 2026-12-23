@@ -31,11 +31,15 @@ export abstract class ExecutionRecordRepository {
    */
   abstract ping(): Promise<void>;
   /**
-   * A new thread (#261 S72: its key is `tenantId` + `threadId` — the same id in two tenants is two
-   * threads); with an `ownerId`, only that owner may continue it; with a `threadId`, the caller's
-   * own id (#262 Q4) — one the tenant has already is kept as it is — else one is made, never an
-   * id the tenant has a thread of (#550: an `IdGenerator` may repeat one — mint the next). Its id.
-   * Every read by thread below names the thread by both, `(tenantId, threadId, …)`.
+   * A new thread (#261 S72: its key is `tenantId` + `threadId` — the same id in two tenants is two threads); with an `ownerId`,
+   * only that owner may continue it; with a `threadId`, the caller's own id (#262 Q4) — one the tenant has already is kept as
+   * it is — else one is made, never an id the tenant has a thread of (#550: an `IdGenerator` may repeat one — mint the next).
+   * Its id. Every read by thread below names the thread by both, `(tenantId, threadId, …)`. With `rootExecutionId` (#1609) it
+   * throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once that tree's fence row has `erased_at`: the check
+   * takes the ADR-0037 lock on the tree's fence row for the length of the write's transaction — `SELECT erased_at … FOR SHARE`
+   * on a SQL database, a write that touches the fence document on MongoDB (a concurrent erasure then raises a `WriteConflict`)
+   * —, so `markErased` waits for the write or the write sees its mark: a plain read followed by the insert under READ COMMITTED
+   * is not enough (the erasure can mark the tree and delete its rows between the two).
    */
   abstract createThread(thread: NewThread): Promise<string>;
   /** Whether the tenant has the thread: another tenant's thread does not exist for it. */
@@ -54,9 +58,14 @@ export abstract class ExecutionRecordRepository {
   abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
   /**
    * `append` only while the record's run — `turn.runId` in its tenant — has no record yet, as one atomic step (#1614,
-   * ADR-0045): the ingress that queued a root and the worker that claimed it both ensure the run's `queued` record, and
-   * the second finds the first's and writes nothing — a run never has two, and a late write never moves a `running` or
-   * `answered` record back to `queued`. `isNew: false` with the record that was there when the run had one.
+   * ADR-0045): the ingress that queued a root and the worker that claimed it both ensure the run's `queued` record, and the
+   * second finds the first's and writes nothing — a run never has two, and a late write never moves a `running` or `answered`
+   * record back to `queued`. `isNew: false` with the record that was there when the run had one. It throws
+   * `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(turn.tenantId, turn.runId)` has `erased_at`
+   * (#1609): the check takes the ADR-0037 lock on the tree's fence row for the length of the write's transaction — `SELECT
+   * erased_at … FOR SHARE` on a SQL database, a write that touches the fence document on MongoDB (a concurrent erasure then
+   * raises a `WriteConflict`) —, so `markErased` waits for the write or the write sees its mark: a plain read followed by the
+   * insert under READ COMMITTED is not enough (the erasure can mark the tree and delete its rows between the two).
    */
   abstract appendIfRunAbsent(
     turn: NewTurn,

@@ -67,6 +67,12 @@ export interface QueuedRootExecution {
   readonly erased?: boolean | undefined;
 }
 
+/** How `withdrawQueuedByExecutionId` withdraws (#1609). */
+export interface WithdrawOptions {
+  /** Remove the row even when it has a business key: no `Cancelled` tombstone is kept for a replay to find. */
+  readonly forgetKey?: boolean | undefined;
+}
+
 /**
  * Infrastructure (#1614, ADR-0045): the durable queue of root executions accepted by `app.enqueue`. An `Ingress` or
  * `Api` instance writes a row and answers at once; any `Worker` (or `All`) instance with a free step slot claims the
@@ -135,8 +141,16 @@ export abstract class RootExecutionQueueRepository {
     tenantId: string,
     threadId: string,
   ): Promise<readonly QueuedRootExecution[]>;
-  /** `withdrawQueuedByThread` for one root; `true` when this call withdrew it. */
-  abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+  /**
+   * `withdrawQueuedByThread` for one root; `true` when this call withdrew it. With `forgetKey: true` the row is removed even
+   * with a business key — the root was refused before its caller was answered (#1609), so a retry under the key queues anew
+   * rather than replaying a `Cancelled` tombstone.
+   */
+  abstract withdrawQueuedByExecutionId(
+    tenantId: string,
+    executionId: string,
+    options?: WithdrawOptions,
+  ): Promise<boolean>;
   /** Releases unstarted `targetBuildId`-pinned roots back to `NULL` (and drops queued shadow forks) when `#1665` aborts an experiment. */
   abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */

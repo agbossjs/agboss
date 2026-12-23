@@ -26,6 +26,7 @@ import {
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
+  type WithdrawOptions,
 } from "./root-execution-queue.repository.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
@@ -156,10 +157,13 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     );
   }
 
-  withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
-    return stepOf(() =>
-      withdrawnRootIn(this.database, this.clock.now(), { tenantId, executionId }),
-    );
+  withdrawQueuedByExecutionId(
+    tenantId: string,
+    executionId: string,
+    options?: WithdrawOptions,
+  ): Promise<boolean> {
+    const root = { tenantId, executionId, forgetKey: options?.forgetKey };
+    return stepOf(() => withdrawnRootIn(this.database, this.clock.now(), root));
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {

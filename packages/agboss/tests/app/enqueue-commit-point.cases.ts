@@ -6,10 +6,11 @@ import { seconds } from "../../src/units/index.js";
 import { Searcher, SearchStart, seen, ShortlistDto } from "./fixtures/run-input.workflow.js";
 
 /**
- * Review 0.1.4 B1, A4: `app.enqueue`'s commit point is the queue's row. A bookkeeping write that fails after it (the thread, the
- * `queued` record, the build stamp, the wake-up) rejects nothing — the root runs whatever happens, so a caller's natural retry
- * would queue a second root and run its effects twice; and a cancel of a row that a worker claimed and put back during the
- * thread's withdrawal still ends the root. In-memory stores and SQLite.
+ * Review 0.1.4 B1, A4 and PR review F1: `app.enqueue`'s commit point is the queue's row. A failure of the thread or the record
+ * after it withdraws the root and refuses the call — never a root answered that runs a second time on the caller's retry, or
+ * that no cancel can reach for want of its thread —; only a root a worker claimed first is answered. A failure of the stamp or
+ * the wake-up is logged. A cancel of a row that a worker claimed and put back during the thread's withdrawal still ends the
+ * root. In-memory stores and SQLite.
  */
 
 type Fixtures = Pick<WorkflowFixtures, "apps" | "clock" | "mockModel">;
@@ -30,34 +31,103 @@ const FAILING_WRITES = ["createThread", "appendIfRunAbsent"] as const;
 export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures>): void {
   for (const write of FAILING_WRITES)
     makeTest()(
-      `B1: ${write} failing after the queue's commit: app.enqueue answers the queued root, and a caller that would retry on a rejection runs it once`,
+      `B1, F1: ${write} failing after the queue's commit: the root is withdrawn and the call refused, so a caller's retry runs it once`,
       async ({ apps, clock, mockModel }) => {
         mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
         const { ingress, worker } = instancesOf({ apps });
         await ingress.ready();
         const records = ingress.resolve(ExecutionRecordRepository);
         vi.spyOn(records, write).mockRejectedValueOnce(new Error("the store blinked"));
-        // a caller with no business key retries a rejected enqueue: that retry is the second run the fix prevents
         const call = () => ingress.enqueue(SearchStart, INPUT as never, { threadId: "t-b1" });
-        const first = await call().then(
-          (root) => ({ root, isRejected: false }),
-          async () => ({ root: await call(), isRejected: true }),
-        );
 
-        expect(first.isRejected).toBe(false);
-        expect(first.root).toMatchObject({ status: "queued", deduplicated: false });
+        await expect(call()).rejects.toThrow("the store blinked");
+        const queue = ingress.resolve(RootExecutionQueueRepository);
+        expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
+        // the caller retries the refused call: one root, run once
+        const root = await call();
+        expect(root).toMatchObject({ status: "queued", deduplicated: false });
         await worker.ready();
         await clock.advance(seconds(31));
         await poll(
-          async () =>
-            (await records.findByTenantIdAndRunId("default", first.root.executionId))?.status,
+          async () => (await records.findByTenantIdAndRunId("default", root.executionId))?.status,
         ).toBe("answered");
         expect(seen.actions).toHaveLength(1);
         expect(await records.lastTurns("default", "t-b1", 10)).toHaveLength(1);
-        const queue = ingress.resolve(RootExecutionQueueRepository);
-        expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
       },
     );
+
+  makeTest()(
+    "F1: a thread write failing after the commit: no root is answered that a cancel cannot reach — the refused one never runs",
+    async ({ apps, clock }) => {
+      const { ingress, worker } = instancesOf({ apps });
+      await ingress.ready();
+      const records = ingress.resolve(ExecutionRecordRepository);
+      vi.spyOn(records, "createThread").mockRejectedValueOnce(new Error("the store blinked"));
+
+      await expect(
+        ingress.enqueue(SearchStart, INPUT as never, { threadId: "t-cancel" }),
+      ).rejects.toThrow("the store blinked");
+      await ingress.cancel("t-cancel").catch(() => undefined);
+
+      await worker.ready();
+      await clock.advance(seconds(31));
+      await clock.advance(seconds(31));
+      expect(seen.actions).toHaveLength(0);
+      expect(await records.lastTurns("default", "t-cancel", 10)).toEqual([]);
+    },
+  );
+
+  makeTest()(
+    "F1: another owner enqueuing on the thread id meanwhile takes it, and the first owner is refused — never answered queued and failed silently",
+    async ({ apps, clock, mockModel }) => {
+      mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
+      const { ingress, worker } = instancesOf({ apps });
+      await ingress.ready();
+      const records = ingress.resolve(ExecutionRecordRepository);
+      vi.spyOn(records, "createThread").mockRejectedValueOnce(new Error("the store blinked"));
+      const thread = { threadId: "t-squat" };
+
+      await expect(
+        ingress.enqueue(SearchStart, INPUT as never, { ...thread, ownerId: "owner-a" }),
+      ).rejects.toThrow("the store blinked");
+      const other = await ingress.enqueue(SearchStart, INPUT as never, {
+        ...thread,
+        ownerId: "owner-b",
+      });
+
+      await worker.ready();
+      await clock.advance(seconds(31));
+      await poll(
+        async () => (await records.findByTenantIdAndRunId("default", other.executionId))?.status,
+      ).toBe("answered");
+      expect(seen.actions).toHaveLength(1);
+      expect((await records.threadOwner("job-search-workflow", "default", "t-squat"))?.owner).toBe(
+        "owner-b",
+      );
+    },
+  );
+
+  makeTest()(
+    "F1: a worker that claimed the row before the failed thread write is left the root: answered queued, its worker writes the thread",
+    async ({ apps }) => {
+      const { ingress } = instancesOf({ apps });
+      await ingress.ready();
+      const records = ingress.resolve(ExecutionRecordRepository);
+      const queue = ingress.resolve(RootExecutionQueueRepository);
+      vi.spyOn(records, "createThread").mockImplementationOnce(async () => {
+        // a worker's claim lands between the commit and the thread
+        expect(await queue.claimNextQueued()).toMatchObject({ status: "running" });
+        throw new Error("the store blinked");
+      });
+
+      const root = await ingress.enqueue(SearchStart, INPUT as never, { threadId: "t-claimed" });
+
+      expect(root).toMatchObject({ status: "queued", deduplicated: false });
+      expect(await queue.findByTenantIdAndExecutionId("default", root.executionId)).toMatchObject({
+        status: "running",
+      });
+    },
+  );
 
   makeTest()(
     "B1: the build stamp and the wake-up failing after the commit: the root is answered queued, its record written",

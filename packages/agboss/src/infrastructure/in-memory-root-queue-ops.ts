@@ -70,9 +70,10 @@ function withdrawnRow(
   database: InMemoryDatabase,
   now: Date,
   root: QueuedRootExecution,
+  forgetKey = false,
 ): QueuedRootExecution {
   const key = treeKeyOf(root.tenantId, root.executionId);
-  if (root.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
+  if (forgetKey || root.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
   else
     database.rootQueue.set(key, {
       ...root,
@@ -102,11 +103,15 @@ export const withdrawnOfThreadIn = (
 export function withdrawnRootIn(
   database: InMemoryDatabase,
   now: Date,
-  root: { readonly tenantId: string; readonly executionId: string },
+  root: {
+    readonly tenantId: string;
+    readonly executionId: string;
+    readonly forgetKey?: boolean | undefined;
+  },
 ): boolean {
   const stored = database.rootQueue.get(treeKeyOf(root.tenantId, root.executionId));
   if (stored?.status !== ExecutionRecordStatus.Queued) return false;
-  withdrawnRow(database, now, stored);
+  withdrawnRow(database, now, stored, root.forgetKey);
   return true;
 }
 

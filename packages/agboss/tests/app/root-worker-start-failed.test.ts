@@ -1,9 +1,14 @@
 /**
- * Review 0.1.4 C7: root workers that fail to start (their module, their parts) are logged — never an unhandled rejection, which
- * ends a Node process — and the instance's stop still answers.
+ * Review 0.1.4 C7 and PR review F4: root workers that fail to start (their module, their parts) are logged — never an unhandled
+ * rejection, which ends a Node process —, the instance's stop still answers, and its probes report it unhealthy: a Worker that
+ * claims nothing never looks healthy.
  */
 import { describe, expect, it, vi } from "vitest";
+import { ExecutionRole } from "../../src/app/execution-role.js";
 import { rootWorkersOf } from "../../src/application/root-worker-start.js";
+import { HealthComponentKind, HealthStatus } from "../../src/index.js";
+import { testWith } from "../../src/testing/index.js";
+import { JobSearchApplication } from "./fixtures/run-input.workflow.js";
 
 vi.mock("../../src/app/remote/root-workers.js", () => ({
   startRootWorkers: () => {
@@ -38,10 +43,36 @@ describe("review 0.1.4 C7: a failed start of the root workers", () => {
         },
         { timeout: 8000 },
       );
+      expect(workers.startFailure()).toContain("the root workers could not be made");
       await expect(workers.stop()).resolves.toBeUndefined();
       expect(unhandled).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
   });
+
+  const worker = testWith(JobSearchApplication, { instances: [{ role: ExecutionRole.Worker }] });
+
+  worker(
+    "F4: a Worker instance whose root workers did not start is unhealthy, with the reason",
+    async ({ app }) => {
+      await app.ready();
+
+      await vi.waitFor(
+        async () => {
+          expect((await app.checkLiveness()).status).toBe(HealthStatus.Unhealthy);
+        },
+        { timeout: 8000 },
+      );
+      const report = await app.checkReadiness();
+      expect(report.isReady).toBe(false);
+      expect(report.components).toContainEqual(
+        expect.objectContaining({
+          kind: HealthComponentKind.Application,
+          status: HealthStatus.Unhealthy,
+          reason: expect.stringContaining("the root workers could not be made") as unknown,
+        }),
+      );
+    },
+  );
 });

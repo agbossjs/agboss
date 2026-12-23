@@ -10,6 +10,7 @@ import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-reque
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { erasedWriteOf } from "../../src/infrastructure/erasure-write.js";
 
 vi.mock("../../src/app/ended-tree.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/app/ended-tree.js")>();
@@ -66,6 +67,15 @@ function rig(
       Promise.resolve(byRun.get(runId)),
     ),
     completeIfStatus: vi.fn((..._call: unknown[]) => Promise.resolve(true)),
+    // an erasure's phase 2 marked the tree erased: the thread of its cancelled record is refused
+    createThread: vi.fn((thread: { tenantId: string; rootExecutionId?: string }) =>
+      Promise.reject(
+        erasedWriteOf(
+          { tenantId: thread.tenantId, rootExecutionId: thread.rootExecutionId ?? "" },
+          "createThread",
+        ),
+      ),
+    ),
     byIds: vi.fn((ids: string[]) => {
       const found = (over.records ?? []).find((record) => record.id === ids[0]);
       return Promise.resolve(
@@ -224,6 +234,19 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
       CANCEL_REQUEST_KEY,
       { requestedAt: NOW.toISOString(), ownerId: "o-1", reason: "why" },
     );
+  });
+
+  it("F3: a withdrawn root whose tree an erasure marked since (phase 2) is ended by it: the cancel goes on with the others", async () => {
+    const made = rig({
+      rows: [rowOf("r-1"), rowOf("r-2")],
+      records: [recordOf("r-2", "queued")],
+    });
+
+    const settled = await interruptedQueued(made.parts, thread, {});
+
+    expect(settled).toEqual({ withdrawn: 2, requested: 0 });
+    expect(made.turns.createThread).toHaveBeenCalledTimes(1);
+    expect(made.turns.completeIfStatus.mock.calls.map(([id]) => id)).toEqual(["turn-r-2"]);
   });
 
   it("A4: a row that reads queued again and is claimed before the withdrawal is asked, as a claimed one: the worker reads the request", async () => {
