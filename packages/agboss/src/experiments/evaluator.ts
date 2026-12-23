@@ -206,7 +206,7 @@ function verdictOf(
 
 /** Whether an experiment ran past its `maxDuration` (14 days by default): flagged, never ended by it. */
 export const isStale = (
-  experiment: { readonly createdAt: Date; readonly maxDuration: Milliseconds | undefined },
+  experiment: { readonly createdAt: Date; readonly maxDuration?: Milliseconds | undefined },
   nowMs: number,
 ): boolean =>
   nowMs - experiment.createdAt.getTime() > (experiment.maxDuration ?? MAX_DURATION_DEFAULT);
