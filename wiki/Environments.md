@@ -174,6 +174,33 @@ export default defineConfig({
   (`[environment.missing-variable] OPENROUTER_API_KEY is not set (apiKey)`); a variable set to a value
   its reference cannot read is `[environment.invalid-value]`.
 
+### Secrets a cloud store holds, rotating while the application runs (#1619)
+
+A profile can say that a secret of the `defineEnv` lives in a store instead of a process variable. The `defineEnv` is
+unchanged (`secret("API_KEY")`); `dev` and `testWith` still read the process and touch no cloud. In `defineConfig({ secrets })`
+(or `@Application({ secrets })`, which a profile's binding wins over per key):
+
+- `configureSecrets(appEnv, store, { apiKey: "prod/api-key" })`; a binding is a secret id, or `{ secretId, jsonKey?, version? }`
+  (`jsonKey` reads one property of a JSON secret; `version` is an AWS version stage, a Google version or a Vault KV v2 version).
+  A fourth argument `{ refreshInterval }` sets how often a custom store is asked again.
+- The stores, from `@agboss/core/cloud`, with no SDK: `AwsSecretsManagerProvider({ region, auth?, endpoint?, refreshInterval?, timeout? })`,
+  `GcpSecretManagerProvider({ project, auth?, … })`, `VaultSecretProvider({ address, namespace?, auth, engine?, … })` (KV v1 and v2; a
+  static token, the Kubernetes service account's JWT or an AWS IAM login, renewed before its lease ends), or your own `SecretSourceProvider`
+  (`resolve(target, { fetch, clock, signal })` returning `{ value, ttl?, version? }`). `auth` is the `AwsAuth` / `GcpAuth` of #1618.
+- The start fetches every bound secret before anything else starts; one that cannot be had fails it with
+  `[environment.secret-fetch-failed] apiKey: <store> answered an error for <id> (status 503)` — the key, the store, the id and the
+  status, never what the store said.
+- `secret.reveal()` stays synchronous and gives the value of the moment. A refresh runs every `refreshInterval` (default fifteen
+  minutes for AWS and Google; Vault uses its lease's `lease_duration`; `Ttl.Forever` fetches once), or sooner at 80 % of a lease's ttl,
+  on the application's `Clock`, ten percent jittered. A store that is down keeps the value in hand, warns
+  (`environment.secret-refresh-failed`) and is asked again after 1 s, 2 s … up to 30 s. A 401 from a model provider refreshes the key
+  once, however many calls were refused; `secretInvalidate(secret)` says the same by hand. `app.close()` stops every timer.
+- A key a `@DatabaseStorage` seals data under (`piiSecret`, `idempotencySecret`, their previous ones, `anonymisationSecret`) and a PII
+  policy's key must be pinned with `refreshInterval: Ttl.Forever` or a `version` (`[storage.rotating-encryption-secret]`), and rotated by a
+  rollout through `previous…Secret`. One variable is one secret: bound twice to different secrets, or bound and also read from the
+  process by another reference, it refuses the start.
+- `agboss describe` prints the store and the secret ids (never a value). See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).
+
 ## The PII key
 
 The application's PII key (#120, #1301, #1321) is a `Secret` of its **database storage**:

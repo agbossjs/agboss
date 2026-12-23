@@ -48,3 +48,4 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0042 — A build is a manifest, and start verifies it](ADR-0042-A-build-is-a-manifest-that-start-verifies) | Accepted |
 | [0043 — Resume across a deployment is a proof between two snapshots](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots) | Accepted |
 | [0046 — A dry run intercepts writes at the effect and Idempotency seams](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams) | Accepted |
+| [0049 — Profile-bound rotating secrets and IAM database credentials](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools) | Accepted |
