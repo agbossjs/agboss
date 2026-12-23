@@ -5,6 +5,10 @@ import { failureBeforePauseIn } from "../../flow/runtime/run-failure.js";
 import { failureTextOf } from "../../flow/runtime/remote/remote-failure.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { outcomeError } from "../../run/execute.js";
+import type { ExecutionLeases } from "../execution-leases.js";
+import { raisedHold } from "../framework-hold.js";
+import { holdReasonOf } from "../hold-reason.js";
+import type { ChildRegistry } from "./child-registry.js";
 import { cancelledOf, type AnnouncedPass, type ClaimedChild } from "./child-end-event.js";
 
 /** How a queued child's pass that threw ends (#333 PR 2, #1341c, #1700). */
@@ -15,6 +19,29 @@ const isParked = (error: unknown, signal: AbortSignal): boolean =>
 
 /** The run context of a child whose pass failed before it ran: it kept no failure. */
 const NOT_RUN: object = Object.freeze({});
+
+/**
+ * Whether a child's pass met a hold (#1458, #1763), raised on its tree here: a sealed value no key opens is no failure of
+ * the child, whose parent would take its side path and do the work again. The row stays `Running`, as when its tree is
+ * paused: the parent's holder finds the hold and parks the tree, and once it is lifted a worker takes the child from its
+ * checkpoint.
+ */
+export async function heldChildTree(
+  parts: { readonly registry: ChildRegistry; readonly leases: ExecutionLeases },
+  error: unknown,
+  signal: AbortSignal,
+  claimed: ClaimedChild | undefined,
+): Promise<boolean> {
+  const reason = holdReasonOf(error);
+  if (reason === undefined || signal.aborted || claimed === undefined) return false;
+  const { row, run } = claimed;
+  const root = parts.registry.rootOf(row.rootWorkflow);
+  if (root === undefined) return false;
+  const { leases } = parts;
+  const state = { tenantId: row.tenantId, threadId: run.threadId, runId: row.rootExecutionId };
+  await raisedHold({ deps: root.deps, leases }, state, reason);
+  return true;
+}
 
 /**
  * How a child pass that threw ends: `undefined` when it was handed over or parked by its tree's pause

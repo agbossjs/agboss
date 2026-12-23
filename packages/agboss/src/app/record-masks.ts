@@ -27,7 +27,10 @@ interface OwnedEntry {
 export type MaskUse = "value" | "traceData";
 
 /** What a tree's masks are found from: a workflow's deps and, through them, its children's. */
-export type TreeDeps = Pick<GraphDeps<string>, "pii" | "graph" | "childDepsOf" | "config">;
+export type TreeDeps = Pick<
+  GraphDeps<string>,
+  "pii" | "graph" | "childDepsOf" | "config" | "contexts"
+>;
 
 /** The deps of `parent`'s child workflow `name`: its own under `parent`'s chain. */
 function childNamed(parent: TreeDeps, name: string): TreeDeps | undefined {

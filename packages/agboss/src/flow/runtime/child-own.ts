@@ -8,9 +8,10 @@ import {
   summaryScopeOf,
 } from "../../pii/final-output-mask.js";
 import type { EndedChild } from "./child-exit.js";
-import type { DtoClass } from "../../dto/types.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
-import { callDtosOf, recordDtosOf, type CallSide } from "../../pii/record-dtos.js";
+import { maskedA2ACallOf } from "../../pii/a2a-call-mask.js";
+import { recordDtosOf } from "../../pii/record-dtos.js";
+import type { RecordNamesDeps } from "../../pii/sensitive-names.js";
 
 /**
  * The records a child that ended keeps of its own run (#263, #395, #1586): from its state and from what its
@@ -72,25 +73,19 @@ type Own = Partial<ReturnType<typeof ownRecordsOf>>;
 
 /**
  * The one mask of a record's own data, for a root's history record and for a child's ended record alike: the scope's
- * and outdated values' values and each action's and A2A call's `input` and `output` with the `sensitive` fields of
- * `graph`'s DTOs and of its A2A peers' contract DTOs (`recordDtosOf`, review-014 B2) through the stored field mask of
- * `pii`. Without a PII runtime every such field is its placeholder.
+ * and outdated values' values and each action's `input` and `output` with the `sensitive` fields of `graph`'s DTOs and of
+ * its A2A peers' contract DTOs (`recordDtosOf`, review-014 B2) through the stored field mask of `pii`; each A2A call by
+ * its agent's contract and by the fields' names (`maskedA2ACallOf`, #1763). Without a PII runtime every such field is its placeholder.
  */
 export function maskedOwnRecords<T extends Own>(
-  deps: {
-    readonly graph: { readonly dtos: ReadonlyMap<string, DtoClass> };
-    readonly pii?: PiiRuntime | undefined;
-  },
+  deps: RecordNamesDeps & { readonly pii?: PiiRuntime | undefined },
   own: T,
   tenantId: string,
 ): T {
   const mask = storedFieldMask(deps.pii);
   const summaryScope = summaryScopeOf(deps, tenantId);
-  const hideBy =
-    (dtos: ReadonlyMap<string, DtoClass>) =>
-    (value: unknown): unknown =>
-      maskedSensitiveValue(dtos, value, mask, summaryScope);
-  const hide = hideBy(recordDtosOf(deps.graph));
+  const dtos = recordDtosOf(deps.graph);
+  const hide = (value: unknown): unknown => maskedSensitiveValue(dtos, value, mask, summaryScope);
   const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),
@@ -102,21 +97,6 @@ export function maskedOwnRecords<T extends Own>(
     input: hide(call.input),
     ...("output" in call ? { output: hide(call.output) } : {}),
   });
-  // an A2A call is masked by its own agent's contract, side by side; an agent of no known contract is hidden whole (review-014 B2)
-  const sideOf = (agent: string, side: CallSide): ((value: unknown) => unknown) => {
-    const dtos = callDtosOf(deps.graph, agent, side);
-    // what a kept call holds in place of its data when no remembered contract names its agent
-    return dtos === undefined ? () => "<hidden: no contract of this A2A agent>" : hideBy(dtos);
-  };
-  const a2aFieldsOf = <
-    V extends { readonly agent: string; readonly input: unknown; readonly output?: unknown },
-  >(
-    call: V,
-  ): V => ({
-    ...call,
-    input: sideOf(call.agent, "input")(call.input),
-    ...("output" in call ? { output: sideOf(call.agent, "output")(call.output) } : {}),
-  });
   return {
     ...own,
     ...(own.scope === undefined ? {} : { scope: own.scope.map(valueOf) }),
@@ -124,7 +104,9 @@ export function maskedOwnRecords<T extends Own>(
       ? {}
       : { outdatedValues: own.outdatedValues.map(valueOf) }),
     ...(own.actionCalls === undefined ? {} : { actionCalls: own.actionCalls.map(fieldsOf) }),
-    ...(own.a2aCalls === undefined ? {} : { a2aCalls: own.a2aCalls.map(a2aFieldsOf) }),
+    ...(own.a2aCalls === undefined
+      ? {}
+      : { a2aCalls: own.a2aCalls.map(maskedA2ACallOf(deps, tenantId)) }),
   };
 }
 
@@ -134,7 +116,11 @@ export const maskedOwnOf = (
   own: ReturnType<typeof ownRecordsOf>,
 ): ReturnType<typeof ownRecordsOf> =>
   maskedOwnRecords(
-    { graph: child.records.graph, pii: child.stored?.pii },
+    {
+      graph: child.records.graph,
+      pii: child.stored?.pii,
+      contexts: child.stored?.contexts,
+    },
     own,
     // a child belongs to its root's tenant: the step that records it runs in it
     currentTenantId(),

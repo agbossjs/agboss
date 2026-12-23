@@ -1,3 +1,5 @@
+import { holdErrorOf } from "../../../app/hold-reason.js";
+import { assertStepNotHeld } from "../../context/step-hold.js";
 import { inComponent } from "../../../app/effect-guard.js";
 import { handedOverOf, handedOverReason, recordedHandOver } from "../../../app/handed-over.js";
 import { assertUndoing, enteredUndo } from "./undo-lease.js";
@@ -178,12 +180,16 @@ async function ranUndo(
         racedWith(Promise.resolve(instance.execute(input)), expired),
       ),
     );
+    // an undo that caught a hold itself undid nothing it can vouch for
+    assertStepNotHeld();
     await reportNodeEvent((base) => site.observer?.onActionEnd({ ...base, name, output: update }));
   } catch (thrown) {
     // a fenced write (#471) is a hand-over, never a failed undo: the instance that holds the lease
     // runs it again
     const handedOver = handedOverOf(thrown, undefined);
     if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Compensation);
+    // a hold (#1763): the entry stays open, its undo runs once the hold is lifted
+    if (holdErrorOf(thrown) !== undefined) throw thrown;
     error = errorRecordOf(thrown);
   }
   const status = error === undefined ? CompensationStatus.Compensated : CompensationStatus.Failed;

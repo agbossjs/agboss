@@ -18,6 +18,8 @@ export default defineConfig({
       // #1401, #1458: the sealed checkpoint, and the hold of a tree whose checkpoint no key opens or whose input is missing
       "tests/app/{sealed-checkpointer,sealed-checkpointer-units,checkpoint-readable,framework-hold}.test.ts",
       "tests/pii/held-checkpoint.test.ts",
+      // #1763: an outbound call no key opens, whoever catches its error
+      "tests/app/{step-hold-units,unsealed-call-hold}.test.ts",
       "tests/graph/agent-loop/approval-sealed.test.ts",
       "tests/flow/runtime/{required-input-hold,restored-values,restored-values-shapes,hold-errors}.test.ts",
       "tests/app/{lift-hold,hold-commands}.test.ts",

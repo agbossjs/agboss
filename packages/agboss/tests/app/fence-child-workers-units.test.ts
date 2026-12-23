@@ -110,7 +110,7 @@ interface Setup {
     findByTenantIdAndExecutionId: ReturnType<typeof vi.fn>;
     saveIfAbsent: ReturnType<typeof vi.fn>;
   };
-  readonly leases: { tryHold: ReturnType<typeof vi.fn> };
+  readonly leases: { tryHold: ReturnType<typeof vi.fn>; pauseOf: ReturnType<typeof vi.fn> };
   readonly log: { warn: ReturnType<typeof vi.fn> };
   readonly interruption: AbortController;
 }
@@ -126,6 +126,8 @@ function setup(options: { capacity?: unknown; held?: unknown[] } = {}) {
   };
   const held = options.held ?? [];
   const leases = {
+    // no pause and no hold on any tree
+    pauseOf: vi.fn(() => Promise.resolve({})),
     tryHold: vi.fn((_tree: unknown, _take: unknown) => Promise.resolve(held.shift())),
   };
   const log = { warn: vi.fn() };
@@ -636,6 +638,30 @@ describe("#1366: a running child's reclaim", () => {
     await turn();
 
     expect(s.queue.saveIfAbsent).not.toHaveBeenCalled();
+  });
+
+  it("#1763 a child of a tree the framework holds: no lease asked for, until the hold is lifted or cannot be read", async () => {
+    const held = lease();
+    const s = setup({ held: [held] });
+    s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
+    s.leases.pauseOf.mockResolvedValue({ hold: { reason: "checkpoint-unreadable" } });
+    s.start();
+    await until(() => s.sleeps.length === 1);
+
+    remoteChildSignals.running(running);
+    await until(() => s.leases.pauseOf.mock.calls.length === 1);
+    await turn();
+    await turn();
+
+    expect(s.leases.pauseOf).toHaveBeenCalledWith({
+      tenantId: running.tenantId,
+      rootExecutionId: running.rootExecutionId,
+    });
+    expect(s.leases.tryHold).not.toHaveBeenCalled();
+
+    s.leases.pauseOf.mockRejectedValue(new Error("the store is down"));
+    remoteChildSignals.running(running);
+    await until(() => s.leases.tryHold.mock.calls.length === 1);
   });
 
   it("the claim moved on since the take: the lease goes back, never held unused", async () => {

@@ -1,5 +1,5 @@
 import { Command } from "../../langchain-adapter/graph.js";
-import type { HeldExecutionLease } from "../execution-leases.js";
+import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
 import { leasedDeps, leasedGraphDeps } from "../tree-ends.js";
 import { runIdOf, type RunContext } from "../../core/run-context.js";
 import { executionGraphOf, type ExecutionGraph } from "../../flow/runtime/build.js";
@@ -22,7 +22,7 @@ import type { PiiRuntime } from "../../pii/runtime.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { drainRun } from "../../run/execute.js";
-import { failedPassOf } from "./queued-child-failure.js";
+import { failedPassOf, heldChildTree } from "./queued-child-failure.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
 import { piiKeysOf } from "../../run/stream-config.js";
@@ -193,9 +193,11 @@ export async function streamed(
 export interface QueuedChildParts {
   readonly registry: ChildRegistry;
   readonly serde: Parameters<typeof decodedRun>[0];
+  /** Where a child's hold is raised on its tree (#1763). */
+  readonly leases: ExecutionLeases;
 }
 
-/** Runs one claimed child pass under `lease`; `undefined` when handed over (row stays `Running`). */
+/** Runs one claimed child pass under `lease`; `undefined` when handed over or its tree is held (row stays `Running`). */
 export async function runQueuedChild(
   parts: QueuedChildParts,
   row: QueuedChildExecution,
@@ -225,6 +227,7 @@ export async function runQueuedChild(
     const finished = last === undefined ? undefined : { ...claimed, last };
     return { end: { status: ExecutionRecordStatus.Answered }, finished };
   } catch (error) {
+    if (await heldChildTree(parts, error, signal, claimed)) return undefined;
     return failedPassOf(error, signal, { claimed, context });
   }
 }

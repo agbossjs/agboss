@@ -151,6 +151,7 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   checkpointUnreadable: z.literal(true).optional(),
   auditLog: z.array(StoredAuditEvent).optional(),
   outboundCalls: z.array(StoredOutboundCall).optional(),
+  outboundCallsUnreadable: z.literal(true).optional(),
   feedback: z.array(StoredFeedback),
   anomalies: z.array(StoredAnomaly),
   steers: z.array(StoredSteer).optional(),

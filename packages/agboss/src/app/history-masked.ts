@@ -1,7 +1,5 @@
 import { currentAuditEventOf } from "../infrastructure/execution-audit-log.repository.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
-import { unsealErrorOf } from "./hold-reason.js";
-import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.js";
 import { keptCallOf } from "./outbound-call-masks.js";
 import type { ExecutionHistoryKeeper } from "./app-deps-parts.js";
 import { maskedTreeRecordOf, treeMasksFor } from "./record-masks.js";
@@ -9,22 +7,24 @@ import type { AppDeps } from "./app-deps.js";
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 /**
- * The tree's calls that left the system; none — said in the log — when no key opens one of them (#1763): the execution
+ * The tree's calls that left the system; none — marked on the record and said in the log — when no key opens one of them (#1763): the execution
  * still ends with its record, as it does when its checkpoint cannot be opened (#1458), and nothing sealed is kept as a call's text.
  */
 async function openedCallsOf(
-  deps: Pick<AppDeps, "log">,
+  root: AppDeps,
   keeper: ExecutionHistoryKeeper,
   { tenantId, executionId }: ExecutionHistoryRecord,
-): Promise<readonly OutboundCallRecord[] | undefined> {
-  try {
-    return await keeper.outboundCalls?.findAllByTenantIdAndRootExecutionId(tenantId, executionId);
-  } catch (error) {
-    if (unsealErrorOf(error) === undefined) throw error;
-    const text = `the history of execution ${executionId} is kept without its outbound calls: the application's PII secret does not open them`;
-    deps.log.warn("execution-history.failed", text, { executionId, tenantId });
-    return undefined;
-  }
+): Promise<Pick<ExecutionHistoryRecord, "outboundCalls" | "outboundCallsUnreadable">> {
+  const calls = await keeper.outboundCalls?.findAllByTenantIdAndRootExecutionId(
+    tenantId,
+    executionId,
+  );
+  if (calls === undefined) return {};
+  if (!calls.some((call) => call.unreadable))
+    return { outboundCalls: calls.map(keptCallOf([root])) };
+  const text = `the history of execution ${executionId} is kept without its outbound calls: the application's PII secret does not open them`;
+  root.log.warn("execution-history.failed", text, { executionId, tenantId });
+  return { outboundCallsUnreadable: true };
 }
 
 /** The tree's record with the pauses its tree resolved, masked like its traces. */
@@ -44,7 +44,7 @@ export async function maskedRecordOf(
     children: withChildPauses(record.children, answers),
     // its calls that left the system (#505), their sensitive fields hidden (#1763), masked with the record: results and
     // failure texts too
-    ...(calls === undefined ? {} : { outboundCalls: calls.map(keptCallOf([deps])) }),
+    ...calls,
   };
   // the mask keeps the shape: every string masked, the contexts' sensitive fields hidden — the
   // root's own by its mask, each child's part by its chain's (#1150)

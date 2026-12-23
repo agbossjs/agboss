@@ -7,10 +7,11 @@ import { describe, expect, it, vi } from "vitest";
 import { keptCallOf, operatorCallOf } from "../../src/app/outbound-call-masks.js";
 import { maskedRecordOf } from "../../src/app/history-masked.js";
 import type { TreeDeps } from "../../src/app/record-masks.js";
-import { CheckpointUnsealError, UnsealReason } from "../../src/app/sealed-checkpointer.js";
-import { Text } from "../../src/dto/index.js";
+import { File, FileDto, Integer, Nested, Text } from "../../src/dto/index.js";
 import type { DtoClass } from "../../src/dto/types.js";
-import { OutboundCallStatus, PiiAction } from "../../src/index.js";
+import { OutboundCallStatus, PiiAction, Tool } from "../../src/index.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
+import type { Class } from "../../src/components/injection.js";
 import type { OutboundCallRecord } from "../../src/infrastructure/outbound-call-record.js";
 import type { ObservabilityMask } from "../../src/pii/observability-mask.js";
 import { rememberPeerDtos, type PeerContract } from "../../src/pii/record-dtos.js";
@@ -19,6 +20,7 @@ import { asFixture } from "../helpers/as-fixture.js";
 const CARD = "4111-1111-1111-1111";
 const PIN = "pin-9731";
 const HIDDEN = "<hidden: no contract of this A2A agent>";
+const HIDDEN_FAILURE = "<hidden: it may quote a sensitive field>";
 
 class CardAskDto {
   @Text({ prompt: "what to charge" })
@@ -26,6 +28,11 @@ class CardAskDto {
 
   @Text({ prompt: "the card number", sensitive: PiiAction.mask() })
   cardNumber!: string;
+}
+
+class PlainDto {
+  @Text({ prompt: "a note" })
+  note!: string;
 }
 
 class CardReplyDto {
@@ -37,6 +44,43 @@ class CardReplyDto {
 class SecretTextDto {
   @Text({ prompt: "a secret text", sensitive: PiiAction.mask() })
   text!: string;
+}
+
+/** An order whose amount a policy may have rewritten into a text. */
+class PaidOrderDto {
+  @Integer({ prompt: "the amount" })
+  amount!: number;
+
+  @Nested(CardReplyDto, { prompt: "the card's secret" })
+  secret!: CardReplyDto;
+
+  @Text({ prompt: "the iban", sensitive: PiiAction.mask({ keepLast: 4 }) })
+  iban!: string;
+}
+
+/** The same field name as `PaidOrderDto`'s, hidden whole. */
+class RefundDto {
+  @Text({ prompt: "the iban", sensitive: PiiAction.mask() })
+  iban!: string;
+}
+
+class PhotoDto {
+  @File({ prompt: "a photo" })
+  photo!: FileDto;
+}
+
+@Tool({
+  name: "look-up-tool",
+  description: "Looks a card up",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  input: CardAskDto,
+  output: CardReplyDto,
+})
+class LookUpTool {
+  execute(): Promise<CardReplyDto> {
+    return Promise.resolve({ pin: PIN });
+  }
 }
 
 /** A mask of one word, as a policy's would be. */
@@ -56,17 +100,31 @@ const workflowOf = (
     readonly dtos?: readonly DtoClass[];
     readonly peers?: readonly PeerContract[];
     readonly word?: string;
+    readonly tools?: readonly Class[];
+    readonly contexts?: readonly [DtoClass];
   } = {},
 ): TreeDeps => {
   const graph = {
     type: Object,
-    nodes: new Map(),
+    nodes: new Map(
+      parts.tools === undefined
+        ? []
+        : [
+            [
+              "agent",
+              { declaration: { kind: ComponentKind.Agent, options: { tools: parts.tools } } },
+            ],
+          ],
+    ),
     dtos: new Map((parts.dtos ?? []).map((dto) => [dto.name, dto])),
   };
   if (parts.peers !== undefined) rememberPeerDtos(graph, parts.peers);
   return asFixture<TreeDeps>({
     config: { name },
     graph,
+    ...(parts.contexts === undefined
+      ? {}
+      : { contexts: { tenantContext: parts.contexts[0], executionContext: PhotoDto } }),
     ...(parts.word === undefined
       ? {}
       : { pii: { observability: wordMask(parts.word), fieldKey: "field-key" } }),
@@ -212,6 +270,115 @@ describe("#1763: any other call as it is kept", () => {
   });
 });
 
+describe("#1763: a value that is not, strictly, one of the DTOs", () => {
+  const kept = keptCallOf([workflowOf("desk-workflow", { dtos: [PaidOrderDto] })]);
+  const shownOf = (request: unknown, by = kept): unknown =>
+    JSON.parse(by(callOf({ request: JSON.stringify(request) })).request);
+
+  it.each([
+    [
+      "a field a policy has already rewritten",
+      { amount: "<amount>", secret: { pin: PIN }, iban: "IL62-0108-0000-1234" },
+      { amount: "<amount>", secret: { pin: "<pin>" }, iban: "•••• 1234" },
+    ],
+    ["a missing field", { iban: "IL62-0108-0000-1234" }, { iban: "•••• 1234" }],
+    ["a field of its own", { id: 7, pin: PIN }, { id: 7, pin: "<pin>" }],
+    ["a sensitive field that holds an object", { pin: { digits: PIN } }, { pin: "<pin>" }],
+    ["no value", { pin: null, id: 7 }, { pin: null, id: 7 }],
+  ])("%s: its sensitive fields are hidden by their names", (_, request, shown) => {
+    expect(shownOf({ orders: [request] })).toEqual({ orders: [shown] });
+  });
+
+  it("a name two DTOs hide differently is hidden by the stronger, whichever is first", () => {
+    for (const dtos of [
+      [PaidOrderDto, RefundDto],
+      [RefundDto, PaidOrderDto],
+    ])
+      expect(
+        shownOf({ iban: "1234" }, keptCallOf([workflowOf("desk-workflow", { dtos })])),
+      ).toEqual({ iban: "<iban>" });
+  });
+
+  it("the fields of its agents' tools and of its contexts count too", () => {
+    const workflow = workflowOf("desk-workflow", { tools: [LookUpTool], contexts: [RefundDto] });
+
+    expect(
+      shownOf({ cardNumber: CARD, pin: PIN, iban: "1234", id: 7 }, keptCallOf([workflow])),
+    ).toEqual({ cardNumber: "<card-number>", pin: "<pin>", iban: "<iban>", id: 7 });
+  });
+
+  it("an A2A message's other members and a part that does not fit its contract too", () => {
+    const of = keptCallOf([workflowOf("desk-workflow", { peers: [PEER], dtos: [PaidOrderDto] })]);
+    const message = { metadata: { pin: PIN }, parts: [{ data: { card: { cardNumber: CARD } } }] };
+    const shown = of(accept([{ data: { pin: PIN } }], { message: JSON.stringify(message) }));
+
+    expect(partsShown(shown)).toEqual([{ data: { pin: "<pin>" } }]);
+    expect(JSON.parse((JSON.parse(shown.result ?? "") as { message: string }).message)).toEqual({
+      metadata: { pin: "<pin>" },
+      parts: [{ data: { card: { cardNumber: "<card-number>" } } }],
+    });
+  });
+});
+
+describe("#1763: the text of a failed call's error", () => {
+  const failure = { name: "PaymentError", code: "payments.refused", message: `no such ${CARD}` };
+  const failed = (parts: Partial<OutboundCallRecord> = {}) =>
+    callOf({ status: OutboundCallStatus.Failed, failure, ...parts });
+  const hidden = { ...failure, message: HIDDEN_FAILURE };
+
+  it("is hidden where the request holds a sensitive field, at any depth, its name and code kept", async () => {
+    const roots = [workflowOf("desk-workflow", { dtos: [CardAskDto] })];
+
+    for (const asked of [{ cardNumber: CARD }, { order: [{ payer: { cardNumber: 7 } }] }]) {
+      const call = failed({ request: JSON.stringify(asked) });
+      expect(keptCallOf(roots)(call).failure).toEqual(hidden);
+      expect((await operatorCallOf(roots)(call)).failure).toEqual(hidden);
+    }
+  });
+
+  it("of an A2A call is hidden where its message holds such a field, or its contract declares one", () => {
+    const given = failed(accept([{ data: { cardNumber: CARD } }]));
+    const asked = failed(accept([{ data: { note: "x" } }]));
+    const plain = [{ agent: "desk-agent", input: PlainDto }];
+    const typed = [{ agent: "desk-agent", input: PlainDto, output: CardReplyDto }];
+    const shownBy = (peers: readonly PeerContract[], call: OutboundCallRecord) =>
+      keptCallOf([workflowOf("desk-workflow", { dtos: [CardAskDto], peers })])(call).failure;
+
+    expect(shownBy(plain, given)).toEqual(hidden);
+    expect(shownBy(plain, asked)).toEqual(failure);
+    expect(shownBy(typed, asked)).toEqual(hidden);
+  });
+
+  it("is hidden for an A2A agent no contract names", () => {
+    const of = keptCallOf([workflowOf("desk-workflow", { peers: [] })]);
+
+    expect(
+      of({ ...accept([]), ...failed({ target: "desk-agent" }), name: "a2a.desk-agent" }),
+    ).toMatchObject({
+      failure: hidden,
+    });
+  });
+
+  it("is masked by the policies where the request holds no sensitive field; a file is none", async () => {
+    const roots = [workflowOf("desk-workflow", { dtos: [PhotoDto], word: "such" })];
+
+    expect(keptCallOf(roots)(failed()).failure).toEqual(failure);
+    expect((await operatorCallOf(roots)(failed())).failure).toEqual({
+      ...failure,
+      message: `no <word> ${CARD}`,
+    });
+  });
+
+  it("an erased one stays empty, a call that did not fail has none", async () => {
+    const roots = [workflowOf("desk-workflow", { dtos: [CardAskDto] })];
+    const erased = { ...failure, message: "" };
+    const call = failed({ failure: erased, request: JSON.stringify({ cardNumber: CARD }) });
+
+    expect((await operatorCallOf(roots)(call)).failure).toEqual(erased);
+    expect(await operatorCallOf(roots)(callOf())).not.toHaveProperty("failure");
+  });
+});
+
 describe("#1763: whose DTOs and policies an operator's read goes by", () => {
   const roots = [
     workflowOf("desk-workflow", { peers: [PEER], word: "alpha" }),
@@ -255,21 +422,26 @@ describe("#1763: whose DTOs and policies an operator's read goes by", () => {
 });
 
 describe("#1763: a history record whose calls no key opens", () => {
-  const recordWith = (failure: Error) => {
+  const recordWith = (read: () => Promise<unknown>) => {
     const warn = vi.fn();
     const deps = { ...workflowOf("desk-workflow"), log: { warn } };
     const keeper = {
       answers: { findPauseAnswersByTenantIdAndRootExecutionId: () => Promise.resolve([]) },
-      outboundCalls: { findAllByTenantIdAndRootExecutionId: () => Promise.reject(failure) },
+      outboundCalls: { findAllByTenantIdAndRootExecutionId: read },
     };
     const record = { tenantId: "default", executionId: "execution-1", children: [], pauses: [] };
     return { warn, saved: maskedRecordOf(deps as never, keeper as never, record as never) };
   };
 
-  it("is kept without them, said in the log", async () => {
-    const { warn, saved } = recordWith(new CheckpointUnsealError({ reason: UnsealReason.KeyLost }));
+  it("is kept without them, marked so, said in the log", async () => {
+    const { warn, saved } = recordWith(() =>
+      Promise.resolve([callOf(), callOf({ unreadable: true })]),
+    );
 
-    expect(await saved).toMatchObject({ executionId: "execution-1" });
+    expect(await saved).toMatchObject({
+      executionId: "execution-1",
+      outboundCallsUnreadable: true,
+    });
     expect(await saved).not.toHaveProperty("outboundCalls");
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "execution-history.failed",
@@ -279,7 +451,7 @@ describe("#1763: a history record whose calls no key opens", () => {
   });
 
   it("any other failure of the store is the record's own", async () => {
-    const { warn, saved } = recordWith(new Error("the store is down"));
+    const { warn, saved } = recordWith(() => Promise.reject(new Error("the store is down")));
 
     await expect(saved).rejects.toThrow("the store is down");
     expect(warn).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 import { errorRecordOf } from "../core/error-record.js";
 import { interruptFencedOf } from "./handed-over.js";
-import {} from "./lease-lost.js";
+import { unsealErrorOf } from "./hold-reason.js";
+import { keepStepHold } from "../flow/context/step-hold.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
 import { parsedStoredJson } from "../infrastructure/stored-step.js";
@@ -200,11 +201,14 @@ export function replayed<TRequest, TResult>(
 
 /**
  * A refusal by the tree's cancel (#909) is told (`Cancelled`: no intent or attempt was made) and
- * stops the tree as cancelled through the lease the step runs under; any other error as it is.
+ * stops the tree as cancelled through the lease the step runs under; an intent no key opens (#1763) is kept as the
+ * step's hold, whoever catches it; any other error as it is.
  */
 export const cancelledBy =
   <TRequest, TResult>(run: CallRun<TRequest, TResult>) =>
   async (error: unknown): Promise<never> => {
+    const unsealed = unsealErrorOf(error);
+    if (unsealed !== undefined) keepStepHold(unsealed);
     const cancelled = interruptFencedOf(error);
     if (cancelled !== undefined) {
       told(run, OutboundCallEventOutcome.Cancelled, [OutboundCallStatus.Pending, 0]);

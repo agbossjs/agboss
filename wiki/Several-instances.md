@@ -730,12 +730,19 @@ same on every attempt, replay and holder.
   lists PII policies is refused before anything is stored (`OutboundCallError.Unmasked`,
   `outbound-call.unmasked`); a failure's text is stored `[redacted]` there.
 - **Sealed at rest** (#1763). A policy masks by pattern; a DTO's `sensitive` field — an A2A peer's contract's among them — may
-  hold what no pattern finds. With `@DatabaseStorage({ piiSecret })` the stored `request` and `result` are sealed whole
-  (AES-256-GCM, bound to the call's tenant, tree and name; the text columns stay as they are, no migration). The framework
+  hold what no pattern finds. With `@DatabaseStorage({ piiSecret })` the stored `request`, `result` and `failure.message` are sealed whole
+  (AES-256-GCM, bound to the call's tenant, tree, name and idempotency key; the text columns stay as they are, no migration). The framework
   opens them for a replay and a `reconcile`; a kept record, `app.outboundCallsOf` and `app.pendingOutboundCallsOf` show
-  the workflow's and its peers' sensitive fields as placeholders, then mask by the workflow's policies. A call recorded in
+  as a placeholder every field named like a `sensitive` one of the workflow's DTOs, its tools', its contexts' or its peers' —
+  by name, at any depth, also in a request that is no DTO's value — then mask by the workflow's policies. The text of a
+  failed call's error may quote the request: when that holds such a field, or the A2A agent's contract declares one, it is
+  shown as `<hidden: it may quote a sensitive field>`, its `name` and `code` as they are. A call recorded in
   plain JSON by an earlier version is read as it is. A sealed call that neither `piiSecret` nor `previousPiiSecret` opens is
-  refused (`checkpoint.unseal-failed`), never sent again or replayed: restore the key.
+  never sent again or replayed: its execution is **held** (`isHeld`, `holdReason: "checkpoint-unreadable"`,
+  [ADR-0040](ADR-0040-A-tree-that-cannot-be-continued-is-held-not-failed)). `CheckpointUnsealError` is no failure to handle:
+  no `.onError`, tool answer, undo, join or parent takes it, and a component that catches it can make no other
+  `Idempotency` call and ends held all the same. Restore the key, then `app.liftHold`: the stored answer is replayed. An
+  operator's reads show such a call with `unreadable: true`, its texts replaced, the other calls as they are.
 - **Limits:** the call's `maxPayloadSize` (default `kilobytes(64)`), `timeout` (required, at most 24 hours: one attempt, from its start) and `ttl` (required) — a stored request or
   result above `maxPayloadSize` is `OutboundCallError.PayloadTooLarge`
   (`outbound-call.payload-too-large`): a request is neither recorded nor sent; a result leaves the

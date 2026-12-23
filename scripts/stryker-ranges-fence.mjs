@@ -39,6 +39,9 @@ export function fenceCheckpointShard() {
       // #1458: the framework's hold of a tree that cannot be continued, and what raises it (a step that must not run)
       "src/app/{framework-hold,restored-check,checkpoint-readable,hold-reason}.ts",
       "src/flow/runtime/{hold-errors,restored-values}.ts",
+      // #1763: the error of a sealed value no key opens, and the hold a step keeps whoever catches it
+      "src/core/unseal-error.ts",
+      "src/flow/context/{frame-hold,step-hold}.ts",
       // #1458: the lift of a hold, crash-safe (lift_at latched, each pause shifted once per epoch, then cleared), and the bulk cancel
       "src/app/{hold-commands,hold-changes}.ts",
     ],

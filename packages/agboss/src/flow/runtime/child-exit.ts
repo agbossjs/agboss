@@ -1,3 +1,4 @@
+import { holdErrorOf } from "../../app/hold-reason.js";
 import { StepError } from "../../core/error-families/step-errors.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
@@ -118,16 +119,22 @@ function withSpend(error: LimitError, spent: readonly UsageRecord[]): LimitError
 export const isRecordedAs = (error: unknown, code: string): error is RecordedError =>
   error instanceof RecordedError && error.record.lineage.includes(code);
 
-/** What a child that threw `error` gives its parent; a pause or a hand-over rises as it is. */
+/** Throws on what is no failure of the child: a pause, a hand-over, and a hold (#1458, #1763), which is the whole tree's. */
+function assertOwnFailure(error: unknown, signal: AbortSignal): void {
+  if (isGraphInterrupt(error)) throw error;
+  const handedOver = handedOverOf(error, signal);
+  if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Child);
+  if (holdErrorOf(error) !== undefined) throw error;
+}
+
+/** What a child that threw `error` gives its parent; a pause, a hand-over or a hold rises as it is. */
 export function childFailureOf(
   error: unknown,
   child: EndedChild,
   spent: readonly UsageRecord[],
   signal: AbortSignal,
 ): ChildFailure {
-  if (isGraphInterrupt(error)) throw error;
-  const handedOver = handedOverOf(error, signal);
-  if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Child);
+  assertOwnFailure(error, signal);
   const usage = [...spent, ...unrecordedSpendOf(error)];
   if (signal.aborted || isExecutionCancelled(error)) {
     const cancelled = isExecutionCancelled(error)

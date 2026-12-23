@@ -45,7 +45,7 @@ const maskedCalls = (graph: object, calls: readonly object[]): readonly unknown[
 
 describe("B2: A2A contract DTOs of one shape", () => {
   it("two peers: each call is masked by its own agent's contract, not the first class of that shape", () => {
-    const graph = { dtos: new Map() };
+    const graph = { nodes: new Map(), dtos: new Map() };
     rememberPeerDtos(graph, [
       { agent: "beta-a2a-agent", input: BetaDto, output: BetaDto },
       { agent: "alpha-a2a-agent", input: AlphaDto, output: AlphaDto },
@@ -58,7 +58,7 @@ describe("B2: A2A contract DTOs of one shape", () => {
   });
 
   it("one peer: its input is masked as its input DTO, its output as its output DTO", () => {
-    const graph = { dtos: new Map() };
+    const graph = { nodes: new Map(), dtos: new Map() };
     rememberPeerDtos(graph, [{ agent: "mixed-a2a-agent", input: BetaDto, output: AlphaDto }]);
 
     expect(maskedCalls(graph, [call("mixed-a2a-agent")])).toMatchObject([
@@ -67,7 +67,7 @@ describe("B2: A2A contract DTOs of one shape", () => {
   });
 
   it("a call of an agent no remembered contract names is hidden whole", () => {
-    const graph = { dtos: new Map() };
+    const graph = { nodes: new Map(), dtos: new Map() };
     rememberPeerDtos(graph, [{ agent: "alpha-a2a-agent", input: AlphaDto, output: AlphaDto }]);
 
     const [hidden] = maskedCalls(graph, [call("stranger-a2a-agent")]);

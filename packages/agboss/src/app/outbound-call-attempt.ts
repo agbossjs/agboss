@@ -1,3 +1,4 @@
+import { assertStepNotHeld } from "../flow/context/step-hold.js";
 import { sentInSpan } from "./outbound-call-span.js";
 import { definedOf } from "../infrastructure/clock.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
@@ -101,6 +102,8 @@ export async function sendNow<TRequest, TResult>(
   const stepSignal = run.frame.execution.signal;
   const timedOut = attemptTimeoutOf(run, attemptEnd);
   const signal = AbortSignal.any([stepSignal, attemptEnd.signal]);
+  // nothing leaves once another call of the step met a hold (#1763)
+  assertStepNotHeld();
   // nothing leaves after the holder's fence (#533): checked on its monotonic clock right before
   lease.assertHeld();
   let answer: TResult;

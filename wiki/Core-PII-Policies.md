@@ -112,9 +112,10 @@ rule or a `sensitive: PiiAction.tokenize()` field with no key to make its token 
 `[pii.secret-required]`; no storage, not even the built-in `InMemoryDatabaseStorage`, supplies one (`testWith` has a fixed test key, refused under `NODE_ENV=production`), and
 nothing tokenizes by a key of the instance (the built-in `WorkflowStartTextDto.author` is `mask()`).
 The rule reads the DTOs of an A2A peer's contract too (#1763): an `@A2AAgent` a workflow reaches whose `input` or `output` has a
-`sensitive` field needs `piiSecret` as a DTO of the flow does. With a `piiSecret` the request and the result of every
+`sensitive` field needs `piiSecret` as a DTO of the flow does. With a `piiSecret` the request, the result and the error text of every
 outbound call are sealed in the store, and a kept record, `app.outboundCallsOf` and `app.pendingOutboundCallsOf` show those
-fields as their placeholders.
+fields as their placeholders, found by their names, and hide the error text of a failed call that may quote one. A peer the
+project's code builds itself (`new PeerAgent()` inside a class, in no `deps` or `providers`) is not found by the rule.
 Rotating a key: name the old one as `previousSecret` / `previousPiiSecret`, and a value a thread has
 already tokenized under it keeps its token, so a resumed execution shows the model one token per
 value; the token map is in the checkpoint, so every old token still reveals. The `Logger` a

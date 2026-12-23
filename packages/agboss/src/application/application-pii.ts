@@ -8,9 +8,9 @@ import type { ModelDetection } from "../pii/runtime-policy.js";
 import { resolveListed } from "./application-container.js";
 import { applicationPseudonymKeysOf, type ApplicationKeySource } from "../pii/application-key.js";
 import { recordDtosOf } from "../pii/record-dtos.js";
+import { toolDtosOf } from "../pii/sensitive-names.js";
 import { policiesTokenizing, tokenizeFieldsOf } from "../pii/tokenize-use.js";
 import type { DtoClass } from "../dto/types.js";
-import { toolDtosOf } from "./start-log.js";
 import { newPiiKey } from "../pii/tokens.js";
 import type { AssembledApplication } from "./assemble.js";
 import { variableOfSecretRef } from "../environments/secret.js";
@@ -39,7 +39,7 @@ export const piiDtosOf = (assembled: AssembledApplication): readonly DtoClass[] 
   assembled.executionContext,
   ...assembled.workflows.flatMap((workflow) => [
     ...recordDtosOf(workflow.graph).values(),
-    ...toolDtosOf(workflow),
+    ...toolDtosOf(workflow.graph),
   ]),
 ];
 

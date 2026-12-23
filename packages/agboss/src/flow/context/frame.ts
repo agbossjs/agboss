@@ -3,6 +3,7 @@ import type { InterruptReason } from "../../app/interrupt-types.js";
 import type { LimitError } from "../../core/error-families/limit-errors.js";
 import { interruptCleanups, type InterruptCleanups } from "./interrupt-cleanup.js";
 import { interruptedOf, withReport } from "./frame-interrupt.js";
+import { assertNoHold, heldEndOf, type StepHold } from "./frame-hold.js";
 import type { FingerprintKeys } from "../../infrastructure/fenced-effect-key.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { registerSpanTraceSource } from "../../core/diagnostics/span-trace.js";
@@ -200,6 +201,8 @@ export interface Frame extends FrameSpec {
   readonly isClosed: () => boolean;
   /** `executionContext.onInterrupted` (#1341b): cleanups run only if this frame's step is interrupted. */
   readonly interrupts: InterruptCleanups;
+  /** The hold the step met (#1763), shared by the frames of its tree opened inside it. */
+  readonly hold: StepHold;
 }
 
 const storage = new AsyncLocalStorage<Frame>();
@@ -213,6 +216,15 @@ registerSpanTraceSource(() => {
 /** The frame the current async context runs in; `undefined` outside any execution. */
 export const currentFrame = (): Frame | undefined => storage.getStore();
 
+/** The hold of the open frame a frame of `execution` is opened in (#1763); none outside its tree. */
+function openHoldOf(execution: ExecutionFacts): StepHold | undefined {
+  const outer = currentFrame();
+  if (outer === undefined || outer.isClosed()) return undefined;
+  const isSameTree =
+    rootFactsOf(outer.execution).executionId === rootFactsOf(execution).executionId;
+  return isSameTree ? outer.hold : undefined;
+}
+
 /** Runs `work` in a new frame, closed when `work` settles (also when it throws or pauses). */
 export async function runInFrame<TResult>(
   spec: FrameSpec,
@@ -221,17 +233,19 @@ export async function runInFrame<TResult>(
   let closed = false;
   const interrupts = interruptCleanups();
   const services = spec.services ?? {};
-  const frame: Frame = { ...spec, services, isClosed: () => closed, interrupts };
+  const hold = openHoldOf(spec.execution) ?? {};
+  const frame: Frame = { ...spec, services, isClosed: () => closed, interrupts, hold };
   const { signal } = spec.execution;
   const interrupted = interruptedOf(interrupts, services, signal);
   return storage.run(frame, async () => {
     try {
       const result = await work();
       if (signal.aborted) await interrupted();
+      else assertNoHold(hold);
       return result;
     } catch (error) {
       await interrupted(error);
-      throw error;
+      throw heldEndOf(hold, error, signal);
     } finally {
       closed = true;
     }

@@ -12,8 +12,10 @@ import {
   Action,
   Application,
   ExecutionStatus,
+  Idempotency,
   OutboundCallRepository,
   OutboundCallStatus,
+  OutboundRecovery,
   PiiAction,
   Ttl,
   Workflow,
@@ -27,6 +29,7 @@ import { historyRecordsOf, openExecutionHistory } from "../../src/internal.js";
 import type { ExecutionHistoryRecord } from "../../src/stores/index.js";
 import { A2AAgent, A2AClient } from "../../src/a2a/index.js";
 import { Text, WorkflowStartTextDto } from "../../src/dto/index.js";
+import { executionHistoryRecordOfJson } from "../../src/infrastructure/stored-history.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { days, hours, seconds, usd } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -63,6 +66,12 @@ const agent = new SdkAgent({
   },
 });
 
+/** What a payment gateway refuses the charge with, when it is asked. */
+const refusing: { text: string | undefined } = { text: undefined };
+
+/** Whether the action gives the peer a field its contract does not have. */
+const extra = { isGiven: false };
+
 @A2AAgent({
   name: "sealed-desk-agent",
   url: AGENT_URL,
@@ -85,13 +94,34 @@ const answers: unknown[] = [];
   effect: "at-least-once",
   reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
-  deps: [SealedDeskAgent],
+  deps: [SealedDeskAgent, Idempotency],
 })
 class SealedChargeAction {
-  constructor(private readonly peer: SealedDeskAgent) {}
+  constructor(
+    private readonly peer: SealedDeskAgent,
+    private readonly idempotency: Idempotency,
+  ) {}
 
   async execute({ message }: { readonly message: Tracked<WorkflowStartTextDto> }): Promise<void> {
-    const ask = { text: message.text, cardNumber: CARD };
+    // one field more than the peer's contract has, when a test asks for it: the call is made, the field never sent
+    const ask = {
+      text: message.text,
+      cardNumber: CARD,
+      ...(extra.isGiven ? { orderId: "42" } : {}),
+    };
+    const { text } = refusing;
+    if (text !== undefined)
+      await this.idempotency.sendOnce({
+        name: "pay",
+        target: "gateway",
+        operation: "charge",
+        request: ask,
+        timeout: seconds(5),
+        ttl: hours(48),
+        send: () => Promise.reject(new Error(text)),
+        isDefiniteFailure: () => true,
+        recovery: OutboundRecovery.permanentLookup(() => Promise.reject(new Error("not asked"))),
+      });
     answers.push(await this.peer.execute(ask, { key: "charge" }));
     // the same call again in the step: replayed from the stored result
     answers.push(await this.peer.execute(ask, { key: "charge" }));
@@ -195,6 +225,8 @@ async function keptRecordsOf(file: string): Promise<readonly ExecutionHistoryRec
 
 beforeEach(() => {
   answers.length = 0;
+  refusing.text = undefined;
+  extra.isGiven = false;
   agent.received.length = 0;
   agent.loseSendAnswers = 0;
 });
@@ -236,6 +268,11 @@ describe("#1763: an A2A call's raw request and result", () => {
 
     const [record, ...more] = await keptRecordsOf("answered.db");
     expect(more).toEqual([]);
+    // the mark of a record whose calls no key opened is read back from a store's JSON (spec-014 L4 r2)
+    const marked = { ...record, outboundCallsUnreadable: true };
+    expect(executionHistoryRecordOfJson(JSON.parse(JSON.stringify(marked)))).toMatchObject({
+      outboundCallsUnreadable: true,
+    });
     expectClear(JSON.stringify(record));
     expect(record).toMatchObject({
       outboundCalls: [
@@ -263,5 +300,47 @@ describe("#1763: an A2A call's raw request and result", () => {
     const rows = rowsOf("pending.db");
     expect(rows).toHaveLength(1);
     expectClear(rows[0]);
+  });
+
+  it("a gateway's refusal that quotes the request: sealed in the row, hidden in the history and in app.outboundCallsOf", async () => {
+    refusing.text = `invalid cardNumber ${CARD}`;
+    const app = await started("refused.db");
+    try {
+      await expect(execute(app, SealedStart, { text: "charge 10 USD" })).rejects.toThrow();
+      const { rootExecutionId } = JSON.parse(rowsOf("refused.db")[0] ?? "") as OutboundCallRecord;
+
+      const tree = { tenantId: "default", rootExecutionId };
+      const store = app.resolve(OutboundCallRepository);
+      const [open] = await store.findAllByTenantIdAndRootExecutionId("default", rootExecutionId);
+      expect(open?.failure?.message).toContain(CARD);
+
+      const shown = await app.outboundCallsOf(tree);
+      expect(shown).toMatchObject([{ status: OutboundCallStatus.Failed }]);
+      expectClear(JSON.stringify(shown));
+    } finally {
+      await app.close();
+    }
+    const rows = rowsOf("refused.db");
+    expect(rows).toHaveLength(1);
+    expectClear(rows[0]);
+    const [record] = await keptRecordsOf("refused.db");
+    expect(record?.outboundCalls).toHaveLength(1);
+    expectClear(JSON.stringify(record?.outboundCalls));
+  });
+
+  it("an input one field wider than the peer's contract: the card is in no part of the kept record", async () => {
+    extra.isGiven = true;
+    const app = await started("wider.db");
+    try {
+      const output = await execute(app, SealedStart, { text: "charge 10 USD" });
+      expect(output.status).toBe(ExecutionStatus.Finished);
+    } finally {
+      await app.close();
+    }
+    const [record] = await keptRecordsOf("wider.db");
+
+    expectClear(JSON.stringify(record));
+    const input = { text: "charge 10 USD", cardNumber: "<card-number>", orderId: "42" };
+    expect(record?.a2aCalls?.[0]).toMatchObject({ input, output: { pin: "<pin>" } });
   });
 });

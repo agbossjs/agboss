@@ -1,3 +1,4 @@
+import { holdErrorOf } from "../../../app/hold-reason.js";
 import { StepError } from "../../../core/error-families/step-errors.js";
 import { LimitError } from "../../../core/error-families/limit-errors.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
@@ -57,6 +58,8 @@ export function passThroughStops(
 ): void {
   const handedOver = handedOverOf(error, config?.signal);
   if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Branch);
+  // a hold (#1458, #1763): the branch runs again once it is lifted, so it is no branch that failed
+  if (holdErrorOf(error) !== undefined) throw error;
   if (executionSignalOf(config, runId).aborted || config?.signal?.aborted === true)
     throw new ExecutionCancelledError({
       message: "the execution was cancelled during a parallel launch",

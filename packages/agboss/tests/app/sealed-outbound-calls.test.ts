@@ -26,6 +26,11 @@ const CARD = "4111-1111-1111-1111";
 const PIN = "pin-9731";
 const REQUEST = JSON.stringify({ cardNumber: CARD });
 const RESULT = JSON.stringify({ pin: PIN });
+const FAILURE = {
+  name: "PaymentError",
+  code: "payments.refused",
+  message: `card ${CARD} was refused`,
+};
 const CURRENT: SealKeys = { key: "key-a" };
 
 function world() {
@@ -127,6 +132,68 @@ describe("#1763: what the store holds and what a read gives", () => {
   });
 });
 
+describe("#1763: the text of a failed call's error", () => {
+  /** A failed call of `execution-1`, sealed under the current key. */
+  async function failed() {
+    const it = world();
+    const key = keyOf(await leaseOf(it));
+    const calls = it.sealing();
+    await calls.saveIfAbsent(key, intentOf(key, { request: REQUEST }));
+    expect(await calls.markFailed(key, "owner-1", FAILURE, null)).toBe(true);
+    return { ...it, key, calls };
+  }
+
+  it("rests sealed, its name and code as they are, and is read as recorded", async () => {
+    const { calls, key, rows } = await failed();
+
+    expect(JSON.stringify(rows())).not.toContain(CARD);
+    expect(rows()[0]?.failure).toMatchObject({ name: FAILURE.name, code: FAILURE.code });
+    const status = OutboundCallStatus.Failed;
+    const page = await calls.findAllByTenantIdAndStatus({ tenantId: "default", status, limit: 10 });
+    for (const read of [await calls.findByKey(key), (await treeOf(calls))[0], page.items[0]])
+      expect(read?.failure).toEqual(FAILURE);
+  });
+
+  it("is bound to its own place and to its row; an erased one reads empty", async () => {
+    const { calls, key, tampered } = await failed();
+    tampered(({ request }) => ({ failure: { ...FAILURE, message: request } }));
+    expect((await refusalOf(calls.findByKey(key))).cause).toMatchObject({ fields: "failure" });
+    tampered(() => ({ failure: { ...FAILURE, message: "" } }));
+    expect((await calls.findByKey(key))?.failure).toEqual({ ...FAILURE, message: "" });
+  });
+
+  it("one recorded in clear is read as it is; no key any more writes it in clear", async () => {
+    const it = world();
+    const key = keyOf(await leaseOf(it));
+    const plain = new SealingOutboundCallsRepository(it.store, undefined);
+    await plain.saveIfAbsent(key, intentOf(key, { request: REQUEST }));
+    expect(await plain.markFailed(key, "owner-1", FAILURE, null)).toBe(true);
+
+    expect(it.rows()[0]?.failure).toEqual(FAILURE);
+    expect((await it.sealing().findByKey(key))?.failure).toEqual(FAILURE);
+  });
+
+  it("a failure of no recorded call, or of an attempt another owner has, changes nothing", async () => {
+    const it = world();
+    const key = keyOf(await leaseOf(it));
+    const calls = it.sealing();
+
+    expect(await calls.markFailed(key, "owner-1", FAILURE, null)).toBe(false);
+    await calls.saveIfAbsent(key, intentOf(key, { request: REQUEST }));
+    expect(await calls.markFailed(key, "owner-2", FAILURE, null)).toBe(false);
+    expect(await calls.findByKey(key)).not.toHaveProperty("failure");
+  });
+
+  it("a call sealed under another key names what could not be opened", async () => {
+    const { sealing, key } = await failed();
+    const error = await refusalOf(sealing({ key: "key-b" }).findByKey(key));
+
+    expect(error.message).toBe(
+      "an outbound call could not be unsealed (key-lost): the application's PII secret does not open it",
+    );
+  });
+});
+
 describe("#1763: the keys", () => {
   it("a rotation opens what the previous key sealed and writes under the current one", async () => {
     const { sealing, key, lease } = await completed({ key: "key-old" });
@@ -143,17 +210,49 @@ describe("#1763: the keys", () => {
     const lost = sealing({ key: "key-b", previousKey: "key-c" });
     const status = OutboundCallStatus.Completed;
 
-    for (const read of [
-      lost.findByKey(key),
-      treeOf(lost),
-      lost.findAllByTenantIdAndStatus({ tenantId: "default", status, limit: 10 }),
-    ]) {
-      const error = await refusalOf(read);
-      expect(error.reason).toBe(UnsealReason.KeyLost);
-      expect(error.cause).toMatchObject({ record: "outbound call record", fields: "request" });
-      expect(`${error.message}${String(error.cause)}`).not.toContain(CARD);
-      expect(holdReasonOf(error)).toBe(HoldReason.CheckpointUnreadable);
+    const error = await refusalOf(lost.findByKey(key));
+    expect(error.reason).toBe(UnsealReason.KeyLost);
+    expect(error.cause).toMatchObject({ record: "outbound call record", fields: "request" });
+    expect(`${error.message}${String(error.cause)}`).not.toContain(CARD);
+    expect(holdReasonOf(error)).toBe(HoldReason.CheckpointUnreadable);
+    // a listing is read by people: the row is there, marked, with nothing sealed in it
+    const page = await lost.findAllByTenantIdAndStatus({ tenantId: "default", status, limit: 10 });
+    for (const [listed] of [await treeOf(lost), page.items]) {
+      expect(listed).toMatchObject({ unreadable: true, target: "payments", status });
+      expect(listed?.request).toMatch(/^<unreadable: /u);
+      expect(listed?.result).toBe(listed?.request);
+      expect(listed).not.toHaveProperty("failure");
     }
+  });
+
+  it("one row that no key opens hides no other of the listing", async () => {
+    const { sealing, lease, key } = await completed({ key: "key-lost" });
+    const calls = sealing();
+    const next = keyOf(lease, "charge", "execution-1:charge-action:2");
+    await calls.saveIfAbsent(next, intentOf(next, { request: REQUEST }));
+    await calls.markFailed(next, "owner-1", FAILURE, null);
+
+    const [lost, open] = await treeOf(calls);
+    expect(lost).toMatchObject({ unreadable: true, name: key.name });
+    expect(open).toMatchObject({ request: REQUEST, failure: FAILURE });
+    expect(open).not.toHaveProperty("unreadable");
+    const [first, second] = await treeOf(sealing({ key: "key-lost" }));
+    expect(first).toMatchObject({ result: RESULT });
+    expect(second?.failure).toMatchObject({ code: FAILURE.code });
+    expect(second?.failure?.message).toMatch(/^<unreadable: /u);
+  });
+
+  it("with no key, a text that looks like an envelope is read back as it was written", async () => {
+    const it = world();
+    const key = keyOf(await leaseOf(it));
+    const plain = new SealingOutboundCallsRepository(it.store, undefined);
+    const request = JSON.stringify({ "$agboss-sealed": 1, d: "a user's own" });
+    const result = JSON.stringify({ "$agboss-sealed": 0, plain: "a user's own" });
+    await plain.saveIfAbsent(key, intentOf(key, { request }));
+    await plain.markCompleted(key, "owner-1", result, null);
+
+    for (const calls of [plain, it.sealing()])
+      expect(await calls.findByKey(key)).toMatchObject({ request, result });
   });
 
   it("no key any more: a sealed call is refused, a plain one written and read as it is", async () => {
@@ -174,6 +273,7 @@ describe("#1763: what a seal is bound to", () => {
     ["another tree", { rootExecutionId: "execution-2" }],
     ["another call's name", { name: "refund" }],
     ["another tenant", { tenantId: "acme" }],
+    ["another step's idempotency key", { idempotencyKey: "execution-1:charge-action:9:charge" }],
   ])("a row moved to %s does not open", async (_, change) => {
     const { calls, key, tampered } = await completed();
     tampered(() => change);

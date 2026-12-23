@@ -178,6 +178,13 @@ class Workers implements ChildWorkers {
     return !remoteChildSignals.isClaiming(key);
   }
 
+  async #isTreeHeld({ tenantId, rootExecutionId }: QueuedChildExecution): Promise<boolean> {
+    const marks = await this.parts.leases
+      .pauseOf({ tenantId, rootExecutionId })
+      .catch(() => undefined);
+    return marks?.hold !== undefined;
+  }
+
   async #reclaim(row: QueuedChildExecution): Promise<void> {
     const { tenantId, executionId } = row;
     const key = treeKeyOf(tenantId, executionId);
@@ -188,6 +195,8 @@ class Workers implements ChildWorkers {
         .findByTenantIdAndExecutionId(tenantId, executionId)
         .catch(() => undefined);
       if (!isSameRunningClaim(current, row)) return;
+      // a tree the framework holds (#1763) runs no child: its worker would meet the same hold again at once
+      if (await this.#isTreeHeld(current)) return;
       const tree = { tenantId, rootExecutionId: executionId };
       const take = childTakeOf(this.parts.queue, current, true);
       const lease = await this.parts.leases.tryHold(tree, take);

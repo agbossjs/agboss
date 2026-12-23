@@ -13,6 +13,7 @@ import { startLine } from "../flow/runtime/history.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { tokenFieldMask } from "./field-masks.js";
 import type { PiiRuntime } from "./runtime.js";
+import type { RecordNamesDeps } from "./sensitive-names.js";
 import type { PiiTokenMap } from "./tokens.js";
 
 /**
@@ -86,6 +87,8 @@ export function maskedFinishOutput(
 export interface FinalOutputDeps {
   readonly graph: Pick<RuntimeGraph, "nodes">;
   readonly pii?: PiiRuntime | undefined;
+  /** The run's contexts: their classes' `sensitive` fields are hidden by name in its A2A calls (#1763). */
+  readonly contexts?: RecordNamesDeps["contexts"];
 }
 
 /** A finish's output as a record, an event or a stored state keeps it, under the workflow's own key. */

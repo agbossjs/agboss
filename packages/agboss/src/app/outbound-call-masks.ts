@@ -1,25 +1,33 @@
-import { FileDto } from "../dto/standard/file.js";
-import { maskedDtoValue, type FieldMask } from "../dto/redact.js";
 import type { OutboundCallRecord } from "../infrastructure/outbound-call-record.js";
 import { shownCallOf } from "../infrastructure/fenced-effect-key.js";
-import { maskedSensitiveValue, storedFieldMask } from "../pii/final-output-mask.js";
+import { storedFieldMask } from "../pii/final-output-mask.js";
 import { NO_OBSERVABILITY_MASK } from "../pii/observability-mask.js";
 import { parsedJson } from "../pii/parsed-json.js";
-import { callDtosOf, ownDtosOf, recordDtosOf, type CallSide } from "../pii/record-dtos.js";
+import {
+  contractDtosOf,
+  HIDDEN_CALL,
+  mayQuoteContract,
+  type CallSide,
+} from "../pii/record-dtos.js";
+import {
+  HIDDEN_ERROR_TEXT,
+  hiddenByName,
+  holdsNamed,
+  recordNamesOf,
+} from "../pii/sensitive-names.js";
 import { treeDepsOf, type TreeDeps } from "./record-masks.js";
 
 /**
  * What an operator's read and a kept record show of a call that left the system (#1763): its request and result with
- * the `sensitive` fields of the calling workflow's DTOs — an A2A peer's contract among them — hidden, then masked by
- * that workflow's observability policies. The store seals both texts; what leaves the framework is masked, since the
- * intent's own mask knows the policies only, not the fields.
+ * every field named like a `sensitive` one of the calling workflow's DTOs — an A2A peer's contract, its tools' and its
+ * contexts' among them — hidden, then masked by that workflow's observability policies. By name, not by class: the
+ * project's code builds what a call sends and the policies rewrite it before it is stored, so it may be no DTO's value.
+ * The text of a failed call's error is hidden whole where the request holds such a field, or the A2A agent's contract
+ * declares one: it may quote it.
  */
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** What a kept call shows in place of a message when no known contract names its agent. */
-const HIDDEN = "<hidden: no contract of this A2A agent>";
 
 /** Whether the call is an accept of the A2A client of `call.target` (`callNameOf`). */
 const isA2ACall = (call: OutboundCallRecord): boolean => {
@@ -27,40 +35,26 @@ const isA2ACall = (call: OutboundCallRecord): boolean => {
   return call.name === name || call.name.startsWith(`${name}.`);
 };
 
-/** What hides the sensitive fields of one side of an A2A call's message parts. */
-function partHiderOf(
-  deps: TreeDeps,
-  agent: string,
-  side: CallSide,
-  mask: FieldMask,
-): ((part: unknown) => unknown) | undefined {
-  const dtos = callDtosOf(deps.graph, agent, side);
-  if (dtos === undefined) return undefined;
-  const own = ownDtosOf(deps.graph, agent, side);
-  // its own contract's fields by name first: a part may hold less than the DTO (its files are parts of their own)
-  const byName = (value: unknown): unknown =>
-    own.reduce((shown, dto) => maskedDtoValue(dto, shown, mask, FileDto), value);
-  const hidden = (value: unknown): unknown => maskedSensitiveValue(dtos, byName(value), mask);
-  return (part) => {
-    if (!isRecord(part)) return part;
-    if ("data" in part) return { ...part, data: hidden(part.data) };
-    // a text part is the `text` of a DTO that holds nothing else
-    return "text" in part ? Object.assign({}, part, hidden({ text: part.text })) : part;
-  };
-}
+/** Whether a contract `deps`' workflow knows names the agent an A2A call went to. */
+const knowsAgent = ({ graph }: TreeDeps, call: OutboundCallRecord): boolean =>
+  contractDtosOf(graph, call.target, "input") !== undefined;
 
-/** `text`, the JSON of a list of parts or of a message that holds one, with each part through `hide`. */
-function hiddenParts(text: unknown, hide: ((part: unknown) => unknown) | undefined): unknown {
-  if (hide === undefined || typeof text !== "string") return HIDDEN;
-  const wire = parsedJson(text)?.value;
-  if (Array.isArray(wire)) return JSON.stringify(wire.map(hide));
-  if (isRecord(wire) && Array.isArray(wire.parts))
-    return JSON.stringify({ ...wire, parts: wire.parts.map(hide) });
-  return HIDDEN;
+/** `text`, the JSON of a list of parts or of a message that holds one, through `hide`; anything else is hidden whole. */
+function hiddenParts(text: unknown, hide: (value: unknown) => unknown): unknown {
+  const wire = typeof text === "string" ? parsedJson(text)?.value : undefined;
+  const isMessage = Array.isArray(wire) || (isRecord(wire) && Array.isArray(wire.parts));
+  return isMessage ? JSON.stringify(hide(wire)) : HIDDEN_CALL;
 }
 
 /** The member of an A2A call's stored request and result that holds a message as JSON text. */
 const MESSAGE_OF: Readonly<Record<CallSide, string>> = { input: "parts", output: "message" };
+
+/** What a call asked, an A2A message's parts read from the JSON text they are kept as. */
+function requestOf(call: OutboundCallRecord): unknown {
+  const value = parsedJson(call.request)?.value;
+  const parts = isRecord(value) ? value[MESSAGE_OF.input] : undefined;
+  return typeof parts === "string" ? [value, parsedJson(parts)?.value] : value;
+}
 
 /** `text`, one side of the call as stored, with its sensitive fields hidden as `deps`' workflow declares them. */
 function hiddenText(
@@ -72,13 +66,30 @@ function hiddenText(
   const parsed = parsedJson(text);
   if (parsed === undefined) return text;
   const mask = storedFieldMask(deps.pii);
+  const hide = (value: unknown): unknown => hiddenByName(recordNamesOf(deps), value, mask);
   const { value } = parsed;
   const member = MESSAGE_OF[side];
   if (isA2ACall(call) && isRecord(value) && member in value) {
-    const hide = partHiderOf(deps, call.target, side, mask);
-    return JSON.stringify({ ...value, [member]: hiddenParts(value[member], hide) });
+    const message = knowsAgent(deps, call) ? hiddenParts(value[member], hide) : HIDDEN_CALL;
+    return JSON.stringify({ ...value, [member]: message });
   }
-  return JSON.stringify(maskedSensitiveValue(recordDtosOf(deps.graph), value, mask));
+  return JSON.stringify(hide(value));
+}
+
+/** Whether the text of `call`'s error may quote a field `deps`' workflow declares sensitive. */
+const mayQuoteSensitive = (deps: TreeDeps, call: OutboundCallRecord): boolean =>
+  (isA2ACall(call) && mayQuoteContract(deps.graph, call.target)) ||
+  holdsNamed(recordNamesOf(deps), requestOf(call));
+
+/** The error of a failed call: its text hidden whole when it may quote what `callers` declare sensitive. */
+function hiddenFailure(
+  callers: readonly TreeDeps[],
+  call: OutboundCallRecord,
+): Pick<OutboundCallRecord, "failure"> {
+  const { failure } = call;
+  if (failure === undefined) return {};
+  const isHidden = failure.message !== "" && callers.some((deps) => mayQuoteSensitive(deps, call));
+  return { failure: isHidden ? { ...failure, message: HIDDEN_ERROR_TEXT } : failure };
 }
 
 /**
@@ -90,12 +101,10 @@ function callersOf(all: readonly TreeDeps[], workflow: string): readonly TreeDep
   return named.length === 0 ? all : named;
 }
 
-/** `call` with the sensitive fields of its request and result hidden, as `callers` declare them. */
+/** `call` with what its request, its result and its error's text hold of the sensitive fields hidden, as `callers` declare them. */
 function hiddenBy(callers: readonly TreeDeps[], call: OutboundCallRecord): OutboundCallRecord {
   // an A2A call: by those whose contracts name its agent; by all when none does, which hides its message whole
-  const known = callers.filter(
-    ({ graph }) => callDtosOf(graph, call.target, "input") !== undefined,
-  );
+  const known = callers.filter((deps) => knowsAgent(deps, call));
   const by = isA2ACall(call) && known.length > 0 ? known : callers;
   const hide = (side: CallSide, text: string): string =>
     by.reduce((shown, deps) => hiddenText(deps, call, side, shown), text);
@@ -103,6 +112,7 @@ function hiddenBy(callers: readonly TreeDeps[], call: OutboundCallRecord): Outbo
     ...call,
     request: hide("input", call.request),
     ...(call.result === undefined ? {} : { result: hide("output", call.result) }),
+    ...hiddenFailure(by, call),
   };
 }
 
@@ -133,11 +143,14 @@ export function operatorCallOf(
       for (const mask of masks) shown = await mask.traceData(shown);
       return String(shown);
     };
-    const request = await masked(call.request);
+    const { result, failure } = call;
     return {
       ...call,
-      request,
-      ...(call.result === undefined ? {} : { result: await masked(call.result) }),
+      request: await masked(call.request),
+      ...(result === undefined ? {} : { result: await masked(result) }),
+      ...(failure === undefined
+        ? {}
+        : { failure: { ...failure, message: await masked(failure.message) } }),
     };
   };
 }

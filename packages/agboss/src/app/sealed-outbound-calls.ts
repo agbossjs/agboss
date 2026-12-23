@@ -13,45 +13,50 @@ import {
   type OutboundCallStatusQuery,
 } from "../infrastructure/outbound-call.repository.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
-import { parsedJson } from "../pii/parsed-json.js";
+import { envelopeOf, MARK, PLAIN, plainOf, unreadableCallOf } from "./outbound-call-envelope.js";
 import type { Page } from "./page.js";
 import { CheckpointUnsealError, UnsealReason, type SealKeys } from "./sealed-checkpointer.js";
 import { fronts } from "./store-call-bound.js";
 
-/** What a sealed text is bound to: its call's row, and which of its two texts it is. */
-interface SealSite extends Pick<OutboundCallRecord, "tenantId" | "rootExecutionId" | "name"> {
-  readonly part: "request" | "result";
+/** What a sealed text is bound to: its call's row, and which of its texts it is. */
+interface SealSite extends Pick<
+  OutboundCallRecord,
+  "tenantId" | "rootExecutionId" | "name" | "idempotencyKey"
+> {
+  readonly part: "request" | "result" | "failure";
 }
 
-/** The member that marks a stored text as an envelope: `{"$agboss-sealed":1,"d":"…"}`. */
-const MARK = "$agboss-sealed";
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
 /** The site as JSON, so no two sites read as one text. */
 const aadOf = (site: SealSite): Buffer =>
-  Buffer.from(JSON.stringify([site.tenantId, site.rootExecutionId, site.name, site.part]));
-
-/** The envelope `text` is, or `undefined` for a text that is none: a call recorded before calls were sealed. */
-function envelopeOf(text: string): object | undefined {
-  const value = parsedJson(text)?.value;
-  return typeof value === "object" && value !== null && MARK in value ? value : undefined;
-}
+  Buffer.from(
+    JSON.stringify([
+      site.tenantId,
+      site.rootExecutionId,
+      site.name,
+      site.idempotencyKey,
+      site.part,
+    ]),
+  );
 
 const refused = (site: SealSite, reason: UnsealReason): CheckpointUnsealError =>
   new CheckpointUnsealError({
     reason,
+    subject: "an outbound call",
     // what could not be opened, by name: never its text, never a key
     cause: new StoreError.UnreadableRecord({ record: "outbound call record", fields: site.part }),
   });
 
 /**
- * The application's outbound calls sealed at rest (#1763): with a `piiSecret` each call's `request` and `result` are
- * AES-256-GCM under the key derived for them (`PiiKeyPurpose.OutboundCallSeal`), bound to the call's tenant, tree and
- * name, before they reach the store — any `OutboundCallRepository`, which keeps them in the text columns it has. They
+ * The application's outbound calls sealed at rest (#1763): with a `piiSecret` each call's `request`, `result` and
+ * `failure.message` — an error's text often quotes the request — are AES-256-GCM under the key derived for them (`PiiKeyPurpose.OutboundCallSeal`), bound to the call's tenant, tree,
+ * name and idempotency key, before they reach the store — any `OutboundCallRepository`, which keeps them in the text columns it has. They
  * are opened on every read, with the current key, then the previous one. A plain text (a call recorded before they
- * were sealed) reads as it is; an envelope neither key opens — or, with no `piiSecret` any more, any envelope — is a
- * `CheckpointUnsealError`, never handed on as if it were the call's request or result.
+ * were sealed) reads as it is; an envelope neither key opens — or, with no `piiSecret` any more, any envelope — is never
+ * handed on as if it were the call's request, result or error: `findByKey`, which decides whether a call is made, throws
+ * a `CheckpointUnsealError`; a listing marks that row `unreadable` and shows the others.
  */
 export class SealingOutboundCallsRepository extends OutboundCallRepository {
   /** The keys a read tries, the one a write seals under first; none: nothing is sealed. */
@@ -85,6 +90,7 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
       tenantId,
       rootExecutionId: intent.rootExecutionId,
       name,
+      idempotencyKey: intent.idempotencyKey,
       part: "request",
     };
     return this.calls.saveIfAbsent(key, { ...intent, request: this.#sealed(site, intent.request) });
@@ -98,31 +104,26 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     return this.calls.markPending(key, expected, claim);
   }
 
-  /**
-   * The result is bound to the tree of the row, which under a business key another execution may have recorded: read
-   * first. A row's tree never changes, and an attempt is owned in one row only, so the compare-and-set still decides.
-   */
   async markCompleted(
     key: EffectKey,
     attemptOwner: string,
     result: string,
     expiresAt: Date | null,
   ): Promise<boolean> {
-    if (this.#keys.length === 0)
-      return this.calls.markCompleted(key, attemptOwner, result, expiresAt);
-    const found = await this.calls.findByKey(key);
-    if (found === undefined) return false;
-    const sealed = this.#sealed({ ...found, part: "result" }, result);
+    const sealed = await this.#sealedEnd(key, "result", result);
+    if (sealed === undefined) return false;
     return this.calls.markCompleted(key, attemptOwner, sealed, expiresAt);
   }
 
-  markFailed(
+  async markFailed(
     key: EffectKey,
     attemptOwner: string,
     failure: OutboundCallFailure,
     expiresAt: Date | null,
   ): Promise<boolean> {
-    return this.calls.markFailed(key, attemptOwner, failure, expiresAt);
+    const message = await this.#sealedEnd(key, "failure", failure.message);
+    if (message === undefined) return false;
+    return this.calls.markFailed(key, attemptOwner, { ...failure, message }, expiresAt);
   }
 
   async findAllByTenantIdAndRootExecutionId(
@@ -130,14 +131,14 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     rootExecutionId: string,
   ): Promise<readonly OutboundCallRecord[]> {
     const found = await this.calls.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId);
-    return found.map((record) => this.#opened(record));
+    return found.map((record) => this.#listed(record));
   }
 
   async findAllByTenantIdAndStatus(
     query: OutboundCallStatusQuery,
   ): Promise<Page<OutboundCallRecord>> {
     const page = await this.calls.findAllByTenantIdAndStatus(query);
-    return { ...page, items: page.items.map((record) => this.#opened(record)) };
+    return { ...page, items: page.items.map((record) => this.#listed(record)) };
   }
 
   deleteExpired(now: Date): Promise<number> {
@@ -148,9 +149,24 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     return this.calls.leaseStateOf(lease);
   }
 
+  /**
+   * What an attempt ended with, sealed; `undefined` when no call is recorded under `key`. It is bound to the tree of the
+   * row, which under a business key another execution may have recorded: read first. A row's tree never changes, and an
+   * attempt is owned in one row only, so the store's compare-and-set still decides.
+   */
+  async #sealedEnd(
+    key: EffectKey,
+    part: SealSite["part"],
+    text: string,
+  ): Promise<string | undefined> {
+    if (this.#keys.length === 0) return plainOf(text);
+    const found = await this.calls.findByKey(key);
+    return found === undefined ? undefined : this.#sealed({ ...found, part }, text);
+  }
+
   #sealed(site: SealSite, text: string): string {
     const [current] = this.#keys;
-    if (current === undefined) return text;
+    if (current === undefined) return plainOf(text);
     const iv = randomBytes(IV_BYTES);
     const cipher = createCipheriv("aes-256-gcm", current, iv);
     cipher.setAAD(aadOf(site));
@@ -158,20 +174,40 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     return JSON.stringify({ [MARK]: 1, d: sealed.toString("base64") });
   }
 
+  /** A row of a listing: one that no key opens hides no other from an operator. */
+  #listed(record: OutboundCallRecord): OutboundCallRecord {
+    try {
+      return this.#opened(record);
+    } catch (error) {
+      if (error instanceof CheckpointUnsealError) return unreadableCallOf(record);
+      throw error;
+    }
+  }
+
   #opened(record: OutboundCallRecord): OutboundCallRecord {
-    const { request, result } = record;
+    const { request, result, failure } = record;
     return {
       ...record,
       request: this.#open({ ...record, part: "request" }, request),
       ...(result === undefined
         ? {}
         : { result: this.#open({ ...record, part: "result" }, result) }),
+      ...(failure === undefined
+        ? {}
+        : {
+            failure: {
+              ...failure,
+              message: this.#open({ ...record, part: "failure" }, failure.message),
+            },
+          }),
     };
   }
 
   #open(site: SealSite, stored: string): string {
     const envelope = envelopeOf(stored);
     if (envelope === undefined) return stored;
+    const plain: unknown = Reflect.get(envelope, "plain");
+    if (Reflect.get(envelope, MARK) === PLAIN && typeof plain === "string") return plain;
     const sealed: unknown = Reflect.get(envelope, "d");
     if (typeof sealed !== "string") throw refused(site, UnsealReason.Malformed);
     const raw = Buffer.from(sealed, "base64");
