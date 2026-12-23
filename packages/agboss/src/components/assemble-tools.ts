@@ -6,6 +6,7 @@ import { checkToolData } from "./runtime.js";
 import type { McpServerClient, ServerTools } from "./mcp-client.js";
 import type { ComponentOptions } from "./component-options.js";
 import type { Class, Token } from "./injection.js";
+import type { DtoClass } from "../dto/types.js";
 import { componentOf, requireComponent } from "./metadata.js";
 import { depsOf } from "./container/container.js";
 import type { ProviderModule } from "./container/registrations.js";
@@ -90,12 +91,8 @@ export function toolsOf(bundle: WorkflowMeta, agents: readonly AgentMeta[]): Too
   };
 }
 
-/**
- * The `@McpServer` classes reachable from `roots` through their `deps` (and those of what they
- * reach), in the order found: a tool, an action or a service that lists a server in its `deps`
- * is what makes the workflow connect it.
- */
-export function mcpServerClassesOf(
+/** `roots`, the modules' listed providers and the classes they reach through their `deps`, in the order found. */
+export function reachedClassesOf(
   roots: readonly Class[],
   modules: readonly ProviderModule[],
 ): readonly Class[] {
@@ -108,8 +105,31 @@ export function mcpServerClassesOf(
       if (typeof dep === "function") reached.add(dep);
     }
   }
-  return [...reached].filter((cls) => componentOf(cls)?.kind === "mcp-server");
+  return [...reached];
 }
+
+/** The `@McpServer` classes among `classes`. */
+export const mcpServersIn = (classes: readonly Class[]): readonly Class[] =>
+  classes.filter((cls) => componentOf(cls)?.kind === "mcp-server");
+
+/**
+ * The `@McpServer` classes reachable from `roots` through their `deps` (and those of what they
+ * reach), in the order found: a tool, an action or a service that lists a server in its `deps`
+ * is what makes the workflow connect it.
+ */
+export const mcpServerClassesOf = (
+  roots: readonly Class[],
+  modules: readonly ProviderModule[],
+): readonly Class[] => mcpServersIn(reachedClassesOf(roots, modules));
+
+/** The contract DTOs (`input`, `output`) of the `@A2AAgent` classes among `classes` (review-014 B2). */
+export const a2aContractDtosOf = (classes: readonly Class[]): readonly DtoClass[] =>
+  classes.flatMap((cls) => {
+    const meta = componentOf(cls);
+    if (meta?.kind !== "a2a-agent") return [];
+    const { input, output } = meta.meta;
+    return [input, output].filter((dto) => dto !== undefined);
+  });
 
 /** The workflow's MCP servers, their facades and instances. */
 export function mcpOf(servers: readonly Class[], options: ComponentOptions): Mcp {

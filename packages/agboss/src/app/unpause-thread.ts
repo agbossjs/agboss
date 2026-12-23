@@ -65,7 +65,11 @@ export async function unpauseThread(
     tenantId: thread.tenantId,
     startedVersion: record.configVersion ?? deps.config.version,
   };
-  const call = { ...options, ownerId: caller.ownerId };
+  // review-014 A1: an operator's `anyOwner` call moves the tree as its owner, as resume / recovery / expiry do
+  const ownerId = caller.anyOwner
+    ? (await deps.turns.threadOwner(deps.config.name, thread.tenantId, threadId))?.owner
+    : caller.ownerId;
+  const call = { ...options, ownerId };
   const result = await moves.unpaused(state, call, {
     ownerId: caller.audit,
     // kept in the status history: masked by the workflow's PII policy

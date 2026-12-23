@@ -10,6 +10,7 @@ import {
 import type { EndedChild } from "./child-exit.js";
 import type { DtoClass } from "../../dto/types.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
+import { recordDtosOf } from "../../pii/record-dtos.js";
 
 /**
  * The records a child that ended keeps of its own run (#263, #395, #1586): from its state and from what its
@@ -72,7 +73,8 @@ type Own = Partial<ReturnType<typeof ownRecordsOf>>;
 /**
  * The one mask of a record's own data, for a root's history record and for a child's ended record alike: the scope's
  * and outdated values' values and each action's and A2A call's `input` and `output` with the `sensitive` fields of
- * `graph`'s DTOs through the stored field mask of `pii`. Without a PII runtime every such field is its placeholder.
+ * `graph`'s DTOs and of its A2A peers' contract DTOs (`recordDtosOf`, review-014 B2) through the stored field mask of
+ * `pii`. Without a PII runtime every such field is its placeholder.
  */
 export function maskedOwnRecords<T extends Own>(
   deps: {
@@ -85,7 +87,7 @@ export function maskedOwnRecords<T extends Own>(
   const mask = storedFieldMask(deps.pii);
   const summaryScope = summaryScopeOf(deps, tenantId);
   const hide = (value: unknown): unknown =>
-    maskedSensitiveValue(deps.graph.dtos, value, mask, summaryScope);
+    maskedSensitiveValue(recordDtosOf(deps.graph), value, mask, summaryScope);
   const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),
