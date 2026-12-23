@@ -1,0 +1,284 @@
+/**
+ * #1619 AC1 and AC2: the secrets of a `defineEnv` that a cloud store holds, bound with `configureSecrets` in a profile or
+ * `@Application({ secrets })`, fetched when the application starts and kept fresh while it runs.
+ */
+import { describe, expect, it } from "vitest";
+import { configureSecrets, defineEnv, env, secret, type SecretOverrides } from "../../src/index.js";
+import { ConfigError } from "../../src/core/error-families/config-errors.js";
+import type { SecretDriver } from "../../src/cloud/secret-driver.js";
+import type { SecretSourceProvider } from "../../src/environments/secret-runtime.js";
+import { startSecretRotation } from "../../src/application/secret-rotation.js";
+import { mergedSecrets } from "../../src/environments/overrides.js";
+import { processEnvWith, resolveEnv } from "../../src/environments/define-env.js";
+import { builtApplicationOf } from "../../src/application/create-app.js";
+import { TEST_IDEMPOTENCY_KEYS } from "../../src/application/idempotency-key.js";
+import { TEST_PSEUDONYM_KEY } from "../../src/pii/application-key.js";
+import { CloudSecretsApplication, KeyHolder, store } from "./fixtures/cloud/cloud.application.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { minutes, seconds } from "../../src/units/index.js";
+
+const appEnv = defineEnv({
+  apiKey: secret("CLOUD_API_KEY"),
+  dbUrl: secret("CLOUD_DB_URL"),
+  region: env("CLOUD_REGION", { default: "eu" }),
+});
+
+/** A store that holds what it is told and counts what it was asked. */
+function storeOf(held: Record<string, string>) {
+  const asked: string[] = [];
+  const provider: SecretSourceProvider = {
+    kind: "fake",
+    describes: "fake store",
+    resolve: (target) => {
+      asked.push(target.secretId);
+      const value = held[target.secretId];
+      return value === undefined
+        ? Promise.reject(new Error("unknown"))
+        : Promise.resolve({ value });
+    },
+  };
+  return { provider, held, asked };
+}
+
+const rotationOf = async (
+  secrets: readonly SecretOverrides[],
+  processEnv: NodeJS.ProcessEnv = {},
+) => {
+  const clock = new VirtualClock();
+  const keys = mergedSecrets([secrets]);
+  const rotation = await startSecretRotation(keys, { clock, processEnv, fetch: fetch });
+  return { clock, rotation };
+};
+
+describe("#1619 AC1: the start fetches the bound secrets", () => {
+  it("binds a key to a store's secret id, and the rest of the environment is read as ever", async () => {
+    const store = storeOf({ "prod/api-key": "k1" });
+    const { rotation } = await rotationOf([
+      configureSecrets(appEnv, store.provider, { apiKey: "prod/api-key" }),
+    ]);
+
+    const values = resolveEnv(
+      appEnv,
+      processEnvWith({ CLOUD_DB_URL: "from-process" }, [], rotation?.secrets),
+    );
+    const carried = rotation?.secrets.get(appEnv.apiKey);
+
+    expect(values.apiKey).toBe(carried);
+    expect(values.dbUrl.reveal()).toBe("from-process");
+    expect(carried?.reveal()).toBe("k1");
+    expect(String(carried)).toBe("***");
+    await rotation?.close();
+  });
+
+  it("reads a JSON field once for several keys, a selector's version, and an env(…) secret id", async () => {
+    const store = storeOf({ "prod/db": JSON.stringify({ url: "postgres://x", key: "k" }) });
+    const { rotation } = await rotationOf(
+      [
+        configureSecrets(appEnv, store.provider, {
+          dbUrl: { secretId: env("CLOUD_DB_SECRET"), jsonKey: "url" },
+          apiKey: { secretId: "prod/db", jsonKey: "key", version: "7" },
+        }),
+      ],
+      { CLOUD_DB_SECRET: "prod/db" },
+    );
+
+    expect(rotation?.secrets.get(appEnv.dbUrl)?.reveal()).toBe("postgres://x");
+    expect(rotation?.secrets.get(appEnv.apiKey)?.reveal()).toBe("k");
+    await rotation?.close();
+  });
+
+  it("is nothing when no secret is bound: no call, no handle", async () => {
+    const { rotation } = await rotationOf([]);
+    expect(rotation).toBeUndefined();
+  });
+
+  it("fails closed, naming the key and the store, when the store has not the secret", async () => {
+    const store = storeOf({});
+    const failure = await rotationOf([
+      configureSecrets(appEnv, store.provider, { apiKey: "nope" }),
+    ]).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ConfigError.Environment);
+    expect((failure as Error).message).toBe(
+      "[environment.secret-fetch-failed] apiKey: fake store answered an error for nope",
+    );
+  });
+
+  it("fails closed on a secret id that names an unset variable, never fetching", async () => {
+    const store = storeOf({ x: "y" });
+    const failure = await rotationOf([
+      configureSecrets(appEnv, store.provider, { apiKey: env("CLOUD_NOT_SET") }),
+    ]).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ConfigError.Environment);
+    expect((failure as Error).message).toContain("CLOUD_NOT_SET");
+    expect(store.asked).toEqual([]);
+  });
+
+  it("a later binding of the same key wins: the profile over @Application", async () => {
+    const base = storeOf({ "base/key": "from-base" });
+    const profile = storeOf({ "prod/key": "from-profile" });
+    const keys = mergedSecrets([
+      [configureSecrets(appEnv, base.provider, { apiKey: "base/key", dbUrl: "base/key" })],
+      [configureSecrets(appEnv, profile.provider, { apiKey: "prod/key" })],
+    ]);
+    const rotation = await startSecretRotation(keys, {
+      clock: new VirtualClock(),
+      processEnv: {},
+      fetch,
+    });
+
+    expect(rotation?.secrets.get(appEnv.apiKey)?.reveal()).toBe("from-profile");
+    expect(rotation?.secrets.get(appEnv.dbUrl)?.reveal()).toBe("from-base");
+    await rotation?.close();
+  });
+
+  it("resolves a store driver's settings from the process and hands them to it, secrets revealed", async () => {
+    let seen: Readonly<Record<string, string | undefined>> = {};
+    const driver: SecretDriver = {
+      kind: "vault",
+      describes: "fake driver",
+      refreshInterval: minutes(1),
+      parameters: { address: env("CLOUD_ADDRESS") },
+      secrets: { token: secret("CLOUD_STORE_TOKEN") },
+      create: (resolved) => {
+        seen = resolved;
+        return storeOf({ id: "v" }).provider;
+      },
+    };
+    const { rotation } = await rotationOf([configureSecrets(appEnv, driver, { apiKey: "id" })], {
+      CLOUD_ADDRESS: "https://vault",
+      CLOUD_STORE_TOKEN: "tok",
+    });
+
+    expect(seen).toEqual({ address: "https://vault", token: "tok" });
+    await rotation?.close();
+  });
+
+  it("fails closed when a driver's setting is not set, naming the variable", async () => {
+    const driver: SecretDriver = {
+      kind: "vault",
+      describes: "fake driver",
+      refreshInterval: minutes(1),
+      parameters: { address: env("CLOUD_ADDRESS") },
+      secrets: {},
+      create: () => storeOf({}).provider,
+    };
+    const failure = await rotationOf([configureSecrets(appEnv, driver, { apiKey: "id" })]).catch(
+      (error: unknown) => error,
+    );
+    expect((failure as Error).message).toContain("CLOUD_ADDRESS");
+  });
+});
+
+describe("#1619 AC2: the secret rotates while the application runs", () => {
+  it("renews on the driver's refresh interval", async () => {
+    const store = storeOf({ id: "v1" });
+    const driver: SecretDriver = {
+      kind: "vault",
+      describes: "fake driver",
+      refreshInterval: seconds(5),
+      parameters: {},
+      secrets: {},
+      create: () => store.provider,
+    };
+    const { rotation, clock } = await rotationOf([
+      configureSecrets(appEnv, driver, { apiKey: "id" }),
+    ]);
+    const secretKey = rotation?.secrets.get(appEnv.apiKey);
+
+    store.held.id = "v2";
+    await clock.advance(seconds(5));
+
+    expect(secretKey?.reveal()).toBe("v2");
+    await rotation?.close();
+  });
+
+  it("a custom store, which says no interval, is never asked again unless a lease's ttl says so", async () => {
+    const store = storeOf({ id: "v1" });
+    const { rotation, clock } = await rotationOf([
+      configureSecrets(appEnv, store.provider, { apiKey: "id" }),
+    ]);
+
+    await clock.advance(minutes(600));
+
+    expect(store.asked).toEqual(["id"]);
+    await rotation?.close();
+  });
+
+  it("warnings of a failed refresh go to the log attached after the start", async () => {
+    const store = storeOf({ id: "v1" });
+    const driver: SecretDriver = {
+      kind: "vault",
+      describes: "fake driver",
+      refreshInterval: seconds(5),
+      parameters: {},
+      secrets: {},
+      create: () => store.provider,
+    };
+    const { rotation, clock } = await rotationOf([
+      configureSecrets(appEnv, driver, { apiKey: "id" }),
+    ]);
+    const seen: string[] = [];
+    rotation?.attach({
+      info: () => undefined,
+      error: () => undefined,
+      warn: (code) => {
+        seen.push(code);
+      },
+    });
+
+    delete store.held.id;
+    await clock.advance(seconds(5));
+
+    expect(seen).toEqual(["environment.secret-refresh-failed"]);
+    await rotation?.close();
+  });
+});
+
+const built = {
+  processEnv: { AGBOSS_IDEMPOTENCY_SECRET: "test-idempotency-secret" },
+  handleSignals: false,
+};
+const seams = { idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS, piiTestKey: TEST_PSEUDONYM_KEY };
+
+describe("#1619: an application that binds its secrets", () => {
+  it("starts on the store's secret with the process variable unset, rotates it, and stops its timers at close", async () => {
+    store.held = { "prod/api-key": "v1" };
+    store.asked = 0;
+    store.isDown = false;
+    const clock = new VirtualClock();
+    const { app } = await builtApplicationOf(CloudSecretsApplication, built, {
+      ...seams,
+      clock,
+    });
+    const key = app.resolve(KeyHolder).key;
+
+    expect(key.reveal()).toBe("v1");
+    store.held["prod/api-key"] = "v2";
+    await clock.advance(seconds(5));
+    expect(key.reveal()).toBe("v2");
+
+    store.isDown = true;
+    await clock.advance(seconds(5));
+    expect(key.reveal()).toBe("v2");
+
+    await app.close();
+    const asked = store.asked;
+    store.isDown = false;
+    await clock.advance(minutes(10));
+    expect(store.asked).toBe(asked);
+  });
+
+  it("refuses to start, naming the key and the store, when the store has not the secret", async () => {
+    store.held = {};
+    store.isDown = false;
+    const failure = await builtApplicationOf(CloudSecretsApplication, built, seams).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect((failure as Error).message).toBe(
+      "[environment.secret-fetch-failed] apiKey: fake store answered an error for prod/api-key",
+    );
+  });
+});

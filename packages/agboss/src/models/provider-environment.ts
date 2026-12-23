@@ -40,6 +40,21 @@ const driverBaseUrlOf = (
   return typeof value === "string" ? value : "";
 };
 
+/** A driver's key as its `Secret`: the one a cloud store may rotate; `undefined` for a driver without one. */
+function driverKeySecretOf(
+  options: KeptModelProviderOptions & {
+    readonly driver: { readonly settings: { readonly apiKey?: unknown } };
+  },
+  source: ProviderSettingSource,
+): Secret | undefined {
+  try {
+    const value = driverSettingOf(options, "apiKey", options.driver.settings.apiKey, source);
+    return value instanceof Secret ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A driver's key: read when `required`; a missing one then fails naming the variable. */
 function driverKeyOf(
   options: KeptModelProviderOptions & {
@@ -153,6 +168,14 @@ export function providerKeyOf(
 ): string | undefined {
   // a transport provider (#385) has no key: its class authorises its own calls
   return isDriverOptions(options) ? driverKeyOf(options, source, required) : undefined;
+}
+
+/** The provider's key as its `Secret`, which a cloud store may rotate (#1619); none for a provider without one. */
+export function providerSecretOf(
+  options: KeptModelProviderOptions,
+  source: ProviderSettingSource,
+): Secret | undefined {
+  return isDriverOptions(options) ? driverKeySecretOf(options, source) : undefined;
 }
 
 /** The provider's base URL: its driver's; a transport provider (#385) has none. */

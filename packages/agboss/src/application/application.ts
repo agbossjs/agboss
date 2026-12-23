@@ -2,6 +2,7 @@ import { ComponentKind } from "../flow/runtime/records.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { recordOptionKeys } from "../components/option-keys.js";
 import { APPLICATION_KEYS } from "../components/decorator-options.js";
+import type { SecretsOption } from "../environments/overrides.js";
 import type { PromptVariables } from "../components/prompt-variables.js";
 import { callerFile } from "../components/call-site.js";
 import type { Class, Provider, ServiceEntry } from "../components/injection.js";
@@ -122,6 +123,12 @@ export interface ApplicationOptions {
    * `retention.auditLog` and `retention.costLedgerEntries` were.
    */
   readonly storage?: ApplicationStorage;
+  /**
+   * The secrets of the application's `defineEnv`s that a cloud store holds (#1619):
+   * `[configureSecrets(appEnv, AwsSecretsManagerProvider({ region }), { apiKey: "prod/api-key" })]`. They are fetched
+   * when the application starts, fail-closed, and kept fresh while it runs; a profile's `secrets` win per key.
+   */
+  readonly secrets?: SecretsOption;
   /** Every `@Budget` of the application (`config/budget.config.ts`). */
   readonly budgets?: readonly Class[];
   /**

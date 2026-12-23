@@ -115,6 +115,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "channelListeners",
     "services",
     "storage",
+    "secrets",
     "budgets",
     "observers",
     "healthChecks",

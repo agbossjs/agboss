@@ -1,10 +1,13 @@
 import type { Clock } from "../infrastructure/clock.js";
+import type { Secret } from "../environments/secret.js";
+import { secretInvalidate } from "../environments/secret-runtime.js";
 import type { ProviderCalls } from "./calls/provider-calls.js";
 import {
   providerBaseUrlOf,
   providerHeadersOf,
   providerKeyOf,
   providerParametersOf,
+  providerSecretOf,
   providerSecretsOf,
 } from "./provider-environment.js";
 import type { ProviderConnection } from "./handler.js";
@@ -67,11 +70,18 @@ export function connectionOf(
   const headers = providerHeadersOf(options, connection);
   const parameters = providerParametersOf(options, connection);
   const secrets = providerSecretsOf(options, connection, connection.requireKeys);
-  const send = connection.send ?? ((input, init) => fetch(input, init));
+  const raw = connection.send ?? ((input, init) => fetch(input, init));
+  const send = refusalsOf(raw, providerSecretOf(options, connection));
+  // read at every access, never kept: a key a cloud store rotates is the next call's (#1619); a missing one fails here, at start
+  const keyOf = (): string | undefined =>
+    providerKeyOf(options, connection, connection.requireKeys);
+  keyOf();
   return {
     provider: options.name,
     baseUrl: providerBaseUrlOf(options, connection),
-    apiKey: providerKeyOf(options, connection, connection.requireKeys),
+    get apiKey() {
+      return keyOf();
+    },
     ...(headers === undefined ? {} : { headers }),
     ...(parameters === undefined ? {} : { parameters }),
     ...(secrets === undefined ? {} : { secrets }),
@@ -79,5 +89,15 @@ export function connectionOf(
     ...(connection.clock === undefined ? {} : { clock: connection.clock }),
     send,
     fetch: resilientFetch(resilienceOf(options, connection), send),
+  };
+}
+
+/** `send`, telling a rotating secret that the provider refused it (a 401): it is fetched again at once. */
+function refusalsOf(send: ProviderFetch, rotating: Secret | undefined): ProviderFetch {
+  if (rotating === undefined) return send;
+  return async (input, init) => {
+    const response = await send(input, init);
+    if (response.status === 401) secretInvalidate(rotating);
+    return response;
   };
 }

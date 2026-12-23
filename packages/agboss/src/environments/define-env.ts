@@ -11,7 +11,14 @@ import {
 import { VariableKind, VariablePresence, VariableReference } from "./variables.js";
 import { overriddenOf, overridesOf, type EnvOverrides } from "./overrides.js";
 
-export { processEnvWith, type EnvOverrides } from "./overrides.js";
+export {
+  configureSecrets,
+  processEnvWith,
+  type EnvOverrides,
+  type SecretBindingTarget,
+  type SecretFieldSelector,
+  type SecretOverrides,
+} from "./overrides.js";
 
 /**
  * `defineEnv` (#1324): the one place an application reads its process variables. It returns a dictionary of

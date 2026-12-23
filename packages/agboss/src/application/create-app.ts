@@ -5,7 +5,8 @@ import type { App, AnyTenantApp } from "../app/types.js";
 import type { ContainerOptions } from "../components/container/container.js";
 import type { Class } from "../components/injection.js";
 import { contextsOf } from "./instance-contexts.js";
-import { withEnvOverrides } from "./env-overrides.js";
+import { overriddenProcessEnv, withEnvOverrides } from "./env-overrides.js";
+import { startSecretRotation } from "./secret-rotation.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { gatedInfrastructure } from "./lease-gate.js";
 import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
@@ -28,7 +29,7 @@ import type { ApplicationClass } from "./types.js";
 import { instancePiiOf } from "./instance-pii.js";
 import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
 import type * as InstanceSteps from "./instance-steps.js";
-import { lazyLoad, type Clock } from "../infrastructure/clock.js";
+import { lazyLoad, systemClock, type Clock } from "../infrastructure/clock.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
@@ -101,13 +102,30 @@ export const buildApplication = async (
   assembled: AssembledApplication,
   options: BuildOptions = {},
   seams: InstanceSeams = {},
-): Promise<BuiltApplication> =>
-  // the profiles' `configureEnv` values stand in for the process's, per defineEnv key
-  builtOn(assembled, withEnvOverrides(options, assembled.envOverrides), {
-    ...seams,
-    // #1461: before anything starts — a build that is not the attested one fails closed here, with nothing to close
-    build: seams.build ?? (await buildOf(assembled, options, seams)),
+): Promise<BuiltApplication> => {
+  // #1619: the secrets a cloud store holds, fetched before anything starts: a failure here has nothing to close
+  const rotation = await startSecretRotation(assembled.secretBindings, {
+    clock: seams.clock ?? systemClock,
+    processEnv: overriddenProcessEnv(options, assembled.envOverrides),
+    fetch: options.providerFetch ?? globalThis.fetch,
   });
+  try {
+    // the profiles' `configureEnv` values stand in for the process's, per defineEnv key
+    return await builtOn(
+      assembled,
+      withEnvOverrides(options, assembled.envOverrides, rotation?.secrets),
+      {
+        ...seams,
+        rotation,
+        // #1461: before anything starts — a build that is not the attested one fails closed here, with nothing to close
+        build: seams.build ?? (await buildOf(assembled, options, seams)),
+      },
+    );
+  } catch (error) {
+    await rotation?.close();
+    throw error;
+  }
+};
 
 /** `rebuild`: the same assembly keeps the build it was checked as, another one is checked as it starts (#1461). */
 const rebuilderOf =
@@ -115,6 +133,8 @@ const rebuilderOf =
   async (change: BuiltApplicationChange = {}): Promise<BuiltApplication> =>
     builtOn(change.assembled ?? assembled, options, {
       ...seams,
+      // the rebuilt instance reads the same live secrets; their refresh is the first instance's to stop
+      rotation: undefined,
       build:
         change.assembled === undefined
           ? seams.build
@@ -169,6 +189,8 @@ async function builtOn(
   const { build } = seams;
   const created: unknown[] = [];
   const onCreate = createdIn(created, options);
+  // #1619: the rotating secrets end with the instance, after everything that reads them
+  if (seams.rotation !== undefined) created.push({ onDestroy: () => seams.rotation?.close() });
   // the clock first: the contexts read their start from it
   const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
   const contexts = contextsOf(assembled, options, seams, clock);
@@ -182,6 +204,7 @@ async function builtOn(
     ...{ shared, processEnv, seams, contexts, clock, infrastructure: gated, build },
     ...{ otel: await logSinkOf(options), container: { ...container, onCreate } },
   });
+  seams.rotation?.attach(log);
   const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts);
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };

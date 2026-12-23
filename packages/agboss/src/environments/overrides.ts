@@ -1,4 +1,7 @@
-import type { EnvContract } from "./env-ref.js";
+import type { SecretDriver } from "../cloud/secret-driver.js";
+import type { TextSetting } from "../models/model-driver.js";
+import type { EnvContract, OptionalSecretRef, SecretRef } from "./env-ref.js";
+import type { SecretSourceProvider } from "./secret-runtime.js";
 import {
   isResolvedSecret,
   OptionalSecretReference,
@@ -35,12 +38,16 @@ export const overridesOf = (
 ): ReadonlyMap<unknown, unknown> | undefined =>
   (processEnv as { readonly [OVERRIDES]?: ReadonlyMap<unknown, unknown> })[OVERRIDES];
 
-/** A copy of `processEnv` that carries `overrides`; `processEnv` itself when they name nothing. */
+/**
+ * A copy of `processEnv` that carries `overrides` (and `extra`: values by reference, the live secrets of a cloud
+ * store, #1619); `processEnv` itself when they name nothing.
+ */
 export function processEnvWith(
   processEnv: NodeJS.ProcessEnv,
   overrides: readonly EnvOverrides<EnvContract>[],
+  extra: ReadonlyMap<unknown, unknown> = new Map(),
 ): NodeJS.ProcessEnv {
-  const byReference = new Map<unknown, unknown>();
+  const byReference = new Map<unknown, unknown>(extra);
   for (const { contract, values } of overrides)
     for (const [key, value] of Object.entries(values))
       if (Object.hasOwn(contract, key)) byReference.set(contract[key], value);
@@ -98,4 +105,73 @@ export function overriddenOf(
   if (ref instanceof Secret || ref instanceof OptionalSecretReference)
     return secretOverride(ref, value, key, problems);
   return ref instanceof VariableReference ? variableOverride(ref, value, key, problems) : value;
+}
+
+/** Where a secret is: its id in the store, a key of its JSON payload, a version (an AWS stage, a GCP or Vault version). */
+export interface SecretFieldSelector {
+  readonly secretId: TextSetting;
+  /** The property of a JSON object payload the secret is (`{ "password": "…" }`). */
+  readonly jsonKey?: string;
+  readonly version?: string;
+}
+
+/** A secret's place: its id, or a selector. */
+export type SecretBindingTarget = TextSetting | SecretFieldSelector;
+
+/** The secrets of one `defineEnv` a cloud store holds under a profile (#1619), as `configureSecrets` returns them. */
+export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
+  readonly contract: TContract;
+  readonly source: SecretDriver | SecretSourceProvider;
+  readonly bindings: Readonly<Record<string, SecretBindingTarget>>;
+}
+
+/**
+ * `configureSecrets(appEnv, VaultSecretProvider({ … }), { apiKey: { secretId: "agboss/llm", jsonKey: "key" } })`: the
+ * secrets of `appEnv` that `source` holds, in `defineConfig({ secrets })` or `@Application({ secrets })`. The
+ * application fetches them when it starts, fail-closed, and keeps them fresh while it runs; a key bound here is not
+ * read from its process variable. `secret.reveal()` stays synchronous.
+ */
+export function configureSecrets<TContract extends EnvContract>(
+  contract: TContract,
+  source: SecretDriver | SecretSourceProvider,
+  bindings: {
+    readonly [
+      K in keyof TContract & string as TContract[K] extends SecretRef | OptionalSecretRef
+        ? K
+        : never
+    ]?: SecretBindingTarget;
+  },
+): SecretOverrides<TContract> {
+  const given: Readonly<Record<string, SecretBindingTarget | undefined>> = bindings;
+  const bound = Object.entries(given).filter(
+    (entry): entry is [string, SecretBindingTarget] => entry[1] !== undefined,
+  );
+  return Object.freeze({ contract, source, bindings: Object.freeze(Object.fromEntries(bound)) });
+}
+
+/** One key of a `defineEnv` and where its secret is: what the start of the application fetches. */
+export interface SecretKeyBinding {
+  readonly contract: EnvContract;
+  readonly key: string;
+  readonly source: SecretDriver | SecretSourceProvider;
+  readonly target: SecretBindingTarget;
+}
+
+/** What `defineConfig({ secrets })` and `@Application({ secrets })` take: one `configureSecrets(…)` or a list. */
+export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
+
+/**
+ * The keys of `layers`, the first the weakest (`@Application({ secrets })`, then each profile in order): a later layer
+ * wins for a key of the same `defineEnv`, so a profile moves a secret to another store or id.
+ */
+export function mergedSecrets(layers: readonly (SecretsOption | undefined)[]): SecretKeyBinding[] {
+  const byKey = new Map<EnvContract, Map<string, SecretKeyBinding>>();
+  for (const layer of layers)
+    for (const { contract, source, bindings } of ([] as SecretOverrides[]).concat(layer ?? [])) {
+      const keys = byKey.get(contract) ?? new Map<string, SecretKeyBinding>();
+      for (const [key, target] of Object.entries(bindings))
+        keys.set(key, { contract, key, source, target });
+      byKey.set(contract, keys);
+    }
+  return [...byKey.values()].flatMap((keys) => [...keys.values()]);
 }

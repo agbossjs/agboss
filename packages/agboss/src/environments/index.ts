@@ -10,9 +10,13 @@ export {
 export {
   bearer,
   configureEnv,
+  configureSecrets,
   defineEnv,
   type HeaderSecretTemplate,
   type EnvOverrides,
+  type SecretBindingTarget,
+  type SecretFieldSelector,
+  type SecretOverrides,
 } from "./define-env.js";
 export type {
   EnvContract,

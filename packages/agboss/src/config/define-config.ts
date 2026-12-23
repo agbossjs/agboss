@@ -16,7 +16,13 @@ const OVERLAY: unique symbol = Symbol.for("agboss.config.overlay");
 export type ConfigOverlay = Readonly<ConfigSpec> & { readonly [OVERLAY]: true };
 
 /** The keys only TypeScript holds: classes and `configureEnv` values — never in a `.config.yaml`. */
-export const TYPESCRIPT_ONLY_KEYS = ["env", "storage", "modelProvider", "healthChecks"] as const;
+export const TYPESCRIPT_ONLY_KEYS = [
+  "env",
+  "secrets",
+  "storage",
+  "modelProvider",
+  "healthChecks",
+] as const;
 
 /** The shelves whose entries may name a `@ModelProvider` by its class (`modelProvider`), which only TypeScript holds. */
 export const COMPONENT_MODEL_SHELVES = [
@@ -121,6 +127,30 @@ function checkEnv(env: unknown): void {
   }
 }
 
+/** `secrets` holds `configureSecrets(appEnv, store, { key: id })` values: each key a secret of its `defineEnv`, bound to a text or a selector. */
+function checkSecrets(secrets: unknown): void {
+  const given = secrets === undefined ? [] : ([] as unknown[]).concat(secrets);
+  for (const one of given) {
+    if (
+      !isPlain(one) ||
+      !isEnvContract(one.contract) ||
+      !isPlain(one.bindings) ||
+      !isPlain(one.source)
+    )
+      throw invalid(
+        "defineConfig: secrets takes configureSecrets(appEnv, store, { … }), one per defineEnv and store",
+      );
+    const { contract } = one;
+    const named = Object.keys(one.bindings).filter(
+      (key) => !isSecretReference(Reflect.get(contract, key)),
+    );
+    if (named.length > 0)
+      throw invalid(
+        `defineConfig: secrets binds ${named.join(", ")}, which is no secret(…) of its defineEnv`,
+      );
+  }
+}
+
 /** The `@ModelProvider` classes: the application's, and each workflow's. */
 function checkProviders(spec: Readonly<Record<string, unknown>>): void {
   const { modelProvider, workflows } = spec;
@@ -190,6 +220,7 @@ function checkMesh(spec: Readonly<Record<string, unknown>>): void {
 /** Checks the classes and `configureEnv` values of a spec: what the zod schema cannot see. */
 function checkTypeScriptParts(spec: Readonly<Record<string, unknown>>): void {
   checkEnv(spec.env);
+  checkSecrets(spec.secrets);
   checkProviders(spec);
   checkComponentProviders(spec);
   checkClassSlots(spec);
