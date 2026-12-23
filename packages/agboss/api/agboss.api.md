@@ -10119,7 +10119,7 @@ export abstract class RootExecutionQueueRepository {
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
-    abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+    abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string, options?: WithdrawOptions): Promise<boolean>;
     abstract withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
 }
 
@@ -11111,7 +11111,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     readonly scrubStorage: () => Promise<StorageScrub>;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
-    withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+    withdrawQueuedByExecutionId(tenantId: string, executionId: string, options?: WithdrawOptions): Promise<boolean>;
     // (undocumented)
     withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
 }
@@ -12673,6 +12673,11 @@ export enum Weekday {
     Tuesday = 2,
     // (undocumented)
     Wednesday = 3
+}
+
+// @public
+export interface WithdrawOptions {
+    readonly forgetKey?: boolean | undefined;
 }
 
 // @public

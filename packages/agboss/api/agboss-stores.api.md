@@ -3273,7 +3273,7 @@ export abstract class RootExecutionQueueRepository {
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
-    abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+    abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string, options?: WithdrawOptions): Promise<boolean>;
     abstract withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
 }
 
@@ -4074,6 +4074,11 @@ export interface UsageRecord extends TokenUsage, Decided {
 export type WaitingPause = PendingPause & {
     readonly pauseId: string;
 };
+
+// @public
+export interface WithdrawOptions {
+    readonly forgetKey?: boolean | undefined;
+}
 
 // @public
 export const withoutPoll: (pause: PauseRecord) => PauseRecord;

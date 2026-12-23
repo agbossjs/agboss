@@ -14,6 +14,7 @@ export function rootQueueShard() {
       "src/app/role-refusal.ts",
       "src/application/foreground-calls.ts",
       "src/app/enqueue.ts",
+      "src/app/enqueue-recorded.ts",
       "src/app/enqueue-checks.ts",
       "src/app/enqueue-row.ts",
       "src/app/queued-record.ts",
