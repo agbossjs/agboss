@@ -1,3 +1,5 @@
+import type { GcpAuth } from "../../cloud/auth-descriptors.js";
+import { gcpSettingsOf } from "../../cloud/auth-settings.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { recordOptionKeys, type OptionKeys } from "../../components/option-keys.js";
 import {
@@ -7,6 +9,7 @@ import {
 } from "../../components/option-lists/embeddings.js";
 import type { SecretRef } from "../../environments/env-ref.js";
 import { GEMINI_API_URL, vertexEndpointOf } from "../gemini/gemini-drivers.js";
+import { vertexAuthOf } from "../gemini/vertex-auth-option.js";
 import {
   defineModelDriver,
   type DriverConnectionSettings,
@@ -54,15 +57,17 @@ export interface GeminiEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
   readonly headers?: DriverHeaders;
 }
 
-/** What `VertexGeminiEmbeddingsDriver` takes: the project and region, and the service-account key. */
+/** What `VertexGeminiEmbeddingsDriver` takes: the project and region, and how it authenticates. */
 export interface VertexGeminiEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
   /** The Google Cloud project that is billed. */
   readonly project: TextSetting;
   /** The region (`us-central1`), or `global`. */
   readonly location: TextSetting;
-  /** The service-account key (its JSON) held in a secret. */
-  readonly credentials: SecretRef;
-  /** The OAuth2 token endpoint; default the key's own `token_uri`, else Google's. */
+  /** Default `GcpAuth.workloadIdentity()`: the identity GKE and Compute Engine give the workload. Not together with `credentials` or `tokenUrl`. */
+  readonly auth?: GcpAuth;
+  /** Shorthand for `GcpAuth.serviceAccount(credentials, { tokenUrl })`: the key (its JSON) held in a secret. */
+  readonly credentials?: SecretRef;
+  /** With `credentials`: the OAuth2 token endpoint; default the key's own `token_uri`, else Google's. */
   readonly tokenUrl?: TextSetting;
   /** Headers added to every request. */
   readonly headers?: DriverHeaders;
@@ -142,26 +147,29 @@ export function GeminiEmbeddingsDriver(
   return recorded(driver, "GeminiEmbeddingsDriver", options, GEMINI_EMBEDDINGS_DRIVER_KEYS);
 }
 
-/** Gemini's and Google's text embeddings on Vertex AI: a service-account key exchanged for an OAuth2 token, `predict`. */
+/** Gemini's and Google's text embeddings on Vertex AI: a service-account key or the workload's identity exchanged for an OAuth2 token, `predict`. */
 export function VertexGeminiEmbeddingsDriver(
   options: VertexGeminiEmbeddingsDriverOptions,
 ): EmbeddingsModelDriver {
-  const { project, location, credentials, tokenUrl, headers, maxBatchSize, knownModels } = options;
+  const { project, location, headers, maxBatchSize, knownModels } = options;
+  const auth = vertexAuthOf("VertexGeminiEmbeddingsDriver", options);
+  const gcp = gcpSettingsOf(auth);
   const where = `${describesSetting(project)}/${describesSetting(location)}`;
   const driver = defineModelDriver<ModelKind.Embeddings>({
     kind: ModelKind.Embeddings,
     dialect: "vertex-gemini-embeddings",
     settings: {
       baseUrl: `vertex-ai://${where}`,
-      apiKey: credentials,
+      ...(gcp.apiKey === undefined ? {} : { apiKey: gcp.apiKey }),
       ...(headers === undefined ? {} : { headers }),
-      parameters: { project, location, ...(tokenUrl === undefined ? {} : { tokenUrl }) },
+      parameters: { project, location, ...gcp.parameters },
     },
     requestFields: checkedBatchSize("VertexGeminiEmbeddingsDriver", maxBatchSize),
     ...knownOf(knownModels),
     endpointOf: vertexEndpointOf,
-    createHandler: () => new LazyEmbeddingsHandler("vertex", {}, knownModels),
+    createHandler: () => new LazyEmbeddingsHandler("vertex", {}, knownModels, auth),
     describes: `vertex-gemini-embeddings ${where}`,
+    auth: gcp.label,
   });
   return recorded(
     driver,
