@@ -175,6 +175,26 @@ describe("stickyBy tenant and execution (#1665)", () => {
 
     expect(variants.size).toBeGreaterThan(1);
   });
+
+  it("execution: a run answers one variant however often it is asked, and no pin is written (Q5)", async () => {
+    const world = setup("execution");
+    await world.create();
+
+    const first = await Promise.all(threads.slice(0, 50).map((thread) => world.route(thread)));
+    const again = await Promise.all(threads.slice(0, 50).map((thread) => world.route(thread)));
+
+    expect(again).toEqual(first);
+    expect(first.find((one) => one !== undefined)).toMatchObject({ experimentId: "exp-1" });
+    for (const thread of threads.slice(0, 50))
+      expect(
+        await world.repository.findPin({
+          tenantId: "acme",
+          experimentId: "exp-1",
+          kind: "execution",
+          subjectKey: `run-${thread}`,
+        }),
+      ).toBeUndefined();
+  });
 });
 
 describe("what is not routed (#1665)", () => {

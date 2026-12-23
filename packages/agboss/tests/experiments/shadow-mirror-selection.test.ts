@@ -57,14 +57,16 @@ describe("mirrors (#1665 AC3)", () => {
     expect(count("half")).toBeLessThan(2_200);
   });
 
-  it("an execution is mirrored into at most maxConcurrentShadows variants, 4 by default", async () => {
+  it("every chosen variant is answered with its experiment's cap on concurrent shadows, 4 by default (Q6)", async () => {
     const rates = Object.fromEntries(
       Array.from({ length: 6 }, (_, at) => [`s${String(at)}`, 10_000]),
     );
-    expect((await (await world(rates)).router.mirrors(run(1))).map((one) => one.variantId)).toEqual(
-      ["s0", "s1", "s2", "s3"],
-    );
-    expect(await (await world(rates, 2)).router.mirrors(run(1))).toHaveLength(2);
+    const mirrored = await (await world(rates)).router.mirrors(run(1));
+    // what is over the cap is dropped, and counted, by whoever knows how many are queued and running
+    expect(mirrored.map((one) => one.variantId)).toEqual(["s0", "s1", "s2", "s3", "s4", "s5"]);
+    expect(new Set(mirrored.map((one) => one.maxConcurrentShadows))).toEqual(new Set([4]));
+    const [capped] = await (await world(rates, 2)).router.mirrors(run(1));
+    expect(capped?.maxConcurrentShadows).toBe(2);
   });
 
   it("an aborted shadow, another workflow and another tenant mirror nothing; a shadow experiment never routes a root", async () => {
