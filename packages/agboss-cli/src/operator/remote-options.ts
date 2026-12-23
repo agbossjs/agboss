@@ -1,4 +1,4 @@
-import { flagOption, textOption, type CommandContext } from "../cli/context.js";
+import { flagOption, textOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 import { remoteTokenOf } from "./token-source.js";
 
@@ -28,24 +28,28 @@ const refusal = (code: string, message: string, hint?: string): CliError =>
 
 /** The URL asked for: `--remote`, else `AGBOSS_REMOTE_URL`; `undefined` for a local command. */
 export const remoteUrlOf = (context: CommandContext): string | undefined => {
-  const given =
-    textOption(context.values, "remote") ??
-    (context.io.trustedEnv ?? context.io.env ?? {}).AGBOSS_REMOTE_URL;
+  const given = textOption(context.values, "remote") ?? trustedEnvOf(context.io).AGBOSS_REMOTE_URL;
   return given === undefined || given === "" ? undefined : given;
 };
 
 /** Whether the command goes to a remote control plane. */
 export const isRemote = (context: CommandContext): boolean => remoteUrlOf(context) !== undefined;
 
+/** An http(s) URL, or nothing. */
+function httpUrlOf(text: string): URL | undefined {
+  const url = URL.canParse(text) ? new URL(text) : undefined;
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url : undefined;
+}
+
 /** The control plane's base of a URL; a usage error for one that is not safe or not a base. */
 export function baseOf(text: string, isInsecureAllowed: boolean): string {
-  const url = URL.canParse(text) ? new URL(text) : undefined;
-  if (url === undefined || (url.protocol !== "https:" && url.protocol !== "http:"))
+  const url = httpUrlOf(text);
+  if (url === undefined)
     throw refusal(
       "remote.url-invalid",
       "--remote is an http(s) URL, such as https://agents.acme.internal",
     );
-  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "")
+  if ([url.username, url.password, url.search, url.hash].some((part) => part !== ""))
     throw refusal(
       "remote.url-invalid",
       "--remote has no credentials, query or fragment: the token goes by --token-env, --token-file or --token-stdin",

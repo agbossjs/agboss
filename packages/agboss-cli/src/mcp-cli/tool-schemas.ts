@@ -256,8 +256,7 @@ export function argvOf(entry: ToolEntry, args: Readonly<Record<string, unknown>>
   // a read-only server never lets a call decide the mode: replay, whatever (or nothing) was asked
   const forced = entry.restricted ? [`--vcr=${READ_ONLY_VCR}`] : [];
   const options = entry.spec.options
-    .filter((option) => !(entry.restricted && option.name === "vcr"))
-    .filter((option) => !REMOTE_OPTION_NAMES.has(option.name))
+    .filter(({ name }) => !REMOTE_OPTION_NAMES.has(name) && !(entry.restricted && name === "vcr"))
     .flatMap((option) => optionArgv(option, args[option.name]));
   const positionals = isStrings(args.args) && args.args.length > 0 ? ["--", ...args.args] : [];
   return [...entry.words, ...options, ...forced, "--json", "--quiet", ...positionals];

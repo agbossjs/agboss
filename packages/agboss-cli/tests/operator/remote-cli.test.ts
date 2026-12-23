@@ -92,7 +92,11 @@ beforeEach(async () => {
   empty = mkdtempSync(join(tmpdir(), "agboss-1626-remote-"));
 });
 afterEach(async () => {
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
   rmSync(empty, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
@@ -322,7 +326,7 @@ describe("#1626: what a hostile project, an agent or a server cannot do", () => 
   it("reads the remote and its token from the environment the CLI was started with, never from the project's .env", async () => {
     const seen: string[] = [];
     const fetcher: typeof fetch = (url) => {
-      seen.push(String(url));
+      seen.push(url instanceof Request ? url.url : url.toString());
       return Promise.resolve(
         new Response(JSON.stringify({ ok: true, data: { status: "healthy", components: [] } })),
       );
@@ -415,7 +419,7 @@ describe("#1626: what a hostile project, an agent or a server cannot do", () => 
     const signals: (AbortSignal | undefined | null)[] = [];
     const fetcher: typeof fetch = (_url, init) => {
       signals.push(init?.signal);
-      return Promise.resolve(answers.shift() as Response);
+      return Promise.resolve(answers.shift() ?? Response.error());
     };
     const first = await agboss(
       ["health", "--remote", origin, "--json"],

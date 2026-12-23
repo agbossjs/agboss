@@ -18,9 +18,7 @@ describe("#1626: no tool says where a command goes", () => {
     it(`exposes none of the remote options as a property (readOnly: ${String(readOnly)})`, () => {
       const entries = toolEntriesOf(COMMANDS, { readOnly });
       const tools = toolSchemasOf(COMMANDS, { readOnly });
-      const names = tools.flatMap((tool) =>
-        Object.keys((tool.inputSchema.properties ?? {}) as object),
-      );
+      const names = tools.flatMap((tool) => Object.keys(tool.inputSchema.properties ?? {}));
       for (const name of NAMES) expect(names).not.toContain(name);
       // the commands that go remote are tools, all the same
       expect(entries.map((entry) => entry.words.join(" "))).toEqual(

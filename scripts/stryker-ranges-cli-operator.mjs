@@ -17,6 +17,7 @@ export function operatorShard() {
       "src/operator/plan.ts",
       // #1626: `--remote`: where a command goes, the token's source, the control plane's client and its answers as the CLI's errors
       "src/operator/open-surface.ts",
+      "src/operator/remote-answer.ts",
       "src/operator/remote-client.ts",
       "src/operator/remote-options.ts",
       "src/operator/remote-outcome.ts",
