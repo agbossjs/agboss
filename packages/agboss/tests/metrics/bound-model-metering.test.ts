@@ -103,7 +103,7 @@ describe("#1612 review I-1: a call of a tools-bound model is counted", () => {
     const seen = meters();
     const model = meteredChat(make(), about, () => seen.live);
 
-    await model.bindTools?.([TOOL])?.invoke("hello");
+    await model.bindTools?.([TOOL]).invoke("hello");
 
     expect(seen.calls.map((call) => call.outcome)).toEqual(["succeeded"]);
   });
@@ -155,7 +155,8 @@ describe("#1612 review I-1: a streamed bound call", () => {
     const seen = meters();
     const model = meteredChat(new Streaming({}), about, () => seen.live);
 
-    for await (const chunk of await model.bindTools([TOOL]).stream("hello")) void chunk;
+    const chunks: unknown[] = [];
+    for await (const chunk of await model.bindTools([TOOL]).stream("hello")) chunks.push(chunk);
 
     expect(seen.calls.map((call) => call.outcome)).toEqual(["succeeded"]);
     expect(seen.calls[0]?.ttftSeconds).toBeDefined();
@@ -177,7 +178,7 @@ describe("#1612 review I-1: what a metered model keeps", () => {
     const seen = meters();
     const model = meteredChat(new Plain({}), about, () => seen.live);
 
-    expect(model.bindTools).toBeUndefined();
+    expect(Reflect.get(model, "bindTools")).toBeUndefined();
   });
 
   it("a late model whose making failed makes again on the next call", async () => {
