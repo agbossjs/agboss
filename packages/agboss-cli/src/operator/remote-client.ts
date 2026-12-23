@@ -1,11 +1,12 @@
 import { CliError } from "../cli/errors.js";
 import type { RemoteTarget } from "./remote-options.js";
 import { operatorErrorByCode } from "./refusals.js";
+import { isChange, outcomeUnknown, unreachable, wasNeverSent } from "./remote-outcome.js";
 
 /**
  * The control plane's HTTP client (#1626): one call, its `{ ok, data }` envelope read, a refusal made the CLI's own error
  * — the exit codes of a local call — and nothing of the token, the answer's body or a network error's text in it. No redirect is
- * followed (the token would go with it).
+ * followed (the token would go with it), and no call is made twice.
  */
 
 /** An ISO 8601 instant, as the control plane writes a `Date`. */
@@ -30,6 +31,8 @@ export interface RemoteCall {
   readonly body?: Readonly<Record<string, unknown>>;
   /** What `--actor` (and `--org`) said: the identity the user expects to act as. */
   readonly expectedActor?: { readonly id: string; readonly orgId?: string | undefined } | undefined;
+  /** The words of the read-only command that shows what this change did, when its answer is lost. */
+  readonly check?: readonly string[];
   /** A refusal of the application, told as the thread's `stop` does. */
   readonly command?: "stop";
 }
@@ -46,6 +49,7 @@ const REMOTE_CODES: ReadonlyMap<string, readonly [CliError["kind"], string]> = n
   ["control.tenant-forbidden", ["usage", "remote.forbidden"]],
   ["control.forbidden", ["usage", "remote.forbidden"]],
   ["control.rate-limited", ["conflict", "remote.rate-limited"]],
+  ["control.audit-unavailable", ["internal", "remote.audit-unavailable"]],
 ]);
 
 /** The largest answer read: a page of records, not a store. */
@@ -82,6 +86,16 @@ export function failureOf(
   return new CliError("conflict", "remote.refused", text, { details: { status, code } });
 }
 
+/** The control plane's envelope; `undefined` for an answer that is not one. */
+function envelopeOf(text: string): Envelope | undefined {
+  try {
+    const parsed = JSON.parse(text, revived) as Envelope | null;
+    return typeof parsed?.ok === "boolean" ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The control plane at a target. */
 export class RemoteClient {
   constructor(
@@ -114,28 +128,23 @@ export class RemoteClient {
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-    } catch {
-      throw new CliError(
-        "internal",
-        "remote.unreachable",
-        "the control plane could not be reached",
-        {
-          hint: "check --remote and the network (a port-forward, a VPN)",
-        },
-      );
+    } catch (error) {
+      if (isChange(call) && !wasNeverSent(error)) throw outcomeUnknown(this.target, call);
+      throw unreachable();
     }
   }
 
   /** The `data` of a call, or the error it answered. */
   async call<T>(call: RemoteCall): Promise<T> {
     const response = await this.send(call);
-    const text = await boundedText(response);
-    let envelope: Envelope | undefined;
-    try {
-      envelope = JSON.parse(text, revived) as Envelope;
-    } catch {
-      envelope = undefined;
-    }
+    const text = await boundedText(response).catch((error: unknown) => {
+      throw isChange(call) ? outcomeUnknown(this.target, call) : error;
+    });
+    const envelope = envelopeOf(text);
+    // a gateway that gave up waiting, or a page that is not the control plane's: neither says what became of the change
+    const isRefusal = response.status >= 400 && response.status < 500;
+    if (envelope === undefined && !isRefusal && isChange(call))
+      throw outcomeUnknown(this.target, call);
     if (response.status !== 200 || envelope?.ok !== true)
       throw failureOf(response.status, envelope, call.command);
     return envelope.data as T;

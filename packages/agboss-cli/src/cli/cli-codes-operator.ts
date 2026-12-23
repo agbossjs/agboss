@@ -180,5 +180,17 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "the control plane's answer was over the bound or did not arrive in time",
     ],
     ["remote.server-error", "the control plane failed to answer: its own logs say why"],
+    [
+      "remote.audit-unavailable",
+      "the control plane could not write the audit entry of the change, so nothing was changed",
+      "see to the instance's Logger; threads stop, pause and cancel run without it",
+    ],
+  ]),
+  ...of("outcome-unknown", [
+    [
+      "remote.outcome-unknown",
+      "a change was sent to the control plane and its answer was lost: it may have run, and it is not retried",
+      "read the state with the nextCommand first: steering and feedback are recorded again when asked twice",
+    ],
   ]),
 ];

@@ -29,7 +29,13 @@ let outcomes = new Map<string, unknown>();
 
 function fakeApp(): AnyTenantApp {
   const app: Record<string, unknown> = {
-    resolve: () => ({ now: () => new Date(), monotonicNow: () => 0, write: () => undefined }),
+    resolve: () => ({
+      now: () => new Date(),
+      monotonicNow: () => 0,
+      write: () => undefined,
+      taken: () => Promise.resolve(true),
+      sleep: () => new Promise<void>(() => undefined),
+    }),
   };
   for (const method of [
     "checkReadiness",
@@ -178,7 +184,7 @@ describe("#1626 AC5: --remote from a directory with no project", () => {
     expect(cancelled.result.code, cancelled.result.stderr).toBe(0);
     expect(calls[0]).toEqual({
       method: "cancel",
-      args: ["t1", { anyOwner: true, reason: "r", tenantId: "default", actor: { id: "sre-olga" } }],
+      args: ["t1", { anyOwner: true, reason: "r", actor: { id: "sre-olga" } }],
     });
     const spoof = await run([
       "threads",

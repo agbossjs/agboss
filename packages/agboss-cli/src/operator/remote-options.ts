@@ -19,6 +19,8 @@ export interface RemoteTarget {
   /** The control plane's base URL, without a trailing slash. */
   readonly base: string;
   readonly token: string;
+  /** The options that said where the token is and what is allowed, as given: a command to run next repeats them. */
+  readonly flags: readonly string[];
 }
 
 const refusal = (code: string, message: string, hint?: string): CliError =>
@@ -26,7 +28,9 @@ const refusal = (code: string, message: string, hint?: string): CliError =>
 
 /** The URL asked for: `--remote`, else `AGBOSS_REMOTE_URL`; `undefined` for a local command. */
 export const remoteUrlOf = (context: CommandContext): string | undefined => {
-  const given = textOption(context.values, "remote") ?? (context.io.trustedEnv ?? context.io.env ?? {}).AGBOSS_REMOTE_URL;
+  const given =
+    textOption(context.values, "remote") ??
+    (context.io.trustedEnv ?? context.io.env ?? {}).AGBOSS_REMOTE_URL;
   return given === undefined || given === "" ? undefined : given;
 };
 
@@ -72,8 +76,19 @@ export async function remoteTargetOf(context: CommandContext): Promise<RemoteTar
       );
   }
   const base = baseOf(text, flagOption(context.values, "allow-insecure-http"));
-  return { base, token: await remoteTokenOf(context) };
+  return { base, token: await remoteTokenOf(context), flags: flagsOf(context) };
 }
+
+/** `--token-env`, `--token-file`, `--token-stdin` and `--allow-insecure-http` as given: names and paths, never a token. */
+const flagsOf = ({ values }: CommandContext): readonly string[] => [
+  ...["token-env", "token-file"].flatMap((name) => {
+    const value = textOption(values, name);
+    return value === undefined ? [] : [`--${name}`, value];
+  }),
+  ...["token-stdin", "allow-insecure-http"].flatMap((name) =>
+    flagOption(values, name) ? [`--${name}`] : [],
+  ),
+];
 
 /**
  * Refuses a command that is not on `--remote` yet when a remote is named (by `AGBOSS_REMOTE_URL`: the option is no option of

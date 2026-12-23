@@ -133,6 +133,7 @@ export function remoteSurfaceOf(client: RemoteClient): OperatorSurface {
       return client.call({
         method: "POST",
         path: `/executions/${encoded(executionId)}/feedback`,
+        check: ["executions", "get", executionId],
         body: bodyOf(feedback),
       });
     },
@@ -153,6 +154,7 @@ function thread0(
   return client.call({
     method: "POST",
     path: `/threads/${encodeURIComponent(threadId)}/${verb}`,
+    check: ["threads", "history", threadId],
     expectedActor: actor,
     body: bodyOf(fields),
     ...(command === undefined ? {} : { command }),

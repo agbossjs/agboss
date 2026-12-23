@@ -19,6 +19,7 @@ export function operatorShard() {
       "src/operator/open-surface.ts",
       "src/operator/remote-client.ts",
       "src/operator/remote-options.ts",
+      "src/operator/remote-outcome.ts",
       "src/operator/remote-surface.ts",
       "src/operator/token-source.ts",
       "src/pauses-answer.ts",

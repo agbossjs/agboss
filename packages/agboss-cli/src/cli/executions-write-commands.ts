@@ -79,7 +79,7 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
     network: "optional",
     mutates: "writes-store",
     interactive: "headless",
-    exitCodes: READ_EXITS,
+    exitCodes: [...READ_EXITS, EXIT.outcomeUnknown],
     seeAlso: ["agboss executions get", "agboss eval mine-traces"],
   },
   export: {

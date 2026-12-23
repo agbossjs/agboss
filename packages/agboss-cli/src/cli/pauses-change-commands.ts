@@ -29,6 +29,7 @@ const CHANGE_EXITS = [
     meaning:
       "conflict: pause.closed (answered, cancelled or expired), pause.escalation-limit-exceeded, pause.update-contended (nothing changed: retry is safe)",
   },
+  EXIT.outcomeUnknown,
 ] as const;
 
 export const PAUSE_CHANGE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = {

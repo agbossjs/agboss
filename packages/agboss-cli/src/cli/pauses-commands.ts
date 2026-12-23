@@ -105,6 +105,7 @@ export const PAUSES_COMMAND: CommandSpec = {
           meaning:
             "conflict: run.pause-closed (answered, cancelled or expired), pause.externally-paused or execution.held (not continued)",
         },
+        EXIT.outcomeUnknown,
       ],
       seeAlso: ["agboss pauses list", "agboss run --pause"],
     },
