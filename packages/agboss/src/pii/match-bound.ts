@@ -4,12 +4,28 @@ import type { PiiPolicySet } from "./policy-set.js";
 
 /** What a project's detectors declared of the length of their matches (`maxMatchLength`), and the refusal of a longer one. */
 
-/** The refusal of a match longer than its policy declared: the mask cannot place what lies beyond the bound it held back for. */
+const isRangeOf = (text: string, match: unknown): match is PiiMatch => {
+  if (typeof match !== "object" || match === null) return false;
+  const { start, end } = match as Partial<PiiMatch>;
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return false;
+  return Number(start) >= 0 && Number(start) <= Number(end) && Number(end) <= text.length;
+};
+
+/**
+ * What a project's detector answered, checked: a list of ranges inside the text, none longer than its policy declared (the mask cannot
+ * place what lies beyond the bound it held back for). Anything else is a detector that failed: what it found is not known.
+ */
 export function checkedMatches(
-  found: readonly PiiMatch[],
+  text: string,
+  found: unknown,
   meta: PiiPolicyMeta,
   onViolation: ((policy: string) => void) | undefined,
 ): readonly PiiMatch[] {
+  if (!Array.isArray(found) || !found.every((match: unknown) => isRangeOf(text, match)))
+    throw new PiiError.DetectionFailed({
+      message: `${meta.name}: findMatches answered no list of ranges inside the text`,
+      usage: [],
+    });
   const bound = isCustomPolicy(meta) ? meta.maxMatchLength : undefined;
   if (bound === undefined || found.every((match) => match.end - match.start <= bound)) return found;
   onViolation?.(meta.name);

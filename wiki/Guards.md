@@ -341,7 +341,14 @@ export class EmployeeIdPiiPolicy implements PiiPolicyHandler {
 
 Only what the rules name is detected. Inside one policy a kind rule beats a group rule;
 overlapping ranges → the longest wins (a tie: the more specific format), and what it leaves uncovered of the others is
-masked as theirs, one-way or as a token of its own, never shown in part.
+masked as theirs, one-way or as a token of its own, never shown in part. Two exceptions, for the stricter rule: a `block` rule's value
+refuses the call whatever longer value covers it, and a value shown in part (`mask({ keepLast: 4 })`) that overlaps another one is masked
+whole. The digits of a card, an IBAN, an IP address or another numeric format are no phone number to a `Phone` rule.
+
+A value is found at a word's boundary, in plain text and in text written as JSON or code: right after an escape (`\n`, `\t`, `\"`,
+`\u000a`, escaped once or more) and between the underscores of markdown. A digit or a letter right before it (`run4111…`, `order_123456782`)
+makes it no value. `Password` reads `password: …` and `password=…` in a text; the value of a JSON field named `password` is not found:
+mark such a field `sensitive`.
 
 | Group (`PiiGroup`) | Kinds (`PiiKind`)                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------- |

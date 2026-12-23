@@ -1,12 +1,19 @@
 import { PiiAction, PiiActionKind } from "./actions.js";
 import type { PiiFinding } from "./masking.js";
+import { withSafeParts } from "./overlap-actions.js";
 import type { PiiMatch } from "./pii-policy.decorator.js";
 
 /** Findings that overlap, resolved: every character one of them covers is covered by exactly one of the result. */
 
 const lengthOf = (finding: PiiMatch): number => finding.end - finding.start;
 
+const isBlocked = (finding: PiiFinding): boolean => finding.action.kind === PiiActionKind.Block;
+
+/** A blocked value first, whatever covers it: the call it is in is refused. */
 const isBefore = (first: PiiFinding, second: PiiFinding): boolean =>
+  isBlocked(first) !== isBlocked(second) ? isBlocked(first) : isLonger(first, second);
+
+const isLonger = (first: PiiFinding, second: PiiFinding): boolean =>
   lengthOf(first) !== lengthOf(second)
     ? lengthOf(first) > lengthOf(second)
     : first.rank !== second.rank
@@ -51,14 +58,14 @@ const partOf = (finding: PiiFinding, { start, end }: PiiMatch): PiiFinding =>
       };
 
 /**
- * Overlapping ranges: the longest wins (#120 AC3), a tie by rank; what it leaves uncovered of the others is masked as theirs, so
+ * Overlapping ranges: a blocked one wins, then the longest (#120 AC3), a tie by rank; what it leaves uncovered of the others is masked as theirs, so
  * no part of a value found stays clear. In text order.
  */
 export function withoutOverlaps(findings: readonly PiiFinding[]): PiiFinding[] {
   const kept: PiiFinding[] = [];
-  const ordered = [...findings]
-    .filter((finding) => finding.end > finding.start)
-    .sort((first, second) => (isBefore(first, second) ? -1 : 1));
+  const ordered = withSafeParts(findings.filter((finding) => finding.end > finding.start)).sort(
+    (first, second) => (isBefore(first, second) ? -1 : 1),
+  );
   for (const finding of ordered)
     for (const part of uncovered(finding, kept))
       kept.splice(placeAfter(part.start, kept), 0, partOf(finding, part));

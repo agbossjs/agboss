@@ -1,5 +1,6 @@
 import { isWalkable, likeOriginal } from "../dto/plain.js";
 import { displayMask, maskedDtoValue } from "../dto/redact.js";
+import { observerReading, Reading } from "../dto/observer-reading.js";
 import { observerScopeOf, shownOf } from "./observed-value.js";
 import { parsedJson } from "./parsed-json.js";
 
@@ -104,8 +105,23 @@ function hiddenContexts(contexts: unknown, classes: ObservedContexts | undefined
 const HIDDEN_KEY = "***";
 
 /** The execution's PII channels of a state hidden, wherever a state shows up in a trace. */
-function withHiddenChannels(value: unknown, classes: ObservedContexts | undefined): unknown {
-  if (Array.isArray(value)) return value.map((item: unknown) => withHiddenChannels(item, classes));
+function withHiddenChannels(
+  value: unknown,
+  classes: ObservedContexts | undefined,
+  reading = new Reading(),
+): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  return reading.of(value, () =>
+    channelsHidden(value, classes, (item) => withHiddenChannels(item, classes, reading)),
+  );
+}
+
+function channelsHidden(
+  value: object,
+  classes: ObservedContexts | undefined,
+  each: (item: unknown) => unknown,
+): unknown {
+  if (Array.isArray(value)) return value.map((item: unknown) => each(item));
   if (!isPlain(value)) return value;
   return likeOriginal(
     value,
@@ -115,7 +131,7 @@ function withHiddenChannels(value: unknown, classes: ObservedContexts | undefine
         if (key === "piiValues") return [key, hiddenValues(item)];
         if (key === "piiKey") return [key, typeof item === "string" ? HIDDEN_KEY : item];
         if (key === "contexts") return [key, hiddenContexts(item, classes)];
-        return [key, withHiddenChannels(item, classes)];
+        return [key, each(item)];
       }),
     ),
   );
@@ -150,11 +166,16 @@ export function observabilityMaskOf(
   const kinds = new Set(set.policies.flatMap((policy) => [...policy.actions.keys()]));
   // a file's bytes are never shown, whatever the policies (#899 §0)
   const shown = (data: unknown): unknown => shownOf(data, scope());
-  const texts = new ObservedWalk(shown);
+  const clean = new Set<string>();
+  /** The walk of one value, every step of it under one budget. */
+  const textsOf = (data: unknown): Walk => {
+    const reading = observerReading();
+    const own = scope();
+    const shownBy = (part: unknown): unknown => shownOf(part, own, reading);
+    return new ObservedWalk(shownBy, reading.texts, clean).value(shownBy(data));
+  };
   const walked = async (data: unknown): Promise<Walked> =>
-    set.isEmpty
-      ? { value: shown(data), failed: 0 }
-      : walkedOf(set, clock, texts.value(shown(data)));
+    set.isEmpty ? { value: shown(data), failed: 0 } : walkedOf(set, clock, textsOf(data));
   // a caller that shows the placeholder (history, the record, a trace) is told of it: never a silent loss
   const value = async (data: unknown): Promise<unknown> => {
     const { value: masked, failed } = await walked(data);
@@ -177,7 +198,7 @@ export function observabilityMaskOf(
     detectorTimeout: detectorTimeoutOf(set),
     ...matchBoundOf(set),
     openAt: (line) => openAtOf(line, kinds, set.values),
-    valueNow: (data) => (set.isEmpty ? shown(data) : walkedNow(texts.value(shown(data)), text)),
+    valueNow: (data) => (set.isEmpty ? shown(data) : walkedNow(textsOf(data), text)),
     traceData: async (data) => {
       if (typeof data !== "string") return value(withHiddenChannels(data, contexts));
       const json = parsedJson(data);

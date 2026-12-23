@@ -1,4 +1,5 @@
 import { PiiKind } from "../kinds.js";
+import { endBefore, runStart, SPACE, startAfter } from "./boundary.js";
 import { PRIVATE_KEY, privateKeyEndOf } from "./private-key.js";
 import {
   isGeoValid,
@@ -30,7 +31,8 @@ export interface FormatDetector {
   readonly endOf?: (text: string, start: number, end: number) => number;
 }
 
-const BOUNDED = (source: string): RegExp => new RegExp(`(?<![\\w-])(?:${source})(?![\\w-])`, "gd");
+const BOUNDED = (source: string): RegExp =>
+  new RegExp(`${startAfter("\\w-")}(?:${source})${endBefore("\\w-")}`, "gd");
 
 /**
  * Where an e-mail address found by its broad pattern ends (#729): a file named after an address
@@ -69,11 +71,17 @@ function emailEndOf(text: string, start: number, end: number): number {
  */
 const ADDRESS = "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}";
 
+/** What a password is told by: its name before a colon or an equals sign. */
+export const PASSWORD_NAME = `${startAfter("\\w")}(?:password|passwd|pwd)${endBefore("\\w")}_{0,3}`;
+
+/** A name with its sign is no password of the name before it (`password: password: …`): the value comes after the last. */
+const NAME_BEFORE_VALUE = `(?:password|passwd|pwd)${SPACE}[:=]`;
+
 /** In order of specificity: of two matches of one span the first kind wins (a card before a phone). */
 export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   {
     kind: PiiKind.Email,
-    pattern: new RegExp(`(?<![A-Za-z0-9._%+-])${ADDRESS}`, "dg"),
+    pattern: new RegExp(`${runStart("A-Za-z0-9._%+-")}${ADDRESS}`, "dg"),
     glued: new RegExp(ADDRESS, "dy"),
     endOf: emailEndOf,
   },
@@ -109,13 +117,15 @@ export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   { kind: PiiKind.MacAddress, pattern: BOUNDED("(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}") },
   {
     kind: PiiKind.GeoCoordinates,
-    pattern: BOUNDED("-?\\d{1,2}\\.\\d{4,},\\s*-?\\d{1,3}\\.\\d{4,}"),
+    pattern: BOUNDED(`-?\\d{1,2}\\.\\d{4,},${SPACE}-?\\d{1,3}\\.\\d{4,}`),
     isValid: isGeoValid,
   },
   {
     kind: PiiKind.Phone,
-    pattern:
-      /(?<![\w+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d{2,4}(?:[ .-]?\d{2,4}){2,3}(?!\w)/dg,
+    pattern: new RegExp(
+      `${startAfter("\\w+")}(?:\\+\\d{1,3}[ .-]?)?(?:\\(\\d{1,4}\\)[ .-]?)?\\d{2,4}(?:[ .-]?\\d{2,4}){2,3}${endBefore("\\w")}`,
+      "dg",
+    ),
     isValid: (match) => match.replace(/\D/g, "").length >= 9,
   },
   {
@@ -138,6 +148,9 @@ export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   },
   {
     kind: PiiKind.Password,
-    pattern: /\b(?:password|passwd|pwd)\b\s*[:=]\s*(?<value>\S+)/dgi,
+    pattern: new RegExp(
+      `${PASSWORD_NAME}${SPACE}[:=]${SPACE}(?!${NAME_BEFORE_VALUE})(?<value>\\S+)`,
+      "dgi",
+    ),
   },
 ];

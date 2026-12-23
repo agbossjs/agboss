@@ -502,9 +502,14 @@ event keeps its shape, and every text in it is masked wherever the value holds i
 `ShownModelMessage`s, #1313f), the keys of an object (two that become the same are `<email>` and `<email>#2`), the
 fields of a class instance (it stays of its class; one with a `toJSON` is shown as what that writes), the entries of a `Map` and
 a `Set`, an `Error` (a copy of its class: message, stack, cause and fields). What the mask cannot read is a placeholder: bytes
-are `[binary N bytes]`, a symbol `<symbol>`, a value that throws when it is read `<masked: the PII mask failed>`. The names of the
+are `[binary N bytes]`, a symbol `<symbol>`, a function `[function]`, a file's bytes in a message `[file bytes]`, a value that throws when it is read `<masked: the PII mask failed>`. The names of the
 framework's own fields and of a DTO's are code: no detector is asked about them, so an event keeps them when a project's detector
-is stuck; any other key is then the placeholder too. Numbers, booleans and dates are shown as they are.
+is stuck; any other key is then the placeholder too. Numbers, booleans and dates are shown as they are. Each object is read
+once: one inside itself is `[Circular]`, one more than 64 levels deep `[too deep]`, and past 100,000 objects of one value the
+rest is `<masked: the PII mask failed>`. **The copy of an instance or an error has no private state**: a getter or a method of its class
+that reads a `#field` throws. `status`, `statusCode`, `statusText`, `statusMessage`, `ok`, `code`, `type`, `url`, `method` and `redirected` given
+by a getter are kept as plain fields, so `error.response.status` can be read. An event that cannot be masked at all is not
+given to the observers; the log is told (`observer.failed`), and the execution goes on with its own result or error.
 **A line of the framework's own log is masked at once**, so with a project detector that answers with a promise (or throws) its
 message is `<masked: the PII mask failed>`; its `code`, execution and tenant stay. A component's `Logger` waits for the detector. A trace of the graph's state also hides
 the execution's own PII channels: the token map's values (`piiTokens`), the sensitive values

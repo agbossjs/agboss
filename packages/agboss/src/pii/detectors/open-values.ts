@@ -1,4 +1,6 @@
 import { PiiKind } from "../kinds.js";
+import { runStart, SPACE, startAfter } from "./boundary.js";
+import { PASSWORD_NAME } from "./formats.js";
 import { openPrivateKeyAt } from "./private-key.js";
 
 /**
@@ -7,15 +9,39 @@ import { openPrivateKeyAt } from "./private-key.js";
  * For each, the place such a value may have begun. A text still being said is never cut after it.
  *
  * The other formats need none: their patterns are bounded (a card, an IBAN, a phone: a few dozen characters), or match from
- * a short prefix on and only grow (an API key, a password's value), so a cut inside them changes what the mask says.
+ * a short prefix on and only grow (an API key), so a cut inside them changes what the mask says.
  */
 
 /** The longest address (RFC 5321 gives a path 256 characters): a longer run of its characters (base64, a digest) begins none. */
 const ADDRESS_CAP = 256;
 
+const OPEN_ADDRESS = new RegExp(
+  `${runStart("A-Za-z0-9._%+-")}[A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]*)?$`,
+);
+const OPEN_JWT = new RegExp(`${startAfter("\\w-")}eyJ[\\w-]*(?:\\.[\\w-]*){0,2}$`);
+/** A password's name, its value not begun. */
+const OPEN_NAME = new RegExp(`${PASSWORD_NAME}${SPACE}(?:[:=]${SPACE})?$`, "i");
+const BEFORE_PASSWORD = new RegExp(`${PASSWORD_NAME}${SPACE}[:=]${SPACE}`, "gi");
+const OPEN_COORDINATES = new RegExp(
+  `${startAfter("\\w-")}-?\\d{1,2}\\.\\d{4,}(?:,${SPACE}(?:-?\\d{0,3}(?:\\.\\d*)?)?)?$`,
+);
+
 function openAddressAt(text: string): number {
-  const at = text.search(/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]*)?$/);
+  const at = text.search(OPEN_ADDRESS);
   return at < 0 ? at : Math.max(at, text.length - ADDRESS_CAP);
+}
+
+/**
+ * A password's name before a value with no whitespace after it: the first characters of the value may read as another format's whole
+ * value, so all of it waits.
+ */
+function openPasswordAt(text: string): number {
+  // the text's last run of characters that are no whitespace begins here
+  let tail = text.length;
+  while (tail > 0 && /\S/.test(text.charAt(tail - 1))) tail -= 1;
+  for (const name of text.matchAll(BEFORE_PASSWORD))
+    if (name.index + name[0].length >= tail) return name.index;
+  return text.search(OPEN_NAME);
 }
 
 /** Where a value of the kind may have begun that the text ends inside; negative for none. */
@@ -24,13 +50,10 @@ const OPEN_AT: ReadonlyMap<PiiKind, (text: string) => number> = new Map<
   (text: string) => number
 >([
   [PiiKind.PrivateKey, openPrivateKeyAt],
-  [PiiKind.Jwt, (text) => text.search(/(?<![\w-])eyJ[\w-]*(?:\.[\w-]*){0,2}$/)],
+  [PiiKind.Jwt, (text) => text.search(OPEN_JWT)],
   [PiiKind.Email, openAddressAt],
-  [PiiKind.Password, (text) => text.search(/\b(?:password|passwd|pwd)\b\s*(?:[:=]\s*)?$/i)],
-  [
-    PiiKind.GeoCoordinates,
-    (text) => text.search(/(?<![\w-])-?\d{1,2}\.\d{4,}(?:,\s*(?:-?\d{0,3}(?:\.\d*)?)?)?$/),
-  ],
+  [PiiKind.Password, openPasswordAt],
+  [PiiKind.GeoCoordinates, (text) => text.search(OPEN_COORDINATES)],
 ]);
 
 /** Where `text` may end inside the known value `value`: the longest end of the text the value begins with. */

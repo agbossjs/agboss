@@ -171,11 +171,12 @@ describe("#1689 AC5: a live value is walked once and left whole where it is no D
       second: { body: { $summary: string } };
     };
 
-    expect(shown.loop[1]).toBe(loop);
-    expect(shown.self.self).toBe(self);
+    // never the live value itself: its heavy fields would be shown whole below the place it repeats
+    expect(shown.loop[1]).toBe("[Circular]");
+    expect(shown.self.self).toBe("[Circular]");
     expect(shown.first.body.$summary).toBe("text");
     expect(shown.second.body.$summary).toBe("text");
-    // a plain object holding a DTO, held twice, is walked twice
+    // a plain object holding a DTO, held twice
     const wrapper = { inner: sheet };
     const wrapped = summarisedForObservers({ a: wrapper, b: wrapper }, scope) as {
       a: { inner: { body: { $summary: string } } };
@@ -183,7 +184,7 @@ describe("#1689 AC5: a live value is walked once and left whole where it is no D
     };
     expect(wrapped.a.inner.body.$summary).toBe("text");
     expect(wrapped.b.inner.body.$summary).toBe("text");
-    // and an array held twice is walked twice
+    // and an array held twice
     const shared = [sheet];
     const twice = summarisedForObservers([shared, shared], scope) as {
       body: { $summary: string };
