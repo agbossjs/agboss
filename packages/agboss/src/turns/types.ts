@@ -191,8 +191,8 @@ export interface TurnStore extends MemoryStore, BuildStore {
   ) => Promise<{ readonly owner: string | undefined; readonly isSwept?: true } | undefined>;
   /**
    * Appends a record. With `expected` (review 0.1.4, C3) the thread's workflow and owner are compared with the Turn's workflow and
-   * `expected.ownerId` (`undefined`: none) in the very write that keeps the record: a thread of another workflow or another
-   * owner is `ExecutionError.ThreadOwnerMismatch`, one that is gone or swept `ExecutionError.UnknownThread` — nothing written.
+   * `expected.ownerId` (`undefined`: none) in the very write that keeps the record: another owner's thread is
+   * `ExecutionError.ThreadOwnerMismatch`, one that is gone, swept or of another workflow `ExecutionError.UnknownThread` — nothing written.
    */
   readonly append: (
     turn: NewTurn,
