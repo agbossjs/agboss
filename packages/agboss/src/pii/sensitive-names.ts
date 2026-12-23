@@ -6,6 +6,7 @@ import type { DtoClass } from "../dto/types.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
+import { parsedJson } from "./parsed-json.js";
 import { recordDtosOf } from "./record-dtos.js";
 import { PiiActionKind, type MaskingPiiAction } from "./actions.js";
 
@@ -81,53 +82,75 @@ export function recordNamesOf({ graph, contexts }: RecordNamesDeps): SensitiveNa
   return names;
 }
 
-/** What else a walk by names knows of the value (#1763). */
-export interface KnownParts {
-  /** An object whose class is known, as that class shows it; `undefined`: not known, hidden by names. */
-  readonly asKnown?: (part: object) => { readonly shown: unknown } | undefined;
-  /** A field that is no `sensitive` one but is kept as its summary (#1689), given its value with the sensitive fields below hidden. */
-  readonly summaryOf?: (name: string) => ((shown: unknown) => unknown) | undefined;
+/** What a text that is data by its look and cannot be read shows when it names such a field: nothing of it. */
+export const UNREADABLE_DATA = "<hidden: it may hold a sensitive field>";
+
+/** What a text is: data it holds as JSON, data that cannot be read (cut, not JSON) or no data at all. */
+function dataIn(text: string): { readonly value: unknown } | "unreadable" | undefined {
+  if (!/^\s*[[{]/u.test(text)) return undefined;
+  return parsedJson(text) ?? "unreadable";
 }
 
-/** One field of an object whose class is not known. */
+/** Whether `text` has one of `names` as a key, escaped or not. */
+const namesAKey = (names: SensitiveNames, text: string): boolean =>
+  [...text.matchAll(/(\w+)\\*"\s*:/gu)].some(([, name]) => names.has(name ?? ""));
+
+/** A field that is no `sensitive` one but is kept as its summary (#1689), given its value with the sensitive fields below hidden. */
+export type SummaryOf = (name: string) => ((shown: unknown) => unknown) | undefined;
+
+const NO_SUMMARY: SummaryOf = () => undefined;
+
 function hiddenField(
   [name, item]: readonly [string, unknown],
   names: SensitiveNames,
   mask: FieldMask,
-  known: KnownParts,
+  summaryOf: SummaryOf,
 ): unknown {
   if (item === null || item === undefined) return item;
   const action = names.get(name);
   if (action !== undefined)
     return mask(action, fieldLabelOf(name), typeof item === "string" ? item : JSON.stringify(item));
-  const summary = known.summaryOf?.(name);
-  if (summary === undefined) return hiddenByName(names, item, mask, known);
+  const summary = summaryOf(name);
+  if (summary === undefined) return hiddenByName(names, item, mask, summaryOf);
   // a summary tells nothing of a value a mask hides: it is made of what the display mask leaves
-  return summary(hiddenByName(names, item, displayMask, known));
+  return summary(hiddenByName(names, item, displayMask, summaryOf));
 }
 
-/** `value` with every field that has one of `names`, at any depth, through `mask`. */
+/**
+ * `value` with every field that has one of `names` through `mask`, at every depth and in every JSON text inside it. No
+ * class is asked: a value that looks like a DTO's may hold a field more anywhere below, so a match never decides whether
+ * a field is hidden (#1763).
+ */
 export function hiddenByName(
   names: SensitiveNames,
   value: unknown,
   mask: FieldMask,
-  known: KnownParts = {},
+  summaryOf: SummaryOf = NO_SUMMARY,
 ): unknown {
+  if (typeof value === "string") {
+    const data = dataIn(value);
+    if (data === undefined || !holdsNamed(names, value)) return value;
+    if (data === "unreadable") return UNREADABLE_DATA;
+    return JSON.stringify(hiddenByName(names, data.value, mask, summaryOf));
+  }
   if (Array.isArray(value))
-    return value.map((item: unknown) => hiddenByName(names, item, mask, known));
+    return value.map((item: unknown) => hiddenByName(names, item, mask, summaryOf));
   if (typeof value !== "object" || value === null) return value;
-  const own = known.asKnown?.(value);
-  if (own !== undefined) return own.shown;
   return Object.fromEntries(
     Object.entries(value).map((entry: [string, unknown]) => [
       entry[0],
-      hiddenField(entry, names, mask, known),
+      hiddenField(entry, names, mask, summaryOf),
     ]),
   );
 }
 
-/** Whether `value` holds, at any depth, a field that has one of `names`: what a text about it may quote. */
-export function holdsNamed(names: Pick<SensitiveNames, "has">, value: unknown): boolean {
+/** Whether `value` holds, at any depth and in any JSON text inside it, a field of `names`: what a text about it may quote. */
+export function holdsNamed(names: SensitiveNames, value: unknown): boolean {
+  if (typeof value === "string") {
+    const data = dataIn(value);
+    if (data === undefined) return false;
+    return data === "unreadable" ? namesAKey(names, value) : holdsNamed(names, data.value);
+  }
   if (Array.isArray(value)) return value.some((item: unknown) => holdsNamed(names, item));
   if (typeof value !== "object" || value === null) return false;
   return Object.entries(value).some(

@@ -1,7 +1,6 @@
 /**
- * #1763 — how a kept record shows a call to an `@A2AAgent`: a value that is, strictly, its contract's DTO as that DTO
- * says; any other by the names of the workflow's `sensitive` fields, wherever they stand; the text of an error that may
- * quote the request never.
+ * #1763 — how a kept record shows a call to an `@A2AAgent`: every field named like a `sensitive` one of the workflow
+ * hidden, wherever it stands and whatever the value looks like; the text of an error that may quote the request never.
  */
 import { describe, expect, it } from "vitest";
 import { Text } from "../../src/dto/index.js";
@@ -66,13 +65,13 @@ const error = {
 };
 
 describe("#1763: a kept A2A call", () => {
-  it("a value that is its contract's DTO is shown as that DTO declares it, each side its own", () => {
+  it("a field the contract marks is hidden on both sides, also where the other side's DTO declares it clear", () => {
     const deps = depsOf({ input: AskDto, output: EchoDto });
     const value = { text: "hi", card: CARD };
 
     expect(shown(deps, { input: value, output: value })).toMatchObject({
       input: { text: "hi", card: "<card>" },
-      output: value,
+      output: { text: "hi", card: "<card>" },
     });
   });
 

@@ -75,7 +75,8 @@ type Own = Partial<ReturnType<typeof ownRecordsOf>>;
  * The one mask of a record's own data, for a root's history record and for a child's ended record alike: the scope's
  * and outdated values' values and each action's `input` and `output` with the `sensitive` fields of `graph`'s DTOs and of
  * its A2A peers' contract DTOs (`recordDtosOf`, review-014 B2) through the stored field mask of `pii`; each A2A call by
- * its agent's contract and by the fields' names (`maskedA2ACallOf`, #1763). Without a PII runtime every such field is its placeholder.
+ * the fields' names alone (`maskedA2ACallOf`, #1763). The scope's and the actions' values were checked against their DTOs,
+ * which keeps no undeclared field at any depth. Without a PII runtime every such field is its placeholder.
  */
 export function maskedOwnRecords<T extends Own>(
   deps: RecordNamesDeps & { readonly pii?: PiiRuntime | undefined },

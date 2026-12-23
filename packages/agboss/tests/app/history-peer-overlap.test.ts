@@ -1,8 +1,7 @@
 /**
- * review-014 B2 — an A2A call's data is masked as the contract DTO it was sent or read as: two peers whose contract
- * DTOs have one shape and different `sensitive` fields each keep their own fields hidden, whichever is listed first;
- * one peer whose input and output have one shape masks its input as the input and its output as the output; a call of
- * an agent no remembered contract names is hidden whole (fail closed).
+ * review-014 B2, #1763 — an A2A call's data is masked by the names of the `sensitive` fields of every contract: two
+ * peers, or two sides of one, whose DTOs have one shape and mark different fields hide both, since what a value looks
+ * like never decides whether a field is hidden; a call of an agent no contract names is hidden whole (fail closed).
  */
 import { describe, expect, it } from "vitest";
 import { PiiAction } from "../../src/index.js";
@@ -29,6 +28,7 @@ class BetaDto {
 }
 
 const SECRET = "alpha-code-1234";
+const BOTH_HIDDEN = { text: "<text>", code: "<code>" };
 const call = (agent: string) => ({
   agent,
   input: { text: "hi", code: SECRET },
@@ -44,7 +44,7 @@ const maskedCalls = (graph: object, calls: readonly object[]): readonly unknown[
   ).a2aCalls;
 
 describe("B2: A2A contract DTOs of one shape", () => {
-  it("two peers: each call is masked by its own agent's contract, not the first class of that shape", () => {
+  it("two peers: a field that either marks is hidden in the calls of both, whichever contract the value looks like", () => {
     const graph = { nodes: new Map(), dtos: new Map() };
     rememberPeerDtos(graph, [
       { agent: "beta-a2a-agent", input: BetaDto, output: BetaDto },
@@ -52,17 +52,17 @@ describe("B2: A2A contract DTOs of one shape", () => {
     ]);
 
     expect(maskedCalls(graph, [call("alpha-a2a-agent"), call("beta-a2a-agent")])).toMatchObject([
-      { input: { text: "hi", code: "<code>" }, output: { text: "hi", code: "<code>" } },
-      { input: { text: "<text>", code: SECRET }, output: { text: "<text>", code: SECRET } },
+      { input: BOTH_HIDDEN, output: BOTH_HIDDEN },
+      { input: BOTH_HIDDEN, output: BOTH_HIDDEN },
     ]);
   });
 
-  it("one peer: its input is masked as its input DTO, its output as its output DTO", () => {
+  it("one peer: a field that one side marks is hidden on the other too", () => {
     const graph = { nodes: new Map(), dtos: new Map() };
     rememberPeerDtos(graph, [{ agent: "mixed-a2a-agent", input: BetaDto, output: AlphaDto }]);
 
     expect(maskedCalls(graph, [call("mixed-a2a-agent")])).toMatchObject([
-      { input: { text: "<text>", code: SECRET }, output: { text: "hi", code: "<code>" } },
+      { input: BOTH_HIDDEN, output: BOTH_HIDDEN },
     ]);
   });
 

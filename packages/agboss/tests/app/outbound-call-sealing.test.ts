@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import fc from "fast-check";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   Action,
@@ -33,6 +34,7 @@ import { executionHistoryRecordOfJson } from "../../src/infrastructure/stored-hi
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { days, hours, seconds, usd } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
+import { placedSecretOf } from "../pii/support/placed-secret.js";
 import { execute, onStart } from "../helpers/flow.js";
 import { sqliteTestStorage } from "../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 import { AGENT_URL, SdkAgent, agentMessage, dataPart } from "../a2a/client/support/sdk-agent.js";
@@ -69,8 +71,8 @@ const agent = new SdkAgent({
 /** What a payment gateway refuses the charge with, when it is asked. */
 const refusing: { text: string | undefined } = { text: undefined };
 
-/** Whether the action gives the peer a field its contract does not have. */
-const extra = { isGiven: false };
+/** What the action gives the peer that its contract does not have, and pays with. */
+const extra: { fields: Readonly<Record<string, unknown>> } = { fields: {} };
 
 @A2AAgent({
   name: "sealed-desk-agent",
@@ -103,11 +105,11 @@ class SealedChargeAction {
   ) {}
 
   async execute({ message }: { readonly message: Tracked<WorkflowStartTextDto> }): Promise<void> {
-    // one field more than the peer's contract has, when a test asks for it: the call is made, the field never sent
+    // with more fields than the peer's contract has, when a test asks for them: the call is made, they are never sent
     const ask = {
       text: message.text,
       cardNumber: CARD,
-      ...(extra.isGiven ? { orderId: "42" } : {}),
+      ...extra.fields,
     };
     const { text } = refusing;
     if (text !== undefined)
@@ -226,7 +228,7 @@ async function keptRecordsOf(file: string): Promise<readonly ExecutionHistoryRec
 beforeEach(() => {
   answers.length = 0;
   refusing.text = undefined;
-  extra.isGiven = false;
+  extra.fields = {};
   agent.received.length = 0;
   agent.loseSendAnswers = 0;
 });
@@ -329,7 +331,7 @@ describe("#1763: an A2A call's raw request and result", () => {
   });
 
   it("an input one field wider than the peer's contract: the card is in no part of the kept record", async () => {
-    extra.isGiven = true;
+    extra.fields = { orderId: "42" };
     const app = await started("wider.db");
     try {
       const output = await execute(app, SealedStart, { text: "charge 10 USD" });
@@ -342,5 +344,33 @@ describe("#1763: an A2A call's raw request and result", () => {
     expectClear(JSON.stringify(record));
     const input = { text: "charge 10 USD", cardNumber: "<card-number>", orderId: "42" };
     expect(record?.a2aCalls?.[0]).toMatchObject({ input, output: { pin: "<pin>" } });
+  });
+
+  it("the card at a random depth of the input, among random fields: in no part of the history, the export or an operator's read", async () => {
+    const placed = placedSecretOf("cardNumber", CARD, { text: "hi", cardNumber: "x" });
+    const app = await started("placed.db");
+    const tenantId = "default";
+    try {
+      await fc.assert(
+        fc.asyncProperty(placed, async (fields) => {
+          extra.fields = { ...fields, text: "charge 10 USD" };
+          const { executionId } = await execute(app, SealedStart, { text: "charge 10 USD" });
+          const calls = await app.outboundCallsOf({ tenantId, rootExecutionId: executionId });
+          expect(calls).not.toEqual([]);
+          expectClear(JSON.stringify(calls));
+        }),
+        { numRuns: 15 },
+      );
+    } finally {
+      await app.close();
+    }
+    const records = await keptRecordsOf("placed.db");
+    expect(records.length).toBeGreaterThanOrEqual(15);
+    // the random fields were in what is kept, not only the card at the top
+    expect(records.some((record) => JSON.stringify(record.a2aCalls).includes("x_"))).toBe(true);
+    for (const record of records) {
+      expect(record.a2aCalls).not.toEqual([]);
+      expectClear(JSON.stringify(record));
+    }
   });
 });

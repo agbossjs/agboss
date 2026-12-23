@@ -49,13 +49,6 @@ function hiddenParts(text: unknown, hide: (value: unknown) => unknown): unknown 
 /** The member of an A2A call's stored request and result that holds a message as JSON text. */
 const MESSAGE_OF: Readonly<Record<CallSide, string>> = { input: "parts", output: "message" };
 
-/** What a call asked, an A2A message's parts read from the JSON text they are kept as. */
-function requestOf(call: OutboundCallRecord): unknown {
-  const value = parsedJson(call.request)?.value;
-  const parts = isRecord(value) ? value[MESSAGE_OF.input] : undefined;
-  return typeof parts === "string" ? [value, parsedJson(parts)?.value] : value;
-}
-
 /** `text`, one side of the call as stored, with its sensitive fields hidden as `deps`' workflow declares them. */
 function hiddenText(
   deps: TreeDeps,
@@ -63,15 +56,16 @@ function hiddenText(
   side: CallSide,
   text: string,
 ): string {
-  const parsed = parsedJson(text);
-  if (parsed === undefined) return text;
   const mask = storedFieldMask(deps.pii);
   const hide = (value: unknown): unknown => hiddenByName(recordNamesOf(deps), value, mask);
+  const parsed = parsedJson(text);
+  // no JSON: a cut or foreign text, hidden whole when it names such a field
+  if (parsed === undefined) return String(hide(text));
   const { value } = parsed;
   const member = MESSAGE_OF[side];
   if (isA2ACall(call) && isRecord(value) && member in value) {
     const message = knowsAgent(deps, call) ? hiddenParts(value[member], hide) : HIDDEN_CALL;
-    return JSON.stringify({ ...value, [member]: message });
+    return JSON.stringify({ ...(hide({ ...value, [member]: null }) as object), [member]: message });
   }
   return JSON.stringify(hide(value));
 }
@@ -79,7 +73,7 @@ function hiddenText(
 /** Whether the text of `call`'s error may quote a field `deps`' workflow declares sensitive. */
 const mayQuoteSensitive = (deps: TreeDeps, call: OutboundCallRecord): boolean =>
   (isA2ACall(call) && mayQuoteContract(deps.graph, call.target)) ||
-  holdsNamed(recordNamesOf(deps), requestOf(call));
+  holdsNamed(recordNamesOf(deps), parsedJson(call.request)?.value ?? call.request);
 
 /** The error of a failed call: its text hidden whole when it may quote what `callers` declare sensitive. */
 function hiddenFailure(
