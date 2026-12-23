@@ -2,6 +2,7 @@ import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import type { PauseToolCallSummary, PauseTrailEntry } from "../channels/pause-contexts.js";
 import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
+import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "./pause-tally.js";
 import {
@@ -30,6 +31,11 @@ export interface PauseSeam {
    * missing input. Absent: no lift is counted (a unit runner).
    */
   readonly history?: Pick<ExecutionRecordRepository, "statusHistory">;
+  /**
+   * The tree's keys (#1571): where an ask for a missing input keeps the thread's newest lift when it opened, so a later lift
+   * is ordered by the status history's own `seq`, never by two instances' clocks. Absent: the lift is told by its time.
+   */
+  readonly trees?: Pick<ExecutionTreeRepository, "saveIfAbsentInTree" | "findByIdInTree">;
 }
 
 /**

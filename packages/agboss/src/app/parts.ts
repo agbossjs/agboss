@@ -118,7 +118,15 @@ export const pauseFor = (
   pauses: PausedExecutionRepository,
   answers: PauseAnswerLog & NonNullable<PauseSeam["history"]>,
   notices?: PauseNotices,
-): PauseSeam => ({ checkpointer, pauses, answers, history: answers, ...(notices && { notices }) });
+  trees?: PauseSeam["trees"],
+): PauseSeam => ({
+  checkpointer,
+  pauses,
+  answers,
+  history: answers,
+  ...(notices && { notices }),
+  ...(trees && { trees }),
+});
 
 /**
  * The workflow's guardrails (#120): each on its own model or `defaults.guardrail.model` (resolved at

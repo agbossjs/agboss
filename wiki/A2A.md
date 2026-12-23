@@ -408,6 +408,10 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   `WorkflowStartTextDto`) and names the skill in `message.metadata["https://agboss.dev/a2a/skills/v1"]
 = { skill }`; `send(message)` takes a text, `{ data }` or the parts; `reply(taskId, answer)`
   continues a task that waits for input; `getTask(taskId)`, `cancel(taskId)`, `agentCard()`.
+- **Polling in a step.** Every call a step makes — `getTask` and `agentCard` too — leaves an `A2ACallRecord` in the checkpoint
+  state (`a2aCalls`), which shadow replay and a fork read to replay the step without a live peer. A loop that calls `getTask`
+  again and again inside one step therefore grows that state with each poll, until the payload codec's limit fails the run. Do not
+  poll by hand: use `execute(input)`, which waits for the task, or end the step with a pause and continue on the answer.
 - **The accept** is one `SendMessage` with `returnImmediately`, through
   [`Idempotency.sendOnce`](Several-instances) inside an execution (`a2a.<agent>[.reply][.<call.key>]`): its
   `messageId` is derived from the step's key, the same on every attempt. A send of unknown outcome
