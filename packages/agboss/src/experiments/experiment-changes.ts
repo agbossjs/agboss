@@ -108,6 +108,18 @@ export function abortedRecord(
   return endedWhenClosed({ ...record, variants, slotMap }, now);
 }
 
+/** A variant marked fit to promote (`ManualGate`); the same record when it is not open and active. */
+export function readyRecord(record: ExperimentRecord, variantId: string): ExperimentRecord {
+  const variant = variantOf(record, variantId);
+  if (variant.status !== "active") return record;
+  return {
+    ...record,
+    variants: record.variants.map((one) =>
+      one === variant ? { ...one, status: "ready-to-promote" as const } : one,
+    ),
+  };
+}
+
 /** One variant promoted to the whole ring, the other open ones aborted. */
 export function promotedRecord(
   record: ExperimentRecord,

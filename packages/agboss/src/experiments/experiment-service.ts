@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { ExperimentRepository } from "../infrastructure/experiment.repository.js";
 import { ExperimentConflictError, ExperimentNotFoundError } from "./errors.js";
-import { abortedRecord, isOpen, promotedRecord, reweightedRecord } from "./experiment-changes.js";
+import {
+  abortedRecord,
+  isOpen,
+  promotedRecord,
+  readyRecord,
+  reweightedRecord,
+} from "./experiment-changes.js";
 import { activeVariant, checkedInput } from "./experiment-input.js";
 import type { ExperimentRecord } from "./record.js";
 import { allocated } from "./slot-ring.js";
@@ -73,6 +79,11 @@ export class ExperimentService {
     );
     await this.deps.release(experimentId, variantId);
     return record;
+  }
+
+  /** Marks a variant fit to promote, for an operator's gate; nothing is written when it is already marked. */
+  markReady(experimentId: string, variantId: string): Promise<ExperimentRecord> {
+    return this.#changed(experimentId, (current) => readyRecord(current, variantId));
   }
 
   /** Aborts every open variant. */
