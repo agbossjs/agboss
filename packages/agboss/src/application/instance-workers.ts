@@ -9,9 +9,8 @@ import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
 import type { StepHolds } from "../app/step-slots.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
 import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
-import { lazyLoad, type Clock } from "../infrastructure/clock.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import type { RecoverySweep } from "../infrastructure/recovery.js";
 import { driverOf } from "../storage/storage-assembly.js";
 import { StorageRole } from "../storage/storage-driver.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -20,6 +19,7 @@ import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
 import { rootWorkersOf } from "./root-worker-start.js";
+import { QueueFairnessWiring, type QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
 
 /**
  * The workers of one application instance besides its executions: the claims of queued children
@@ -71,6 +71,8 @@ export interface WorkerParts {
   readonly ownBuild?: OwnBuild | undefined;
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
+  /** Counts a claim a tenant's cap skipped (#1616). */
+  readonly onQuotaSkip?: ((skip: QuotaSkip) => void) | undefined;
 }
 
 /** A worker that stops. */
@@ -99,6 +101,7 @@ export function childWorkersOf(
   workflows: readonly BuiltApp[],
   parts: WorkerParts,
   interruption: AbortSignal,
+  fairness?: QueueFairnessWiring,
 ): Stoppable {
   const target = parts.isolated?.child;
   if (target === undefined && !launchesAnywhere(workflows)) return NONE;
@@ -122,6 +125,7 @@ export function childWorkersOf(
       serde: infrastructure.checkpointer.serde,
       // #1465: the claim takes only what this build may continue, in the store's one atomic step
       eligibility: eligible.eligibilityOf(parts.ownBuild),
+      fairness,
     };
     const general =
       target === undefined
@@ -187,23 +191,6 @@ export function isolatedSupervisorOf(
   return { stop: async () => (await started).stop() };
 }
 
-/** The sweep and the pause timers of a fork (#1286b): nothing to look for, a fork runs one child. */
-export function idleLooks(clock: Clock): {
-  readonly sweep: RecoverySweep;
-  readonly timers: PauseTimers;
-} {
-  let isStopped = false;
-  const stop = (): Promise<void> => {
-    isStopped = true;
-    return Promise.resolve();
-  };
-  const now = (): Date => clock.now();
-  return {
-    sweep: { stop, lastSweptAt: now, isStopped: () => isStopped },
-    timers: { stop, lastTickAt: now, isStopped: () => isStopped },
-  };
-}
-
 /**
  * The timers of an instance that runs no background duty (#1614): an `Api` instance still beats its liveness row — a loop of
  * that one look, so its build is alive for `buildLook` yet never a worker; any other (an `Ingress`, a fork) keeps `idle`.
@@ -245,8 +232,10 @@ export function workersOf(
   // #1614: an `Ingress` or an `Api` instance claims nothing in the background
   if (parts.role !== undefined && !runsBackground(parts.role))
     return { workers: NO_WORKER, supervisor: NO_WORKER };
-  const children = childWorkersOf(workflows, parts, signal);
-  const roots = rootWorkersOf(workflows, parts, signal);
+  // #1616: one tenant load for the roots' and the children's claims of this instance
+  const fairness = new QueueFairnessWiring(assembled.queueFairness, parts.onQuotaSkip);
+  const children = childWorkersOf(workflows, parts, signal, fairness);
+  const roots = rootWorkersOf(workflows, parts, signal, fairness);
   return {
     workers: {
       stop: async () => {

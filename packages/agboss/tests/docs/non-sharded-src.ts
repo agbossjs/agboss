@@ -422,6 +422,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/app/remote/isolated-fork-main.ts",
       "src/app/remote/child-target-worker.ts",
       "src/application/instance-workers.ts",
+      "src/application/idle-looks.ts",
     ],
   ),
   ...reviewed(
@@ -491,6 +492,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("creates the observer manager, the metrics and the audit writer of an application", [
     "src/application/observers.ts",
   ]),
+  ...reviewed(
+    "the three one-line closures that count on the instance's meters what it did on its own (a resume left to a newer format, a claim a tenant's cap held back #1616, a hold-policy action), moved out of `observers.ts` as they were to keep it under the line limit; each is `counter.add(1, labels)` — covered by tests/metrics/queue-fairness-metrics.test.ts",
+    ["src/application/metric-callbacks.ts"],
+  ),
+  ...reviewed(
+    "the type of what an application declares for its metrics (#1612), moved out of `instance-metrics.ts` as it was to keep it under the line limit and re-exported there; an interface, no logic",
+    ["src/metrics/declared-for-metrics.ts"],
+  ),
   ...reviewed(
     "builds the assembly warnings (in-memory stores, opt-out of the lease check) and the start log lines",
     ["src/application/start-log.ts"],

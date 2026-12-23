@@ -29,6 +29,8 @@ import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { observabilityFactsOf, providerClassesOf } from "./observability-facts.js";
 import { streamRecordingOf } from "./stream-recording-setup.js";
 import type { StreamRecording } from "../app/stream-recording.js";
+import type { QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
+import { countedBy } from "./metric-callbacks.js";
 
 /**
  * The observers of an application instance (#261): `@Application({ observers })` only, one instance
@@ -91,6 +93,8 @@ export async function observersOf(
   readonly expectationMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
   /** Counts what the hold policy did on its own (#1552); none without a meter provider. */
   readonly onHoldPolicyAction: ((record: HoldPolicyActionRecord) => void) | undefined;
+  /** Counts a claim a tenant's cap skipped (#1616, `agboss.instance.queue.quota_skips`); none without a meter provider. */
+  readonly onQuotaSkip: ((skip: QuotaSkip) => void) | undefined;
   /** Records an inbound event of a channel (#1612); none without a meter provider. */
   readonly onChannelInbound: ((report: ChannelInboundReport) => void) | undefined;
 }> {
@@ -116,18 +120,7 @@ export async function observersOf(
     auditLog: auditLogWriterOf(infrastructure, { observer, mask, log, heldLeases }),
     expectationMeters: metrics === undefined ? {} : metrics.executionMeters,
     onChannelInbound,
-    onNewerFormat:
-      metrics === undefined
-        ? undefined
-        : () => {
-            metrics.resumeSkippedNewerFormat.add(1);
-          },
-    onHoldPolicyAction:
-      metrics === undefined
-        ? undefined
-        : (record) => {
-            metrics.holdPolicyActions.add(1, { ...record });
-          },
+    ...countedBy(metrics),
   };
 }
 

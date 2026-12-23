@@ -2002,7 +2002,48 @@ waiting for `AnyWorker` children never deadlocks behind roots.
 - **A2A.** On an `Ingress` instance `a2aHttpListener` queues each `A2AReply.Task` skill's task under the task's id and a follow-up through
   `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).
 - **Metrics.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` ([Metrics](Metrics)).
+- **Tenants.** What a worker claims first between tenants, and the cap on what one runs: [Fair claiming between tenants](#fair-claiming-between-tenants-1616).
 - **The CLI.** `agboss run --enqueue` queues and exits; `agboss dev --role worker` runs a worker on the project's stores ([CLI](CLI)).
+
+## Fair claiming between tenants (#1616)
+
+One tenant that queues 10,000 roots must not keep every worker slot of the cluster for hours while a tenant that came later waits behind
+the backlog. `@Application({ queueFairness })` ([Configuration](Configuration)) changes the order the workers claim the durable queues in —
+queued roots (`app.enqueue`, `@Schedule`) and `AnyWorker` children — and caps what one tenant runs:
+
+```ts no-check: the application is not written out on this page
+@Application({
+  tenantContext: PlanTenantContext,
+  executionLimits: { maxConcurrentSteps: 4 },
+  queueFairness: {
+    balancing: QueueBalancingStrategy.TenantRoundRobin, // the default when `tenantContext` is declared, else `Fifo`
+    maxConcurrentPerTenant: 2,           // a tenant's running roots + children, over the whole cluster
+    maxConcurrentPerTenantOnInstance: 1, // the same on one instance, at most `maxConcurrentSteps`
+  },
+})
+class Orders {}
+```
+
+- **Order.** A claim takes the deepest child first (a parent waiting for its children is never starved by a root), then the tenant the
+  strategy serves, then the longest waiting. `TenantRoundRobin` serves the waiting tenants in turn; `TenantWeighted` charges a claim
+  `1000 / weight` of virtual time, the weight being the `TenantContext.weight` the row was queued with, so a tenant of weight 3 gets three
+  claims to the weight-1 tenant's one; `TenantLeastInFlight` serves the tenant with the fewest running rows first, then by virtual time;
+  `Fifo` is the order of 0.1.3 and keeps no state. A tenant's virtual time is `GREATEST(virtual_time, now) + 1000 / weight` after each of its
+  claims, so a tenant that was idle for an hour has no credit to burst with.
+- **One atomic step.** The store orders, filters and charges in the same atomic claim as the build's gate ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)):
+  a row skipped because its build cannot start it never charges its tenant or takes one of its places.
+- **The cap counts live rows.** `maxConcurrentPerTenant` is the number of the tenant's `Running` roots and children in the store, counted at
+  each claim — never a counter — so a worker killed with `SIGKILL` leaks no place: its row ends, or is queued again by the sweep, and the
+  place is free. A child (depth 2 or more) counts toward the cap but is never held back by it: the root that waits for it holds a place, so a
+  cap its roots fill would keep the tree from ever finishing (open for confirmation, #1616).
+  `maxConcurrentPerTenantOnInstance` keeps one instance from running more of a tenant's roots than that (the tenant is excluded from
+  that instance's claim while it is at the cap), counting roots and children together.
+- **No polling.** A look that finds rows held by a cap claims none and waits: for a claim of this instance to end, a root queued, or the
+  sweep (every 30 s). A place freed by *another* instance is found at the next of these. `agboss.instance.queue.quota_skips` counts such looks.
+- **Stores.** The in-memory and SQLite queues keep one table of the tenants' virtual time (`tenant_queue_state`, deleted by the tenant's
+  erasure). A root queue and a child queue in one database count the cap exactly; in two stores each counts its own rows.
+  `childExecutionQueueContract` and `rootExecutionQueueContract` hold a store to the same order.
+- **Metrics.** `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips` ([Metrics](Metrics)); neither carries a tenant.
 
 ## Limits
 

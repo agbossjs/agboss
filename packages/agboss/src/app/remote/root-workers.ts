@@ -2,7 +2,7 @@ import type { ChildExecutionQueueRepository } from "../../infrastructure/child-e
 import type { Clock } from "../../infrastructure/clock.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
-import { claimCodecsOf, type RootClaimEligibility } from "../../infrastructure/root-claim.js";
+import type { RootClaimEligibility } from "../../infrastructure/root-claim.js";
 import type { PayloadCodec } from "../../storage/payload-codec.js";
 import type {
   QueuedRootExecution,
@@ -14,7 +14,8 @@ import type { QueuedRootEnd, RunQueuedRoot } from "../run-queued-root.js";
 import { claimRoomOf, type StepCapacity } from "../step-slots.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
-import { skipsLogged } from "./root-skips.js";
+import { claimedByLook } from "./root-claim-look.js";
+import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
 
 /**
@@ -52,7 +53,8 @@ export interface RootWorkerParts {
    * and the later rows of that row's thread, until the codec's `unknownWait` has passed; every look logs what it skipped.
    */
   readonly codec?: PayloadCodec | undefined;
-  // TODO(#1616): the tenant-fair claim (`fairness`) — until then the longest-waiting eligible root goes first
+  /** The tenants' share of the queue (#1616): the claim's fairness and caps, and what is counted when a cap holds rows back. */
+  readonly fairness?: QueueFairnessWiring | undefined;
 }
 
 export interface RootWorkers {
@@ -152,27 +154,16 @@ class Workers implements RootWorkers {
       .catch(() => undefined);
   }
 
-  async #claim(): Promise<QueuedRootExecution | undefined> {
-    try {
-      const eligibility = await this.parts.eligibility?.();
-      const codecs = claimCodecsOf(this.parts.codec, this.parts.clock);
-      const claimed = await this.parts.queue.claimNextQueued(eligibility, codecs);
-      if (claimed === undefined && codecs !== undefined) await skipsLogged(this.parts, codecs);
-      return claimed;
-    } catch (error) {
-      this.parts.log.warn(
-        "root-queue.failed",
-        `the root queue could not be read: ${String(error)}`,
-        {},
-      );
-      return undefined;
-    }
+  #claim(): Promise<QueuedRootExecution | undefined> {
+    return claimedByLook(this.parts);
   }
 
   #start(row: QueuedRootExecution): void {
     const key = treeKeyOf(row.tenantId, row.executionId);
+    this.parts.fairness?.entered(row.tenantId);
     const finish = (ran: boolean): void => {
       this.#running.delete(key);
+      this.parts.fairness?.left(row.tenantId);
       if (ran) void this.#look();
     };
     const done = this.#run(row, key).then(

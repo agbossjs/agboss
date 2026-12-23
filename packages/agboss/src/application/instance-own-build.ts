@@ -92,7 +92,7 @@ export const expectationsOf = async (
 /** The instance's build (#1465), its expectations (#1550) and its hold policy with its metric (#1552: `@Application({ holdPolicy })` as declared, no profile changes it). */
 export async function buildPartsOf(
   assembled: AssembledApplication,
-  observed: Pick<InstanceParts, "onHoldPolicyAction"> & {
+  observed: Pick<InstanceParts, "onHoldPolicyAction" | "onQuotaSkip"> & {
     readonly streamRecording: StreamRecording | undefined;
     readonly onNewerFormat: Parameters<typeof ownBuildOf>[2]["onNewerFormat"];
     readonly expectationMeters: Pick<ExpectationParts, "onEnded" | "onSoftLimit">;
@@ -104,7 +104,7 @@ export async function buildPartsOf(
       }
     : never,
 ): Promise<
-  Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction"> & {
+  Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction" | "onQuotaSkip"> & {
     ownBuild: OwnBuild | undefined;
     expectations: ExpectationRecorder;
     streamRecording: StreamRecording | undefined;
@@ -121,6 +121,7 @@ export async function buildPartsOf(
     }),
     holdPolicy: applicationDeclarationOf(assembled.application)?.options.holdPolicy,
     onHoldPolicyAction: observed.onHoldPolicyAction,
+    onQuotaSkip: observed.onQuotaSkip,
     streamRecording: observed.streamRecording,
   };
 }

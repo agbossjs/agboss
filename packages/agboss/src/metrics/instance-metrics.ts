@@ -29,7 +29,10 @@ import { heldGaugesOf } from "./held-metrics.js";
 import type { CallMeters } from "./call-meters.js";
 import type { ChannelInboundReport } from "./channel-metrics.js";
 import { channelInboundOn } from "./channel-meters.js";
-import { modelGaugesOf, type BreakerReading } from "./model-gauges.js";
+import { modelGaugesOf } from "./model-gauges.js";
+import type { DeclaredForMetrics } from "./declared-for-metrics.js";
+
+export type { DeclaredForMetrics };
 import { countUsageOfCurrentStep, modelMetersOn } from "./model-metrics.js";
 import { ragMetersOn } from "./rag-metrics.js";
 
@@ -64,18 +67,6 @@ export interface MetricSources {
   readonly build?: StartedBuild | undefined;
   /** What the provider, RAG and channel metrics are bounded by and read (#1612); absent: none declared. */
   readonly declared?: DeclaredForMetrics | undefined;
-}
-
-/** What the application declares that the provider and channel metrics are bounded by or read (#1612). */
-export interface DeclaredForMetrics {
-  /** Its models: primary, fallback and those of the active profile; any other string is `other`. */
-  readonly models: ReadonlySet<string>;
-  /** Its `@Channel` names: any other inbound channel is `unknown`. */
-  readonly channels: ReadonlySet<string>;
-  /** Its providers' breakers, read from the shared store at collection. */
-  readonly breakers: readonly BreakerReading[];
-  /** The calls waiting in each provider's queue now. */
-  readonly waiting: () => ReadonlyMap<string, number>;
 }
 
 /** The labels of the build gauge: the build's id, whether it is attested and — when it is not — why. */
@@ -204,6 +195,8 @@ export class InstanceMetrics {
   readonly channelInbound: (report: ChannelInboundReport) => void;
   /** Where what the hold policy did on its own is counted (#1552). */
   readonly holdPolicyActions: Counter;
+  /** Where a claim a tenant's cap held back is counted (#1616). */
+  readonly quotaSkips: Counter;
   readonly #meter: Meter;
   readonly #registrations: readonly Registration[];
 
@@ -222,6 +215,7 @@ export class InstanceMetrics {
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
     this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
     this.holdPolicyActions = counterOf(this.#meter, METRICS.holdPolicyActions);
+    this.quotaSkips = counterOf(this.#meter, METRICS.queueQuotaSkips);
     this.unknownCosts = unknownCostTallyOf(this.#meter, sources.log);
     this.pauses = pauseTallyOn(this.#meter, sources.log);
     this.#registrations = [

@@ -23,13 +23,14 @@ import type { ErasureResume } from "../infrastructure/execution-erasure.js";
 import {
   continuesNothing,
   workersOf,
-  idleLooks,
   beatOnlyTimersOf,
   type IsolatedParts,
 } from "./instance-workers.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
 import { stoppingOf, wakesOf } from "./stopping-sweep.js";
+import { idleLooks } from "./idle-looks.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
+import type { QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
  * its own recovery sweep stopped, `onStop` once, the running executions awaited up to the shutdown
@@ -176,6 +177,8 @@ export interface InstanceParts extends Pick<
   readonly created: readonly unknown[];
   readonly infrastructure: Infrastructure;
   readonly log: FrameworkLog;
+  /** Counts a claim a tenant's cap skipped (#1616); none without a meter provider. */
+  readonly onQuotaSkip?: ((skip: QuotaSkip) => void) | undefined;
   /** The instance's step slots (#332): its sweep recovers only into free ones. */
   readonly stepSlots?: StepHolds | undefined;
   /** The instance's build (#1465): its liveness and the executions no live build can continue. */

@@ -18,6 +18,7 @@ import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
 import { releasedUnlessUsed, requeuedOf } from "./pre-held.js";
+import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 
 /**
  * The claims of one application instance (#333 PR 2, PR 4, S5, S7, S9): it claims queued children
@@ -42,6 +43,8 @@ export interface ChildWorkerParts extends QueuedChildParts {
    * and its rank, which the store's atomic claim keeps to. Absent: an instance with no build of its own claims as before.
    */
   readonly eligibility?: (() => Promise<ChildClaimEligibility>) | undefined;
+  /** The tenants' share of the queue (#1616): the claim's fairness (a child is never held by a cap). */
+  readonly fairness?: QueueFairnessWiring | undefined;
 }
 
 export interface ChildWorkers {
@@ -124,8 +127,10 @@ class Workers implements ChildWorkers {
 
   async #claim(): Promise<QueuedChildExecution | undefined> {
     try {
+      const fairness = this.parts.fairness?.claim("child");
       return await this.parts.queue.claimFirstByStatusQueuedOrderByDepthDesc(
         await this.parts.eligibility?.(),
+        fairness,
       );
     } catch (error) {
       this.parts.log.warn(
@@ -139,9 +144,11 @@ class Workers implements ChildWorkers {
 
   #start(row: QueuedChildExecution): void {
     const key = treeKeyOf(row.tenantId, row.executionId);
+    this.parts.fairness?.entered(row.tenantId);
     const stopClaiming = remoteChildSignals.enterClaim(key);
     const finish = (ran: boolean): void => {
       this.#running.delete(key);
+      this.parts.fairness?.left(row.tenantId);
       remoteChildSignals.ended(key);
       if (ran) void this.#look();
     };
