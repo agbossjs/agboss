@@ -139,7 +139,6 @@ export function applicationDataOf(assembled: AssembledApplication): DescribedApp
 // @public
 export interface ApplicationDescription {
     readonly profile?: string;
-    readonly scheduleTimes?: ReadonlyMap<string, string>;
     readonly source?: string;
 }
 
@@ -161,7 +160,6 @@ export interface ApplicationFacts {
     // (undocumented)
     readonly observers: readonly string[];
     readonly pauseListeners: readonly DescribedPauseListener[];
-    readonly schedules?: readonly DescribedSchedule[];
     readonly storage?: readonly DescribedStorage[];
     // (undocumented)
     readonly version: string;
@@ -257,7 +255,6 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly profileSelection?: ProfileSelection;
     readonly providers: readonly Provider[];
     readonly runTtl?: Milliseconds | Ttl | undefined;
-    readonly schedules: readonly Class[];
     readonly shutdownTimeout: Milliseconds;
     readonly source?: string;
     readonly sweepBudgetPerTick: Milliseconds;
@@ -803,7 +800,7 @@ export function compareEvalSuiteWith(application: Class, suite: Class, options: 
 export const completedStatusOf: (finish: string, output: unknown, spentUsd: Usd, spentTokens?: number) => A2ATaskStatus;
 
 // @public
-export const COMPONENT_DECORATORS: readonly ["Application", "Workflow", "WorkflowStart", "WorkflowFinish", "Agent", "Injectable", "Tool", "Action", "Router", "Channel", "ToolApproval", "ExternalTask", "ChannelSelector", "ChannelInterpreter", "ChannelListener", "HttpAuthenticator", "Mesh", "FilePolicy", "InputGuardrail", "OutputGuardrail", "ToolInterceptor", "PiiPolicy", "Judge", "Arbiter", "Memory", "Budget", "HealthCheck", "Schedule", "Observer", "WorkingCalendar", "DatabaseStorage", "ClusterStorage", "ObjectStorage", "ModelProvider", "McpServer", "McpEndpoint", "Rag", "RagReranker", "A2AAgent", "A2AEndpoint", "EvalSuite"];
+export const COMPONENT_DECORATORS: readonly ["Application", "Workflow", "WorkflowStart", "WorkflowFinish", "Agent", "Injectable", "Tool", "Action", "Router", "Channel", "ToolApproval", "ExternalTask", "ChannelSelector", "ChannelInterpreter", "ChannelListener", "HttpAuthenticator", "Mesh", "FilePolicy", "InputGuardrail", "OutputGuardrail", "ToolInterceptor", "PiiPolicy", "Judge", "Arbiter", "Memory", "Budget", "HealthCheck", "Observer", "WorkingCalendar", "DatabaseStorage", "ClusterStorage", "ObjectStorage", "ModelProvider", "McpServer", "McpEndpoint", "Rag", "RagReranker", "A2AAgent", "A2AEndpoint", "EvalSuite"];
 
 // @public
 export type ComponentDecoratorName = (typeof COMPONENT_DECORATORS)[number];
@@ -1017,7 +1014,7 @@ export type DatasetRead = {
 };
 
 // @public
-export const DEFAULT_CALENDAR_SEARCH_WINDOW: Milliseconds;
+export const DEFAULT_CALENDAR_SEARCH_WINDOW: number;
 
 // @public
 export const DEFAULT_DRIFT_MIN_SAMPLES = 5;
@@ -1029,7 +1026,7 @@ export const DEFAULT_HOLDOUT_BUDGET = 10;
 export const DEFAULT_HOLDOUT_MAX_GAP = 0.1;
 
 // @public
-export const DEFAULT_MISFIRE_GRACE: Milliseconds;
+export const DEFAULT_MISFIRE_GRACE: number;
 
 // @public
 export enum DefaultsLevel {
@@ -4461,7 +4458,16 @@ export interface S3Location {
 export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSample | undefined;
 
 // @public
-export function scheduleTimesOf(assembled: AssembledApplication, now?: Date): Promise<ReadonlyMap<string, string>>;
+export enum ScheduleCalendarPolicy {
+    NextWorkingInstant = "next-working-instant",
+    Skip = "skip"
+}
+
+// @public
+export enum ScheduleMisfirePolicy {
+    CatchUpOne = "catch-up-one",
+    FireLatestWithinGrace = "fire-latest-within-grace"
+}
 
 // @public
 export function scopeProblemsOf(intent: IntentChange): readonly string[];

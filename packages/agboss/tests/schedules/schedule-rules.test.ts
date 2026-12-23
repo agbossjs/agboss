@@ -175,16 +175,18 @@ describe("#1615: the start and its input", () => {
   });
 
   it("an input and a buildInput together conflict; a buildInput alone is enough", async () => {
-    @Schedule({ name: "both-schedule", ...NIGHTLY, start: TextStart, input: { text: "go" } })
+    // an input is typed by `.agboss/types.d.ts`, which the starts of a unit test are not in: `never` fits it
+    const text = { text: "go" } as never;
+    @Schedule({ name: "both-schedule", ...NIGHTLY, start: TextStart, input: text })
     class BothSchedule {
-      buildInput() {
-        return { text: "built" };
+      buildInput(): never {
+        throw new Error("not called at assembly");
       }
     }
     @Schedule({ name: "built-schedule", ...NIGHTLY, start: TextStart })
     class BuiltSchedule {
-      buildInput() {
-        return { text: "built" };
+      buildInput(): never {
+        throw new Error("not called at assembly");
       }
     }
 

@@ -6,7 +6,6 @@ import {
   cronCanMatch,
   isCronProblem,
   parseCron,
-  type CronProblem,
   type CronSpec,
 } from "../../src/schedules/cron-parser.js";
 
@@ -18,7 +17,7 @@ const spec = (expression: string): CronSpec => {
 const problem = (expression: string): string => {
   const parsed = parseCron(expression);
   if (!isCronProblem(parsed)) throw new Error(`"${expression}" parsed`);
-  return (parsed as CronProblem).problem;
+  return parsed.problem;
 };
 const range = (from: number, to: number, step = 1): number[] => {
   const out: number[] = [];
