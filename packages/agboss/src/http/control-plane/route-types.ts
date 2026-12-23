@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Clock } from "../../infrastructure/clock.js";
 import type { AnyTenantApp } from "../../app/types.js";
 import type { ControlPlaneCapability, ControlPlanePrincipal } from "./types.js";
 
@@ -12,6 +13,8 @@ export interface RouteContext {
   readonly query: URLSearchParams;
   /** The largest request body read, in bytes. */
   readonly maxBody: number;
+  /** The application's time: what a stalled stream is let go on. */
+  readonly clock: Clock;
 }
 
 /**

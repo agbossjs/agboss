@@ -31,22 +31,42 @@ operator's attribution (`PauseActor`) and the actor guard of #1471 — and a pri
    claims or the key it named, and nothing of it reaches a log.
 4. **Four roles, five capabilities, one lattice.**
 
-   | Role       | Capabilities                                           |
-   | ---------- | ------------------------------------------------------ |
-   | `viewer`   | `read`                                                 |
-   | `operator` | `read`, `pause:capability`, `operate`                  |
-   | `eraser`   | `read`, `erase`                                        |
+   | Role       | Capabilities                                            |
+   | ---------- | ------------------------------------------------------- |
+   | `viewer`   | `read`                                                  |
+   | `operator` | `read`, `pause:capability`, `operate`                   |
+   | `eraser`   | `read`, `erase`                                         |
    | `admin`    | `read`, `pause:capability`, `operate`, `erase`, `admin` |
 
    An `eraser` reads and erases and never operates (a data-protection officer cannot steer a thread); `admin` holds all; roles
    add up. `pause:capability` is what `includePauseIds=true` needs: a `viewer` lists pauses without their ids (`403
-   control.capability-forbidden` otherwise), because a pause id is a capability token.
+control.capability-forbidden` otherwise), because a pause id is a capability token.
+
 5. **The server derives the actor.** Every mutating route takes `actor` from the principal, never from the request body; a client
    that types `--actor` sends it as `X-AGBoss-Expected-Actor`, and a mismatch is `403 control.actor-mismatch` before anything
    runs. The actor passes through #1471's actor guard like a local one. Erasure routes never log or echo a raw actor id.
 6. **Tenants are scoped on every route.** A request names a tenant the principal's `allowedTenants` reach, or fails with `403`;
    `allTenants` needs `"all"`.
-7. **Schema migrations are never served.** `agboss db migrate` stays a deployment Job (ADR-0034).
+7. **A pause's change is the operator's, never its owner's.** The routes take no `ownerId`: answering an owner's pause "as its owner" would
+   record the end user. An operator answers a pause of the channel's kind; for an owner's, a later decision is needed (an override path in the
+   application that records both).
+8. **The audit is complete and keeps no id that may be forgotten.** One `control.audit` entry per change when the request is over — answered or cut
+   off (`aborted`), a stream that failed after its first line `failed` — and an erasure names the operator by a keyed, tenant-scoped pseudonym.
+   A host ships `control.audit` to durable storage: it is a log line, not a tamper-evident store. A feedback is attributed in this entry only:
+   the record itself has no actor (a structured actor on `ExecutionFeedbackEntry` is a store-contract change, left as a follow-up).
+9. **Schema migrations are never served.** `agboss db migrate` stays a deployment Job (ADR-0034).
+
+10. **A stranger's tries are counted before they are judged (`rateLimit`).** A try takes a token of its (address, credential) bucket
+   and of its address's bucket — ten times the burst — in the same turn, before the authenticator is asked: past either the
+   answer is `429` and nothing is verified, so a guess costs and parallel guesses cannot overshoot. A try that is accepted gives
+   both back, and an (address, credential) pair accepted within five minutes is never counted, so a known caller is not locked
+   out by strangers on its address — it has a finite bucket of its own (ten times the burst: what caps its tries in flight), and its
+   first refusal charges the credential's and the address's buckets as a stranger's try and evicts the pair, so a revoked credential
+   cannot be hammered in parallel for more than that bucket. The credential is the `Authorization` header unless the host names another (`credentialKey`),
+   the address the socket's unless the host names the one its trusted proxy sets (`clientAddress`; a start warning says when it
+   is left out, and another when an authenticator of the application's own runs with no `credentialKey`). Residual tradeoff: behind a proxy without `clientAddress` the address ceiling is shared by everyone behind it, so a
+   flood of guesses can make a _new_ credential wait (a known one still passes); and a credential that was revoked still passes
+   the gate for up to five minutes, though the authenticator refuses it each time.
 
 ## Consequences
 

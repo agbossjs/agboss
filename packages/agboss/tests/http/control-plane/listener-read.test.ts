@@ -103,6 +103,18 @@ describe("#1626: the actor the client expects", () => {
   });
 });
 
+describe("#1626: a tenant id is a key's text", () => {
+  it("is 400 for one that is none, before anything is asked or logged, even for a caller of every tenant", async () => {
+    for (const tenantId of ["a%0Ab", "%20x", "x%20", "", "a%00b"])
+      expect(
+        (await get(served, `/control/v1/pauses?tenantId=${tenantId}`, TOKENS.admin)).body.error
+          ?.code,
+      ).toBe("control.query-invalid");
+    expect(fake.calls).toEqual([]);
+    expect((await get(served, "/control/v1/pauses?tenantId=ok-1", TOKENS.admin)).status).toBe(200);
+  });
+});
+
 describe("#1626: health", () => {
   it("reads readiness by default and liveness when asked, for every role", async () => {
     for (const token of Object.values(TOKENS))

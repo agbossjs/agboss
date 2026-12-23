@@ -6,15 +6,25 @@ import { Clock } from "../../infrastructure/clock.js";
 import { frameworkLogOf, Logger, type FrameworkLog } from "../../infrastructure/logger.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { Class } from "../../components/injection.js";
-import { admitted, notifyHost, type Admission } from "./admission.js";
+import {
+  ADDRESS_CEILING_FACTOR,
+  admitted,
+  notifyHost,
+  type Admission,
+  type TryLimits,
+} from "./admission.js";
 import { answerFor } from "./failure.js";
 import { controlPlaneAuthenticatorOf } from "./authenticator.decorator.js";
 import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
-import { TokenBuckets } from "./rate-limit.js";
+import { StaticBearerControlPlaneAuthenticator } from "./bearer-auth.js";
+import { OidcJwtControlPlaneAuthenticator } from "./oidc-jwt.js";
+import { KnownCallers } from "./known-callers.js";
+import { checkedRateLimit, TokenBuckets } from "./rate-limit.js";
+import type { ControlPlaneRateLimit } from "./rate-limit.js";
 import { sendData, sendError } from "./refusal.js";
 import { matched, type Route } from "./route-types.js";
-import { audited } from "./audit.js";
+import { audited, pseudonymizer } from "./audit.js";
 import { ERASE_ROUTES } from "./routes-erase.js";
 import { EXECUTION_CHANGE_ROUTES } from "./routes-executions-change.js";
 import { HOLD_ROUTES } from "./routes-holds.js";
@@ -89,6 +99,9 @@ interface Serving {
   readonly base: string;
   readonly log: FrameworkLog;
   readonly maxBody: number;
+  readonly clock: Clock;
+  /** What an erasure's audit entry names of the operator, in place of its id. */
+  readonly pseudonymOf: (tenantId: string, actorId: string) => string;
 }
 
 async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -122,12 +135,39 @@ async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Pro
     params,
     query: target.query,
     maxBody: s.maxBody,
+    clock: s.clock,
   };
-  if (route.audit !== undefined) audited(s.log, route, context, requestId);
+  if (route.audit !== undefined) audited(s.log, route, context, requestId, s.pseudonymOf);
   requireCapability(context, route.capability);
   const data = await route.handle(context);
   if (data !== undefined) sendData(res, data);
 }
+
+/** Whether the authenticator is the application's own: only the built-in ones are known to read `Authorization`. */
+const isCustom = (authenticator: ControlPlaneHttpOptions["authenticator"]): boolean =>
+  !(
+    authenticator instanceof OidcJwtControlPlaneAuthenticator ||
+    authenticator instanceof StaticBearerControlPlaneAuthenticator
+  );
+
+/** The buckets of a stranger's tries: the limit per credential, and ten times it per address. */
+const triesOf = (limit: ControlPlaneRateLimit, clock: Clock): TryLimits => ({
+  credential: new TokenBuckets(limit, clock),
+  known: new TokenBuckets(
+    {
+      burst: limit.burst * ADDRESS_CEILING_FACTOR,
+      perSecond: limit.perSecond * ADDRESS_CEILING_FACTOR,
+    },
+    clock,
+  ),
+  address: new TokenBuckets(
+    {
+      burst: limit.burst * ADDRESS_CEILING_FACTOR,
+      perSecond: limit.perSecond * ADDRESS_CEILING_FACTOR,
+    },
+    clock,
+  ),
+});
 
 /** The listener: `(req, res) => void` for `http.createServer`; a failure is answered, never thrown. */
 export function controlPlaneHttpListener(
@@ -135,6 +175,7 @@ export function controlPlaneHttpListener(
   options: ControlPlaneHttpOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const clock = app.resolve(Clock);
+  const limited = options.rateLimit === undefined ? undefined : checkedRateLimit(options.rateLimit);
   const serving: Serving = {
     app,
     base: baseOf(options.base),
@@ -147,14 +188,33 @@ export function controlPlaneHttpListener(
       ...ERASE_ROUTES,
     ],
     maxBody: options.maxBodySize ?? kilobytes(256),
+    clock,
+    pseudonymOf: pseudonymizer(options),
     log: frameworkLogOf(app.resolve(Logger), clock),
     admission: {
       authenticator: authenticatorOf(app, options.authenticator),
-      buckets:
-        options.rateLimit === undefined ? undefined : new TokenBuckets(options.rateLimit, clock),
+      buckets: limited === undefined ? undefined : new TokenBuckets(limited, clock),
+      tries: limited === undefined ? undefined : triesOf(limited, clock),
+      known: limited === undefined ? undefined : new KnownCallers(clock),
+      clientAddress: options.clientAddress ?? ((req) => req.socket.remoteAddress ?? ""),
+      credentialKey: options.credentialKey ?? ((req) => req.headers.authorization),
       onError: options.onError,
     },
   };
+  if (limited !== undefined && options.clientAddress === undefined)
+    serving.log.warn(
+      "control.rate-limit-shared-address",
+      "the control plane's rateLimit counts tries by the socket's address: behind a proxy every caller shares it — name clientAddress",
+    );
+  if (
+    limited !== undefined &&
+    options.credentialKey === undefined &&
+    isCustom(options.authenticator)
+  )
+    serving.log.warn(
+      "control.rate-limit-credential-key",
+      "the control plane's rateLimit reads the Authorization header as the credential: an authenticator of your own that reads another field must name it in credentialKey",
+    );
   return (req, res) => {
     serve(serving, req, res).catch((error: unknown) => {
       const refusal = answerFor(error);

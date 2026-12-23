@@ -3,6 +3,7 @@
  * `500` and never its text, a custom `@ControlPlaneAuthenticator` is the application's own, a rate limit is per caller
  * on the clock.
  */
+import type { IncomingMessage } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import {
@@ -11,8 +12,15 @@ import {
 } from "../../../src/http/control-plane/auth-result.js";
 import { ControlPlaneAuthenticator } from "../../../src/http/control-plane/authenticator.decorator.js";
 import { controlPlaneHttpListener } from "../../../src/http/control-plane/listener.js";
-import { seconds } from "../../../src/units/index.js";
-import { fakeApp, get, serve, TOKENS, type Served } from "./listener-fixture.js";
+import { minutes, seconds } from "../../../src/units/index.js";
+import {
+  bearerAuthenticator,
+  fakeApp,
+  get,
+  serve,
+  TOKENS,
+  type Served,
+} from "./listener-fixture.js";
 
 let served: Served | undefined;
 afterEach(async () => {
@@ -178,5 +186,309 @@ describe("#1626: the rate limit", () => {
     served = await serve(fakeApp(), { authenticator, rateLimit: { burst: 1, perSecond: 1 } });
     expect((await get(served, GET, "t", { "x-who": "a" })).status).toBe(200);
     expect((await get(served, GET, "t", { "x-who": "b" })).status).toBe(429);
+  });
+});
+
+describe("#1626: the limits of the rate limit", () => {
+  it("is refused for a burst that is no whole number of 1 or more, or a refill that is not above 0", () => {
+    for (const rateLimit of [
+      { burst: 0, perSecond: 1 },
+      { burst: 1.5, perSecond: 1 },
+      { burst: Number.NaN, perSecond: 1 },
+      { burst: 1, perSecond: 0 },
+      { burst: 1, perSecond: -1 },
+      { burst: 1, perSecond: Number.POSITIVE_INFINITY },
+      { burst: 1, perSecond: Number.NaN },
+    ])
+      expect(() =>
+        controlPlaneHttpListener(fakeApp().app, {
+          authenticator: bearerAuthenticator(),
+          rateLimit,
+        }),
+      ).toThrow("[control.rate-limit-invalid]");
+    expect(() =>
+      controlPlaneHttpListener(fakeApp().app, {
+        authenticator: bearerAuthenticator(),
+        rateLimit: { burst: 1, perSecond: 0.001 },
+      }),
+    ).not.toThrow();
+  });
+
+  const strangers = (
+    fake: ReturnType<typeof fakeApp>,
+    tries: { count: number },
+    rateLimit: { burst: number; perSecond: number },
+    extra: object = {},
+  ) => {
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: (request) => {
+        tries.count += 1;
+        return String(request.http.headers.authorization).includes("good")
+          ? ControlPlaneAuthResult.authenticated({
+              actor: { id: "good-gail" },
+              roles: new Set(["viewer"]),
+              allowedTenants: "all",
+              rateLimitKey: `k${String(tries.count)}`,
+            })
+          : ControlPlaneAuthResult.unauthenticated("no");
+      },
+    };
+    return serve(fake, { authenticator, rateLimit, ...extra });
+  };
+
+  it("stops a credential after its burst without asking the authenticator, and tells when it may try again", async () => {
+    const fake = fakeApp();
+    const tries = { count: 0 };
+    served = await strangers(fake, tries, { burst: 2, perSecond: 1 });
+    expect([
+      (await get(served, GET, "bad")).status,
+      (await get(served, GET, "bad")).status,
+    ]).toEqual([401, 401]);
+    const limited = await get(served, GET, "bad");
+    expect([limited.status, limited.body.error?.code, limited.headers.get("retry-after")]).toEqual([
+      429,
+      "control.rate-limited",
+      "1",
+    ]);
+    expect(tries.count).toBe(2);
+    await fake.clock.advance(seconds(1));
+    expect((await get(served, GET, "bad")).status).toBe(401);
+  });
+
+  it("stops guesses with varying credentials at the address's ceiling, ten times a credential's burst", async () => {
+    const tries = { count: 0 };
+    served = await strangers(fakeApp(), tries, { burst: 2, perSecond: 0.001 });
+    const statuses: number[] = [];
+    for (let guess = 0; guess < 25; guess += 1)
+      statuses.push((await get(served, GET, `guess-${String(guess)}`)).status);
+    expect(statuses.filter((status) => status === 401)).toHaveLength(20);
+    expect(statuses.slice(20)).toEqual([429, 429, 429, 429, 429]);
+    expect(tries.count).toBe(20);
+  });
+
+  it("lets a caller with a good credential from the same address through, refunds it, and still holds a new credential to the address's ceiling", async () => {
+    const tries = { count: 0 };
+    served = await strangers(fakeApp(), tries, { burst: 1, perSecond: 0.001 });
+    for (let guess = 0; guess < 5; guess += 1)
+      expect((await get(served, GET, `guess-${String(guess)}`)).status).toBe(401);
+    // a good credential's own bucket holds one, and a success gives it back: it can come again and again
+    for (let call = 0; call < 8; call += 1)
+      expect((await get(served, GET, "good-1")).status).toBe(200);
+    for (let guess = 5; guess < 10; guess += 1) await get(served, GET, `guess-${String(guess)}`);
+    expect((await get(served, GET, "good-1")).status).toBe(200);
+    expect((await get(served, GET, "good-2")).status).toBe(429);
+  });
+
+  it("takes the tokens before the authenticator is asked: parallel tries cannot overshoot", async () => {
+    const tries = { count: 0 };
+    served = await strangers(fakeApp(), tries, { burst: 3, perSecond: 0.001 });
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, () => get(served as Served, GET, "bad")),
+    );
+    const statuses = answers.map((answer) => answer.status);
+    expect(statuses.filter((status) => status === 401)).toHaveLength(3);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(9);
+    expect(tries.count).toBe(3);
+    const guesses = await Promise.all(
+      Array.from({ length: 40 }, (_, index) => get(served as Served, GET, `g${String(index)}`)),
+    );
+    expect(guesses.filter((answer) => answer.status === 401)).toHaveLength(27);
+  });
+
+  it("counts the addresses the host names, not the socket's", async () => {
+    const clientAddress = (req: IncomingMessage) => String(req.headers["x-client"]);
+    const tries = { count: 0 };
+    served = await strangers(fakeApp(), tries, { burst: 1, perSecond: 0.001 }, { clientAddress });
+    const from = (who: string) => get(served as Served, GET, "bad", { "x-client": who });
+    expect([(await from("a")).status, (await from("a")).status, (await from("b")).status]).toEqual([
+      401, 429, 401,
+    ]);
+  });
+
+  it("never counts a pair the authenticator accepted lately: a known caller is not locked out by strangers on its address", async () => {
+    const fake = fakeApp();
+    const tries = { count: 0 };
+    served = await strangers(fake, tries, { burst: 1, perSecond: 0.001 });
+    expect((await get(served, GET, "good-1")).status).toBe(200);
+    for (let guess = 0; guess < 12; guess += 1) await get(served, GET, `guess-${String(guess)}`);
+    // the address's ceiling (10) is spent: a stranger is told 429, the known caller goes on without a token
+    expect((await get(served, GET, "guess-x")).status).toBe(429);
+    for (let call = 0; call < 5; call += 1)
+      expect((await get(served, GET, "good-1")).status).toBe(200);
+    // a new credential of the same address is not known: it waits with the strangers
+    expect((await get(served, GET, "good-2")).status).toBe(429);
+    // five minutes on, the pair is no longer known
+    await fake.clock.advance(minutes(5));
+    expect((await get(served, GET, "good-1")).status).toBe(200);
+  });
+
+  it("forgets a pair the authenticator refuses once, and does not let another address use it", async () => {
+    const fake = fakeApp();
+    let revoked = false;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: (request) =>
+        revoked
+          ? ControlPlaneAuthResult.unauthenticated("no")
+          : ControlPlaneAuthResult.authenticated({
+              actor: { id: "a" },
+              roles: new Set(["viewer"]),
+              allowedTenants: "all",
+              rateLimitKey: String(request.http.headers["x-client"]),
+            }),
+    };
+    const clientAddress = (req: IncomingMessage) => String(req.headers["x-client"]);
+    served = await serve(fake, {
+      authenticator,
+      rateLimit: { burst: 1, perSecond: 0.001 },
+      clientAddress,
+    });
+    expect((await get(served, GET, "t", { "x-client": "a" })).status).toBe(200);
+    revoked = true;
+    expect((await get(served, GET, "t", { "x-client": "a" })).status).toBe(401);
+    // the refusal charged the credential's bucket (one token): the pair is a stranger's now, and spent
+    expect((await get(served, GET, "t", { "x-client": "a" })).status).toBe(429);
+    revoked = false;
+    // another address with the same credential is no known pair: its own bucket
+    expect((await get(served, GET, "t", { "x-client": "b" })).status).toBe(200);
+  });
+
+  it("caps a parallel batch on a known pair after its credential is revoked, and the first refusal evicts the pair", async () => {
+    const fake = fakeApp();
+    let asked = 0;
+    let revoked = false;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => {
+        asked += 1;
+        return revoked
+          ? ControlPlaneAuthResult.unauthenticated("no")
+          : ControlPlaneAuthResult.authenticated({
+              actor: { id: "a" },
+              roles: new Set(["viewer"]),
+              allowedTenants: "all",
+              rateLimitKey: `k${String(asked)}`,
+            });
+      },
+    };
+    served = await serve(fake, { authenticator, rateLimit: { burst: 1, perSecond: 0.001 } });
+    expect((await get(served, GET, "t")).status).toBe(200);
+    asked = 0;
+    revoked = true;
+    const answers = await Promise.all(
+      Array.from({ length: 40 }, () => get(served as Served, GET, "t")),
+    );
+    const statuses = answers.map((answer) => answer.status);
+    // the pair's own bucket holds ten (ten times the burst); the rest are 429 whatever the authenticator would say
+    expect(asked).toBeLessThanOrEqual(11);
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(29);
+    expect(statuses.every((status) => status === 401 || status === 429)).toBe(true);
+    // evicted: no longer known, and its credential bucket was charged by each refusal
+    asked = 0;
+    expect((await get(served, GET, "t")).status).toBe(429);
+    expect(asked).toBe(0);
+  });
+
+  it("evicts a known pair at its first refusal and charges the strangers' buckets for it", async () => {
+    let revoked = false;
+    let asked = 0;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => {
+        asked += 1;
+        return revoked
+          ? ControlPlaneAuthResult.unauthenticated("no")
+          : ControlPlaneAuthResult.authenticated({
+              actor: { id: "a" },
+              roles: new Set(["viewer"]),
+              allowedTenants: "all",
+            });
+      },
+    };
+    served = await serve(fakeApp(), { authenticator, rateLimit: { burst: 2, perSecond: 0.001 } });
+    expect((await get(served, GET, "t")).status).toBe(200);
+    revoked = true;
+    expect((await get(served, GET, "t")).status).toBe(401);
+    // the pair is forgotten: it is a stranger's now, with one token of two left
+    expect((await get(served, GET, "t")).status).toBe(401);
+    expect((await get(served, GET, "t")).status).toBe(429);
+    expect(asked).toBe(3);
+  });
+
+  it("warns at the start about a custom authenticator with a rate limit and no credentialKey, and about nothing else", () => {
+    const warned = (options: object) => {
+      const fake = fakeApp();
+      controlPlaneHttpListener(fake.app, {
+        rateLimit: { burst: 1, perSecond: 1 },
+        clientAddress: () => "a",
+        authenticator: bearerAuthenticator(),
+        ...options,
+      });
+      return fake.lines.filter((line) => line.code === "control.rate-limit-credential-key").length;
+    };
+    const custom: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => ControlPlaneAuthResult.unauthenticated("no"),
+    };
+    expect(warned({ authenticator: custom })).toBe(1);
+    expect(warned({ authenticator: custom, credentialKey: () => "k" })).toBe(0);
+    expect(warned({})).toBe(0);
+    expect(warned({ authenticator: custom, rateLimit: undefined })).toBe(0);
+  });
+
+  it("reads the credential where the host says: a request with none is counted by its address only", async () => {
+    const tries = { count: 0 };
+    const credentialKey = (req: IncomingMessage) => req.headers["x-api-key"] as string | undefined;
+    served = await strangers(fakeApp(), tries, { burst: 1, perSecond: 0.001 }, { credentialKey });
+    const withKey = (key: string) => get(served as Served, GET, undefined, { "x-api-key": key });
+    expect([
+      (await withKey("k")).status,
+      (await withKey("k")).status,
+      (await withKey("k2")).status,
+    ]).toEqual([401, 429, 401]);
+    // no key: no credential bucket, the address's ceiling (10) alone: 2 spent, 8 more
+    const statuses: number[] = [];
+    for (let call = 0; call < 10; call += 1)
+      statuses.push((await get(served, GET, undefined)).status);
+    expect(statuses.filter((status) => status === 401)).toHaveLength(8);
+    expect(statuses.slice(8)).toEqual([429, 429]);
+  });
+
+  it("warns at the start when a rate limit counts the socket's address, and not when the host names it", () => {
+    const warned = (options: object) => {
+      const fake = fakeApp();
+      controlPlaneHttpListener(fake.app, { authenticator: bearerAuthenticator(), ...options });
+      return fake.lines.filter((line) => line.code === "control.rate-limit-shared-address").length;
+    };
+    expect(warned({ rateLimit: { burst: 1, perSecond: 1 } })).toBe(1);
+    expect(warned({ rateLimit: { burst: 1, perSecond: 1 }, clientAddress: () => "a" })).toBe(0);
+    expect(warned({})).toBe(0);
+  });
+
+  it("counts a request that names no credential, and a refusal of a known caller", async () => {
+    const forbidden: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => ControlPlaneAuthResult.forbidden("no"),
+    };
+    served = await serve(fakeApp(), {
+      authenticator: forbidden,
+      rateLimit: { burst: 1, perSecond: 0.001 },
+    });
+    // no credential: the address's ceiling (ten times the burst) alone counts
+    for (let call = 0; call < 10; call += 1)
+      expect((await get(served, GET, undefined)).status).toBe(403);
+    expect((await get(served, GET, undefined)).status).toBe(429);
+  });
+});
+
+describe("#1626: the actor and organisation the client expects", () => {
+  it("compares the organisation too, when it is sent", async () => {
+    served = await serve(fakeApp());
+    const ok = await get(served, GET, TOKENS.admin, {
+      "x-agboss-expected-actor": "sre-alice",
+      "x-agboss-expected-org": "ops",
+    });
+    const wrongOrg = await get(served, GET, TOKENS.admin, {
+      "x-agboss-expected-actor": "sre-alice",
+      "x-agboss-expected-org": "other",
+    });
+    const noOrg = await get(served, GET, TOKENS.operator, { "x-agboss-expected-org": "ops" });
+    expect([ok.status, wrongOrg.status, noOrg.status]).toEqual([200, 403, 403]);
+    expect(wrongOrg.body.error?.code).toBe("control.actor-mismatch");
   });
 });

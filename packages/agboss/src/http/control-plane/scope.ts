@@ -1,3 +1,4 @@
+import { keyTextRuleOf } from "../../core/key-text-rule.js";
 import { reachesAllTenants, reachesTenant, holdsCapability } from "./rbac.js";
 import { ControlPlaneRefusal } from "./refusal.js";
 import type { RouteContext } from "./route-types.js";
@@ -18,6 +19,9 @@ export const reachedTenantOf = (response: object): string | undefined => reached
 /** The tenant of the request (`?tenantId=`, else `"default"`), which the caller's tenants must reach: else `403`. */
 export function tenantOf(context: RouteContext, named: string | undefined = undefined): string {
   const tenantId = named ?? context.query.get("tenantId") ?? DEFAULT_TENANT;
+  // a tenant id is a key's text: what is none never reaches a log line or a store
+  if (keyTextRuleOf(tenantId) !== undefined)
+    throw refuse(400, "control.query-invalid", "tenantId is not a valid tenant id");
   if (!reachesTenant(context.principal.allowedTenants, tenantId))
     throw refuse(403, "control.tenant-forbidden", "the caller may not act in this tenant");
   reached.set(context.res, tenantId);

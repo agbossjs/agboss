@@ -67,7 +67,7 @@ async function exportRecords(context: RouteContext): Promise<unknown> {
     includeRunning: flagField(body, "includeRunning") === true,
     ...(workflow === undefined ? {} : { workflow }),
   };
-  return streamOf(context.res, async (write) => {
+  return streamOf(context.res, context.clock, async (write) => {
     for await (const record of historyRecordsOf(history, query))
       await write(exportedRecordLine(record));
   });

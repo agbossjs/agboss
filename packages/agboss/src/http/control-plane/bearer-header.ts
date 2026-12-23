@@ -29,9 +29,8 @@ export function bearerTokenOf(
   const names = req.rawHeaders.filter((_, index) => index % 2 === 0);
   const count = names.filter((name) => name.toLowerCase() === "authorization").length;
   if (count === 0) return "none";
-  const value = req.headers.authorization;
-  if (count > 1 || value === undefined) return "invalid";
-  const match = /^Bearer ([^ ]+)$/iu.exec(value);
+  if (count > 1) return "invalid";
+  const match = /^Bearer ([^ ]+)$/iu.exec(req.headers.authorization ?? "");
   const token = match?.[1];
   return token !== undefined && TOKEN.test(token) ? { token } : "invalid";
 }

@@ -11,6 +11,8 @@ export interface ClaimsPolicy {
   readonly actorIdClaim: string;
   readonly orgIdClaim: string | undefined;
   readonly rolesClaim: string;
+  /** The `azp` claim the token must have; any when `undefined`. */
+  readonly authorizedParty: string | undefined;
   readonly roleMap:
     Readonly<Record<string, ControlPlaneRole | readonly ControlPlaneRole[]>> | undefined;
   readonly tenantsClaim: string;
@@ -22,8 +24,12 @@ export interface ClaimsPolicy {
 type Claims = Readonly<Record<string, unknown>>;
 
 /** A claim read as a list: its items, or the one string it is; any other value is no list. */
-const listOf = (value: unknown): readonly unknown[] =>
-  Array.isArray(value) ? (value as unknown[]) : typeof value === "string" ? [value] : [];
+const listOf = (value: unknown): readonly unknown[] => {
+  if (Array.isArray(value)) return value as unknown[];
+  // Stryker disable next-line ConditionalExpression: a value that is no text is no role, tenant or audience as an item either
+  if (typeof value !== "string") return [];
+  return [value];
+};
 
 /** Whether the token is within its life (`exp` required, `nbf` when named) and is ours (`iss`, `aud`). */
 function isAdmitted(claims: Claims, policy: ClaimsPolicy, now: number): boolean {
@@ -31,6 +37,7 @@ function isAdmitted(claims: Claims, policy: ClaimsPolicy, now: number): boolean 
   if (!Number.isFinite(exp) || (exp as number) + policy.toleranceSeconds <= now) return false;
   if (nbf !== undefined && (typeof nbf !== "number" || nbf - policy.toleranceSeconds > now))
     return false;
+  if (policy.authorizedParty !== undefined && claims.azp !== policy.authorizedParty) return false;
   return iss === policy.issuer && listOf(aud).includes(policy.audience);
 }
 

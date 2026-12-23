@@ -93,6 +93,38 @@ describe("#1626: the roles and the changing routes", () => {
     expect(only("cancel")).toHaveLength(1);
   });
 
+  it("requires a JSON body: any other content type, or none, is 415 before the body is read", async () => {
+    for (const headers of [
+      { "content-type": "text/plain" },
+      { "content-type": "application/x-www-form-urlencoded" },
+      { "content-type": "application/jsonx" },
+      {},
+    ]) {
+      const response = await fetch(`${served.origin}/control/v1/threads/t1/cancel`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${TOKENS.admin}`, ...headers },
+        body: "{}",
+      });
+      expect([
+        response.status,
+        ((await response.json()) as { error: { code: string } }).error.code,
+      ]).toEqual([415, "control.content-type"]);
+    }
+    for (const type of [
+      "application/json",
+      "Application/JSON; charset=utf-8",
+      "application/json ;x=1",
+    ]) {
+      const response = await fetch(`${served.origin}/control/v1/threads/t1/cancel`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${TOKENS.admin}`, "content-type": type },
+        body: "{}",
+      });
+      expect(response.status).toBe(200);
+    }
+    expect(only("cancel")).toHaveLength(3);
+  });
+
   it("is 405 for a GET of a change and 403 for a tenant the caller does not reach", async () => {
     expect((await get(served, "/control/v1/threads/t1/cancel", TOKENS.admin)).status).toBe(405);
     for (const path of [
@@ -153,26 +185,30 @@ describe("#1626: the actor is the principal's", () => {
 });
 
 describe("#1626: pauses", () => {
-  it("answers as the principal on a channel's pause, as the owner the operator names on a thread owner's", async () => {
+  it("answers, reassigns and moves a deadline as the principal, and refuses an ownerId on all three: the operator is always the one recorded", async () => {
     await post(served, "/control/v1/pauses/p1/answer", TOKENS.admin, {
       decision: { ok: true },
       includeRecord: true,
       tenantId: "acme",
-    });
-    await post(served, "/control/v1/pauses/p2/answer", TOKENS.admin, {
-      reply: "yes",
-      ownerId: "u-1",
     });
     expect(only("resume").map((call) => call.args)).toEqual([
       [
         { pauseId: "p1", decision: { ok: true } },
         { tenantId: "acme", actor: ALICE, includeRecord: true },
       ],
-      [
-        { pauseId: "p2", reply: "yes" },
-        { tenantId: "default", ownerId: "u-1" },
-      ],
     ]);
+    for (const [verb, body] of [
+      ["answer", { reply: "yes", ownerId: "u-1" }],
+      ["reassign", { assignees: ["a"], ownerId: "u-1" }],
+      ["timeout", { clear: true, ownerId: "u-1" }],
+    ] as const)
+      expect(await post(served, `/control/v1/pauses/p2/${verb}`, TOKENS.admin, body)).toMatchObject(
+        {
+          status: 400,
+          body: { error: { code: "control.body-invalid" } },
+        },
+      );
+    expect(fake.calls.map((call) => call.method)).toEqual(["resume"]);
     for (const body of [{}, { decision: 1, reply: "x" }])
       expect((await post(served, "/control/v1/pauses/p1/answer", TOKENS.admin, body)).status).toBe(
         400,

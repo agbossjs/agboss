@@ -2,7 +2,8 @@
  * #1626 (AC3, AC4): the erasure routes and the audit — an erase is the `eraser`'s, the tenant of its selection is the caller's,
  * a job of another tenant is unknown, and neither the log nor an answer names the actor an erasure forgets.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { secret } from "../../../src/environments/secret.js";
 import {
   fakeApp,
   get,
@@ -229,5 +230,98 @@ describe("#1626: the audit log", () => {
     ]);
     for (const line of audits()) expect(line.attributes).not.toHaveProperty("actorId");
     expect(JSON.stringify(fake.lines)).not.toMatch(/dpo-secret-id|dpo-eli/u);
+  });
+});
+
+describe("#1626: the audit of what was cut off, and the erasure operator's pseudonym", () => {
+  it("audits a change the client dropped before it was answered, as aborted with no status", async () => {
+    const app = fake.app as unknown as { cancel: () => Promise<never> };
+    const reached = Promise.withResolvers<void>();
+    app.cancel = () => {
+      reached.resolve();
+      return new Promise<never>(() => undefined);
+    };
+    const abort = new AbortController();
+    const pending = fetch(`${served.origin}/control/v1/threads/t1/cancel`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKENS.admin}`, "content-type": "application/json" },
+      body: "{}",
+      signal: abort.signal,
+    }).catch(() => undefined);
+    await reached.promise;
+    abort.abort();
+    await vi.waitFor(() => expect(audits()).toHaveLength(1));
+    await pending;
+    expect(audits()[0]?.attributes).toMatchObject({
+      action: "threads.cancel",
+      status: 0,
+      aborted: true,
+      actorId: "sre-alice",
+    });
+  });
+
+  it("audits a stream that failed after its first line as failed, with the status it began with", async () => {
+    let calls = 0;
+    const history = {
+      query: () =>
+        calls++ === 0
+          ? Promise.resolve({ items: [{ executionId: "e" }], nextCursor: "n" })
+          : Promise.reject(new Error("x")),
+    };
+    const resolve = fake.app.resolve.bind(fake.app);
+    Object.assign(fake.app, {
+      resolve: (token: unknown) =>
+        typeof token === "function" && token.name === "ExecutionHistoryRepository"
+          ? history
+          : resolve(token as never),
+    });
+    await post(served, "/control/v1/executions/export", TOKENS.admin, {});
+    await vi.waitFor(() => expect(audits()).toHaveLength(1));
+    expect(audits()[0]?.attributes).toMatchObject({
+      action: "executions.export",
+      status: 200,
+      failed: true,
+    });
+    expect(audits()[0]?.attributes).not.toHaveProperty("aborted");
+  });
+
+  it("names the operator of an erasure by a keyed, tenant-scoped pseudonym: stable under one key, another under another, never the id", async () => {
+    const other = fakeApp();
+    const keyed = (value: string) => ({ auditKey: secret("AUDIT"), env: { AUDIT: value } });
+    const erase = async (app: FakeApp, options: object, tenantId: string, token: string) => {
+      const server = await serve(app, options);
+      try {
+        await post(server, "/control/v1/erase", token, { selection: { tenantId }, dryRun: true });
+      } finally {
+        await server.stop();
+      }
+    };
+    await erase(fake, keyed("key-one"), "acme", TOKENS.admin);
+    await erase(fake, keyed("key-one"), "acme", TOKENS.admin);
+    await erase(fake, keyed("key-one"), "beta", TOKENS.admin);
+    await erase(fake, keyed("key-two"), "acme", TOKENS.admin);
+    await erase(fake, keyed("key-one"), "acme", TOKENS.eraser);
+    await vi.waitFor(() => expect(audits()).toHaveLength(5));
+    const [first, again, beta, otherKey, otherActor] = audits().map((line) =>
+      String(line.attributes?.operator),
+    );
+    expect(first).toMatch(/^[0-9a-f]{16}$/u);
+    expect(again).toBe(first);
+    expect(new Set([first, beta, otherKey, otherActor]).size).toBe(4);
+    expect(JSON.stringify(fake.lines)).not.toMatch(/sre-alice|dpo-eli/u);
+    for (const line of audits()) expect(line.attributes).not.toHaveProperty("actorId");
+    expect(other.lines).toEqual([]);
+    // without a key, one is made for the process: entries correlate within it
+    const unkeyed = fakeApp();
+    await erase(unkeyed, {}, "acme", TOKENS.admin);
+    await erase(unkeyed, {}, "acme", TOKENS.admin);
+    await vi.waitFor(() =>
+      expect(unkeyed.lines.filter((line) => line.code === "control.audit")).toHaveLength(2),
+    );
+    const [one, two] = unkeyed.lines
+      .filter((line) => line.code === "control.audit")
+      .map((line) => line.attributes?.operator);
+    expect(one).toMatch(/^[0-9a-f]{16}$/u);
+    expect(two).not.toBe(one);
   });
 });

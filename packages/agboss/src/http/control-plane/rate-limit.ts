@@ -1,3 +1,4 @@
+import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { Clock } from "../../infrastructure/clock.js";
 
 /**
@@ -30,6 +31,29 @@ export class TokenBuckets {
 
   /** `undefined` when the caller may go on (a token is taken); else the seconds to wait for the next one. */
   take(key: string): number | undefined {
+    return this.wait(key) ?? this.spend(key);
+  }
+
+  /** `undefined` when the caller has a token (none is taken); else the seconds to wait for the next one. */
+  wait(key: string): number | undefined {
+    const bucket = this.#refilled(key);
+    return bucket.tokens >= 1 ? undefined : Math.ceil((1 - bucket.tokens) / this.limit.perSecond);
+  }
+
+  /** Takes a token of the caller's (as many as it has: never below none); always `undefined`. */
+  spend(key: string): undefined {
+    const bucket = this.#refilled(key);
+    bucket.tokens = Math.max(0, bucket.tokens - 1);
+    return undefined;
+  }
+
+  /** Gives a token back (never above the burst): what a try took of a caller who turned out to be known. */
+  refund(key: string): void {
+    const bucket = this.#refilled(key);
+    bucket.tokens = Math.min(this.limit.burst, bucket.tokens + 1);
+  }
+
+  #refilled(key: string): Bucket {
     const now = this.clock.monotonicNow();
     const bucket = this.#buckets.get(key) ?? { tokens: this.limit.burst, at: now };
     const refilled = ((now - bucket.at) / 1000) * this.limit.perSecond;
@@ -38,15 +62,25 @@ export class TokenBuckets {
     this.#buckets.delete(key);
     this.#buckets.set(key, bucket);
     if (this.#buckets.size > MAX_BUCKETS) this.#prune();
-    if (bucket.tokens >= 1) {
-      bucket.tokens -= 1;
-      return undefined;
-    }
-    return Math.ceil((1 - bucket.tokens) / this.limit.perSecond);
+    return bucket;
   }
 
   #prune(): void {
     const oldest = this.#buckets.keys().next();
     if (oldest.done !== true) this.#buckets.delete(oldest.value);
   }
+}
+
+/** A limit that can be held to: a whole burst of 1 or more and a refill above 0 — else `Retry-After` is `Infinity`. */
+export function checkedRateLimit(limit: ControlPlaneRateLimit): ControlPlaneRateLimit {
+  if (
+    !Number.isInteger(limit.burst) ||
+    limit.burst < 1 ||
+    !(Number.isFinite(limit.perSecond) && limit.perSecond > 0)
+  )
+    throw new ConfigError.Option({
+      message:
+        "[control.rate-limit-invalid] rateLimit is a whole burst of 1 or more and a perSecond above 0",
+    });
+  return limit;
 }
