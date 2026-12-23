@@ -9,6 +9,7 @@ import { presignAwsUrl } from "../../src/cloud/aws-sigv4.js";
 import { CloudSqlIamAuth, RdsIamAuth, RedisIamAuth } from "../../src/cloud/db-iam-auth.js";
 import type { DatabaseAuthContext, DatabaseAuthProvider } from "../../src/cloud/db-auth-source.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { secret } from "../../src/environments/secret.js";
 import { minutes, seconds } from "../../src/units/index.js";
 import { credentialsJson, isoIn, newClock, on, routed } from "./cloud.fixture.js";
@@ -227,7 +228,7 @@ describe("#1619: RdsIamAuth", () => {
     expect(source.nextRefreshInMs()).toBe(seconds(120));
   });
 
-  it("fails with the credential error, not a token, when the keys cannot be had, and does not retry at once", async () => {
+  it("fails with a DatabaseAuthFailed that names the login and keeps the credential failure as its cause, and does not retry at once", async () => {
     const stub = routed(on("GET", POD, () => new Response("no", { status: 403 })));
     const { clock } = contextOf(PG);
     const source = RdsIamAuth({ region: "r" }).createSource(
@@ -240,10 +241,15 @@ describe("#1619: RdsIamAuth", () => {
       },
     );
 
-    await expect(source.token()).rejects.toBeInstanceOf(Error);
+    const failure = await source.token().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(StoreError.DatabaseAuthFailed);
+    expect((failure as StoreError.DatabaseAuthFailed).provider).toBe("rds-iam");
+    expect((failure as { cause?: unknown }).cause).toBeInstanceOf(Error);
     const after = stub.asked.length;
-    await expect(source.token()).rejects.toBeInstanceOf(Error);
+    await expect(source.token()).rejects.toBeInstanceOf(StoreError.DatabaseAuthFailed);
     expect(stub.asked).toHaveLength(after);
+    await expect(source.warm()).rejects.toBeInstanceOf(StoreError.DatabaseAuthFailed);
   });
 });
 

@@ -21,6 +21,7 @@ import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import type { ExecutionStreamRetention } from "./retention-stream.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
+import { rotatingEncryptionSecretViolations } from "./storage-rotating-secrets.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { assembledRuleViolations } from "./assembled-rules.js";
 import { keyFieldsOf } from "./assembled-keys.js";
@@ -193,6 +194,8 @@ function checkedOptions(options: ApplicationOptions): void {
 function checkAssembled(result: AssembledApplication, assembly: ApplicationAssembly): void {
   // the storage's secrets are read by nothing else (#1324b): needs the assembled workflows and options
   throwIfAny(sharedStorageSecretViolations(result), []);
+  // a key sealed under what a storage keeps, or a PII policy tokenizes, does not rotate live (#1619)
+  throwIfAny(rotatingEncryptionSecretViolations(result), []);
   // a durable database with a PII surface needs the key a checkpoint is sealed under (#1401); a test's assembly has its own
   if (assembly.withoutIdempotencyKeys !== true) throwIfAny(piiSecretRequiredViolations(result), []);
   rememberProfileEnv(result.workflows, result.envOverrides);

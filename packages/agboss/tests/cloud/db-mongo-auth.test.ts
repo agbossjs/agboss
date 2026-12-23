@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { AwsAuth, GcpAuth } from "../../src/cloud/auth-descriptors.js";
 import { CloudSqlIamAuth } from "../../src/cloud/db-iam-auth.js";
 import { MongoIamAuth } from "../../src/cloud/db-mongo-auth.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { secret } from "../../src/environments/secret.js";
 import { minutes } from "../../src/units/index.js";
 import { newClock, on, routed } from "./cloud.fixture.js";
@@ -117,5 +118,31 @@ describe("#1619: MongoIamAuth", () => {
     const auth = MongoIamAuth({ kind: "oidc", tokenProvider: provider });
     expect(auth.parameters).toEqual(provider.parameters);
     expect(auth.secrets).toEqual(provider.secrets);
+  });
+});
+
+describe("#1619: MongoIamAuth failures", () => {
+  it("aws-iam that cannot get keys fails with a DatabaseAuthFailed naming mongo-iam, the failure as its cause", async () => {
+    const clock = newClock();
+    const stub = routed(
+      on("GET", "http://169.254.170.23/", () => new Response("no", { status: 403 })),
+    );
+    const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
+    if (auth.mechanism !== "MONGODB-AWS") throw new Error("not the AWS mechanism");
+    const source = auth.createSource(
+      { region: "r" },
+      {
+        url: URL_,
+        clock,
+        fetch: stub.fetch,
+        environment: { AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.23/v1/credentials" },
+      },
+    );
+
+    const failure = await source.credentials().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(StoreError.DatabaseAuthFailed);
+    expect((failure as StoreError.DatabaseAuthFailed).provider).toBe("mongo-iam");
+    expect((failure as { cause?: unknown }).cause).toBeInstanceOf(Error);
   });
 });

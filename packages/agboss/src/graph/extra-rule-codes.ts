@@ -12,6 +12,7 @@ export type StorageRuleCode =
   | "storage.providers-conflict"
   | "storage.retention-conflict"
   | "storage.secret-shared"
+  | "storage.rotating-encryption-secret"
   | "storage.ttl-invalid";
 
 /** Codes of an `@A2AEndpoint`: its ttl, and a start listed twice (#1320). */

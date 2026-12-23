@@ -1,3 +1,4 @@
+import { StoreError } from "../core/error-families/store-errors.js";
 import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { TextSetting } from "../models/model-driver.js";
@@ -57,12 +58,13 @@ export interface TokenCell {
 
 /** The source of a token held in `cell`. */
 export function databaseAuthSourceOf(
+  provider: string,
   read: () => Promise<string>,
   cell: TokenCell,
 ): DatabaseAuthSource {
   let last: string | undefined;
   const token = async (): Promise<string> => {
-    last = await read();
+    last = await authenticated(provider, read);
     return last;
   };
   return {
@@ -78,4 +80,13 @@ export function databaseAuthSourceOf(
       return left === undefined ? undefined : Math.max(0, left - REFRESH_AHEAD_MS);
     },
   };
+}
+
+/** `read`, whose failure is the login's: a `DatabaseAuthFailed` naming the provider, the failure its cause. */
+export async function authenticated<T>(provider: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (cause) {
+    throw new StoreError.DatabaseAuthFailed({ provider, cause });
+  }
 }

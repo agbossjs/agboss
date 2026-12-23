@@ -1,6 +1,12 @@
 import type { Clock } from "../infrastructure/clock.js";
 import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
-import { resolveReferences } from "../environments/define-env.js";
+import { resolveReferences, isVariableReference } from "../environments/define-env.js";
+import { invalidValueError } from "../environments/environment-rules.js";
+import type { SecretRef } from "../environments/env-ref.js";
+import { variableOfSecretRef } from "../environments/secret.js";
+import { VariableReference } from "../environments/variables.js";
+import type { AssembledApplication } from "./assemble.js";
+import { referencesOf } from "./referenced-variables.js";
 import type { SecretKeyBinding } from "../environments/overrides.js";
 import { Secret } from "../environments/secret.js";
 import {
@@ -77,7 +83,7 @@ function bindingOf(
     secretId: settings.secretId as string,
     jsonKey: selector?.jsonKey,
     version: selector?.version,
-    refreshInterval: store.interval,
+    refreshInterval: keyed.refreshInterval ?? store.interval,
   };
 }
 
@@ -124,5 +130,56 @@ export async function startSecretRotation(
   } catch (error) {
     await manager.close();
     throw error;
+  }
+}
+
+/** The one coordinate a binding stands for: its store, its secret's id as written, key and version. */
+const coordinateOf = (keyed: SecretKeyBinding, ids: Map<unknown, number>): string => {
+  if (!ids.has(keyed.source)) ids.set(keyed.source, ids.size);
+  const { target } = keyed;
+  const selector = typeof target === "object" && "secretId" in target ? target : undefined;
+  const id = selector === undefined ? target : selector.secretId;
+  const text =
+    typeof id === "string" ? id : "variable:" + (isVariableReference(id) ? id.variable : "?");
+  return [ids.get(keyed.source), text, selector?.jsonKey, selector?.version].join("|");
+};
+
+/**
+ * A variable a store holds is one secret for every reader (#1619): the framework reads some keys by the variable's name
+ * and the rest by their reference, so the same name bound twice to different secrets, or bound and also read from the
+ * process by another reference, would give two readers two values. Refused at the start, naming the variable and the
+ * keys, never a value.
+ */
+export function assertBindingsUnambiguous(assembled: AssembledApplication): void {
+  const bound = assembled.secretBindings;
+  const ids = new Map<unknown, number>();
+  const byVariable = new Map<string, SecretKeyBinding[]>();
+  for (const keyed of bound) {
+    const variable = variableOfSecretRef(Reflect.get(keyed.contract, keyed.key) as SecretRef);
+    byVariable.set(variable, [...(byVariable.get(variable) ?? []), keyed]);
+  }
+  const refs = new Set(bound.map((keyed) => Reflect.get(keyed.contract, keyed.key) as unknown));
+  const others = referencesOf(assembled);
+  for (const [variable, keyed] of byVariable) {
+    const keys = keyed.map((one) => one.key).join(", ");
+    if (new Set(keyed.map((one) => coordinateOf(one, ids))).size > 1)
+      throw invalidValueError(
+        variable + " is bound to two different secrets (" + keys + "): one variable is one secret",
+      );
+    const stray = others.find(
+      (found) =>
+        !refs.has(found.reference) &&
+        !(found.reference instanceof VariableReference) &&
+        variableOfSecretRef(found.reference as SecretRef) === variable,
+    );
+    if (stray !== undefined)
+      throw invalidValueError(
+        variable +
+          " is bound to a secrets store (" +
+          keys +
+          ") and also read from the process by " +
+          stray.path +
+          ": bind every reader or none",
+      );
   }
 }

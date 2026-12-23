@@ -175,7 +175,12 @@ export const SHARDS = {
   // #1619: a secret a cloud store rotates under the running application — the live cell, the fail-closed start, the fail-open refresh, the refusal
   "environments-secrets": {
     configFile: "vitest.mutation-environments-secrets.config.ts",
-    mutate: ["src/environments/secret.ts", "src/environments/secret-*.ts"],
+    mutate: [
+      "src/environments/secret.ts",
+      "src/environments/secret-*.ts",
+      "src/application/secret-rotation.ts",
+      "src/application/storage-rotating-secrets.ts",
+    ],
   },
   "models-bedrock": models.bedrockShard(),
   "models-azure": models.azureShard(),

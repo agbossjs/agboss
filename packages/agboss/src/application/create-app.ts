@@ -6,7 +6,7 @@ import type { ContainerOptions } from "../components/container/container.js";
 import type { Class } from "../components/injection.js";
 import { contextsOf } from "./instance-contexts.js";
 import { overriddenProcessEnv, withEnvOverrides } from "./env-overrides.js";
-import { startSecretRotation } from "./secret-rotation.js";
+import { assertBindingsUnambiguous, startSecretRotation } from "./secret-rotation.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { gatedInfrastructure } from "./lease-gate.js";
 import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
@@ -104,6 +104,7 @@ export const buildApplication = async (
   seams: InstanceSeams = {},
 ): Promise<BuiltApplication> => {
   // #1619: the secrets a cloud store holds, fetched before anything starts: a failure here has nothing to close
+  assertBindingsUnambiguous(assembled);
   const rotation = await startSecretRotation(assembled.secretBindings, {
     clock: seams.clock ?? systemClock,
     processEnv: overriddenProcessEnv(options, assembled.envOverrides),

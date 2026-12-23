@@ -2,8 +2,9 @@ import type { TextSetting } from "../models/model-driver.js";
 import { AwsAuth } from "./auth-descriptors.js";
 import { awsSettingsOf } from "./auth-settings.js";
 import { AwsCredentialSource } from "./aws-credentials.js";
-import type {
-  DatabaseAuthContext,
+import {
+  authenticated,
+  type DatabaseAuthContext,
   DatabaseAuthProvider,
   DatabaseAuthSource,
 } from "./db-auth-source.js";
@@ -68,7 +69,7 @@ function awsSourceOf(
   let endsAt: number | undefined;
   return {
     async credentials() {
-      const held = await keys.credentials();
+      const held = await authenticated("mongo-iam", () => keys.credentials());
       endsAt = held.expiresAt;
       return {
         accessKeyId: held.accessKeyId,

@@ -41,7 +41,8 @@ export type StoreError =
   | StoreError.ClusterLeaseBehind
   | StoreError.LockTimeout
   | StoreError.PayloadTooLarge
-  | StoreError.UnknownCompressionCodec;
+  | StoreError.UnknownCompressionCodec
+  | StoreError.DatabaseAuthFailed;
 
 /** The variants of `StoreError`, each with the facts it carries. */
 export declare namespace StoreError {
@@ -86,6 +87,17 @@ export declare namespace StoreError {
   export type LiveLeases = ErrorVariant<StoreErrorKind.LiveLeases, "store.live-leases">;
   /** The store has no schema. */
   export type SchemaMissing = ErrorVariant<StoreErrorKind.SchemaMissing, "store.schema-missing">;
+  /**
+   * A database's cloud login (an IAM token, #1619) could not be had when a connection needed it: the cloud's
+   * token service or credential chain failed or refused. Never quotes a token; the failure is the `cause`.
+   */
+  export type DatabaseAuthFailed = ErrorVariant<
+    StoreErrorKind.DatabaseAuthFailed,
+    "store.database-auth-failed"
+  > & {
+    /** The login: `rds-iam`, `cloud-sql-iam`, `redis-iam`, `mongo-iam`. */
+    readonly provider: string;
+  };
   /** The store's schema is newer than this version. */
   export type SchemaTooNew = ErrorVariant<StoreErrorKind.SchemaTooNew, "store.schema-too-new"> & {
     /** The schema version the store's data is at. */
@@ -213,6 +225,7 @@ export const StoreError: FamilyConstructor<
     LockTimeout: StoreError.LockTimeout;
     PayloadTooLarge: StoreError.PayloadTooLarge;
     UnknownCompressionCodec: StoreError.UnknownCompressionCodec;
+    DatabaseAuthFailed: StoreError.DatabaseAuthFailed;
   }
 > &
   StoreErrorStatics = withOf(
@@ -243,6 +256,7 @@ export const StoreError: FamilyConstructor<
       LockTimeout: ["the store's lock stayed held by another process past the wait"],
       PayloadTooLarge: [payloadTooLargeMessageOf],
       UnknownCompressionCodec: [unknownCompressionCodecMessageOf],
+      DatabaseAuthFailed: ["the cloud login of a database gave no credential"],
     },
   }),
 );

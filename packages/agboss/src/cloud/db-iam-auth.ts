@@ -75,6 +75,7 @@ export function RdsIamAuth(options: RdsIamOptions): DatabaseAuthProvider {
     createSource: (resolved, context) => {
       const { host, username } = rdsTarget(context.url, resolved);
       return presignedSourceOf(auth, resolved, context, {
+        provider: "rds-iam",
         protocol: "https:",
         host,
         query: { Action: "connect", DBUser: username },
@@ -107,7 +108,7 @@ export function RedisIamAuth(options: RedisIamOptions): DatabaseAuthProvider {
       settings: gcpSettingsOf(auth),
       prefix: "gcp.",
       createSource: (resolved, context) =>
-        googleSourceOf(auth, resolved, context, CLOUD_PLATFORM_SCOPE),
+        googleSourceOf(auth, resolved, context, CLOUD_PLATFORM_SCOPE, "redis-iam"),
     });
   }
   const auth = options.auth ?? AwsAuth.iam();
@@ -123,6 +124,7 @@ export function RedisIamAuth(options: RedisIamOptions): DatabaseAuthProvider {
     prefix: "aws.",
     createSource: (resolved, context) =>
       presignedSourceOf(auth, resolved, context, {
+        provider: "redis-iam",
         protocol: "http:",
         host: required(resolved, "clusterName"),
         query: { Action: "connect", User: required(resolved, "userId") },
@@ -141,6 +143,7 @@ export function CloudSqlIamAuth(options: { readonly auth?: GcpAuth } = {}): Data
     parameters: {},
     settings: gcpSettingsOf(auth),
     prefix: "gcp.",
-    createSource: (resolved, context) => googleSourceOf(auth, resolved, context, SQL_LOGIN_SCOPE),
+    createSource: (resolved, context) =>
+      googleSourceOf(auth, resolved, context, SQL_LOGIN_SCOPE, "cloud-sql-iam"),
   });
 }

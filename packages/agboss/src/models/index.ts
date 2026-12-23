@@ -139,28 +139,6 @@ export {
   type AzureOpenAIDriverOptions,
   type AzureOpenAIEmbeddingsDriverOptions,
 } from "./azure/azure-drivers.js";
-// the cloud secret stores an application's secrets can live in (#1619), and the call that says a secret was refused
-export {
-  AwsSecretsManagerProvider,
-  type AwsSecretsManagerOptions,
-} from "../cloud/aws-secrets-manager.js";
-export {
-  GcpSecretManagerProvider,
-  type GcpSecretManagerOptions,
-} from "../cloud/gcp-secret-manager.js";
-export {
-  VaultSecretProvider,
-  type VaultAuth,
-  type VaultSecretOptions,
-} from "../cloud/vault-secrets.js";
-export type { SecretDriver, SecretDriverContext } from "../cloud/secret-driver.js";
-export { SecretStoreError } from "../cloud/secret-request.js";
-export {
-  secretInvalidate,
-  type SecretSourceProvider,
-  type SecretTarget,
-  type SecretValueLease,
-} from "../environments/secret-runtime.js";
 export {
   AwsAuth,
   AzureAuth,

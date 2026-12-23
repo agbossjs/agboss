@@ -104,6 +104,8 @@ export function resolvedGcpOf(auth: GcpAuth, resolved: Resolved, scope: string):
 
 /** Where a presigned token goes and what it asks. */
 export interface Presigned {
+  /** The login, for `DatabaseAuthFailed`. */
+  readonly provider: string;
   readonly protocol: "https:" | "http:";
   readonly host: string;
   readonly query: Readonly<Record<string, string>>;
@@ -137,7 +139,7 @@ export function presignedSourceOf(
       held.expiresAt === undefined ? tokenMs : Math.min(tokenMs, held.expiresAt - now.getTime());
     return { value: `${target.host}${url.pathname}${url.search}`, lifetimeMs };
   }, context.clock);
-  return databaseAuthSourceOf(() => cache.get(), {
+  return databaseAuthSourceOf(target.provider, () => cache.get(), {
     rejected: (token) => {
       cache.rejected((held) => held === token);
     },
@@ -151,13 +153,14 @@ export function googleSourceOf(
   resolved: Resolved,
   context: DatabaseAuthContext,
   scope: string,
+  provider: string,
 ): DatabaseAuthSource {
   const source = new GcpTokenSource({
     auth: resolvedGcpOf(auth, resolved, scope),
     fetch: context.fetch ?? globalThis.fetch,
     clock: context.clock,
   });
-  return databaseAuthSourceOf(() => source.token(), {
+  return databaseAuthSourceOf(provider, () => source.token(), {
     rejected: (token) => {
       source.rejected(token);
     },

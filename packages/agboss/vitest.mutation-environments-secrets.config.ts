@@ -11,7 +11,12 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: ["tests/environments/secret.test.ts", "tests/environments/secret-*.test.ts"],
+    include: [
+      "tests/environments/secret.test.ts",
+      "tests/environments/secret-*.test.ts",
+      "tests/environments/cloud-secrets.test.ts",
+      "tests/storage/iam-and-secret-rules.test.ts",
+    ],
     exclude: [],
   },
 });

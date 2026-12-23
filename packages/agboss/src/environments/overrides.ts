@@ -1,5 +1,6 @@
 import type { SecretDriver } from "../cloud/secret-driver.js";
 import type { TextSetting } from "../models/model-driver.js";
+import type { Milliseconds, Ttl } from "../units/index.js";
 import type { EnvContract, OptionalSecretRef, SecretRef } from "./env-ref.js";
 import type { SecretSourceProvider } from "./secret-runtime.js";
 import {
@@ -53,6 +54,15 @@ export function processEnvWith(
       if (Object.hasOwn(contract, key)) byReference.set(contract[key], value);
   if (byReference.size === 0) return processEnv;
   const carried: NodeJS.ProcessEnv = { ...processEnv };
+  // the framework reads a few keys (the storage's, the PII policies') by variable name from this very object: a variable a
+  // cloud store holds is the value it had at the start there, never the process's own (#1619; those keys are pinned)
+  for (const [reference, value] of extra)
+    if (
+      (reference instanceof Secret || reference instanceof OptionalSecretReference) &&
+      value instanceof Secret &&
+      isResolvedSecret(value)
+    )
+      carried[variableOfAny(reference)] = value.reveal();
   Object.defineProperty(carried, OVERRIDES, { value: byReference });
   return carried;
 }
@@ -123,6 +133,14 @@ export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
   readonly contract: TContract;
   readonly source: SecretDriver | SecretSourceProvider;
   readonly bindings: Readonly<Record<string, SecretBindingTarget>>;
+  /** How often the store is asked again; over the store's own (a driver's `refreshInterval`). `Ttl.Forever` never. */
+  readonly refreshInterval?: Milliseconds | Ttl.Forever | undefined;
+}
+
+/** What else `configureSecrets` takes. */
+export interface SecretsOptions {
+  /** Over the driver's own; for a custom store, which has none, the way to ask it again (its leases' ttl may ask sooner). */
+  readonly refreshInterval?: Milliseconds | Ttl.Forever;
 }
 
 /**
@@ -141,12 +159,18 @@ export function configureSecrets<TContract extends EnvContract>(
         : never
     ]?: SecretBindingTarget;
   },
+  options: SecretsOptions = {},
 ): SecretOverrides<TContract> {
   const given: Readonly<Record<string, SecretBindingTarget | undefined>> = bindings;
   const bound = Object.entries(given).filter(
     (entry): entry is [string, SecretBindingTarget] => entry[1] !== undefined,
   );
-  return Object.freeze({ contract, source, bindings: Object.freeze(Object.fromEntries(bound)) });
+  return Object.freeze({
+    contract,
+    source,
+    bindings: Object.freeze(Object.fromEntries(bound)),
+    refreshInterval: options.refreshInterval,
+  });
 }
 
 /** One key of a `defineEnv` and where its secret is: what the start of the application fetches. */
@@ -155,6 +179,7 @@ export interface SecretKeyBinding {
   readonly key: string;
   readonly source: SecretDriver | SecretSourceProvider;
   readonly target: SecretBindingTarget;
+  readonly refreshInterval?: Milliseconds | Ttl.Forever | undefined;
 }
 
 /** What `defineConfig({ secrets })` and `@Application({ secrets })` take: one `configureSecrets(…)` or a list. */
@@ -167,10 +192,12 @@ export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
 export function mergedSecrets(layers: readonly (SecretsOption | undefined)[]): SecretKeyBinding[] {
   const byKey = new Map<EnvContract, Map<string, SecretKeyBinding>>();
   for (const layer of layers)
-    for (const { contract, source, bindings } of ([] as SecretOverrides[]).concat(layer ?? [])) {
+    for (const { contract, source, bindings, refreshInterval } of ([] as SecretOverrides[]).concat(
+      layer ?? [],
+    )) {
       const keys = byKey.get(contract) ?? new Map<string, SecretKeyBinding>();
       for (const [key, target] of Object.entries(bindings))
-        keys.set(key, { contract, key, source, target });
+        keys.set(key, { contract, key, source, target, refreshInterval });
       byKey.set(contract, keys);
     }
   return [...byKey.values()].flatMap((keys) => [...keys.values()]);
