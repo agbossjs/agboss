@@ -2,6 +2,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PiiAction, type AnyPiiAction } from "../../src/pii/actions.js";
+import { PiiKind } from "../../src/pii/kinds.js";
 import { maskedText, type PiiFinding } from "../../src/pii/masking.js";
 import { withoutOverlaps } from "../../src/pii/overlaps.js";
 import { revealedText } from "../../src/pii/tokens.js";
@@ -53,6 +54,50 @@ describe("overlapping values", () => {
       found(6, 27, "address"),
     ]);
     expect(maskedText(NAMED, findings, {}).blocked.map(({ label }) => label)).toEqual(["name"]);
+  });
+
+  it("a blocked value inside a longer one, or found in the same place by another policy, is refused", () => {
+    const line = "Payment: 4111 1111 1111 1111 exp 1/30";
+    for (const cover of [
+      found(0, line.length, "line"),
+      found(9, 28, "named", PiiAction.mask(), -1),
+    ]) {
+      const findings = withoutOverlaps([cover, found(9, 28, "card", PiiAction.block(), 5)]);
+      const { blocked, text } = maskedText(line, findings, {});
+      expect(blocked.map(({ label }) => label)).toEqual(["card"]);
+      expect(text).not.toContain("1111");
+    }
+  });
+
+  it("a value shown in part shows nothing of another inside it, before it or in the same place", () => {
+    const line = "Payment: ssn 123-45-6789";
+    const keepLast = PiiAction.mask({ keepLast: 4 });
+    for (const other of [found(13, 24, "ssn"), found(0, 24, "same"), found(0, 14, "head")]) {
+      const findings = withoutOverlaps([found(0, line.length, "line", keepLast, -1), other]);
+      expect(maskedText(line, findings, {}).text).not.toMatch(/\d/);
+    }
+    // two policies that show the same part of the same value agree
+    const twice = [
+      found(13, 24, "ssn", keepLast),
+      found(13, 24, "id", PiiAction.mask({ keepLast: 4 }), 1),
+    ];
+    expect(maskedText(line, withoutOverlaps(twice), {}).text).toBe("Payment: ssn •••• 6789");
+  });
+
+  it("a phone's pattern inside a card or an IBAN is no phone: its rule does not count there", () => {
+    const line = "Card 4111 1111 1111 1111";
+    const card = {
+      ...found(5, 24, "card", PiiAction.mask({ keepLast: 4 }), 5),
+      kind: PiiKind.CardNumber,
+    };
+    for (const action of [PiiAction.mask(), PiiAction.block()]) {
+      const phone = { ...found(5, 24, "phone", action, 12), kind: PiiKind.Phone };
+      const { text, blocked } = maskedText(line, withoutOverlaps([phone, card]), {});
+      expect([text, blocked]).toEqual(["Card •••• 1111", []]);
+      // one that goes past the card's end is one
+      const past = maskedText(`${line}2`, withoutOverlaps([{ ...phone, end: 25 }, card]), {});
+      expect(past.text).not.toMatch(/\d/);
+    }
   });
 
   it("a finding of no length is none", () => {

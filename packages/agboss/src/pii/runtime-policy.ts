@@ -166,7 +166,7 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
             )
           : await handler.findMatches(text);
       return {
-        findings: checkedMatches(found, meta, parts.onViolation).map(findingOf),
+        findings: checkedMatches(text, found, meta, parts.onViolation).map(findingOf),
         usage: [],
       };
     },
@@ -174,7 +174,7 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
       try {
         const found = handler.findMatches(text);
         if (Array.isArray(found))
-          return checkedMatches(found, meta, parts.onViolation).map(findingOf);
+          return checkedMatches(text, found, meta, parts.onViolation).map(findingOf);
         // an answer that comes later is not known now (`mask` waits for it): its failure is not the caller's, and no one is left to hear it
         void Promise.resolve(found).catch(() => undefined);
       } catch {

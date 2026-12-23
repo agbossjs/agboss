@@ -11,8 +11,14 @@ whitespace was held without bound.
 - A cut is made only where masking the halves apart equals masking the whole, never after the place a private key, a JWT, an
   address, a password after a gap or coordinates may have begun; what is written is the text the proof was made with. A window
   of 16 KiB with no such place, or a mask that fails, is `MASK_FAILED`, and so is the rest of the attempt.
-- `PiiKind.PrivateKey` masks a block with no END line up to the end of its text, at the model boundary too: a key cut short is
-  still a key.
+- A text with no whitespace is cut too: after `。`, `！`, `？`, `、` and `，`, and past 4096 characters at any place the proof allows, so
+  an answer in Japanese or Chinese is written as it is said and a minified JSON answer is not lost at 16 KiB. No cut divides a
+  character of two units (an emoji).
+- `PiiKind.PrivateKey` masks a block with no END line from its BEGIN line to its last line of base64, whatever stands between its lines
+  (line numbers, a log's prefix, a comment, markup, escaped line breaks), at the model boundary too: a key cut short is still a
+  key. A BEGIN line that a text only names, with no line of a key within 1024 characters, is no match: nothing after it is masked, and a
+  block rule does not refuse it. A PGP private key's block is matched as well. What is still not caught is listed in the wiki
+  (Core-PII-Policies).
 - New `maxMatchLength` on `@PiiPolicy({ action, maxMatchLength })` (a whole number from 1 to 8192, `[pii.max-match-length-invalid]`):
   the most characters `findMatches` needs to tell one match, the text it reads around it included. When every project detector
   declares it, the newest `max(128, maxMatchLength)` characters wait and the text before them is written as it is said. When one

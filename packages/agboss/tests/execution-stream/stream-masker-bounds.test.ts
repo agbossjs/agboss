@@ -1,6 +1,6 @@
 /**
- * Review 0.1.4 (PR 1774, C6): what the masker keeps for a project's detector is bounded — a run with no whitespace never
- * grows the buffer past `WINDOW_CAP` (it is `MASK_FAILED`, and sticky), and the work per appended chunk does not grow with
+ * Review 0.1.4 (PR 1774, C6): what the masker keeps for a project's detector is bounded — a text no cut is
+ * proven in never grows the buffer past `WINDOW_CAP` (it is `MASK_FAILED`, and sticky), and the work per appended chunk does not grow with
  * the text said: the search for a cut is not repeated over the whole buffer on every token.
  */
 import { describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ import { asFixture } from "../helpers/as-fixture.js";
 import type { ObservabilityMask } from "../../src/pii/observability-mask.js";
 
 /** A compositional mask (upper case) that keeps what it was asked. */
-function asked() {
+function asked(shown: (text: string) => string = (text) => text.toUpperCase()) {
   const lengths: number[] = [];
   const mask = asFixture<ObservabilityMask>({
     text: (text: string) => text,
@@ -19,7 +19,7 @@ function asked() {
     maxMatchLength: 1,
     value: (text: string) => {
       lengths.push(text.length);
-      return Promise.resolve(text.toUpperCase());
+      return Promise.resolve(shown(text));
     },
   });
   const out: string[] = [];
@@ -29,36 +29,46 @@ function asked() {
 const turn = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("the buffer is bounded", () => {
-  it("a 100 KiB token with no whitespace is MASK_FAILED, never raw, the mask is never asked for more than the cap, and what follows is MASK_FAILED too", async () => {
-    const { lengths, out, masker } = asked();
+  it.each([
+    ["at once", 100 * 1024],
+    ["in small pieces", 64],
+  ])(
+    "a 100 KiB token with no whitespace, said %s, is shown masked, the mask asked for a window behind the one shown before it at most",
+    async (_name, size) => {
+      const { lengths, out, masker } = asked();
 
-    masker.push("x".repeat(100 * 1024));
-    await masker.end();
+      for (let at = 0; at < 100 * 1024; at += size) {
+        masker.push("x".repeat(size));
+        await turn();
+      }
+      await masker.end();
 
-    expect(out).toEqual([MASK_FAILED]);
-    expect(Math.max(0, ...lengths)).toBeLessThanOrEqual(WINDOW_CAP);
+      expect(out.join("")).toBe("X".repeat(100 * 1024));
+      expect(Math.max(0, ...lengths)).toBeLessThanOrEqual(2 * WINDOW_CAP);
+    },
+  );
 
-    masker.push("later words after it. ");
-    await masker.end();
+  it.each([
+    ["at once", 100 * 1024],
+    ["in small pieces", 64],
+  ])(
+    "a text no cut is proven in, said %s, is MASK_FAILED at the cap, never raw, and so is what follows",
+    async (_name, size) => {
+      // what it says of a text depends on the whole of it: two halves never read as the whole
+      const { lengths, out, masker } = asked((text) => `[${String(text.length)}]`);
 
-    expect(out.slice(1).every((delta) => delta === MASK_FAILED)).toBe(true);
-    expect(out.join("").toLowerCase()).not.toContain("xxx");
-    expect(out.join("").toLowerCase()).not.toContain("later");
-  });
+      for (let at = 0; at < 100 * 1024; at += size) {
+        masker.push("x".repeat(size));
+        await turn();
+      }
+      masker.push("later words after it. ");
+      await masker.end();
 
-  it("the same token said in small pieces fails at the cap and asks the mask for no more than the cap", async () => {
-    const { lengths, out, masker } = asked();
-
-    for (let at = 0; at < 100 * 1024; at += 64) {
-      masker.push("x".repeat(64));
-      await turn();
-    }
-    await masker.end();
-
-    expect(out[0]).toBe(MASK_FAILED);
-    expect(out.every((delta) => delta === MASK_FAILED)).toBe(true);
-    expect(Math.max(0, ...lengths)).toBeLessThanOrEqual(WINDOW_CAP);
-  });
+      expect(out[0]).toBe(MASK_FAILED);
+      expect(out.every((delta) => delta === MASK_FAILED)).toBe(true);
+      expect(Math.max(0, ...lengths)).toBeLessThanOrEqual(WINDOW_CAP);
+    },
+  );
 });
 
 describe("the work per chunk does not grow with the text", () => {
@@ -76,5 +86,19 @@ describe("the work per chunk does not grow with the text", () => {
     expect(out.join("")).toBe(said.toUpperCase());
     // a look costs a few asks; one look per LOOKAHEAD of new text, not one per token
     expect(lengths.length).toBeLessThan((said.length / LOOKAHEAD) * 8);
+  });
+
+  it("looks for a cut half as often after each look that proved none, up to a segment's length", async () => {
+    const { lengths, masker } = asked((text) => `[${String(text.length)}]`);
+    const said = "a few words ".repeat(1200);
+
+    for (let at = 0; at < said.length; at += 8) {
+      masker.push(said.slice(at, at + 8));
+      await turn();
+    }
+
+    // a look for each 128 characters would ask over a thousand times
+    expect(lengths.length).toBeLessThan(90);
+    await masker.end();
   });
 });

@@ -1,3 +1,4 @@
+import { placesUpTo } from "./stream-mask-window.js";
 import { afterShown, type ShownText } from "./stream-shown-context.js";
 
 /**
@@ -10,13 +11,13 @@ import { afterShown, type ShownText } from "./stream-shown-context.js";
  */
 
 /** How many places of a text one look finds, latest first. */
-export const CUT_PLACES = 16;
+export const CUT_PLACES = 13;
 
 /**
  * Which of them it tries, the latest and then each twice as far back: every try costs two asks of the project's detector, beside the one
  * of the whole text, so a look asks it at most eleven times (review 0.1.4, M-1). A value over the latest places is passed by a far one.
  */
-const TRIED: readonly number[] = [0, 1, 3, 7, 15];
+const TRIED: readonly number[] = [0, 1, 3, 7, 12];
 
 const isSpace = (char: string): boolean => /\s/u.test(char);
 
@@ -30,21 +31,28 @@ export interface CutLimits {
   readonly openAt: number;
 }
 
+/** The signs that end a sentence or a part of one in a script that writes no space after them. */
+const WIDE_ENDS = "。！？．｡、，";
+
 /**
- * The places a cut may be made, latest first: after a sentence end (`[.!?]` and a whitespace, or a line's end); and, once
- * `isLong`, after any whitespace. Never inside a run without whitespace: such a run is not cut at all. Scanned backwards from
- * the newest place the limits allow, it stops at `CUT_PLACES` found — never a regex over the whole buffer.
+ * The places a cut may be made, latest first: after a sentence end (`[.!?]` and a whitespace, a line's end, a wide sign such as
+ * `。`); once `isLong`, after any whitespace; and in a long text with neither (minified JSON) at any place, each step back twice the
+ * last. Any of them is only a place to try: the cut is made where the proof holds. Scanned backwards from the newest place the limits
+ * allow, it stops at `CUT_PLACES` found — never a regex over the whole buffer.
  */
 export function cutCandidates(text: string, limits: CutLimits): number[] {
   const found: number[] = [];
   const latest = Math.min(text.length - limits.holdback, limits.openAt);
   for (let at = latest; at >= 1 && found.length < CUT_PLACES; at -= 1) {
     const before = text.charAt(at - 1);
+    if (WIDE_ENDS.includes(before)) found.push(at);
     if (!isSpace(before)) continue;
     const isSentenceEnd = before === "\n" || ".!?".includes(text.charAt(at - 2));
     if (isSentenceEnd || limits.isLong) found.push(at);
   }
-  return found;
+  return found.length === 0 && limits.isLong
+    ? [...placesUpTo(text, latest)].slice(0, CUT_PLACES)
+    : found;
 }
 
 /** A proven cut: its place, and the text before it as the proof masked it — what is shown, never a second answer of the mask. */
@@ -53,21 +61,28 @@ export interface ProvenCut {
   readonly masked: string;
 }
 
-/** The latest proven cut of `text`, or `undefined`; a mask that fails rejects, and the caller fails closed. */
+/** What a look at the text says when it proved no cut: whether the mask was asked at all. */
+export enum NoCut {
+  /** There is no place to cut at: nothing was asked. */
+  NoPlace = "no-place",
+  Unproven = "unproven",
+}
+
+/** The latest proven cut of `text`, or why there is none; a mask that fails rejects, and the caller fails closed. */
 export async function provenCutOf(
   text: string,
   mask: (text: string) => Promise<string>,
   limits: CutLimits,
   shown: ShownText,
-): Promise<ProvenCut | undefined> {
+): Promise<ProvenCut | NoCut> {
   const candidates = cutCandidates(text, limits);
-  if (candidates.length === 0) return undefined;
+  if (candidates.length === 0) return NoCut.NoPlace;
   const whole = afterShown(await mask(shown.raw + text), shown);
-  if (whole === undefined) return undefined;
+  if (whole === undefined) return NoCut.Unproven;
   for (const at of TRIED.flatMap((place) => candidates[place] ?? [])) {
     const masked = afterShown(await mask(shown.raw + text.slice(0, at)), shown);
     if (masked !== undefined && masked + (await mask(text.slice(at))) === whole)
       return { at, masked };
   }
-  return undefined;
+  return NoCut.Unproven;
 }

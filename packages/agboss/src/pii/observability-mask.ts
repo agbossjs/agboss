@@ -1,5 +1,6 @@
 import { isWalkable, likeOriginal } from "../dto/plain.js";
 import { displayMask, maskedDtoValue } from "../dto/redact.js";
+import { observerReading, Reading, type ObserverReading } from "../dto/observer-reading.js";
 import { observerScopeOf, shownOf, storedOf } from "./observed-value.js";
 import { parsedJson } from "./parsed-json.js";
 
@@ -110,8 +111,23 @@ function hiddenContexts(contexts: unknown, classes: ObservedContexts | undefined
 const HIDDEN_KEY = "***";
 
 /** The execution's PII channels of a state hidden, wherever a state shows up in a trace. */
-function withHiddenChannels(value: unknown, classes: ObservedContexts | undefined): unknown {
-  if (Array.isArray(value)) return value.map((item: unknown) => withHiddenChannels(item, classes));
+function withHiddenChannels(
+  value: unknown,
+  classes: ObservedContexts | undefined,
+  reading = new Reading(),
+): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  return reading.of(value, () =>
+    channelsHidden(value, classes, (item) => withHiddenChannels(item, classes, reading)),
+  );
+}
+
+function channelsHidden(
+  value: object,
+  classes: ObservedContexts | undefined,
+  each: (item: unknown) => unknown,
+): unknown {
+  if (Array.isArray(value)) return value.map((item: unknown) => each(item));
   if (!isPlain(value)) return value;
   return likeOriginal(
     value,
@@ -121,7 +137,7 @@ function withHiddenChannels(value: unknown, classes: ObservedContexts | undefine
         if (key === "piiValues") return [key, hiddenValues(item)];
         if (key === "piiKey") return [key, typeof item === "string" ? HIDDEN_KEY : item];
         if (key === "contexts") return [key, hiddenContexts(item, classes)];
-        return [key, withHiddenChannels(item, classes)];
+        return [key, each(item)];
       }),
     ),
   );
@@ -144,12 +160,12 @@ async function walkedOf(set: PiiPolicySet, clock: Clock, texts: Walk): Promise<W
 }
 
 /** How a value is read: what is shown of it before the policies, and the walk that asks them. */
-interface Reading {
+interface ValueReads {
   readonly set: PiiPolicySet;
   readonly clock: Clock;
   readonly onFailed: ((strings: number) => void) | undefined;
   readonly shown: (data: unknown) => unknown;
-  readonly texts: ObservedWalk;
+  readonly textsOf: (data: unknown) => Walk;
 }
 
 function readsOf({
@@ -157,12 +173,10 @@ function readsOf({
   clock,
   onFailed,
   shown,
-  texts,
-}: Reading): Required<Pick<ObservabilityMask, "value" | "valueOrThrow">> {
+  textsOf,
+}: ValueReads): Required<Pick<ObservabilityMask, "value" | "valueOrThrow">> {
   const walked = async (data: unknown): Promise<Walked> =>
-    set.isEmpty
-      ? { value: shown(data), failed: 0 }
-      : walkedOf(set, clock, texts.value(shown(data)));
+    set.isEmpty ? { value: shown(data), failed: 0 } : walkedOf(set, clock, textsOf(data));
   return {
     // a caller that shows the placeholder (history, the record, a trace) is told of it: never a silent loss
     value: async (data) => {
@@ -193,11 +207,26 @@ export function observabilityMaskOf(
   const text = (line: string): string => set.maskNow(line);
   const kinds = new Set(set.policies.flatMap((policy) => [...policy.actions.keys()]));
   // a file's bytes are never shown, whatever the policies (#899 §0)
-  const shown = (data: unknown): unknown => shownOf(data, scope(), shapes);
-  const texts = new ObservedWalk(shown, (tool, args) => shapes.argumentsOf(tool, args));
-  const { value, valueOrThrow } = readsOf({ set, clock, onFailed, shown, texts });
-  const kept = (data: unknown): unknown => storedOf(data, scope());
-  const stored = { set, clock, onFailed, shown: kept, texts: new ObservedWalk(kept) };
+  const clean = new Set<string>();
+  const shown = (data: unknown, reading?: ObserverReading): unknown =>
+    shownOf(data, scope(), shapes, reading);
+  /** The walk of one value, every step of it one reading of each object. */
+  const textsOf = (data: unknown): Walk => {
+    const reading = observerReading();
+    const called = (tool: string, args: unknown): unknown =>
+      shapes.argumentsOf(tool, args, reading.shapes);
+    const own = (part: unknown): unknown => shown(part, reading);
+    return new ObservedWalk(own, reading.texts, clean, called).value(own(data));
+  };
+  const kept = (data: unknown, reading?: ObserverReading): unknown =>
+    storedOf(data, scope(), reading);
+  const keptTextsOf = (data: unknown): Walk => {
+    const reading = observerReading();
+    const own = (part: unknown): unknown => kept(part, reading);
+    return new ObservedWalk(own, reading.texts, clean).value(own(data));
+  };
+  const { value, valueOrThrow } = readsOf({ set, clock, onFailed, shown, textsOf });
+  const stored = { set, clock, onFailed, shown: kept, textsOf: keptTextsOf };
   return {
     value,
     valueOrThrow,
@@ -208,7 +237,7 @@ export function observabilityMaskOf(
     detectorTimeout: detectorTimeoutOf(set),
     ...matchBoundOf(set),
     openAt: (line) => openAtOf(line, kinds, set.values),
-    valueNow: (data) => (set.isEmpty ? shown(data) : walkedNow(texts.value(shown(data)), text)),
+    valueNow: (data) => (set.isEmpty ? shown(data) : walkedNow(textsOf(data), text)),
     traceData: async (data) => {
       if (typeof data !== "string") return value(withHiddenChannels(data, contexts));
       const json = parsedJson(data);

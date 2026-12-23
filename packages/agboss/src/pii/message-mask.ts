@@ -31,6 +31,26 @@ export const objectsOf = (message: BaseMessage): readonly unknown[] => [
     : message.content.filter((block) => !isFileBlock(block) && block.type !== "text")),
 ];
 
+/** What a file block shows in place of a file's bytes. */
+const BYTES = "[file bytes]";
+/** The fields of a provider's file block that hold bytes in base64. */
+const BYTES_FIELDS: ReadonlySet<string> = new Set(["data", "file_data"]);
+
+/** A file block as an observer may see it: its bytes, in a `data:` URL or in base64, left out; its address and name stay to be masked. */
+export const withoutFileBytes = (block: ContentBlock): ContentBlock => ({
+  ...withoutBytes(block),
+  type: block.type,
+});
+
+const withoutBytes = (value: object): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(value).map(([key, item]: [string, unknown]) => {
+      if (typeof item === "string")
+        return [key, BYTES_FIELDS.has(key) || /^\s*data:/i.test(item) ? BYTES : item];
+      return [key, typeof item === "object" && item !== null ? withoutBytes(item) : item];
+    }),
+  );
+
 async function maskedContent(
   content: MessageContent,
   mask: MessageTextMask,

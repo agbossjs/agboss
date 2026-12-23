@@ -1,7 +1,7 @@
 import { MASK_FAILED } from "../../pii/detector-timeout.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../../pii/observability-mask.js";
 import { BACKLOG_CAP, LOOKAHEAD, settledOf, WINDOW_CAP } from "./stream-mask-window.js";
-import { provenCutOf, type ProvenCut } from "./stream-segment-cut.js";
+import { NoCut, provenCutOf, type ProvenCut } from "./stream-segment-cut.js";
 import { afterShown, CONTEXT_HOLDBACKS, ShownContext } from "./stream-shown-context.js";
 
 /**
@@ -34,7 +34,7 @@ export class StreamObservabilityMasker {
   #isScheduled = false;
   /** How long the buffer was at the last look: the next look waits for `#pace` more characters of text. */
   #looked = 0;
-  /** How much more text the next look waits for: `holdback`, twice as much after each look that proved no cut, up to `SEGMENT_CAP`. */
+  /** How much more text the next look waits for: `holdback`, twice as much after each look that asked the mask and proved no cut, up to `SEGMENT_CAP`. */
   #pace = 0;
   /** A cut could not be proven, or the mask failed: what is said after it is never shown, whatever it is. */
   #isFailed = false;
@@ -175,10 +175,11 @@ export class StreamObservabilityMasker {
           return;
         }
         const cut = await this.#provenCutOf(window);
-        if (cut === undefined) {
+        if (typeof cut === "string") {
           if (window.length >= WINDOW_CAP) this.#fail();
           this.#looked = this.#text.length;
-          this.#pace = Math.max(this.#holdback, Math.min(2 * this.#pace, SEGMENT_CAP));
+          if (cut === NoCut.Unproven)
+            this.#pace = Math.max(this.#holdback, Math.min(2 * this.#pace, SEGMENT_CAP));
           return;
         }
         this.#pace = this.#holdback;
@@ -203,7 +204,7 @@ export class StreamObservabilityMasker {
     else this.#out(masked);
   }
 
-  #provenCutOf(window: string): Promise<ProvenCut | undefined> {
+  #provenCutOf(window: string): Promise<ProvenCut | NoCut> {
     const limits = {
       isLong: window.length >= SEGMENT_CAP,
       holdback: this.#holdback,

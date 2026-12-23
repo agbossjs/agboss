@@ -2,8 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { LOOKAHEAD } from "../../src/run/stream/stream-mask-window.js";
 import {
-  CUT_TRIES,
+  CUT_PLACES,
   cutCandidates,
+  NoCut,
   provenCutOf,
   type CutLimits,
 } from "../../src/run/stream/stream-segment-cut.js";
@@ -27,16 +28,23 @@ describe("cutCandidates", () => {
     expect(cutCandidates(`A\nB ${pad}`, limitsOf(false))).toEqual([2]);
   });
 
-  it("add the whitespaces once the text is long, and never a place inside a run with none", () => {
+  it("add the whitespaces once the text is long, and with none of them places inside the run", () => {
     const text = `ab cd ${pad}`;
 
     expect(cutCandidates(text, limitsOf(false))).toEqual([]);
     expect(cutCandidates(text, limitsOf(true))).toEqual([6, 3]);
-    expect(cutCandidates("x".repeat(500), limitsOf(true))).toEqual([]);
+    expect(cutCandidates("x".repeat(500), limitsOf(false))).toEqual([]);
+    expect(cutCandidates("x".repeat(500), limitsOf(true))).toEqual([
+      372, 371, 370, 368, 364, 356, 340, 308, 244, 116,
+    ]);
   });
 
-  it("are at most CUT_TRIES", () => {
-    expect(cutCandidates("a ".repeat(500), limitsOf(true))).toHaveLength(CUT_TRIES);
+  it("are after the signs that end a sentence where no space is written", () => {
+    expect(cutCandidates(`日本語。長い、${pad}`, limitsOf(false))).toEqual([7, 4]);
+  });
+
+  it("are at most CUT_PLACES", () => {
+    expect(cutCandidates("a ".repeat(500), limitsOf(true))).toHaveLength(CUT_PLACES);
   });
 
   it("are never after the place a value may have begun", () => {
@@ -65,9 +73,9 @@ describe("provenCutOf", () => {
     const value = "ab ".repeat(100);
     const long = (text: string): Promise<string> => Promise.resolve(text.replaceAll(value, "<v>"));
 
-    expect(
-      await provenCutOf(`${pad}${value}${pad.slice(9)}`, long, limitsOf(true), NOTHING),
-    ).toBeUndefined();
+    expect(await provenCutOf(`${pad}${value}${pad.slice(9)}`, long, limitsOf(true), NOTHING)).toBe(
+      NoCut.Unproven,
+    );
     expect(await provenCutOf(`${pad}${value}${pad}`, long, limitsOf(true), NOTHING)).toEqual({
       at: LOOKAHEAD + 300,
       masked: `${pad}<v>`,
@@ -81,8 +89,24 @@ describe("provenCutOf", () => {
       return Promise.resolve(text);
     };
 
-    expect(await provenCutOf("Dr. Al ", mask, limitsOf(false), NOTHING)).toBeUndefined();
+    expect(await provenCutOf("Dr. Al ", mask, limitsOf(false), NOTHING)).toBe(NoCut.NoPlace);
     expect(asked).toEqual([]);
+  });
+
+  it("tries the latest place, then places each about twice as far back: at most eleven asks for one look", async () => {
+    const asked: string[] = [];
+    // what it says of a text depends on the whole of it: no cut is proven
+    const never = (text: string): Promise<string> => {
+      asked.push(text);
+      return Promise.resolve(`[${String(text.length)}]`);
+    };
+    const text = `${"ab ".repeat(100)}${pad}`;
+
+    expect(await provenCutOf(text, never, limitsOf(true), NOTHING)).toBe(NoCut.Unproven);
+
+    expect(asked).toHaveLength(11);
+    const tried = asked.slice(1).flatMap((part, at) => (at % 2 === 0 ? [part.length] : []));
+    expect(tried).toEqual([300, 297, 291, 279, 264]);
   });
 
   it("the text shown before is read in front and left out of what is given", async () => {
@@ -97,7 +121,7 @@ describe("provenCutOf", () => {
   it("a mask that says something else of the text shown before proves nothing", async () => {
     const shown = { raw: "ab. ", masked: "AX. " };
 
-    expect(await provenCutOf(`cd. ${pad}`, upper, limitsOf(false), shown)).toBeUndefined();
+    expect(await provenCutOf(`cd. ${pad}`, upper, limitsOf(false), shown)).toBe(NoCut.Unproven);
   });
 
   it("a mask that fails rejects", async () => {

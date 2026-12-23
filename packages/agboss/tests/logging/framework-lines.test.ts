@@ -4,6 +4,7 @@
  * the calls, within the detector's bound and the stop's end.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Class } from "../../src/components/injection.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { buildApplication } from "../../src/application/create-app.js";
 import { Observer, PiiAction, PiiPolicy } from "../../src/index.js";
@@ -18,8 +19,12 @@ import {
 import { LogPipeline, MASK_FAILED } from "../../src/logging/log-pipeline.js";
 import { lineTimeoutOf, maskedLine } from "../../src/logging/line-mask.js";
 import { DEFAULT_PII_DETECTOR_TIMEOUT } from "../../src/pii/pii-policy.decorator.js";
+import { applicationPiiMaskOf } from "../../src/application/application-pii.js";
+import { PiiPolicySet } from "../../src/pii/policy-set.js";
+import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { ms, seconds } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { execute } from "../helpers/flow.js";
 import { logged, recordingLog, RecordingLogger, resetLogged } from "../helpers/log.js";
 import {
@@ -27,9 +32,7 @@ import {
   LoggingStart,
   loggingApplication,
   ParentStart,
-  RejectingPolicy,
   SecretCodePolicy,
-  StuckPolicy,
 } from "./logging.fixture.js";
 
 beforeEach(resetLogged);
@@ -45,8 +48,17 @@ class BreakingObserver {
 const messagesOf = (code: string): string[] =>
   logged.filter((entry) => entry.code === code).map(({ message }) => message);
 
-async function ran(options: Parameters<typeof loggingApplication>[0] = {}) {
-  const application = loggingApplication({ providers: [RecordingLogger], ...options });
+/** The application whose observer breaks at a run's start, under `piiPolicies`. */
+async function observedApp(
+  piiPolicies: readonly Class[],
+  options: Parameters<typeof loggingApplication>[0] = {},
+) {
+  const application = loggingApplication({
+    providers: [RecordingLogger],
+    observers: [BreakingObserver],
+    piiPolicies,
+    ...options,
+  });
   const { app } = await buildApplication(await applicationOf(application), {});
   return app;
 }
@@ -107,7 +119,10 @@ describe("a line of the framework in an application with a project's detector", 
   });
 
   it("of a child is masked by the child's own policy too", async () => {
-    const app = await observedApp([LogEmailPolicy], { childPolicies: [SecretCodePolicy], asChild: true });
+    const app = await observedApp([LogEmailPolicy], {
+      childPolicies: [SecretCodePolicy],
+      asChild: true,
+    });
 
     await execute(app, ParentStart, { text: "hi" });
     await app.close();
@@ -117,12 +132,19 @@ describe("a line of the framework in an application with a project's detector", 
     for (const message of messages) expect(message).not.toContain("bob@example.com");
   });
 
-  it("of a detector that never answers does not hold the stop: MASK_FAILED", async () => {
-    const app = await ran({ childPolicies: [StuckPolicy] });
+  it("of a detector that never answers is MASK_FAILED at its timeout, and holds no stop", async () => {
+    @PiiPolicy({ name: "stuck-pii-policy", action: PiiAction.mask(), timeout: ms(10) })
+    class SoonStuckPolicy implements PiiPolicyHandler {
+      findMatches(): Promise<readonly PiiMatch[]> {
+        return new Promise(() => undefined);
+      }
+    }
+    const app = await observedApp([SoonStuckPolicy]);
+    await execute(app, LoggingStart, { text: "hi" });
 
     await app.close({ timeout: ms(300) });
 
-    expect(JSON.stringify(logged)).not.toContain("undefined");
+    expect(messagesOf("observer.failed")).toEqual([MASK_FAILED]);
   });
 });
 
@@ -191,9 +213,9 @@ describe("the framework's log over the pipeline", () => {
   });
 
   it("waits for each mask its own bound, five seconds by default", () => {
-    expect(
-      lineTimeoutOf([lateMask(/x/), lateMask(/x/, { detectorTimeout: seconds(2) })]),
-    ).toBe(DEFAULT_PII_DETECTOR_TIMEOUT + seconds(2));
+    expect(lineTimeoutOf([lateMask(/x/), lateMask(/x/, { detectorTimeout: seconds(2) })])).toBe(
+      DEFAULT_PII_DETECTOR_TIMEOUT + seconds(2),
+    );
   });
 
   it("a logger with no queue, and a log made elsewhere, are masked by what is found at once", () => {
@@ -216,12 +238,31 @@ describe("the framework's log over the pipeline", () => {
 });
 
 describe("the application's own mask", () => {
-  it("says on its log that a detector failed, once per value, and is not asked about that line", async () => {
-    const app = await observedApp([RejectingPolicy]);
-    await app.close();
-
-    expect(messagesOf("pii.mask-failed").every((text) => !text.includes(MASK_FAILED + ":"))).toBe(
-      true,
+  it("tells how many strings of a value it gave up on, a workflow's policies included", async () => {
+    const told: number[] = [];
+    const mask = applicationPiiMaskOf(
+      asFixture({ piiPolicies: [] }),
+      asFixture({}),
+      asFixture({}),
+      {
+        processEnv: {},
+        fieldKey: "k",
+        contexts: asFixture({ tenantContext: Object, executionContext: Object }),
+        onMaskFailed: (strings) => {
+          told.push(strings);
+        },
+      },
     );
+    const down = runtimePolicyOf({
+      meta: { name: "down-pii-policy", action: PiiAction.mask(), deps: [] },
+      instance: { findMatches: () => Promise.reject(new Error("down")) },
+      key: "k",
+    });
+    expect(await mask.value(["a", "b"])).toEqual(["a", "b"]);
+
+    mask.withWorkflow({ observed: new PiiPolicySet([down], "k"), shapes: undefined });
+
+    expect(await mask.value(["a", "b"])).toEqual([MASK_FAILED, MASK_FAILED]);
+    expect(told).toEqual([2]);
   });
 });

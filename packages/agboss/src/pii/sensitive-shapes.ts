@@ -1,4 +1,5 @@
 import { fieldsOf } from "../dto/metadata.js";
+import { Reading } from "../dto/observer-reading.js";
 import { isDtoOrPlainObject, likeOriginal } from "../dto/plain.js";
 import {
   displayMask,
@@ -33,9 +34,6 @@ interface Shape {
 }
 
 type PlainObject = Readonly<Record<string, unknown>>;
-
-/** The deepest the walk goes; the mask's own walk shows nothing past its bound either. */
-const MAX_DEPTH = 64;
 
 /** `value` as people see it — unless it is already a placeholder or a token of its label. */
 const hidden: FieldMask = (action, label, value) =>
@@ -107,35 +105,37 @@ export class SensitiveShapes {
   }
 
   /** `data` with every `sensitive` field one-way masked: a copy where something was hidden, else `data` itself. */
-  hiddenIn(data: unknown): unknown {
-    return this.#walk(data, []);
+  hiddenIn(data: unknown, reading = new Reading()): unknown {
+    return this.#walk(data, reading);
   }
 
   /** The arguments of a call of `tool`. */
-  argumentsOf(tool: string, args: unknown): unknown {
-    return this.#walk(this.#called(tool, args), []);
+  argumentsOf(tool: string, args: unknown, reading = new Reading()): unknown {
+    return this.#walk(this.#called(tool, args), reading);
   }
 
-  #walk(value: unknown, path: readonly object[]): unknown {
+  #walk(value: unknown, reading: Reading): unknown {
     if (typeof value === "string") return this.#text(value);
     if (typeof value !== "object" || value === null) return value;
-    if (path.length > MAX_DEPTH || path.includes(value)) return value;
-    const below = [...path, value];
+    return reading.of(value, () => this.#read(value, reading));
+  }
+
+  #read(value: object, reading: Reading): unknown {
     if (Array.isArray(value)) {
-      const items = value.map((item: unknown) => this.#walk(item, below));
+      const items = value.map((item: unknown) => this.#walk(item, reading));
       return items.some((item, at) => item !== value[at]) ? items : value;
     }
     const isData = isDtoOrPlainObject(value) || markedClassOf(value) !== undefined;
-    return isData ? this.#object(value as PlainObject, below) : value;
+    return isData ? this.#object(value as PlainObject, reading) : value;
   }
 
-  #object(value: PlainObject, path: readonly object[]): unknown {
+  #object(value: PlainObject, reading: Reading): unknown {
     const own = this.#own(value);
     const tool = calledTool(own);
     let isChanged = own !== value;
     const entries = Object.entries(own).map(([key, item]) => {
       const isCall = tool !== undefined && (key === "args" || key === "input");
-      const shown = this.#walk(isCall ? this.#called(tool, item) : item, path);
+      const shown = this.#walk(isCall ? this.#called(tool, item) : item, reading);
       isChanged ||= shown !== item;
       return [key, shown] as const;
     });
@@ -181,7 +181,7 @@ export class SensitiveShapes {
     if (!this.#names.some((name) => text.includes(name))) return text;
     const json = /^\s*[[{]/.test(text) ? parsedJson(text) : undefined;
     if (json === undefined) return this.#hiddenInText(text);
-    const shown = this.#walk(json.value, []);
+    const shown = this.#walk(json.value, new Reading());
     return shown === json.value ? text : JSON.stringify(shown);
   }
 }
