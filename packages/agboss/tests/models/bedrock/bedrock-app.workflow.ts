@@ -77,9 +77,7 @@ export class BedrockFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   runTtl: days(7),
-  flow: [onStart(BedrockStart)
-    .toAgent(BedrockReaderAgent)
-    .toFinish(BedrockFinish)],
+  flow: [onStart(BedrockStart).toAgent(BedrockReaderAgent).toFinish(BedrockFinish)],
 })
 export class BedrockWorkflow {}
 
@@ -99,9 +97,7 @@ export class BedrockTalkAgent {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   runTtl: days(7),
-  flow: [onStart(ChatStart)
-    .toAgent(BedrockTalkAgent)
-    .toFinish(Reply)],
+  flow: [onStart(ChatStart).toAgent(BedrockTalkAgent).toFinish(Reply)],
 })
 export class BedrockTalkWorkflow {}
 

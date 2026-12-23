@@ -1,6 +1,7 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { NOT_JSON, isRecord, parsedJson } from "../calls/event-stream.js";
 import type { EmbeddingAnswer } from "../handler.js";
+import { ModelCallError } from "../circuit-breaker.js";
 
 /**
  * What every embeddings driver reads of an answer (#1519): vectors that are lists of finite numbers, one per
@@ -143,19 +144,33 @@ function orderedByIndex(data: readonly unknown[], dialect: string): readonly unk
 const TOO_LONG =
   /too (?:long|many)|exceed|maximum (?:input|context|number of tokens)|max(?:imum)? (?:input )?(?:tokens|length)|truncat/i;
 
+/** The call a refusal answers: the dialect that read it, the provider and the model asked. */
+export interface RefusedEmbedding {
+  readonly dialect: string;
+  readonly provider: string;
+  readonly model: string;
+}
+
 /**
- * A 400 that says a text is longer than the model takes, as the refusal it is (#1618): the call fails closed,
- * nothing is cut and nothing is retried — a text searched for what it no longer says would poison the index.
- * `undefined` for any other error.
+ * A 400 that says a text is longer than the model takes, as the refusal of an input it is (#1618; review 0.1.4
+ * M-3): `model.unsupported-input` of a `text` part — the caller's input, never the driver's configuration: not
+ * retried, not counted by the breaker, no fallback. The call fails closed, nothing is cut — a text searched for
+ * what it no longer says would poison the index. The provider's error (its status) is the cause. `undefined` for
+ * any other error.
  */
 export function tooLongRefusalOf(
   error: unknown,
-  dialect: string,
-): ConfigError.ModelProvider | undefined {
+  call: RefusedEmbedding,
+): ModelCallError | undefined {
   const { status, message } = error as { readonly status?: unknown; readonly message?: unknown };
   if (status !== 400 || typeof message !== "string" || !TOO_LONG.test(message)) return undefined;
-  return new ConfigError.ModelProvider({
-    message: `${dialect}: a text is longer than the model takes, and none is cut (${message.slice(0, 200)})`,
+  return new ModelCallError({
+    code: "model.unsupported-input",
+    provider: call.provider,
+    model: call.model,
+    kind: "text",
+    mediaType: "text/plain",
+    message: `${call.dialect}: a text is longer than the model takes, and none is cut (${message.slice(0, 200)})`,
     cause: error,
   });
 }
