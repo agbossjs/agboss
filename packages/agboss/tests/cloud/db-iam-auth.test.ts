@@ -93,17 +93,23 @@ describe("#1619: RdsIamAuth", () => {
     ["postgres://u@h:6543/db", "h:6543"],
   ])("takes the host and port of %s from its url: %s", async (url, host) => {
     const { context } = contextOf(url);
-    const token = await RdsIamAuth({ region: "r", auth: staticKeys() })
-      .createSource({ region: "r", ...KEYS }, context)
+    const token = await RdsIamAuth({ region: "eu-west-1", auth: staticKeys() })
+      .createSource({ region: "eu-west-1", ...KEYS }, context)
       .token();
     expect(token.startsWith(`${host}/?Action=connect&DBUser=u&`)).toBe(true);
   });
 
   it("lets a setting win over the url, and encodes the user", async () => {
     const { context } = contextOf(PG);
-    const token = await RdsIamAuth({ region: "r", auth: staticKeys() })
+    const token = await RdsIamAuth({ region: "eu-west-1", auth: staticKeys() })
       .createSource(
-        { region: "r", hostname: "proxy.internal", port: "6000", username: "a b&c", ...KEYS },
+        {
+          region: "eu-west-1",
+          hostname: "proxy.internal",
+          port: "6000",
+          username: "a b&c",
+          ...KEYS,
+        },
         context,
       )
       .token();
@@ -118,8 +124,8 @@ describe("#1619: RdsIamAuth", () => {
   ])("refuses %s (%s) without quoting the url", (url) => {
     const { context } = contextOf(url);
     const make = () =>
-      RdsIamAuth({ region: "r", auth: staticKeys() }).createSource(
-        { region: "r", ...KEYS },
+      RdsIamAuth({ region: "eu-west-1", auth: staticKeys() }).createSource(
+        { region: "eu-west-1", ...KEYS },
         context,
       );
     expect(make).toThrow(ConfigError.Option);
@@ -132,8 +138,8 @@ describe("#1619: RdsIamAuth", () => {
 
   it("is cached for ten minutes, then renewed behind the caller; the old token serves meanwhile", async () => {
     const { context, clock } = contextOf(PG);
-    const source = RdsIamAuth({ region: "r", auth: staticKeys() }).createSource(
-      { region: "r", ...KEYS },
+    const source = RdsIamAuth({ region: "eu-west-1", auth: staticKeys() }).createSource(
+      { region: "eu-west-1", ...KEYS },
       context,
     );
     const first = await source.token();
@@ -153,8 +159,8 @@ describe("#1619: RdsIamAuth", () => {
 
   it("tells when the next renewal is due: none before a token, then five minutes before its end", async () => {
     const { context, clock } = contextOf(PG);
-    const source = RdsIamAuth({ region: "r", auth: staticKeys() }).createSource(
-      { region: "r", ...KEYS },
+    const source = RdsIamAuth({ region: "eu-west-1", auth: staticKeys() }).createSource(
+      { region: "eu-west-1", ...KEYS },
       context,
     );
     expect(source.nextRefreshInMs()).toBeUndefined();
@@ -169,8 +175,8 @@ describe("#1619: RdsIamAuth", () => {
 
   it("forgets a token the server refused: the next one is minted anew and the old is not peeked", async () => {
     const { context, clock } = contextOf(PG);
-    const source = RdsIamAuth({ region: "r", auth: staticKeys() }).createSource(
-      { region: "r", ...KEYS },
+    const source = RdsIamAuth({ region: "eu-west-1", auth: staticKeys() }).createSource(
+      { region: "eu-west-1", ...KEYS },
       context,
     );
     const first = await source.token();
@@ -200,7 +206,10 @@ describe("#1619: RdsIamAuth", () => {
       fetch: stub.fetch,
       environment: { AWS_CONTAINER_CREDENTIALS_FULL_URI: POD },
     };
-    const source = RdsIamAuth({ region: "r" }).createSource({ region: "r" }, context);
+    const source = RdsIamAuth({ region: "eu-west-1" }).createSource(
+      { region: "eu-west-1" },
+      context,
+    );
 
     const tokens = await Promise.all(Array.from({ length: 20 }, () => source.token()));
 
@@ -213,8 +222,8 @@ describe("#1619: RdsIamAuth", () => {
       on("GET", POD, () => Response.json(credentialsJson("POD", isoIn(clock, 420)))),
     );
     const clock = newClock();
-    const source = RdsIamAuth({ region: "r" }).createSource(
-      { region: "r" },
+    const source = RdsIamAuth({ region: "eu-west-1" }).createSource(
+      { region: "eu-west-1" },
       {
         url: PG,
         clock,
@@ -231,8 +240,8 @@ describe("#1619: RdsIamAuth", () => {
   it("fails with a DatabaseAuthFailed that names the login and keeps the credential failure as its cause, and does not retry at once", async () => {
     const stub = routed(on("GET", POD, () => new Response("no", { status: 403 })));
     const { clock } = contextOf(PG);
-    const source = RdsIamAuth({ region: "r" }).createSource(
-      { region: "r" },
+    const source = RdsIamAuth({ region: "eu-west-1" }).createSource(
+      { region: "eu-west-1" },
       {
         url: PG,
         clock,
@@ -390,12 +399,12 @@ describe("#1619: ElastiCache Serverless", () => {
     const { context } = contextOf("rediss://cache.internal:6379");
     const token = await RedisIamAuth({
       cloud: "aws",
-      region: "r",
+      region: "eu-west-1",
       clusterName: "c",
       userId: "u",
       auth: staticKeys(),
     })
-      .createSource({ region: "r", clusterName: "c", userId: "u", ...KEYS }, context)
+      .createSource({ region: "eu-west-1", clusterName: "c", userId: "u", ...KEYS }, context)
       .token();
     expect(token).not.toContain("ResourceType");
   });
@@ -404,8 +413,8 @@ describe("#1619: ElastiCache Serverless", () => {
 describe("#1619: the remaining life of a token", () => {
   it("is none before a token is held, then the real life left, on every source", async () => {
     const { context, clock } = contextOf(PG);
-    const source = RdsIamAuth({ region: "r", auth: staticKeys() }).createSource(
-      { region: "r", ...KEYS },
+    const source = RdsIamAuth({ region: "eu-west-1", auth: staticKeys() }).createSource(
+      { region: "eu-west-1", ...KEYS },
       context,
     );
     expect(source.remainingMs()).toBeUndefined();

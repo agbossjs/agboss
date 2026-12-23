@@ -1,11 +1,11 @@
-import { envOfProcess } from "../environments/define-env.js";
 import { startComponents, stopComponents } from "../components/container/lifecycle.js";
 import type { Class } from "../components/injection.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { AnyTenantApp } from "../app/types.js";
 import type { ExecutionStreamRepository } from "../infrastructure/execution-stream.repository.js";
 import { resolvedStorageOf } from "../storage/storage-assembly.js";
-import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
+import { applicationContainerOf, resolveInfrastructure } from "./application-container.js";
+import { openedApplicationEnv } from "./application-env.js";
 import { applicationOf } from "./assemble.js";
 import type { BuildApplicationOptions } from "./create-app.js";
 import { contextsOf } from "./instance-contexts.js";
@@ -36,7 +36,7 @@ export interface OpenedExecutionStream {
 /** Opens the execution streams of `application` under its `profile`. */
 export async function openExecutionStream(
   application: Class,
-  options: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+  options: Pick<BuildApplicationOptions, "profile" | "processEnv" | "secretsFetch"> & {
     /** The command that opens it, as an assembly error names it (default `agboss executions watch`). */
     readonly command?: string;
   } = {},
@@ -47,15 +47,14 @@ export async function openExecutionStream(
     { profile: options.profile, processEnv, withoutIdempotencyKeys: true },
     options.command ?? "agboss executions watch",
   );
-  const created: unknown[] = [];
+  const env = await openedApplicationEnv(assembled, options);
+  const { clock, created, envOf } = env;
   const onCreate = (instance: unknown): void => {
     created.push(instance);
   };
-  const clock = clockOf(assembled.modules, { onCreate });
   const contexts = contextsOf(assembled, options, {}, clock);
-  const storage = resolvedStorageOf(assembled.storage, processEnv);
+  const storage = resolvedStorageOf(assembled.storage, env.processEnv);
   const sources = { modules: assembled.modules, clock, contexts, storage };
-  const envOf = envOfProcess(processEnv);
   const shared = applicationContainerOf(sources, { onCreate, envOf });
   const infrastructure = resolveInfrastructure(shared, { application: shared, onCreate, envOf });
   await startComponents(created);

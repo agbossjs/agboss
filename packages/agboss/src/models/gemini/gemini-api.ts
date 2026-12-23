@@ -18,6 +18,9 @@ export class GeminiApiError extends Error {
   }
 }
 
+/** The `code` of an answer that refuses the key or the credential, in the framework's vocabulary. */
+export const INVALID_KEY = "invalid_api_key";
+
 /** The longest message of an answer that is kept. */
 const MOST_SHOWN = 400;
 
@@ -41,7 +44,7 @@ export async function apiErrorOf(response: Response): Promise<GeminiApiError> {
   // 401 is the credential's, whatever the body says; a 400 `API_KEY_INVALID` is the key's too
   const refused = response.status === 401 || CREDENTIAL_STATUSES.has(String(error?.status));
   const keyInvalid = /API_KEY_INVALID|API key not valid/i.test(message);
-  const code = refused || keyInvalid ? "invalid_api_key" : undefined;
+  const code = refused || keyInvalid ? INVALID_KEY : undefined;
   // AI Studio answers a key it does not know with a 400: the credential's refusal, so a 401 to the failover and the breaker
   const http = keyInvalid && response.status === 400 ? 401 : response.status;
   return new GeminiApiError(http, message.slice(0, MOST_SHOWN), code);

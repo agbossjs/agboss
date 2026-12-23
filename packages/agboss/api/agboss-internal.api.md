@@ -99,7 +99,7 @@ export interface AppDeps extends AgentExecutionDeps<string> {
 }
 
 // @public
-export interface AppDepsOptions {
+export interface AppDepsOptions extends SecretStoreOptions {
     readonly branchScheduler?: BranchScheduler;
     readonly connectMcp?: McpConnect;
     // (undocumented)
@@ -3455,12 +3455,12 @@ export interface OpenedExecutionStream {
 }
 
 // @public
-export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv" | "secretsFetch"> & {
     readonly command?: string;
 }): Promise<OpenedExecutionHistory>;
 
 // @public
-export function openExecutionStream(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+export function openExecutionStream(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv" | "secretsFetch"> & {
     readonly command?: string;
 }): Promise<OpenedExecutionStream>;
 
@@ -5563,6 +5563,9 @@ export const whyIntentDoesNotCover: (intent: IntentChange, target: IntentTarget)
 
 // @public
 export function wilsonInterval(counts: PassCounts): PassRateInterval;
+
+// @public
+export function withApplicationEnv<T>(assembled: AssembledApplication, options: ApplicationEnvOptions, work: (processEnv: NodeJS.ProcessEnv, envOf: ApplicationEnv["envOf"]) => Promise<T>): Promise<T>;
 
 // @public
 export function withDraft(existing: EvalDraftsFile | undefined, report: EvalRunReport, draft: EvalDraft): EvalDraftsFile;

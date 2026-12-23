@@ -3,13 +3,12 @@ import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { TextSetting } from "../models/model-driver.js";
 import type { MongoAwsAuth, MongoOidcAuth } from "./db-mongo-auth.js";
-import { REFRESH_AHEAD_MS } from "./refreshing-cache.js";
 
 /**
  * What a database driver asks of a cloud login (#1619): a short-lived token it puts where the password goes.
  * `createSource` makes the one source of a connection pool; every connect (a pool checkout, a `LISTEN` reconnect,
  * a migration) asks it for the token of the moment, so no pool is rebuilt and no transaction is cut when a token
- * is renewed. A token is renewed `REFRESH_AHEAD_MS` before it ends, one exchange at a time; one the server refused is
+ * is renewed. A token is renewed five minutes before it ends, one exchange at a time; one the server refused is
  * dropped, and the next connect asks the cloud for another.
  */
 
@@ -27,7 +26,7 @@ export interface DatabaseAuthContext {
 export interface DatabaseAuthSource {
   /** A token with time left, renewed behind the caller near its end; one exchange for every caller at once. */
   token(): Promise<string>;
-  /** The most recent token this source handed out, for a driver whose handshake is synchronous (`mysql2`). */
+  /** The most recent token this source handed out, for a driver whose handshake is synchronous (`mysql2`); none once it has ended. */
   peekToken(): string | undefined;
   /** Makes sure a valid token is held before a checkout. */
   warm(): Promise<string>;
@@ -35,7 +34,10 @@ export interface DatabaseAuthSource {
   rejected(token: string): void;
   /** How long the held token still lives, as the cloud gave it: what an OIDC callback reports and a pool's lifetime derives from; none while no token is held. */
   remainingMs(): number | undefined;
-  /** How long until the held token is due for renewal (a live re-AUTH timer); none while no token is held. */
+  /**
+   * How long until the held token is worth renewing (a live re-AUTH timer): the end of the backoff while renewals fail; none while
+   * no token is held.
+   */
   nextRefreshInMs(): number | undefined;
 }
 
@@ -64,6 +66,7 @@ export type DatabaseAuthProvider = DatabaseTokenProvider | MongoAwsAuth | MongoO
 export interface TokenCell {
   rejected(token: string): void;
   remainingMs(): number | undefined;
+  nextRenewalInMs(): number | undefined;
 }
 
 /** The source of a token held in `cell`. */
@@ -80,16 +83,13 @@ export function databaseAuthSourceOf(
   return {
     token,
     warm: token,
-    peekToken: () => last,
+    peekToken: () => (cell.remainingMs() === undefined ? undefined : last),
     rejected(rejectedToken) {
       cell.rejected(rejectedToken);
       if (last === rejectedToken) last = undefined;
     },
     remainingMs: () => cell.remainingMs(),
-    nextRefreshInMs() {
-      const left = cell.remainingMs();
-      return left === undefined ? undefined : Math.max(0, left - REFRESH_AHEAD_MS);
-    },
+    nextRefreshInMs: () => cell.nextRenewalInMs(),
   };
 }
 

@@ -177,12 +177,14 @@ secret("OPENROUTER_API_KEY"), baseUrl: env("OPENROUTER_BASE_URL", { default: "�
 ### Secrets a cloud store holds, rotating while the application runs (#1619)
 
 A profile can say that a secret of the `defineEnv` lives in a store instead of a process variable. The `defineEnv` is
-unchanged (`secret("API_KEY")`); `dev` and `testWith` still read the process and touch no cloud. In `defineConfig({ secrets })`
-(or `@Application({ secrets })`, which a profile's binding wins over per key):
+unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches no cloud, and so does a profile, `dev` say, that binds nothing. In `defineConfig({ secrets })`
+(or `@Application({ secrets })`, which every profile reads, `dev` included, and a profile's binding wins over per key):
 
 - `configureSecrets(appEnv, store, { apiKey: "prod/api-key" })`; a binding is a secret id, or `{ secretId, jsonKey?, version?, versionId? }`
   (`jsonKey` reads one property of a JSON secret; `version` is an AWS version stage, a Google version or a Vault KV v2 version; `versionId` is an AWS `VersionId`).
-  A fourth argument `{ refreshInterval }` sets how often a custom store is asked again. Every `refreshInterval` is a duration, `Ttl.Forever`, or an `env.duration("…")` / `env.ttl("…")` read once at the start (a variable that is unset fails the start; the pinning rule below counts neither: only an immutable version pins a key that seals data).
+  One trailing line break of a value is dropped, for a secret saved from a file ends with one; other white space is the secret's own.
+  A number read by `jsonKey` must be a whole one JSON holds exactly; store any other as a text.
+  A fourth argument `{ refreshInterval, timeout }` sets how often a custom store is asked again, and how long one fetch may take, its login included (default ten seconds for a store of your own; a driver bounds each of its requests by its own `timeout`). Every `refreshInterval` is a duration, `Ttl.Forever`, or an `env.duration("…")` / `env.ttl("…")` read once at the start (a variable that is unset fails the start; the pinning rule below counts neither: only an immutable version pins a key that seals data).
 - The stores, from `@agboss/core/cloud`, with no SDK: `AwsSecretsManagerProvider({ region, auth?, endpoint?, refreshInterval?, timeout? })`,
   `GcpSecretManagerProvider({ project, auth?, … })`, `VaultSecretProvider({ address, namespace?, auth, engine?, … })` (KV v1 and v2; a
   static token, the Kubernetes service account's JWT or an AWS IAM login, renewed before its lease ends), or your own `SecretSourceProvider`
@@ -193,19 +195,32 @@ unchanged (`secret("API_KEY")`); `dev` and `testWith` still read the process and
 - `secret.reveal()` stays synchronous and gives the value of the moment. A refresh runs every `refreshInterval` (default fifteen
   minutes), or sooner at 80 % of the time a lease gives (Vault's `lease_duration`, your own store's `ttl`); `Ttl.Forever` fetches once,
   and a secret pinned to an immutable version is fetched once whatever the interval. It runs on the application's `Clock`, ten percent jittered. A store that is down keeps the value in hand, warns
-  (`environment.secret-refresh-failed`) and is asked again after 1 s, 2 s … up to 30 s. A 401 from a model provider refreshes the key
+  (`environment.secret-refresh-failed`) and is asked again after 1 s, 2 s … up to 30 s. A 401 from a model provider (Bedrock's 403 of a bad credential, Google's 400 of an API key that is not valid or of an `invalid_grant`) refreshes the key
   once, however many calls were refused; `secretInvalidate(secret)` says the same by hand. `app.close()` stops every timer.
 - A key a `@DatabaseStorage` seals data under (`piiSecret`, `idempotencySecret`, their previous ones, `anonymisationSecret`) and a PII
   policy's key must be pinned by an **immutable version** (`[storage.rotating-encryption-secret]`): an exact `versionId` on AWS, a numeric
   `version` on Google and Vault KV v2, an explicit `version` of a store of your own (never `latest`; a store that knows better says so in
   `isImmutableVersion`). A stage (`AWSCURRENT`), `latest`, an alias and `Ttl.Forever` alone are no pin — `Ttl.Forever` stops the polling
   of one instance, but every pod that starts after a rotation reads the new value. Such a key is rotated by a rollout through `previous…Secret`.
+  Such a key is asked for once, whatever the interval; a store that holds it with white space around it refuses the start.
+  Keep that version alive as long as the data sealed under it: Vault KV v2 deletes all but the last ten versions unless `max_versions` is raised, and AWS
+  may delete a version with no stage label, so give it a label of its own.
   One variable is one secret: bound twice to different secrets, or bound and also read from the process by another reference (`secret(…)` or a
-  plain `env(…)`), it refuses the start; and a storage key may not sit in the same place of the same store (store, secret id, JSON key) as
-  another component's key, whatever the version or the login (`[storage.secret-shared]`). It is checked again at the start, with every `env(…)` id read.
+  plain `env(…)`), it refuses the start; and a storage key may not be the same secret as another component's key (`[storage.secret-shared]`), whatever the version or the login and
+  however the place is spelled: an ARN and its name, a default endpoint and its URL, an outer slash more. A key with no `jsonKey` overlaps every field of its secret; two
+  versions of one secret among the storage's own keys are a rollout, and allowed. The places are checked again at the start with every `env(…)` read, and then the values: a storage
+  or policy key that equals, or is inside, another bound secret refuses the start before anything is built, naming the bindings, never a value. The values
+  are compared at the start only, not at a refresh.
 - What a driver holds of a store rotates as the key does: its further secrets and the secrets of its headers are read at every call, so one model kept for the life of the application sends the new value, and a 401 (or Bedrock's 403 for a bad credential)
-  refreshes every secret the request carried, naming the value it was refused (a refusal of a value the secret has moved on from is ignored; at most
-  one fetch a second). A key that cannot be renewed is the provider's failure (`ModelProviderFailureError`), not a configuration error.
+  refreshes the credential the request carried, naming the value it was refused (a refusal of a value the secret has moved on from is ignored; at most
+  one fetch a second). A header secret beside it, or a key the refused token was made from, is fetched again too and served meanwhile: nobody refused it.
+  An error answer that echoes one of these values comes back with `[key]` in its place: in its body, its status text and its headers, as it is, without its outer
+  white space, escaped in JSON or percent-encoded, and the token of the `Authorization` header as it was sent. The limit: another transform of a secret (a part, a hash, a base64 the
+  request did not send) is not found, nor is a value of fewer than four characters. A key that cannot be renewed is the provider's failure (`ModelProviderFailureError`), not a configuration error.
+- What is read once needs a restart after a rotation: the headers of MCP servers and A2A agents, the keys of S3, the mesh's `signingKey`
+  (rotate that one by a rollout: new pods would sign with a key their peers do not list).
+- `agboss db`, `agboss doctor`, `agboss rag index` and `agboss executions …` fetch the bound secrets of the selected profile, as the application does, and fail when a store cannot give one.
+  They never open the database a variable of the shell names instead.
 - What the framework reads by variable name — the storage's keys, a PII policy's — and a database password a store package reads from its
   plain `env[variable]` is the value of the start: a rotated database password needs a restart. A login that rotates live is a
   `DatabaseAuthProvider` ([Core-Storage-Clock-And-Ids](Core-Storage-Clock-And-Ids)).

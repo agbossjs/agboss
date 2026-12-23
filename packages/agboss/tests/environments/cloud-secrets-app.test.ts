@@ -14,6 +14,7 @@ import {
   KeyHolder,
   clockLife,
   OwnClockApplication,
+  SealingSecretsApplication,
   ownClock,
   seen,
   store,
@@ -193,5 +194,25 @@ describe("#1619: the Clock made before the instance belongs to it", () => {
 
     expect(clockLife.made).toBe(0);
     expect(store.asked).toBe(0);
+  });
+});
+
+describe("#1619: a key that seals stored data never polls", () => {
+  it("is asked once whatever its interval; a provider's key of the same store is asked on", async () => {
+    store.held = { "prod/idempotency": "test-idempotency-secret", "prod/api-key": "v1" };
+    store.ids = [];
+    store.isDown = false;
+    const clock = new VirtualClock();
+    const { app } = await builtApplicationOf(
+      SealingSecretsApplication,
+      { ...built, processEnv: {} },
+      { ...seams, clock },
+    );
+
+    await clock.advance(seconds(5));
+    await app.close();
+
+    expect(store.ids.filter((id) => id === "prod/idempotency")).toHaveLength(1);
+    expect(store.ids.filter((id) => id === "prod/api-key")).toHaveLength(2);
   });
 });

@@ -3,6 +3,7 @@ import type { TextSetting } from "../models/model-driver.js";
 import type { AwsAuth, GcpAuth } from "./auth-descriptors.js";
 import type { AuthSettings } from "./auth-settings.js";
 import { AwsCredentialSource, type ResolvedAwsAuth } from "./aws-credentials.js";
+import { isRegionName } from "./aws-region.js";
 import { presignAwsUrl } from "./aws-sigv4.js";
 import {
   databaseAuthSourceOf,
@@ -11,7 +12,7 @@ import {
   type DatabaseAuthSource,
 } from "./db-auth-source.js";
 import { GcpTokenSource, type ResolvedGcpAuth } from "./gcp-auth.js";
-import { RefreshingCache } from "./refreshing-cache.js";
+import { MOST_REFRESH_GAP_MS, RefreshingCache } from "./refreshing-cache.js";
 
 /** What a database IAM provider resolves its settings into, and the sources it builds (#1619). */
 
@@ -27,6 +28,16 @@ export function required(resolved: Resolved, key: string): string {
   const value = resolved[key];
   if (value === undefined || value === "") throw refused(`${key} is not set`);
   return value;
+}
+
+/** The AWS region of `resolved`, which is put in host names: what is no region's name is refused, never quoted. */
+export function regionOf(resolved: Resolved): string {
+  const region = required(resolved, "region");
+  if (!isRegionName(region))
+    throw new ConfigError.Option({
+      message: "AWS: the region is not a region name (us-east-1)",
+    });
+  return region;
 }
 
 export const prefixed = (
@@ -113,6 +124,32 @@ export interface Presigned {
   readonly region: string;
 }
 
+/**
+ * What a refused token says of the AWS keys it was signed with. Once, nothing: the user may have just been made, the token just
+ * ended. A second time in a row the keys may be a revoked session's, so they go with the token — at most once a minute, for a user
+ * the server never lets in is no reason to ask STS at every connect.
+ */
+function refusedKeysOf(keys: AwsCredentialSource, clock: DatabaseAuthContext["clock"]) {
+  let suspect: string | undefined;
+  let droppedAt = Number.NEGATIVE_INFINITY;
+  return (accessKeyId: string): void => {
+    const now = clock.monotonicNow();
+    if (suspect !== accessKeyId) {
+      suspect = accessKeyId;
+    } else if (now - droppedAt >= MOST_REFRESH_GAP_MS) {
+      suspect = undefined;
+      droppedAt = now;
+      keys.rejected(accessKeyId);
+    }
+  };
+}
+
+/** A presigned token and the keys it was signed with. */
+interface SignedToken {
+  readonly token: string;
+  readonly accessKeyId: string;
+}
+
 /** A source of AWS presigned tokens: signed with the keys the chain finds, valid as long as they are. */
 export function presignedSourceOf(
   auth: AwsAuth,
@@ -120,16 +157,18 @@ export function presignedSourceOf(
   context: DatabaseAuthContext,
   target: Presigned,
 ): DatabaseAuthSource {
+  const { clock } = context;
   const keys = new AwsCredentialSource({
     auth: resolvedAwsOf(auth, resolved),
     region: target.region,
     environment: context.environment,
     fetch: context.fetch ?? globalThis.fetch,
-    clock: context.clock,
+    clock,
   });
-  const cache = new RefreshingCache(async () => {
+  const refusedKeys = refusedKeysOf(keys, clock);
+  const cache = new RefreshingCache<SignedToken>(async () => {
     const held = await keys.credentials();
-    const now = context.clock.now();
+    const now = clock.now();
     const url = presignAwsUrl(
       { method: "GET", path: "/", now, expiresInSeconds: AWS_TOKEN_SECONDS, ...target },
       held,
@@ -137,13 +176,19 @@ export function presignedSourceOf(
     const tokenMs = AWS_TOKEN_SECONDS * 1000;
     const lifetimeMs =
       held.expiresAt === undefined ? tokenMs : Math.min(tokenMs, held.expiresAt - now.getTime());
-    return { value: `${target.host}${url.pathname}${url.search}`, lifetimeMs };
-  }, context.clock);
-  return databaseAuthSourceOf(target.provider, () => cache.get(), {
+    const token = `${target.host}${url.pathname}${url.search}`;
+    return { value: { token, accessKeyId: held.accessKeyId }, lifetimeMs };
+  }, clock);
+  return databaseAuthSourceOf(target.provider, async () => (await cache.get()).token, {
     rejected: (token) => {
-      cache.rejected((held) => held === token);
+      cache.rejected((held) => {
+        if (held.token !== token) return false;
+        refusedKeys(held.accessKeyId);
+        return true;
+      });
     },
     remainingMs: () => cache.remainingMs(),
+    nextRenewalInMs: () => cache.nextRenewalInMs(),
   });
 }
 
@@ -165,5 +210,6 @@ export function googleSourceOf(
       source.rejected(token);
     },
     remainingMs: () => source.remainingMs(),
+    nextRenewalInMs: () => source.nextRenewalInMs(),
   });
 }

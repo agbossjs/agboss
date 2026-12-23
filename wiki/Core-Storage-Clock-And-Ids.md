@@ -141,7 +141,7 @@ scopes `auth` names) and `MongoIamAuth({ kind: "aws-iam", region, auth? } | { ki
 
 Each is a frozen descriptor; the driver resolves its settings at start and asks `createSource` for one `DatabaseAuthSource` per pool:
 `token()` (single-flight, renewed five minutes before it ends), `peekToken()`, `warm()`, `rejected(token)` (the server refused it: dropped, the next connect asks
-for another), `remainingMs()` (how long it still lives) and `nextRefreshInMs()`. A token's life is what the cloud gave (an RDS or ElastiCache token is valid for 900 s, AWS's own number), never less
+for another), `remainingMs()` (how long it still lives) and `nextRefreshInMs()`. A token's life is what the cloud gave (an RDS or ElastiCache token is valid for 900 s, AWS's own number), never more
 than the keys it is signed with. A login that cannot be had is `StoreError.DatabaseAuthFailed` (`store.database-auth-failed`, `provider`, the
 failure as its `cause`); a failed exchange is backed off, never retried in a loop. A pool recycles connections by a lifetime derived from the
 token's, so open connections and the transactions on them finish on the credential they began with. The store packages take these in

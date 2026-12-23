@@ -6,6 +6,7 @@ import type {
 import { isRecord } from "../models/calls/event-stream.js";
 import type { TextSetting } from "../models/model-driver.js";
 import { seconds, type Milliseconds } from "../units/index.js";
+import { ConfigError } from "../core/error-families/config-errors.js";
 import { required, type Resolved } from "./db-auth-resolve.js";
 import {
   DEFAULT_REFRESH_INTERVAL,
@@ -82,6 +83,16 @@ function pathOf(target: SecretTarget, mount: string, kvVersion: 1 | 2): string {
   return `/v1/${mount}/data/${id}${query}`;
 }
 
+/** The engine's mount: a path of Vault of its own, which one with an empty, `.` or `..` segment would leave. */
+function mountOf(options: VaultSecretOptions): string {
+  const mount = options.engine?.mount ?? DEFAULT_MOUNT;
+  if (mount.split("/").some((segment) => segment === "" || segment === "." || segment === ".."))
+    throw new ConfigError.Option({
+      message: "VaultSecretProvider: engine.mount has an empty, . or .. segment",
+    });
+  return mount;
+}
+
 function storeOf(
   options: VaultSecretOptions,
   resolved: Resolved,
@@ -93,7 +104,7 @@ function storeOf(
     "VaultSecretProvider address",
     "option",
   );
-  const mount = options.engine?.mount ?? DEFAULT_MOUNT;
+  const mount = mountOf(options);
   const kvVersion = options.engine?.kvVersion ?? 2;
   const client = new VaultClient({
     address,

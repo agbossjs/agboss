@@ -16,6 +16,7 @@ export default defineConfig({
       "tests/environments/secret-*.test.ts",
       "tests/environments/cloud-secrets.test.ts",
       "tests/storage/iam-and-secret-rules.test.ts",
+      "tests/storage/secret-shared-spellings.test.ts",
     ],
     exclude: [],
   },

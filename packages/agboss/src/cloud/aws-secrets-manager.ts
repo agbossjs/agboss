@@ -2,13 +2,14 @@ import { AwsAuth } from "./auth-descriptors.js";
 import { awsSettingsOf } from "./auth-settings.js";
 import { AwsCredentialSource } from "./aws-credentials.js";
 import { signAwsRequest, type AwsTemporaryCredentials } from "./aws-sigv4.js";
-import { prefixed, required, resolvedAwsOf } from "./db-auth-resolve.js";
+import { prefixed, regionOf, resolvedAwsOf } from "./db-auth-resolve.js";
 import {
   DEFAULT_REFRESH_INTERVAL,
   type RefreshInterval,
   type SecretDriver,
   type SecretDriverContext,
 } from "./secret-driver.js";
+import { awsSecretsEndpointOf } from "./secret-places.js";
 import { ownStoreError, secretRequest, withCredential } from "./secret-request.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { TextSetting } from "../models/model-driver.js";
@@ -40,10 +41,6 @@ export interface AwsSecretsManagerOptions {
 
 const WHAT = "AWS Secrets Manager";
 const NO_VALUE = `${WHAT} answered no secret value`;
-
-/** The region's public endpoint (China's partition has its own suffix). */
-const defaultEndpointOf = (region: string): string =>
-  `https://secretsmanager.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}/`;
 
 /** The secret's text from an answer: `SecretString`, or `SecretBinary` as UTF-8. */
 function leaseOf(text: string): SecretValueLease {
@@ -100,9 +97,9 @@ function storeOf(
   timeout: Milliseconds,
   context: SecretDriverContext,
 ): SecretSourceProvider {
-  const region = required(resolved, "region");
+  const region = regionOf(resolved);
   const endpoint = secureEndpointOf(
-    resolved.endpoint ?? defaultEndpointOf(region),
+    resolved.endpoint ?? awsSecretsEndpointOf(region),
     "AwsSecretsManagerProvider endpoint",
     "option",
   );

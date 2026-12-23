@@ -271,7 +271,10 @@ describe("#1619: a rotating key that cannot be renewed is the provider's failure
     });
     isDown = true;
 
-    await connection.fetch("http://llm.internal/v1/chat", { method: "POST" });
+    await connection.fetch("http://llm.internal/v1/chat", {
+      method: "POST",
+      headers: { authorization: "Bearer k1" },
+    });
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
 
     const failure = (() => {

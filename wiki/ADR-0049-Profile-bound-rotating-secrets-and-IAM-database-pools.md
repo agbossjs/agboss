@@ -13,25 +13,32 @@ never be.
 ## Decision
 
 1. **`defineEnv` stays vendor-neutral.** `secret("DATABASE_URL")` names a variable, never a store. A profile says where the
-   secret lives: `configureSecrets(appEnv, store, { key: "secret-id" | { secretId, jsonKey?, version?, versionId? } }, { refreshInterval? })`
+   secret lives: `configureSecrets(appEnv, store, { key: "secret-id" | { secretId, jsonKey?, version?, versionId? } }, { refreshInterval?, timeout? })`
    in `defineConfig({ secrets })` or `@Application({ secrets })`. A later profile wins per key over the application's.
-   Local `dev` and `testWith` read the process and touch no cloud.
+   A binding of a profile is read under that profile only, so a `dev` that has none reads the process; a binding of `@Application`
+   is read under every profile, `dev` included, unless the profile takes the key back (`fromProcess`). `testWith` ignores both.
 2. **`Secret.reveal()` stays synchronous.** A bound secret is a live cell: the start fetches every bound secret (fail-closed,
    `[environment.secret-fetch-failed]`, never the answer), and a background refresh on the application's `Clock` replaces the
    value. One fetch serves every JSON key of one `(store, secret id, version)`.
 3. **A refresh is fail-open until the value is refused.** A store that is down keeps the value in hand, warns and is asked again
-   after a backoff (1 s doubling to 30 s). A 401 from the provider (or `secretInvalidate`) refreshes once, however many callers
-   say it at once; while that refresh fails the refused value is no longer served.
+   after a backoff (1 s doubling to 30 s). A refusal from the provider — a 401, Bedrock's 403 of a bad credential, Google's 400 of an API key or
+   an `invalid_grant` — or `secretInvalidate` refreshes once, however many callers say it at once. It condemns only the credential
+   the refused request carried: while that cannot be renewed it is no longer served. The request's other secrets are fetched again and served on.
 4. **The stores speak HTTP and sign with `AwsAuth` / `GcpAuth`; no SDK.** Descriptors are frozen and load nothing; settings are
-   resolved once at start, so `agboss check` finds every variable.
+   resolved once at start. `agboss check` lists the variables the process must hold: a store's settings and login, and not the
+   variables a store holds. Each driver bounds its requests; a store of one's own is bounded by the framework (`timeout`, ten seconds
+   by default), at the start, at a refresh and at the close. An AWS region is checked to be a region's name before it is part of a host name.
 5. **Keys sealed under stored data do not rotate live.** A `@DatabaseStorage` key (`piiSecret`, `idempotencySecret`, their
    previous ones, `anonymisationSecret`) and a PII policy's key must be pinned by an **immutable version**
    (`[storage.rotating-encryption-secret]`): an exact `versionId` (AWS), a numeric version (Google, Vault KV v2), an explicit
    version of a custom store (never `latest`). A stage, `latest` and
    `Ttl.Forever` alone are no pin: `Ttl.Forever` stops the polling of one instance, and every pod started after a rotation reads the new
    value. The framework reads these keys by variable name, so a bound variable carries the value it had at the start there. One
-   variable is one secret for every reader, and no other component's key sits in the same place of the same store — store, secret
-   id and JSON key, whatever the version (`[storage.secret-shared]`). A pinned secret needs no refresh timer.
+   variable is one secret for every reader, and no other component's key is the same secret (`[storage.secret-shared]`). That is
+   judged twice: by the place, in any version and however it is spelled (an ARN or its name, a default endpoint, an outer slash, a
+   JSON key left out), before anything is fetched; and by the value, once the stores have answered and before anything is built — a
+   sealing key equal to, or inside, another bound secret refuses the start, naming the bindings only. The values are compared at the start, not
+   at a refresh. A key that seals stored data is asked for once, whatever the interval.
 6. **A database login is a source, not a password.** `RdsIamAuth`, `RedisIamAuth`, `CloudSqlIamAuth` and `MongoIamAuth` give a
    source whose credential every new connection reads (a token; the keys of the role for MongoDB's `aws-iam` mechanism): renewed five minutes before it ends, one exchange for all callers,
    a refused token dropped from the cache (a mint in the same second may sign the same bytes), a failed exchange backed off and told as `StoreError.DatabaseAuthFailed`. Open pools are never
@@ -40,7 +47,11 @@ never be.
 
 ## Consequences
 
-- A rotation needs no restart. A store outage during a refresh costs a warning, not an outage.
+- A rotated key or header of a model driver needs no restart. What is read once does: the headers of MCP servers and A2A agents, the
+  keys of S3 and of the mesh, a database password. A store outage during a refresh costs a warning, not an outage.
 - A secret that seals data is rotated by a rollout (`previous…Secret`), as before.
 - A database password read from a plain variable is the value of the start: only a `DatabaseAuthProvider` rotates live.
+- A command that opens the stores without the application (`agboss db`, `doctor`, `rag index`, `executions`) fetches the same secrets, or fails:
+  it never falls back to a variable of the shell.
+- The version a sealing key is pinned to must outlive the data: the store may delete an old one (see [Environments](Environments)).
 - The satellite stores (`@agboss/postgres`, `mysql`, `redis`, `mongodb`) take the sources in #1628.

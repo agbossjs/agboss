@@ -18,6 +18,8 @@ export {
   type SecretBindingTarget,
   type SecretFieldSelector,
   type SecretOverrides,
+  type SecretsOption,
+  type SecretsOptions,
 } from "./define-env.js";
 export type {
   EnvContract,

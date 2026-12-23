@@ -7,8 +7,8 @@
 export { AwsSecretsManagerProvider, type AwsSecretsManagerOptions } from "./aws-secrets-manager.js";
 export { GcpSecretManagerProvider, type GcpSecretManagerOptions } from "./gcp-secret-manager.js";
 export { VaultSecretProvider, type VaultAuth, type VaultSecretOptions } from "./vault-secrets.js";
-export type { SecretDriver, SecretDriverContext } from "./secret-driver.js";
-export { SecretStoreError } from "./secret-request.js";
+export type { RefreshInterval, SecretDriver, SecretDriverContext } from "./secret-driver.js";
+export { SecretStoreError, type SecretStoreErrorOptions } from "./secret-request.js";
 export {
   secretInvalidate,
   type SecretSourceProvider,

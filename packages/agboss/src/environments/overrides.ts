@@ -141,12 +141,20 @@ export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
   readonly bindings: Readonly<Record<string, SecretBindingTarget>>;
   /** How often the store is asked again; over the store's own (a driver's `refreshInterval`). `Ttl.Forever` never. */
   readonly refreshInterval?: RefreshInterval | undefined;
+  /** How long one fetch may take (`SecretsOptions.timeout`). */
+  readonly timeout?: Milliseconds | undefined;
 }
 
 /** What else `configureSecrets` takes. */
 export interface SecretsOptions {
   /** Over the driver's own; for a custom store, which has none, the way to ask it again (its leases' ttl may ask sooner). */
   readonly refreshInterval?: RefreshInterval;
+  /**
+   * How long one fetch of a secret may take, its login included, at the start and at each refresh: past it the store has failed.
+   * Default ten seconds for a store of your own (a `SecretSourceProvider`); a driver bounds each of its requests itself (its own
+   * `timeout`), so for one this is a bound over them all and there is none by default.
+   */
+  readonly timeout?: Milliseconds;
 }
 
 /**
@@ -176,6 +184,7 @@ export function configureSecrets<TContract extends EnvContract>(
     source,
     bindings: Object.freeze(Object.fromEntries(bound)),
     refreshInterval: options.refreshInterval,
+    timeout: options.timeout,
   });
 }
 
@@ -200,6 +209,7 @@ export interface SecretKeyBinding {
   readonly source: SecretDriver | SecretSourceProvider;
   readonly target: SecretBindingTarget;
   readonly refreshInterval?: RefreshInterval | undefined;
+  readonly timeout?: Milliseconds | undefined;
 }
 
 /**
@@ -223,12 +233,12 @@ export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
 export function mergedSecrets(layers: readonly (SecretsOption | undefined)[]): SecretKeyBinding[] {
   const byKey = new Map<EnvContract, Map<string, SecretKeyBinding>>();
   for (const layer of layers)
-    for (const { contract, source, bindings, refreshInterval } of ([] as SecretOverrides[]).concat(
-      layer ?? [],
-    )) {
+    for (const { contract, source, bindings, refreshInterval, timeout } of (
+      [] as SecretOverrides[]
+    ).concat(layer ?? [])) {
       const keys = byKey.get(contract) ?? new Map<string, SecretKeyBinding>();
       for (const [key, target] of Object.entries(bindings))
-        keys.set(key, { contract, key, source, target, refreshInterval });
+        keys.set(key, { contract, key, source, target, refreshInterval, timeout });
       byKey.set(contract, keys);
     }
   return [...byKey.values()].flatMap((keys) =>

@@ -738,6 +738,7 @@ export interface ApplicationOptions {
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
     readonly retention?: RetentionOptions;
+    readonly secrets?: SecretsOption;
     readonly services?: readonly ServiceEntry[];
     readonly storage?: ApplicationStorage;
     readonly tenantContext?: TenantContextClass;
@@ -2343,7 +2344,7 @@ export namespace ConfigError {
     export type Component = ErrorVariant<ConfigErrorKind.Component, "config.component">;
     export type Dto = ErrorVariant<ConfigErrorKind.Dto, "config.dto">;
     export type Environment = ErrorVariant<ConfigErrorKind.Environment, "config.environment"> & {
-        readonly envCode?: "environment.missing-variable" | "environment.invalid-value" | undefined;
+        readonly envCode?: `environment.${"missing-variable" | "invalid-value" | "secret-fetch-failed"}` | undefined;
     };
     export type EvalCase = ErrorVariant<ConfigErrorKind.EvalCase, "config.eval-case"> & {
         readonly suite?: string | undefined;
@@ -2500,6 +2501,7 @@ export interface ConfigSpec {
     readonly modelProviders?: Readonly<Record<string, ModelProviderOverlay>>;
     readonly piiPolicies?: Readonly<Record<string, ComponentModelConfig>>;
     readonly ragRerankers?: Readonly<Record<string, ComponentModelConfig>>;
+    readonly secrets?: SecretsOption;
     readonly storage?: ApplicationOptions["storage"];
     readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
     readonly workflows?: Readonly<Record<string, WorkflowConfig>>;
@@ -2507,6 +2509,11 @@ export interface ConfigSpec {
 
 // @public
 export const configureEnv: <TContract extends EnvContract>(contract: TContract, values: Readonly<Partial<InferEnv<TContract>>>) => EnvOverrides<TContract>;
+
+// @public
+export function configureSecrets<TContract extends EnvContract>(contract: TContract, source: SecretDriver | SecretSourceProvider, bindings: {
+    readonly [K in keyof TContract & string as TContract[K] extends SecretRef | OptionalSecretRef ? K : never]?: SecretBindingTarget;
+}, options?: SecretsOptions): SecretOverrides<TContract>;
 
 // @public
 export class ConsoleLogger extends Logger {
@@ -5306,6 +5313,9 @@ export interface FrameworkHoldRequest {
     // (undocumented)
     readonly reason: HoldReason;
 }
+
+// @public
+export const fromProcess: SecretSourceProvider;
 
 // @public
 export type GcpAuth = ({
@@ -10340,6 +10350,30 @@ export class Secret {
 export const secret: SecretReader;
 
 // @public
+export type SecretBindingTarget = TextSetting | SecretFieldSelector;
+
+// @public
+export interface SecretFieldSelector {
+    readonly jsonKey?: string;
+    // (undocumented)
+    readonly secretId: TextSetting;
+    readonly version?: string;
+    readonly versionId?: string;
+}
+
+// @public
+export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
+    // (undocumented)
+    readonly bindings: Readonly<Record<string, SecretBindingTarget>>;
+    // (undocumented)
+    readonly contract: TContract;
+    readonly refreshInterval?: Milliseconds | Ttl.Forever | undefined;
+    // (undocumented)
+    readonly source: SecretDriver | SecretSourceProvider;
+    readonly timeout?: Milliseconds | undefined;
+}
+
+// @public
 export interface SecretReader {
     // (undocumented)
     (variable: string): Secret & SecretRef;
@@ -10353,6 +10387,15 @@ export interface SecretRef {
     readonly [secretRefBrand]: true;
     // (undocumented)
     readonly variable: string;
+}
+
+// @public
+export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
+
+// @public
+export interface SecretsOptions {
+    readonly refreshInterval?: Milliseconds | Ttl.Forever;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -11609,7 +11652,7 @@ export enum StopRequestState {
 }
 
 // @public
-export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.ttl-invalid";
+export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.rotating-encryption-secret" | "storage.ttl-invalid";
 
 // @public
 export interface StorageScrub {
@@ -13669,6 +13712,10 @@ export interface ZlibCodecOptions {
 // src/environments/env-ref.ts - (ae-undocumented) Missing documentation for "variable".
 // src/environments/overrides.ts - (ae-undocumented) Missing documentation for "contract".
 // src/environments/overrides.ts - (ae-undocumented) Missing documentation for "values".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "secretId".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "contract".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "source".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "bindings".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "toString".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "toJSON".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "[inspect.custom]".

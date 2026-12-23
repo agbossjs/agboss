@@ -151,7 +151,7 @@ describe("#1619: [storage.rotating-encryption-secret]", () => {
     expect(await violationsOf({ secrets: [bind()] })).toEqual([]);
   });
 
-  it.each([
+  it.each<readonly [string, () => ReturnType<typeof configureSecrets>]>([
     [
       "Ttl.Forever alone, of the driver",
       () => configureSecrets(keys, driverOf(Ttl.Forever), { idem: "p" }),
@@ -449,24 +449,28 @@ describe("#1619 AC5: [storage.secret-shared] by the secret's place in the store"
   it.each([
     ["one mount", "kv", "value", true],
     ["another mount", "other", "value", false],
-    ["another key", "kv", "other", false],
-  ])("Vault, %s: no jsonKey is the key value", async (_what, mount, jsonKey, isShared) => {
-    const vault = (at: string) =>
-      VaultSecretProvider({
-        address: "https://vault.test",
-        auth: { kind: "token", token: secret("RULES_VAULT_TOKEN") },
-        engine: { mount: at },
+    // a binding with no jsonKey seals under the whole of a payload that is no object (#1619): it overlaps every field
+    ["another key", "kv", "other", true],
+  ])(
+    "Vault, %s: a key with no jsonKey is in every field of its place",
+    async (_what, mount, jsonKey, isShared) => {
+      const vault = (at: string) =>
+        VaultSecretProvider({
+          address: "https://vault.test",
+          auth: { kind: "token", token: secret("RULES_VAULT_TOKEN") },
+          engine: { mount: at },
+        });
+      const found = await violationsOf({
+        storage: storage({ piiSecret: keys.pii }),
+        providers: [provider(keys.llm)],
+        secrets: [
+          configureSecrets(keys, vault("kv"), { pii: { secretId: "app", version: "3" } }),
+          configureSecrets(keys, vault(mount), { llm: { secretId: "app", jsonKey } }),
+        ],
       });
-    const found = await violationsOf({
-      storage: storage({ piiSecret: keys.pii }),
-      providers: [provider(keys.llm)],
-      secrets: [
-        configureSecrets(keys, vault("kv"), { pii: { secretId: "app", version: "3" } }),
-        configureSecrets(keys, vault(mount), { llm: { secretId: "app", jsonKey } }),
-      ],
-    });
-    expect(found.join().includes("storage.secret-shared")).toBe(isShared);
-  });
+      expect(found.join().includes("storage.secret-shared")).toBe(isShared);
+    },
+  );
 
   it("two env(…) ids that name one secret are found when the application starts, before any fetch", async () => {
     const app = await assembled({

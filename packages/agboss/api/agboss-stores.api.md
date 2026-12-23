@@ -567,6 +567,11 @@ export const closedAtOf: (pause: PauseRecord) => Date | undefined;
 export function closeUntakenChange(pause: PauseRecord, resolution: PauseUntakenResolution, at: Date, recipients: PauseRecipients): PauseTransition | undefined;
 
 // @public
+export function CloudSqlIamAuth(options?: {
+    readonly auth?: GcpAuth;
+}): DatabaseTokenProvider;
+
+// @public
 export const CLUSTER_LEASE_EXPIRY: Date;
 
 // @public
@@ -953,7 +958,43 @@ export enum CostSource {
 export const DATABASE_SETTINGS: InjectionToken<ResolvedSettings | undefined>;
 
 // @public
+export interface DatabaseAuthContext {
+    // (undocumented)
+    readonly clock: Clock;
+    readonly environment: NodeJS.ProcessEnv;
+    readonly fetch?: typeof fetch;
+    readonly url: string;
+}
+
+// @public
+export type DatabaseAuthProvider = DatabaseTokenProvider | MongoAwsAuth | MongoOidcAuth;
+
+// @public (undocumented)
+export interface DatabaseAuthSource {
+    nextRefreshInMs(): number | undefined;
+    peekToken(): string | undefined;
+    rejected(token: string): void;
+    remainingMs(): number | undefined;
+    token(): Promise<string>;
+    warm(): Promise<string>;
+}
+
+// @public
 export type DatabaseDriver = StorageDriver<StorageRole.Database>;
+
+// @public
+export interface DatabaseTokenProvider {
+    // (undocumented)
+    createSource(resolved: Readonly<Record<string, string | undefined>>, context: DatabaseAuthContext): DatabaseAuthSource;
+    readonly describes: string;
+    // (undocumented)
+    readonly kind: "rds-iam" | "cloud-sql-iam" | "redis-iam" | "custom";
+    readonly parameters: Readonly<Record<string, TextSetting>>;
+    // (undocumented)
+    readonly requiresTls: boolean;
+    // (undocumented)
+    readonly secrets: Readonly<Record<string, SecretRef | OptionalSecretRef>>;
+}
 
 // @public
 export function dataMapOf(store: object): DataMap | undefined;
@@ -2158,6 +2199,67 @@ export enum MirroredLeaseState {
     Retired = "retired"
 }
 
+// @public (undocumented)
+export interface MongoAwsAuth extends Pick<DatabaseTokenProvider, "describes" | "parameters" | "secrets"> {
+    // (undocumented)
+    createSource(resolved: Readonly<Record<string, string | undefined>>, context: DatabaseAuthContext): MongoAwsSource;
+    // (undocumented)
+    readonly kind: "mongo-iam";
+    readonly mechanism: "aws-iam";
+    // (undocumented)
+    readonly requiresTls: true;
+}
+
+// @public
+export interface MongoAwsCredentials {
+    // (undocumented)
+    readonly accessKeyId: string;
+    // (undocumented)
+    readonly secretAccessKey: string;
+    // (undocumented)
+    readonly sessionToken?: string | undefined;
+}
+
+// @public (undocumented)
+export interface MongoAwsSource {
+    credentials(): Promise<MongoAwsCredentials>;
+    nextRefreshInMs(): number | undefined;
+    rejected(accessKeyId: string): void;
+    remainingMs(): number | undefined;
+    warm(): Promise<MongoAwsCredentials>;
+}
+
+// @public (undocumented)
+export function MongoIamAuth(options: Extract<MongoIamOptions, {
+    kind: "aws-iam";
+}>): MongoAwsAuth;
+
+// @public (undocumented)
+export function MongoIamAuth(options: Extract<MongoIamOptions, {
+    kind: "oidc";
+}>): MongoOidcAuth;
+
+// @public (undocumented)
+export type MongoIamOptions = {
+    readonly kind: "aws-iam";
+    readonly region: TextSetting;
+    readonly auth?: AwsAuth;
+} | {
+    readonly kind: "oidc";
+    readonly tokenProvider: DatabaseTokenProvider;
+};
+
+// @public (undocumented)
+export interface MongoOidcAuth extends Pick<DatabaseTokenProvider, "describes" | "parameters" | "secrets"> {
+    // (undocumented)
+    createSource(resolved: Readonly<Record<string, string | undefined>>, context: DatabaseAuthContext): DatabaseAuthSource;
+    // (undocumented)
+    readonly kind: "mongo-iam";
+    readonly mechanism: "oidc";
+    // (undocumented)
+    readonly requiresTls: true;
+}
+
 // @public
 export function narrowedLimits(pause: PauseLimits, offer?: PauseLimitsOffer): PauseLimits;
 
@@ -3129,6 +3231,19 @@ export abstract class RateLimitRepository {
 }
 
 // @public
+export function RdsIamAuth(options: RdsIamOptions): DatabaseTokenProvider;
+
+// @public (undocumented)
+export interface RdsIamOptions {
+    readonly auth?: AwsAuth;
+    readonly hostname?: TextSetting;
+    readonly port?: number | TextSetting;
+    // (undocumented)
+    readonly region: TextSetting;
+    readonly username?: TextSetting;
+}
+
+// @public
 export function readStoredValue<S extends z.ZodType>(options: {
     readonly what: string;
     readonly value: unknown;
@@ -3156,6 +3271,22 @@ export function recordTransitionOf(thread: {
     readonly tenantId: string;
     readonly threadId: string;
 }, turnStatus: TurnStatus, last: ThreadStatusTransition | undefined, context: StatusContext | undefined): NewStatusTransition | undefined;
+
+// @public
+export function RedisIamAuth(options: RedisIamOptions): DatabaseTokenProvider;
+
+// @public (undocumented)
+export type RedisIamOptions = {
+    readonly cloud: "aws";
+    readonly region: TextSetting;
+    readonly clusterName: TextSetting;
+    readonly userId: TextSetting;
+    readonly serverless?: boolean;
+    readonly auth?: AwsAuth;
+} | {
+    readonly cloud: "gcp";
+    readonly auth?: GcpAuth;
+};
 
 // @public
 export function releasePollChange(pause: PauseRecord, token: string): PauseTransition | undefined;
@@ -3682,7 +3813,7 @@ export const storedKeyFactsOf: (key: EffectKey) => {
 };
 
 // @public
-export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec;
+export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec | StoreError.DatabaseAuthFailed;
 
 // @public
 export namespace StoreError {
@@ -3694,6 +3825,9 @@ export namespace StoreError {
     };
     export type ClusterLeaseBehind = ErrorVariant<StoreErrorKind.ClusterLeaseBehind, "store.cluster-lease-behind">;
     export type CollationInvalid = ErrorVariant<StoreErrorKind.CollationInvalid, "store.collation-invalid">;
+    export type DatabaseAuthFailed = ErrorVariant<StoreErrorKind.DatabaseAuthFailed, "store.database-auth-failed"> & {
+        readonly provider: string;
+    };
     export type DeploymentUnsupported = ErrorVariant<StoreErrorKind.DeploymentUnsupported, "store.deployment-unsupported">;
     export type DurabilityInsufficient = ErrorVariant<StoreErrorKind.DurabilityInsufficient, "store.durability-insufficient">;
     export type LeaseKeyConflict = ErrorVariant<StoreErrorKind.LeaseKeyConflict, "store.lease-key-conflict">;
@@ -3766,6 +3900,7 @@ export const StoreError: FamilyConstructor<StoreError, {
     LockTimeout: StoreError.LockTimeout;
     PayloadTooLarge: StoreError.PayloadTooLarge;
     UnknownCompressionCodec: StoreError.UnknownCompressionCodec;
+    DatabaseAuthFailed: StoreError.DatabaseAuthFailed;
 }> & StoreErrorStatics;
 
 // @public
@@ -3776,6 +3911,8 @@ export enum StoreErrorKind {
     ClusterLeaseBehind = "cluster-lease-behind",
     // (undocumented)
     CollationInvalid = "collation-invalid",
+    // (undocumented)
+    DatabaseAuthFailed = "database-auth-failed",
     // (undocumented)
     DeploymentUnsupported = "deployment-unsupported",
     // (undocumented)
@@ -4120,6 +4257,30 @@ export interface WrittenTree {
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "expiresAt".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "externalRef".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "reason".
+// src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "clock".
+// src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "DatabaseAuthSource".
+// src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "kind".
+// src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "requiresTls".
+// src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "secrets".
+// src/cloud/db-auth-source.ts - (ae-undocumented) Missing documentation for "createSource".
+// src/cloud/db-iam-auth.ts - (ae-undocumented) Missing documentation for "RdsIamOptions".
+// src/cloud/db-iam-auth.ts - (ae-undocumented) Missing documentation for "region".
+// src/cloud/db-iam-auth.ts - (ae-undocumented) Missing documentation for "RedisIamOptions".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "accessKeyId".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "sessionToken".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "MongoAwsSource".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "MongoAwsAuth".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "kind".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "requiresTls".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "createSource".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "MongoOidcAuth".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "kind".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "requiresTls".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "createSource".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "MongoIamOptions".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "MongoIamAuth".
+// src/cloud/db-mongo-auth.ts - (ae-undocumented) Missing documentation for "MongoIamAuth".
 // src/components/container/lifecycle.ts - (ae-undocumented) Missing documentation for "onAbandon".
 // src/components/policy-decorators.ts - (ae-undocumented) Missing documentation for "Input".
 // src/components/policy-decorators.ts - (ae-undocumented) Missing documentation for "Output".
@@ -4162,6 +4323,7 @@ export interface WrittenTree {
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LockTimeout".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "PayloadTooLarge".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "UnknownCompressionCodec".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "DatabaseAuthFailed".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-record.ts - (ae-undocumented) Missing documentation for "name".

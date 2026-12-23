@@ -1,6 +1,5 @@
 import type { Clock } from "../infrastructure/clock.js";
-import type { Secret } from "../environments/secret.js";
-import { SecretUnavailableError, secretInvalidate } from "../environments/secret-runtime.js";
+import { SecretUnavailableError } from "../environments/secret-runtime.js";
 import { ModelProviderFailureError } from "./transport/failure-error.js";
 import { ModelFailure } from "./model-failure.js";
 import type { ProviderCalls } from "./calls/provider-calls.js";
@@ -14,6 +13,7 @@ import {
 } from "./provider-environment.js";
 import type { ProviderConnection } from "./handler.js";
 import type { KeptModelProviderOptions } from "./model-provider.decorator.js";
+import { credentialRefused, refusalsOf, sentOf } from "./secret-refusals.js";
 import { wireHeadersOf } from "./wire-headers.js";
 import { isPerAttempt } from "./calls/per-attempt.js";
 import { resilientFetch, type ProviderFetch, type ResilienceOptions } from "./resilient-fetch.js";
@@ -76,7 +76,8 @@ export function connectionOf(
   const secrets = providerSecretsOf(options, connection, connection.requireKeys);
   const raw = connection.send ?? ((input, init) => fetch(input, init));
   const checked = checkedHeadersOf(raw, options.name);
-  const sentNow = (): Sent => sentOf(providerLiveSecretsOf(options, connection));
+  const secretsNow = () => providerLiveSecretsOf(options, connection);
+  const sentNow = () => sentOf(secretsNow());
   const send: ProviderFetch = (input, init) => refusalsOf(checked, sentNow())(input, init);
   const resilience = resilienceOf(options, connection);
   // read at every access, never kept: what a cloud store rotates — the key, the driver's secrets, its headers — is the next
@@ -92,6 +93,9 @@ export function connectionOf(
     },
     ...(parameters === undefined ? {} : { parameters }),
     environment: connection.env,
+    credentialRefused: (credential) => {
+      credentialRefused(secretsNow(), credential);
+    },
     ...(connection.clock === undefined ? {} : { clock: connection.clock }),
     send,
     // the caller made its headers just now: a wait in the queue or between attempts changes the secret, not what they hold;
@@ -125,41 +129,6 @@ function liveRead<T>(read: () => T): T {
       throw new ModelProviderFailureError({ failure: ModelFailure.NetworkError, cause: error });
     throw error;
   }
-}
-
-/** The secrets of a request and the value each had. */
-type Sent = readonly (readonly [Secret, string])[];
-
-/** What `secrets` hold now; one that cannot be read is in no request. */
-const sentOf = (secrets: readonly Secret[]): Sent =>
-  secrets.flatMap((secret) => {
-    try {
-      return [[secret, secret.reveal()] as const];
-    } catch {
-      return [];
-    }
-  });
-
-/** Bedrock answers a bad key a 403 of these types; any other 403 is a permission, which no new key gives. */
-const REFUSED_CREDENTIAL =
-  /^(UnrecognizedClient|InvalidSignature|IncompleteSignature|InvalidClientTokenId|InvalidToken|ExpiredToken|MissingAuthenticationToken)/;
-
-const isRefusedCredential = (response: Response): boolean =>
-  response.status === 401 ||
-  (response.status === 403 &&
-    REFUSED_CREDENTIAL.test(response.headers.get("x-amzn-errortype") ?? ""));
-
-/**
- * `send`, telling the rotating secrets the provider refused them: each is fetched again, unless its value has moved on from
- * the one that was `sent`.
- */
-function refusalsOf(send: ProviderFetch, sent: Sent): ProviderFetch {
-  return async (input, init) => {
-    const response = await send(input, init);
-    if (isRefusedCredential(response))
-      for (const [secret, value] of sent) secretInvalidate(secret, value);
-    return response;
-  };
 }
 
 /** `send`, refusing a header the platform cannot carry before it does: its error quotes the value, which may be a key. */

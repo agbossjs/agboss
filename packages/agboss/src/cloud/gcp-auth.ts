@@ -92,6 +92,11 @@ export class GcpTokenSource {
     return this.#cache.remainingMs();
   }
 
+  /** How long until the token held is worth renewing (`RefreshingCache.nextRenewalInMs`). */
+  nextRenewalInMs(): number | undefined {
+    return this.#cache.nextRenewalInMs();
+  }
+
   /** The API refused `token`: it is not used again. */
   rejected(token: string): void {
     this.#cache.rejected((held) => held === token);

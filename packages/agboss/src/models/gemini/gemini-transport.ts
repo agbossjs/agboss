@@ -1,5 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { apiErrorOf } from "./gemini-api.js";
+import { apiErrorOf, INVALID_KEY } from "./gemini-api.js";
 import { modelIdOf } from "./gemini-capabilities.js";
 
 /**
@@ -16,6 +16,8 @@ export interface GeminiAuth {
   }>;
   /** Told the credential the API refused (401): a source of short-lived tokens drops it. Absent: a key is not renewed. */
   readonly refused?: (credential: string) => void;
+  /** Told the key the API said is not valid, whatever the status (AI Studio's is a 400): its secret is fetched again (#1619). */
+  readonly keyRefused?: (credential: string) => void;
 }
 
 /** The pieces of the endpoint and the connection a transport is made of. */
@@ -79,8 +81,13 @@ export class GeminiTransport {
     return { response, credential };
   }
 
-  async #checked({ response }: { readonly response: Response }): Promise<Response> {
-    if (response.ok) return response;
-    throw await apiErrorOf(response);
+  async #checked(sent: {
+    readonly response: Response;
+    readonly credential: string;
+  }): Promise<Response> {
+    if (sent.response.ok) return sent.response;
+    const error = await apiErrorOf(sent.response);
+    if (error.code === INVALID_KEY) this.parts.auth.keyRefused?.(sent.credential);
+    throw error;
   }
 }

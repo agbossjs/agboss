@@ -40,6 +40,11 @@ export interface ProviderConnection {
   readonly send: ProviderFetch;
   /** `fetch` with the provider's timeout, retry policy and circuit breaker. */
   readonly fetch: typeof fetch;
+  /**
+   * The driver read in an answer that `credential` was refused, where no status says so (Google's 400s): a secret a cloud store
+   * rotates is fetched again (#1619). A 401 is told by the transport itself.
+   */
+  readonly credentialRefused?: (credential: string) => void;
 }
 
 /** A chat model request: the settings with reasoning and caching resolved over the provider's own. */

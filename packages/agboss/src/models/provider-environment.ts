@@ -155,6 +155,12 @@ export function providerKeyOf(
   return isDriverOptions(options) ? driverKeyOf(options, source, required) : undefined;
 }
 
+/** A secret of a driver, and whether it is in one of its headers rather than what the driver authenticates with. */
+export interface LiveSecret {
+  readonly secret: Secret;
+  readonly isHeader: boolean;
+}
+
 /**
  * Every `Secret` of the provider's driver — its key, its further secrets and the secrets in its headers — which a cloud store
  * may rotate (#1619); none for a provider without a driver. One that is unset is left out.
@@ -162,7 +168,7 @@ export function providerKeyOf(
 export function providerLiveSecretsOf(
   options: KeptModelProviderOptions,
   source: ProviderSettingSource,
-): readonly Secret[] {
+): readonly LiveSecret[] {
   if (!isDriverOptions(options)) return [];
   const settings = options.driver.settings as {
     readonly apiKey?: unknown;
@@ -181,7 +187,9 @@ export function providerLiveSecretsOf(
   return named.flatMap(([setting, reference]) => {
     try {
       const value = driverSettingOf(options, setting, reference, source);
-      return value instanceof Secret ? [value] : [];
+      return value instanceof Secret
+        ? [{ secret: value, isHeader: setting.startsWith("headers.") }]
+        : [];
     } catch {
       return [];
     }

@@ -6,7 +6,13 @@ import { throwIfAny } from "./application-errors.js";
 import type { AssembledApplication } from "./assemble.js";
 import { referencesOf, type Reference } from "./referenced-variables.js";
 import type { SecretRef } from "../environments/env-ref.js";
-import { coordinateOf, placeOf, placeTextOf } from "./secret-coordinates.js";
+import {
+  coordinateOf,
+  isOneSecret,
+  isOneVersion,
+  placeTextOf,
+  variableOfBinding,
+} from "./secret-coordinates.js";
 import { VariableReference } from "../environments/variables.js";
 
 /**
@@ -61,7 +67,7 @@ const variableOf = (reference: Reference): string =>
 
 /**
  * The same, for what a store holds (#1619): a storage key and any other component's key bound to one place of one store — the
- * same store, secret id and JSON key, whatever the version — are one secret under two variable names, which
+ * same store, secret id and JSON key, whatever the version and however each is spelled (`isOneSecret`) — are one secret under two variable names, which
  * `[storage.secret-shared]` refuses as it refuses one variable: a model vendor would receive the key a checkpoint is sealed
  * under. A version is no difference: the pinned key of a storage is the floating key of a provider at one moment. Among the
  * storage's own keys it is one: a rollout holds `piiSecret` and `previousPiiSecret` in two versions of one secret.
@@ -75,17 +81,17 @@ function sharedPlaceViolations(
   const own = new Set(keys.map(([, variable]) => variable));
   const bound = assembled.secretBindings.map((keyed) => ({
     keyed,
-    variable: variableOfSecretRef(Reflect.get(keyed.contract, keyed.key) as SecretRef),
-    place: placeOf(keyed, values),
-    coordinate: coordinateOf(keyed, values),
+    variable: variableOfBinding(keyed),
   }));
   return keys.flatMap(([option, variable]) => {
     const held = bound.filter((one) => one.variable === variable);
     const other = bound.find(
       (one) =>
         one.variable !== variable &&
-        held.some((key) =>
-          own.has(one.variable) ? key.coordinate === one.coordinate : key.place === one.place,
+        held.some(
+          ({ keyed }) =>
+            isOneSecret(keyed, one.keyed, values) &&
+            (!own.has(one.variable) || isOneVersion(keyed, one.keyed)),
         ),
     );
     if (other === undefined) return [];
@@ -117,14 +123,14 @@ export function assertBindingsUnambiguous(assembled: AssembledApplication): void
   const bound = assembled.secretBindings;
   const byVariable = new Map<string, SecretKeyBinding[]>();
   for (const keyed of bound) {
-    const variable = variableOfSecretRef(Reflect.get(keyed.contract, keyed.key) as SecretRef);
+    const variable = variableOfBinding(keyed);
     byVariable.set(variable, [...(byVariable.get(variable) ?? []), keyed]);
   }
   const refs = new Set(bound.map((keyed) => Reflect.get(keyed.contract, keyed.key) as unknown));
   const others = referencesOf(assembled);
   for (const [variable, keyed] of byVariable) {
     const keys = keyed.map((one) => one.key).join(", ");
-    if (new Set(keyed.map((one) => coordinateOf(one))).size > 1)
+    if (new Set(keyed.map(coordinateOf)).size > 1)
       throw invalidValueError(
         variable + " is bound to two different secrets (" + keys + "): one variable is one secret",
       );

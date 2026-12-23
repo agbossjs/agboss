@@ -1,5 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { isRegionName } from "./bedrock-region.js";
+import { isRegionName } from "../../cloud/aws-region.js";
 import type { ProviderConnection } from "../handler.js";
 import { AwsCredentialSource, type ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
 import type { AwsAuth } from "../../cloud/auth-descriptors.js";

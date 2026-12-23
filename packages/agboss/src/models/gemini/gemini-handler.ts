@@ -30,6 +30,7 @@ function keyAuth(connection: ProviderConnection): GeminiAuth {
       const credential = secretOf(connection, "GeminiDriver", "API key");
       return Promise.resolve({ headers: { "x-goog-api-key": credential }, credential });
     },
+    keyRefused: (credential) => connection.credentialRefused?.(credential),
   };
 }
 
@@ -52,6 +53,7 @@ function bearerAuth(connection: ProviderConnection): GeminiAuth {
       tokenUrl: tokenUrlOf(connection.parameters?.tokenUrl, account.tokenUri),
       fetch: connection.fetch,
       clock: connection.clock,
+      keyRefused: () => connection.credentialRefused?.(key),
     });
     return { key, source };
   };

@@ -19,6 +19,8 @@ export {
   type SecretBindingTarget,
   type SecretFieldSelector,
   type SecretOverrides,
+  type SecretsOption,
+  type SecretsOptions,
 } from "./overrides.js";
 
 /**
