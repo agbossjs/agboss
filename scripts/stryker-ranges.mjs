@@ -1,11 +1,18 @@
 /** The Stryker ranges of `packages/agboss/stryker.config.mjs`: a part of a file found by name, not by a fixed line range. */
 
-/** The `files-pii` shard (#1269) of `stryker.config.mjs`: its tests and the files they kill. */
-export function filesPiiShard() {
+/** The `files` shard (#1269, split from `files-pii` in #1696) of `stryker.config.mjs`: the files for models. */
+export function filesShard() {
   return {
-    configFile: "vitest.mutation-files-pii.config.ts",
+    configFile: "vitest.mutation-files.config.ts",
+    mutate: ["src/files/*.ts"],
+  };
+}
+
+/** The `pii` shard (#1269, split from `files-pii` in #1696) of `stryker.config.mjs`: the PII key hierarchy and what it masks. */
+export function piiShard() {
+  return {
+    configFile: "vitest.mutation-pii.config.ts",
     mutate: [
-      "src/files/*.ts",
       // the keys and tokens; the hashing, the masking and the spend of the policies' model detectors, taken up by a search
       // and carried by a refusal; #1713: an embedding's placeholders (no token), what an action's model calls read through
       "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading}.ts",
