@@ -2,7 +2,7 @@
 // Every socket write that waits for `drain` writes bytes (#1252, after #1232 / #1140). On Node 24 a
 // writer that writes a long non-ASCII *string* the socket did not take whole and then waits for
 // `drain` can wait for ever: the event is never emitted. Only such a writer stalls (`res.end(string)`
-// and a write that never waits deliver). The one drain-waiting writer of the repository is `writeSse`
+// and a write that never waits deliver). The one writer of the repository that waits for it is `writeSse`
 // (`packages/agboss/src/a2a/server/a2a-sse-write.ts`), which writes `Buffer.from(chunk)`.
 //   - a listener for `drain` (`on` / `once` / `addListener` / `events.once(x, "drain")`) in any other
 //     file → fail: send through `writeSse`, or write bytes and extend ALLOWED with the file;
@@ -12,7 +12,12 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 /** The files that wait for `drain`, relative to the repository root. */
-export const ALLOWED = new Set(["packages/agboss/src/a2a/server/a2a-sse-write.ts"]);
+export const ALLOWED = new Set([
+  "packages/agboss/src/a2a/server/a2a-sse-write.ts",
+  // #1617: relays the `drain` of its in-memory socket to the response and writes nothing itself; that socket takes every
+  // write whole, a string as bytes (`tests/http/app-fetch-bridge.test.ts` pipes long non-ASCII strings through it)
+  "packages/agboss/src/http/app-fetch-bridge.ts",
+]);
 
 const SELF = "scripts/check-drain-bytes.mjs";
 const DIRS = ["packages", "examples", "scripts", "tests"];
