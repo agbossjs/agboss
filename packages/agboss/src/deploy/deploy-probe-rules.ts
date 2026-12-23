@@ -10,7 +10,7 @@ import {
 } from "./deploy-model.js";
 
 interface ProbeRule {
-  readonly name: "liveness" | "readiness";
+  readonly name: "liveness" | "readiness" | "startup";
   readonly paths: readonly string[];
   /** What goes wrong without it. */
   readonly without: string;
@@ -27,9 +27,15 @@ const READINESS: ProbeRule = {
   without: "an instance that is stopping or busy goes on getting requests",
 };
 
+const STARTUP: ProbeRule = {
+  name: "startup",
+  paths: [...LIVENESS_PATHS, ...READINESS_PATHS],
+  without: "",
+};
+
 /**
  * One probe of a workload: missing is an error for a role callers reach over HTTP and a warning for a worker; a path the
- * adapter does not answer is an error; a probe that is no `httpGet` is a warning, since what it asks is not known.
+ * adapter does not answer is an error; a probe that is no `httpGet`, or asks a port that is not known, is unverified.
  */
 function problemOf(
   unit: DeployUnit,
@@ -44,12 +50,13 @@ function problemOf(
       file,
       message: `${unit.name} has no ${name} probe: ${without}`,
     };
-  if (probe.path === undefined)
+  const unsure = probe.path === undefined ? "asks no HTTP path" : probe.elsewhere;
+  if (probe.path === undefined || unsure !== undefined)
     return {
       code: "deploy.probe-not-checked",
-      severity: DeploySeverity.Warning,
+      severity: DeploySeverity.Unverified,
       file,
-      message: `${unit.name}'s ${name} probe asks no HTTP path: whether the application answers it is not checked`,
+      message: `${unit.name}'s ${name} probe ${unsure ?? ""}: whether the application answers it is not checked`,
     };
   if (paths.includes(probe.path)) return undefined;
   return {
@@ -65,6 +72,7 @@ export function probeProblems(unit: DeployUnit): readonly DeployProblem[] {
   const found = [
     problemOf(unit, unit.liveness, LIVENESS),
     unit.target === DeployTarget.Ecs ? undefined : problemOf(unit, unit.readiness, READINESS),
+    unit.startup === undefined ? undefined : problemOf(unit, unit.startup, STARTUP),
   ];
   return found.flatMap((problem) => problem ?? []);
 }

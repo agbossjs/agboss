@@ -1,8 +1,10 @@
+import { noteUnchecked } from "./deploy-kinds.js";
 import { DeploySeverity, type DeployProblem, type DeployUnit } from "./deploy-model.js";
 import { at, Reading, textAt } from "./deploy-read.js";
 import { scaleBoundsOf, scaledUnit, strayBounds, type ScaleBounds } from "./deploy-scaling.js";
 import { cloudRunUnit, ecsUnit } from "./deploy-units-cloud.js";
 import { kubernetesUnit, nameOf } from "./deploy-units.js";
+import { ROLLOUT_FILE, type GeneratedFile } from "./generate-types.js";
 import { readManifests, type Parsed } from "./manifest-read.js";
 
 /** A manifest file as the CLI read it. */
@@ -10,6 +12,12 @@ export interface ManifestFile {
   readonly path: string;
   readonly text: string;
 }
+
+/** The generated files that are manifests: all but the text on how they are released. */
+export const manifestsOf = (files: readonly GeneratedFile[]): readonly ManifestFile[] =>
+  files
+    .filter(({ path }) => path !== ROLLOUT_FILE)
+    .map(({ path, content }) => ({ path, text: content }));
 
 export interface ReadDeployment {
   readonly units: readonly DeployUnit[];
@@ -24,18 +32,7 @@ function flattened(document: Parsed): readonly Parsed[] {
     : [document];
 }
 
-/** Where the other kinds that run pods (a `DaemonSet`, a `CronJob`, a `Pod`, an operator's own) keep their containers. */
-const POD_SPECS = [
-  ["spec"],
-  ["spec", "template", "spec"],
-  ["spec", "jobTemplate", "spec", "template", "spec"],
-  ["spec", "template", "spec", "template", "spec"],
-] as const;
-
-const runsPods = (document: Parsed): boolean =>
-  POD_SPECS.some((path) => at(document, ...path, "containers") !== undefined);
-
-/** What one document of a file is: a workload, an autoscaler, or neither — said when it runs containers nobody checks. */
+/** What one document of a file is: a workload, an autoscaler, or neither — said, unless its kind is known to be inert. */
 function readDocument(document: Parsed, reading: Reading): DeployUnit | ScaleBounds | undefined {
   const known = reading.problems.length;
   const found =
@@ -44,15 +41,7 @@ function readDocument(document: Parsed, reading: Reading): DeployUnit | ScaleBou
     ecsUnit(document, reading) ??
     scaleBoundsOf(document, reading);
   if (found !== undefined || reading.problems.length > known) return found;
-  const kind = textAt(document, "kind");
-  if (kind === undefined || runsPods(document))
-    reading.note(
-      "deploy.workload-not-checked",
-      DeploySeverity.Warning,
-      kind === undefined
-        ? `a document of ${reading.file} has no kind and is no ECS task definition: it is not checked`
-        : `${kind} ${nameOf(document)} runs containers and is not checked`,
-    );
+  noteUnchecked(document, nameOf(document), reading);
   return undefined;
 }
 
@@ -84,10 +73,18 @@ export function readDeployment(files: readonly ManifestFile[]): ReadDeployment {
   // an autoscaler may sit in a file of its own
   const bounds = found.flatMap((one) => (isUnit(one) ? [] : [one]));
   const units = found.filter(isUnit).map((unit) => scaledUnit(unit, bounds));
+  for (const { replicasUnknown, file } of units)
+    if (replicasUnknown !== undefined)
+      problems.push({
+        code: "deploy.replicas-not-verified",
+        severity: DeploySeverity.Unverified,
+        file,
+        message: replicasUnknown,
+      });
   for (const { file, target } of strayBounds(bounds, units))
     problems.push({
       code: "deploy.workload-not-checked",
-      severity: DeploySeverity.Warning,
+      severity: DeploySeverity.Unverified,
       file,
       message: `an autoscaler scales ${target}, which is in none of the manifests: its replicas are not counted`,
     });

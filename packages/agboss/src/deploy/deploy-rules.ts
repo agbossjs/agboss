@@ -36,10 +36,12 @@ const windowOf = (probe: DeployProbe): number => probe.periodSeconds * probe.fai
 
 const graceTooShort: Rule = (unit, facts) => {
   const needs = graceSecondsOf(unit.preStopSeconds, facts);
-  if (unit.graceSeconds === undefined || unit.graceSeconds >= needs) return undefined;
+  const restart = unit.liveness?.graceSeconds;
+  const given = Math.min(unit.graceSeconds ?? Infinity, restart ?? Infinity);
+  if (given >= needs) return undefined;
   return {
     code: "deploy.grace-period-too-short",
-    message: `${unit.name} gives ${String(unit.graceSeconds)} s to stop; it needs ${String(needs)} s: ${String(unit.preStopSeconds)} s before the signal, ${stopPartsOf(facts)} and ${String(GRACE_MARGIN_SECONDS)} s to exit`,
+    message: `${unit.name} gives ${String(given)} s to stop${given === restart ? " when its liveness probe fails" : ""}; it needs ${String(needs)} s: ${String(unit.preStopSeconds)} s before the signal, ${stopPartsOf(facts)} and ${String(GRACE_MARGIN_SECONDS)} s to exit`,
   };
 };
 
@@ -107,7 +109,23 @@ export function unitProblems(units: readonly DeployUnit[], facts: DeployFacts): 
   ]);
 }
 
-/** R6: every replica's pool, at the most replicas the manifests allow, and the migration's, under `max_connections`. */
+const mostOf = (unit: DeployUnit): number => unit.maxReplicas ?? unit.minReplicas ?? 1;
+
+/** The pods an update starts beside those of `unit`, at its most replicas; Kubernetes rounds a part of one up. */
+function surgeOf(unit: DeployUnit): number {
+  if (unit.surge === undefined) return 0;
+  return "pods" in unit.surge
+    ? unit.surge.pods
+    : Math.ceil((mostOf(unit) * unit.surge.percent) / 100);
+}
+
+const sumOf = (units: readonly DeployUnit[], count: (unit: DeployUnit) => number): number =>
+  units.reduce((sum, unit) => sum + count(unit), 0);
+
+/**
+ * R6: every replica's pool, at the most replicas the manifests allow, under `max_connections` — and beside them the migration's, or the
+ * pods an update starts before it stops the old ones, whichever are more: the migration has ended when the update begins.
+ */
 export function connectionProblems(
   units: readonly DeployUnit[],
   facts: DeployFacts,
@@ -115,17 +133,16 @@ export function connectionProblems(
 ): DeployProblem[] {
   const limit = options.maxDbConnections;
   if (limit === undefined || facts.backend === undefined || facts.backend === "sqlite") return [];
-  const total = units.reduce(
-    (sum, unit) => sum + (unit.maxReplicas ?? unit.minReplicas ?? 1) * facts.poolSize,
-    0,
-  );
+  const serving = units.filter(isServing);
+  const beside = Math.max(units.length - serving.length, sumOf(serving, surgeOf));
+  const total = (sumOf(serving, mostOf) + beside) * facts.poolSize;
   if (total < limit) return [];
   return [
     {
       code: "deploy.connection-budget-exceeded",
       severity: DeploySeverity.Error,
       file: units[0]?.file ?? "",
-      message: `at their most the workloads and the migration hold ${String(total)} connections (${String(facts.poolSize)} per instance); the database allows ${String(limit)}`,
+      message: `at their most the workloads, with the migration or the pods of an update beside them, hold ${String(total)} connections (${String(facts.poolSize)} per instance); the database allows ${String(limit)}`,
     },
   ];
 }

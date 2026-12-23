@@ -31,7 +31,11 @@ export function scaleBoundsOf(document: Parsed, reading: Reading): ScaleBounds |
   return {
     file: reading.file,
     target: `${reading.text(document, "spec", "scaleTargetRef", "kind") ?? "Deployment"}/${name}`,
-    min: reading.count(document, "spec", scaler.min) ?? scaler.rest,
+    // idleReplicaCount is where KEDA rests with no trigger active, whatever the minimum of an active one
+    min: Math.min(
+      reading.count(document, "spec", scaler.min) ?? scaler.rest,
+      reading.count(document, "spec", "idleReplicaCount") ?? Infinity,
+    ),
     max,
   };
 }
@@ -51,6 +55,7 @@ export function scaledUnit(unit: DeployUnit, bounds: readonly ScaleBounds[]): De
   if (own.length === 0) return unit;
   return {
     ...unit,
+    replicasUnknown: undefined,
     minReplicas: Math.min(...own.map(({ min }) => min)),
     maxReplicas: Math.max(...own.map(({ max }) => max)),
   };

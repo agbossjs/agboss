@@ -199,3 +199,24 @@ describe("#1617: the YAML of the manifests", () => {
     expect(read.problem).toBeTypeOf("string");
   });
 });
+
+describe("#1617: the size of a manifest", () => {
+  it("a map of 100,000 keys is read, a key given twice at its end found", () => {
+    const keys = Array.from({ length: 100_000 }, (_, i) => `k${String(i)}: 1`).join("\n");
+    expect(Object.keys(readManifests(keys).documents[0] ?? {})).toHaveLength(100_000);
+    expect(readManifests(`${keys}\nk7: 2\n`).problem).toContain("k7 is given twice");
+  }, 30_000);
+
+  it("a text over 4 MiB is refused before it is parsed", () => {
+    const mebibytes = (size: number) => `# ${"x".repeat(size * 1024 * 1024 - 2)}`;
+    expect(readManifests(mebibytes(4))).toEqual({ documents: [] });
+    expect(readManifests(`${mebibytes(4)}x`).problem).toContain("longer than 4 MiB");
+  });
+
+  it("a key twice in an inner map, or as a number and its text, is found; several merges are not one key", () => {
+    expect(readManifests("a: { b: 1, c: { d: 1, d: 2 } }").problem).toContain("d is given twice");
+    expect(readManifests('1: a\n"1": b').problem).toContain("1 is given twice");
+    const merged = "x: &x { a: 1 }\ny: &y { b: 2 }\nz:\n  <<: *x\n  <<: *y\n";
+    expect(readManifests(merged).documents[0]).toMatchObject({ z: { a: 1, b: 2 } });
+  });
+});

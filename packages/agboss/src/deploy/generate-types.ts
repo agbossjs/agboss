@@ -27,7 +27,7 @@ export interface GeneratedFile {
 export interface GeneratedDeployment {
   readonly files: readonly GeneratedFile[];
   readonly warnings: readonly string[];
-  /** Why nothing is written: an application whose name no platform takes. */
+  /** Why nothing is written: an application whose name the platform does not take, or a database it cannot put on a volume. */
   readonly problems: readonly DeployProblem[];
 }
 
@@ -41,7 +41,12 @@ export type WorkloadWriter = (
 /** The command a rollout's one-shot runs before the new build takes traffic. */
 export const MIGRATE_COMMAND: readonly string[] = ["agboss", "db", "migrate", "--online-only"];
 
+/** How the files are released, for the person who does it; no manifest. */
+export const ROLLOUT_FILE = "ROLLOUT.md";
+
 export const ROLE_LABEL = "agboss.dev/role";
+/** The role on Cloud Run, whose label keys are Google's: lower case letters, digits, `_` and `-` alone. */
+export const CLOUD_RUN_ROLE_LABEL = "agboss-role";
 export const MIN_REPLICAS_LABEL = "agboss.dev/min-replicas";
 export const MAX_REPLICAS_LABEL = "agboss.dev/max-replicas";
 

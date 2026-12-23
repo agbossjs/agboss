@@ -23,7 +23,7 @@ describe("#1617: the codes of agboss deploy", () => {
     expect(DEPLOY_CODES.map(({ code }) => code).sort()).toEqual([...codes].sort());
   });
 
-  it("each says what it means and what to do; only a path and a kept file are not the language's", () => {
+  it("each says what it means and what to do; what is not verified, a path and a kept file are not the language's", () => {
     for (const { code, means, fix } of DEPLOY_CODES) {
       expect(means.length, code).toBeGreaterThan(20);
       expect(fix?.length ?? 0, code).toBeGreaterThan(10);
@@ -31,6 +31,14 @@ describe("#1617: the codes of agboss deploy", () => {
     expect(
       DEPLOY_CODES.filter(({ kind }) => kind !== "language").map(({ code, kind }) => [code, kind]),
     ).toEqual([
+      ["deploy.workload-not-checked", "unverified"],
+      ["deploy.pre-stop-not-timed", "unverified"],
+      ["deploy.probe-not-checked", "unverified"],
+      ["deploy.sqlite-path-unknown", "unverified"],
+      ["deploy.role-not-verified", "unverified"],
+      ["deploy.replicas-not-verified", "unverified"],
+      ["deploy.grace-not-verified", "unverified"],
+      ["deploy.overrides-not-applied", "unverified"],
       ["deploy.path-not-found", "usage"],
       ["deploy.output-exists", "conflict"],
     ]);

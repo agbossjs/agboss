@@ -5,6 +5,7 @@ import {
   DeploySeverity,
   DeployTarget,
   generateDeployment,
+  manifestsOf,
   readDeployment,
   type DeployFacts,
   type DeployProblem,
@@ -38,18 +39,45 @@ async function factsOfApplication(context: CommandContext): Promise<DeployFacts>
 
 const lineOf = (problem: DeployProblem): string => `[${problem.code}] ${problem.message}`;
 
-const failureOf = (problems: readonly DeployProblem[], where: string): CliError => {
-  const [first] = problems;
-  return new CliError("language", first?.code ?? "deploy.failed", first?.message ?? where, {
-    details: { problems: problems.map(({ code, file }) => ({ code, file })) },
-  });
+const isError = ({ severity }: DeployProblem): boolean => severity === DeploySeverity.Error;
+const isUnverified = ({ severity }: DeployProblem): boolean =>
+  severity === DeploySeverity.Unverified;
+const isWarning = ({ severity }: DeployProblem): boolean => severity === DeploySeverity.Warning;
+
+/** Why the manifests are no pass: a rule that is broken (exit 3) before a point that is not established (exit 9); `undefined` for a pass. */
+function failureOf(problems: readonly DeployProblem[]): CliError | undefined {
+  const broken = problems.filter(isError);
+  const open = problems.filter(isUnverified);
+  const [first] = [...broken, ...open];
+  if (first === undefined) return undefined;
+  const advice = {
+    details: { problems: [...broken, ...open].map(({ code, file }) => ({ code, file })) },
+  };
+  return broken.length > 0
+    ? new CliError("language", first.code, first.message, advice)
+    : new CliError(
+        "unverified",
+        first.code,
+        `no rule is broken, but ${String(open.length)} point(s) are not verified: ${first.message}`,
+        advice,
+      );
+}
+
+const verdictOf = (problems: readonly DeployProblem[]): "agrees" | "unverified" | "broken" => {
+  if (problems.some(isError)) return "broken";
+  return problems.some(isUnverified) ? "unverified" : "agrees";
 };
 
-const isError = ({ severity }: DeployProblem): boolean => severity === DeploySeverity.Error;
+/** Prints what keeps the manifests from a pass, a line for each. */
+function sayProblems(context: CommandContext, problems: readonly DeployProblem[]): void {
+  for (const problem of problems.filter(isError)) context.say(lineOf(problem));
+  for (const problem of problems.filter(isUnverified))
+    context.say(`not verified: ${lineOf(problem)}`);
+}
 
 /** What the generated manifests break, or leave unchecked: every rule but the Cloud Run grace, which a manifest cannot satisfy for the application. */
 function problemsOf(files: readonly GeneratedFile[], facts: DeployFacts): readonly DeployProblem[] {
-  const read = readDeployment(files.map(({ path, content }) => ({ path, text: content })));
+  const read = readDeployment(manifestsOf(files));
   return [...read.problems, ...checkDeployment(read.units, facts)].filter(
     (problem) => problem.code !== "deploy.cloud-run-grace-exceeded",
   );
@@ -66,10 +94,10 @@ async function generate(context: CommandContext): Promise<CommandOutcome> {
   const request = deployRequestOf(context, facts);
   const { files, warnings, problems: unusable } = generateDeployment(facts, request);
   const problems = unusable.length > 0 ? unusable : problemsOf(files, facts);
-  const refused = problems.filter(isError);
-  if (refused.length > 0) {
-    for (const problem of refused) context.say(lineOf(problem));
-    throw failureOf(refused, "the manifests break a rule");
+  const refused = failureOf(problems);
+  if (refused !== undefined) {
+    sayProblems(context, problems);
+    throw refused;
   }
   const written = delivered(context, files);
   const output = textOption(context.values, "output") ?? "";
@@ -89,7 +117,7 @@ const folderProblem =
   (given: string) =>
   (folder: string): DeployProblem => ({
     code: "deploy.workload-not-checked",
-    severity: DeploySeverity.Warning,
+    severity: DeploySeverity.Unverified,
     file: join(given, folder),
     message: `${join(given, folder)} is a folder of its own, whose manifests are not read: check it by its path`,
   });
@@ -111,19 +139,20 @@ export async function deploymentVerdict(
         limit === undefined ? undefined : countOption(context, "max-db-connections", 1, 1),
     }),
   ];
-  const errors = problems.filter(isError);
-  const warnings = problems.filter((problem) => !isError(problem)).map(lineOf);
-  for (const problem of errors) context.say(lineOf(problem));
+  const failure = failureOf(problems);
+  const warnings = problems.filter(isWarning).map(lineOf);
+  sayProblems(context, problems);
   const result = {
     path: given,
+    verdict: verdictOf(problems),
     workloads: read.units.map(({ name, role }) => ({ name, role })),
     problems,
   };
-  if (errors.length > 0) return { result, warnings, failure: failureOf(errors, given) };
+  if (failure !== undefined) return { result, warnings, failure };
   context.say(
     warnings.length === 0
       ? `the manifests in ${given} agree with the application`
-      : `what was checked in ${given} agrees with the application; ${String(warnings.length)} warning(s) say what was not`,
+      : `the manifests in ${given} agree with the application; ${String(warnings.length)} warning(s)`,
   );
   return { result, warnings };
 }

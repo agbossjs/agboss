@@ -37,7 +37,7 @@ kind: ${kind}
 metadata:
   name: ${name}
 spec:
-${spec}  template:
+${spec.includes("replicas") ? "" : "  replicas: 1\n"}${spec}  template:
     spec:
 ${pod.includes("terminationGrace") ? "" : "      terminationGracePeriodSeconds: 60\n"}${pod}      containers:
 ${containers}        - name: app
@@ -66,7 +66,7 @@ describe("#1617: autoscalers", () => {
     expect(check(text).units[0]).toMatchObject({ minReplicas: 1, maxReplicas: 50 });
     const { problems, codes } = check(text, FACTS, { maxDbConnections: 100 });
     expect(codes).toEqual(["deploy.connection-budget-exceeded"]);
-    expect(problems[0]?.message).toContain("500 connections");
+    expect(problems[0]?.message).toContain("630 connections");
     expect(check(text, SQLITE).codes).toContain("deploy.sqlite-shared-across-pods");
   });
 
@@ -99,7 +99,7 @@ describe("#1617: autoscalers", () => {
     const { units, problems } = check(text);
 
     expect(units[0]?.maxReplicas).toBe(1);
-    expect(severities(problems)).toEqual(["warning deploy.workload-not-checked"]);
+    expect(severities(problems)).toEqual(["unverified deploy.workload-not-checked"]);
     expect(problems[0]?.message).toContain("StatefulSet/orders");
     expect(problems[0]?.file).toBe("x.yaml");
   });
@@ -152,7 +152,7 @@ describe("#1617: the time before the signal", () => {
   ])("%s cannot be timed, and is said", (_name, hook) => {
     const { units, problems } = withHook(hook);
     expect(units[0]?.preStopSeconds).toBe(0);
-    expect(severities(problems)).toEqual(["warning deploy.pre-stop-not-timed"]);
+    expect(severities(problems)).toEqual(["unverified deploy.pre-stop-not-timed"]);
   });
 
   it("a native sleep that is no number is a problem", () => {
@@ -181,7 +181,10 @@ describe("#1617: values by their type", () => {
   });
 
   it("a key with nothing after it is one not given, as the platform reads it; zero is zero", () => {
-    expect(check(workload({ spec: "  replicas:\n" })).units[0]?.minReplicas).toBe(1);
+    expect(check(workload({ spec: "  replicas:\n" }))).toMatchObject({
+      units: [{ minReplicas: 1 }],
+      codes: ["deploy.replicas-not-verified"],
+    });
     expect(check(workload({ spec: "  replicas: 0\n" })).units[0]?.minReplicas).toBe(0);
   });
 
@@ -274,7 +277,7 @@ describe("#1617: every workload and container", () => {
       );
       const { problems, codes } = check(text);
       expect(codes).toEqual([
-        "deploy.workload-not-checked",
+        "deploy.container-not-checked",
         "deploy.liveness-shorter-than-takeover",
         "deploy.probe-path-mismatch",
       ]);
@@ -324,7 +327,9 @@ describe("#1617: every workload and container", () => {
 
   it("the migration is a Job that runs migrate or is labelled so; its pool counts, another Job's does not", () => {
     const total = (text: string) =>
-      check(`${workload()}---\n${text}`, FACTS, { maxDbConnections: 20 }).codes;
+      check(`${workload({ spec: "  strategy: { type: Recreate }\n" })}---\n${text}`, FACTS, {
+        maxDbConnections: 20,
+      }).codes;
     expect(total(job("agboss, db, migrate"))).toEqual(["deploy.connection-budget-exceeded"]);
     expect(total(job("./up.sh", ", labels: { agboss.dev/role: migrate }"))).toEqual([
       "deploy.connection-budget-exceeded",
@@ -337,18 +342,18 @@ describe("#1617: every workload and container", () => {
     ["CronJob", "{ jobTemplate: { spec: { template: { spec: { containers: [{ name: a }] } } } } }"],
     ["Pod", "{ containers: [{ name: a }] }"],
     ["Rollout", "{ template: { spec: { containers: [{ name: a }] } } }"],
-  ])("a %s runs containers nobody checks: a warning", (kind, spec) => {
+  ])("a %s runs containers nobody checks: the deployment is not verified", (kind, spec) => {
     const { problems } = check(
       `${workload()}---\nkind: ${kind}\nmetadata: { name: other }\nspec: ${spec}\n`,
     );
-    expect(severities(problems)).toEqual(["warning deploy.workload-not-checked"]);
+    expect(severities(problems)).toEqual(["unverified deploy.workload-not-checked"]);
     expect(problems[0]?.message).toBe(`${kind} other runs containers and is not checked`);
   });
 
   it("a kind that runs nothing is silent, and a document with no kind is said", () => {
     expect(check(`${workload()}---\nkind: ConfigMap\ndata: { a: b }\n`).codes).toEqual([]);
     const { problems } = check(`${workload()}---\nreplicaCount: 3\n`);
-    expect(severities(problems)).toEqual(["warning deploy.workload-not-checked"]);
+    expect(severities(problems)).toEqual(["unverified deploy.workload-not-checked"]);
     expect(problems[0]?.message).toContain("has no kind");
   });
 
@@ -378,8 +383,7 @@ describe("#1617: the role", () => {
     return [units[0]?.role, ...codes];
   };
 
-  it("is the label's, else --role's in either spelling, else every duty", () => {
-    expect(roleOf("[]", "ingress")).toEqual(["ingress"]);
+  it("is --role's in either spelling, else every duty; a label may say the same", () => {
     expect(roleOf("[serve, --role, worker]")).toEqual(["worker"]);
     expect(roleOf("[--role=worker]")).toEqual(["worker"]);
     expect(roleOf("[worker]")).toEqual(["all"]);
@@ -432,12 +436,12 @@ describe("#1617: probes", () => {
 
   it("[deploy.probe-not-checked]: a probe that is no httpGet is said", () => {
     const tcp = "          livenessProbe: { tcpSocket: { port: 8080 }, failureThreshold: 9 }\n";
-    expect(probed(`${tcp}${READY}`)).toEqual(["warning deploy.probe-not-checked"]);
+    expect(probed(`${tcp}${READY}`)).toEqual(["unverified deploy.probe-not-checked"]);
   });
 
   it("an ECS task has no readiness probe to miss, and a health check it can", () => {
     const { problems } = check(
-      '{"family":"t","containerDefinitions":[{"name":"app","stopTimeout":60}]}',
+      '{"family":"t","tags":[{"key":"agboss.dev/min-replicas","value":"1"},{"key":"agboss.dev/max-replicas","value":"1"}],"containerDefinitions":[{"name":"app","stopTimeout":60}]}',
     );
     expect(problems.map(({ message }) => message)).toEqual([
       "t has no liveness probe: an instance that hangs is never restarted",
@@ -492,17 +496,17 @@ describe("#1617: SQLite and its volume", () => {
     expect(found(env("value: /var/lib/orders/../a.db"), facts)).toEqual([
       "error deploy.sqlite-without-volume",
     ]);
-    for (const [value, text] of [
-      ["valueFrom: { secretKeyRef: { name: s, key: k } }", "gives no value of ORDERS_DB"],
-      ["value: a.db", "its path (a.db) is relative"],
-    ] as const) {
+    for (const value of [
+      "valueFrom: { secretKeyRef: { name: s, key: k } }",
+      'value: "$(FOLDER)/a.db"',
+    ]) {
       const { problems } = check(workload(env(value)), facts);
-      expect(severities(problems)).toEqual(["warning deploy.sqlite-path-unknown"]);
-      expect(problems[0]?.message).toContain(text);
+      expect(severities(problems)).toEqual(["unverified deploy.sqlite-path-unknown"]);
+      expect(problems[0]?.message).toContain("gives no value of ORDERS_DB");
     }
     expect(
       found({ spec: RECREATE, pod: CLAIM, container: MOUNT }, { ...SQLITE, sqliteFile: undefined }),
-    ).toEqual(["warning deploy.sqlite-path-unknown"]);
+    ).toEqual(["unverified deploy.sqlite-path-unknown"]);
   });
 
   it("a shared database needs no volume", () => {

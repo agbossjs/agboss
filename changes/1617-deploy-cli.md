@@ -8,5 +8,6 @@ written offline from what it declares — the grace period is the pre-stop wait 
 the liveness window (90 s) is longer than the 60 s a lease takes to be taken over, the probes are the paths `@agboss/core/http` answers —, as one workload (`unified`) or an `ingress`
 and a `worker` (`split`), with the `agboss db migrate --online-only` Job that runs before a rollout, named for its release. A SQLite application gets a `PersistentVolumeClaim` on
 Kubernetes and is refused on Cloud Run and ECS, which keep no file. `check` proves any manifests, hand-written ones too (`Deployment`, `StatefulSet`, `List`, `ScaledObject`,
-`HorizontalPodAutoscaler`, Cloud Run, ECS), exit 3 with the `[deploy.*]` code of what is wrong; a file or a value it cannot read is an error, and what it cannot check (another container
-or kind, a `preStop` script, a probe that is no `httpGet`) a warning, never a silent pass. The KEDA `ScaledObject` and its wake query are not written yet (a follow-up of #786).
+`HorizontalPodAutoscaler`, Cloud Run, ECS), exit 3 with the `[deploy.*]` code of what is wrong. Exit 0 is only for manifests it understood: a role that only a label says, a replica count, a grace period
+or a place of the SQLite file that the manifests leave open, a `Kustomization` or a kind it does not know is `unverified`, the new **exit code 9**. `generate` also writes `ROLLOUT.md`, the
+commands that run the migration to its end before the workloads, and what to do when it fails. The KEDA `ScaledObject` and its wake query are not written yet (a follow-up of #786).

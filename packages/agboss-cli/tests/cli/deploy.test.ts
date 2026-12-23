@@ -56,8 +56,8 @@ describe("#1617 AC2: agboss deploy generate", () => {
       const drain = ["--drain-timeout", "3"];
       const made = await shared("generate", "--target", target, "--output", dir, ...drain);
       expect(made.code).toBe(0);
-      expect(made.body.result?.files).toEqual([file, job]);
-      expect(readdirSync(dir)).toEqual([file, job]);
+      expect(made.body.result?.files).toEqual([file, job, "ROLLOUT.md"]);
+      expect(readdirSync(dir)).toEqual(["ROLLOUT.md", file, job]);
       const text = readFileSync(join(dir, file), "utf8");
       expect(file.endsWith(".json") ? JSON.parse(text) : parse(text)).toBeTypeOf("object");
       expect(made.body.warnings).toEqual([expect.stringContaining("no setting of the database")]);
@@ -223,7 +223,7 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
     expect([checked.code, checked.body.error?.code]).toEqual([3, "deploy.sqlite-without-volume"]);
   }, 60_000);
 
-  it("what is not checked is a warning, in both commands, and the closing line does not claim it agrees", async () => {
+  it("what is not verified is exit 9 in both commands, neither a pass nor a broken rule", async () => {
     const dir = dirOf();
     await generate("kubernetes", dir);
     mkdirSync(join(dir, "more.yaml"));
@@ -232,18 +232,29 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
       "kind: CronJob\nspec: { jobTemplate: { spec: { template: { spec: { containers: [{ name: a }] } } } } }\n",
     );
     const checked = await run(["deploy", "check", dir]);
-    expect(checked.code).toBe(0);
-    const unchecked = [
-      expect.stringContaining("CronJob CronJob runs containers and is not checked"),
-      expect.stringContaining("more.yaml is a folder of its own"),
-    ];
-    expect(checked.body.warnings).toEqual(unchecked);
+    expect(checked.code).toBe(9);
+    expect(checked.body).toMatchObject({
+      ok: false,
+      warnings: [],
+      error: { code: "deploy.workload-not-checked", exitCode: 9 },
+      result: { verdict: "unverified" },
+    });
+    expect(checked.body.error?.message).toContain("no rule is broken, but 2 point(s)");
     const viaCheck = await run(["check", "--deployment", dir]);
-    expect(viaCheck.code).toBe(0);
-    expect(viaCheck.body.warnings).toEqual(expect.arrayContaining(unchecked));
+    expect([viaCheck.code, viaCheck.body.error?.code]).toEqual([9, "deploy.workload-not-checked"]);
     const text = await agboss(["deploy", "check", dir, "--application", DESK], FLOW_PATTERNS);
-    expect(text.stdout).toContain("2 warning(s) say what was not");
-    expect(text.stdout).not.toContain("the manifests in");
+    expect(text.stdout).toContain(
+      "not verified: [deploy.workload-not-checked] CronJob CronJob runs containers",
+    );
+    expect(text.stdout).toContain("more.yaml is a folder of its own");
+    expect(text.stdout).not.toContain("agree with the application");
+    // a broken rule comes before what is not verified
+    edit(join(dir, "all-deployment.yaml"), (one) =>
+      one.replace("terminationGracePeriodSeconds: 50", "terminationGracePeriodSeconds: 5"),
+    );
+    const broken = await run(["deploy", "check", dir]);
+    expect([broken.code, broken.body.error?.code]).toEqual([3, "deploy.grace-period-too-short"]);
+    expect(broken.body.result).toMatchObject({ verdict: "broken" });
   }, 120_000);
 
   it("the connection budget needs a shared database: SQLite has none to exceed", async () => {

@@ -5,16 +5,19 @@ import { storageDriverOf } from "../storage/storage-driver.js";
 import type { Milliseconds } from "../units/index.js";
 import type { DeployFacts, SqliteFile } from "./deploy-model.js";
 
-/** The pool of an instance when the driver's settings say nothing. */
+/** The pool of an instance when the driver's settings say nothing: that of the SQL drivers, and of the MongoDB client. */
 export const DEFAULT_POOL_SIZE = 10;
+const MONGODB_POOL_SIZE = 100;
 
 const positiveInteger = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 
 type Settings = Readonly<Record<string, unknown>> | undefined;
 
-const poolSizeOf = (settings: Settings): number =>
-  positiveInteger(settings?.poolSize) ?? positiveInteger(settings?.max) ?? DEFAULT_POOL_SIZE;
+const poolSizeOf = (backend: string | undefined, settings: Settings): number =>
+  positiveInteger(settings?.poolSize) ??
+  positiveInteger(settings?.max) ??
+  (backend === "mongodb" ? MONGODB_POOL_SIZE : DEFAULT_POOL_SIZE);
 
 /** The file of a SQLite driver's settings: a temporary one is not asked for its path, which would make it. */
 function sqliteFileOf(settings: Settings): SqliteFile | undefined {
@@ -48,7 +51,7 @@ export function deployFactsOf(
     maxConcurrentSteps: assembled.maxConcurrentSteps,
     scaleToZero: assembled.deployment.scaleToZero,
     backend: driver?.backend,
-    poolSize: poolSizeOf(settings),
+    poolSize: poolSizeOf(driver?.backend, settings),
     sqliteFile: sqliteFileOf(settings),
   };
 }

@@ -56,7 +56,7 @@ export const DEPLOY_CODES: readonly CliCode[] = [
     ],
     [
       "deploy.manifest-unreadable",
-      "a manifest is not valid YAML 1.2 or JSON: a syntax error, a key given twice, an unknown tag, another version of YAML, or aliases expanded beyond the limit; nothing of the file is checked",
+      "a manifest is not valid YAML 1.2 or JSON: a syntax error, a key given twice, an unknown tag, another version of YAML, or aliases expanded beyond the limit, or a file over 4 MiB; nothing of the file is checked",
       "correct the file; render a template (Helm, Kustomize) before the check",
     ],
     [
@@ -65,24 +65,9 @@ export const DEPLOY_CODES: readonly CliCode[] = [
       "write the value with the type the platform takes; name the application's container app",
     ],
     [
-      "deploy.workload-not-checked",
-      "a warning: containers, a kind of workload, a folder or an autoscaler's target that no rule was held to",
-      "check it by hand, or give the manifest that holds it",
-    ],
-    [
-      "deploy.pre-stop-not-timed",
-      "a warning: a preStop hook that is not one sleep, whose time is not in the grace period the rule asks for",
-      "add the longest it takes to terminationGracePeriodSeconds, or use lifecycle.preStop.sleep",
-    ],
-    [
       "deploy.probe-missing",
       "a workload has no liveness or no readiness probe (a warning for a worker, which no caller reaches)",
       "httpGet /livez for liveness, /readyz for readiness",
-    ],
-    [
-      "deploy.probe-not-checked",
-      "a warning: a probe that asks no HTTP path (exec, tcpSocket, grpc), so whether the application answers it is not known",
-      "httpGet /livez or /readyz of the @agboss/core/http adapter",
     ],
     [
       "deploy.sqlite-without-volume",
@@ -95,19 +80,66 @@ export const DEPLOY_CODES: readonly CliCode[] = [
       "strategy.type: Recreate",
     ],
     [
-      "deploy.sqlite-path-unknown",
-      "a warning: the manifest mounts a persistent volume, but whether the SQLite file is on it is not known",
-      "an absolute path in the driver, or the value of the variable that names it in the container's env",
+      "deploy.sqlite-path-relative",
+      "the SQLite file is at a path relative to a working directory that is not known, so the volume may be mounted beside it",
+      "an absolute path in the driver (/data/agboss.db), or a variable that names it; workingDir in a manifest of your own",
+    ],
+    [
+      "deploy.container-not-checked",
+      "a warning: a container of another image beside the application, which no rule was held to",
+      "nothing, when it is a proxy or an agent; name the application's container app when it is the one",
     ],
     [
       "deploy.name-unusable",
-      "the application's name makes no name of a platform's object: it needs a Latin letter first and 52 characters at most",
+      "the application's name makes no name of a platform's object: it needs a Latin letter first and 52 characters at most (41 for Cloud Run)",
       "another @Application name",
     ],
     [
       "deploy.no-workload",
       "the path holds no workload that serves: no Deployment, StatefulSet, Cloud Run Service or WorkerPool, or ECS task definition",
       "pass the folder or the file of the manifests",
+    ],
+  ]),
+  ...of("unverified", [
+    [
+      "deploy.workload-not-checked",
+      "containers, a kind of document, a folder or an autoscaler's target that no rule was held to: it may be an instance of the application, or change one",
+      "check it by its own path, or give the manifest that holds it; a tool's own file (a kustomization, a patch, a chart's values) is rendered first",
+    ],
+    [
+      "deploy.pre-stop-not-timed",
+      "a preStop hook that is not one sleep: how long it takes, and so whether the grace period is enough, is not known",
+      "lifecycle.preStop.sleep, whose time is counted",
+    ],
+    [
+      "deploy.probe-not-checked",
+      "a probe that asks no HTTP path (exec, tcpSocket, grpc), another host, or a port the container does not name: whether the application answers it is not known",
+      "httpGet /livez or /readyz of the @agboss/core/http adapter, on a port of the container's ports",
+    ],
+    [
+      "deploy.sqlite-path-unknown",
+      "whether the SQLite file is on the persistent volume is not known: the manifest does not give the variable that names it, or a subPathExpr chooses the folder",
+      "an absolute path in the driver, or the value of the variable that names it in the container's env",
+    ],
+    [
+      "deploy.role-not-verified",
+      "the role of a workload is not known: only its label says it, or its command is a script whose last process is not plain; it is held to the rules of every role",
+      "--role <role> in the command or the arguments of the container",
+    ],
+    [
+      "deploy.replicas-not-verified",
+      "how many instances run is not in the manifests: a Deployment with no replicas and no autoscaler, an ECS definition without the tags of its count, a WorkerPool without its manual count",
+      "spec.replicas or the autoscaler; the tags agboss.dev/min-replicas and agboss.dev/max-replicas (ECS); run.googleapis.com/manualInstanceCount (Cloud Run)",
+    ],
+    [
+      "deploy.grace-not-verified",
+      "an ECS definition off Fargate gives no stopTimeout, so the setting of the host's agent decides how long an instance has to stop",
+      "stopTimeout in the container definition",
+    ],
+    [
+      "deploy.overrides-not-applied",
+      "a Kustomization, a HelmRelease or an Argo CD Application changes the manifests before they are applied: what was checked is not what will run",
+      "render it (kubectl kustomize, helm template) and check what it prints",
     ],
   ]),
   ...of("usage", [

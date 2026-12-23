@@ -19,9 +19,12 @@ export function writeEcs(
 ): GeneratedFile {
   const isMigration = workload.role === "migrate";
   const health = {
+    // node, which the image has to have: a slim or a distroless one has no curl, and a check that fails replaces a healthy task
     command: [
-      "CMD-SHELL",
-      `curl -f http://localhost:${String(DEPLOY_PORT)}${PROBES.livenessPath} || exit 1`,
+      "CMD",
+      "node",
+      "-e",
+      `fetch('http://localhost:${String(DEPLOY_PORT)}${PROBES.livenessPath}').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))`,
     ],
     interval: PROBES.livenessPeriod,
     timeout: PROBES.livenessTimeout,

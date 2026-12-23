@@ -2,13 +2,13 @@ import { ExecutionRole } from "../app/execution-role.js";
 import { DEPLOY_PORT, type DeployFacts } from "./deploy-model.js";
 import { PROBES } from "./generate-probes.js";
 import {
-  MAX_REPLICAS_LABEL,
+  CLOUD_RUN_ROLE_LABEL,
   MIGRATE_COMMAND,
-  ROLE_LABEL,
   type DeployRequest,
   type DeployWorkload,
   type GeneratedFile,
 } from "./generate-types.js";
+import { MIGRATION_FIRST } from "./generate-rollout.js";
 import { yamlOf } from "./yaml-emit.js";
 
 const probe = (path: string, period: number, threshold: number) => ({
@@ -21,7 +21,7 @@ const probe = (path: string, period: number, threshold: number) => ({
 const migrationJob = (request: DeployRequest, workload: DeployWorkload) => ({
   apiVersion: "run.googleapis.com/v1",
   kind: "Job",
-  metadata: { name: workload.name, labels: { [ROLE_LABEL]: workload.role } },
+  metadata: { name: workload.name, labels: { [CLOUD_RUN_ROLE_LABEL]: workload.role } },
   spec: {
     template: {
       spec: {
@@ -51,14 +51,17 @@ export function writeCloudRun(
   workload: DeployWorkload,
 ): GeneratedFile {
   if (workload.role === "migrate")
-    return { path: "migration-job.yaml", content: yamlOf(migrationJob(request, workload)) };
+    return {
+      path: "migration-job.yaml",
+      content: `${MIGRATION_FIRST}${yamlOf(migrationJob(request, workload))}`,
+    };
   const isThrottled = workload.role === ExecutionRole.Ingress;
   return {
     path: `${workload.role}-service.yaml`,
     content: yamlOf({
       apiVersion: "serving.knative.dev/v1",
       kind: "Service",
-      metadata: { name: workload.name, labels: { [ROLE_LABEL]: workload.role } },
+      metadata: { name: workload.name, labels: { [CLOUD_RUN_ROLE_LABEL]: workload.role } },
       spec: {
         template: {
           metadata: {
@@ -66,7 +69,6 @@ export function writeCloudRun(
               "autoscaling.knative.dev/minScale": String(workload.minReplicas),
               "autoscaling.knative.dev/maxScale": String(request.maxReplicas),
               "run.googleapis.com/cpu-throttling": String(isThrottled),
-              [MAX_REPLICAS_LABEL]: String(request.maxReplicas),
             },
           },
           spec: { timeoutSeconds: 300, containers: [containerOf(request, workload)] },

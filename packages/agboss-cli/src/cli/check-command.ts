@@ -36,7 +36,7 @@ export const CHECK_COMMAND: CommandSpec = {
     text(
       "deployment",
       "<path>",
-      "also the deployment: the Kubernetes, Cloud Run or ECS manifests of the path (a file or a folder) against the application's shutdown, probes, replicas and connection budget (exit 3), as agboss deploy check",
+      "also the deployment: the Kubernetes, Cloud Run or ECS manifests of the path (a file or a folder) against the application's shutdown, probes, replicas and connection budget (exit 3 for a broken rule, 9 for what they leave open), as agboss deploy check",
     ),
     text(
       "max-db-connections",
@@ -66,7 +66,7 @@ export const CHECK_COMMAND: CommandSpec = {
   network: "offline",
   mutates: "writes-repo",
   interactive: "headless",
-  exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.compatibility],
+  exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.compatibility, EXIT.unverified],
   seeAlso: [
     "agboss gate check <trigger>",
     "agboss deploy check <path>",

@@ -4,6 +4,7 @@ import {
   DeployTarget,
   checkDeployment,
   generateDeployment,
+  manifestsOf,
   readDeployment,
   type DeployCheckOptions,
   type DeployFacts,
@@ -21,7 +22,7 @@ function check(
   const { files } = generateDeployment(facts, { ...REQUEST, target, topology });
   const text = (content: string): string =>
     edits.reduce((now, [from, to]) => now.replaceAll(from, to), content);
-  const read = readDeployment(files.map(({ path, content }) => ({ path, text: text(content) })));
+  const read = readDeployment(manifestsOf(files).map((one) => ({ ...one, text: text(one.text) })));
   return [...read.problems, ...checkDeployment(read.units, facts, options)];
 }
 const codes = (problems: readonly { code: string }[]): string[] => problems.map(({ code }) => code);
@@ -61,8 +62,8 @@ describe("#1617: agboss deploy check", () => {
       "terminationGracePeriodSeconds: 50",
       `terminationGracePeriodSeconds: ${String(seconds)}`,
     ];
-    expect(codes(check(K8S, [grace(51), ['"5"', '"6"']]))).toEqual([]);
-    expect(codes(check(K8S, [grace(55), ['"5"', '"11"']]))).toEqual([
+    expect(codes(check(K8S, [grace(51), ["seconds: 5", "seconds: 6"]]))).toEqual([]);
+    expect(codes(check(K8S, [grace(55), ["seconds: 5", "seconds: 11"]]))).toEqual([
       "deploy.grace-period-too-short",
       "deploy.grace-period-too-short",
     ]);
@@ -145,7 +146,7 @@ describe("#1617: agboss deploy check", () => {
     expect(codes(wide)).toEqual(["deploy.sqlite-shared-across-pods"]);
     expect(wide[0]?.message).toContain("orders-app-all may run 4 replicas");
     const split = generateDeployment(SQLITE, { ...REQUEST, maxReplicas: 1 });
-    const two = readDeployment(split.files.map(({ path, content }) => ({ path, text: content })));
+    const two = readDeployment(manifestsOf(split.files));
     const found = checkDeployment(two.units, SQLITE);
     expect(codes(found)).toEqual(["deploy.sqlite-shared-across-pods"]);
     expect(found[0]?.message).toContain("more than one workload");
@@ -172,12 +173,12 @@ describe("#1617: agboss deploy check", () => {
   });
 
   it("[deploy.connection-budget-exceeded]: every replica's pool at its most, and the migration's, under the limit", () => {
-    // ingress 4 x 10, worker 4 x 10, migration 1 x 10
-    expect(check(K8S, [], FACTS, { maxDbConnections: 91 })).toEqual([]);
-    const found = check(K8S, [], FACTS, { maxDbConnections: 90 });
+    // ingress 4 x 10, worker 4 x 10, and a pod more of each while an update runs (more than the migration's one)
+    expect(check(K8S, [], FACTS, { maxDbConnections: 101 })).toEqual([]);
+    const found = check(K8S, [], FACTS, { maxDbConnections: 100 });
     expect(codes(found)).toEqual(["deploy.connection-budget-exceeded"]);
-    expect(found[0]?.message).toContain("90 connections (10 per instance)");
-    expect(found[0]?.message).toContain("allows 90");
+    expect(found[0]?.message).toContain("100 connections (10 per instance)");
+    expect(found[0]?.message).toContain("allows 100");
     expect(codes(check(K8S, [], FACTS))).toEqual([]);
     expect(
       codes(check(K8S, [], { ...FACTS, backend: "sqlite" }, { maxDbConnections: 1 })),
@@ -185,8 +186,8 @@ describe("#1617: agboss deploy check", () => {
     expect(
       codes(check(K8S, [], { ...FACTS, backend: undefined }, { maxDbConnections: 1 })),
     ).toEqual([]);
-    expect(codes(check(K8S, [], { ...FACTS, poolSize: 2 }, { maxDbConnections: 19 }))).toEqual([]);
-    expect(codes(check(K8S, [], { ...FACTS, poolSize: 2 }, { maxDbConnections: 18 }))).toEqual([
+    expect(codes(check(K8S, [], { ...FACTS, poolSize: 2 }, { maxDbConnections: 21 }))).toEqual([]);
+    expect(codes(check(K8S, [], { ...FACTS, poolSize: 2 }, { maxDbConnections: 20 }))).toEqual([
       "deploy.connection-budget-exceeded",
     ]);
   });

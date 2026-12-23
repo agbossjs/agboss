@@ -7,6 +7,7 @@ import {
   type DeployFacts,
   type SqliteFile,
 } from "./deploy-model.js";
+import { MIGRATION_FIRST } from "./generate-rollout.js";
 import { PROBES } from "./generate-probes.js";
 import {
   MAX_REPLICAS_LABEL,
@@ -40,7 +41,7 @@ const DIGEST_LENGTH = 8;
  * The migration Job's name, one for a release: a Job's pod template cannot change, so the Job of the last release would refuse the
  * image of this one. The version for the reader, and a digest of it and the image, since one version may be built twice.
  */
-function migrationNameOf(facts: DeployFacts, request: DeployRequest, name: string): string {
+export function migrationNameOf(facts: DeployFacts, request: DeployRequest, name: string): string {
   const digest = createHash("sha256")
     .update(JSON.stringify([facts.applicationVersion, request.image]))
     .digest("hex")
@@ -52,6 +53,9 @@ function migrationNameOf(facts: DeployFacts, request: DeployRequest, name: strin
 /** A finished Job is deleted after a day: each release leaves one. */
 const JOB_TTL_SECONDS = 86_400;
 
+/** How often a failed migration pod is tried again before the Job has failed. */
+const MIGRATION_RETRIES = 3;
+
 function migrationJob(facts: DeployFacts, request: DeployRequest, workload: DeployWorkload) {
   return {
     apiVersion: "batch/v1",
@@ -61,7 +65,8 @@ function migrationJob(facts: DeployFacts, request: DeployRequest, workload: Depl
       labels: { [ROLE_LABEL]: "migrate" },
     },
     spec: {
-      backoffLimit: 0,
+      // safe to run again: a migration that was applied is not applied twice
+      backoffLimit: MIGRATION_RETRIES,
       ttlSecondsAfterFinished: JOB_TTL_SECONDS,
       template: {
         spec: {
@@ -129,7 +134,8 @@ const containerOf = (facts: DeployFacts, request: DeployRequest, workload: Deplo
     PROBES.readinessThreshold,
   ),
   lifecycle: {
-    preStop: { exec: { command: ["sleep", String(KUBERNETES_PRE_STOP_SECONDS)] } },
+    // the kubelet's own sleep: an image may have no such program
+    preStop: { sleep: { seconds: KUBERNETES_PRE_STOP_SECONDS } },
   },
 });
 
@@ -142,7 +148,7 @@ export function writeKubernetes(
   if (workload.role === "migrate")
     return {
       path: "migration-job.yaml",
-      content: yamlOf(migrationJob(facts, request, workload)),
+      content: `${MIGRATION_FIRST}${yamlOf(migrationJob(facts, request, workload))}`,
     };
   const labels = {
     "app.kubernetes.io/name": kubernetesNameOf(facts.applicationName),

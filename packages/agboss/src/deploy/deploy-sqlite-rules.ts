@@ -8,53 +8,70 @@ import {
   type SqliteFile,
 } from "./deploy-model.js";
 
-type Found = Pick<DeployProblem, "code" | "message">;
-
-const isUnder = (file: string, mount: string): boolean =>
-  posix.normalize(file).startsWith(posix.join(mount, "/"));
+type Found = Pick<DeployProblem, "code" | "message" | "severity">;
 
 const lost = (unit: DeployUnit, why: string): Found => ({
   code: "deploy.sqlite-without-volume",
+  severity: DeploySeverity.Error,
   message: `the application stores in SQLite and ${unit.name} ${why}: a restart begins with an empty file — its executions, leases, fenced effects and costs are gone, and an effect already made can be made again`,
 });
 
-/** The file the instance opens, as far as the manifest and the source say it. */
-const pathOf = (file: SqliteFile, storage: DeployStorage): string | undefined => {
-  if ("path" in file) return file.path;
-  return "variable" in file ? storage.environment.get(file.variable) : undefined;
-};
+const unknown = (unit: DeployUnit, why: string): Found => ({
+  code: "deploy.sqlite-path-unknown",
+  severity: DeploySeverity.Unverified,
+  message: `whether the SQLite file of ${unit.name} is on its persistent volume is not known: ${why}`,
+});
 
-/** Why it is not known whether the file is on the volume. */
-function unknownOf(file: SqliteFile | undefined, path: string | undefined): string {
-  if (path !== undefined) return `its path (${path}) is relative to the image's working directory`;
-  return file !== undefined && "variable" in file
-    ? `the manifest gives no value of ${file.variable}, which names it`
-    : "the application does not say where it is";
+/** The file the instance opens, an absolute path, or what is wrong with it. */
+function fileOf(unit: DeployUnit, file: SqliteFile | undefined, storage: DeployStorage) {
+  if (file === undefined) return unknown(unit, "the application does not say where it is");
+  if ("isTemporary" in file) return lost(unit, "keeps it in a temporary file");
+  const path = "path" in file ? file.path : storage.environment.get(file.variable);
+  if (path === undefined)
+    return unknown(
+      unit,
+      `the manifest gives no value of ${"variable" in file ? file.variable : ""}, which names it`,
+    );
+  if (posix.isAbsolute(path)) return posix.normalize(path);
+  if (storage.workingDir !== undefined && posix.isAbsolute(storage.workingDir))
+    return posix.join(storage.workingDir, path);
+  return {
+    code: "deploy.sqlite-path-relative",
+    severity: DeploySeverity.Error,
+    message: `the SQLite file of ${unit.name} is at ${path}, relative to a working directory that the manifest does not say: give an absolute path on the volume, or the container's workingDir`,
+  };
 }
 
-/** Whether the database outlives the pod: a claim is mounted, and the file is on it. */
-function keepsItsFile(unit: DeployUnit, file: SqliteFile | undefined): Found | undefined {
+/** Whether the database outlives the pod: the innermost mount that covers the file is a claim the container writes to. */
+function keepsItsFile(unit: DeployUnit, sqliteFile: SqliteFile | undefined): Found | undefined {
   const { storage } = unit;
   if (storage === undefined)
     return lost(unit, "runs on a platform with no disk that outlives an instance");
-  if (file !== undefined && "isTemporary" in file)
-    return lost(unit, "keeps it in a temporary file");
-  if (storage.mounts.length === 0) return lost(unit, "mounts no persistent volume");
-  const path = file === undefined ? undefined : pathOf(file, storage);
-  if (path === undefined || !posix.isAbsolute(path))
-    return {
-      code: "deploy.sqlite-path-unknown",
-      message: `${unit.name} mounts a persistent volume at ${storage.mounts.join(", ")}, and whether the SQLite file is on it is not checked: ${unknownOf(file, path)}`,
-    };
-  return storage.mounts.some((mount) => isUnder(path, mount))
-    ? undefined
-    : lost(unit, `keeps it at ${path}, outside its volume (${storage.mounts.join(", ")})`);
+  const kept = storage.mounts.filter(({ keeps }) => keeps !== false);
+  if (kept.length === 0) return lost(unit, "mounts no persistent volume it can write to");
+  const file = fileOf(unit, sqliteFile, storage);
+  if (typeof file !== "string") return file;
+  const mounts = storage.mounts.map((mount) => ({ ...mount, path: posix.join(mount.path, "/") }));
+  if (mounts.some(({ path }) => path === `${file}/`))
+    return lost(unit, `mounts the file ${file} alone, without the journal SQLite writes beside it`);
+  const [innermost] = mounts
+    .filter(({ path }) => file.startsWith(path))
+    .sort((one, other) => other.path.length - one.path.length);
+  if (innermost === undefined)
+    return lost(
+      unit,
+      `keeps it at ${file}, outside its volume (${kept.map(({ path }) => path).join(", ")})`,
+    );
+  const where = `${innermost.what} mounted at ${innermost.path}`;
+  if (innermost.keeps === undefined) return unknown(unit, `${file} is on ${where}`);
+  return innermost.keeps ? undefined : lost(unit, `keeps it at ${file}, on ${where}`);
 }
 
 const overlaps = (unit: DeployUnit): Found | undefined =>
   unit.storage?.overlapsOnUpdate === true
     ? {
         code: "deploy.sqlite-rolling-update",
+        severity: DeploySeverity.Error,
         message: `the application stores in SQLite, a file of one instance, and an update of ${unit.name} starts the new pod beside the old one: set strategy.type to Recreate`,
       }
     : undefined;
@@ -84,18 +101,7 @@ export function sqliteProblems(
   if (facts.backend !== "sqlite") return [];
   const own = pods.flatMap((unit) =>
     [keepsItsFile(unit, facts.sqliteFile), overlaps(unit)].flatMap((found) =>
-      found === undefined
-        ? []
-        : [
-            {
-              ...found,
-              file: unit.file,
-              severity:
-                found.code === "deploy.sqlite-path-unknown"
-                  ? DeploySeverity.Warning
-                  : DeploySeverity.Error,
-            },
-          ],
+      found === undefined ? [] : [{ ...found, file: unit.file }],
     ),
   );
   const shared = sharedProblem(pods);

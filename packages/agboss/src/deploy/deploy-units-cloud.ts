@@ -1,21 +1,51 @@
-import { DeployTarget, type DeployProbe } from "./deploy-model.js";
+import { DeploySeverity, DeployTarget, type DeployProbe } from "./deploy-model.js";
 import { appContainerOf, probeOf } from "./deploy-containers.js";
 import { at, textAt, type Reading } from "./deploy-read.js";
-import { isMigrationJob, roleOf, runsMigration } from "./deploy-role.js";
+import { isMigrationJob, roleOf } from "./deploy-role.js";
+import { isOfApi, migrationUnit, nameOf, processOf, type UnitReader } from "./deploy-units.js";
 import {
-  commandOf,
-  isOfApi,
-  labelOf,
-  migrationUnit,
-  nameOf,
-  type UnitReader,
-} from "./deploy-units.js";
-import { MAX_REPLICAS_LABEL, MIN_REPLICAS_LABEL, ROLE_LABEL } from "./generate-types.js";
+  CLOUD_RUN_ROLE_LABEL,
+  MAX_REPLICAS_LABEL,
+  MIN_REPLICAS_LABEL,
+  ROLE_LABEL,
+} from "./generate-types.js";
 import type { Parsed } from "./manifest-read.js";
 
 const CLOUD_RUN_APIS = ["serving.knative.dev", "run.googleapis.com"] as const;
 const POD = ["spec", "template", "spec"] as const;
 const NOTES = ["spec", "template", "metadata", "annotations"] as const;
+
+const cloudRunLabelOf = (document: Parsed, reading: Reading): string | undefined =>
+  reading.text(document, "metadata", "labels", CLOUD_RUN_ROLE_LABEL);
+
+/** The most instances a revision has when nothing says it. */
+const CLOUD_RUN_MOST = 100;
+
+/**
+ * The instances of a Cloud Run resource: the count of a manual scaling (the only one a `WorkerPool` has in its manifest), else what
+ * its autoscaler keeps between — of a minimum of the service and one of the revision, the higher one counts.
+ */
+function instancesOf(document: Parsed, name: string, reading: Reading) {
+  const own = (note: string) => reading.spelledCount(document, "metadata", "annotations", note);
+  const ofRevision = (note: string) => reading.spelledCount(document, ...NOTES, note);
+  const mode = reading.text(document, "metadata", "annotations", "run.googleapis.com/scalingMode");
+  const manual = own("run.googleapis.com/manualInstanceCount");
+  if (manual !== undefined && (mode === undefined || mode === "manual"))
+    return { minReplicas: manual, maxReplicas: manual };
+  const min = Math.max(
+    own("run.googleapis.com/minScale") ?? 0,
+    ofRevision("autoscaling.knative.dev/minScale") ?? 0,
+  );
+  const max = ofRevision("autoscaling.knative.dev/maxScale") ?? CLOUD_RUN_MOST;
+  const isUnsaid = mode === "manual" || textAt(document, "kind") === "WorkerPool";
+  return {
+    minReplicas: isUnsaid ? undefined : min,
+    maxReplicas: Math.max(max, min),
+    replicasUnknown: isUnsaid
+      ? `${name} does not say how many instances it runs: run.googleapis.com/manualInstanceCount in its metadata.annotations`
+      : undefined,
+  };
+}
 
 /** A Cloud Run `Service` or `WorkerPool`, or the `Job` that migrates. */
 export const cloudRunUnit: UnitReader = (document, reading) => {
@@ -23,10 +53,10 @@ export const cloudRunUnit: UnitReader = (document, reading) => {
   const kind = textAt(document, "kind") ?? "";
   const name = nameOf(document);
   if (kind === "Job") {
-    const words = reading
+    const processes = reading
       .list(document, ...POD, "template", "spec", "containers")
-      .flatMap((one) => commandOf(one, reading));
-    return isMigrationJob(labelOf(document, reading), words)
+      .map((one) => processOf(one, reading));
+    return isMigrationJob(cloudRunLabelOf(document, reading), processes)
       ? migrationUnit(reading.file, DeployTarget.CloudRun, name)
       : undefined;
   }
@@ -41,12 +71,10 @@ export const cloudRunUnit: UnitReader = (document, reading) => {
     kind,
     role: roleOf(
       name,
-      { label: labelOf(document, reading), words: commandOf(container, reading) },
+      { label: cloudRunLabelOf(document, reading), run: processOf(container, reading).run },
       reading,
     ),
-    minReplicas: reading.spelledCount(document, ...NOTES, "autoscaling.knative.dev/minScale") ?? 0,
-    maxReplicas:
-      reading.spelledCount(document, ...NOTES, "autoscaling.knative.dev/maxScale") ?? 100,
+    ...instancesOf(document, name, reading),
     // the platform's own, fixed: [deploy.cloud-run-grace-exceeded] compares the application with it
     graceSeconds: undefined,
     preStopSeconds: 0,
@@ -58,6 +86,8 @@ export const cloudRunUnit: UnitReader = (document, reading) => {
   };
 };
 
+/** The `stopTimeout` Fargate takes for a container that names none. */
+const FARGATE_STOP_SECONDS = 30;
 const HEALTH_PATH = /https?:\/\/[^\s/"']+(\/[^\s"']*)/;
 
 /** The container's `healthCheck` as a liveness probe, with the timers ECS takes when it names none. */
@@ -72,6 +102,24 @@ function healthCheckOf(container: Parsed, reading: Reading): DeployProbe | undef
   };
 }
 
+/** `stopTimeout`; Fargate takes 30 s for one not given, and on EC2 the agent of the host decides. */
+function stopTimeoutOf(
+  container: Parsed,
+  name: string,
+  fargate: boolean,
+  reading: Reading,
+): number | undefined {
+  const given = reading.count(container, "stopTimeout");
+  if (given !== undefined || fargate) return given ?? FARGATE_STOP_SECONDS;
+  if (at(container, "stopTimeout") === undefined)
+    reading.note(
+      "deploy.grace-not-verified",
+      DeploySeverity.Unverified,
+      `${name} gives no stopTimeout, and off Fargate the setting of the host's agent decides it: set it`,
+    );
+  return undefined;
+}
+
 /** An ECS task definition: a workload, or the migration's when its command is one. */
 export const ecsUnit: UnitReader = (document, reading) => {
   const containers = reading.list(document, "containerDefinitions");
@@ -84,24 +132,28 @@ export const ecsUnit: UnitReader = (document, reading) => {
   );
   const tagged = { tag: Object.fromEntries(tags) as Parsed };
   const label = reading.text(tagged, "tag", ROLE_LABEL);
-  const words = commandOf(container, reading);
-  if (runsMigration(words)) return migrationUnit(reading.file, DeployTarget.Ecs, name);
-  const min = reading.spelledCount(tagged, "tag", MIN_REPLICAS_LABEL) ?? 1;
-  const most = reading.spelledCount(tagged, "tag", MAX_REPLICAS_LABEL) ?? min;
+  const { run } = processOf(container, reading);
+  if (run.kind === "migration") return migrationUnit(reading.file, DeployTarget.Ecs, name);
+  const min = reading.spelledCount(tagged, "tag", MIN_REPLICAS_LABEL);
+  const most = reading.spelledCount(tagged, "tag", MAX_REPLICAS_LABEL);
+  const fargate = reading.words(document, "requiresCompatibilities").includes("FARGATE");
   return {
     file: reading.file,
     target: DeployTarget.Ecs,
     name,
     kind: "TaskDefinition",
-    role: roleOf(name, { label, words }, reading),
-    minReplicas: min,
-    maxReplicas: Math.max(most, min),
-    graceSeconds: reading.count(container, "stopTimeout") ?? 30,
+    role: roleOf(name, { label, run }, reading),
+    minReplicas: min ?? 1,
+    maxReplicas: Math.max(most ?? 1, min ?? 1),
+    replicasUnknown: [MIN_REPLICAS_LABEL, MAX_REPLICAS_LABEL].every((tag) => tags.has(tag))
+      ? undefined
+      : `how many tasks of ${name} run is its ECS service's to say: tag the definition ${MIN_REPLICAS_LABEL} and ${MAX_REPLICAS_LABEL}`,
+    graceSeconds: stopTimeoutOf(container, name, fargate, reading),
     preStopSeconds: 0,
     liveness: healthCheckOf(container, reading),
     readiness: undefined,
     cpuAlwaysAllocated: undefined,
-    fargate: reading.words(document, "requiresCompatibilities").includes("FARGATE"),
+    fargate,
     storage: undefined,
   };
 };

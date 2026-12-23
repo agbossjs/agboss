@@ -24,7 +24,7 @@ export type Category = TopCategory | EvalCategory;
 export type CommandLayer =
   "language" | "compatibility" | "project-gate" | "eval" | "scaffold" | "runtime" | "operations";
 
-/** One exit code a command can end with, and what it means for this command (#1480's table, a subset of 0-8). */
+/** One exit code a command can end with, and what it means for this command (#1480's table, a subset of 0-9). */
 export interface ExitCodeDoc {
   readonly code: number;
   readonly meaning: string;
@@ -106,5 +106,10 @@ export const EXIT = {
   blocked: {
     code: 8,
     meaning: "eval blocked: a judge, a budget, a holdout or a simulator stopped it",
+  },
+  unverified: {
+    code: 9,
+    meaning:
+      "unverified: no rule is broken, but the manifests leave open something a rule needs (deploy check)",
   },
 } as const satisfies Record<string, ExitCodeDoc>;

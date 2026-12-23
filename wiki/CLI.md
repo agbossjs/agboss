@@ -510,7 +510,8 @@ without one `@Application`, an assembly problem: `agboss check`) · 4 conflict (
 file) · 5 quality (`agboss eval run`: a case regressed against its baseline, `eval.regressed`, #396) ·
 6 compatibility (`agboss check --against`) · 7 project gate (`agboss gate check` and `gate run`, a warning
 the policy promoted, an invalid `gates.yaml`; `eval run --save-baseline` when the baseline would not match
-the protected surfaces, #864) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
+the protected surfaces, #864) · 9 unverified (`agboss deploy check`, `agboss check --deployment`: no rule is broken, but the
+manifests leave open something a rule needs — not a pass, #1617) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
 that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; a judge that changed since the baseline was measured: `eval.judge-changed`, #871, at $0 before the Judge Gate and any agent call; fixtures nobody approved are
 `judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer). `agboss explain <code>` names the layer of any code and the exit
@@ -753,7 +754,7 @@ The builders are pure: `buildOtelCollectorConfig`, `buildPrometheusRules` and `b
 
 `agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--min-replicas <n>] [--max-replicas <n>] [--image <ref>] [--drain-timeout <seconds>] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
 writes the manifests of the application (no key, no store): one per workload and, unless the database is SQLite, the migration Job
-(`agboss db migrate --online-only`). Without `--output` they are printed. A manifest that would break a rule is not written (exit 3) — SQLite on
+(`agboss db migrate --online-only`) and `ROLLOUT.md`, the commands that run it to its end before the workloads are applied, and what to do when it fails. Without `--output` they are printed. A manifest that would break a rule is not written (exit 3) — SQLite on
 Cloud Run or ECS among them, which keep no file; on Kubernetes SQLite gets a `PersistentVolumeClaim`. A file that exists and differs is kept unless
 `--force` (exit 4, `[deploy.output-exists]`). On Cloud Run a drain and a `shutdownTimeout` over 8 s together are a warning. `--drain-timeout` is the
 `drainTimeout` the host gives `serveAppHttp`, when it is not the default (10 s): the source is assembled, not run, so the command cannot see it.
@@ -761,10 +762,13 @@ Cloud Run or ECS among them, which keep no file; on Kubernetes SQLite gets a `Pe
 `agboss deploy check <path> [--max-db-connections <n>] [--drain-timeout <seconds>] [--profile <list>] [--application <path>]` — and `agboss check --deployment <path>` —
 proves the manifests of a file or folder against the application, offline. Exit 3: `[deploy.grace-period-too-short]`,
 `[deploy.fargate-grace-above-platform-cap]`, `[deploy.cloud-run-grace-exceeded]`, `[deploy.liveness-shorter-than-takeover]`,
-`[deploy.probe-path-mismatch]`, `[deploy.probe-missing]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.sqlite-without-volume]`,
+`[deploy.probe-path-mismatch]`, `[deploy.probe-missing]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.sqlite-without-volume]`, `[deploy.sqlite-path-relative]`,
 `[deploy.sqlite-rolling-update]`, `[deploy.request-billing-on-worker]`, `[deploy.scale-to-zero-without-app-flag]`,
-`[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. What it does not check is a
-warning: `[deploy.workload-not-checked]`, `[deploy.pre-stop-not-timed]`, `[deploy.probe-not-checked]`, `[deploy.sqlite-path-unknown]`;
+`[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. Exit 0 is only for
+manifests it understood: when no rule is broken and something a rule needs is left open the verdict is `unverified`, **exit 9** — `[deploy.role-not-verified]`,
+`[deploy.replicas-not-verified]`, `[deploy.grace-not-verified]`, `[deploy.pre-stop-not-timed]`, `[deploy.sqlite-path-unknown]`, `[deploy.probe-not-checked]`,
+`[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
+`agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, a worker's missing probe) keeps exit 0;
 a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules and what they protect are in
 [Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617). `agboss deploy helm` (#1627) joins the group.
 

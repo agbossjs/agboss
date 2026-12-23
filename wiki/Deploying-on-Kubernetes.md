@@ -95,7 +95,7 @@ spec:
         failureThreshold: 9 # 90 s: longer than a takeover (30 s lease + 30 s sweep)
       lifecycle:
         preStop:
-          exec: { command: ["sleep", "5"] } # endpoints drop the pod before the app stops taking work
+          sleep: { seconds: 5 } # the kubelet's own, no program of the image (Kubernetes 1.30+); endpoints drop the pod before the app stops taking work
 ```
 
 - **The stores**: every store of `@agboss/postgres`, migrated by a Job once, never on start from
@@ -177,12 +177,13 @@ bytes on every run. The containers' environment — the database's settings, the
 
 **SQLite** is a file of one instance, and losing it loses the leases and the fenced effects: on Kubernetes the generator writes a
 `PersistentVolumeClaim` (1 Gi, `ReadWriteOnce`), mounts it where the file is (the folder of an absolute path, or `/data` with the variable that names
-the file set to `/data/agboss.db`) and sets `strategy.type: Recreate`; on Cloud Run and ECS it refuses.
+the file set to `/data/agboss.db`) and sets `strategy.type: Recreate`; a relative path is refused, since the image's working directory is not known, and the folder of the file must hold nothing
+of the image: the volume hides it. On Cloud Run and ECS it refuses.
 
 `agboss deploy check <path>` — and `agboss check --deployment <path>`, beside the language's verdict — reads the manifests of a file or a
 folder (YAML 1.2 or JSON; Kubernetes `Deployment`, `StatefulSet`, `Job`, `List`, `ScaledObject` and `HorizontalPodAutoscaler`, Cloud Run, ECS) and proves
 them against the application, exit 3 with the code of what is wrong. Among several containers the application is the one named `app`, on port 8080, or
-the only one with a probe. A value it cannot interpret is an error, and what it cannot check a warning — never a silent pass:
+the only one with a probe. A value it cannot interpret is an error, and what it cannot check a verdict of its own — never a silent pass:
 
 | Code | Rule |
 | --- | --- |
@@ -193,15 +194,41 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.probe-path-mismatch` | R4: a probe asks a path the adapter does not answer |
 | `deploy.probe-missing` | R4: no liveness or readiness probe (a warning for a `worker`) |
 | `deploy.sqlite-shared-across-pods` | R2: SQLite is one instance's file: one workload, one replica |
-| `deploy.sqlite-without-volume` | R2: the SQLite file is on no persistent volume, or on Cloud Run or ECS |
+| `deploy.sqlite-without-volume` | R2: the SQLite file is on no persistent volume (the innermost mount that covers it decides), or on Cloud Run or ECS |
 | `deploy.sqlite-rolling-update` | R2: a SQLite `Deployment` that is not `Recreate` runs two pods at each update |
 | `deploy.request-billing-on-worker` | R1: a Cloud Run `worker` / `all` whose CPU is throttled outside a request |
 | `deploy.scale-to-zero-without-app-flag` | a `worker` / `all` that may be at zero without `deployment.scaleToZero` |
-| `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most and the migration's reach `max_connections` |
+| `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most, with the migration's or those of the pods an update adds (`maxSurge`), reach `max_connections`; the extra instances of a Cloud Run or ECS rollout are not in a manifest: leave them a margin |
 | `deploy.manifest-unreadable`, `deploy.field-unreadable` | a file that is no valid YAML 1.2 or JSON (a key given twice too); a value that proves nothing (`replicas: "5"`, a placeholder) |
 | `deploy.no-workload` | nothing that serves in the manifests: a migration Job alone is no deployment |
-| `deploy.workload-not-checked` (warning) | another container, kind of workload, folder, or an autoscaler's target that is not in the manifests |
-| `deploy.pre-stop-not-timed`, `deploy.probe-not-checked`, `deploy.sqlite-path-unknown` (warnings) | a `preStop` that is not one sleep; a probe that is no `httpGet`; a SQLite path the manifest does not say |
+| `deploy.sqlite-path-relative` | R2: the SQLite path is relative and the manifest says no `workingDir` |
+
+`check` answers `0` only for what it understood. When no rule is broken but the manifests leave open something a rule needs, it is **exit 9**,
+`unverified` — neither a pass nor a broken rule, so a pipeline decides what it does with it:
+
+| Code (exit 9) | What is not established |
+| --- | --- |
+| `deploy.role-not-verified` | the role is the `--role` of the process the command really runs (`sh -c "… && exec …"` read through); a label alone does not say it, a script with an expansion hides it. Held to the rules of every role |
+| `deploy.replicas-not-verified` | a `Deployment` with no `replicas` and no autoscaler, an ECS definition with no `agboss.dev/min-replicas` and `agboss.dev/max-replicas` tags, a `WorkerPool` with no manual count |
+| `deploy.grace-not-verified`, `deploy.pre-stop-not-timed` | no `stopTimeout` off Fargate; a `preStop` that is not one sleep |
+| `deploy.sqlite-path-unknown` | the variable that names the file has no value in the manifest, or a `subPathExpr` chooses the folder |
+| `deploy.probe-not-checked` | a probe that is no `httpGet`, or asks another host or a port the container does not name |
+| `deploy.overrides-not-applied` | a `Kustomization`, a `HelmRelease`, an Argo CD `Application`: check what `kubectl kustomize` or `helm template` prints |
+| `deploy.workload-not-checked` | another kind that runs containers or is not known, a folder, an autoscaler's target that is not there, a container beside the application with its image or a role |
+
+A container of another image beside the application (a proxy) is a warning, `deploy.container-not-checked`, and exit 0.
+
+**The migration comes first**, and no platform orders the files by itself: `generate` writes `ROLLOUT.md` beside them with the commands, and the YAML of the
+migration says so in its first line.
+
+| | Wait for the migration | Then | When it failed |
+| --- | --- | --- | --- |
+| Kubernetes | `kubectl apply -f migration-job.yaml`, `kubectl wait --for=condition=complete job/<name>` | `kubectl apply -f` each Deployment (never the whole folder at once) | the Job tried its pod 4 times; `kubectl logs job/<name>`, repair, `kubectl delete job <name>`, start again |
+| Cloud Run | `gcloud run jobs replace migration-job.yaml`, `gcloud run jobs execute <name> --wait` | `gcloud run services replace` each | nothing was replaced; `gcloud run jobs executions list --job <name>`, repair, execute again |
+| ECS | `aws ecs run-task`, `aws ecs wait tasks-stopped`, and the container's `exitCode` must be `0` | `aws ecs update-service` each | the services were not updated; read the task's log, repair, run the task again |
+
+Should an instance start too early all the same, it does no work: the stores of `@agboss/postgres` and `@agboss/mongodb` check their schema as the application is
+built and refuse to start on one its build needs migrated (unless set to migrate on start). A migration is safe to run again: what was applied is not applied twice.
 
 Cloud Run's grace is fixed, so no manifest can give the defaults (10 s of drain, 25 s of `shutdownTimeout`) time to run: `generate` writes the manifests
 with a warning, and `check` fails until the application's own are lowered (a profile can lower `shutdownTimeout`) —

@@ -43,12 +43,27 @@ export interface DeployProbe {
   readonly periodSeconds: number;
   readonly timeoutSeconds: number;
   readonly failureThreshold: number;
+  /** Kubernetes: the grace of a restart this probe asks for, in place of the pod's. */
+  readonly graceSeconds?: number | undefined;
+  /** Why what it asks may not be the application: another host, a port the container does not say. */
+  readonly elsewhere?: string | undefined;
+}
+
+/** One mount of a container. */
+export interface DeployMount {
+  readonly path: string;
+  /** Whether what is written there outlives the pod; `undefined` when the manifest does not tell. */
+  readonly keeps: boolean | undefined;
+  /** What is mounted, for a message. */
+  readonly what: string;
 }
 
 /** What a pod keeps, for a database that is a file of its own. */
 export interface DeployStorage {
-  /** The paths the container mounts, to write, from a volume that outlives the pod. */
-  readonly mounts: readonly string[];
+  /** Every mount of the container: the innermost one that covers a file is where the file is. */
+  readonly mounts: readonly DeployMount[];
+  /** The folder the process starts in, when the manifest says it. */
+  readonly workingDir: string | undefined;
   /** The environment the manifest gives the container; `undefined` for a value it takes from elsewhere. */
   readonly environment: ReadonlyMap<string, string | undefined>;
   /** Whether an update starts the new pod while the old one still runs. */
@@ -66,12 +81,18 @@ export interface DeployUnit {
   /** `undefined` when the manifest does not say. */
   readonly minReplicas: number | undefined;
   readonly maxReplicas: number | undefined;
+  /** The pods an update of a `Deployment` starts beside the running ones, in per cent of them or in number; absent = none that a manifest says. */
+  readonly surge?: { readonly percent: number } | { readonly pods: number } | undefined;
+  /** Why the replicas are the platform's to choose and not known; an autoscaler that names the workload settles them. */
+  readonly replicasUnknown?: string | undefined;
   /** The time the platform gives a stopping instance: `terminationGracePeriodSeconds`, `stopTimeout`. */
   readonly graceSeconds: number | undefined;
   /** What runs before the application gets its signal. */
   readonly preStopSeconds: number;
   readonly liveness: DeployProbe | undefined;
   readonly readiness: DeployProbe | undefined;
+  /** Kubernetes only: the probe the other two wait for. */
+  readonly startup?: DeployProbe | undefined;
   /** Cloud Run only: CPU stays allocated outside a request. */
   readonly cpuAlwaysAllocated: boolean | undefined;
   readonly fargate: boolean;
@@ -81,6 +102,8 @@ export interface DeployUnit {
 
 export enum DeploySeverity {
   Error = "error",
+  /** Something a rule needs is not established: nothing is known to be wrong, and the verdict is no pass. */
+  Unverified = "unverified",
   Warning = "warning",
 }
 
