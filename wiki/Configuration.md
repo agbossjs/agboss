@@ -103,7 +103,8 @@ export class AskApplication {}
 
 `agboss describe` shows where each value came from — a router's model `(own)` or
 `(defaults.router.model of ask-application)`, an agent's `defaults: temperature 0 (ask-application)
-· maxTokens 512 (own) · uncompactedTurns 8 (ask-workflow)`, `(built-in)` when no level sets it. Closed sets
+· maxTokens 512 (own) · uncompactedTurns 8 (ask-workflow)`, `(built-in)` when no level sets it. A temperature
+set nowhere is shown as what the agent's provider sends: `0`, or `unset` on Azure OpenAI, which is sent none. Closed sets
 of values are enums (`Reasoning`, …), never strings.
 
 ## `defaults.models` — applied to every chat model (agents and LLM routers)

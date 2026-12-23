@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPERATURE } from "../models/sampling.js";
+import { sentTemperatureOf } from "../models/sampling.js";
 import {
   defaultSourceOf,
   defaultsLevelsOf,
@@ -68,14 +68,23 @@ export function maxResultSizeLabel(bundle: AssembledWorkflow, tool: AnyTool): st
   return `maxResultSize ${sizeLabel(size)} ${source}`;
 }
 
-/** `defaults: temperature 0 (ask-application) · maxTokens 512 (own) · uncompactedTurns 5 (ask-workflow)`. */
+/**
+ * `defaults: temperature 0 (ask-application) · maxTokens 512 (own) · uncompactedTurns 5 (ask-workflow)`. The temperature is
+ * the one the agent's provider sends, as the manifest records it: `unset` where none is set and none is sent (Azure).
+ */
 export function agentDefaultsLine(bundle: AssembledWorkflow, agent: AgentSettings): string {
   const { defaults } = bundle.config;
-  const temperature = agent.temperature ?? defaults.models.temperature ?? DEFAULT_TEMPERATURE;
+  const temperature = sentTemperatureOf(
+    {
+      temperature: agent.temperature ?? defaults.models.temperature,
+      modelProvider: agent.modelProvider,
+    },
+    bundle.modelProviders,
+  );
   const maxTokens = agent.maxTokens ?? defaults.models.maxTokens;
   const window = agent.uncompactedTurns ?? defaults.uncompactedTurns;
   const parts = [
-    `temperature ${String(temperature)} ${sourceLabel(agent.temperature !== undefined, sourceOf(bundle, "models", "temperature"))}`,
+    `temperature ${temperature === undefined ? "unset" : String(temperature)} ${sourceLabel(agent.temperature !== undefined, sourceOf(bundle, "models", "temperature"))}`,
     `maxTokens ${maxTokens === undefined ? "unset" : String(maxTokens)} ${sourceLabel(agent.maxTokens !== undefined, sourceOf(bundle, "models", "maxTokens"))}`,
     `uncompactedTurns ${String(window)} ${sourceLabel(agent.uncompactedTurns !== undefined, windowSourceOf(bundle))}`,
   ];
