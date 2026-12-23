@@ -11,7 +11,12 @@ import {
 import { runModelCall, type ResilienceOptions } from "./calls/attempt-runner.js";
 import type { Attempt, AttemptCarrier, AttemptRun, ProviderFetch } from "./calls/model-call.js";
 import { bodyTextOf, refusalOfResponse } from "./calls/input-refusal.js";
-import { attemptRequestOf, mostBytesOf, untilAborted } from "./calls/per-attempt.js";
+import {
+  attemptRequestOf,
+  mostBytesOf,
+  renewedOnStatusOf,
+  untilAborted,
+} from "./calls/per-attempt.js";
 import { releasedAtBodyEnd } from "./calls/response-usage.js";
 import {
   failureOfError,
@@ -25,6 +30,7 @@ export type { ProviderFetch } from "./calls/model-call.js";
 export {
   ANSWER_BYTES_AT_MOST,
   HEADERS_PER_ATTEMPT,
+  RENEWED_ON_STATUS,
   type PerAttemptRequestInit,
 } from "./calls/per-attempt.js";
 export type { ResilienceOptions } from "./calls/attempt-runner.js";
@@ -151,12 +157,17 @@ async function refusedBy(
 
 const HTTP_FORBIDDEN = 403;
 
-/** The attempt, told what an error status that is no retried failure means to the breaker. */
+/**
+ * The attempt, told what an error status that is no retried failure means to the breaker: the status its caller
+ * renews its credential on is the request's own refusal (nothing told), until the renewed request's answer.
+ */
 async function withRefusal(
   attempt: Answered,
   status: number,
-  mostBytes: number | undefined,
+  init: RequestInit | undefined,
 ): Promise<Answered> {
+  if (status === renewedOnStatusOf(init)) return { ...attempt, refusal: "request" };
+  const mostBytes = mostBytesOf(init);
   const body =
     status >= HTTP_FORBIDDEN
       ? await bodyTextOf(attempt.answer.clone(), mostBytes).catch(() => undefined)
@@ -201,7 +212,7 @@ function httpCarrier(
           mostBytes,
         );
         // a failure's body is not read here: it may never end, and the call is retried or ends as it is
-        return failure === undefined ? await withRefusal(attempt, sent.status, mostBytes) : attempt;
+        return failure === undefined ? await withRefusal(attempt, sent.status, init) : attempt;
       } catch (error) {
         if (init?.signal?.aborted === true) throw error;
         return { kind: "threw", error, failure: failureOfError(error) };

@@ -44,6 +44,19 @@ export const HEADERS_PER_ATTEMPT = Symbol("the headers of each attempt");
  */
 export const ANSWER_BYTES_AT_MOST = Symbol("the most of an answer's body that is read");
 
+/**
+ * The status of an answer its caller answers itself — it renews its credential and sends once more (review 0.1.4
+ * M-2: Azure's Entra 401) — so not the provider's failure yet: the breaker is told nothing of it. The request sent
+ * once renewed carries none, and its own answer is counted.
+ */
+export const RENEWED_ON_STATUS = Symbol("the status its caller renews its credential on");
+
+/** The status the caller renews its credential on, when it set one. */
+export const renewedOnStatusOf = (init: RequestInit | undefined): number | undefined =>
+  init !== undefined && RENEWED_ON_STATUS in init
+    ? (init as { readonly [RENEWED_ON_STATUS]: number })[RENEWED_ON_STATUS]
+    : undefined;
+
 /** A `RequestInit` that makes its headers for each attempt (`HEADERS_PER_ATTEMPT`) and may bound its answer. */
 export interface PerAttemptRequestInit extends RequestInit {
   readonly [HEADERS_PER_ATTEMPT]: () => Promise<Headers>;
