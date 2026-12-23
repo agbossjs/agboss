@@ -151,11 +151,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
- * 1,960 with #1774 and the PR on top of it (seven modules, each under the line limits): where the stream's masker cuts and
- * what it showed, the values told by their end, the bounded walk and the bound of a match, the in-memory stores and their
- * warnings; with a little headroom.
+ * 1,950 at #1774 (the root loads 1,941 here): where the stream's masker cuts and what it showed, the values told by their
+ * end, a private key's block, the bounded walk and the bound of a match, the in-memory stores and their warnings, a module
+ * each under the line limits. CI counts a few modules more than a local run; the step leaves room.
  */
-const MODULE_BUDGET = 1_960;
+const MODULE_BUDGET = 1_950;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

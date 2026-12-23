@@ -27,12 +27,19 @@ describe("cutCandidates", () => {
     expect(cutCandidates(`A\nB ${pad}`, limitsOf(false))).toEqual([2]);
   });
 
-  it("add the whitespaces once the text is long, and never a place inside a run with none", () => {
+  it("add the whitespaces once the text is long, and with none of them places inside the run", () => {
     const text = `ab cd ${pad}`;
 
     expect(cutCandidates(text, limitsOf(false))).toEqual([]);
     expect(cutCandidates(text, limitsOf(true))).toEqual([6, 3]);
-    expect(cutCandidates("x".repeat(500), limitsOf(true))).toEqual([]);
+    expect(cutCandidates("x".repeat(500), limitsOf(false))).toEqual([]);
+    expect(cutCandidates("x".repeat(500), limitsOf(true))).toEqual([
+      372, 371, 370, 368, 364, 356, 340, 308, 244, 116,
+    ]);
+  });
+
+  it("are after the signs that end a sentence where no space is written", () => {
+    expect(cutCandidates(`日本語。長い、${pad}`, limitsOf(false))).toEqual([7, 4]);
   });
 
   it("are at most CUT_TRIES", () => {

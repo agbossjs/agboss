@@ -1,4 +1,5 @@
 import { PiiKind } from "../kinds.js";
+import { PRIVATE_KEY, privateKeyEndOf } from "./private-key.js";
 import {
   isGeoValid,
   isIbanValid,
@@ -60,13 +61,6 @@ function emailEndOf(text: string, start: number, end: number): number {
   return FILE_EXTENSIONS.has(label) && WHOLE_ADDRESS.test(head) ? start + lastDot : end;
 }
 
-/**
- * A private key's block, up to its END line — or, when none follows, up to the text's end: a block cut short (a truncated
- * output, a stream that stopped) is still a key.
- */
-export const PRIVATE_KEY =
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/dg;
-
 /** In order of specificity: of two matches of one span the first kind wins (a card before a phone). */
 export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   {
@@ -126,7 +120,13 @@ export const FORMAT_DETECTORS: readonly FormatDetector[] = [
     ),
   },
   { kind: PiiKind.Jwt, pattern: BOUNDED("eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+") },
-  { kind: PiiKind.PrivateKey, pattern: PRIVATE_KEY },
+  {
+    kind: PiiKind.PrivateKey,
+    pattern: PRIVATE_KEY,
+    endOf: privateKeyEndOf,
+    // a BEGIN line with no key after it
+    isValid: (match) => match !== "",
+  },
   {
     kind: PiiKind.Password,
     pattern: /\b(?:password|passwd|pwd)\b\s*[:=]\s*(?<value>\S+)/dgi,
