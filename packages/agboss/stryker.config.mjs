@@ -204,6 +204,8 @@ export const SHARDS = {
       "src/metrics/guarded-metric.ts",
       "src/models/calls/call-outcome.ts",
       "src/models/calls/metered-call.ts",
+      "src/models/calls/metered-chat.ts",
+      "src/models/late-model.ts",
       "src/models/calls/operation-scope.ts",
       "src/metrics/delivery-timing.ts",
       "src/rag/metered-retrieval.ts",

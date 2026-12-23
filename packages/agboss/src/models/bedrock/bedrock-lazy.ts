@@ -8,7 +8,8 @@ import type {
   ProviderHandler,
 } from "../handler.js";
 import { wireTemperatureOf } from "../sampling.js";
-import { LateModel, LazyChatModel } from "../lazy-chat-model.js";
+import { LateModel } from "../late-model.js";
+import { LazyChatModel } from "../lazy-chat-model.js";
 import type { BedrockEmbeddingsHandler } from "./bedrock-embeddings.js";
 import type { BedrockHandler, BedrockProtocol } from "./bedrock-handler.js";
 

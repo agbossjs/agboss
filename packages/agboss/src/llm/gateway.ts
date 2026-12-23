@@ -2,7 +2,7 @@ import { tracedDecision, tracedEmbedding, tracedRoute } from "./gateway-spans.js
 import { servedDecisionOf } from "./decisions-failover.js";
 import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { billedDecisionRecord, withDecisionSpend } from "../finops/failed-decision.js";
-import { pricedDecisionRecord } from "../finops/decision-price.js";
+import { recordedDecision } from "../finops/decision-price.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
@@ -170,7 +170,7 @@ async function decisionOf(
   const by = servedDecisionOf(raw);
   const answered = { model: by?.model ?? model, provider: by?.provider ?? modelProvider };
   const priced = (record: UsageRecord): UsageRecord =>
-    pricedDecisionRecord(record, raw, answered.model, clients.pricing);
+    recordedDecision(record, raw, answered.model, clients.pricing);
   try {
     const outcome = readDecision(raw, { caller, ...answered, questions });
     return { ...outcome, usage: priced(outcome.usage) };
