@@ -2,7 +2,7 @@ import { extractText } from "./multimodal-utils.js";
 import { z } from "zod";
 import { CostSource, NO_PROVIDER, ZERO_USAGE, type UsageRecord } from "../finops/usage.js";
 import { billedDecisionRecord } from "../finops/failed-decision.js";
-import { pricedDecisionRecord } from "../finops/decision-price.js";
+import { pricedDecisionRecord, recordedDecision } from "../finops/decision-price.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import { usd, type Usd } from "../units/index.js";
 import type { JevClient } from "../llm/jev-client.js";
@@ -93,7 +93,8 @@ const usageFactoryOf =
       costUsd,
       costSource: CostSource.Api,
     };
-    return pricedDecisionRecord(record, raw, served?.model ?? deps.model, deps.pricing);
+    const priced = raw === undefined ? pricedDecisionRecord : recordedDecision;
+    return priced(record, raw, served?.model ?? deps.model, deps.pricing);
   };
 
 /** The one record of an answer the provider billed that is no usable decision (#1399), priced like any. */
@@ -105,7 +106,7 @@ function billedRecordOf(deps: JevRouterDeps, raw: unknown, request: RouteRequest
     { input: extractText(request.input), options: request.options },
     raw,
   );
-  return pricedDecisionRecord(record, raw, model, deps.pricing);
+  return recordedDecision(record, raw, model, deps.pricing);
 }
 
 /** Jev picks among options with calibrated probabilities; cost comes from the API response. */
