@@ -237,7 +237,15 @@ describe("#1626: the settings of the OIDC authenticator", () => {
           ...extra,
         });
         return (
-          await auth.authenticate(bearer(tokenOf(signer, validClaims(clock, claims), header)))
+          await auth.authenticate(
+            bearer(
+              tokenOf(
+                signer,
+                validClaims(clock, claims as Record<string, unknown>),
+                header as Record<string, unknown>,
+              ),
+            ),
+          )
         ).kind;
       } finally {
         await jwks.stop();
