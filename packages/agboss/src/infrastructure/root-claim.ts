@@ -19,6 +19,11 @@ export interface RootClaimEntry {
 export interface RootClaimEligibility {
   /** The claiming build's id: what a `targetBuildId` pin is matched against. */
   readonly selfBuildId?: string | undefined;
+  /**
+   * A canary worker (#1665, `canary: true`): claims only the roots pinned to its own build (`selfBuildId`), never an unpinned
+   * root — those are the primary build's. With no `selfBuildId` it claims nothing.
+   */
+  readonly pinnedOnly?: boolean | undefined;
   /** The claiming build's rank now. */
   readonly buildSequence: number;
   readonly entries: readonly RootClaimEntry[];
@@ -27,13 +32,21 @@ export interface RootClaimEligibility {
 /** The key a root's start is claimed by: `"${workflow}:${start}"`. */
 export const rootEntryKeyOf = (workflow: string, start: string): string => `${workflow}:${start}`;
 
+/** Whether the root's pin lets the claimer take it: a pin is its own build's alone, and a canary claim takes nothing unpinned. */
+const isPinAllowed = (
+  root: QueuedRootExecution,
+  eligibility: RootClaimEligibility | undefined,
+): boolean =>
+  root.targetBuildId === undefined
+    ? eligibility?.pinnedOnly !== true
+    : root.targetBuildId === eligibility?.selfBuildId;
+
 /** Whether a build with `eligibility` may claim the root: a pin is its own build's, an unstamped row is as before, a stamped one is within rank and entries. */
 export const mayClaimRoot = (
   root: QueuedRootExecution,
   eligibility: RootClaimEligibility | undefined,
 ): boolean => {
-  if (root.targetBuildId !== undefined && root.targetBuildId !== eligibility?.selfBuildId)
-    return false;
+  if (!isPinAllowed(root, eligibility)) return false;
   if (eligibility === undefined || root.snapshotHash === undefined) return true;
   if ((root.buildSequence ?? Number.POSITIVE_INFINITY) > eligibility.buildSequence) return false;
   const key = rootEntryKeyOf(root.workflow, root.start);

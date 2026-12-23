@@ -164,21 +164,23 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(withdrawnRoot(this.connection, at, { tenantId, executionId }));
   }
 
-  releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
+  releasePinnedBuildForExperiment(experimentId: string, variantId?: string): Promise<number> {
     const { database } = this.connection;
     return Promise.resolve(
       this.connection.transaction(() => {
         const queued = [experimentId, ExecutionRecordStatus.Queued] as const;
+        const variant = variantId === undefined ? "" : " AND variant_id = ?";
+        const values = variantId === undefined ? queued : [...queued, variantId];
         const shadows = database
           .prepare(
-            "DELETE FROM root_execution_queue WHERE experiment_id = ? AND status = ? AND is_shadow_dry_run = 1",
+            `DELETE FROM root_execution_queue WHERE experiment_id = ? AND status = ? AND is_shadow_dry_run = 1${variant}`,
           )
-          .run(...queued).changes;
+          .run(...values).changes;
         const pinned = database
           .prepare(
-            "UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?",
+            `UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?${variant}`,
           )
-          .run(...queued).changes;
+          .run(...values).changes;
         return Number(shadows) + Number(pinned);
       }),
     );

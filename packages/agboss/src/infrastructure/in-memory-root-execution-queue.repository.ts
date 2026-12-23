@@ -162,12 +162,13 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     );
   }
 
-  releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
+  releasePinnedBuildForExperiment(experimentId: string, variantId?: string): Promise<number> {
     return stepOf(() => {
       let count = 0;
       for (const [key, root] of [...this.database.rootQueue]) {
         if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
           continue;
+        if (variantId !== undefined && root.variantId !== variantId) continue;
         count += 1;
         if (root.isShadowDryRun === true) this.database.rootQueue.delete(key);
         else this.database.rootQueue.set(key, { ...root, targetBuildId: undefined });

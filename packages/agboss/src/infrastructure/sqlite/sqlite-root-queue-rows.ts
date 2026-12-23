@@ -139,14 +139,17 @@ export const CountRow = z.object({
 
 /**
  * The condition and its parameters that keep a claim to what the claiming build may start (#1465 R11, #1665): a row pinned
- * to a build (`target_build_id`) is its build's alone, and a row with no `snapshot_hash` is as before, else its rank is at
+ * to a build (`target_build_id`) is its build's alone (a canary claim, `pinnedOnly`, takes nothing else), and a row with no `snapshot_hash` is as before, else its rank is at
  * most the claimer's and its `(snapshot_hash, "${workflow}:${start_name}")` is among the pairs given as one JSON array.
  */
 export function eligibleRootSql(eligibility: RootClaimEligibility | undefined): {
   readonly sql: string;
   readonly params: readonly (string | number | null)[];
 } {
-  const pin = ` AND (target_build_id IS NULL OR target_build_id = ?)`;
+  const pin =
+    eligibility?.pinnedOnly === true
+      ? ` AND target_build_id = ?`
+      : ` AND (target_build_id IS NULL OR target_build_id = ?)`;
   if (eligibility === undefined) return { sql: ` AND target_build_id IS NULL`, params: [] };
   return {
     sql: `${pin} AND (snapshot_hash IS NULL OR (COALESCE(build_sequence, 9223372036854775807) <= ?

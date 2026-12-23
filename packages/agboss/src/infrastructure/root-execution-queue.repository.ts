@@ -137,8 +137,15 @@ export abstract class RootExecutionQueueRepository {
   ): Promise<readonly QueuedRootExecution[]>;
   /** `withdrawQueuedByThread` for one root; `true` when this call withdrew it. */
   abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
-  /** Releases unstarted `targetBuildId`-pinned roots back to `NULL` (and drops queued shadow forks) when `#1665` aborts an experiment. */
-  abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+  /**
+   * Releases the unstarted `targetBuildId`-pinned roots of an experiment back to `NULL` (and drops its queued shadow forks)
+   * when `#1665` aborts it; with `variantId`, only that variant's — the healthy siblings stay pinned. Only `Queued` rows.
+   * How many rows were released or dropped.
+   */
+  abstract releasePinnedBuildForExperiment(
+    experimentId: string,
+    variantId?: string,
+  ): Promise<number>;
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */
   abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
   /** Removes the ended rows that ended before `cutoff` and whose business key ran out by then; how many. */

@@ -5,6 +5,7 @@ import type {
 } from "../../infrastructure/root-execution-queue.repository.js";
 import type { ContractCase } from "./define.js";
 import { queuedRoot as root } from "./queued-root.js";
+import { rootQueueVariantCases } from "./root-execution-queue-variant.cases.js";
 
 /**
  * #1465 R11 (ADR-0043) and #1614: a queued root names the build that queued it — `buildId`, `snapshotHash`, `buildSequence` —
@@ -114,5 +115,7 @@ const ROOT_QUEUE_BUILD_CASES: readonly ContractCase<RootExecutionQueueRepository
   },
 ];
 
-export const rootQueueBuildCases = (): readonly ContractCase<RootExecutionQueueRepository>[] =>
-  ROOT_QUEUE_BUILD_CASES;
+export const rootQueueBuildCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
+  ...ROOT_QUEUE_BUILD_CASES,
+  ...rootQueueVariantCases(),
+];
