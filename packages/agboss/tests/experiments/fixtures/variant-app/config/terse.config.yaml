@@ -1,0 +1,5 @@
+workflows:
+  variant-workflow:
+    version: 1.0.0-terse
+    prompts:
+      variant-agent: Answer in one line.

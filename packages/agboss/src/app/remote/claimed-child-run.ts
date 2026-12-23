@@ -40,7 +40,9 @@ export async function executeClaimed(
   });
   let isRetired = false;
   try {
-    const ran = await completedChild(parts, row, lease, signal);
+    const run = (registry: ChildWorkerParts["registry"]) =>
+      completedChild({ ...parts, registry }, row, lease, signal);
+    const ran = await (parts.onTreeRegistry?.(row, parts.registry, run) ?? run(parts.registry));
     if (ran === undefined) return;
     const { pass, done } = ran;
     // answered or failed: its lease is retired, no stale worker takes it again (#520)

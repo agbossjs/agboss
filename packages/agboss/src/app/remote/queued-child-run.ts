@@ -192,6 +192,14 @@ export async function streamed(
 /** What a claimed child's run needs from its instance. */
 export interface QueuedChildParts {
   readonly registry: ChildRegistry;
+  /** Runs `work` on the registry of the tree's variant (#1665), else on `own`; absent = always `registry`. */
+  readonly onTreeRegistry?:
+    | (<T>(
+        tree: { readonly tenantId: string; readonly rootExecutionId: string },
+        own: ChildRegistry,
+        work: (registry: ChildRegistry) => Promise<T>,
+      ) => Promise<T>)
+    | undefined;
   readonly serde: Parameters<typeof decodedRun>[0];
 }
 

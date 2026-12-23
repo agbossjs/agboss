@@ -74,6 +74,8 @@ export interface ApplicationContainerSources {
   readonly storage?: ResolvedStorage | undefined;
   /** The options of the components as the selected profiles leave them (#1318c): what every reader asks; none = as declared. */
   readonly componentOptions?: ComponentOptions | undefined;
+  /** The store bounds of the instance the container is another one of (#1665): one dry run reaches the stores of both. */
+  readonly bounds?: StoreBounds | undefined;
 }
 
 /** The parts every container of one application instance shares (one instance per class). */
@@ -82,7 +84,7 @@ export function applicationContainerOf(
   options: ContainerOptions = {},
 ): ApplicationContainer {
   const { clock } = sources;
-  const bounds = new StoreBounds(clock);
+  const bounds = sources.bounds ?? new StoreBounds(clock);
   const minting = idGeneratorOf(sources.modules, options, sources.idGenerator);
   // every id the framework mints is checked at the mint (#578); its own class gets it as it is
   const idGenerator = new CheckedIdGenerator(minting);

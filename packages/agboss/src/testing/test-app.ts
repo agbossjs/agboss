@@ -1,3 +1,4 @@
+import { experimentsOfApp, rememberExperiments } from "../application/remembered-experiments.js";
 import { expectationsProbeOf } from "./test-app-expectations.js";
 import { intakeOf } from "./test-app-intake.js";
 import { ExecutionRole } from "../app/execution-role.js";
@@ -143,6 +144,8 @@ function remembering(testApp: TestApp, readyApp: () => AnyTenantApp, gate: Lease
   rememberMeshSettings(testApp, () => meshSettingsOf(readyApp()));
   // a transport built from this app reaches its trees by id (#807: an A2A server in a test)
   rememberExecutionControl(testApp, forwardedControlOf(readyApp));
+  // the online experiments of the built instance (#1665)
+  rememberExperiments(testApp, () => experimentsOfApp(readyApp()));
   // `leases.freeze(app)` closes this instance's gate (#471)
   rememberLeaseGate(testApp, gate);
   return testApp;

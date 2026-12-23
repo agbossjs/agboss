@@ -57,6 +57,20 @@ const ROOT_QUEUE_VARIANT_CASES: readonly ContractCase<RootExecutionQueueReposito
     },
   },
   {
+    name: "a released root names no profile of the variant any more: it runs on control (#1665)",
+    run: async ({ first, second }) => {
+      const of = (variantId: string) => ({ experimentId: "exp-1", variantId });
+      await first.enqueue(root("r-bad", { ...of("v2"), targetProfile: "economy" }));
+      await first.enqueue(root("r-good", { ...of("v3"), targetProfile: "terse" }));
+
+      expect(await second.releasePinnedBuildForExperiment("exp-1", "v2")).toBe(1);
+
+      const read = (id: string) => first.findByTenantIdAndExecutionId("default", id);
+      expect((await read("r-bad"))?.targetProfile).toBeUndefined();
+      expect((await read("r-good"))?.targetProfile).toBe("terse");
+    },
+  },
+  {
     name: "a running or ended root of the variant is not released (#1665)",
     run: async ({ first }) => {
       await first.enqueue(

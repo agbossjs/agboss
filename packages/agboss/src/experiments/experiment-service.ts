@@ -22,6 +22,8 @@ export interface ExperimentServiceDeps {
   readonly newSalt?: (() => string) | undefined;
   /** Releases the queued roots of an experiment (of one variant, with its id): `RootExecutionQueueRepository.releasePinnedBuildForExperiment`. */
   readonly release: (experimentId: string, variantId?: string) => Promise<number>;
+  /** Throws when a profile a variant or the control names cannot be run: asked before an experiment or a variant is activated. */
+  readonly validateProfiles?: ((profiles: readonly string[]) => Promise<void>) | undefined;
   /** `retention.experiments`: how long an experiment that names no `ttl` stays after it ended; default 30 days. */
   readonly ttl?: Milliseconds | undefined;
   /** How often a compare-and-set that lost is read and decided again; default 5. */
@@ -37,6 +39,7 @@ export class ExperimentService {
 
   async create(input: CreateExperimentInput): Promise<ExperimentRecord> {
     checkedInput(input);
+    await this.#checkedProfiles([input.control, ...input.variants]);
     const now = this.deps.now();
     const salt = this.deps.newSalt?.() ?? randomUUID();
     const weights = Object.fromEntries(
@@ -64,13 +67,14 @@ export class ExperimentService {
   }
 
   /** New weights for open variants and new variants; slots move only to and from control. */
-  reweight(
+  async reweight(
     experimentId: string,
     change: {
       readonly weights?: Readonly<Record<string, number>>;
       readonly addVariants?: readonly ExperimentVariantSpec[];
     },
   ): Promise<ExperimentRecord> {
+    await this.#checkedProfiles(change.addVariants ?? []);
     return this.#changed(experimentId, (record) => reweightedRecord(record, change));
   }
 
@@ -119,6 +123,13 @@ export class ExperimentService {
     });
     for (const id of released) await this.deps.release(experimentId, id);
     return record;
+  }
+
+  /** Fails closed on a profile no instance could run: nothing is written then. */
+  async #checkedProfiles(
+    named: readonly { readonly profile?: string | undefined }[],
+  ): Promise<void> {
+    await this.deps.validateProfiles?.(named.flatMap(({ profile }) => profile ?? []));
   }
 
   /** Reads, changes and writes until the write is the first of its version; the record that landed. */

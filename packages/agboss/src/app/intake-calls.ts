@@ -1,5 +1,6 @@
 import type { AssembledWorkflow } from "../workflow.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
+import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { InlineFiles } from "../files/inline-offload.js";
 import type { AppDeps, WorkflowDepsParts } from "./app-deps.js";
 import { enqueueOf } from "./enqueue.js";
@@ -7,6 +8,7 @@ import type { ResumeParts } from "./resume.js";
 import { enqueueResumeOf, resumeOf } from "./resume-calls.js";
 import { runIdOf, type TreeControl } from "./tree-control.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
+import type { ResumeCalls, RootRouting } from "./root-routing.js";
 import type { WorkflowApp } from "./workflow-app.js";
 
 /** What the calls that take work in are made of: the workflow's deps and its parts of the instance. */
@@ -15,7 +17,7 @@ export interface IntakeParts extends Pick<EnqueueParts, "admit" | "accepting" | 
   /** The workflow: its graph holds the starts. */
   readonly bundle: Pick<AssembledWorkflow, "graph">;
   readonly contexts: RuntimeContexts;
-  readonly parts: Pick<WorkflowDepsParts, "infrastructure" | "ownBuild">;
+  readonly parts: Pick<WorkflowDepsParts, "infrastructure" | "ownBuild" | "experiments">;
   readonly inline: InlineFiles;
   /** Its trees by id: where the ids transports reserve are kept (`runIdOf`). */
   readonly byId: Pick<TreeControl, "reservedIds">;
@@ -40,10 +42,33 @@ export function intakeCallsOf(
       idGenerator: infrastructure.idGenerator,
       clock: infrastructure.clock,
       ownBuild: parts.ownBuild,
+      experiments: parts.experiments,
       newRunId: (call, tenantId, threadId) =>
         runIdOf({ ...call, threadId }, tenantId, deps.executionIds, byId.reservedIds),
     }),
-    enqueueResume: enqueueResumeOf(resuming, infrastructure.rootQueue),
-    resume: resumeOf(resuming),
+    ...resumedOnVariant(deps.config.name, parts.experiments, {
+      enqueueResume: enqueueResumeOf(resuming, infrastructure.rootQueue),
+      resume: resumeOf(resuming),
+    }),
+  };
+}
+
+/** The answers of a pause, given to the workflow its tree runs on: the set of its variant's profile (#1665), else this one. */
+function resumedOnVariant(
+  workflow: string,
+  experiments: RootRouting | undefined,
+  own: ResumeCalls,
+): ResumeCalls {
+  if (experiments === undefined) return own;
+  const pauseOf = (pauseId: string, tenantId = DEFAULT_TENANT_ID) => ({ pauseId, tenantId });
+  return {
+    resume: (request, call) =>
+      experiments.onPauseOf(pauseOf(request.pauseId, call?.tenantId), workflow, own, (on) =>
+        on.resume(request, call),
+      ),
+    enqueueResume: (request, call) =>
+      experiments.onPauseOf(pauseOf(request.pauseId, call?.tenantId), workflow, own, (on) =>
+        on.enqueueResume(request, call),
+      ),
   };
 }

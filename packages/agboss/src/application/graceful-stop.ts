@@ -29,7 +29,8 @@ import {
 } from "./instance-workers.js";
 import { ownTreesOnly } from "./canary.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
-import { stoppingOf, wakesOf } from "./stopping-sweep.js";
+import type { InstanceExperiments } from "./instance-experiments.js";
+import { stoppingOf, stoppingSetsOf, wakesOf } from "./stopping-sweep.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
@@ -191,6 +192,8 @@ export interface InstanceParts extends Pick<
   readonly role?: ExecutionRole | undefined;
   /** Whether it is a canary (#1665): its sweep and timers move only the trees its build took last. */
   readonly isCanary?: boolean | undefined;
+  /** The instance's online experiments (#1665): the sets of their profiles stop with it. */
+  readonly experiments?: InstanceExperiments | undefined;
   /** The instance's audit log (#501): its remote children's takeovers and hand-overs. */
   readonly auditLog?: AuditLogWriter;
   /** The instance's pause notices (#940): the pause timers' look, and the fast path's looks. */
@@ -240,7 +243,8 @@ export function stopOf(
       ? instanceTimersOf(parts, moved, interruption.signal)
       : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
-  const stopping = stoppingOf(sweep, [workers, supervisor], stopTimers, parts);
+  const sets = stoppingSetsOf(parts, interruption.signal);
+  const stopping = stoppingOf(sweep, [workers, supervisor, sets], stopTimers, parts);
   const stop = gracefulStopOf({
     workflows,
     created: parts.created,

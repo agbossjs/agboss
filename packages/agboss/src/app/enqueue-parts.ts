@@ -5,6 +5,7 @@ import type { Clock, IdGenerator } from "../infrastructure/clock.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
 import type { AppDeps } from "./app-deps.js";
 import type { OwnBuild } from "./own-build.js";
+import type { RootRouting } from "./root-routing.js";
 import type { ExecutionRequest } from "./run-events.js";
 
 /** What `app.enqueue` of one workflow is made of (#1614). */
@@ -17,6 +18,8 @@ export interface EnqueueParts {
   readonly clock: Clock;
   readonly inline: InlineFiles;
   readonly ownBuild?: OwnBuild | undefined;
+  /** The instance's online experiments (#1665); absent = every root runs on control. */
+  readonly experiments?: RootRouting | undefined;
   /** Observes a refused request (`onExecutionRejected`) and rethrows. */
   readonly admit: <T>(request: ExecutionRequest, checks: () => Promise<T>) => Promise<T>;
   /** Throws once `app.close()` began or the instance registers no build. */

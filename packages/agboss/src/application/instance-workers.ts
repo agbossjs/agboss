@@ -15,6 +15,7 @@ import type { RecoverySweep } from "../infrastructure/recovery.js";
 import { driverOf } from "../storage/storage-assembly.js";
 import { StorageRole } from "../storage/storage-driver.js";
 import type { AssembledApplication } from "./assemble.js";
+import type { InstanceExperiments } from "./instance-experiments.js";
 import type { InstanceSeams } from "./instance-seams.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
@@ -55,7 +56,8 @@ export const surfaceOf = <TCommon extends object, TOwn extends object>(
   TOwn & { readonly quiet: InstanceSeams["quiet"]; readonly isolated: IsolatedParts } => ({
   ...common,
   ...own,
-  quiet: seams.quiet,
+  // the set of a candidate profile (#1665) starts no application: it says nothing
+  quiet: seams.host === undefined ? seams.quiet : true,
   isolated: isolatedPartsOf(seams),
 });
 
@@ -73,6 +75,8 @@ export interface WorkerParts {
   readonly role?: ExecutionRole | undefined;
   /** Whether it is a canary (#1665): it claims only the roots pinned to its build. */
   readonly isCanary?: boolean | undefined;
+  /** The instance's online experiments (#1665): a queued child of a variant's tree runs on its profile's set. */
+  readonly experiments?: Pick<InstanceExperiments, "onTreeRegistry"> | undefined;
 }
 
 /** A worker that stops. */
@@ -121,6 +125,7 @@ export function childWorkersOf(
       capacity: parts.stepSlots,
       interruption,
       registry: registry.childRegistryOf(workflows),
+      onTreeRegistry: parts.experiments?.onTreeRegistry,
       serde: infrastructure.checkpointer.serde,
       // #1465: the claim takes only what this build may continue, in the store's one atomic step
       eligibility: eligible.eligibilityOf(parts.ownBuild),

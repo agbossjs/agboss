@@ -4,6 +4,7 @@ import type { BudgetListing } from "./budget-listing.js";
 
 export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
+import type { RootRouting } from "./root-routing.js";
 import type { CreateAppOptions } from "./create-app-options.js";
 import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
@@ -222,6 +223,8 @@ export interface WorkflowDepsParts {
   readonly executionHistory?: Infrastructure["executionHistory"] | undefined;
   /** The instance's pause notices (#940): each workflow's seam is made with them; absent = none. */
   readonly notices?: PauseNoticeHub;
+  /** The instance's online experiments (#1665): absent = every root runs on control. */
+  readonly experiments?: RootRouting | undefined;
 }
 
 /**

@@ -99,6 +99,8 @@ async function queuedRowOf(
   const { tenantId, ownerId } = checked.access;
   const { executionId } = ids;
   const ref = parts.ownBuild?.ref;
+  const { name: workflow } = deps.config;
+  const target = await parts.experiments?.targetOf({ tenantId, workflow, ownerId, ...ids });
   const stored = await storedQueuePayload(
     deps.steering.seal,
     {
@@ -122,6 +124,7 @@ async function queuedRowOf(
     buildId: ref?.buildId,
     snapshotHash: ref?.snapshotHash,
     buildSequence: ref?.buildSequence,
+    ...target,
     ...keyed,
   };
 }

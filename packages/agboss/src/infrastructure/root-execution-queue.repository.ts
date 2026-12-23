@@ -138,8 +138,8 @@ export abstract class RootExecutionQueueRepository {
   /** `withdrawQueuedByThread` for one root; `true` when this call withdrew it. */
   abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
   /**
-   * Releases the unstarted `targetBuildId`-pinned roots of an experiment back to `NULL` (and drops its queued shadow forks)
-   * when `#1665` aborts it; with `variantId`, only that variant's — the healthy siblings stay pinned. Only `Queued` rows.
+   * Releases the unstarted roots of an experiment from their `targetBuildId` and `targetProfile`, both back to `NULL` (and drops its
+   * queued shadow forks) when `#1665` aborts it; with `variantId`, only that variant's — the healthy siblings stay pinned. Only `Queued` rows.
    * How many rows were released or dropped.
    */
   abstract releasePinnedBuildForExperiment(

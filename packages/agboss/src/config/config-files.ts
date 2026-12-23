@@ -152,7 +152,7 @@ export async function loadProfiles(
 ): Promise<readonly LoadedProfile[]> {
   const names = selected.names.filter((name) => name !== BASE_PROFILE);
   if (source === undefined) {
-    if (!selected.isExplicit) return [];
+    if (!selected.isExplicit && selected.candidates === undefined) return [];
     throw new ProfileError({
       reason: ProfileErrorReason.Unknown,
       message: `no profile "${names[0] ?? BASE_PROFILE}": where the application is declared is unknown, so is its src/config/`,
@@ -166,7 +166,8 @@ export async function loadProfiles(
   for (const name of names) {
     const found = configFileOf(files, name);
     if (found !== undefined) layers.push(found);
-    else if (selected.isExplicit) throw unknownProfile(dir, name, files);
+    else if (selected.isExplicit || selected.candidates?.includes(name) === true)
+      throw unknownProfile(dir, name, files);
   }
   return Promise.all(layers.map(loadedProfileOf));
 }

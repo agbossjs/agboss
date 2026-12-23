@@ -171,7 +171,10 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
         if (variantId !== undefined && root.variantId !== variantId) continue;
         count += 1;
         if (root.isShadowDryRun === true) this.database.rootQueue.delete(key);
-        else this.database.rootQueue.set(key, { ...root, targetBuildId: undefined });
+        else {
+          const freed = { ...root, targetBuildId: undefined, targetProfile: undefined };
+          this.database.rootQueue.set(key, freed);
+        }
       }
       return count;
     });

@@ -141,6 +141,7 @@ export async function appliedProfilesOf(
   const folded = await foldedConfigFor(declaration.source, {
     profile: assembly.profile,
     defaultProfile: assembly.defaultProfile ?? APP_DEFAULT_PROFILE,
+    candidateProfile: assembly.candidateProfile,
   });
   const use = new OverlayUse();
   const options = await effectiveOptionsOf(declaration, folded, assembly);

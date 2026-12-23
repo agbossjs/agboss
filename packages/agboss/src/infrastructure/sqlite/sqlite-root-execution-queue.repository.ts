@@ -178,7 +178,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
           .run(...values).changes;
         const pinned = database
           .prepare(
-            `UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?${variant}`,
+            `UPDATE root_execution_queue SET target_build_id = NULL, target_profile = NULL WHERE experiment_id = ? AND status = ?${variant}`,
           )
           .run(...values).changes;
         return Number(shadows) + Number(pinned);
