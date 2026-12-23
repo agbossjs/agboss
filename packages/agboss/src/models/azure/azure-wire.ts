@@ -64,7 +64,8 @@ function cachingFieldsOf(caching: PromptCaching): Readonly<Record<string, unknow
 function samplingFieldsOf(input: ChatWireInput): Readonly<Record<string, unknown>> {
   if (input.reasoning.kind === "on") {
     const { effort, budget } = input.reasoning;
-    if (budget !== undefined || effort === undefined)
+    // `Reasoning.on` makes an effort or a budget: one with a budget is refused, one without has its effort
+    if (budget !== undefined)
       throw new ConfigError.Reasoning({
         message: "an Azure OpenAI model takes a reasoning effort (and no budget)",
       });

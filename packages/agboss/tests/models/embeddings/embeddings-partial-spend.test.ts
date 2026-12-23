@@ -18,7 +18,7 @@ const PRICE = { inputPerMillion: usd(2), outputPerMillion: usd(0) };
 const SPEC = { caller: "embeddings:docs", model: "m", modelProvider: "p", texts: ["a", "b"] };
 
 /** Clients whose one embedding call fails with `error`, the model priced at `PRICE`. */
-const failingClients = (error: unknown): ModelClients =>
+const failingClients = (error: Error): ModelClients =>
   ({
     embedClient: () => Promise.reject(error),
     pricing: (use: object) => ({ ...use, price: PRICE }),
@@ -89,7 +89,7 @@ describe("review 0.1.4 I-4: the carrier", () => {
 });
 
 describe("review 0.1.4 I-4: the run reports it to the step, once, and fails as the call did", () => {
-  const serviceFailingWith = (error: unknown): EmbeddingService => ({
+  const serviceFailingWith = (error: Error): EmbeddingService => ({
     target: (model) => ({ model, modelProvider: "p" }),
     batchSize: () => undefined,
     priceOf: () => PRICE,
@@ -97,7 +97,7 @@ describe("review 0.1.4 I-4: the run reports it to the step, once, and fails as t
   });
 
   it("the billed record is reported to the step's report, and the error is the call's own", async () => {
-    const failure = withEmbeddingSpend(new Error("text 3 refused"), billedRecord);
+    const failure = withEmbeddingSpend(new Error("text 3 refused"), billedRecord) as Error;
     const reported: UsageRecord[] = [];
 
     const thrown = await inStepFrame(
