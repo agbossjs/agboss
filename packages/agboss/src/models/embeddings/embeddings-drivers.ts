@@ -8,8 +8,7 @@ import {
   VERTEX_GEMINI_EMBEDDINGS_DRIVER_KEYS,
 } from "../../components/option-lists/embeddings.js";
 import type { SecretRef } from "../../environments/env-ref.js";
-import { GEMINI_API_URL, vertexEndpointOf } from "../gemini/gemini-drivers.js";
-import { vertexAuthOf } from "../gemini/vertex-auth-option.js";
+import { GEMINI_API_URL, vertexAuthOf, vertexEndpointOf } from "../gemini/gemini-drivers.js";
 import {
   defineModelDriver,
   type DriverConnectionSettings,
