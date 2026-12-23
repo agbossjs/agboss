@@ -1,9 +1,11 @@
 import { Injectable } from "../components/decorators.js";
-import { erasing, erasedReflection } from "./in-memory-erase.js";
+import { erasing } from "./in-memory-erase.js";
+import { erasedReflection } from "./in-memory-erase-reflection.js";
 import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
 import { stepOf } from "./in-memory-step.js";
-import { REFLECTION_DATA_MAP } from "./service-data-maps.js";
+import { REFLECTION_DATA_MAP } from "./reflection-data-map.js";
 import { bucketOfDelta, feedbackAsRunDelta, mergedBucket } from "./reflection-rollup-merge.js";
+import { assertReflectionWrite } from "./reflection-rollup-check.js";
 import { compareBuckets, newestFirst, surplusOf } from "./reflection-rollup-order.js";
 import { selectsAnomaly, selectsBucket } from "./reflection-rollup-filter.js";
 import {
@@ -21,6 +23,7 @@ export const bucketKeyOf = (key: ReflectionRollupDelta | ReflectionRollupBucket)
   JSON.stringify([
     key.tenantId,
     key.bucketStartMs,
+    key.bucketWidthMs,
     key.workflow,
     key.buildId,
     key.profile,
@@ -52,6 +55,7 @@ export class InMemoryReflectionRollupRepository extends ReflectionRollupReposito
 
   recordRunDelta(delta: ReflectionRollupDelta, anomaly?: ReflectionAnomalySample): Promise<void> {
     return stepOf(() => {
+      assertReflectionWrite(delta, anomaly);
       const key = bucketKeyOf(delta);
       const kept = this.database.reflectionBuckets.get(key);
       this.database.reflectionBuckets.set(
@@ -117,7 +121,10 @@ export class InMemoryReflectionRollupRepository extends ReflectionRollupReposito
   /** Adds the sample (one id is one sample) and trims its ring to its `size` newest. */
   #keep(sample: ReflectionAnomalySample, size: number): void {
     const { reflectionAnomalies } = this.database;
-    reflectionAnomalies.set(anomalyKeyOf(sample.tenantId, sample.anomalyId), sample);
+    reflectionAnomalies.set(anomalyKeyOf(sample.tenantId, sample.anomalyId), {
+      ...sample,
+      isShadowDryRun: sample.isShadowDryRun === true,
+    });
     const ring = [...reflectionAnomalies.values()].filter(
       (one) =>
         one.tenantId === sample.tenantId &&

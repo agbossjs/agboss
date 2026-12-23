@@ -10,6 +10,7 @@ import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
+import * as reflection from "../../scripts/stryker-ranges-reflection.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 
 /**
@@ -181,7 +182,7 @@ export const SHARDS = {
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
   "root-queue": ranges.rootQueueShard(),
   // #1664: the reflection rollups — a delta's additions, the key of a bucket, the reads' scope, the anomaly ring, the stores' rows
-  reflection: ranges.reflectionShard(),
+  reflection: reflection.reflectionShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {

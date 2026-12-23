@@ -96,12 +96,12 @@ const erasedBy = (stack: Stack, scope: ErasureScope) =>
   stack.store.eraseData({ scope, keys: () => keysOf({ leases: stack.leases }, scope) });
 
 const samplesOf = async (stack: Stack, tenantId: string): Promise<readonly string[]> =>
-  (await stack.store.listAnomalies({ tenantId, scope: "all", limit: 100 }))
+  (await stack.store.listAnomalies({ tenantId, limit: 100 }))
     .map((sample) => sample.anomalyId)
     .sort();
 
 const bucketsOf = async (stack: Stack): Promise<number> =>
-  (await stack.store.queryBuckets({ scope: "all" })).length;
+  (await stack.store.queryBuckets({ scope: "include-canaries" })).length;
 
 describe.each([
   ["in-memory", inMemoryStack],

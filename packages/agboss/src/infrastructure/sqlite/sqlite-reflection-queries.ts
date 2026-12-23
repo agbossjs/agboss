@@ -1,4 +1,8 @@
-import type { ReflectionAnomalyFilter, ReflectionQueryFilter } from "../reflection-rollup-types.js";
+import type {
+  ReflectionAnomalyFilter,
+  ReflectionQueryFilter,
+  ReflectionScope,
+} from "../reflection-rollup-types.js";
 
 /** The `WHERE` of a read of the reflection tables, built from its filter (#1664). */
 export interface ReflectionWhere {
@@ -24,31 +28,42 @@ const when = <T>(
 ): readonly [string, string | number] | undefined =>
   value === undefined ? undefined : [sql, as(value)];
 
-/** The buckets a filter selects. */
-export function bucketWhere(filter: ReflectionQueryFilter): ReflectionWhere {
-  const scoped = filter.scope === "primary" ? (["experiment_id = ?", ""] as const) : undefined;
-  const base = joined([
-    when(filter.tenantId, "tenant_id = ?"),
-    when(filter.sinceMs, "bucket_start_ms >= ?"),
-    when(filter.untilMs, "bucket_start_ms < ?"),
-    when(filter.workflow, "workflow = ?"),
-    when(filter.buildId, "build_id = ?"),
-    when(filter.experimentId, "experiment_id = ?"),
-    when(filter.variantId, "variant_id = ?"),
-    scoped,
-  ]);
-  return filter.scope === "primary" ? { ...base, sql: `${base.sql} AND is_shadow = 0` } : base;
+/** What a scope leaves in, `outsideExperiments` being the table's text for a row of no experiment. */
+function scoped(
+  where: ReflectionWhere,
+  scope: ReflectionScope,
+  outsideExperiments: string,
+): ReflectionWhere {
+  const shadow = `is_shadow = ${scope === "shadow-only" ? "1" : "0"}`;
+  const canaries = scope === "primary" ? ` AND ${outsideExperiments}` : "";
+  return { ...where, sql: `${where.sql} AND ${shadow}${canaries}` };
 }
 
+/** The buckets a filter selects. */
+export const bucketWhere = (filter: ReflectionQueryFilter): ReflectionWhere =>
+  scoped(
+    joined([
+      when(filter.tenantId, "tenant_id = ?"),
+      when(filter.sinceMs, "bucket_start_ms >= ?"),
+      when(filter.untilMs, "bucket_start_ms < ?"),
+      when(filter.workflow, "workflow = ?"),
+      when(filter.buildId, "build_id = ?"),
+      when(filter.experimentId, "experiment_id = ?"),
+      when(filter.variantId, "variant_id = ?"),
+    ]),
+    filter.scope,
+    "experiment_id = ''",
+  );
+
 /** The samples a filter selects. */
-export function anomalyWhere(filter: ReflectionAnomalyFilter): ReflectionWhere {
-  const base = joined([
-    ["tenant_id = ?", filter.tenantId],
-    when(filter.workflow, "workflow = ?"),
-    when(filter.bucketKind, "bucket_kind = ?"),
-    when(filter.sinceMs, "recorded_at >= ?"),
-  ]);
-  return filter.scope === "primary"
-    ? { ...base, sql: `${base.sql} AND (experiment_id IS NULL OR experiment_id = '')` }
-    : base;
-}
+export const anomalyWhere = (filter: ReflectionAnomalyFilter): ReflectionWhere =>
+  scoped(
+    joined([
+      ["tenant_id = ?", filter.tenantId],
+      when(filter.workflow, "workflow = ?"),
+      when(filter.bucketKind, "bucket_kind = ?"),
+      when(filter.sinceMs, "recorded_at >= ?"),
+    ]),
+    filter.scope ?? "primary",
+    "(experiment_id IS NULL OR experiment_id = '')",
+  );

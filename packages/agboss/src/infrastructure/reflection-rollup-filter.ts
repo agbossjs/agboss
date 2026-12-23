@@ -16,20 +16,30 @@ const inScope = (
   scope: ReflectionScope,
   experimentId: string | undefined,
   isShadowDryRun: boolean,
-): boolean => scope === "all" || isPrimary(experimentId, isShadowDryRun);
+): boolean => {
+  if (scope === "shadow-only") return isShadowDryRun;
+  return scope === "include-canaries" ? !isShadowDryRun : isPrimary(experimentId, isShadowDryRun);
+};
+
+/** Whether every filter given equals the row's value; one left out selects every row. */
+const allEqual = (
+  pairs: readonly (readonly [filter: string | undefined, value: string | undefined])[],
+): boolean => pairs.every(([filter, value]) => filter === undefined || filter === value);
 
 /** Whether `filter` selects the bucket. */
 export const selectsBucket = (
   filter: ReflectionQueryFilter,
   bucket: ReflectionRollupBucket,
 ): boolean =>
-  (filter.tenantId === undefined || filter.tenantId === bucket.tenantId) &&
+  allEqual([
+    [filter.tenantId, bucket.tenantId],
+    [filter.workflow, bucket.workflow],
+    [filter.buildId, bucket.buildId],
+    [filter.experimentId, bucket.experimentId],
+    [filter.variantId, bucket.variantId],
+  ]) &&
   (filter.sinceMs === undefined || bucket.bucketStartMs >= filter.sinceMs) &&
   (filter.untilMs === undefined || bucket.bucketStartMs < filter.untilMs) &&
-  (filter.workflow === undefined || filter.workflow === bucket.workflow) &&
-  (filter.buildId === undefined || filter.buildId === bucket.buildId) &&
-  (filter.experimentId === undefined || filter.experimentId === bucket.experimentId) &&
-  (filter.variantId === undefined || filter.variantId === bucket.variantId) &&
   inScope(filter.scope, bucket.experimentId, bucket.isShadowDryRun);
 
 /** Whether `filter` selects the sample. */
@@ -37,8 +47,10 @@ export const selectsAnomaly = (
   filter: ReflectionAnomalyFilter,
   sample: ReflectionAnomalySample,
 ): boolean =>
-  filter.tenantId === sample.tenantId &&
-  (filter.workflow === undefined || filter.workflow === sample.workflow) &&
-  (filter.bucketKind === undefined || filter.bucketKind === sample.bucketKind) &&
+  allEqual([
+    [filter.tenantId, sample.tenantId],
+    [filter.workflow, sample.workflow],
+    [filter.bucketKind, sample.bucketKind],
+  ]) &&
   (filter.sinceMs === undefined || sample.recordedAt.getTime() >= filter.sinceMs) &&
-  inScope(filter.scope, sample.experimentId, false);
+  inScope(filter.scope ?? "primary", sample.experimentId, sample.isShadowDryRun === true);

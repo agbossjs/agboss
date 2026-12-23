@@ -2,7 +2,7 @@ import type { ReflectionAnomalySample, ReflectionRollupBucket } from "./reflecti
 
 /** The order of a rollup store's reads and of an anomaly ring's trim (#1664). */
 
-/** One bucket's place in a read: its hour, then its names. */
+/** One bucket's place in a read: its start, its tenant, its width, then its names. */
 export function compareBuckets(
   left: ReflectionRollupBucket,
   right: ReflectionRollupBucket,
@@ -10,6 +10,7 @@ export function compareBuckets(
   return (
     left.bucketStartMs - right.bucketStartMs ||
     byText(left.tenantId, right.tenantId) ||
+    left.bucketWidthMs - right.bucketWidthMs ||
     byText(left.workflow, right.workflow) ||
     byText(left.buildId, right.buildId) ||
     byText(left.profile, right.profile) ||

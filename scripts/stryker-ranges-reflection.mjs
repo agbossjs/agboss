@@ -8,6 +8,7 @@ export function reflectionShard() {
   return {
     configFile: "vitest.mutation-reflection.config.ts",
     mutate: [
+      "src/infrastructure/reflection-rollup-check.ts",
       "src/infrastructure/reflection-rollup-merge.ts",
       "src/infrastructure/reflection-rollup-order.ts",
       "src/infrastructure/reflection-rollup-filter.ts",

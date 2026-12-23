@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
 import type { ContractCase } from "./define.js";
-import { deltaOf, HOUR, HOUR_MS, metricsOf } from "./reflection-rollup-data.js";
+import { deltaOf, everyBucket, HOUR, HOUR_MS, metricsOf } from "./reflection-rollup-data.js";
 
 /** The reflection rollup contract's reads of buckets (#1664): the filters, the scope, the order. */
 
@@ -24,7 +24,7 @@ const totalsOf = async (
   filter: Parameters<ReflectionRollupRepository["queryBuckets"]>[0],
 ): Promise<readonly number[]> => (await store.queryBuckets(filter)).map((one) => one.totalRuns);
 
-export const REFLECTION_QUERY_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
+const REFLECTION_QUERY_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
   {
     name: "the primary scope holds the control only: no experiment, no shadow run",
     run: async ({ first, second }) => {
@@ -34,19 +34,33 @@ export const REFLECTION_QUERY_CASES: readonly ContractCase<ReflectionRollupRepos
     },
   },
   {
-    name: "the all scope also holds the canary slices and the shadow runs, and every tenant when none is named",
+    name: "include-canaries adds the live canary slices, shadow-only holds the dry runs alone, and no tenant means every one",
     run: async ({ first, second }) => {
       await seeded(first);
 
-      expect(await totalsOf(second, { tenantId: "acme", scope: "all" })).toHaveLength(5);
-      expect(await totalsOf(second, { scope: "all" })).toHaveLength(6);
+      await first.recordRunDelta(
+        deltaOf({
+          tenantId: "globex",
+          experimentId: "exp-1",
+          variantId: "s",
+          isShadowDryRun: true,
+          metrics: runs(64),
+        }),
+      );
+
+      const canaries = { scope: "include-canaries" } as const;
+      expect(await totalsOf(second, { ...canaries, tenantId: "acme" })).toEqual([16, 1, 4, 2]);
+      expect(await totalsOf(second, canaries)).toEqual([16, 1, 4, 32, 2]);
+      expect(await totalsOf(second, { tenantId: "acme", scope: "shadow-only" })).toEqual([8]);
+      expect(await totalsOf(second, { scope: "shadow-only" })).toEqual([8, 64]);
+      expect(await totalsOf(second, { scope: "shadow-only", experimentId: "exp-1" })).toEqual([64]);
     },
   },
   {
     name: "an experiment and a variant select its slice, a workflow and a build theirs",
     run: async ({ first }) => {
       await seeded(first);
-      const all = { tenantId: "acme", scope: "all" } as const;
+      const all = { tenantId: "acme", scope: "include-canaries" } as const;
 
       expect(await totalsOf(first, { ...all, experimentId: "exp-1" })).toEqual([4]);
       expect(await totalsOf(first, { ...all, experimentId: "exp-1", variantId: "a" })).toEqual([]);
@@ -73,7 +87,7 @@ export const REFLECTION_QUERY_CASES: readonly ContractCase<ReflectionRollupRepos
     },
   },
   {
-    name: "buckets come by their hour, then by workflow, build, profile, experiment, variant and shadow flag",
+    name: "buckets come by their hour, then by workflow, build, profile, experiment and variant",
     run: async ({ first }) => {
       await first.recordRunDelta(deltaOf({ bucketStartMs: HOUR + HOUR_MS, metrics: runs(1) }));
       await first.recordRunDelta(deltaOf({ workflow: "zeta", metrics: runs(2) }));
@@ -101,9 +115,11 @@ export const REFLECTION_QUERY_CASES: readonly ContractCase<ReflectionRollupRepos
         }),
       );
 
-      expect(await totalsOf(first, { tenantId: "acme", scope: "all" })).toEqual([
-        4, 7, 6, 5, 3, 2, 1,
-      ]);
+      const every = await everyBucket(first, "acme");
+      expect(every.map((one) => one.totalRuns)).toEqual([4, 6, 5, 3, 2, 1, 7]);
     },
   },
 ];
+
+export const reflectionQueryCases = (): readonly ContractCase<ReflectionRollupRepository>[] =>
+  REFLECTION_QUERY_CASES;
