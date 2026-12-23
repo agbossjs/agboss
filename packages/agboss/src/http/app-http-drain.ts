@@ -41,9 +41,9 @@ export function drainPlanOf(
 /** The one deadline of a drain: every wait of it ends there, and at `cut()`. */
 export interface DrainDeadline {
   /** Whether `work` finished in time; `false` once the deadline has passed. */
-  within(work: Promise<unknown>): Promise<boolean>;
+  readonly within: (work: Promise<unknown>) => Promise<boolean>;
   /** Ends it now: what waits on it stops waiting, and its timer is gone. */
-  cut(): void;
+  readonly cut: () => void;
 }
 
 export function deadlineOf(clock: Clock, timeout: Milliseconds): DrainDeadline {

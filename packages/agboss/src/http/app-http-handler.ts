@@ -75,39 +75,33 @@ function reportersOf(
   return { failed, probed };
 }
 
-/** `createAppHttpHandler` with its drain in phases (`serveAppHttp` closes idle connections between them). */
-export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHttpAdapter {
-  const plan = drainPlanOf(options);
-  const routes = routeTableOf(app, options);
-  const clock = app.resolve(Clock);
-  const log = frameworkLogOf(app.resolve(Logger), clock);
+/** The requests an adapter is serving, and what its drain asks of them. */
+function requestsOf(serving: Serving) {
+  const { failed } = serving;
   const inFlight = new Set<Promise<void>>();
   const answering = new Set<ServerResponse>();
   let begun = 0;
-  let isDraining = false;
   let isClosing = false;
 
-  const { failed, probed } = reportersOf(options, log);
+  const refuse = (error: unknown, req: IncomingMessage, res: ServerResponse): void => {
+    failed(error, req);
+    if (res.headersSent) {
+      // an answer that was ended is whole, though it may still be on its way out
+      if (!res.writableEnded) res.destroy();
+      return;
+    }
+    // what the handler set for the answer it did not give (a length, a cookie) is not this one's
+    for (const name of res.getHeaderNames()) res.removeHeader(name);
+    res.writeHead(INTERNAL_ERROR).end();
+  };
 
   const listener = (req: IncomingMessage, res: ServerResponse): void => {
     begun += 1;
     if (isClosing) res.shouldKeepAlive = false;
     answering.add(res);
-    const task: Promise<void> = serveRequest(
-      { app, routes, options, isDraining: () => isDraining, failed, probed },
-      req,
-      res,
-    )
+    const task: Promise<void> = serveRequest(serving, req, res)
       .catch((error: unknown) => {
-        failed(error, req);
-        if (res.headersSent) {
-          // an answer that was ended is whole, though it may still be on its way out
-          if (!res.writableEnded) res.destroy();
-          return;
-        }
-        // what the handler set for the answer it did not give (a length, a cookie) is not this one's
-        for (const name of res.getHeaderNames()) res.removeHeader(name);
-        res.writeHead(INTERNAL_ERROR).end();
+        refuse(error, req, res);
       })
       .finally(() => {
         inFlight.delete(task);
@@ -116,6 +110,36 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
     inFlight.add(task);
   };
 
+  return {
+    listener,
+    closeConnections: (): void => {
+      isClosing = true;
+      for (const res of answering) res.shouldKeepAlive = false;
+    },
+    idle: (): Promise<void> =>
+      idle({ inFlight, begun: () => begun, settled: serving.routes.settled, failed }),
+  };
+}
+
+/** `createAppHttpHandler` with its drain in phases (`serveAppHttp` closes its connections between them). */
+export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHttpAdapter {
+  const plan = drainPlanOf(options);
+  const routes = routeTableOf(app, options);
+  const clock = app.resolve(Clock);
+  const log = frameworkLogOf(app.resolve(Logger), clock);
+  let isDraining = false;
+  const {
+    listener,
+    closeConnections,
+    idle: allIdle,
+  } = requestsOf({
+    app,
+    routes,
+    options,
+    isDraining: () => isDraining,
+    ...reportersOf(options, log),
+  });
+
   const begin = (): void => {
     isDraining = true;
   };
@@ -123,15 +147,11 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
     if (plan.preStop > 0) await clock.sleep(plan.preStop, signal);
   };
   const deadline = (): DrainDeadline => deadlineOf(clock, plan.requests);
-  const waitIdle = (until: DrainDeadline): Promise<boolean> =>
-    until.within(idle({ inFlight, begun: () => begun, settled: routes.settled, failed }));
+  const waitIdle = (until: DrainDeadline): Promise<boolean> => until.within(allIdle());
   return {
     begin,
     waitPreStop,
-    closeConnections: () => {
-      isClosing = true;
-      for (const res of answering) res.shouldKeepAlive = false;
-    },
+    closeConnections,
     deadline,
     waitIdle,
     handler: {
