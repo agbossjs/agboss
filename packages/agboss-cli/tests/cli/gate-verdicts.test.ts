@@ -129,13 +129,13 @@ describe("#1629: the case verdicts of an eval stage", () => {
           attribution: { kind: FailureAttribution.JudgeUnreliable },
         }),
         caseOf("drifting", [{ passed: false, checks: [toolFail] }], {
-          attribution: {
+          attribution: asFixture<EvalCaseReport["attribution"]>({
             kind: FailureAttribution.RegressionDetected,
             intentDriftSuspected: {
               intentChangeIds: ["intent-change:refunds/i1"],
               evidence: [{ summary: EVIDENCE }],
             },
-          } as EvalCaseReport["attribution"],
+          }),
         }),
       ]),
     ]);
