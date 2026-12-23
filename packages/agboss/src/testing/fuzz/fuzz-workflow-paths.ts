@@ -99,11 +99,10 @@ async function fuzzWorkflow(
   const paths: ExploredFuzzPath[] = [];
   const violations: GraphFuzzViolation[] = [];
   // real code is fed every path's values: it runs every path the limit allows, not only to coverage
-  for (
-    let index = 0;
-    index < maxPaths && (isExhaustive || covered.size < edges.length);
-    index += 1
-  ) {
+  // `Array(n).keys()` is the n indexes with no counter to mutate: the loop ends at the limit whatever else changes
+  for (const index of Array<never>(maxPaths).keys()) {
+    // coverage reached: only real code, fed every path's values, runs on
+    if (!isExhaustive && covered.size >= edges.length) break;
     const fuzzed = await fuzzOnePath(setup, index, covered);
     paths.push(fuzzed.path);
     violations.push(...fuzzed.violations);

@@ -106,4 +106,4 @@ export const ControlPlaneAuthResult = {
 
 /** Whether a value is an answer the builders made (an authenticator in plain JS may return anything). */
 export const isControlPlaneAuthResult = (value: unknown): value is ControlPlaneAuthResult =>
-  built.has(Object(value));
+  built.has(Object(value) as object);

@@ -81,24 +81,60 @@ function expiredAt(
   };
 }
 
-/** A wait of the poll's length that ends at once when the tree moves, the reader aborts, or it is closed. */
+/** A wake-up that never comes: what a wait that has just been woken for nothing listens to besides the poll. */
+const NO_WAKE: Promise<void> = new Promise<void>(() => undefined);
+
+/**
+ * A wait of the poll's length that ends at once when the tree moves, the reader aborts, or it is closed; whether the
+ * store's wake-up (not the poll, an abort or a close) ended it.
+ */
 async function waited(
   parts: WatchParts,
   request: WatchRequest,
   moved: Promise<void>,
-): Promise<void> {
+): Promise<boolean> {
   // an abort that came before the wait has no event left to wake it
-  if (request.signal?.aborted === true) return;
+  if (request.signal?.aborted === true) return false;
   const stop = new AbortController();
   const abort = (): void => {
     stop.abort();
   };
   request.signal?.addEventListener("abort", abort, { once: true });
   try {
-    await Promise.race([parts.clock.sleep(WATCH_POLL, stop.signal), moved]);
+    return await Promise.race([
+      parts.clock.sleep(WATCH_POLL, stop.signal).then(() => false),
+      moved.then(() => true),
+    ]);
   } finally {
     request.signal?.removeEventListener("abort", abort);
     stop.abort();
+  }
+}
+
+/**
+ * The waits of one watch. A wake-up that brought no move (the last sequence is what the read before it saw) is not heard
+ * again before the poll: a store that wakes at once and for ever, or a promise that is told already, makes the watch read
+ * at the poll's pace, never in a loop of microtasks.
+ */
+class WakeGate {
+  #seen: number | undefined;
+  #isWoken = false;
+
+  constructor(
+    private readonly parts: WatchParts,
+    private readonly request: WatchRequest,
+  ) {}
+
+  /** The wake-up the next wait listens to, given what the read after the last wait saw. */
+  heardAfter(slice: ExecutionStreamSlice | undefined, moved: Promise<void>): Promise<void> {
+    const isEmpty = this.#isWoken && slice?.lastSequence === this.#seen;
+    this.#isWoken = false;
+    this.#seen = slice?.lastSequence;
+    return isEmpty ? NO_WAKE : moved;
+  }
+
+  async wait(heard: Promise<void>): Promise<void> {
+    this.#isWoken = await waited(this.parts, this.request, heard);
   }
 }
 
@@ -184,14 +220,16 @@ export async function* watchedExecution(
   let identity = await accessChecked(parts, request);
   const wakeUps = await wakeUpsOf(parts, tree);
   let cursor = request.afterSequence;
+  const gate = new WakeGate(parts, request);
   try {
     while (request.signal?.aborted !== true) {
       const moved = wakeUps.next();
       const slice = await parts.streams.readAfter(tree, cursor, WATCH_PAGE);
+      const heard = gate.heardAfter(slice, moved);
       if (slice === undefined) {
         identity = await stillKnown(parts, tree, identity);
         if (!request.isFollowing) return;
-        await waited(parts, request, moved);
+        await gate.wait(heard);
         continue;
       }
       if (isExpired(cursor, slice)) yield expiredAt(request, slice, parts.clock.now());
@@ -199,7 +237,7 @@ export async function* watchedExecution(
       yield* page.shown;
       cursor = page.cursor;
       if (isOver(slice, cursor, request)) return;
-      if (cursor >= slice.lastSequence) await waited(parts, request, moved);
+      if (cursor >= slice.lastSequence) await gate.wait(heard);
     }
   } finally {
     await wakeUps.close();
