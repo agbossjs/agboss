@@ -56,25 +56,59 @@ function* runsOf(text: string, from: number, limit: number): Generator<Run> {
 }
 
 /**
- * Whether a run is a line of a key and no word, name or path: long enough, letters of both cases, and a digit or `+` — or the first
- * letters every PEM key begins with (`MI`, `MC`), whose first line has no digit for some twenty characters.
+ * Whether a run is the first line of a key and no word, name or path: letters of both cases, and a digit or `+` — or the letters every
+ * PEM key begins with (`MI`, `MC`), whose first line has no digit for some twenty characters. After it any run long enough is a line:
+ * one that was cut may hold no digit.
  */
-const isKeyLine = (run: string): boolean =>
-  run.length >= KEY_RUN && /[a-z]/.test(run) && /[A-Z]/.test(run) && /[0-9+]|^M[A-Z]/.test(run);
+const isFirstLine = (run: string): boolean =>
+  /[a-z]/.test(run) && /[A-Z]/.test(run) && /[0-9+]|^M[A-Z]/.test(run);
 
-/** What stood before a line of the key, its numbers left open: line numbers and times differ from line to line. */
-const likeGap = (gap: string): RegExp =>
-  new RegExp(
-    `${gap.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\d+/g, "\\d+")}(?<line>[A-Za-z0-9+/=]+)(?![^\\S\\r\\n]*[A-Za-z0-9])`,
-    "y",
-  );
+const isDigit = (char: string): boolean => char >= "0" && char <= "9";
+/** A space inside a line; none at the text's end. */
+const isBlank = (char: string): boolean => /[^\S\r\n]/.test(char);
 
-/** Where the key ends with its last line, shorter than the others: right after `end`, set off as the lines before it are. */
+/** The first place from `at` on, not past `cap`, whose character is not of the kind. */
+function past(is: (char: string) => boolean, text: string, at: number, cap: number): number {
+  let end = at;
+  while (end < cap && is(text.charAt(end))) end += 1;
+  return end;
+}
+
+/**
+ * Where `gap`, read again from `at` on, ends in the text: character by character, a number in it standing for any number (line numbers and
+ * times differ from line to line) — but one at its very end, the end of an escape (`\u0009`), for itself. None when the text differs.
+ */
+function afterGapLike(gap: string, text: string, at: number, cap: number): number | undefined {
+  let place = at;
+  for (let read = 0; read < gap.length;) {
+    const char = gap.charAt(read);
+    const numberEnd = past(isDigit, gap, read, gap.length);
+    if (numberEnd > read && numberEnd < gap.length) {
+      const end = past(isDigit, text, place, cap);
+      if (end === place) return undefined;
+      [read, place] = [numberEnd, end];
+      continue;
+    }
+    if (place >= cap || text.charAt(place) !== char) return undefined;
+    read += 1;
+    place += 1;
+  }
+  return place;
+}
+
+/**
+ * Where the key ends with its last line, shorter than the others: right after `end`, set off as the lines before it are (`gap`), and no
+ * word of a sentence: it holds a digit or a sign of base64, or no other word follows it on its line. Read forward once, not farther
+ * than a line of the key may begin.
+ */
 function lastLineEnd(text: string, end: number, limit: number, gap: string): number {
-  const like = likeGap(gap);
-  like.lastIndex = end;
-  const line = like.exec(text);
-  return line === null || gap === "" || like.lastIndex > limit ? end : like.lastIndex;
+  const cap = Math.min(limit, end + REACH + KEY_RUN);
+  const start = gap === "" ? undefined : afterGapLike(gap, text, end, cap);
+  if (start === undefined) return end;
+  const lineEnd = past(isBase64, text, start, cap);
+  if (/[0-9+/=]/.test(text.slice(start, lineEnd))) return lineEnd;
+  const next = past(isBlank, text, lineEnd, Math.min(text.length, lineEnd + REACH));
+  return lineEnd === start || /[A-Za-z0-9]/.test(text.charAt(next)) ? end : lineEnd;
 }
 
 /** What the text after a BEGIN line holds of a key. */
@@ -95,7 +129,8 @@ export function keyTextFrom(text: string, from: number): KeyText {
   for (const { start, end } of runsOf(text, from, limit)) {
     if (start - last > REACH) break;
     isOpen = end === text.length;
-    if (!isKeyLine(text.slice(start, end))) continue;
+    if (end - start < KEY_RUN) continue;
+    if (last === from && !isFirstLine(text.slice(start, end))) continue;
     gap = text.slice(last, start);
     last = end;
   }
