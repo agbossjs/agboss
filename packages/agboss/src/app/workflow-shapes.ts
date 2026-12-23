@@ -22,8 +22,8 @@ export function workflowShapesOf(
   });
   return new SensitiveShapes({
     dtos: [
-      contexts.tenantContext as DtoClass,
-      contexts.executionContext as DtoClass,
+      contexts.tenantContext,
+      contexts.executionContext,
       ...graph.dtos.values(),
       ...metas.map(({ output }) => output),
     ],

@@ -6,6 +6,7 @@
  */
 import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { usd } from "../../src/units/index.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { makePrepareNode } from "../../src/graph/agent-loop/prepare-node.js";
@@ -71,7 +72,7 @@ describe("#1295c: what preparing spends", () => {
   const tool = {
     name: "write-tool",
     timeout: 30_000,
-    input: { safeParse: (args: unknown) => ({ success: true, data: args }) },
+    input: z.looseObject({}),
   };
 
   it("the search of the arguments is the loop's spend, and the tokens it made are kept", async () => {
@@ -79,6 +80,7 @@ describe("#1295c: what preparing spends", () => {
       isEmpty: false,
       withValues: () => set,
       withFieldKey: () => set,
+      findInKey: () => Promise.resolve({ findings: [], usage: [] }),
       mask: (text: string) =>
         Promise.resolve({
           masked: { text: `<${text}>`, blocked: [], tokens: { [`<${text}>`]: text } },

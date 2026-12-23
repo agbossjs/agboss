@@ -189,7 +189,7 @@ describe("a field marked `sensitive` that no detector can find", () => {
       record: result.record,
       history,
       logged,
-      requests: requests.map(({ messages }) => messages),
+      requests,
       spans: spans.map(({ name, attributes, events }) => ({ name, attributes, events })),
     };
     for (const [where, value] of Object.entries(shown)) {

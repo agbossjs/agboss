@@ -15,6 +15,7 @@ import type { Bytes } from "../../units/index.js";
 import type { BoundedText } from "./tool-result-size.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { modelReadingMaskOf, withModelReading } from "../../pii/model-boundary.js";
+import { declaredNamesOfTool } from "./declared-names.js";
 import type { AgentLoopDeps } from "./deps.js";
 import type { ToolTask } from "./state.js";
 
@@ -51,11 +52,11 @@ export async function screenedArguments(
   set: PiiPolicySet | undefined,
   args: Readonly<Record<string, unknown>>,
   known: PiiTokenMap,
-  declaredNames: () => ReadonlySet<string> = () => new Set(),
+  tool?: Pick<AnyTool, "input">,
 ): Promise<ScreenedArguments> {
   if (set === undefined || set.isEmpty)
     return { masked: { ...args }, blocked: [], tokens: {}, usage: [] };
-  const keys = await searchedKeys(set, args, declaredNames());
+  const keys = await searchedKeys(set, args, declaredNamesOfTool(tool));
   const blocked: PiiFinding[] = [...keys.findings];
   const usage: UsageRecord[] = [...keys.usage];
   let tokens: PiiTokenMap = {};

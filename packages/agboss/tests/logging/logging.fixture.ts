@@ -213,7 +213,7 @@ export function loggingApplication(options: LoggingApplicationOptions = {}): Cla
     workflows,
     budgets: TEST_BUDGETS,
     ...(options.providers === undefined ? {} : { providers: [...options.providers] }),
-    ...(options.observers === undefined ? {} : { observers: [...options.observers] }),
+    ...(options.observers === undefined ? {} : { observers: [...options.observers] as never }),
     ...(options.piiPolicies === undefined
       ? {}
       : { piiPolicies: [...options.piiPolicies] as never }),

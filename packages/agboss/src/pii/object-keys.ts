@@ -71,14 +71,18 @@ export function namesOfDtos(dtos: Iterable<DtoClass>): ReadonlySet<string> {
   return names;
 }
 
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null;
+
 /** The names a JSON schema declares: the keys of every `properties` in it. */
-export function namesOfSchema(schema: unknown, names = new Set<string>()): ReadonlySet<string> {
-  if (Array.isArray(schema)) for (const item of schema) namesOfSchema(item, names);
-  else if (typeof schema === "object" && schema !== null)
-    for (const [key, item] of Object.entries(schema)) {
-      if (key === "properties" && typeof item === "object" && item !== null)
-        for (const name of Object.keys(item)) names.add(name);
-      namesOfSchema(item, names);
-    }
+export function namesOfSchema(schema: unknown): ReadonlySet<string> {
+  const names = new Set<string>();
+  const walk = (part: unknown): void => {
+    if (!isRecord(part)) return;
+    const { properties } = part;
+    if (isRecord(properties)) for (const name of Object.keys(properties)) names.add(name);
+    Object.values(part).forEach(walk);
+  };
+  walk(schema);
   return names;
 }

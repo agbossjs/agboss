@@ -156,8 +156,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * each under the line limits. CI counts a few modules more than a local run; the step leaves room.
  * 1,960 for the review's gaps (the root loads 1,950 here): the observer's walk of a value and what it reads once, the
  * overlaps, the framework's names, the bounds of a value in escaped text, a module each.
+ * 1,970 for the spec's answers (the root loads 1,957 here): the sensitive fields of a value that lost its class, the keys
+ * that refuse a call, the lines of the log that wait for a mask, a module each.
  */
-const MODULE_BUDGET = 1_960;
+const MODULE_BUDGET = 1_970;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

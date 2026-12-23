@@ -137,7 +137,7 @@ describe("#1689: skipsLogged", () => {
     made.codecBlocked.mockResolvedValueOnce({ count: 8, rows: [row("r-2")] });
     await skipsLogged(made.parts, CODECS, told);
 
-    expect(made.warn.mock.calls.map(([code]) => code)).toEqual([
+    expect(made.warn.mock.calls.map(([code]) => code as string)).toEqual([
       "root-queue.codec-skipped",
       "root-queue.codec-skipped",
     ]);

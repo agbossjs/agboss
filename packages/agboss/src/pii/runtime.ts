@@ -205,7 +205,8 @@ function runtimeOf(
   declared?: PiiRuntime,
 ): PiiRuntime {
   const { parts } = own;
-  const { contexts, clock, summaryKey, onMaskFailed, shapes } = parts;
+  const { contexts, clock, onMaskFailed, shapes } = parts;
+  const { fieldKey, summaryKey, previousFieldKey } = parts;
   const removed = own.excludedAt(undefined);
   const atModels = inherited.filter((policy) => !removed.has(policy.name));
   const observed =
@@ -216,13 +217,8 @@ function runtimeOf(
   const runtime: PiiRuntime = {
     policiesOf: elementSetsOf(own, inherited, workflowPolicies),
     observability: observabilityMaskOf(observed, contexts, clock, summaryKey, onMaskFailed, shapes),
-    shapes,
-    observed,
-    workflowPolicies,
+    ...{ shapes, fieldKey, summaryKey, previousFieldKey, observed, workflowPolicies },
     applicationPolicies: own.application,
-    fieldKey: parts.fieldKey,
-    summaryKey: parts.summaryKey,
-    previousFieldKey: parts.previousFieldKey,
     isInstanceKey: parts.isInstanceKey === true,
     ...contextPiiOf(parts.contexts),
     inChain: (more) => runtimeOf(own, [...inherited, ...more], declared ?? runtime),

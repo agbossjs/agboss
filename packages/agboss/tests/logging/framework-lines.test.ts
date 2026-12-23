@@ -157,7 +157,7 @@ describe("the framework's log over the pipeline", () => {
     const at = clock.now();
 
     log.warn("a", "first 12", { executionId: "e-1", tenantId: "t-1", attributes: { count: 2 } });
-    clock.advance(seconds(1));
+    void clock.advance(seconds(1));
     log.error("b", "second 34");
     expect(entries).toEqual([]);
     await pipeline.settled();
@@ -207,8 +207,8 @@ describe("the framework's log over the pipeline", () => {
     });
     const { entries, clock, pipeline, log } = rig(stuck);
     log.warn("a", "raw");
-    await vi.waitFor(() => {
-      clock.advance(seconds(1));
+    await vi.waitFor(async () => {
+      await clock.advance(seconds(1));
       expect(entries).toHaveLength(1);
     });
     await pipeline.settled();
