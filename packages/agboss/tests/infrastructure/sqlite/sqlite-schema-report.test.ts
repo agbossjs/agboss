@@ -59,6 +59,13 @@ const MIN_READER_STEP = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
+const QUEUE_STEP = {
+  version: SQLITE_MIN_READER_VERSION,
+  name: "root-execution-queue",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
+
 describe("#1617: the report of a SQLite file says its min reader", () => {
   it("a newer file is current when its min reader is at most this build's, and says it", async () => {
     const path = stamped("readable", SQLITE_SCHEMA_VERSION + 1, SQLITE_SCHEMA_VERSION);
@@ -99,7 +106,14 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     expect(report?.pending).toEqual([MIN_READER_STEP]);
   });
 
-  it("the 0.1.2 baseline has the stop-required steer step before the column", async () => {
+  it("a file of the released 0.1.3 (stamp 108) is stop-required, and its min reader is that build", async () => {
+    const report = await reportAt(stamped("released-0-1-3", 108));
+
+    expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: 108 });
+    expect(report?.pending).toEqual([QUEUE_STEP, MIN_READER_STEP]);
+  });
+
+  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column", async () => {
     const report = await reportAt(stamped("baseline", MIGRATED_FROM));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: MIGRATED_FROM });
@@ -110,6 +124,7 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
         safety: MigrationSafety.StopRequired,
         minReaderVersion: MIGRATED_FROM + 1,
       },
+      QUEUE_STEP,
       MIN_READER_STEP,
     ]);
   });

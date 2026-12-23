@@ -20,13 +20,23 @@ const PENDING_STEER: MigrationStepInfo = {
   minReaderVersion: MIGRATED_FROM + 1,
 };
 
-/** The step every open of an older file ends with (#1617): the column `min_reader_version`, which a `109` build never reads. */
+/** The table of the root queue (#1614): the released 0.1.3 stamps `108` and refuses a file above it, so its file is stop-required. */
+const ROOT_QUEUE: MigrationStepInfo = {
+  version: 109,
+  name: "root-execution-queue",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 109,
+};
+
+/** The step every open of an older file ends with (#1617): the column `min_reader_version`, which a build at the min reader never needs. */
 const MIN_READER_COLUMN: MigrationStepInfo = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 110,
   name: "schema-min-reader-version",
   safety: MigrationSafety.OnlineSafe,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
+
+const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN];
 
 export interface SchemaStanding {
   readonly rollout: SchemaRolloutState;
@@ -35,9 +45,11 @@ export interface SchemaStanding {
 
 /**
  * Where a stamp stands against this build's (#1624, #1617): a file of this build's stamp, or a newer one it may read
- * (its `min_reader_version` at most this build's), is `current`; a newer one it may not is `too-new`. A file from the 0.1.2
- * baseline (`MIGRATED_FROM`) has the `stop-required` step of the steer before the column's; one above it has the column's
- * alone, `online-safe`. Below that, a file with a table of the baseline is `incompatible`, and one with none, `uninitialized`.
+ * (its `min_reader_version` at most this build's), is `current`; a newer one it may not is `too-new`. An older
+ * file from the 0.1.2 baseline (`MIGRATED_FROM`) on has every step above its stamp, and is `online-safe` only from
+ * `SQLITE_MIN_READER_VERSION`: a build below it — the released 0.1.2 (`107`) and 0.1.3 (`108`) — refuses the file once it is
+ * migrated, so it is `stop-required`. Below the baseline, a file with one of its tables is `incompatible`, and one with
+ * none, `uninitialized`.
  */
 export function standingOf(database: DatabaseSync, applied: number): SchemaStanding {
   if (applied >= SQLITE_SCHEMA_VERSION)
@@ -45,13 +57,11 @@ export function standingOf(database: DatabaseSync, applied: number): SchemaStand
       rollout: minReaderOf(database) > SQLITE_SCHEMA_VERSION ? "too-new" : "current",
       pending: [],
     };
-  if (applied >= MIGRATED_FROM) {
-    const isBaseline = applied === MIGRATED_FROM;
+  if (applied >= MIGRATED_FROM)
     return {
-      rollout: isBaseline ? "stop-required" : "online-safe",
-      pending: isBaseline ? [PENDING_STEER, MIN_READER_COLUMN] : [MIN_READER_COLUMN],
+      rollout: applied >= SQLITE_MIN_READER_VERSION ? "online-safe" : "stop-required",
+      pending: STEPS.filter((step) => step.version > applied),
     };
-  }
   const isNew = applied === 0 && !holdsAgbossTables(database);
   return { rollout: isNew ? "uninitialized" : "incompatible", pending: [] };
 }

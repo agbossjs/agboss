@@ -29,6 +29,13 @@ const STEER = {
   safety: MigrationSafety.StopRequired,
   minReaderVersion: MIGRATED_FROM + 1,
 };
+/** #1614: the table a released 0.1.3 file (stamp 108) lacks; that build refuses the stamp above its own. */
+const QUEUE = {
+  version: SQLITE_MIN_READER_VERSION,
+  name: "root-execution-queue",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
 const COLUMN = {
   version: SQLITE_SCHEMA_VERSION,
   name: "schema-min-reader-version",
@@ -59,22 +66,28 @@ describe("#1617: where a stamp stands", () => {
     });
   });
 
-  it("the 0.1.2 baseline has the steer step, stop-required, then the column", () => {
+  it("the 0.1.2 baseline (107) has the steer and the queue steps, stop-required, then the column", () => {
+    expect(MIGRATED_FROM).toBe(107);
     expect(standingOf(fileAt(MIGRATED_FROM, MIGRATED_FROM), MIGRATED_FROM)).toEqual({
       rollout: "stop-required",
-      pending: [STEER, COLUMN],
+      pending: [STEER, QUEUE, COLUMN],
     });
   });
 
-  it.each([MIGRATED_FROM + 1, SQLITE_SCHEMA_VERSION - 1])(
-    "a stamp %i, above the baseline and below this build's, has the column alone, online-safe",
-    (stamp) => {
-      expect(standingOf(fileAt(stamp, stamp), stamp)).toEqual({
-        rollout: "online-safe",
-        pending: [COLUMN],
-      });
-    },
-  );
+  it("a file of the released 0.1.3 (108) is stop-required: that build refuses the file once it is migrated", () => {
+    expect(standingOf(fileAt(108, 108), 108)).toEqual({
+      rollout: "stop-required",
+      pending: [QUEUE, COLUMN],
+    });
+  });
+
+  it("a stamp a build at the min reader wrote (109) has the column alone, online-safe", () => {
+    expect(SQLITE_MIN_READER_VERSION).toBe(109);
+    expect(standingOf(fileAt(109, 109), 109)).toEqual({
+      rollout: "online-safe",
+      pending: [COLUMN],
+    });
+  });
 
   it("a stamp below the baseline is incompatible, and so is a stamp 0 beside a table of the baseline; a stamp 0 beside none is new", () => {
     expect(standingOf(fileAt(MIGRATED_FROM - 1, 1), MIGRATED_FROM - 1)).toEqual({
