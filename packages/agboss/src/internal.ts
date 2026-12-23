@@ -221,9 +221,16 @@ export {
 export { nextCronSlot } from "./schedules/cron-slots.js";
 export {
   calendarProbeOf,
+  DEFAULT_CALENDAR_SEARCH_WINDOW,
+  isDueSlot,
   nextDueSlot,
   ScheduleCalendarPolicy,
   type CalendarProbe,
   type DueSlot,
+  type NoDueSlot,
+  type NoDueSlotReason,
   type NextDueOptions,
 } from "./schedules/schedule-calendar.js";
+export { nextEverySlot } from "./schedules/interval-slots.js";
+export { planMisfire, type MisfireInput, type MisfirePlan } from "./schedules/misfire-plan.js";
+export { DEFAULT_MISFIRE_GRACE, ScheduleMisfirePolicy } from "./schedules/misfire-policy.js";

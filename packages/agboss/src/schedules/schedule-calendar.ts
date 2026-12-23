@@ -47,16 +47,31 @@ export function calendarProbeOf(handler: WorkingCalendarHandler, tenantId: strin
   };
 }
 
-/** The search window of `nextDueSlot` when none is given: a leap year. */
-export const DEFAULT_WITHIN = 366 * 86_400_000;
+/** The search window of `nextDueSlot` when a schedule gives no `calendarSearchWindow`: 365 days (#1615 Q13). */
+export const DEFAULT_CALENDAR_SEARCH_WINDOW = 365 * 86_400_000;
+
+/** Why no slot is due: the cadence has no raw slot left, or the calendar leaves none open within the window (a dormant schedule). */
+export type NoDueSlotReason = "no-raw-slot" | "no-slot-within-window";
+
+/** The answer when no slot is due; `checkedUntil` is where the window ended (the instant to park the schedule at). */
+export interface NoDueSlot {
+  readonly none: NoDueSlotReason;
+  readonly checkedUntil?: number;
+}
+
+/** Whether the answer is a slot. */
+export const isDueSlot = (answer: DueSlot | NoDueSlot): answer is DueSlot => "slotAt" in answer;
 
 export interface NextDueOptions {
   /** The raw slot strictly after an instant, or `undefined` when there is none. */
   readonly nextRaw: (after: number) => number | undefined;
   readonly calendar?: CalendarProbe;
   readonly policy: ScheduleCalendarPolicy;
-  /** How far past `after` a slot may be looked for (epoch ms span); a year when left out. A calendar that never opens ends the search. */
-  readonly within?: number;
+  /**
+   * How far past the first raw slot a working one is looked for (epoch ms span; `DEFAULT_CALENDAR_SEARCH_WINDOW` when left
+   * out). Anchored at the first raw slot, never at `after`, so a cron of rare dates is not dormant for being far off.
+   */
+  readonly calendarSearchWindow?: number;
 }
 
 /** What one closed slot leads to: the slot to go on with, and what it cost on the way. */
@@ -84,14 +99,15 @@ function passClosed(options: NextDueOptions, slot: number, working: number, limi
   return { next, skipped, coalesced: 0 };
 }
 
-/** The first slot after `after` that survives the calendar; `undefined` when none is left within the window. */
+/** The first slot after `after` that survives the calendar; why there is none otherwise. */
 export async function nextDueSlot(
   options: NextDueOptions,
   after: number,
-): Promise<DueSlot | undefined> {
-  const { nextRaw, calendar, within = DEFAULT_WITHIN } = options;
-  const limit = after + within;
+): Promise<DueSlot | NoDueSlot> {
+  const { nextRaw, calendar, calendarSearchWindow = DEFAULT_CALENDAR_SEARCH_WINDOW } = options;
   let slot = nextRaw(after);
+  if (slot === undefined) return { none: "no-raw-slot" };
+  const limit = slot + calendarSearchWindow;
   let skippedNonWorking = 0;
   let coalesced = 0;
   while (slot !== undefined && slot <= limit) {
@@ -104,5 +120,5 @@ export async function nextDueSlot(
     coalesced += passed.coalesced;
     slot = passed.next;
   }
-  return undefined;
+  return { none: "no-slot-within-window", checkedUntil: limit };
 }

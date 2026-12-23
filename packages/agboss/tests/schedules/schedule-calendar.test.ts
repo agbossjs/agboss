@@ -9,6 +9,8 @@ import { isCronProblem, parseCron } from "../../src/schedules/cron-parser.js";
 import { nextCronSlot } from "../../src/schedules/cron-slots.js";
 import {
   calendarProbeOf,
+  DEFAULT_CALENDAR_SEARCH_WINDOW,
+  isDueSlot,
   nextDueSlot,
   ScheduleCalendarPolicy,
   type CalendarProbe,
@@ -40,9 +42,7 @@ async function due(
     { nextRaw: rawOf(expression, zone), policy, ...(calendar === null ? {} : { calendar }) },
     Date.parse(after),
   );
-  return slot === undefined
-    ? undefined
-    : { ...slot, slotAt: iso(slot.slotAt), dueAt: iso(slot.dueAt) };
+  return isDueSlot(slot) ? { ...slot, slotAt: iso(slot.slotAt), dueAt: iso(slot.dueAt) } : slot;
 }
 
 describe("#1615 calendar probe", () => {
@@ -125,7 +125,11 @@ describe("#1615 slots against a calendar", () => {
         ScheduleCalendarPolicy.Skip,
         "2026-01-08T12:00:00.000Z",
       ),
-    ).toBeUndefined();
+    ).toEqual({
+      none: "no-slot-within-window",
+      // the window is a year from the FIRST raw slot (Friday 08:30 local), never from `after`
+      checkedUntil: Date.parse("2026-01-09T07:30:00.000Z") + 365 * 86_400_000,
+    });
   });
 
   it("Skip finds the slot that falls inside a later opening", async () => {
@@ -214,12 +218,12 @@ describe("#1615 slots against a probe, by hand", () => {
         nextRaw: every10,
         policy: ScheduleCalendarPolicy.Skip,
         calendar: probeOf([500, 600]),
-        within: 200,
+        calendarSearchWindow: 200,
       },
       0,
     );
 
-    expect(slot).toBeUndefined();
+    expect(slot).toEqual({ none: "no-slot-within-window", checkedUntil: 210 });
   });
 
   it("Skip counts each slot before the opening, and a landing slot that is closed again is skipped too", async () => {
@@ -251,10 +255,11 @@ describe("#1615 slots against a probe, by hand", () => {
         nextRaw: every10,
         policy: ScheduleCalendarPolicy.Skip,
         calendar: probeOf([35, 38], [95, 96]),
+        calendarSearchWindow: 200,
       },
       0,
     );
-    expect(none).toBeUndefined();
+    expect(none).toEqual({ none: "no-slot-within-window", checkedUntil: 210 });
   });
 
   it("NextWorkingInstant defers the last slot, which has no next slot to be folded into", async () => {
@@ -298,34 +303,58 @@ describe("#1615 slots against a probe, by hand", () => {
 
   it("ends the search after the window when every slot is closed, however many there are", async () => {
     const closed: CalendarProbe = {
-      nextWorkingAt: (at) => Promise.resolve(Number.POSITIVE_INFINITY),
+      nextWorkingAt: () => Promise.resolve(Number.POSITIVE_INFINITY),
     };
     const every10 = (after: number): number => Math.floor(after / 10) * 10 + 10;
 
     for (const policy of [ScheduleCalendarPolicy.Skip, ScheduleCalendarPolicy.NextWorkingInstant])
       expect(
-        await nextDueSlot({ nextRaw: every10, policy, calendar: closed, within: 100 }, 0),
-      ).toBeUndefined();
+        await nextDueSlot(
+          { nextRaw: every10, policy, calendar: closed, calendarSearchWindow: 100 },
+          0,
+        ),
+      ).toEqual({ none: "no-slot-within-window", checkedUntil: 110 });
   });
 
-  it("looks a slot up on the window's last instant too", async () => {
-    const open: CalendarProbe = { nextWorkingAt: (at) => Promise.resolve(at) };
-    const slot = await nextDueSlot(
-      { nextRaw: () => 100, policy: ScheduleCalendarPolicy.Skip, calendar: open, within: 100 },
-      0,
-    );
-    const late = await nextDueSlot(
-      { nextRaw: () => 101, policy: ScheduleCalendarPolicy.Skip, calendar: open, within: 100 },
-      0,
-    );
+  it("anchors the window at the first raw slot, and looks a slot up on the window's last instant", async () => {
+    // slots 100 and then 200 (the first slot + 100 = the last instant of the window) and 201
+    const probe: CalendarProbe = { nextWorkingAt: (at) => Promise.resolve(at === 100 ? 150 : at) };
+    const run = (second: number) =>
+      nextDueSlot(
+        {
+          nextRaw: (after) => (after < 100 ? 100 : after < second ? second : undefined),
+          policy: ScheduleCalendarPolicy.Skip,
+          calendar: probe,
+          calendarSearchWindow: 100,
+        },
+        0,
+      );
 
-    expect(slot?.slotAt).toBe(100);
-    expect(late).toBeUndefined();
+    expect(await run(200)).toEqual({ slotAt: 200, dueAt: 200, skippedNonWorking: 1, coalesced: 0 });
+    expect(await run(201)).toEqual({ none: "no-slot-within-window", checkedUntil: 200 });
   });
 
-  it("answers undefined when there is no slot at all", async () => {
+  it("gives the default window of 365 days", async () => {
+    const closed: CalendarProbe = {
+      nextWorkingAt: () => Promise.resolve(Number.POSITIVE_INFINITY),
+    };
+
+    expect(
+      await nextDueSlot(
+        {
+          nextRaw: (after) => after + 86_400_000,
+          policy: ScheduleCalendarPolicy.NextWorkingInstant,
+          calendar: closed,
+        },
+        0,
+      ),
+    ).toEqual({ none: "no-slot-within-window", checkedUntil: 366 * 86_400_000 });
+    expect(DEFAULT_CALENDAR_SEARCH_WINDOW).toBe(365 * 86_400_000);
+  });
+
+  it("says there is no raw slot when the cadence has none", async () => {
     expect(
       await nextDueSlot({ nextRaw: () => undefined, policy: ScheduleCalendarPolicy.Skip }, 0),
-    ).toBeUndefined();
+    ).toEqual({ none: "no-raw-slot" });
   });
 });
