@@ -6,6 +6,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it } from "vitest";
 import { fetchedThrough } from "../../src/http/app-fetch-bridge.js";
+import { deferred } from "./fixtures/deferred.js";
 
 const request = (path = "/", init?: RequestInit): Request =>
   new Request(`http://bridge.test${path}`, init);
@@ -107,7 +108,7 @@ describe("#1617 AC1: the head a listener writes", () => {
 describe("#1617 AC1: a request body after the answer", () => {
   it("a listener that answers first and goes on reading gets the whole body", async () => {
     const post = slowPost();
-    const read = Promise.withResolvers<{ body: string; isComplete: boolean }>();
+    const read = deferred<{ body: string; isComplete: boolean }>();
     const answer = await fetchedThrough((req, res) => {
       const parts: string[] = [];
       req.on("data", (part: Buffer) => parts.push(part.toString()));
@@ -130,7 +131,7 @@ describe("#1617 AC1: a request body after the answer", () => {
 
   it("so does one that iterates it", async () => {
     const post = slowPost();
-    const read = Promise.withResolvers<string>();
+    const read = deferred<string>();
     await fetchedThrough((req, res) => {
       void (async () => {
         let text = "";

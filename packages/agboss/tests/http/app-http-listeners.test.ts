@@ -14,6 +14,7 @@ import type {
 } from "../../src/http/app-http-types.js";
 import { kilobytes } from "../../src/units/index.js";
 import { fakeApp } from "./fixtures/fake-app.js";
+import { deferred } from "./fixtures/deferred.js";
 
 const running: RunningAppHttpServer[] = [];
 const rejections: unknown[] = [];
@@ -125,7 +126,7 @@ describe("#1617 AC1: a handler that is async", () => {
   });
 
   it("the drain waits for the work a handler does after its answer", async () => {
-    const work = Promise.withResolvers<undefined>();
+    const work = deferred<undefined>();
     const handler = createAppHttpHandler(fakeApp().app, {
       routes: [
         {
@@ -171,7 +172,7 @@ describe("#1617 AC1: a raw-body webhook's bound", () => {
       {
         path: "/h",
         listener: {
-          handler: (request) => {
+          handler: (request: unknown) => {
             calls.push(request);
             return Promise.resolve({ status: 200 });
           },
