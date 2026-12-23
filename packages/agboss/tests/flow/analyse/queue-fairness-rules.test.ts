@@ -122,7 +122,7 @@ describe("#1616 AC1: [limits.max-concurrent-per-tenant-invalid]", () => {
     const found = queueFairnessViolations(
       options({
         queueFairness: {
-          balancing: "random" as QueueBalancingStrategy,
+          balancing: "random" as never,
           maxConcurrentPerTenant: 0,
           maxConcurrentPerTenantOnInstance: -2,
         },
