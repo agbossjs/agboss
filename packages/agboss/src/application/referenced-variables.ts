@@ -139,13 +139,47 @@ function mergedVariable(known: ProcessVariable, found: ProcessVariable): Process
 }
 
 /**
+ * What the stores of the bound secrets read from the process (#1619): a driver's settings and login (`secrets(vault).address`),
+ * and the `env(…)` that names a secret.
+ */
+function storeReferencesOf(assembled: AssembledApplication): readonly OwnedReference[] {
+  const owner = "secrets";
+  const sources = new Set(assembled.secretBindings.map((keyed) => keyed.source));
+  const own = [...sources].flatMap((source) =>
+    "create" in source
+      ? referencesIn(
+          { ...source.parameters, ...source.secrets },
+          `${owner}(${source.kind})`,
+          new Set(),
+        )
+      : [],
+  );
+  const ids = assembled.secretBindings.flatMap(({ key, target }) =>
+    referencesIn({ [key]: target }, owner, new Set()),
+  );
+  return [...own, ...ids].map(([path, reference]) => ({ owner, path, reference }));
+}
+
+/** Every reference the process answers: the application's but those a cloud store holds, and what those stores read. */
+function processReferencesOf(assembled: AssembledApplication): readonly OwnedReference[] {
+  const bound = new Set<unknown>(
+    assembled.secretBindings.map((keyed): unknown => Reflect.get(keyed.contract, keyed.key)),
+  );
+  return [
+    ...referencesOf(assembled).filter((found) => !bound.has(found.reference)),
+    ...storeReferencesOf(assembled),
+  ];
+}
+
+/**
  * The variables the application's components name, once each, in the order found: every reference
- * of `referencesOf` (storages, components, the mesh, the PII policies, `deps: [appEnv]`). A variable
+ * of `referencesOf` (storages, components, the mesh, the PII policies, `deps: [appEnv]`) a cloud store does not hold, and what
+ * those stores read themselves. A variable
  * read in several places is one entry that is required when any read requires it.
  */
 export function referencedVariablesOf(assembled: AssembledApplication): readonly ProcessVariable[] {
   const variables = new Map<string, ProcessVariable>();
-  for (const { path, reference } of referencesOf(assembled)) {
+  for (const { path, reference } of processReferencesOf(assembled)) {
     const found = processVariableOf(path, reference);
     const known = variables.get(found.variable);
     variables.set(found.variable, known === undefined ? found : mergedVariable(known, found));
@@ -173,7 +207,7 @@ export function unsetVariablesOf(
 ): readonly ProcessVariable[] {
   const provided = providedReferencesOf(assembled);
   const names = new Set<string>();
-  for (const { path, reference } of referencesOf(assembled)) {
+  for (const { path, reference } of processReferencesOf(assembled)) {
     const found = processVariableOf(path, reference);
     if (found.required && !provided.has(reference) && (processEnv[found.variable] ?? "") === "")
       names.add(found.variable);
@@ -200,7 +234,7 @@ export function invalidVariablesOf(
   const provided = providedReferencesOf(assembled);
   const seen = new Set<string>();
   const invalid: InvalidVariable[] = [];
-  for (const { path, reference } of referencesOf(assembled)) {
+  for (const { path, reference } of processReferencesOf(assembled)) {
     if (!(reference instanceof VariableReference) || provided.has(reference)) continue;
     const raw = processEnv[reference.variable] ?? "";
     if (raw === "" || seen.has(reference.variable)) continue;

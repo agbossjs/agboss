@@ -8,6 +8,7 @@ import {
   googleSourceOf,
   presignedSourceOf,
   refused,
+  regionOf,
   required,
   type Resolved,
 } from "./db-auth-resolve.js";
@@ -81,7 +82,7 @@ export function RdsIamAuth(options: RdsIamOptions): DatabaseTokenProvider {
         host,
         query: { Action: "connect", DBUser: username },
         service: "rds-db",
-        region: required(resolved, "region"),
+        region: regionOf(resolved),
       });
     },
   });
@@ -139,7 +140,7 @@ export function RedisIamAuth(options: RedisIamOptions): DatabaseTokenProvider {
           User: required(resolved, "userId"),
         },
         service: "elasticache",
-        region: required(resolved, "region"),
+        region: regionOf(resolved),
       }),
   });
 }

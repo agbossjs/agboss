@@ -11,7 +11,12 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     // the binary event stream under the guard: the signals of its frames (#1618 AC5)
-    include: ["tests/cloud/*.test.ts", "tests/models/streaming/aws-event-stream-guard.test.ts"],
+    include: [
+      "tests/cloud/*.test.ts",
+      "tests/models/streaming/aws-event-stream-guard.test.ts",
+      // the places of two bindings compared as one secret (#1619)
+      "tests/storage/secret-shared-spellings.test.ts",
+    ],
     // the whole application over the driver is the acceptance test: no mutant of the wire needs it
     exclude: [],
   },

@@ -18,5 +18,13 @@ on AWS, a numeric version on Google and Vault KV v2, an explicit `version` of a 
 of the application may sit in the same place of the same store, in any version (`[storage.secret-shared]`). A secret pinned to an immutable
 version is asked once, whatever the refresh interval; so is every key a storage or a PII policy seals under. A rotated key or header reaches the next request of every model driver, with no restart. A test reads the process unless it passes
 `cloudSecrets: true`; a profile takes a key back from the application's binding with `configureSecrets(appEnv, fromProcess, { key: "-" })`; the
-stores have their own transport (`secretsFetch`), never the model providers'. A 401 (and a 403 of Bedrock that names a bad credential) refreshes every secret the request carried (the key, the
-driver's secrets, its header secrets), naming the value it was refused and at most once a second; a key that cannot be renewed is the provider's failure.
+stores have their own transport (`secretsFetch`), never the model providers'. A 401 (and a 403 of Bedrock that names a bad
+credential, Google's 400 of an API key or an `invalid_grant`) refreshes the secret the refused request carried, naming the value and at most once
+a second; the other secrets of the request are only fetched again, never withheld. A key that cannot be renewed is the provider's failure, and
+an error answer that echoes a secret comes back without it.
+
+The same secret spelled another way is found: an ARN and its name, a default endpoint and its URL, a slash more, a JSON key left out. Once the
+stores have answered and before anything is built, a sealing key equal to, or inside, the value of another bound secret refuses the start,
+naming the bindings only. One fetch of a store of your own is bounded by `configureSecrets(…, { timeout })`, ten seconds by default (a driver bounds
+its own requests). `agboss db`, `doctor`, `rag index` and `executions` open the database the bindings and the profile's `configureEnv` name, or fail:
+never the one a stale variable of the shell names. An AWS region that is no region's name is refused before it is part of a host name.

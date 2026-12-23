@@ -9,9 +9,11 @@ import { invalidValueError } from "../environments/environment-rules.js";
 import type { AssembledApplication } from "./assemble.js";
 import { isImmutablePin, selectorOf, variableOfBinding } from "./secret-coordinates.js";
 import { sealingVariablesOf } from "./storage-rotating-secrets.js";
+import { assertSealingValuesApart } from "./storage-secret-values.js";
 import type { SecretKeyBinding } from "../environments/overrides.js";
 import { Secret } from "../environments/secret.js";
 import {
+  DEFAULT_STORE_TIMEOUT,
   SecretRotationManager,
   type SecretBinding,
   type SecretSourceProvider,
@@ -93,6 +95,14 @@ function assertVersionIdTaken({ key, source, target }: SecretKeyBinding): void {
     );
 }
 
+/** Whether the binding is never asked again: its content never changes, or stored data is sealed under what the start read. */
+const isAskedOnce = (keyed: SecretKeyBinding, sealing: SecretRotationOptions["sealing"]): boolean =>
+  isVouchedPin(keyed) || sealing?.has(variableOfBinding(keyed)) === true;
+
+/** How long one fetch may take: a driver bounds each of its own requests; a store of one's own is bounded here. */
+const timeoutOf = ({ timeout, source }: SecretKeyBinding): Milliseconds | undefined =>
+  timeout ?? (isDriver(source) ? undefined : DEFAULT_STORE_TIMEOUT);
+
 /** The manager's binding of one key: its store, its secret's id (an `env(…)` read now), key and version. */
 function bindingOf(
   keyed: SecretKeyBinding,
@@ -107,8 +117,6 @@ function bindingOf(
     options.processEnv,
     `the secret of ${key}`,
   );
-  const isAskedOnce =
-    isVouchedPin(keyed) || options.sealing?.has(variableOfBinding(keyed)) === true;
   return {
     key,
     provider: store.provider,
@@ -116,7 +124,10 @@ function bindingOf(
     jsonKey: selector?.jsonKey,
     version: selector?.version,
     versionId: selector?.versionId,
-    refreshInterval: isAskedOnce ? Ttl.Forever : (keyed.refreshInterval ?? store.interval),
+    timeout: timeoutOf(keyed),
+    refreshInterval: isAskedOnce(keyed, options.sealing)
+      ? Ttl.Forever
+      : (keyed.refreshInterval ?? store.interval),
   };
 }
 
@@ -205,12 +216,19 @@ export async function startedSecrets(
   // the refresh runs on the application's own Clock, so it is made now (once: the instance is built on it)
   const clock = given ?? clockOf(assembled.modules, { ...options.container, onCreate });
   try {
+    const processEnv = overriddenProcessEnv(options, assembled.envOverrides);
     const rotation = await startSecretRotation(bindings, {
       clock,
-      processEnv: overriddenProcessEnv(options, assembled.envOverrides),
+      processEnv,
       fetch: options.secretsFetch ?? globalThis.fetch,
       sealing: sealingVariablesOf(assembled),
     });
+    try {
+      assertSealingValuesApart(assembled, rotation?.secrets ?? new Map(), processEnv);
+    } catch (error) {
+      await rotation?.close();
+      throw error;
+    }
     return { early, clock, rotation };
   } catch (error) {
     // what the container made for the Clock is destroyed: nothing else holds it

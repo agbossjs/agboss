@@ -181,6 +181,7 @@ export const SHARDS = {
       "src/application/secret-rotation.ts",
       "src/application/storage-rotating-secrets.ts",
       "src/application/secret-coordinates.ts",
+      "src/application/storage-secret-values.ts",
     ],
   },
   "models-bedrock": models.bedrockShard(),

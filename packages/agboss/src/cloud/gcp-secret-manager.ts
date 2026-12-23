@@ -8,6 +8,7 @@ import {
   type SecretDriver,
   type SecretDriverContext,
 } from "./secret-driver.js";
+import { GCP_SECRETS_ENDPOINT } from "./secret-places.js";
 import {
   ownStoreError,
   secretRequest,
@@ -41,7 +42,13 @@ export interface GcpSecretManagerOptions {
 
 const WHAT = "GCP Secret Manager";
 const NO_VALUE = `${WHAT} answered no secret value`;
-const DEFAULT_ENDPOINT = "https://secretmanager.googleapis.com";
+
+/** A path segment as it is sent; `.` and `..` would take the bearer to another path of the API. */
+function segmentOf(text: string, what: string): string {
+  if (text === "" || text === "." || text === "..")
+    throw ownStoreError({ message: `${WHAT} ${what} is empty, . or ..` });
+  return encodeURIComponent(text);
+}
 
 /** The secret's text from an answer, its checksum verified when there is one. */
 function leaseOf(text: string): SecretValueLease {
@@ -69,9 +76,9 @@ function storeOf(
   timeout: Milliseconds,
   context: SecretDriverContext,
 ): SecretSourceProvider {
-  const project = encodeURIComponent(required(resolved, "project"));
+  const project = segmentOf(required(resolved, "project"), "project");
   const endpoint = secureEndpointOf(
-    resolved.endpoint ?? DEFAULT_ENDPOINT,
+    resolved.endpoint ?? GCP_SECRETS_ENDPOINT,
     "GcpSecretManagerProvider endpoint",
     "option",
   );
@@ -84,8 +91,9 @@ function storeOf(
     kind: "gcp-secret-manager",
     describes: WHAT,
     async resolve(target, call) {
+      const secretId = segmentOf(target.secretId, "secret id");
       const token = await withCredential(WHAT, call.signal, () => tokens.token());
-      const path = `/v1/projects/${project}/secrets/${encodeURIComponent(target.secretId)}/versions/${encodeURIComponent(target.version ?? "latest")}:access`;
+      const path = `/v1/projects/${project}/secrets/${secretId}/versions/${encodeURIComponent(target.version ?? "latest")}:access`;
       const text = await secretRequest({
         fetch: call.fetch,
         clock: call.clock,

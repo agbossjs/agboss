@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { HealthStatus } from "@agboss/core";
-import { inspectedDatabaseOf } from "@agboss/core/internal";
+import { inspectedDatabaseOf, withApplicationEnv } from "@agboss/core/internal";
 import { environmentProblems } from "./cli/check-environment.js";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
 import { CLI_SQLITE_FILENAME, CLI_STATE_FOLDER, cliStateRootOf } from "./cli/cli-sqlite.js";
@@ -100,14 +100,16 @@ function state(context: CommandContext): readonly Finding[] {
 async function schema(context: CommandContext): Promise<readonly Finding[]> {
   const loaded = await loadCliApplication(context);
   const assembled = await assembleApplication(context, loaded, undefined, { withoutSecrets: true });
-  const report = await inspectedDatabaseOf(assembled.storage, context.io.env).catch(
-    (error: unknown) => {
-      throw new CliError(
-        "conflict",
-        "store.unreachable",
-        `the database cannot be reached (${reasonOf(error)}): check its settings and that it is up`,
-      );
-    },
+  const unreachable = (error: unknown): never => {
+    throw new CliError(
+      "conflict",
+      "store.unreachable",
+      `the database cannot be reached (${reasonOf(error)}): check its settings and that it is up`,
+    );
+  };
+  // the environment an instance reads (#1619): a cloud store that gives no secret is that finding, not a database's
+  const report = await withApplicationEnv(assembled, { processEnv: context.io.env }, (env) =>
+    inspectedDatabaseOf(assembled.storage, env).catch(unreachable),
   );
   if (report === undefined)
     return [found("database", "ok", "the database driver reports no schema")];

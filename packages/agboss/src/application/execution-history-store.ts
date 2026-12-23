@@ -1,9 +1,9 @@
-import { envOfProcess } from "../environments/define-env.js";
 import { startComponents, stopComponents } from "../components/container/lifecycle.js";
 import type { Class } from "../components/injection.js";
 import type { ExecutionHistoryRepository } from "../infrastructure/execution-history.repository.js";
 import { resolvedStorageOf } from "../storage/storage-assembly.js";
-import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
+import { applicationContainerOf, resolveInfrastructure } from "./application-container.js";
+import { openedApplicationEnv } from "./application-env.js";
 import { applicationOf } from "./assemble.js";
 import type { BuildApplicationOptions } from "./create-app.js";
 import { assemblySnapshotHashOf } from "../describe/assembly-snapshot.js";
@@ -31,7 +31,7 @@ export interface OpenedExecutionHistory {
 /** Opens the execution history of `application` under its `profile`. */
 export async function openExecutionHistory(
   application: Class,
-  options: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+  options: Pick<BuildApplicationOptions, "profile" | "processEnv" | "secretsFetch"> & {
     /** The command that opens it, as an assembly error names it (default `agboss executions export`). */
     readonly command?: string;
   } = {},
@@ -42,16 +42,14 @@ export async function openExecutionHistory(
     { profile: options.profile, processEnv, withoutIdempotencyKeys: true },
     options.command ?? "agboss executions export",
   );
-  const created: unknown[] = [];
+  const env = await openedApplicationEnv(assembled, options);
+  const { clock, created, envOf } = env;
   const onCreate = (instance: unknown): void => {
     created.push(instance);
   };
-  const clock = clockOf(assembled.modules, { onCreate });
   const contexts = contextsOf(assembled, options, {}, clock);
-  const storage = resolvedStorageOf(assembled.storage, processEnv);
+  const storage = resolvedStorageOf(assembled.storage, env.processEnv);
   const sources = { modules: assembled.modules, clock, contexts, storage };
-  // the same process for the storage's references and for `deps: [appEnv]`
-  const envOf = envOfProcess(processEnv);
   const shared = applicationContainerOf(sources, { onCreate, envOf });
   const { executionHistory } = resolveInfrastructure(shared, {
     application: shared,

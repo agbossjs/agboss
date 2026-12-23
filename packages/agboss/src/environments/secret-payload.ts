@@ -27,9 +27,9 @@ function impliedKeyOf(parsed: object, defaultKey: string | undefined): string | 
   return keys.length === 1 ? keys[0] : undefined;
 }
 
-/** A value a secret can be: a text that is not empty, or a number as text. */
+/** A value a secret can be: a text that is not empty, or a whole number JSON's parser holds exactly (it rounds any other), as text. */
 function textOf(value: unknown): string | undefined {
-  if (typeof value === "number") return String(value);
+  if (typeof value === "number") return Number.isSafeInteger(value) ? String(value) : undefined;
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 

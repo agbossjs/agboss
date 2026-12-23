@@ -151,8 +151,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
+ * 1,960 at #1619 (the root loads 1,948 here): the secrets a cloud store rotates — the start's fetch and its bound, the live
+ * cell and what a server says of it, the groups, the payload, the places and the values a storage's key is compared by, the
+ * per-attempt signal — a module each under the line limits. The stores, the cloud logins and a refusal's scrub load on first use.
  */
-const MODULE_BUDGET = 1_940;
+const MODULE_BUDGET = 1_960;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

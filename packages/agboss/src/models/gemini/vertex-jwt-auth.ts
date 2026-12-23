@@ -19,6 +19,11 @@ const ASSERTION_SECONDS = 3600;
 /** A token with less than this left is exchanged anew. */
 const REFRESH_AHEAD_MS = 5 * 60 * 1000;
 
+/** The longest description of a refusal that is kept. */
+const MOST_SHOWN = 200;
+/** The OAuth2 errors that say the key, not the request, was refused. */
+const KEY_REFUSALS: ReadonlySet<string> = new Set(["invalid_grant", "invalid_client"]);
+
 const base64Url = (value: Buffer | string): string => Buffer.from(value).toString("base64url");
 
 /** The signed assertion for `audience`, issued at `issuedAt` (epoch seconds). */
@@ -48,6 +53,8 @@ export interface TokenSourceOptions {
   readonly clock?: Clock | undefined;
   /** The scopes the token is for (#1618), space-separated on the wire; default `cloud-platform`. */
   readonly scopes?: readonly string[] | undefined;
+  /** Told when the endpoint refuses what the key signed (`invalid_grant`: disabled, deleted), not when it fails otherwise. */
+  readonly keyRefused?: (() => void) | undefined;
 }
 
 interface Token {
@@ -109,23 +116,21 @@ export class VertexTokenSource {
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: GRANT_TYPE, assertion }).toString(),
     });
-    if (!response.ok) throw await refusalOf(response);
+    if (!response.ok) throw await this.#refusalOf(response);
     const token = tokenOf(await response.json().catch(() => undefined), this.#clock);
     this.#token = token;
     return token;
   }
-}
 
-/** The longest description of a refusal that is kept. */
-const MOST_SHOWN = 200;
-
-/** A refused exchange: the OAuth2 `error` and its description, never the assertion that was sent. */
-async function refusalOf(response: Response): Promise<GeminiApiError> {
-  const body: unknown = await response.json().catch(() => undefined);
-  const code = isRecord(body) && typeof body.error === "string" ? body.error : "no error code";
-  const description = isRecord(body) ? body.error_description : undefined;
-  const detail = typeof description === "string" ? `: ${description.slice(0, MOST_SHOWN)}` : "";
-  return new GeminiApiError(response.status, `token exchange refused (${code}${detail})`);
+  /** A refused exchange: the OAuth2 `error` and its description, never the assertion that was sent. */
+  async #refusalOf(response: Response): Promise<GeminiApiError> {
+    const body: unknown = await response.json().catch(() => undefined);
+    const code = isRecord(body) && typeof body.error === "string" ? body.error : "no error code";
+    if (KEY_REFUSALS.has(code)) this.#options.keyRefused?.();
+    const description = isRecord(body) ? body.error_description : undefined;
+    const detail = typeof description === "string" ? `: ${description.slice(0, MOST_SHOWN)}` : "";
+    return new GeminiApiError(response.status, `token exchange refused (${code}${detail})`);
+  }
 }
 
 /** The token of an exchange's answer; one that is no token with a lifetime fails the call. */

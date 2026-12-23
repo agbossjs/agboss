@@ -331,6 +331,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/application/storage-secret-sharing.ts"],
   ),
   ...reviewed(
+    "the environment of a command that opens the stores without starting the application (#1619): calls the sharded rotation, bindings and storage-key rules in the order a start does and closes what they made; covered by tests/environments/offline-tools-secrets.test.ts",
+    ["src/application/application-env.ts"],
+  ),
+  ...reviewed(
     "the variables a component names through defineEnv, found for `agboss check` (#1324): a walk of decorator options listing variable names, never a value; it decides nothing at run time; covered by tests/storage/referenced-variables.test.ts",
     ["src/application/referenced-variables.ts"],
   ),
@@ -1217,6 +1221,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/models/connections.ts",
       "src/models/content.ts",
       "src/models/decision-models.ts",
+      "src/models/echoed-secrets.ts",
       "src/models/failover-error.ts",
       "src/models/fallback-chat-model.ts",
       "src/models/fallback-check.ts",
@@ -1239,6 +1244,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/models/problems.ts",
       "src/models/prompt-caching.ts",
       "src/models/provider-environment.ts",
+      "src/models/secret-refusals.ts",
       "src/models/resolution.ts",
       "src/models/resolve.ts",
       "src/models/stream-discard.ts",

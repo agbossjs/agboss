@@ -15,19 +15,32 @@ const state: {
   failure: Error | undefined;
   migrateOptions: unknown[];
   profiles: unknown[];
+  envs: unknown[];
 } = {
   report: undefined,
   run: undefined,
   failure: undefined,
   migrateOptions: [],
   profiles: [],
+  envs: [],
 };
 
 vi.mock("@agboss/core/internal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agboss/core/internal")>()),
-  inspectedDatabaseOf: () =>
-    state.failure === undefined ? Promise.resolve(state.report) : Promise.reject(state.failure),
-  migratedDatabaseOf: (_storage: unknown, _env: unknown, options: unknown) => {
+  // the environment of the application, made of the process's (#1619)
+  withApplicationEnv: (
+    _assembled: unknown,
+    options: { readonly processEnv: NodeJS.ProcessEnv },
+    work: (env: NodeJS.ProcessEnv) => Promise<unknown>,
+  ) => work({ ...options.processEnv, FROM: "application" }),
+  inspectedDatabaseOf: (_storage: unknown, env: unknown) => {
+    state.envs.push(env);
+    return state.failure === undefined
+      ? Promise.resolve(state.report)
+      : Promise.reject(state.failure);
+  },
+  migratedDatabaseOf: (_storage: unknown, env: unknown, options: unknown) => {
+    state.envs.push(env);
     state.migrateOptions.push(options);
     return state.failure === undefined ? Promise.resolve(state.run) : Promise.reject(state.failure);
   },
@@ -76,8 +89,21 @@ beforeEach(() => {
   state.failure = undefined;
   state.migrateOptions = [];
   state.profiles = [];
+  state.envs = [];
   said.length = 0;
   warned.length = 0;
+});
+
+describe("#1619: the environment of agboss db", () => {
+  it("every verb opens the database by the application's environment, never the shell's alone", async () => {
+    state.report = report();
+    state.run = { backend: "fixture-sql", applied: [], dryRun: false };
+    await handle(contextOf(["status"]));
+    await handle(contextOf(["check"]));
+    await handle(contextOf(["migrate"]));
+    await migrateDatabase(contextOf(["db"]));
+    expect(state.envs).toEqual(Array.from({ length: 4 }, () => ({ FROM: "application" })));
+  });
 });
 
 describe("agboss db status", () => {

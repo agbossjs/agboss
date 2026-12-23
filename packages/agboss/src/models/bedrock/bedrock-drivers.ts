@@ -1,5 +1,5 @@
 import { AwsAuth } from "../../cloud/auth-descriptors.js";
-import { isRegionName } from "./bedrock-region.js";
+import { isRegionName } from "../../cloud/aws-region.js";
 import { awsSettingsOf } from "../../cloud/auth-settings.js";
 import { recordOptionKeys, type OptionKeys } from "../../components/option-keys.js";
 import {

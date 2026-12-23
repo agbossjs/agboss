@@ -10,6 +10,7 @@ import {
   type MetadataIo,
 } from "./aws-metadata.js";
 import { signAwsRequest, type AwsTemporaryCredentials } from "./aws-sigv4.js";
+import { isRegionName } from "./aws-region.js";
 import { credentialsOfStsXml, refusalOfStsXml } from "./aws-sts-xml.js";
 import {
   credentialFetchOf,
@@ -85,9 +86,14 @@ const FOREVER = Number.POSITIVE_INFINITY;
 const refused = (what: string): ConfigError.ModelProvider =>
   new ConfigError.ModelProvider({ message: `AWS credentials: ${what}` });
 
-/** The STS endpoint of a region (China's partition has its own suffix). */
-export const stsEndpointOf = (region: string): string =>
-  `https://sts.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}/`;
+/**
+ * The STS endpoint of a region (China's partition has its own suffix). The last guard of what goes there: anything but a
+ * region's name would send a workload's identity token to a host of its own.
+ */
+export function stsEndpointOf(region: string): string {
+  if (!isRegionName(region)) throw refused("the region is not a region name (us-east-1)");
+  return `https://sts.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}/`;
+}
 
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
 
@@ -144,6 +150,11 @@ export class AwsCredentialSource {
   async credentials(): Promise<AwsTemporaryCredentials> {
     const { auth } = this.#options;
     return auth.kind === "credentials" ? givenKeysOf(auth.keys) : await this.#top.get();
+  }
+
+  /** How long until the keys held are worth renewing (`RefreshingCache.nextRenewalInMs`). */
+  nextRenewalInMs(): number | undefined {
+    return this.#top.nextRenewalInMs();
   }
 
   /** The service refused `accessKeyId`'s keys (`ExpiredToken`): they are not used again; the next caller renews. */

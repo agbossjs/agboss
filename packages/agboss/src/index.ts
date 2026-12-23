@@ -104,4 +104,6 @@ export {
   type SecretOverrides,
   type SecretReader,
   type SecretRef,
+  type SecretsOption,
+  type SecretsOptions,
 } from "./environments/index.js";

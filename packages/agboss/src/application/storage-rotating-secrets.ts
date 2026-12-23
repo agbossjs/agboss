@@ -28,13 +28,16 @@ const KEY_OPTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /** A key stored data is sealed under: the option that names it, its variable, and what a message calls it. */
-interface SealingKey {
+export interface SealingKey {
   readonly option: string;
+  /** A key of the storage's own; else one of a PII policy. */
+  readonly isStorageKey: boolean;
   readonly variable: string;
   readonly what: string;
 }
 
-function sealingKeysOf(assembled: AssembledApplication): SealingKey[] {
+/** Every key stored data is sealed under, where an option names it. */
+export function sealingKeysOf(assembled: AssembledApplication): SealingKey[] {
   const policies = new Set(
     [...assembled.piiPolicies, ...assembled.workflows.flatMap((one) => one.pii?.classes ?? [])].map(
       (cls) => cls.name,
@@ -46,7 +49,7 @@ function sealingKeysOf(assembled: AssembledApplication): SealingKey[] {
     const isPolicyKey = policies.has(owner) && (option === "secret" || option === "previousSecret");
     if (!isStorageKey && !isPolicyKey) return [];
     const what = isStorageKey ? `the storage's ${option}` : `the PII policy ${owner}'s ${option}`;
-    return [{ option, variable: variableOfSecretRef(reference as SecretRef), what }];
+    return [{ option, isStorageKey, variable: variableOfSecretRef(reference as SecretRef), what }];
   });
 }
 

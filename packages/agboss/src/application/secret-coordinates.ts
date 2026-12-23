@@ -2,6 +2,7 @@ import { isVariableReference, resolveReferences } from "../environments/define-e
 import type { SecretRef } from "../environments/env-ref.js";
 import { variableOfSecretRef } from "../environments/secret.js";
 import type { SecretFieldSelector, SecretKeyBinding } from "../environments/overrides.js";
+import { canonicalPlaceOf, type CanonicalPlace } from "../cloud/secret-places.js";
 
 /**
  * Where a bound secret is (#1619): the store, the secret's id, the JSON key and the version, as written — never a value. Two
@@ -62,31 +63,69 @@ export function isImmutablePin({ source, target }: SecretKeyBinding): boolean {
   return source.isImmutableVersion === undefined || source.isImmutableVersion(version);
 }
 
-/**
- * The store a binding is in: a driver by its kind and where it is (`place`: who logs in to it is no part of that), all its
- * settings when it does not say; any other store by its kind and what it says of itself.
- */
-function storeTextOf(source: SecretKeyBinding["source"], values: Values): string {
-  if (!("create" in source)) return [source.kind, source.describes].join("|");
-  const settings = Object.entries(source.place ?? source.parameters)
-    .sort(([one], [other]) => one.localeCompare(other))
-    .map(([name, value]) => name + "=" + textOf(value, values));
-  return [source.kind, ...settings].join("|");
+/** The settings that say where a driver's store is, as text: `place` (who logs in to it is no part of that), else all of them. */
+const placeSettingsOf = (
+  source: Extract<SecretKeyBinding["source"], { create: unknown }>,
+  values: Values,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(source.place ?? source.parameters).map(([name, value]) => [
+      name,
+      textOf(value, values),
+    ]),
+  );
+
+/** Where a binding's secret is, in one spelling: a driver's by its kind and settings, any other store's by what it says of itself. */
+function canonicalOf({ source, target }: SecretKeyBinding, values: Values): CanonicalPlace {
+  const id = secretIdTextOf(target, values);
+  return "create" in source
+    ? canonicalPlaceOf(source.kind, placeSettingsOf(source, values), id)
+    : { store: [source.kind, source.describes].join("|"), id };
 }
 
-/** Where a secret is, whatever its version: the store, the id and the JSON key (the store's default one when none is named). */
-export function placeOf(keyed: SecretKeyBinding, values?: Values): string {
+/** The place and the version a binding stands for, as written: what tells two bindings of one variable apart. */
+export function coordinateOf(keyed: SecretKeyBinding): string {
+  const { source, target } = keyed;
+  const settings =
+    "create" in source
+      ? Object.entries(placeSettingsOf(source, undefined))
+          .sort(([one], [other]) => one.localeCompare(other))
+          .map(([name, value]) => name + "=" + value)
+      : [source.describes];
+  const selector = selectorOf(target);
   return [
-    storeTextOf(keyed.source, values),
-    secretIdTextOf(keyed.target, values),
-    selectorOf(keyed.target)?.jsonKey ?? keyed.source.defaultJsonKey ?? "",
+    [source.kind, ...settings].join("|"),
+    secretIdTextOf(target),
+    selector?.jsonKey ?? source.defaultJsonKey ?? "",
+    selector?.version ?? "",
+    selector?.versionId ?? "",
   ].join("\0");
 }
 
-/** The place and the version a binding stands for. */
-export function coordinateOf(keyed: SecretKeyBinding, values?: Values): string {
-  const selector = selectorOf(keyed.target);
-  return [placeOf(keyed, values), selector?.version ?? "", selector?.versionId ?? ""].join("\0");
+/**
+ * Whether two bindings read one secret, in any version and however each is spelled (`canonicalPlaceOf`). One that names no JSON
+ * key reads the whole of it, or a key only its content tells: it overlaps every field.
+ */
+export function isOneSecret(
+  one: SecretKeyBinding,
+  other: SecretKeyBinding,
+  values?: Values,
+): boolean {
+  const [a, b] = [canonicalOf(one, values), canonicalOf(other, values)];
+  const [key, otherKey] = [selectorOf(one.target)?.jsonKey, selectorOf(other.target)?.jsonKey];
+  return (
+    a.store === b.store &&
+    a.id === b.id &&
+    // two ARNs of two accounts are two secrets; a name does not say its account
+    (a.account === undefined || b.account === undefined || a.account === b.account) &&
+    (key === undefined || otherKey === undefined || key === otherKey)
+  );
+}
+
+/** Whether two bindings of one secret name one version of it. */
+export function isOneVersion(one: SecretKeyBinding, other: SecretKeyBinding): boolean {
+  const [a, b] = [selectorOf(one.target), selectorOf(other.target)];
+  return a?.version === b?.version && a?.versionId === b?.versionId;
 }
 
 /** The place for a message: `id#jsonKey`, no store settings. */

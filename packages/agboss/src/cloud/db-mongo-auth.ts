@@ -8,8 +8,7 @@ import {
   type DatabaseAuthSource,
   type DatabaseTokenProvider,
 } from "./db-auth-source.js";
-import { prefixed, required, resolvedAwsOf, type Resolved } from "./db-auth-resolve.js";
-import { REFRESH_AHEAD_MS } from "./refreshing-cache.js";
+import { prefixed, regionOf, resolvedAwsOf } from "./db-auth-resolve.js";
 
 /**
  * MongoDB's IAM login (#1619): `MONGODB-AWS` takes the keys of the workload's role, `MONGODB-OIDC` an access token
@@ -38,24 +37,32 @@ export interface MongoAwsSource {
   nextRefreshInMs(): number | undefined;
 }
 
-interface MongoAuthBase {
+export interface MongoAwsAuth extends Pick<
+  DatabaseTokenProvider,
+  "describes" | "parameters" | "secrets"
+> {
   readonly kind: "mongo-iam";
-  readonly describes: string;
   readonly requiresTls: true;
-  readonly parameters: DatabaseTokenProvider["parameters"];
-  readonly secrets: DatabaseTokenProvider["secrets"];
-}
-
-export interface MongoAwsAuth extends MongoAuthBase {
   /** The server's `MONGODB-AWS`. */
   readonly mechanism: "aws-iam";
-  createSource(resolved: Resolved, context: DatabaseAuthContext): MongoAwsSource;
+  createSource(
+    resolved: Readonly<Record<string, string | undefined>>,
+    context: DatabaseAuthContext,
+  ): MongoAwsSource;
 }
 
-export interface MongoOidcAuth extends MongoAuthBase {
+export interface MongoOidcAuth extends Pick<
+  DatabaseTokenProvider,
+  "describes" | "parameters" | "secrets"
+> {
+  readonly kind: "mongo-iam";
+  readonly requiresTls: true;
   /** The server's `MONGODB-OIDC`. */
   readonly mechanism: "oidc";
-  createSource(resolved: Resolved, context: DatabaseAuthContext): DatabaseAuthSource;
+  createSource(
+    resolved: Readonly<Record<string, string | undefined>>,
+    context: DatabaseAuthContext,
+  ): DatabaseAuthSource;
 }
 
 export type MongoIamOptions =
@@ -64,12 +71,12 @@ export type MongoIamOptions =
 
 function awsSourceOf(
   auth: AwsAuth,
-  resolved: Resolved,
+  resolved: Readonly<Record<string, string | undefined>>,
   context: DatabaseAuthContext,
 ): MongoAwsSource {
   const keys = new AwsCredentialSource({
     auth: resolvedAwsOf(auth, resolved),
-    region: required(resolved, "region"),
+    region: regionOf(resolved),
     environment: context.environment,
     fetch: context.fetch ?? globalThis.fetch,
     clock: context.clock,
@@ -97,10 +104,7 @@ function awsSourceOf(
       if (last?.accessKeyId === accessKeyId) last = undefined;
     },
     remainingMs,
-    nextRefreshInMs: () => {
-      const left = remainingMs();
-      return left === undefined ? undefined : Math.max(0, left - REFRESH_AHEAD_MS);
-    },
+    nextRefreshInMs: () => (last === undefined ? undefined : keys.nextRenewalInMs()),
   };
 }
 

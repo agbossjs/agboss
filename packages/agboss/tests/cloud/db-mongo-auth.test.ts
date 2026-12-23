@@ -64,9 +64,9 @@ describe("#1619: MongoIamAuth", () => {
         }),
       ),
     );
-    const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
+    const auth = MongoIamAuth({ kind: "aws-iam", region: "eu-west-1" });
     const source = auth.createSource(
-      { region: "r" },
+      { region: "eu-west-1" },
       {
         url: URL_,
         clock,
@@ -106,7 +106,7 @@ describe("#1619: MongoIamAuth", () => {
   it("is a branch of DatabaseAuthProvider, told apart by its kind", () => {
     const providers: DatabaseAuthProvider[] = [
       CloudSqlIamAuth(),
-      MongoIamAuth({ kind: "aws-iam", region: "r" }),
+      MongoIamAuth({ kind: "aws-iam", region: "eu-west-1" }),
       MongoIamAuth({ kind: "oidc", tokenProvider: CloudSqlIamAuth() }),
     ];
     expect(providers.map((one) => (one.kind === "mongo-iam" ? one.mechanism : one.kind))).toEqual([
@@ -137,9 +137,9 @@ describe("#1619: MongoIamAuth failures", () => {
     const stub = routed(
       on("GET", "http://169.254.170.23/", () => new Response("no", { status: 403 })),
     );
-    const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
+    const auth = MongoIamAuth({ kind: "aws-iam", region: "eu-west-1" });
     const source = auth.createSource(
-      { region: "r" },
+      { region: "eu-west-1" },
       {
         url: URL_,
         clock,
@@ -171,9 +171,9 @@ describe("#1619: MongoAwsSource shares the source surface", () => {
         });
       }),
     );
-    const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
+    const auth = MongoIamAuth({ kind: "aws-iam", region: "eu-west-1" });
     const source = auth.createSource(
-      { region: "r" },
+      { region: "eu-west-1" },
       {
         url: URL_,
         clock,

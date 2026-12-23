@@ -1,4 +1,4 @@
-import { Ttl } from "../units/index.js";
+import { Ttl, type Milliseconds } from "../units/index.js";
 import type { SecretBinding, SecretSourceProvider } from "./secret-runtime.js";
 
 /** What the manager keeps of the secrets of one fetch (#1619). */
@@ -8,12 +8,16 @@ export interface Cell {
   value: string;
   /** The value the server refused, until the store gives another. */
   refused: string | undefined;
+  /** The value a refusal may have been about: asked for again, and served meanwhile. */
+  doubted: string | undefined;
 }
 
 export interface Group {
   readonly bindings: SecretBinding[];
   readonly cells: Cell[];
   interval: number;
+  /** How long one fetch may take, the least any binding allows; none: the store bounds itself. */
+  timeout: Milliseconds | undefined;
   /** Asked once, `Ttl.Forever`: no lease's ttl asks again. */
   isPinned: boolean;
   ttl: number | undefined;
@@ -45,11 +49,12 @@ export function groupsOf(bindings: readonly SecretBinding[]): Group[] {
     ].join("\0");
     const group = groups.get(id) ?? newGroup();
     group.bindings.push(binding);
-    group.cells.push({ binding, value: "", refused: undefined });
+    group.cells.push({ binding, value: "", refused: undefined, doubted: undefined });
     groups.set(id, group);
   }
   for (const group of groups.values()) {
     group.interval = intervalOf(group.bindings);
+    group.timeout = timeoutOf(group.bindings);
     group.isPinned = group.bindings.every((one) => one.refreshInterval === Ttl.Forever);
   }
   return [...groups.values()];
@@ -59,6 +64,7 @@ const newGroup = (): Group => ({
   bindings: [],
   cells: [],
   interval: Number.POSITIVE_INFINITY,
+  timeout: undefined,
   isPinned: false,
   ttl: undefined,
   backoff: 0,
@@ -73,4 +79,9 @@ const newGroup = (): Group => ({
 function intervalOf(bindings: readonly SecretBinding[]): number {
   const asked = bindings.map((one) => one.refreshInterval).filter((one) => one !== undefined);
   return Math.min(...asked.map((one) => (one === Ttl.Forever ? Number.POSITIVE_INFINITY : one)));
+}
+
+function timeoutOf(bindings: readonly SecretBinding[]): Milliseconds | undefined {
+  const asked = bindings.map((one) => one.timeout).filter((one) => one !== undefined);
+  return asked.length === 0 ? undefined : (Math.min(...asked) as Milliseconds);
 }

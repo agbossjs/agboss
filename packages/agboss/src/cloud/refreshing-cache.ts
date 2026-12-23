@@ -96,6 +96,24 @@ export class RefreshingCache<T> {
     return left > 0 ? left : undefined;
   }
 
+  /**
+   * How long until the value in hand is worth asking for again, for a caller that renews on a timer: until `REFRESH_AHEAD_MS`
+   * before its end, half its life when it is that short, or the end of the backoff when the last exchange failed. Never 0 while an
+   * exchange runs, so such a timer does not spin. None when no valid value is held or it never ends.
+   */
+  nextRenewalInMs(): number | undefined {
+    const held = this.#held;
+    if (held === undefined || this.#remaining(held) <= 0 || held.expiresAt === Infinity)
+      return undefined;
+    const due = Math.max(
+      held.expiresAt - REFRESH_AHEAD_MS,
+      held.renewableAt,
+      this.#failed?.until ?? 0,
+    );
+    const wait = Math.max(0, due - this.#clock.monotonicNow());
+    return this.#refreshing === undefined ? wait : Math.max(wait, FIRST_BACKOFF_MS);
+  }
+
   /** The server refused `value`: it is not used again; one exchange follows the first caller that asks. */
   rejected(matches: (value: T) => boolean): void {
     if (this.#held !== undefined && matches(this.#held.value)) this.#held = undefined;
