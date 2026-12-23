@@ -52,7 +52,6 @@ export {
   describeAssembledApplication,
   type ApplicationDescription,
 } from "./describe/describe-application.js";
-export { scheduleTimesOf } from "./describe/schedules.js";
 export {
   describedTreeOf,
   type DescribedChild,

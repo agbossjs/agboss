@@ -24,3 +24,4 @@ export {
   DEFAULT_CALENDAR_SEARCH_WINDOW,
   DEFAULT_MISFIRE_GRACE,
 } from "./schedules/schedule-policies.js";
+export { scheduleTimesOf } from "./describe/schedules.js";
