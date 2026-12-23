@@ -225,8 +225,8 @@ function removedPiece(batch: FileBatch, source: SourceFile, index: number): File
 }
 
 /** The pieces of a batch of files, in order; over a limit → `StepError.ModelFileLimit`, before any model call. */
-export async function filePiecesOf(batch: FileBatch): Promise<FilePieces> {
-  checkedDeclared(batch);
+export async function filePiecesOf(given: FileBatch): Promise<FilePieces> {
+  checkedDeclared(given);
   const gathered: Gathered = {
     pieces: [],
     viewed: [],
@@ -234,7 +234,14 @@ export async function filePiecesOf(batch: FileBatch): Promise<FilePieces> {
     transcripts: {},
     tokens: {},
     digests: [],
-    bytes: batch.tally.bytes,
+    bytes: given.tally.bytes,
+  };
+  // what the batch's earlier calls spent is in no budget until it returns: each check counts it (never bills it)
+  const batch: FileBatch = {
+    ...given,
+    beforeModelCall: (unreported = []) => {
+      given.beforeModelCall([...gathered.usage, ...unreported]);
+    },
   };
   for (const [index, source] of batch.files.entries()) {
     if (source.isRemoved === true) {
