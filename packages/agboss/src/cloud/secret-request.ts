@@ -1,0 +1,67 @@
+import { timeoutOn, type Clock } from "../infrastructure/clock.js";
+import { untilAborted } from "../models/calls/per-attempt.js";
+import type { Milliseconds } from "../units/index.js";
+import { bytesWithin } from "./bounded-body.js";
+
+/**
+ * One request to a secret store (#1619): bounded in time on the clock and in bytes, no redirect (a credential goes to
+ * the address it was meant for and nowhere else), and a failure that names the store and a status — never the body,
+ * which may quote the secret, and never the platform's own error, which may quote a header.
+ */
+
+/** A store that did not give a secret: `status` is its HTTP status, none when it never answered. */
+export class SecretStoreError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number | undefined,
+  ) {
+    super(message);
+    this.name = "SecretStoreError";
+  }
+}
+
+/** A secret and its envelope fit in a few kilobytes. */
+const MOST_BYTES = 1024 * 1024;
+
+export interface SecretRequest {
+  readonly fetch: typeof fetch;
+  readonly clock: Clock;
+  readonly signal: AbortSignal;
+  readonly timeout: Milliseconds;
+  /** The store, for messages: `AWS Secrets Manager`. */
+  readonly what: string;
+  readonly url: string;
+  readonly init: RequestInit;
+}
+
+/** The body of the store's 2xx answer, as text. */
+export async function secretRequest(request: SecretRequest): Promise<string> {
+  const { what } = request;
+  const timer = timeoutOn(
+    request.clock,
+    request.timeout,
+    () => new SecretStoreError(`${what} did not answer within ${String(request.timeout)} ms`),
+  );
+  const signal = AbortSignal.any([request.signal, timer.signal]);
+  try {
+    const response = await untilAborted(
+      request.fetch(request.url, { ...request.init, redirect: "error", signal }),
+      signal,
+    );
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new SecretStoreError(`${what} answered ${String(response.status)}`, response.status);
+    }
+    const bytes = await untilAborted(bytesWithin(response, MOST_BYTES), signal);
+    if (bytes === undefined)
+      throw new SecretStoreError(`${what} answered more than ${String(MOST_BYTES)} bytes`);
+    return new TextDecoder().decode(bytes);
+  } catch (error) {
+    if (error instanceof SecretStoreError) throw error;
+    if (timer.signal.aborted) throw timer.signal.reason;
+    // no cause: the platform's error may quote a header's value
+    throw new SecretStoreError(`${what} could not be reached`);
+  } finally {
+    timer.release();
+  }
+}
