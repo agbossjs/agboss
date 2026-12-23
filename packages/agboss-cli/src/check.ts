@@ -139,6 +139,7 @@ export const handle: CommandHandler = async (context) => {
   return {
     ...outcome,
     result: { ...(outcome.result as Record<string, unknown>), deployment: deployment.result },
+    warnings: [...(outcome.warnings ?? []), ...(deployment.warnings ?? [])],
     ...(failure === undefined ? {} : { failure }),
   };
 };

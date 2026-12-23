@@ -43,6 +43,13 @@ export const THREAD: OptionSpec = {
   value: "<id>",
   help: "continue a conversation",
 };
+/** What `agboss deploy` cannot read from the source (#1617): the HTTP runtime's options are the host's own code. */
+export const DRAIN_TIMEOUT: OptionSpec = {
+  name: "drain-timeout",
+  type: "string",
+  value: "<seconds>",
+  help: "the drainTimeout the host gives serveAppHttp, in whole seconds rounded up, when it is not the default (10)",
+};
 /** The one that chooses what an application runs on: its profiles. */
 export const PROFILE_OPTIONS: readonly OptionSpec[] = [PROFILE];
 export const DRY_RUN: OptionSpec = {

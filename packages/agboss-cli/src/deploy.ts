@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   checkDeployment,
   deployFactsOf,
@@ -14,13 +13,13 @@ import {
 } from "@agboss/core/internal";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
 import {
-  flagOption,
   textOption,
   type CommandContext,
   type CommandHandler,
   type CommandOutcome,
 } from "./cli/context.js";
-import { countOption, deployRequestOf } from "./cli/deploy-options.js";
+import { delivered, manifestsAt } from "./cli/deploy-files.js";
+import { countOption, deployRequestOf, drainTimeoutOption } from "./cli/deploy-options.js";
 import { CliError, usageError } from "./cli/errors.js";
 
 /**
@@ -33,6 +32,7 @@ async function factsOfApplication(context: CommandContext): Promise<DeployFacts>
   const profile = textOption(context.values, "profile");
   return deployFactsOf(
     await assembleApplication(context, loaded, profile, { withoutSecrets: true }),
+    { drainTimeout: drainTimeoutOption(context) },
   );
 }
 
@@ -45,33 +45,14 @@ const failureOf = (problems: readonly DeployProblem[], where: string): CliError 
   });
 };
 
-/** What the generator refuses to write: every rule but the Cloud Run grace, which a manifest cannot satisfy for the application. */
-function refusedOf(files: readonly GeneratedFile[], facts: DeployFacts): readonly DeployProblem[] {
+const isError = ({ severity }: DeployProblem): boolean => severity === DeploySeverity.Error;
+
+/** What the generated manifests break, or leave unchecked: every rule but the Cloud Run grace, which a manifest cannot satisfy for the application. */
+function problemsOf(files: readonly GeneratedFile[], facts: DeployFacts): readonly DeployProblem[] {
   const read = readDeployment(files.map(({ path, content }) => ({ path, text: content })));
   return [...read.problems, ...checkDeployment(read.units, facts)].filter(
     (problem) => problem.code !== "deploy.cloud-run-grace-exceeded",
   );
-}
-
-function write(context: CommandContext, dir: string, files: readonly GeneratedFile[]): string[] {
-  const root = resolve(context.io.cwd, dir);
-  const differing = files.filter(
-    ({ path, content }) =>
-      existsSync(join(root, path)) && readFileSync(join(root, path), "utf8") !== content,
-  );
-  if (differing.length > 0 && !flagOption(context.values, "force"))
-    throw new CliError(
-      "conflict",
-      "deploy.output-exists",
-      `${differing.map(({ path }) => path).join(", ")} exist in ${dir} and differ from what is generated`,
-      { hint: "--force overwrites them" },
-    );
-  mkdirSync(root, { recursive: true });
-  const written = files.filter(
-    ({ path }) => !existsSync(join(root, path)) || differing.some((one) => one.path === path),
-  );
-  for (const { path, content } of written) writeFileSync(join(root, path), content);
-  return written.map(({ path }) => path);
 }
 
 const KEDA_WARNING =
@@ -80,24 +61,12 @@ const KEDA_WARNING =
 const needsKeda = ({ target, minReplicas }: DeployRequest): boolean =>
   target === DeployTarget.Kubernetes && minReplicas === 0;
 
-/** Writes the files to `--output`, or prints them without it; the paths that were written. */
-function delivered(context: CommandContext, files: readonly GeneratedFile[]): readonly string[] {
-  const output = textOption(context.values, "output");
-  if (output === undefined) {
-    for (const { path, content } of files) context.say(`# ${path}\n${content}`);
-    return [];
-  }
-  const written = write(context, output, files);
-  for (const { path } of files)
-    context.say(`${written.includes(path) ? "wrote" : "unchanged"} ${join(output, path)}`);
-  return written;
-}
-
 async function generate(context: CommandContext): Promise<CommandOutcome> {
   const facts = await factsOfApplication(context);
   const request = deployRequestOf(context, facts);
-  const { files, warnings } = generateDeployment(facts, request);
-  const refused = refusedOf(files, facts);
+  const { files, warnings, problems: unusable } = generateDeployment(facts, request);
+  const problems = unusable.length > 0 ? unusable : problemsOf(files, facts);
+  const refused = problems.filter(isError);
   if (refused.length > 0) {
     for (const problem of refused) context.say(lineOf(problem));
     throw failureOf(refused, "the manifests break a rule");
@@ -111,27 +80,19 @@ async function generate(context: CommandContext): Promise<CommandOutcome> {
       files: files.map(({ path }) => path),
       written,
     },
-    warnings: needsKeda(request) ? [...warnings, KEDA_WARNING] : warnings,
+    warnings: [...warnings, ...problems.map(lineOf), ...(needsKeda(request) ? [KEDA_WARNING] : [])],
     ...(written.length === 0 ? {} : { created: written.map((path) => join(output, path)) }),
   };
 }
 
-const MANIFEST = /\.(ya?ml|json)$/;
-
-function manifestsAt(context: CommandContext, given: string) {
-  const path = resolve(context.io.cwd, given);
-  if (!existsSync(path))
-    throw usageError(context.command, "deploy.path-not-found", `${given} does not exist`);
-  const names = statSync(path).isDirectory()
-    ? readdirSync(path)
-        .filter((name) => MANIFEST.test(name))
-        .sort()
-    : [""];
-  return names.map((name) => ({
-    path: name === "" ? given : join(given, name),
-    text: readFileSync(name === "" ? path : join(path, name), "utf8"),
-  }));
-}
+const folderProblem =
+  (given: string) =>
+  (folder: string): DeployProblem => ({
+    code: "deploy.workload-not-checked",
+    severity: DeploySeverity.Warning,
+    file: join(given, folder),
+    message: `${join(given, folder)} is a folder of its own, whose manifests are not read: check it by its path`,
+  });
 
 /** The verdict on the manifests at `given`, printed: what `agboss deploy check` and `agboss check --deployment` answer. */
 export async function deploymentVerdict(
@@ -140,26 +101,31 @@ export async function deploymentVerdict(
 ): Promise<CommandOutcome> {
   const facts = await factsOfApplication(context);
   const limit = textOption(context.values, "max-db-connections");
-  const read = readDeployment(manifestsAt(context, given));
+  const { files, folders } = manifestsAt(context, given);
+  const read = readDeployment(files);
   const problems = [
     ...read.problems,
+    ...folders.map(folderProblem(given)),
     ...checkDeployment(read.units, facts, {
       maxDbConnections:
         limit === undefined ? undefined : countOption(context, "max-db-connections", 1, 1),
     }),
   ];
-  for (const problem of problems) context.say(lineOf(problem));
-  const errors = problems.filter(({ severity }) => severity === DeploySeverity.Error);
+  const errors = problems.filter(isError);
+  const warnings = problems.filter((problem) => !isError(problem)).map(lineOf);
+  for (const problem of errors) context.say(lineOf(problem));
   const result = {
     path: given,
     workloads: read.units.map(({ name, role }) => ({ name, role })),
     problems,
   };
-  if (errors.length === 0) {
-    context.say(`the manifests in ${given} agree with the application`);
-    return { result };
-  }
-  return { result, failure: failureOf(errors, given) };
+  if (errors.length > 0) return { result, warnings, failure: failureOf(errors, given) };
+  context.say(
+    warnings.length === 0
+      ? `the manifests in ${given} agree with the application`
+      : `what was checked in ${given} agrees with the application; ${String(warnings.length)} warning(s) say what was not`,
+  );
+  return { result, warnings };
 }
 
 export const handle: CommandHandler = async (context) => {

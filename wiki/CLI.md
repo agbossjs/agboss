@@ -751,17 +751,20 @@ The builders are pure: `buildOtelCollectorConfig`, `buildPrometheusRules` and `b
 
 ## deploy (#1617)
 
-`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--min-replicas <n>] [--max-replicas <n>] [--image <ref>] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
+`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--min-replicas <n>] [--max-replicas <n>] [--image <ref>] [--drain-timeout <seconds>] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
 writes the manifests of the application (no key, no store): one per workload and, unless the database is SQLite, the migration Job
-(`agboss db migrate --online-only`). Without `--output` they are printed. A manifest that would break a rule is not written (exit 3); a file
-that exists and differs is kept unless `--force` (exit 4, `[deploy.output-exists]`). On Cloud Run a `shutdownTimeout` over 8 s is written as
-8 s with a warning.
+(`agboss db migrate --online-only`). Without `--output` they are printed. A manifest that would break a rule is not written (exit 3) — SQLite on
+Cloud Run or ECS among them, which keep no file; on Kubernetes SQLite gets a `PersistentVolumeClaim`. A file that exists and differs is kept unless
+`--force` (exit 4, `[deploy.output-exists]`). On Cloud Run a drain and a `shutdownTimeout` over 8 s together are a warning. `--drain-timeout` is the
+`drainTimeout` the host gives `serveAppHttp`, when it is not the default (10 s): the source is assembled, not run, so the command cannot see it.
 
-`agboss deploy check <path> [--max-db-connections <n>] [--profile <list>] [--application <path>]` — and `agboss check --deployment <path>` —
+`agboss deploy check <path> [--max-db-connections <n>] [--drain-timeout <seconds>] [--profile <list>] [--application <path>]` — and `agboss check --deployment <path>` —
 proves the manifests of a file or folder against the application, offline. Exit 3: `[deploy.grace-period-too-short]`,
 `[deploy.fargate-grace-above-platform-cap]`, `[deploy.cloud-run-grace-exceeded]`, `[deploy.liveness-shorter-than-takeover]`,
-`[deploy.probe-path-mismatch]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.request-billing-on-worker]`,
-`[deploy.scale-to-zero-without-app-flag]`, `[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.no-workload]`;
+`[deploy.probe-path-mismatch]`, `[deploy.probe-missing]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.sqlite-without-volume]`,
+`[deploy.sqlite-rolling-update]`, `[deploy.request-billing-on-worker]`, `[deploy.scale-to-zero-without-app-flag]`,
+`[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. What it does not check is a
+warning: `[deploy.workload-not-checked]`, `[deploy.pre-stop-not-timed]`, `[deploy.probe-not-checked]`, `[deploy.sqlite-path-unknown]`;
 a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules and what they protect are in
 [Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617). `agboss deploy helm` (#1627) joins the group.
 

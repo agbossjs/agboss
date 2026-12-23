@@ -1,77 +1,87 @@
-import { ExecutionRole } from "../app/execution-role.js";
-import type { DeployProbe, DeployRole } from "./deploy-model.js";
-import { ROLE_LABEL } from "./generate-types.js";
-import type { Parsed } from "./yaml-scalar.js";
+import { DeploySeverity, type DeployProblem } from "./deploy-model.js";
+import type { Parsed } from "./manifest-read.js";
 
-/** Reads into a parsed manifest without trusting its shape: every accessor answers `undefined` for what is not there. */
+/** What is at `path` of a parsed manifest, without trusting its shape: `undefined` for what is not there. */
 export const at = (value: Parsed | undefined, ...path: readonly string[]): Parsed | undefined => {
   let current: Parsed | undefined = value;
   for (const key of path) {
     if (typeof current !== "object" || current === null || Array.isArray(current)) return undefined;
-    current = current[key];
+    current = Object.hasOwn(current, key) ? current[key] : undefined;
   }
   return current;
 };
 
+const isAbsent = (value: Parsed | undefined): value is undefined | null =>
+  value === undefined || value === null;
+
+/** The text at `path`, whatever it is that is no text being none: for telling documents apart, where no rule hangs on it. */
 export const textAt = (
   value: Parsed | undefined,
   ...path: readonly string[]
 ): string | undefined => {
   const found = at(value, ...path);
-  return typeof found === "string" || typeof found === "number" || typeof found === "boolean"
-    ? String(found)
-    : undefined;
+  return typeof found === "string" ? found : undefined;
 };
 
-export const numberAt = (
-  value: Parsed | undefined,
-  ...path: readonly string[]
-): number | undefined => {
-  const found = Number(textAt(value, ...path));
-  return textAt(value, ...path) === undefined || Number.isNaN(found) ? undefined : found;
-};
+const SHOWN = 60;
+const shownOf = (value: Parsed): string => JSON.stringify(value).slice(0, SHOWN);
 
-export const listAt = (
-  value: Parsed | undefined,
-  ...path: readonly string[]
-): readonly Parsed[] => {
-  const found = at(value, ...path);
-  return Array.isArray(found) ? found : [];
-};
+/** A document of a file as the unit readers take it: a value they cannot interpret is a problem, never a default. */
+export class Reading {
+  readonly problems: DeployProblem[] = [];
+  constructor(readonly file: string) {}
 
-/** The words of a command: its items as text, joined; what is no scalar is no word. */
-export const commandAt = (value: Parsed | undefined, ...path: readonly string[]): string =>
-  listAt(value, ...path)
-    .map((word) => textAt(word) ?? "")
-    .join(" ");
+  note(code: string, severity: DeploySeverity, message: string): void {
+    this.problems.push({ code, severity, file: this.file, message });
+  }
 
-const ROLES: ReadonlyMap<string | undefined, DeployRole> = new Map<string, DeployRole>([
-  ...Object.values(ExecutionRole).map((role) => [role, role] as const),
-  ["migrate", "migrate"],
-]);
+  /** A value of the manifest that says nothing a rule can be proved with. */
+  unreadable(what: string, why: string): void {
+    this.note("deploy.field-unreadable", DeploySeverity.Error, `${what} ${why}`);
+  }
 
-/** The role a workload runs: its `agboss.dev/role` label, else `--role` in its arguments, else `all`. */
-export function roleOf(label: string | undefined, args: readonly Parsed[]): DeployRole {
-  const flag = args.indexOf("--role");
-  const given = label ?? (flag === -1 ? undefined : textAt(args[flag + 1]));
-  return ROLES.get(given) ?? ExecutionRole.All;
-}
+  /** The whole number at `path`: a number of the document, not a text of digits — the platforms refuse one there. */
+  count(value: Parsed | undefined, ...path: readonly string[]): number | undefined {
+    const found = at(value, ...path);
+    if (isAbsent(found)) return undefined;
+    if (typeof found === "number" && Number.isInteger(found) && found >= 0) return found;
+    this.unreadable(path.join("."), `is ${shownOf(found)}, not a whole number`);
+    return undefined;
+  }
 
-export const roleLabelOf = (
-  value: Parsed | undefined,
-  ...path: readonly string[]
-): string | undefined => textAt(value, ...path, ROLE_LABEL);
+  /** The text at `path`. */
+  text(value: Parsed | undefined, ...path: readonly string[]): string | undefined {
+    const found = at(value, ...path);
+    if (isAbsent(found)) return undefined;
+    if (typeof found === "string") return found;
+    this.unreadable(path.join("."), `is ${shownOf(found)}, not a text`);
+    return undefined;
+  }
 
-/** A Kubernetes or Cloud Run probe: `httpGet` with its timers (the platform defaults where a manifest says none). */
-export function probeOf(
-  value: Parsed | undefined,
-  defaults: { readonly period: number; readonly timeout: number; readonly threshold: number },
-): DeployProbe | undefined {
-  if (value === undefined || at(value) === null) return undefined;
-  return {
-    path: textAt(value, "httpGet", "path"),
-    periodSeconds: numberAt(value, "periodSeconds") ?? defaults.period,
-    timeoutSeconds: numberAt(value, "timeoutSeconds") ?? defaults.timeout,
-    failureThreshold: numberAt(value, "failureThreshold") ?? defaults.threshold,
-  };
+  /** The whole number a text at `path` spells: an annotation and a tag hold texts alone, `"5"` and not `5`. */
+  spelledCount(value: Parsed | undefined, ...path: readonly string[]): number | undefined {
+    const found = this.text(value, ...path);
+    if (found === undefined) return undefined;
+    if (/^\d+$/.test(found)) return Number(found);
+    this.unreadable(path.join("."), `is ${shownOf(found)}, which spells no whole number`);
+    return undefined;
+  }
+
+  /** The list at `path`; none for what is not there. */
+  list(value: Parsed | undefined, ...path: readonly string[]): readonly Parsed[] {
+    const found = at(value, ...path);
+    if (isAbsent(found)) return [];
+    if (Array.isArray(found)) return found;
+    this.unreadable(path.join("."), `is ${shownOf(found)}, not a list`);
+    return [];
+  }
+
+  /** The words of a command: every item of the list at `path`, which are texts. */
+  words(value: Parsed | undefined, ...path: readonly string[]): readonly string[] {
+    return this.list(value, ...path).flatMap((word) => {
+      if (typeof word === "string") return [word];
+      this.unreadable(path.join("."), `holds ${shownOf(word)}, not a text`);
+      return [];
+    });
+  }
 }

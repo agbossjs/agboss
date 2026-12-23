@@ -1,5 +1,5 @@
 import { ExecutionRole } from "../app/execution-role.js";
-import type { DeployFacts, DeployRole, DeployTarget } from "./deploy-model.js";
+import type { DeployFacts, DeployProblem, DeployRole, DeployTarget } from "./deploy-model.js";
 
 /** What `agboss deploy generate` is asked for (#1617). */
 export interface DeployRequest {
@@ -27,6 +27,8 @@ export interface GeneratedFile {
 export interface GeneratedDeployment {
   readonly files: readonly GeneratedFile[];
   readonly warnings: readonly string[];
+  /** Why nothing is written: an application whose name no platform takes. */
+  readonly problems: readonly DeployProblem[];
 }
 
 /** A platform's writer: the files of one workload. */
@@ -40,6 +42,7 @@ export type WorkloadWriter = (
 export const MIGRATE_COMMAND: readonly string[] = ["agboss", "db", "migrate", "--online-only"];
 
 export const ROLE_LABEL = "agboss.dev/role";
+export const MIN_REPLICAS_LABEL = "agboss.dev/min-replicas";
 export const MAX_REPLICAS_LABEL = "agboss.dev/max-replicas";
 
 export const rolesOf = (request: DeployRequest): readonly ExecutionRole[] =>

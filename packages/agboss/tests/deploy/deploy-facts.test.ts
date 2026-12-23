@@ -4,8 +4,9 @@ import { ExecutionRole } from "../../src/app/execution-role.js";
 import { Application } from "../../src/application/application.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { deployFactsOf } from "../../src/deploy/index.js";
-import { roleOf } from "../../src/deploy/deploy-read.js";
-import { DatabaseStorage } from "../../src/index.js";
+import { DEFAULT_DRAIN_TIMEOUT } from "../../src/http/app-http-drain.js";
+import { SqliteDriver } from "../../src/storage/drivers.js";
+import { DatabaseStorage, defineEnv, env } from "../../src/index.js";
 import { assembledStorageOf } from "../../src/storage/storage-assembly.js";
 import { defineStorageDriver, StorageRole } from "../../src/stores/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
@@ -47,10 +48,12 @@ describe("#1617: deployFactsOf", () => {
       applicationName: "facts-application",
       applicationVersion: "2.1.0",
       shutdownTimeoutMs: 12_000,
+      drainTimeoutMs: DEFAULT_DRAIN_TIMEOUT,
       maxConcurrentSteps: 3,
       scaleToZero: true,
       backend: "shared-sql",
       poolSize: 25,
+      sqliteFile: undefined,
     });
   });
 
@@ -68,13 +71,28 @@ describe("#1617: deployFactsOf", () => {
   });
 });
 
-describe("#1617: roleOf", () => {
-  it("the label wins, then --role; an argument that follows no --role names nothing", () => {
-    expect(roleOf("ingress", ["--role", "worker"])).toBe(ExecutionRole.Ingress);
-    expect(roleOf(undefined, ["serve", "--role", "worker"])).toBe(ExecutionRole.Worker);
-    expect(roleOf(undefined, ["worker"])).toBe(ExecutionRole.All);
-    expect(roleOf(undefined, ["--role"])).toBe(ExecutionRole.All);
-    expect(roleOf("nothing", [])).toBe(ExecutionRole.All);
-    expect(roleOf("migrate", [])).toBe("migrate");
+describe("#1617: the facts of the HTTP drain and of a SQLite file", () => {
+  const databaseEnv = defineEnv({ path: env("ORDERS_DB") });
+  const fileOf = async (driver: ReturnType<typeof SqliteDriver>) => {
+    @DatabaseStorage({ driver, auditLogTtl: days(1), ledgerEntriesTtl: days(1) })
+    class FileDatabaseStorage {}
+    const assembled = await applicationOf(FactsApplication);
+    return deployFactsOf({ ...assembled, storage: assembledStorageOf(FileDatabaseStorage) })
+      .sqliteFile;
+  };
+
+  it("the drain is the adapter's default unless the host's own is told", async () => {
+    const assembled = await applicationOf(FactsApplication);
+
+    expect(deployFactsOf(assembled).drainTimeoutMs).toBe(DEFAULT_DRAIN_TIMEOUT);
+    expect(deployFactsOf(assembled, { drainTimeout: seconds(3) }).drainTimeoutMs).toBe(3_000);
+  });
+
+  it("the file is the path of the source, the variable that names it, or a temporary one, which is not made", async () => {
+    expect(await fileOf(SqliteDriver({ path: "/data/a.db" }))).toEqual({ path: "/data/a.db" });
+    expect(await fileOf(SqliteDriver({ path: databaseEnv.path }))).toEqual({
+      variable: "ORDERS_DB",
+    });
+    expect(await fileOf(SqliteDriver.inMemory())).toEqual({ isTemporary: true });
   });
 });

@@ -2,6 +2,7 @@ import { DEPLOY_PORT, graceSecondsOf, type DeployFacts } from "./deploy-model.js
 import { PROBES } from "./generate-probes.js";
 import {
   MAX_REPLICAS_LABEL,
+  MIN_REPLICAS_LABEL,
   MIGRATE_COMMAND,
   ROLE_LABEL,
   type DeployRequest,
@@ -38,7 +39,7 @@ export function writeEcs(
       tags: [
         { key: ROLE_LABEL, value: workload.role },
         { key: MAX_REPLICAS_LABEL, value: String(request.maxReplicas) },
-        { key: "agboss.dev/min-replicas", value: String(workload.minReplicas) },
+        { key: MIN_REPLICAS_LABEL, value: String(workload.minReplicas) },
       ],
       containerDefinitions: [
         {
@@ -47,7 +48,7 @@ export function writeEcs(
           essential: true,
           command: isMigration ? [...MIGRATE_COMMAND] : [...workload.args],
           portMappings: isMigration ? [] : [{ containerPort: DEPLOY_PORT }],
-          stopTimeout: graceSecondsOf(0, facts.shutdownTimeoutMs),
+          stopTimeout: graceSecondsOf(0, facts),
           healthCheck: isMigration ? undefined : health,
         },
       ],

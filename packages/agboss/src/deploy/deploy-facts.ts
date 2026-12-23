@@ -1,6 +1,9 @@
 import type { AssembledApplication } from "../application/assemble.js";
+import type { EnvRef } from "../environments/env-ref.js";
+import { DEFAULT_DRAIN_TIMEOUT } from "../http/app-http-drain.js";
 import { storageDriverOf } from "../storage/storage-driver.js";
-import type { DeployFacts } from "./deploy-model.js";
+import type { Milliseconds } from "../units/index.js";
+import type { DeployFacts, SqliteFile } from "./deploy-model.js";
 
 /** The pool of an instance when the driver's settings say nothing. */
 export const DEFAULT_POOL_SIZE = 10;
@@ -8,18 +11,44 @@ export const DEFAULT_POOL_SIZE = 10;
 const positiveInteger = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 
-/** What the assembled application declares that its manifests must agree with (#1617). */
-export function deployFactsOf(assembled: AssembledApplication): DeployFacts {
+type Settings = Readonly<Record<string, unknown>> | undefined;
+
+const poolSizeOf = (settings: Settings): number =>
+  positiveInteger(settings?.poolSize) ?? positiveInteger(settings?.max) ?? DEFAULT_POOL_SIZE;
+
+/** The file of a SQLite driver's settings: a temporary one is not asked for its path, which would make it. */
+function sqliteFileOf(settings: Settings): SqliteFile | undefined {
+  if (settings?.kind !== "sqlite") return undefined;
+  if (settings.isTemporary === true) return { isTemporary: true };
+  const { path } = settings;
+  if (typeof path === "string") return { path };
+  const variable = (path as Partial<EnvRef<string>> | undefined)?.variable;
+  return variable === undefined ? undefined : { variable };
+}
+
+/** What the HTTP runtime of the application is given that its manifests must agree with; the rest is the runtime's default. */
+export interface DeployHttpOptions {
+  /** `serveAppHttp({ drainTimeout })`. */
+  readonly drainTimeout?: Milliseconds | undefined;
+}
+
+/** What the assembled application declares that its manifests must agree with (#1617). The options of the
+ * HTTP runtime are the host's own code, which assembling does not run: what differs from their defaults is told in `http`. */
+export function deployFactsOf(
+  assembled: AssembledApplication,
+  http: DeployHttpOptions = {},
+): DeployFacts {
   const driver = storageDriverOf(assembled.storage?.database?.meta.driver);
   const settings = driver?.settings;
   return {
     applicationName: assembled.name,
     applicationVersion: assembled.version,
     shutdownTimeoutMs: assembled.shutdownTimeout,
+    drainTimeoutMs: http.drainTimeout ?? DEFAULT_DRAIN_TIMEOUT,
     maxConcurrentSteps: assembled.maxConcurrentSteps,
     scaleToZero: assembled.deployment.scaleToZero,
     backend: driver?.backend,
-    poolSize:
-      positiveInteger(settings?.poolSize) ?? positiveInteger(settings?.max) ?? DEFAULT_POOL_SIZE,
+    poolSize: poolSizeOf(settings),
+    sqliteFile: sqliteFileOf(settings),
   };
 }

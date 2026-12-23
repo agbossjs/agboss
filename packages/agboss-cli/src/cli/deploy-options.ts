@@ -4,6 +4,7 @@ import {
   type DeployFacts,
   type DeployRequest,
 } from "@agboss/core/internal";
+import { seconds, type Milliseconds } from "@agboss/core/units";
 import { requiredText, textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
 
@@ -25,6 +26,12 @@ export function countOption(
     "usage.option-value",
     `option --${name} needs a whole number of at least ${String(least)}, not "${given}"`,
   );
+}
+
+/** `--drain-timeout <seconds>`: the `drainTimeout` the host gives `serveAppHttp`; `undefined` for the adapter's default. */
+export function drainTimeoutOption(context: CommandContext): Milliseconds | undefined {
+  if (textOption(context.values, "drain-timeout") === undefined) return undefined;
+  return seconds(countOption(context, "drain-timeout", 1, 1));
 }
 
 /** The platforms by their text. */

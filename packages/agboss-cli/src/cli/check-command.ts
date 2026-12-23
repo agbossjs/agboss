@@ -1,7 +1,7 @@
 import { BUILD_COMMAND } from "./build-command.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
-import { APPLICATION, flag, PROFILE, text } from "./options.js";
+import { APPLICATION, flag, PROFILE, text, DRAIN_TIMEOUT } from "./options.js";
 
 /**
  * `agboss check`: the language (#1464), layer 1 of three — what the source alone says. A project
@@ -15,7 +15,7 @@ export const CHECK_COMMAND: CommandSpec = {
   description:
     "Writes .agboss/types.d.ts, assembles the whole application (every rule of every workflow at once), checks the prompts, the profiles and the eval suites, and prints the worst-case report. The same verdict on every machine: no git, no network, no process.env. Errors fail it (exit 3), warnings never do. With --against it also compares the declared contracts with the snapshots of other builds (exit 6). With --sync-only it writes the skills and the types and checks nothing.",
   usage:
-    "agboss check [--against <path>]… [--deployment <path>] [--max-db-connections <n>] [--stats <path>] [--sync-only] [--profile <list>] [--application <path>] [--json]",
+    "agboss check [--against <path>]… [--deployment <path>] [--max-db-connections <n>] [--drain-timeout <seconds>] [--stats <path>] [--sync-only] [--profile <list>] [--application <path>] [--json]",
   options: [
     APPLICATION,
     text(
@@ -43,6 +43,7 @@ export const CHECK_COMMAND: CommandSpec = {
       "<n>",
       "with --deployment: the database's max_connections, for the connection budget",
     ),
+    { ...DRAIN_TIMEOUT, help: `with --deployment: ${DRAIN_TIMEOUT.help}` },
     PROFILE,
   ],
   examples: [

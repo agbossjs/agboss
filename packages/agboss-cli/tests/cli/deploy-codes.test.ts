@@ -4,13 +4,15 @@ import { describe, expect, it } from "vitest";
 import { DEPLOY_CODES } from "../../src/cli/cli-codes-deploy.js";
 
 const rules = new URL("../../../agboss/src/deploy/", import.meta.url);
-const command = new URL("../../src/deploy.ts", import.meta.url);
+const command = ["deploy.ts", "cli/deploy-files.ts"].map(
+  (file) => new URL(`../../src/${file}`, import.meta.url),
+);
 
 describe("#1617: the codes of agboss deploy", () => {
   it("the catalog has the codes the rules and the command answer, and no other", () => {
     const sources = [
       ...readdirSync(rules).map((file) => readFileSync(new URL(file, rules), "utf8")),
-      readFileSync(command, "utf8"),
+      ...command.map((file) => readFileSync(file, "utf8")),
     ];
     const answered = sources.flatMap((text) =>
       [...text.matchAll(/"(deploy\.[a-z-]+)"/gu)].map((match) => match[1] ?? ""),

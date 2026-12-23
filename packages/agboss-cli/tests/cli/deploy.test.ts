@@ -1,9 +1,16 @@
 /**
  * #1617 AC2 — `agboss deploy generate | check` and `agboss check --deployment`: the manifests of flow-patterns' desk
- * application (SQLite, the default 25 s `shutdownTimeout`) for Kubernetes, Cloud Run and ECS, proved by the rules they
+ * application (SQLite, the default 25 s `shutdownTimeout`) and of one on a shared database, proved by the rules they
  * are checked with: exit 3 with the `[deploy.*]` code of what drifted, exit 0 for what is generated.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,50 +21,108 @@ import { agboss, envelope } from "./agboss.js";
 const FLOW_PATTERNS = fileURLToPath(
   new URL("../../../../examples/flow-patterns/", import.meta.url),
 );
-const DESK = ["--application", "src/desk.application.ts"];
+const DESK = "src/desk.application.ts";
+/** An application on a shared database, with a 5 s `shutdownTimeout`: what Cloud Run and ECS can hold. */
+const SHARED = fileURLToPath(
+  new URL("../fixtures/cli/deploy/shared.application.ts", import.meta.url),
+);
 const dirOf = (): string => mkdtempSync(join(tmpdir(), "agboss-deploy-"));
 
-interface Body {
+interface Body extends Record<string, unknown> {
   readonly ok: boolean;
   readonly warnings?: readonly string[];
   readonly error?: { code: string; exitCode: number; message: string };
   readonly result?: { files?: string[]; written?: string[] };
 }
-const run = async (argv: readonly string[]) => {
-  const call = await agboss([...argv, ...DESK, "--json"], FLOW_PATTERNS);
+const run = async (argv: readonly string[], application = DESK) => {
+  const call = await agboss([...argv, "--application", application, "--json"], FLOW_PATTERNS);
   return { code: call.code, body: envelope(call) as Body };
 };
 const generate = (target: string, dir: string, ...more: string[]) =>
   run(["deploy", "generate", "--target", target, "--output", dir, ...more]);
+const shared = (...argv: string[]) => run(["deploy", ...argv], SHARED);
 const edit = (path: string, change: (text: string) => string): void => {
   writeFileSync(path, change(readFileSync(path, "utf8")));
 };
 
 describe("#1617 AC2: agboss deploy generate", () => {
   it("writes valid manifests of a unified topology that pass deploy check, for every platform", async () => {
-    for (const [target, file] of [
-      ["kubernetes", "all-deployment.yaml"],
-      ["cloud-run", "all-service.yaml"],
-      ["ecs", "all-task-definition.json"],
+    for (const [target, file, job] of [
+      ["kubernetes", "all-deployment.yaml", "migration-job.yaml"],
+      ["cloud-run", "all-service.yaml", "migration-job.yaml"],
+      ["ecs", "all-task-definition.json", "migration-task-definition.json"],
     ] as const) {
       const dir = dirOf();
-      const made = await generate(target, dir);
+      const drain = ["--drain-timeout", "3"];
+      const made = await shared("generate", "--target", target, "--output", dir, ...drain);
       expect(made.code).toBe(0);
-      expect(made.body.result?.files).toEqual([file]);
-      expect(readdirSync(dir)).toEqual([file]);
+      expect(made.body.result?.files).toEqual([file, job]);
+      expect(readdirSync(dir)).toEqual([file, job]);
       const text = readFileSync(join(dir, file), "utf8");
       expect(file.endsWith(".json") ? JSON.parse(text) : parse(text)).toBeTypeOf("object");
-      const checked = await run(["deploy", "check", dir]);
-      // the desk's 25 s shutdownTimeout does not fit Cloud Run's 10 s grace: that is the application's to lower
-      expect(checked.code).toBe(target === "cloud-run" ? 3 : 0);
-      if (target === "cloud-run")
-        expect(checked.body.error?.code).toBe("deploy.cloud-run-grace-exceeded");
+      expect(made.body.warnings).toEqual([expect.stringContaining("no setting of the database")]);
+      const checked = await shared("check", dir, ...drain);
+      expect([checked.code, checked.body.warnings ?? []]).toEqual([0, []]);
     }
   }, 120_000);
 
-  it("says on Cloud Run that the shutdownTimeout is clamped, and writes the manifests anyway", async () => {
-    const made = await generate("cloud-run", dirOf());
-    expect(made.body.warnings?.[0]).toContain("shutdownTimeout is 25 s");
+  it("--drain-timeout is part of the grace that is written and of the one that is asked for", async () => {
+    const dir = dirOf();
+    await shared("generate", "--target", "kubernetes", "--output", dir, "--drain-timeout", "3");
+    expect(readFileSync(join(dir, "all-deployment.yaml"), "utf8")).toContain(
+      "terminationGracePeriodSeconds: 23",
+    );
+    // the default drain is 10 s: the grace made for 3 s is too short for it
+    const checked = await shared("check", dir);
+    expect([checked.code, checked.body.error?.code]).toEqual([3, "deploy.grace-period-too-short"]);
+    const viaCheck = await run(["check", "--deployment", dir, "--drain-timeout", "3"], SHARED);
+    expect(viaCheck.body.result).toHaveProperty("deployment.problems", []);
+    const bad = await shared("check", dir, "--drain-timeout", "0");
+    expect([bad.code, bad.body.error?.code]).toEqual([2, "usage.option-value"]);
+  }, 120_000);
+
+  it("on Cloud Run a drain and a shutdown over 8 s together are written with a warning, and fail the check", async () => {
+    const dir = dirOf();
+    const made = await shared("generate", "--target", "cloud-run", "--output", dir);
+    expect(made.code).toBe(0);
+    expect(made.body.warnings?.[0]).toContain("the 10 s drainTimeout");
+    const checked = await shared("check", dir);
+    expect([checked.code, checked.body.error?.code]).toEqual([
+      3,
+      "deploy.cloud-run-grace-exceeded",
+    ]);
+  }, 60_000);
+
+  it("SQLite on Kubernetes gets a volume claim, the file on it, and a warning", async () => {
+    const dir = dirOf();
+    const made = await generate("kubernetes", dir);
+    expect(made.code).toBe(0);
+    expect(readdirSync(dir)).toEqual(["all-deployment.yaml", "database-volume-claim.yaml"]);
+    expect(made.body.warnings).toEqual([expect.stringContaining("PersistentVolumeClaim")]);
+    expect(readFileSync(join(dir, "all-deployment.yaml"), "utf8")).toContain(
+      "value: /data/agboss.db",
+    );
+    expect((await run(["deploy", "check", dir])).code).toBe(0);
+  }, 60_000);
+
+  it.each(["cloud-run", "ecs"])(
+    "SQLite on %s, which keeps no file, is not written (exit 3)",
+    async (target) => {
+      const dir = dirOf();
+      const made = await generate(target, dir);
+      expect([made.code, made.body.error?.code]).toEqual([3, "deploy.sqlite-without-volume"]);
+      expect(readdirSync(dir)).toEqual([]);
+    },
+    60_000,
+  );
+
+  it("prints the manifests, each under its name, when no --output is given", async () => {
+    const argv = ["deploy", "generate", "--target", "kubernetes", "--application", DESK];
+    const { code, stdout } = await agboss(argv, FLOW_PATTERNS);
+    expect(code).toBe(0);
+    expect(stdout).toContain("# database-volume-claim.yaml\n");
+    expect(stdout).toContain("# all-deployment.yaml\n");
+    expect(stdout).toContain("kind: Deployment");
   }, 60_000);
 
   it("does not write a split topology of SQLite, a file of one instance (exit 3)", async () => {
@@ -110,7 +175,7 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
     await generate("kubernetes", dir);
     expect((await run(["deploy", "check", dir])).code).toBe(0);
     edit(join(dir, "all-deployment.yaml"), (text) =>
-      text.replace("terminationGracePeriodSeconds: 40", "terminationGracePeriodSeconds: 25"),
+      text.replace("terminationGracePeriodSeconds: 50", "terminationGracePeriodSeconds: 25"),
     );
     const checked = await run(["deploy", "check", dir]);
     expect(checked.code).toBe(3);
@@ -124,17 +189,17 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
 
   it("reads one file, passes agboss check --deployment when it agrees and says so in its result", async () => {
     const dir = dirOf();
-    await generate("ecs", dir);
-    const file = join(dir, "all-task-definition.json");
+    await generate("kubernetes", dir);
+    const file = join(dir, "all-deployment.yaml");
     expect((await run(["deploy", "check", file])).code).toBe(0);
     const viaCheck = await run(["check", "--deployment", file]);
     expect(viaCheck.code).toBe(0);
     expect(viaCheck.body.result).toHaveProperty("deployment");
   }, 120_000);
 
-  it("a manifest outside the YAML subset is [deploy.manifest-unreadable]; a path that is not there is exit 2", async () => {
+  it("a manifest that is no YAML is [deploy.manifest-unreadable]; a path that is not there is exit 2", async () => {
     const dir = dirOf();
-    writeFileSync(join(dir, "x.yaml"), "run: |\n  echo\n");
+    writeFileSync(join(dir, "x.yaml"), "run: [\n");
     const unreadable = await run(["deploy", "check", dir]);
     expect([unreadable.code, unreadable.body.error?.code]).toEqual([
       3,
@@ -146,6 +211,39 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
     expect(none.code).toBe(2);
     writeFileSync(join(dir, "x.yaml"), "kind: ConfigMap\n");
     expect((await run(["deploy", "check", dir])).body.error?.code).toBe("deploy.no-workload");
+  }, 120_000);
+
+  it("fails the drop of the volume of a SQLite file", async () => {
+    const dir = dirOf();
+    await generate("kubernetes", dir);
+    edit(join(dir, "all-deployment.yaml"), (text) =>
+      text.replace(/persistentVolumeClaim:\n\s+claimName: \S+/, "emptyDir: {}"),
+    );
+    const checked = await run(["deploy", "check", dir]);
+    expect([checked.code, checked.body.error?.code]).toEqual([3, "deploy.sqlite-without-volume"]);
+  }, 60_000);
+
+  it("what is not checked is a warning, in both commands, and the closing line does not claim it agrees", async () => {
+    const dir = dirOf();
+    await generate("kubernetes", dir);
+    mkdirSync(join(dir, "more.yaml"));
+    writeFileSync(
+      join(dir, "z.yaml"),
+      "kind: CronJob\nspec: { jobTemplate: { spec: { template: { spec: { containers: [{ name: a }] } } } } }\n",
+    );
+    const checked = await run(["deploy", "check", dir]);
+    expect(checked.code).toBe(0);
+    const unchecked = [
+      expect.stringContaining("CronJob CronJob runs containers and is not checked"),
+      expect.stringContaining("more.yaml is a folder of its own"),
+    ];
+    expect(checked.body.warnings).toEqual(unchecked);
+    const viaCheck = await run(["check", "--deployment", dir]);
+    expect(viaCheck.code).toBe(0);
+    expect(viaCheck.body.warnings).toEqual(expect.arrayContaining(unchecked));
+    const text = await agboss(["deploy", "check", dir, "--application", DESK], FLOW_PATTERNS);
+    expect(text.stdout).toContain("2 warning(s) say what was not");
+    expect(text.stdout).not.toContain("the manifests in");
   }, 120_000);
 
   it("the connection budget needs a shared database: SQLite has none to exceed", async () => {

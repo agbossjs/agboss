@@ -1,10 +1,11 @@
 // The mutation shard of the deployment rules (#1617), apart from stryker-ranges.mjs, which holds the file-size limit.
 /**
  * The `deploy-rules` shard (#1617): what `agboss deploy` decides — the facts read from the application, the manifests
- * written for each platform, the reader of manifests (a YAML subset that refuses what it does not read) and the rules `agboss deploy check` proves a manifest by — the time an instance is given to
- * stop, the liveness window against a takeover, the probe paths, SQLite on more than one pod, request billing on a worker,
- * scale to zero and the connection budget. A rule that passes a manifest that drifts is a pod killed while it holds a lease or
- * a database out of connections: no mutant lives.
+ * written for each platform, their reading (YAML 1.2 by the `yaml` package, each value by its type: what cannot be read is a
+ * problem, never a default) and the rules `agboss deploy check` proves a manifest by — the time an instance is given to stop,
+ * the liveness window against a takeover, the probes, SQLite on more than one pod or on no volume, request billing on a
+ * worker, scale to zero and the connection budget. A rule that passes a manifest that drifts is a pod killed while it holds a
+ * lease, a database file lost or a database out of connections: no mutant lives.
  */
 export function deployRulesShard() {
   return {
@@ -23,7 +24,7 @@ export function cliDeployShard() {
     configFile: "vitest.mutation-deploy.config.ts",
     mutate: [
       "src/deploy.ts",
-      "src/cli/deploy-{commands,options}.ts",
+      "src/cli/deploy-{commands,files,options}.ts",
       "src/cli/cli-codes-deploy.ts",
     ],
   };

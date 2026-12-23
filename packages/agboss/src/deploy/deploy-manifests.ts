@@ -1,7 +1,9 @@
 import { DeploySeverity, type DeployProblem, type DeployUnit } from "./deploy-model.js";
-import { cloudRunUnit, ecsUnit, kubernetesUnit, scaledBounds } from "./deploy-units.js";
-import { readManifests } from "./yaml-read.js";
-import type { Parsed } from "./yaml-scalar.js";
+import { at, Reading, textAt } from "./deploy-read.js";
+import { scaleBoundsOf, scaledUnit, strayBounds, type ScaleBounds } from "./deploy-scaling.js";
+import { cloudRunUnit, ecsUnit } from "./deploy-units-cloud.js";
+import { kubernetesUnit, nameOf } from "./deploy-units.js";
+import { readManifests, type Parsed } from "./manifest-read.js";
 
 /** A manifest file as the CLI read it. */
 export interface ManifestFile {
@@ -14,54 +16,89 @@ export interface ReadDeployment {
   readonly problems: readonly DeployProblem[];
 }
 
-const error = (code: string, file: string, message: string): DeployProblem => ({
-  code,
-  severity: DeploySeverity.Error,
-  file,
-  message,
-});
-
-/** The workload of one document, its replicas those of the ScaledObject that names it. */
-function unitOf(
-  document: Parsed,
-  path: string,
-  bounds: ReturnType<typeof scaledBounds>,
-): DeployUnit | undefined {
-  const unit =
-    kubernetesUnit(document, path) ?? cloudRunUnit(document, path) ?? ecsUnit(document, path);
-  const scaled = unit === undefined ? undefined : bounds.get(unit.name);
-  return unit === undefined || scaled === undefined
-    ? unit
-    : { ...unit, minReplicas: scaled.min, maxReplicas: scaled.max };
+/** The documents a document stands for: the items of a Kubernetes `List`, at any depth, or itself. */
+function flattened(document: Parsed): readonly Parsed[] {
+  const items = at(document, "items");
+  return textAt(document, "kind")?.endsWith("List") === true && Array.isArray(items)
+    ? items.flatMap(flattened)
+    : [document];
 }
 
-/** The workloads of `files` (Kubernetes, Cloud Run, ECS; YAML or JSON), and the files that could not be read. */
-export function readDeployment(files: readonly ManifestFile[]): ReadDeployment {
-  const units: DeployUnit[] = [];
-  const problems: DeployProblem[] = [];
-  const parsed = files.map(({ path, text }) => ({ path, ...readManifests(text) }));
-  // a ScaledObject may sit in a file of its own
-  const bounds = scaledBounds(parsed.flatMap(({ documents }) => documents));
-  for (const { path, documents, problem } of parsed) {
-    if (problem !== undefined) {
-      problems.push(
-        error(
-          "deploy.manifest-unreadable",
-          path,
-          `${path} is not a manifest agboss reads: ${problem}`,
-        ),
-      );
-      continue;
-    }
-    units.push(...documents.flatMap((document) => unitOf(document, path, bounds) ?? []));
-  }
-  if (units.length === 0 && problems.length === 0)
-    problems.push(
-      error(
-        "deploy.no-workload",
-        files[0]?.path ?? "",
-        "no Deployment, Cloud Run Service or WorkerPool, or ECS task definition in the manifests given",
-      ),
+/** Where the other kinds that run pods (a `DaemonSet`, a `CronJob`, a `Pod`, an operator's own) keep their containers. */
+const POD_SPECS = [
+  ["spec"],
+  ["spec", "template", "spec"],
+  ["spec", "jobTemplate", "spec", "template", "spec"],
+  ["spec", "template", "spec", "template", "spec"],
+] as const;
+
+const runsPods = (document: Parsed): boolean =>
+  POD_SPECS.some((path) => at(document, ...path, "containers") !== undefined);
+
+/** What one document of a file is: a workload, an autoscaler, or neither — said when it runs containers nobody checks. */
+function readDocument(document: Parsed, reading: Reading): DeployUnit | ScaleBounds | undefined {
+  const known = reading.problems.length;
+  const found =
+    kubernetesUnit(document, reading) ??
+    cloudRunUnit(document, reading) ??
+    ecsUnit(document, reading) ??
+    scaleBoundsOf(document, reading);
+  if (found !== undefined || reading.problems.length > known) return found;
+  const kind = textAt(document, "kind");
+  if (kind === undefined || runsPods(document))
+    reading.note(
+      "deploy.workload-not-checked",
+      DeploySeverity.Warning,
+      kind === undefined
+        ? `a document of ${reading.file} has no kind and is no ECS task definition: it is not checked`
+        : `${kind} ${nameOf(document)} runs containers and is not checked`,
     );
+  return undefined;
+}
+
+const isUnit = (found: DeployUnit | ScaleBounds): found is DeployUnit => "role" in found;
+
+function readFile({ path, text }: ManifestFile) {
+  const reading = new Reading(path);
+  const { documents, problem } = readManifests(text);
+  if (problem !== undefined)
+    reading.note(
+      "deploy.manifest-unreadable",
+      DeploySeverity.Error,
+      `${path} is not a manifest agboss reads: ${problem}`,
+    );
+  const found = documents
+    .flatMap(flattened)
+    .flatMap((document) => readDocument(document, reading) ?? []);
+  return { found, problems: reading.problems };
+}
+
+/**
+ * The workloads of `files` (Kubernetes, Cloud Run, ECS; YAML or JSON), each with the replicas of the autoscaler that names it,
+ * and what could not be read of them. Manifests with no workload that serves — a migration alone — are no deployment.
+ */
+export function readDeployment(files: readonly ManifestFile[]): ReadDeployment {
+  const read = files.map(readFile);
+  const found = read.flatMap((one) => one.found);
+  const problems = read.flatMap((one) => one.problems);
+  // an autoscaler may sit in a file of its own
+  const bounds = found.flatMap((one) => (isUnit(one) ? [] : [one]));
+  const units = found.filter(isUnit).map((unit) => scaledUnit(unit, bounds));
+  for (const { file, target } of strayBounds(bounds, units))
+    problems.push({
+      code: "deploy.workload-not-checked",
+      severity: DeploySeverity.Warning,
+      file,
+      message: `an autoscaler scales ${target}, which is in none of the manifests: its replicas are not counted`,
+    });
+  const isEmpty = units.every(({ role }) => role === "migrate");
+  if (isEmpty && !problems.some(({ severity }) => severity === DeploySeverity.Error))
+    problems.push({
+      code: "deploy.no-workload",
+      severity: DeploySeverity.Error,
+      file: files[0]?.path ?? "",
+      message:
+        "no Deployment, StatefulSet, Cloud Run Service or WorkerPool, or ECS task definition of the application in the manifests given",
+    });
   return { units, problems };
 }

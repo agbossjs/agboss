@@ -20,6 +20,8 @@ export interface DeployFacts {
   readonly applicationVersion: string;
   /** `executionLimits.shutdownTimeout`, in milliseconds. */
   readonly shutdownTimeoutMs: number;
+  /** `serveAppHttp({ drainTimeout })`, in milliseconds: the HTTP part of a stop, before `app.close` begins. */
+  readonly drainTimeoutMs: number;
   readonly maxConcurrentSteps: number | undefined;
   /** `deployment.scaleToZero`. */
   readonly scaleToZero: boolean;
@@ -27,7 +29,13 @@ export interface DeployFacts {
   readonly backend: string | undefined;
   /** The connections one instance's pool holds. */
   readonly poolSize: number;
+  /** The file of a SQLite database, as far as it is known with no environment read. */
+  readonly sqliteFile: SqliteFile | undefined;
 }
+
+/** Where a SQLite database is: a path of the source, the variable that names one, or a temporary file of the process. */
+export type SqliteFile =
+  { readonly path: string } | { readonly variable: string } | { readonly isTemporary: true };
 
 /** One probe, as the platform runs it. */
 export interface DeployProbe {
@@ -37,11 +45,23 @@ export interface DeployProbe {
   readonly failureThreshold: number;
 }
 
+/** What a pod keeps, for a database that is a file of its own. */
+export interface DeployStorage {
+  /** The paths the container mounts, to write, from a volume that outlives the pod. */
+  readonly mounts: readonly string[];
+  /** The environment the manifest gives the container; `undefined` for a value it takes from elsewhere. */
+  readonly environment: ReadonlyMap<string, string | undefined>;
+  /** Whether an update starts the new pod while the old one still runs. */
+  readonly overlapsOnUpdate: boolean;
+}
+
 /** One workload of a manifest, read back. */
 export interface DeployUnit {
   readonly file: string;
   readonly target: DeployTarget;
   readonly name: string;
+  /** The kind of its document: an autoscaler names it with the name. */
+  readonly kind: string;
   readonly role: DeployRole;
   /** `undefined` when the manifest does not say. */
   readonly minReplicas: number | undefined;
@@ -55,6 +75,8 @@ export interface DeployUnit {
   /** Cloud Run only: CPU stays allocated outside a request. */
   readonly cpuAlwaysAllocated: boolean | undefined;
   readonly fargate: boolean;
+  /** Kubernetes only: what the pod keeps; `undefined` on a platform with no disk that outlives an instance. */
+  readonly storage: DeployStorage | undefined;
 }
 
 export enum DeploySeverity {
@@ -76,17 +98,23 @@ export const LIVENESS_PATHS: readonly string[] = ["/livez", "/health/live"];
 export const READINESS_PATHS: readonly string[] = ["/readyz", "/health/ready"];
 /** A lease whose holder died is taken over after this many seconds: a liveness window must not be shorter. */
 export const LEASE_TAKEOVER_SECONDS = 60;
-/** Slack above `shutdownTimeout` for the drain and the exit. */
+/** Slack above the drain and `shutdownTimeout`, for the exit. */
 export const GRACE_MARGIN_SECONDS = 10;
 /** The `preStop` sleep of a Kubernetes pod: the time its endpoint takes to leave the load balancer. */
 export const KUBERNETES_PRE_STOP_SECONDS = 5;
 /** Cloud Run sends SIGTERM and kills after this many seconds, fixed. */
 export const CLOUD_RUN_GRACE_SECONDS = 10;
-/** The longest `shutdownTimeout` that fits the Cloud Run grace with the drain's own margin. */
-export const CLOUD_RUN_MAX_SHUTDOWN_SECONDS = 8;
+/** The longest drain and `shutdownTimeout` together that fit the Cloud Run grace, 2 s left for the exit. */
+export const CLOUD_RUN_MAX_STOP_SECONDS = CLOUD_RUN_GRACE_SECONDS - 2;
 /** Fargate caps `stopTimeout`. */
 export const FARGATE_MAX_STOP_SECONDS = 120;
 
-/** The grace a platform must give: what runs before the signal, the shutdown timeout and the margin. */
-export const graceSecondsOf = (preStopSeconds: number, shutdownTimeoutMs: number): number =>
-  preStopSeconds + Math.ceil(shutdownTimeoutMs / 1000) + GRACE_MARGIN_SECONDS;
+type StopTimes = Pick<DeployFacts, "drainTimeoutMs" | "shutdownTimeoutMs">;
+
+/** What an instance takes from its signal to its exit, in milliseconds: the HTTP drain, then `app.close`, one after the other. */
+export const stopMsOf = (facts: StopTimes): number =>
+  facts.drainTimeoutMs + facts.shutdownTimeoutMs;
+
+/** The grace a platform must give: what runs before the signal, the drain, the shutdown timeout and the margin. */
+export const graceSecondsOf = (preStopSeconds: number, facts: StopTimes): number =>
+  preStopSeconds + Math.ceil(stopMsOf(facts) / 1000) + GRACE_MARGIN_SECONDS;

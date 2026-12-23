@@ -1,18 +1,24 @@
 import { ExecutionRole } from "../app/execution-role.js";
 import {
-  CLOUD_RUN_MAX_SHUTDOWN_SECONDS,
   DeploySeverity,
   DeployTarget,
   FARGATE_MAX_STOP_SECONDS,
+  GRACE_MARGIN_SECONDS,
   LEASE_TAKEOVER_SECONDS,
-  LIVENESS_PATHS,
-  READINESS_PATHS,
   graceSecondsOf,
   type DeployFacts,
   type DeployProbe,
   type DeployProblem,
   type DeployUnit,
 } from "./deploy-model.js";
+import { probeProblems } from "./deploy-probe-rules.js";
+import { sqliteProblems } from "./deploy-sqlite-rules.js";
+import { cloudRunProblemOf, isOverCloudRun, stopPartsOf } from "./deploy-stop.js";
+
+type Rule = (
+  unit: DeployUnit,
+  facts: DeployFacts,
+) => { readonly code: string; readonly message: string } | undefined;
 
 /** What `agboss deploy check` is told besides the manifests and the application. */
 export interface DeployCheckOptions {
@@ -20,22 +26,20 @@ export interface DeployCheckOptions {
   readonly maxDbConnections?: number | undefined;
 }
 
-type Rule = (
-  unit: DeployUnit,
-  facts: DeployFacts,
-) => { readonly code: string; readonly message: string } | undefined;
-
 const isBackground = (unit: DeployUnit): boolean =>
   unit.role === ExecutionRole.All || unit.role === ExecutionRole.Worker;
+
+/** A workload that serves until it is stopped: every one but the migration. */
+export const isServing = (unit: DeployUnit): boolean => unit.role !== "migrate";
 
 const windowOf = (probe: DeployProbe): number => probe.periodSeconds * probe.failureThreshold;
 
 const graceTooShort: Rule = (unit, facts) => {
-  const needs = graceSecondsOf(unit.preStopSeconds, facts.shutdownTimeoutMs);
+  const needs = graceSecondsOf(unit.preStopSeconds, facts);
   if (unit.graceSeconds === undefined || unit.graceSeconds >= needs) return undefined;
   return {
     code: "deploy.grace-period-too-short",
-    message: `${unit.name} gives ${String(unit.graceSeconds)} s to stop; it needs ${String(needs)} s: ${String(unit.preStopSeconds)} s before the signal, the ${String(facts.shutdownTimeoutMs / 1000)} s shutdownTimeout and 10 s to drain`,
+    message: `${unit.name} gives ${String(unit.graceSeconds)} s to stop; it needs ${String(needs)} s: ${String(unit.preStopSeconds)} s before the signal, ${stopPartsOf(facts)} and ${String(GRACE_MARGIN_SECONDS)} s to exit`,
   };
 };
 
@@ -48,11 +52,10 @@ const fargateCap: Rule = (unit) =>
     : undefined;
 
 const cloudRunGrace: Rule = (unit, facts) =>
-  unit.target === DeployTarget.CloudRun &&
-  facts.shutdownTimeoutMs > CLOUD_RUN_MAX_SHUTDOWN_SECONDS * 1000
+  unit.target === DeployTarget.CloudRun && isOverCloudRun(facts)
     ? {
         code: "deploy.cloud-run-grace-exceeded",
-        message: `shutdownTimeout is ${String(facts.shutdownTimeoutMs / 1000)} s; Cloud Run stops an instance 10 s after SIGTERM, so ${String(CLOUD_RUN_MAX_SHUTDOWN_SECONDS)} s is the most that fits`,
+        message: `${unit.name}: ${cloudRunProblemOf(facts)}`,
       }
     : undefined;
 
@@ -65,20 +68,6 @@ const livenessWindow: Rule = (unit) =>
         message: `${unit.name} restarts an instance whose liveness probe fails for ${String(windowOf(unit.liveness))} s (${String(unit.liveness.periodSeconds)} s x ${String(unit.liveness.failureThreshold)}), less than the ${String(LEASE_TAKEOVER_SECONDS)} s a lease takes to be taken over: a slow step would be killed with its lease still held`,
       }
     : undefined;
-
-const probePaths: Rule = (unit) => {
-  const wrong = [
-    [unit.liveness, LIVENESS_PATHS, "liveness"],
-    [unit.readiness, READINESS_PATHS, "readiness"],
-  ] as const;
-  for (const [probe, paths, name] of wrong)
-    if (probe?.path !== undefined && !paths.includes(probe.path))
-      return {
-        code: "deploy.probe-path-mismatch",
-        message: `${unit.name}'s ${name} probe asks ${probe.path}; the adapter answers ${paths.join(" and ")}`,
-      };
-  return undefined;
-};
 
 const requestBilling: Rule = (unit) =>
   unit.target === DeployTarget.CloudRun && isBackground(unit) && unit.cpuAlwaysAllocated === false
@@ -101,45 +90,21 @@ const RULES: readonly Rule[] = [
   fargateCap,
   cloudRunGrace,
   livenessWindow,
-  probePaths,
   requestBilling,
   scaleToZero,
 ];
 
-const problem = (
-  unit: DeployUnit,
-  found: { readonly code: string; readonly message: string },
-): DeployProblem => ({ ...found, severity: DeploySeverity.Error, file: unit.file });
-
 /** The rules that look at one workload at a time (R1, R3, R4, #786). */
 export function unitProblems(units: readonly DeployUnit[], facts: DeployFacts): DeployProblem[] {
-  return units
-    .filter((unit) => unit.role !== "migrate")
-    .flatMap((unit) =>
-      RULES.flatMap((rule) => {
-        const found = rule(unit, facts);
-        return found === undefined ? [] : [problem(unit, found)];
-      }),
-    );
-}
-
-/** R2: a SQLite file is one instance's own. */
-export function sqliteProblems(units: readonly DeployUnit[], facts: DeployFacts): DeployProblem[] {
-  const pods = units.filter((unit) => unit.role !== "migrate");
-  const wide = pods.find((unit) => (unit.maxReplicas ?? unit.minReplicas ?? 1) > 1);
-  if (facts.backend !== "sqlite" || (wide === undefined && pods.length < 2)) return [];
-  const first = wide ?? pods[1];
-  return [
-    {
-      code: "deploy.sqlite-shared-across-pods",
-      severity: DeploySeverity.Error,
-      file: first?.file ?? "",
-      message:
-        wide === undefined
-          ? "the application stores in SQLite, a file of one instance, and the manifests run more than one workload"
-          : `the application stores in SQLite, a file of one instance, and ${wide.name} may run ${String(wide.maxReplicas)} replicas`,
-    },
-  ];
+  return units.filter(isServing).flatMap((unit) => [
+    ...RULES.flatMap((rule) => {
+      const found = rule(unit, facts);
+      return found === undefined
+        ? []
+        : [{ ...found, severity: DeploySeverity.Error, file: unit.file }];
+    }),
+    ...probeProblems(unit),
+  ]);
 }
 
 /** R6: every replica's pool, at the most replicas the manifests allow, and the migration's, under `max_connections`. */
@@ -173,7 +138,7 @@ export function checkDeployment(
 ): DeployProblem[] {
   return [
     ...unitProblems(units, facts),
-    ...sqliteProblems(units, facts),
+    ...sqliteProblems(units.filter(isServing), facts),
     ...connectionProblems(units, facts, options),
   ];
 }

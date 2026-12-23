@@ -1,24 +1,40 @@
-import { DeployTarget, type DeployProbe, type DeployUnit } from "./deploy-model.js";
 import {
-  at,
-  commandAt,
-  listAt,
-  numberAt,
-  probeOf,
-  roleLabelOf,
-  roleOf,
-  textAt,
-} from "./deploy-read.js";
-import { MAX_REPLICAS_LABEL } from "./generate-types.js";
-import type { Parsed } from "./yaml-scalar.js";
+  DeployTarget,
+  type DeployStorage,
+  type DeployUnit,
+  type DeployRole,
+} from "./deploy-model.js";
+import { appContainerOf, preStopSecondsOf, probeOf } from "./deploy-containers.js";
+import { at, textAt, type Reading } from "./deploy-read.js";
+import { isMigrationJob, roleOf } from "./deploy-role.js";
+import { MAX_REPLICAS_LABEL, ROLE_LABEL } from "./generate-types.js";
+import type { Parsed } from "./manifest-read.js";
 
-/** One Kubernetes, Cloud Run or ECS document as a workload; `undefined` for a kind that runs nothing of the application. */
-export type UnitReader = (document: Parsed, file: string) => DeployUnit | undefined;
+/** One Kubernetes, Cloud Run or ECS document as a workload; `undefined` for one that runs nothing of the application. */
+export type UnitReader = (document: Parsed, reading: Reading) => DeployUnit | undefined;
 
-const SLEEP = /sleep\s+(\d+)/;
-const K8S_PROBE = { period: 10, timeout: 1, threshold: 3 };
+export const nameOf = (document: Parsed): string =>
+  textAt(document, "metadata", "name") ?? textAt(document, "kind") ?? "(unnamed)";
 
-const MIGRATION = {
+export const isOfApi = (document: Parsed, prefix: string): boolean =>
+  (textAt(document, "apiVersion") ?? "").startsWith(prefix);
+
+export const labelOf = (document: Parsed, reading: Reading): string | undefined =>
+  reading.text(document, "metadata", "labels", ROLE_LABEL);
+
+/** The words a container runs: its command and its arguments. */
+export const commandOf = (container: Parsed | undefined, reading: Reading): readonly string[] => [
+  ...reading.words(container, "command"),
+  ...reading.words(container, "args"),
+];
+
+/** The one-shot migration of a rollout, as a unit: one pod with one pool, no probe and no drain. */
+export const migrationUnit = (file: string, target: DeployTarget, name: string): DeployUnit => ({
+  file,
+  target,
+  name,
+  kind: "Job",
+  role: "migrate" satisfies DeployRole,
   minReplicas: 1,
   maxReplicas: 1,
   graceSeconds: undefined,
@@ -27,124 +43,79 @@ const MIGRATION = {
   readiness: undefined,
   cpuAlwaysAllocated: undefined,
   fargate: false,
-} as const;
+  storage: undefined,
+});
 
-const nameOf = (document: Parsed): string =>
-  textAt(document, "metadata", "name") ?? textAt(document, "kind") ?? "";
+const POD = ["spec", "template", "spec"] as const;
 
-const isOfApi = (document: Parsed, prefix: string): boolean =>
-  (textAt(document, "apiVersion") ?? "").startsWith(prefix);
+/** The volumes of the pod that are a claim, by name: what outlives the pod. */
+function claimsOf(document: Parsed, reading: Reading): ReadonlySet<string | undefined> {
+  const volumes = reading
+    .list(document, ...POD, "volumes")
+    .filter((volume) => at(volume, "persistentVolumeClaim", "claimName") !== undefined)
+    .map((volume) => textAt(volume, "name"));
+  const templates = reading
+    .list(document, "spec", "volumeClaimTemplates")
+    .map((template) => textAt(template, "metadata", "name"));
+  return new Set([...volumes, ...templates]);
+}
 
-const isJob = (document: Parsed, api: string): boolean =>
-  textAt(document, "kind") === "Job" && isOfApi(document, api);
-
-export const kubernetesUnit: UnitReader = (document, file) => {
-  const name = nameOf(document);
-  if (isJob(document, "batch/"))
-    return { ...MIGRATION, file, target: DeployTarget.Kubernetes, name, role: "migrate" };
-  if (textAt(document, "kind") !== "Deployment") return undefined;
-  const container = listAt(document, "spec", "template", "spec", "containers")[0];
-  const replicas = numberAt(document, "spec", "replicas") ?? 1;
-  const sleeps = SLEEP.exec(commandAt(container, "lifecycle", "preStop", "exec", "command"));
+/** Where the container's files outlive the pod, what its environment says, and whether an update runs two pods at once. */
+function storageOf(document: Parsed, container: Parsed, reading: Reading): DeployStorage {
+  const claims = claimsOf(document, reading);
   return {
-    file,
+    mounts: reading
+      .list(container, "volumeMounts")
+      .filter((mount) => claims.has(textAt(mount, "name")) && at(mount, "readOnly") !== true)
+      .flatMap((mount) => textAt(mount, "mountPath") ?? []),
+    environment: new Map(
+      reading
+        .list(container, "env")
+        .map((one) => [textAt(one, "name") ?? "", textAt(one, "value")] as const),
+    ),
+    overlapsOnUpdate:
+      textAt(document, "kind") === "Deployment" &&
+      textAt(document, "spec", "strategy", "type") !== "Recreate",
+  };
+}
+
+const SERVING_KINDS = ["Deployment", "StatefulSet"];
+
+/** A Kubernetes `Deployment` or `StatefulSet`, or the `Job` that migrates. */
+export const kubernetesUnit: UnitReader = (document, reading) => {
+  const name = nameOf(document);
+  const kind = textAt(document, "kind") ?? "";
+  if (kind === "Job" && isOfApi(document, "batch/")) {
+    const words = reading
+      .list(document, ...POD, "containers")
+      .flatMap((one) => commandOf(one, reading));
+    return isMigrationJob(labelOf(document, reading), words)
+      ? migrationUnit(reading.file, DeployTarget.Kubernetes, name)
+      : undefined;
+  }
+  if (!SERVING_KINDS.includes(kind)) return undefined;
+  const container = appContainerOf(name, reading.list(document, ...POD, "containers"), reading);
+  if (container === undefined) return undefined;
+  const replicas = reading.count(document, "spec", "replicas") ?? 1;
+  const most = reading.spelledCount(document, "metadata", "annotations", MAX_REPLICAS_LABEL);
+  return {
+    file: reading.file,
     target: DeployTarget.Kubernetes,
     name,
-    role: roleOf(roleLabelOf(document, "metadata", "labels"), listAt(container, "args")),
+    kind,
+    role: roleOf(
+      name,
+      { label: labelOf(document, reading), words: commandOf(container, reading) },
+      reading,
+    ),
     minReplicas: replicas,
-    maxReplicas: numberAt(document, "metadata", "annotations", MAX_REPLICAS_LABEL) ?? replicas,
-    graceSeconds:
-      numberAt(document, "spec", "template", "spec", "terminationGracePeriodSeconds") ?? 30,
-    preStopSeconds: Number(sleeps?.[1] ?? 0),
-    liveness: probeOf(at(container, "livenessProbe"), K8S_PROBE),
-    readiness: probeOf(at(container, "readinessProbe"), K8S_PROBE),
+    maxReplicas: Math.max(most ?? replicas, replicas),
+    graceSeconds: reading.count(document, ...POD, "terminationGracePeriodSeconds") ?? 30,
+    preStopSeconds: preStopSecondsOf(name, container, reading),
+    liveness: probeOf(container, "livenessProbe", reading),
+    readiness: probeOf(container, "readinessProbe", reading),
     cpuAlwaysAllocated: undefined,
     fargate: false,
+    storage: storageOf(document, container, reading),
   };
 };
-
-const CLOUD_RUN_APIS = ["serving.knative.dev", "run.googleapis.com"] as const;
-
-export const cloudRunUnit: UnitReader = (document, file) => {
-  const kind = textAt(document, "kind") ?? "";
-  const name = nameOf(document);
-  if (isJob(document, "run.googleapis.com"))
-    return { ...MIGRATION, file, target: DeployTarget.CloudRun, name, role: "migrate" };
-  const isCloudRun = CLOUD_RUN_APIS.some((api) => isOfApi(document, api));
-  if (!isCloudRun || !["Service", "WorkerPool"].includes(kind)) return undefined;
-  const notes = ["spec", "template", "metadata", "annotations"] as const;
-  const container = listAt(document, "spec", "template", "spec", "containers")[0];
-  const minimum = numberAt(document, ...notes, "autoscaling.knative.dev/minScale") ?? 0;
-  const throttle = textAt(document, ...notes, "run.googleapis.com/cpu-throttling");
-  return {
-    file,
-    target: DeployTarget.CloudRun,
-    name,
-    role: roleOf(roleLabelOf(document, "metadata", "labels"), listAt(container, "args")),
-    minReplicas: minimum,
-    maxReplicas: numberAt(document, ...notes, "autoscaling.knative.dev/maxScale") ?? 100,
-    // the platform's own, fixed: [deploy.cloud-run-grace-exceeded] compares the application with it
-    graceSeconds: undefined,
-    preStopSeconds: 0,
-    liveness: probeOf(at(container, "livenessProbe"), K8S_PROBE),
-    readiness: probeOf(at(container, "startupProbe"), K8S_PROBE),
-    cpuAlwaysAllocated: kind === "WorkerPool" ? undefined : throttle === "false",
-    fargate: false,
-  };
-};
-
-const HEALTH_PATH = /https?:\/\/[^\s/"']+(\/[^\s"']*)/;
-
-/** The container's `healthCheck` as a liveness probe, with the timers ECS takes when it names none. */
-function healthCheckOf(container: Parsed): DeployProbe | undefined {
-  const check = at(container, "healthCheck");
-  if (check === undefined) return undefined;
-  return {
-    path: HEALTH_PATH.exec(commandAt(check, "command"))?.[1],
-    periodSeconds: numberAt(check, "interval") ?? 30,
-    timeoutSeconds: numberAt(check, "timeout") ?? 5,
-    failureThreshold: numberAt(check, "retries") ?? 3,
-  };
-}
-
-export const ecsUnit: UnitReader = (document, file) => {
-  const container = listAt(document, "containerDefinitions")[0];
-  if (container === undefined) return undefined;
-  const tag = (key: string): string | undefined => {
-    const found = listAt(document, "tags").find((one) => textAt(one, "key") === key);
-    return textAt(found, "value");
-  };
-  const role = roleOf(tag("agboss.dev/role"), listAt(container, "command"));
-  const min = Number(tag("agboss.dev/min-replicas") ?? 1);
-  return {
-    ...(role === "migrate" ? MIGRATION : {}),
-    file,
-    target: DeployTarget.Ecs,
-    name: textAt(document, "family") ?? "",
-    role,
-    minReplicas: min,
-    maxReplicas: Number(tag("agboss.dev/max-replicas") ?? min),
-    graceSeconds: numberAt(container, "stopTimeout") ?? 30,
-    preStopSeconds: 0,
-    liveness: role === "migrate" ? undefined : healthCheckOf(container),
-    readiness: undefined,
-    cpuAlwaysAllocated: undefined,
-    fargate: listAt(document, "requiresCompatibilities").includes("FARGATE"),
-  };
-};
-
-/** The ScaledObject's own bounds of the Deployment it scales (`scaleTargetRef.name`): they win over the Deployment's. */
-export function scaledBounds(
-  documents: readonly Parsed[],
-): ReadonlyMap<string, { readonly min: number; readonly max: number }> {
-  const bounds = new Map<string, { readonly min: number; readonly max: number }>();
-  for (const document of documents) {
-    const target = textAt(document, "spec", "scaleTargetRef", "name");
-    if (textAt(document, "kind") !== "ScaledObject" || target === undefined) continue;
-    bounds.set(target, {
-      min: numberAt(document, "spec", "minReplicaCount") ?? 0,
-      max: numberAt(document, "spec", "maxReplicaCount") ?? 100,
-    });
-  }
-  return bounds;
-}

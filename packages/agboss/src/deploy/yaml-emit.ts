@@ -1,6 +1,6 @@
 /**
  * A deterministic YAML writer for the manifests of `agboss deploy generate` (#1617): maps keep the order they are built
- * in, every string that could read as another type is double-quoted, no timestamp, no anchor. The subset `yaml-read.ts` reads.
+ * in, every string that could read as another type is double-quoted, no timestamp, no anchor.
  */
 export type YamlValue =
   | string
