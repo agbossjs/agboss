@@ -27,7 +27,9 @@ export function rememberPeerDtos(graph: object, contracts: readonly PeerContract
   byCall.delete(graph);
 }
 
-type Graph = { readonly dtos: ReadonlyMap<string, DtoClass> };
+interface Graph {
+  readonly dtos: ReadonlyMap<string, DtoClass>;
+}
 
 /** A contract's DTOs, `side` first: what one of its calls' values is masked by before any other class. */
 const sidesOf = (peer: PeerContract, side: CallSide): readonly DtoClass[] =>
@@ -46,7 +48,10 @@ export function recordDtosOf(graph: Graph): ReadonlyMap<string, DtoClass> {
   const extra = [...new Set(contracts.flatMap((peer) => sidesOf(peer, "input")))].filter(
     (dto) => !pathDtos.has(dto),
   );
-  const all = new Map([...graph.dtos, ...extra.map((dto, at) => [`a2a:${at}`, dto] as const)]);
+  const all = new Map([
+    ...graph.dtos,
+    ...extra.map((dto, at) => [`a2a:${String(at)}`, dto] as const),
+  ]);
   merged.set(graph, all);
   return all;
 }
@@ -73,7 +78,7 @@ export function callDtosOf(
   if (known !== undefined) return known;
   const first = [...new Set(own.flatMap((peer) => sidesOf(peer, side)))];
   const rest = [...recordDtosOf(graph)].filter(([, dto]) => !first.includes(dto));
-  const dtos = new Map([...first.map((dto, at) => [`call:${at}`, dto] as const), ...rest]);
+  const dtos = new Map([...first.map((dto, at) => [`call:${String(at)}`, dto] as const), ...rest]);
   cached.set(key, dtos);
   return dtos;
 }

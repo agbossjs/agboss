@@ -6,7 +6,7 @@ import { checkToolData } from "./runtime.js";
 import type { McpServerClient, ServerTools } from "./mcp-client.js";
 import type { ComponentOptions } from "./component-options.js";
 import { createdClassesOf, type Class, type Token } from "./injection.js";
-import type { PeerContract } from "../pii/record-dtos.js";
+import { rememberPeerDtos, type PeerContract } from "../pii/record-dtos.js";
 import { componentOf, requireComponent } from "./metadata.js";
 import { depsOf } from "./container/container.js";
 import type { ProviderModule } from "./container/registrations.js";
@@ -145,6 +145,20 @@ export function a2aContractsOf(
       return [{ agent: name, input, output }];
     },
   );
+}
+
+/**
+ * The MCP servers of the classes a workflow's components reach (`mcpOf`) — and, remembered on its graph, the A2A peers
+ * its kept records are masked by as its paths' DTOs are (review-014 B2).
+ */
+export function reachedMcpOf(
+  graph: object,
+  from: { readonly components: readonly Class[]; readonly modules: readonly ProviderModule[] },
+  options: ComponentOptions,
+): Mcp {
+  const reached = reachedClassesOf(from.components, from.modules);
+  rememberPeerDtos(graph, a2aContractsOf(reached, from.modules));
+  return mcpOf(mcpServersIn(reached), options);
 }
 
 /** The workflow's MCP servers, their facades and instances. */

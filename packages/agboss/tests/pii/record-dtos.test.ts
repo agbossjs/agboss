@@ -105,8 +105,20 @@ describe("B2: the DTOs a kept record is masked by", () => {
   });
 
   it("two peers' classes of one name are both kept, and a path's class of that name too", () => {
-    const first = renamed(class {}, "PathDto");
-    const second = renamed(class {}, "PathDto");
+    const first = renamed(
+      class {
+        @Text({ prompt: "one peer's value" })
+        one!: string;
+      },
+      "PathDto",
+    );
+    const second = renamed(
+      class {
+        @Text({ prompt: "another peer's value" })
+        other!: string;
+      },
+      "PathDto",
+    );
     const graph = graphOf([PathDto]);
     rememberPeerDtos(graph, [
       { agent: "a-a2a-agent", input: first, output: AskDto },
