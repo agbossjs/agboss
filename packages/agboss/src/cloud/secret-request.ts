@@ -1,3 +1,4 @@
+import { AGBossError } from "../core/errors.js";
 import { timeoutOn, type Clock } from "../infrastructure/clock.js";
 import { untilAborted } from "../models/calls/per-attempt.js";
 import type { Milliseconds } from "../units/index.js";
@@ -9,14 +10,25 @@ import { bytesWithin } from "./bounded-body.js";
  * which may quote the secret, and never the platform's own error, which may quote a header.
  */
 
+/** What a failed store request says (#906). */
+export interface SecretStoreErrorOptions {
+  /** What happened; names the store, never what it answered. */
+  readonly message: string;
+  /** The store's HTTP status; none when it never answered. */
+  readonly status?: number | undefined;
+  readonly cause?: unknown;
+}
+
 /** A store that did not give a secret: `status` is its HTTP status, none when it never answered. */
-export class SecretStoreError extends Error {
-  constructor(
-    message: string,
-    readonly status?: number | undefined,
-  ) {
-    super(message);
+export class SecretStoreError extends AGBossError {
+  static override readonly code = "cloud.secret-store-failed" as const;
+  declare readonly code: typeof SecretStoreError.code;
+  readonly status: number | undefined;
+
+  constructor(options: SecretStoreErrorOptions) {
+    super(options.message, { cause: options.cause });
     this.name = "SecretStoreError";
+    this.status = options.status;
   }
 }
 
@@ -40,7 +52,10 @@ export async function secretRequest(request: SecretRequest): Promise<string> {
   const timer = timeoutOn(
     request.clock,
     request.timeout,
-    () => new SecretStoreError(`${what} did not answer within ${String(request.timeout)} ms`),
+    () =>
+      new SecretStoreError({
+        message: `${what} did not answer within ${String(request.timeout)} ms`,
+      }),
   );
   const signal = AbortSignal.any([request.signal, timer.signal]);
   try {
@@ -50,17 +65,22 @@ export async function secretRequest(request: SecretRequest): Promise<string> {
     );
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
-      throw new SecretStoreError(`${what} answered ${String(response.status)}`, response.status);
+      throw new SecretStoreError({
+        message: `${what} answered ${String(response.status)}`,
+        status: response.status,
+      });
     }
     const bytes = await untilAborted(bytesWithin(response, MOST_BYTES), signal);
     if (bytes === undefined)
-      throw new SecretStoreError(`${what} answered more than ${String(MOST_BYTES)} bytes`);
+      throw new SecretStoreError({
+        message: `${what} answered more than ${String(MOST_BYTES)} bytes`,
+      });
     return new TextDecoder().decode(bytes);
   } catch (error) {
     if (error instanceof SecretStoreError) throw error;
     if (timer.signal.aborted) throw timer.signal.reason;
     // no cause: the platform's error may quote a header's value
-    throw new SecretStoreError(`${what} could not be reached`);
+    throw new SecretStoreError({ message: `${what} could not be reached` });
   } finally {
     timer.release();
   }

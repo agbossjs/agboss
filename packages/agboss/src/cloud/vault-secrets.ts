@@ -127,11 +127,11 @@ function leaseOf(text: string, kvVersion: 1 | 2): SecretValueLease {
     body = JSON.parse(text);
   } catch {
     // no cause: the parser's message quotes the text
-    throw new SecretStoreError(NO_VALUE);
+    throw new SecretStoreError({ message: NO_VALUE });
   }
   const outer = isRecord(body) ? body.data : undefined;
   const data = kvVersion === 2 && isRecord(outer) ? outer.data : outer;
-  if (!isRecord(data)) throw new SecretStoreError(NO_VALUE);
+  if (!isRecord(data)) throw new SecretStoreError({ message: NO_VALUE });
   const metadata = kvVersion === 2 && isRecord(outer) ? outer.metadata : undefined;
   const version =
     isRecord(metadata) && typeof metadata.version === "number"

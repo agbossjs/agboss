@@ -47,9 +47,9 @@ function leaseOf(text: string): SecretValueLease {
     body = JSON.parse(text);
   } catch {
     // no cause: the parser's message quotes the text
-    throw new SecretStoreError(NO_VALUE);
+    throw new SecretStoreError({ message: NO_VALUE });
   }
-  if (!isRecord(body)) throw new SecretStoreError(NO_VALUE);
+  if (!isRecord(body)) throw new SecretStoreError({ message: NO_VALUE });
   const { SecretString: string, SecretBinary: binary, VersionId: version } = body;
   const value =
     typeof string === "string"
@@ -57,7 +57,7 @@ function leaseOf(text: string): SecretValueLease {
       : typeof binary === "string"
         ? Buffer.from(binary, "base64").toString("utf8")
         : undefined;
-  if (value === undefined) throw new SecretStoreError(NO_VALUE);
+  if (value === undefined) throw new SecretStoreError({ message: NO_VALUE });
   return { value, version: typeof version === "string" ? version : undefined };
 }
 

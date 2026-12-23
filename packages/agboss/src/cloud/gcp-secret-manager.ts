@@ -45,15 +45,15 @@ function leaseOf(text: string): SecretValueLease {
     body = JSON.parse(text);
   } catch {
     // no cause: the parser's message quotes the text
-    throw new SecretStoreError(NO_VALUE);
+    throw new SecretStoreError({ message: NO_VALUE });
   }
   const payload = isRecord(body) ? body.payload : undefined;
   const data = isRecord(payload) ? payload.data : undefined;
-  if (typeof data !== "string") throw new SecretStoreError(NO_VALUE);
+  if (typeof data !== "string") throw new SecretStoreError({ message: NO_VALUE });
   const bytes = Buffer.from(data, "base64");
   const checksum = isRecord(payload) ? payload.dataCrc32c : undefined;
   if (checksum !== undefined && String(crc32c(bytes)) !== String(checksum))
-    throw new SecretStoreError(`${WHAT} answered a payload that fails its checksum`);
+    throw new SecretStoreError({ message: `${WHAT} answered a payload that fails its checksum` });
   return { value: bytes.toString("utf8") };
 }
 

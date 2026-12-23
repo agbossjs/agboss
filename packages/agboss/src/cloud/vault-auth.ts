@@ -136,7 +136,7 @@ export class VaultClient {
     const token = known ?? auth.client_token;
     const lease = auth.lease_duration;
     if (typeof token !== "string" || token === "" || typeof lease !== "number" || !(lease >= 0))
-      throw new SecretStoreError(NO_TOKEN);
+      throw new SecretStoreError({ message: NO_TOKEN });
     this.#granted = { token, isRenewable: auth.renewable === true && lease > 0 };
     return { value: token, lifetimeMs: lease === 0 ? Number.POSITIVE_INFINITY : lease * 1000 };
   }
