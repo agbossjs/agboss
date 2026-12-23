@@ -53,7 +53,7 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
 8. **The audit is complete and keeps no id that may be forgotten.** One `control.audit` entry per change when the request is over — answered or cut
    off (`aborted`), a stream that failed after its first line `failed` — and an erasure names the operator by a keyed, tenant-scoped pseudonym.
    A host ships `control.audit` to durable storage: it is a log line, not a tamper-evident store. A feedback is attributed in this entry only:
-   the record itself has no actor (a structured actor on `ExecutionFeedbackEntry` is a store-contract change, left as a follow-up).
+   the record itself has no actor (a structured, anonymisable actor on `ExecutionFeedbackEntry` is a store-contract change: #1779, 0.1.5).
 9. **Schema migrations are never served.** `agboss db migrate` stays a deployment Job (ADR-0034).
 
 10. **A stranger's tries are counted before they are judged (`rateLimit`).** A try takes a token of its (address, credential) bucket
