@@ -52,6 +52,22 @@ describe("a store's parsed JSON is read through the core", () => {
     });
   });
 
+  it("#1492: the poll's refused candidates are read as kept — a few short ids up to 64 of up to 256 characters; more, an empty or a longer id is refused", () => {
+    const of = (ids: unknown) => () => pauseRecordOfJson({ ...PAUSE, refusedCandidateIds: ids });
+
+    expect(of(["ab", "candidate-2"])().refusedCandidateIds).toEqual(["ab", "candidate-2"]);
+    expect(of(["x".repeat(256)])().refusedCandidateIds).toEqual(["x".repeat(256)]);
+    expect(
+      of(Array.from({ length: 64 }, (_, at) => `c-${String(at)}`))().refusedCandidateIds,
+    ).toHaveLength(64);
+    for (const bad of [
+      [""],
+      ["x".repeat(257)],
+      Array.from({ length: 65 }, (_, at) => `c-${String(at)}`),
+    ])
+      expect(of(bad)).toThrow(StoreError.UnreadableRecord);
+  });
+
   it("#1611: the traceparent of the asking step is read trimmed; none or a broken one is read as none, never refused", () => {
     const valid = `00-${"1".repeat(32)}-${"2".repeat(16)}-01`;
 

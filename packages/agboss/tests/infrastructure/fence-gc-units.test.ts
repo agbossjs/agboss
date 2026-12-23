@@ -16,6 +16,11 @@ import {
 } from "../../src/infrastructure/ended-tree-gc.js";
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import {
+  isInMemoryMarkedBy,
+  markInMemoryFenceCollected,
+  unmarkInMemoryFenceCollected,
+} from "../../src/infrastructure/in-memory-erasure-reach.js";
 import { isRowOf } from "../../src/infrastructure/in-memory-tree-probe.js";
 import {
   anyHoldsDataOf,
@@ -222,5 +227,37 @@ describe("#1689: the stores that stop the GC, as `agboss doctor` shows them", ()
       "a2aFiles (Map)",
       "auditLog (Set)",
     ]);
+  });
+});
+
+describe("#1689 security review: a sweep's mark on the in-memory store", () => {
+  const TREE = { tenantId: "default", rootExecutionId: "marked-root" };
+  const KEY = `default\u0000marked-root`;
+  const markedWith = (hasFence: boolean): InMemoryDatabase => {
+    const database = new InMemoryDatabase();
+    database.treeEnds.set(KEY, { endedToken: 5 });
+    if (hasFence) database.treeFences.set(KEY, {});
+    markInMemoryFenceCollected(database, TREE, 1);
+    return database;
+  };
+
+  it("a tree with no end recorded is marked by no sweep, and lifting a mark from it changes nothing", () => {
+    const database = new InMemoryDatabase();
+
+    expect(isInMemoryMarkedBy(database, TREE, 1)).toBe(false);
+    unmarkInMemoryFenceCollected(database, TREE, 1);
+    expect(database.treeEnds.has(KEY)).toBe(false);
+  });
+
+  it("another sweep's mark is never lifted, its row there or not; its own only while the row is there, the last token kept", () => {
+    const withRow = markedWith(true);
+    unmarkInMemoryFenceCollected(withRow, TREE, 2);
+    expect(isInMemoryMarkedBy(withRow, TREE, 1)).toBe(true);
+    unmarkInMemoryFenceCollected(withRow, TREE, 1);
+    expect(withRow.treeEnds.get(KEY)).toEqual({ endedToken: 5 });
+
+    const rowGone = markedWith(false);
+    unmarkInMemoryFenceCollected(rowGone, TREE, 1);
+    expect(isInMemoryMarkedBy(rowGone, TREE, 1)).toBe(true);
   });
 });
