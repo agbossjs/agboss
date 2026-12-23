@@ -133,6 +133,7 @@ export function controlPlaneHttpListener(
       authenticator: authenticatorOf(app, options.authenticator),
       buckets: limited === undefined ? undefined : new TokenBuckets(limited, clock),
       failures: limited === undefined ? undefined : new TokenBuckets(limited, clock),
+      clientAddress: options.clientAddress ?? ((req) => req.socket.remoteAddress ?? ""),
       onError: options.onError,
     },
   };

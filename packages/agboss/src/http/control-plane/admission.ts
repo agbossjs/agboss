@@ -32,7 +32,21 @@ export interface Admission {
   readonly buckets: TokenBuckets | undefined;
   /** What a stranger may try: one token of its address's per refused credential. */
   readonly failures: TokenBuckets | undefined;
+  /** Where a request comes from, as the host trusts it: the socket's address unless the host says otherwise. */
+  readonly clientAddress: (req: IncomingMessage) => string;
   readonly onError: ((error: unknown, req: IncomingMessage) => void) | undefined;
+}
+
+/**
+ * Whether a refused credential is one too many from its address — answered `429` then, in place of the `401` or `403`.
+ * The token is taken in the same turn the answer is judged, so parallel attempts cannot overshoot the burst; a caller
+ * whose credential is accepted is never counted, so a stranger behind the same proxy cannot lock it out.
+ */
+function refusedTooOften(admission: Admission, req: IncomingMessage, res: ServerResponse): boolean {
+  const wait = admission.failures?.take(admission.clientAddress(req));
+  if (wait === undefined) return false;
+  sendError(res, 429, "control.rate-limited", "too many requests", { "retry-after": String(wait) });
+  return true;
 }
 
 /**
@@ -47,14 +61,6 @@ export async function admitted(
   res: ServerResponse,
   operation: string,
 ): Promise<ControlPlanePrincipal | undefined> {
-  const address = req.socket.remoteAddress ?? "";
-  const stranger = admission.failures?.wait(address);
-  if (stranger !== undefined) {
-    sendError(res, 429, "control.rate-limited", "too many requests", {
-      "retry-after": String(stranger),
-    });
-    return undefined;
-  }
   let answer: unknown;
   try {
     answer = await admission.authenticator.authenticate({ http: req, operation });
@@ -65,7 +71,8 @@ export async function admitted(
     sendError(res, 500, "control.authentication-failed", "the caller could not be resolved");
     return undefined;
   }
-  if (answer.kind !== ControlPlaneAuthKind.Authenticated) admission.failures?.spend(address);
+  if (answer.kind !== ControlPlaneAuthKind.Authenticated && refusedTooOften(admission, req, res))
+    return undefined;
   if (answer.kind === ControlPlaneAuthKind.Unauthenticated) {
     const challenge =
       answer.challenge === undefined ? {} : { "www-authenticate": answer.challenge };

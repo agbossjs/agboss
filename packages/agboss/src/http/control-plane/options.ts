@@ -18,6 +18,11 @@ export interface ControlPlaneHttpOptions {
   readonly maxBodySize?: Bytes | undefined;
   /** A per-caller token bucket; none by default. Over it `429` with `Retry-After`. */
   readonly rateLimit?: ControlPlaneRateLimit | undefined;
+  /**
+   * The address a refused credential is counted against (with `rateLimit`): the socket's by default. Behind a proxy
+   * every caller has the proxy's, so name the one your trusted proxy sets (its `X-Forwarded-For`, parsed as you trust it).
+   */
+  readonly clientAddress?: ((req: IncomingMessage) => string) | undefined;
   /** Told of an error the listener or the authenticator hit, with the request: its text never goes on the wire. */
   readonly onError?: ((error: unknown, req: IncomingMessage) => void) | undefined;
 }

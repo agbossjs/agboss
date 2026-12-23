@@ -3,6 +3,7 @@
  * `500` and never its text, a custom `@ControlPlaneAuthenticator` is the application's own, a rate limit is per caller
  * on the clock.
  */
+import type { IncomingMessage } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import {
@@ -213,16 +214,9 @@ describe("#1626: the limits of the rate limit", () => {
     ).not.toThrow();
   });
 
-  it("limits a stranger by its address: a token of its bucket for each refused credential, told 429 without being asked", async () => {
+  it("answers a refused credential 429 instead of 401 once its address has refused too many, and a valid one never", async () => {
     const fake = fakeApp();
-    let asked = 0;
-    const authenticator: ControlPlaneAuthenticatorHandler = {
-      authenticate: () => {
-        asked += 1;
-        return ControlPlaneAuthResult.unauthenticated("no");
-      },
-    };
-    served = await serve(fake, { authenticator, rateLimit: { burst: 2, perSecond: 1 } });
+    served = await serve(fake, { rateLimit: { burst: 2, perSecond: 1 } });
     expect((await get(served, GET, "x")).status).toBe(401);
     expect((await get(served, GET, "x")).status).toBe(401);
     const limited = await get(served, GET, "x");
@@ -231,9 +225,29 @@ describe("#1626: the limits of the rate limit", () => {
       "control.rate-limited",
       "1",
     ]);
-    expect(asked).toBe(2);
+    // the stranger's empty bucket does not lock a caller with a valid token out
+    expect((await get(served, GET, TOKENS.viewer)).status).toBe(200);
     await fake.clock.advance(seconds(1));
     expect((await get(served, GET, "x")).status).toBe(401);
+  });
+
+  it("takes the token as the credential is judged: parallel refused credentials cannot overshoot the burst", async () => {
+    served = await serve(fakeApp(), { rateLimit: { burst: 3, perSecond: 0.001 } });
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, () => get(served as Served, GET, "x")),
+    );
+    const statuses = answers.map((answer) => answer.status);
+    expect(statuses.filter((status) => status === 401)).toHaveLength(3);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(9);
+  });
+
+  it("counts the addresses the host names, not the socket's", async () => {
+    const clientAddress = (req: IncomingMessage) => String(req.headers["x-client"]);
+    served = await serve(fakeApp(), { rateLimit: { burst: 1, perSecond: 0.001 }, clientAddress });
+    const from = (who: string) => get(served as Served, GET, "x", { "x-client": who });
+    expect([(await from("a")).status, (await from("a")).status, (await from("b")).status]).toEqual([
+      401, 429, 401,
+    ]);
   });
 
   it("spends nothing of a caller who is let in, and counts a refusal of a known caller too", async () => {
