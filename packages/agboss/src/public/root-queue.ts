@@ -8,4 +8,6 @@ export {
   type RootExecutionQueueCounts,
   type RunningRootPage,
 } from "../infrastructure/root-execution-queue.repository.js";
+/** How a claim of the two durable queues shares what waits between tenants (#1616). */
+export type { QueueClaimFairness } from "../infrastructure/tenant-fairness.js";
 export { SqliteRootExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-root-execution-queue.repository.js";

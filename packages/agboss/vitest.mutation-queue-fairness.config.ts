@@ -16,9 +16,12 @@ export default defineConfig({
       "tests/infrastructure/tenant-fairness.test.ts",
       "tests/infrastructure/queue-fairness.contract.test.ts",
       "tests/infrastructure/tenant-queue-state-erasure.test.ts",
-      "tests/infrastructure/queue-fairness-deadlock.test.ts",
       "tests/app/queue-fairness-workers.test.ts",
       "tests/metrics/queue-fairness-metrics.test.ts",
+      "tests/infrastructure/wrong-queues.test.ts",
+      "tests/infrastructure/queue-fairness-regressions.test.ts",
+      "tests/infrastructure/queue-fairness-parity.test.ts",
+      "tests/infrastructure/sqlite-fair-claim-plan.test.ts",
     ],
   },
 });

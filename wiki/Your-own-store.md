@@ -679,10 +679,8 @@ capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core
   without it — and fails on a store that has it (`[store-conformance.capability-not-declared]`):
   the suite reads what the store claims, not its shape. A capability that is no `StoreCapability`,
   or not one of that contract's, fails the file (`[store-conformance.invalid-capabilities]`).
-- **The fair claim has contracts of its own** (#1616), which `storeConformance` does not run: a queue whose claim takes `fairness`
-  (`QueueClaimFairness`) calls `rootQueueFairnessContract(target)`, `childQueueFairnessContract(target)` and, for the tenants'
-  virtual time under an erasure, `tenantQueueStateErasureContract(erasureTarget, collection?)`. A queue that ignores the parameter
-  passes every other contract; its claims keep the order of 0.1.3 and no `maxConcurrentPerTenant`.
+- **The fair claim has contracts of its own** (#1616), which `storeConformance` does not run: see
+  [A queue that claims fairly](#a-queue-that-claims-fairly-1616).
 - **The races the suites run**, each round after round, in both orders:
   - a zombie's write racing its lease's release, the next take and the new holder's write of the
     same key: one business row;
@@ -708,6 +706,64 @@ capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core
   whose lease check is a read that locks nothing.
 
 - One function per contract (`fencedEffectContract`, …) is still there for a store run on its own.
+
+### A queue that claims fairly (#1616)
+
+`claimNextQueued` and `claimFirstByStatusQueuedOrderByDepthDesc` take a last parameter, `fairness` (`QueueClaimFairness`): the
+strategy, `maxConcurrentPerTenant` and the tenants this instance excludes. A queue that ignores it keeps the order of 0.1.3 and no cap,
+and passes every contract of `storeConformance`. One that honours it says so with `static readonly claimsFairly = true`, and runs:
+
+- `rootQueueFairnessContract(target)` and `childQueueFairnessContract(target)`: the order, the cap and its places, claims at once;
+- `tenantCapContract(target)`: a target gives `{ rootQueue, childQueue, leases? }` over one backing store. Without `leases` the cases of
+  an expired lease and of a held tree are skipped, with the reason;
+- `tenantQueueStateErasureContract(erasureTarget, { collection?, claimedTotal? })`: the names are those `rawRows` gives.
+
+**What it keeps.** One row per tenant, `tenant_queue_state (tenant_id, virtual_time, last_start_time, claimed_total, updated_at)`, whole
+numbers, shared by both queues and in both data maps; and on each queue row `is_waiting` and `fair_charge`, both cleared by a claim
+(`fair_charge` is then set), a requeue and an end.
+
+**The claim, in one transaction:**
+
+1. `V` is the greatest `last_start_time` of all tenants, 0 when there is none. No clock is read for the order.
+2. A tenant may be served when it is not excluded and has fewer rows **at work** than the cap, its roots and children counted together. A
+   row is at work when it is not `is_waiting`, its tree has no framework hold (`agboss_tree_fences.hold_reason IS NULL`), and its lease
+   lives (`execution_leases.released = 0 AND expires_at > now`): a `running` row, or a `paused` one an answer resumed. A `running` row also
+   counts for 30 s after `claimed_at`, before its worker took the lease, and when it has no lease row at all.
+3. The order is `depth DESC` (children only), then `GREATEST(virtual_time, V)`, then `queued_at`, `execution_id`; `TenantLeastInFlight` puts
+   the number of rows at work before the virtual time, `Fifo` leaves the virtual time out.
+4. The claim starts at `start = GREATEST(virtual_time, V)`: `last_start_time = start`, `virtual_time = start + charge`, `claimed_total + 1`,
+   `fair_charge = charge`. The charge is 1 000 000, for `TenantWeighted` `ROUND(1000000 / weight)`; `Fifo` charges nothing and writes no row.
+5. `requeueIfClaimed`, and `saveIfAbsent` of a claimed child, take the row's `fair_charge` off `virtual_time` again.
+
+`deleteExpiredBefore` of the root queue also deletes the tenant rows with `updated_at < cutoff`, `virtual_time <= V` and
+`last_start_time < V`; it does not count them.
+
+**PostgreSQL and MySQL: take a lock per tenant before counting.** `SELECT … FOR UPDATE SKIP LOCKED` locks the row a claim takes and nothing
+else: two claims at once each count the tenant's rows before the other's commit, both find room for one more, and both take it. The same
+two read one `virtual_time` and the second write loses the first charge. So a claim:
+
+1. picks the tenant by the order above, without a lock;
+2. locks the tenant: `INSERT … ON CONFLICT DO NOTHING` (MySQL: `INSERT IGNORE`) of its `tenant_queue_state` row and `SELECT … FOR UPDATE` of it, or
+   `pg_advisory_xact_lock(hashtextextended(tenant_id, 0))` (MySQL: `GET_LOCK`, released after the commit);
+3. **with the lock held**, reads `V`, the tenants' virtual times and the counts again — in PostgreSQL a new statement under `READ COMMITTED`
+   sees what the lock waited for; under `REPEATABLE READ`, MySQL's default, it does not: use `READ COMMITTED`, or locking reads — and picks
+   again. Another tenant now: release what is held by a rollback and start over with that tenant, never hold two tenants' locks;
+4. takes the tenant's first eligible row (`FOR UPDATE SKIP LOCKED` is right here), charges the tenant and commits.
+
+Both queues take the same lock, since they share the count. An end, a pause or `markWaitingForChildren` needs none: it only frees a place, or
+takes one back that is never refused. A counter of running rows per tenant is no substitute: every way a row leaves `running` would have to
+keep it, a worker's death included, and the contracts have a case for each.
+
+**Leases on another store.** When the leases live on a cluster (Redis) and the queue in a database, the mirrored lease row never runs out by
+itself (`CLUSTER_LEASE_EXPIRY`): a dead worker's place is free when another instance takes the tree over, not at the lease's end.
+
+**Two more methods**, optional on the contract and needed with `claimsFairly`: `markWaitingForChildren(tenantId, executionId, isWaiting)`, on a
+`running` or `paused` row, and `hasQueuedUnderCap(fairness)`. A store with `watchQueued` wakes the claimers when a row starts to wait as when
+one is queued: the place it leaves is its child's.
+
+**Find the tenant first, then its row.** A claim that sorts every queued row costs by the backlog. Index the queued rows by
+`(depth DESC, tenant_id, queued_at, execution_id)` (roots: without `depth`), step from tenant to tenant by that index, and read one row of
+each. The core's SQLite queues claim from 100 000 rows of 100 tenants in about half a millisecond that way.
 
 ### A cluster lease store: two backends (#1596)
 

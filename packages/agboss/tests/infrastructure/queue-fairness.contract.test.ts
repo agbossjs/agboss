@@ -4,12 +4,16 @@
 import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
+import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import {
   childQueueFairnessContract,
   rootQueueFairnessContract,
   StoreCapability,
+  tenantCapContract,
   tenantQueueStateErasureContract,
+  type ErasureContractTarget,
 } from "../../src/testing/contracts/index.js";
 import { sqliteErasureTarget } from "./contracts/erasure-world.js";
 import { storeTargets } from "./contracts/store-kinds.js";
@@ -32,4 +36,34 @@ for (const target of storeTargets(
   // the capability is the queue contract's: the target of both may be one
   rootQueueFairnessContract({ ...target, capabilities: [StoreCapability.WatchQueued] });
 
+for (const target of storeTargets(
+  ({ clock, storeClock, application, database }) => ({
+    rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+    childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
+    leases: new InMemoryExecutionLeaseRepository(storeClock, application, database),
+  }),
+  ({ clock, storeClock, application, connection }) => ({
+    rootQueue: new SqliteRootExecutionQueueRepository(connection(), clock, application),
+    childQueue: new SqliteChildExecutionQueueRepository(connection(), clock, application),
+    leases: new SqliteExecutionLeaseRepository(connection(), storeClock, application),
+  }),
+))
+  tenantCapContract(target);
+
 tenantQueueStateErasureContract(sqliteErasureTarget());
+
+/** SQLite's stores without the root queue: a set of coordination stores may have the child queue alone. */
+const childOnlyTarget = (): ErasureContractTarget => {
+  const target = sqliteErasureTarget();
+  return {
+    ...target,
+    name: "SQLite, the child queue alone",
+    world: async (...given) => {
+      const world = await target.world(...given);
+      const { rootQueue: _left, ...stores } = world.stores;
+      return { ...world, stores };
+    },
+  };
+};
+
+tenantQueueStateErasureContract(childOnlyTarget());

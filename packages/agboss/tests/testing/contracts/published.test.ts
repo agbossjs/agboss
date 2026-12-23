@@ -118,6 +118,7 @@ describe("#481 AC1: the published entry", () => {
         "childQueueFairnessContract",
         "rootQueueFairnessContract",
         "tenantQueueStateErasureContract",
+        "tenantCapContract",
         "effectKeyForTesting",
         "channelTransportContract",
         "FakeTransportApp",

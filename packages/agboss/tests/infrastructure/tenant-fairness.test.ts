@@ -5,9 +5,9 @@
 import { describe, expect, it } from "vitest";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import {
-  VIRTUAL_TIME_STEP,
+  CLAIM_CHARGE,
+  chargeOf,
   chargedState,
-  chargedWeightOf,
   fairlyFirst,
   keepsVirtualTime,
   mayClaimFairly,
@@ -18,8 +18,10 @@ import {
 } from "../../src/infrastructure/tenant-fairness.js";
 
 const { TenantRoundRobin, TenantWeighted, TenantLeastInFlight, Fifo } = QueueBalancingStrategy;
+const NOW = new Date(5000);
 const state = (virtualTime: number, claimedTotal = 1): TenantQueueState => ({
   virtualTime,
+  lastStartTime: 0,
   claimedTotal,
   updatedAt: new Date(0),
 });
@@ -27,43 +29,55 @@ const state = (virtualTime: number, claimedTotal = 1): TenantQueueState => ({
 const viewOf = (
   fairness: QueueClaimFairness,
   states: Record<string, TenantQueueState> = {},
-  running: Record<string, number> = {},
-  now = 10_000,
+  active: Record<string, number> = {},
+  systemTime = 0,
 ): FairView => ({
   fairness,
-  now,
+  systemTime,
   stateOf: (tenantId) => states[tenantId],
-  runningOf: (tenantId) => running[tenantId] ?? 0,
+  activeOf: (tenantId) => active[tenantId] ?? 0,
 });
 
 describe("what a claim charges", () => {
-  it("one step is 1000 virtual milliseconds, divided by the weight", () => {
-    expect(VIRTUAL_TIME_STEP).toBe(1000);
-    expect(chargedState(undefined, new Date(5000), 1)).toEqual({
-      virtualTime: 6000,
+  it("a claim costs one million, whatever the weight, but for weighted claims: divided by it, rounded", () => {
+    expect(CLAIM_CHARGE).toBe(1_000_000);
+    for (const strategy of [TenantRoundRobin, TenantLeastInFlight])
+      expect(chargeOf(strategy, 3)).toBe(1_000_000);
+    expect(chargeOf(TenantWeighted, 1)).toBe(1_000_000);
+    expect(chargeOf(TenantWeighted, 3)).toBe(333_333);
+    expect(chargeOf(TenantWeighted, 6)).toBe(166_667);
+    expect(chargeOf(TenantWeighted, 1000)).toBe(1000);
+    expect(chargeOf(TenantWeighted, undefined)).toBe(1_000_000);
+  });
+
+  it("a weight out of its range, on a row an older build queued, is charged as the nearest one in it", () => {
+    expect(chargeOf(TenantWeighted, 0)).toBe(1_000_000);
+    expect(chargeOf(TenantWeighted, 5000)).toBe(1000);
+  });
+
+  it("a claim starts at the tenant's virtual time or the system's, the later, and that start is remembered", () => {
+    expect(chargedState(undefined, 0, 1_000_000, NOW)).toEqual({
+      virtualTime: 1_000_000,
+      lastStartTime: 0,
       claimedTotal: 1,
-      updatedAt: new Date(5000),
+      updatedAt: NOW,
     });
-    expect(chargedState(state(9000, 4), new Date(5000), 4)).toEqual({
-      virtualTime: 9250,
+    expect(chargedState(state(9_000_000, 4), 5_000_000, 250_000, NOW)).toEqual({
+      virtualTime: 9_250_000,
+      lastStartTime: 9_000_000,
       claimedTotal: 5,
-      updatedAt: new Date(5000),
+      updatedAt: NOW,
+    });
+    expect(chargedState(state(100), 5_000_000, 500_000, NOW)).toMatchObject({
+      virtualTime: 5_500_000,
+      lastStartTime: 5_000_000,
     });
   });
 
-  it("an idle tenant starts from the clock, never from the past", () => {
-    expect(chargedState(state(100), new Date(5000), 2).virtualTime).toBe(5500);
+  it("an idle or an unknown tenant starts from the system's virtual time, never from the past", () => {
     expect(virtualStartOf(state(100), 5000)).toBe(5000);
     expect(virtualStartOf(state(7000), 5000)).toBe(7000);
     expect(virtualStartOf(undefined, 5000)).toBe(5000);
-  });
-
-  it("only weighted claims read the row's weight, from 1", () => {
-    expect(chargedWeightOf(TenantWeighted, 3)).toBe(3);
-    expect(chargedWeightOf(TenantWeighted, 0)).toBe(1);
-    expect(chargedWeightOf(TenantWeighted, undefined)).toBe(1);
-    expect(chargedWeightOf(TenantRoundRobin, 3)).toBe(1);
-    expect(chargedWeightOf(TenantLeastInFlight, 3)).toBe(1);
   });
 
   it("fifo and no fairness keep no virtual time", () => {
@@ -75,16 +89,16 @@ describe("what a claim charges", () => {
 });
 
 describe("what may be claimed", () => {
-  it("a tenant under its cap and not excluded", () => {
+  it("a row of a tenant under its cap and not excluded", () => {
     const view = viewOf(
       { strategy: Fifo, maxConcurrentPerTenant: 2, excludeTenantIds: ["x"] },
       {},
       { a: 1, b: 2 },
     );
-    expect(mayClaimFairly(view, "a", 1)).toBe(true);
-    expect(mayClaimFairly(view, "b", 1)).toBe(false);
-    expect(mayClaimFairly(view, "x", 1)).toBe(false);
-    expect(mayClaimFairly(viewOf({ strategy: Fifo }, {}, { b: 99 }), "b", 1)).toBe(true);
+    expect(mayClaimFairly(view, "a")).toBe(true);
+    expect(mayClaimFairly(view, "b")).toBe(false);
+    expect(mayClaimFairly(view, "x")).toBe(false);
+    expect(mayClaimFairly(viewOf({ strategy: Fifo }, {}, { b: 99 }), "b")).toBe(true);
   });
 });
 
@@ -99,23 +113,23 @@ describe("which row goes first", () => {
     expect(firstOf(rows("a", "b"), viewOf({ strategy: TenantRoundRobin }))).toBe(0);
   });
 
-  it("the tenant with the least virtual time, none before the clock", () => {
-    const view = viewOf({ strategy: TenantRoundRobin }, { a: state(12_000), b: state(11_000) });
-    expect(firstOf(rows("a", "b"), view)).toBe(1);
-    // a stale time is the clock: both stand level, the order of the candidates decides
-    const stale = viewOf({ strategy: TenantRoundRobin }, { a: state(100), b: state(5000) });
-    expect(firstOf(rows("a", "b"), stale)).toBe(0);
-    expect(firstOf(rows("b", "a"), stale)).toBe(0);
+  it("the tenant with the least start, none before the system's virtual time", () => {
+    const states = { a: state(12_000), b: state(11_000) };
+    expect(firstOf(rows("a", "b"), viewOf({ strategy: TenantRoundRobin }, states))).toBe(1);
+    // both behind the system's: they stand level, the order of the candidates decides
+    const late = viewOf({ strategy: TenantRoundRobin }, states, {}, 20_000);
+    expect(firstOf(rows("a", "b"), late)).toBe(0);
+    expect(firstOf(rows("b", "a"), late)).toBe(0);
   });
 
-  it("least-in-flight first by running rows, then by virtual time", () => {
+  it("least-in-flight first by the rows at work, then by the start", () => {
     const states = { a: state(11_000), b: state(12_000) };
     expect(
       firstOf(rows("a", "b"), viewOf({ strategy: TenantLeastInFlight }, states, { a: 2, b: 1 })),
     ).toBe(1);
     expect(
-      firstOf(rows("a", "b"), viewOf({ strategy: TenantLeastInFlight }, states, { a: 1, b: 1 })),
-    ).toBe(0);
+      firstOf(rows("b", "a"), viewOf({ strategy: TenantLeastInFlight }, states, { a: 1, b: 1 })),
+    ).toBe(1);
     expect(
       firstOf(rows("a", "b"), viewOf({ strategy: TenantRoundRobin }, states, { a: 2, b: 1 })),
     ).toBe(0);
@@ -131,17 +145,11 @@ describe("which row goes first", () => {
     expect(fairlyFirst(candidates, (row) => row.depth, view)?.index).toBe(1);
   });
 
-  it("the cap holds a root back and never a child of depth 2 or more, which still counts", () => {
-    const capped = viewOf({ strategy: Fifo, maxConcurrentPerTenant: 1 }, {}, { a: 1 });
-    expect(mayClaimFairly(capped, "a", 1)).toBe(false);
-    expect(mayClaimFairly(capped, "a", 2)).toBe(true);
-    expect(mayClaimFairly(capped, "a", 5)).toBe(true);
-  });
-
-  it("skips a tenant at its cap or excluded, and answers nothing when every tenant is", () => {
+  it("skips a tenant at its cap or excluded, however deep its row, and answers nothing when every tenant is", () => {
     const capped = viewOf({ strategy: TenantRoundRobin, maxConcurrentPerTenant: 1 }, {}, { a: 1 });
     expect(firstOf(rows("a", "b"), capped)).toBe(1);
     expect(firstOf(rows("a"), capped)).toBeUndefined();
+    expect(fairlyFirst([{ tenantId: "a", depth: 9 }], (row) => row.depth, capped)).toBeUndefined();
     const excluded = viewOf({ strategy: Fifo, excludeTenantIds: ["a", "b"] });
     expect(firstOf(rows("a", "b"), excluded)).toBeUndefined();
     expect(firstOf([], viewOf({ strategy: Fifo }))).toBeUndefined();

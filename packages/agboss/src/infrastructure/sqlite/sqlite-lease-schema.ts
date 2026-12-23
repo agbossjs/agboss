@@ -8,7 +8,8 @@ export const EXECUTION_LEASES_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_lea
   tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, holder_instance_id TEXT NOT NULL,
   lease_epoch INTEGER NOT NULL, expires_at INTEGER NOT NULL, released INTEGER NOT NULL,
   yielded INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (tenant_id, root_execution_id));`;
+  PRIMARY KEY (tenant_id, root_execution_id));
+CREATE INDEX IF NOT EXISTS execution_leases_live ON execution_leases (expires_at) WHERE released = 0;`;
 
 /** The held trees (#1458): what `app.listHeld`, the held gauge and the health component read. */
 export const TREE_FENCES_HELD_INDEX = `CREATE INDEX IF NOT EXISTS agboss_tree_fences_held

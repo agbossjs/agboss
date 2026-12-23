@@ -1,55 +1,124 @@
 import { describe, expect, it } from "vitest";
-import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
-import { SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
+import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
+import {
+  SUBJECTS,
+  type ErasureContractTarget,
+  type ErasureStores,
+  type RawRow,
+} from "./erasure-data.js";
 import { undeclaredIn } from "./erasure-sweep.js";
 import { erased, expectNone, inWorld } from "./erasure-world.js";
+import { ROUND_ROBIN, cappedAt } from "./queue-fairness-subject.js";
+import { queuedChild } from "./queued-child.js";
 import { queuedRoot } from "./queued-root.js";
+
+/** The names a backend gives the tenants' virtual times, as `rawRows` gives them. */
+export interface TenantQueueStateNames {
+  /** The collection of the rows: `tenant_queue_state`. */
+  readonly collection?: string;
+  /** The cell that counts a tenant's claims: `claimed_total`. */
+  readonly claimedTotal?: string;
+}
+
+/** One queue of the set, as the cases use it: queue a row of the tenant, claim one (its tenant). */
+interface ErasedQueue {
+  readonly save: (tenantId: string, id: string) => Promise<unknown>;
+  readonly claim: (fairness: QueueClaimFairness) => Promise<string | undefined>;
+}
+
+/** The queues of the set: a store set may have the root queue, the child queue or both, and each keeps the tenants' virtual times. */
+function queuesOf({
+  rootQueue,
+  childQueue,
+}: ErasureStores): readonly (readonly [string, ErasedQueue])[] {
+  const roots: ErasedQueue | undefined = rootQueue && {
+    save: (tenantId, id) => rootQueue.enqueue(queuedRoot(id, { tenantId, threadId: id })),
+    claim: async (fairness) =>
+      (await rootQueue.claimNextQueued(undefined, undefined, fairness))?.tenantId,
+  };
+  const children: ErasedQueue | undefined = childQueue && {
+    save: (tenantId, id) =>
+      childQueue.saveIfAbsent(
+        queuedChild(id, {
+          tenantId,
+          rootExecutionId: `${id}-root`,
+          parentExecutionId: `${id}-root`,
+        }),
+      ),
+    claim: async (fairness) =>
+      (await childQueue.claimFirstByStatusQueuedOrderByDepthDesc(undefined, fairness))?.tenantId,
+  };
+  const queues = [
+    ...(roots === undefined ? [] : [["root", roots] as const]),
+    ...(children === undefined ? [] : [["child", children] as const]),
+  ];
+  if (queues.length === 0)
+    throw new Error(
+      "the target has no rootQueue and no childQueue: no fair claim leaves a virtual time",
+    );
+  return queues;
+}
 
 /**
  * `tenantQueueStateErasureContract` (#1616): what a fair claim keeps of a tenant — its virtual time, keyed by the tenant alone —
- * under an erasure. One root of each tenant is claimed under a fair strategy, so each has a row; an owner's erasure leaves both, a
- * tenant's leaves none of its own and the other's where it was. Standalone, beside `erasureContract`: only a store set whose
- * root queue claims fairly runs it. `collection` is the backend's own name of the rows, as `rawRows` gives it.
+ * under an erasure, through each queue the set has. Every claim is counted once (`claimed_total`, claims made at once too); an
+ * owner's erasure leaves the rows, a tenant's leaves none of its own and the other's where it was, and the places its running
+ * rows took are free. Standalone, beside `erasureContract`: only a store set whose queues claim fairly runs it. `names` are the
+ * backend's own, as `rawRows` gives them.
  */
 export function tenantQueueStateErasureContract(
   target: ErasureContractTarget,
-  collection = "tenant_queue_state",
+  names: TenantQueueStateNames = {},
 ): void {
+  const { collection = "tenant_queue_state", claimedTotal = "claimed_total" } = names;
+  const tenants = [...new Set(SUBJECTS.map((subject) => subject.tenantId))];
+
+  /** Each tenant's claims as the rows say them: `t-a 3`. */
+  const claimsIn = (rows: readonly RawRow[]): string[] =>
+    rows
+      .filter((row) => row.collection === collection)
+      .map(({ cells }) => {
+        const tenant = tenants.find((tenantId) => Object.values(cells).includes(tenantId));
+        return `${tenant ?? "unknown"} ${cells[claimedTotal] ?? "?"}`;
+      })
+      .sort();
+
   describe(`tenant queue state erasure (${target.name})`, () => {
-    it("a tenant's erasure deletes the virtual time its claims left, and no other tenant's; an owner's erasure leaves it", () =>
+    it("a tenant's erasure deletes the virtual time its claims left and frees its places, and no other tenant's; an owner's erasure leaves it", () =>
       inWorld(target, async (world) => {
         const { stores } = world.world;
-        const queue = stores.rootQueue;
-        if (queue === undefined)
-          throw new Error("the target has no rootQueue: no fair claim leaves a virtual time");
-        const tenants = [...new Set(SUBJECTS.map((subject) => subject.tenantId))];
-        for (const tenantId of tenants)
-          await queue.enqueue(queuedRoot(`${tenantId}-r`, { tenantId }));
-        const fairness = { strategy: QueueBalancingStrategy.TenantRoundRobin };
-        const claimed = [
-          await queue.claimNextQueued(undefined, undefined, fairness),
-          await queue.claimNextQueued(undefined, undefined, fairness),
-        ];
-        expect(claimed.map((root) => root?.tenantId).sort()).toStrictEqual(tenants);
-        const tenantsLeft = async (): Promise<string[]> => {
-          const rows = (await world.world.rawRows()).filter((row) => row.collection === collection);
+        const queues = queuesOf(stores);
+        const stateRows = async () => {
+          const rows = await world.world.rawRows();
           expectNone(undeclaredIn(stores, rows), "in the raw rows and in no data map");
-          return rows
-            .map(
-              ({ cells }) =>
-                tenants.find((tenantId) => Object.values(cells).includes(tenantId)) ?? "unknown",
-            )
-            .sort();
+          return claimsIn(rows);
         };
-
-        expect(await tenantsLeft(), "a claim left each tenant's virtual time").toStrictEqual([
-          "t-a",
-          "t-b",
+        for (const [name, queue] of queues) {
+          for (const tenantId of tenants)
+            for (const number of [1, 2, 3])
+              await queue.save(tenantId, `${tenantId}-${name}-${String(number)}`);
+          // three rows of each tenant claimed at once: in turn, and none of the six claims' counts lost
+          const claimed = await Promise.all(
+            Array.from({ length: tenants.length * 3 }, () => queue.claim(ROUND_ROBIN)),
+          );
+          expect(claimed.sort()).toStrictEqual(tenants.flatMap((id) => [id, id, id]).sort());
+        }
+        const total = String(queues.length * 3);
+        expect(await stateRows(), "each claim is counted once").toStrictEqual([
+          `t-a ${total}`,
+          `t-b ${total}`,
         ]);
+
         await erased(world, { tenantId: "t-a", ownerId: "o-1" });
-        expect(await tenantsLeft()).toStrictEqual(["t-a", "t-b"]);
+        expect(await stateRows()).toStrictEqual([`t-a ${total}`, `t-b ${total}`]);
         await erased(world, { tenantId: "t-a" });
-        expect(await tenantsLeft()).toStrictEqual(["t-b"]);
+        expect(await stateRows()).toStrictEqual([`t-b ${total}`]);
+
+        for (const [name, queue] of queues) await queue.save("t-a", `t-a-${name}-new`);
+        const [first] = queues;
+        // the erased tenant's running rows count no more: a cap of one has its place free, and one only
+        expect(await first?.[1].claim(cappedAt(1))).toBe("t-a");
+        for (const [, queue] of queues) expect(await queue.claim(cappedAt(1))).toBeUndefined();
       }));
   });
 }

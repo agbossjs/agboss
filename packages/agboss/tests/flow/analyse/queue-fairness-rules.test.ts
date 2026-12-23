@@ -168,6 +168,15 @@ describe("#1616 AC1: profiles", () => {
     });
   });
 
+  it("a profile's undefined cap says nothing: the declared cap and an earlier profile's stay", async () => {
+    const app = await applicationOf(FairApplication, { profile: ["weighted", "unset"] });
+    expect(app.queueFairness).toEqual({
+      balancing: QueueBalancingStrategy.TenantLeastInFlight,
+      maxConcurrentPerTenant: 3,
+      maxConcurrentPerTenantOnInstance: 2,
+    });
+  });
+
   it("a .config.yaml holds the same constants", async () => {
     const app = await applicationOf(FairApplication, { profile: "constants" });
     expect(app.queueFairness).toEqual({

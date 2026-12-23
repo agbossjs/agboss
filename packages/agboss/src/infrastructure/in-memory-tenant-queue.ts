@@ -1,51 +1,92 @@
+import { EXECUTION_LEASE } from "../app/lease-fence.js";
 import { ErasureKind, type ErasureScope } from "./execution-erasure.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
-import type { InMemoryDatabase } from "./in-memory-database.js";
+import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import {
   chargedState,
-  chargedWeightOf,
+  chargeOf,
   fairlyFirst,
   keepsVirtualTime,
+  mayClaimFairly,
   type FairView,
   type QueueClaimFairness,
 } from "./tenant-fairness.js";
 
 /** What the in-memory queues keep for the fair claim (#1616): each tenant's virtual time, and the counts the cap reads. Synchronous, so atomic. */
 
-/** How many rows of `tenantId` are `Running` in the root queue and the child queue together: the cap's live count, never a counter. */
-export function runningOfTenant(database: InMemoryDatabase, tenantId: string): number {
-  let running = 0;
+/** What the count reads of a row of either queue. */
+interface CountedRow {
+  readonly tenantId: string;
+  readonly executionId: string;
+  readonly rootExecutionId?: string | undefined;
+  readonly status: ExecutionRecordStatus;
+  readonly claimedAt?: Date | undefined;
+  readonly isWaiting?: boolean | undefined;
+}
+
+/** Whether the lease of the row says someone moves it now; `undefined` when no lease row speaks of it. */
+function isLeased(database: InMemoryDatabase, row: CountedRow, now: number): boolean | undefined {
+  const stored = database.executionLeases.get(treeKeyOf(row.tenantId, row.executionId));
+  return stored && !stored.released && stored.lease.expiresAt.getTime() > now;
+}
+
+/** Whether the row's tree is frozen by the framework's hold (#1458). */
+const isHeld = (database: InMemoryDatabase, row: CountedRow): boolean =>
+  database.treeFences.get(treeKeyOf(row.tenantId, row.rootExecutionId ?? row.executionId))?.hold !==
+  undefined;
+
+/**
+ * Whether a row is at work now: moved under a live lease — a claimed one, or a paused one an answer resumed — and neither waiting for
+ * its remote children nor in a held tree. A claim is at work before its worker took the lease (for a lease's length), and one no
+ * lease row speaks of counts until it ends: only a lease seen to have run out or been released says that nobody moves the row.
+ */
+function isAtWork(database: InMemoryDatabase, row: CountedRow, now: number): boolean {
+  if (row.isWaiting === true || isHeld(database, row)) return false;
+  const leased = isLeased(database, row, now);
+  if (row.status === ExecutionRecordStatus.Paused) return leased === true;
+  if (row.status !== ExecutionRecordStatus.Running) return false;
+  if (leased !== false) return true;
+  return (row.claimedAt?.getTime() ?? 0) + EXECUTION_LEASE > now;
+}
+
+/** How many rows of each tenant are at work in the root queue and the child queue together: read once per claim, never a counter. */
+export function activeRowsIn(database: InMemoryDatabase, now: Date): ReadonlyMap<string, number> {
+  const active = new Map<string, number>();
   for (const queue of [database.rootQueue, database.childQueue])
     for (const row of queue.values())
-      if (row.tenantId === tenantId && row.status === ExecutionRecordStatus.Running) running += 1;
-  return running;
+      if (isAtWork(database, row, now.getTime()))
+        active.set(row.tenantId, (active.get(row.tenantId) ?? 0) + 1);
+  return active;
+}
+
+/** The system's virtual time: the start of the last charged claim, 0 before the first. */
+export function systemTimeIn(database: InMemoryDatabase): number {
+  let latest = 0;
+  for (const { lastStartTime } of database.tenantQueueState.values())
+    latest = Math.max(latest, lastStartTime);
+  return latest;
 }
 
 /** What a fair claim at `now` reads of the database. */
-export const fairViewOf = (
-  database: InMemoryDatabase,
-  fairness: QueueClaimFairness,
-  now: Date,
-): FairView => ({
-  fairness,
-  now: now.getTime(),
-  stateOf: (tenantId) => database.tenantQueueState.get(tenantId),
-  runningOf: (tenantId) => runningOfTenant(database, tenantId),
-});
+function fairViewOf(database: InMemoryDatabase, fairness: QueueClaimFairness, now: Date): FairView {
+  const active = activeRowsIn(database, now);
+  return {
+    fairness,
+    systemTime: systemTimeIn(database),
+    stateOf: (tenantId) => database.tenantQueueState.get(tenantId),
+    activeOf: (tenantId) => active.get(tenantId) ?? 0,
+  };
+}
 
-/** The claim of a row of `tenantId` and `weight`, charged to the tenant — only for a strategy that keeps a virtual time. */
-export function chargedIn(
+/** Whether a row of `queued` belongs to a tenant with room under `fairness`: what a look yields to, or finds held back by a cap. */
+export function anyUnderCap(
   database: InMemoryDatabase,
-  claimed: { readonly tenantId: string; readonly weight: number | undefined },
-  fairness: QueueClaimFairness | undefined,
-  now: Date,
-): void {
-  if (fairness === undefined || !keepsVirtualTime(fairness)) return;
-  const weight = chargedWeightOf(fairness.strategy, claimed.weight);
-  database.tenantQueueState.set(
-    claimed.tenantId,
-    chargedState(database.tenantQueueState.get(claimed.tenantId), now, weight),
-  );
+  queued: Iterable<{ readonly tenantId: string }>,
+  claim: { readonly fairness: QueueClaimFairness; readonly now: Date },
+): boolean {
+  const view = fairViewOf(database, claim.fairness, claim.now);
+  for (const { tenantId } of queued) if (mayClaimFairly(view, tenantId)) return true;
+  return false;
 }
 
 /**
@@ -64,8 +105,9 @@ export function erasedTenantQueueState(
 }
 
 /**
- * The row of `queued` — in the order of 0.1.3 — a claim takes, and its tenant charged for it: the first of them without a
- * `fairness`, the one the strategy serves (and the cap and the exclusion allow) with one. `undefined` when none may be claimed.
+ * The row of `queued` — in the base order — a claim takes, with what its tenant was charged for it (`fairCharge`, given back when the
+ * claim is): the first of them without a `fairness`, the one the strategy serves (and the cap and the exclusion allow) with one.
+ * `undefined` when none may be claimed.
  */
 export function fairlyClaimed<
   T extends { readonly tenantId: string; readonly tenantWeight?: number | undefined },
@@ -74,15 +116,46 @@ export function fairlyClaimed<
   queued: readonly T[],
   depthOf: (row: T) => number,
   claim: { readonly fairness: QueueClaimFairness | undefined; readonly now: Date },
-): T | undefined {
+): (T & { readonly fairCharge?: number | undefined }) | undefined {
   const { fairness, now } = claim;
-  const first =
-    fairness === undefined
-      ? queued[0]
-      : fairlyFirst(queued, depthOf, fairViewOf(database, fairness, now));
-  if (first !== undefined)
-    chargedIn(database, { tenantId: first.tenantId, weight: first.tenantWeight }, fairness, now);
-  return first;
+  if (fairness === undefined) return queued[0];
+  const view = fairViewOf(database, fairness, now);
+  const first = fairlyFirst(queued, depthOf, view);
+  if (first === undefined || !keepsVirtualTime(fairness)) return first;
+  const fairCharge = chargeOf(fairness.strategy, first.tenantWeight);
+  database.tenantQueueState.set(
+    first.tenantId,
+    chargedState(view.stateOf(first.tenantId), view.systemTime, fairCharge, now),
+  );
+  return { ...first, fairCharge };
+}
+
+/** A claim put back in the queue: its tenant gets back what it was charged, so a claim that ran nothing costs no turn. */
+export function givenBackIn(
+  database: InMemoryDatabase,
+  row: { readonly tenantId: string; readonly fairCharge?: number | undefined },
+): void {
+  const state = database.tenantQueueState.get(row.tenantId);
+  if (state === undefined || row.fairCharge === undefined) return;
+  database.tenantQueueState.set(row.tenantId, {
+    ...state,
+    virtualTime: state.virtualTime - row.fairCharge,
+  });
+}
+
+/**
+ * The states that say nothing any more, removed: untouched since `cutoff` and behind the system's virtual time, where a tenant
+ * without a state starts too. The one that gives the system its time stays.
+ */
+export function prunedTenantStates(database: InMemoryDatabase, cutoff: Date): void {
+  const systemTime = systemTimeIn(database);
+  for (const [tenantId, state] of [...database.tenantQueueState])
+    if (
+      state.updatedAt.getTime() < cutoff.getTime() &&
+      state.virtualTime <= systemTime &&
+      state.lastStartTime < systemTime
+    )
+      database.tenantQueueState.delete(tenantId);
 }
 
 /** How many tenants have a `Queued` or `Running` row in either queue: `agboss.cluster.queue.tenants_active`. */

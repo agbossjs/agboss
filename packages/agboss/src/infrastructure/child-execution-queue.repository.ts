@@ -1,4 +1,3 @@
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
 import { erasing } from "./in-memory-erase.js";
 import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
@@ -8,15 +7,16 @@ import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
-import {
-  canRequeue,
-  claimedRow,
-  generalClaimable,
-  isolatedClaimable,
-  queueCountsOf,
-} from "./child-queue-order.js";
+import { claimedRow, isolatedClaimable, queueCountsOf } from "./child-queue-order.js";
 import { mayClaim, type ChildClaimEligibility } from "./child-claim.js";
-import { activeTenantsIn, fairlyClaimed } from "./in-memory-tenant-queue.js";
+import { activeTenantsIn } from "./in-memory-tenant-queue.js";
+import {
+  claimedChildIn,
+  endedChildIn,
+  hasChildUnderCap,
+  savedChildIn,
+} from "./in-memory-child-queue-ops.js";
+import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
 import type {
   ChildExecutionEnd,
@@ -45,7 +45,10 @@ export abstract class ChildExecutionQueueRepository {
    * round trip, never a scan.
    */
   abstract ping(): Promise<void>;
-  /** Saves a `Queued` child unless its id is already queued; `true` when this call saved it. */
+  /**
+   * Saves a `Queued` child unless its id is already queued; `true` when this call saved it. A claim it queues again gives its tenant
+   * back what a fair claim charged for it (#1616).
+   */
   abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
   /** The child by its tenant and id; `undefined` when it is not (or no longer) queued. */
   abstract findByTenantIdAndExecutionId(
@@ -58,9 +61,10 @@ export abstract class ChildExecutionQueueRepository {
    * Skips a row whose `excludeInstanceId` is this instance (`OtherWorker`, #1286) and a row whose
    * `placement` is `IsolatedWorker` (its own process claims it, #1286b). With `eligibility` (#1465) it skips every
    * row the claiming build may not continue — in the same atomic step, so of two builds the one that may takes it. With
-   * `fairness` (#1616) the deepest still goes first, then the tenant its strategy serves, then the longest waiting; a row whose
-   * tenant is at `maxConcurrentPerTenant` (its `Running` roots and children together) or in `excludeTenantIds` is skipped, in the
-   * same atomic step: a row the build or the cap skips never charges its tenant.
+   * `fairness` (#1616) the deepest still goes first, then the tenant its strategy serves, then the longest waiting, then by id; a
+   * row whose tenant is at `maxConcurrentPerTenant` (its roots and children at work, counted together: `markWaitingForChildren`) or in
+   * `excludeTenantIds` is skipped, in the same atomic step: a row the build or the cap skips never charges its tenant, and two
+   * claims at once never take a tenant over its cap. A store that does so declares `static readonly claimsFairly = true`.
    */
   abstract claimFirstByStatusQueuedOrderByDepthDesc(
     eligibility?: ChildClaimEligibility,
@@ -133,6 +137,22 @@ export abstract class ChildExecutionQueueRepository {
    * `agboss.cluster.queue.tenants_active` reports — a number, never a tenant. Optional: a store without it reports none.
    */
   countActiveTenants?(): Promise<number>;
+  /**
+   * Marks a claimed child as waiting for its own remote children, or at work again (#1616); `false` when it is not this store's `Running`
+   * or `Paused` child. A waiting row takes no place under `maxConcurrentPerTenant`, so a tenant whose parents fill its cap can still
+   * run their children. Never refused: a parent that goes on may take its tenant over the cap. A store with `watchQueued` wakes the
+   * claimers when a row starts to wait: the place it leaves is its child's. Needed by a store that `claimsFairly`.
+   */
+  markWaitingForChildren?(
+    tenantId: string,
+    executionId: string,
+    isWaiting: boolean,
+  ): Promise<boolean>;
+  /**
+   * Whether a `Queued` child waits that may run now under `fairness` (#1616) — its tenant has room, or it is an `IsolatedWorker` child,
+   * which no cap holds: a read, nothing is claimed. A root is claimed only while there is none. Needed by a store that `claimsFairly`.
+   */
+  hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
 }
 
 /**
@@ -143,6 +163,7 @@ export abstract class ChildExecutionQueueRepository {
 export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
+  static readonly claimsFairly = true;
 
   constructor(
     private readonly clock: Clock,
@@ -163,23 +184,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   }
 
   saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
-    return stepOf(() => this.#saved(child));
-  }
-
-  #saved(child: QueuedChildExecution): boolean {
-    refusedIfErasedInMemory(this.database, child, "saveQueuedChild");
-    const key = treeKeyOf(child.tenantId, child.executionId);
-    const stored = this.database.childQueue.get(key);
-    if (stored !== undefined && !canRequeue(stored, child)) return false;
-    this.database.childQueue.set(key, {
-      ...child,
-      status: ExecutionRecordStatus.Queued,
-      instanceId: undefined,
-      claimedAt: undefined,
-      endedAt: undefined,
-      failure: undefined,
-    });
-    return true;
+    return stepOf(() => savedChildIn(this.database, child));
   }
 
   findByTenantIdAndExecutionId(
@@ -193,17 +198,9 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     eligibility?: ChildClaimEligibility,
     fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
-    const now = this.clock.now();
-    const queued = generalClaimable(
-      this.database.childQueue.values(),
-      this.applicationContext.instanceId,
-      eligibility,
-    );
-    const first = fairlyClaimed(this.database, queued, (row) => row.depth, { fairness, now });
-    if (first === undefined) return Promise.resolve(undefined);
-    const claimed = claimedRow(first, this.applicationContext.instanceId, now);
-    this.database.childQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);
-    return Promise.resolve(claimed);
+    const { instanceId } = this.applicationContext;
+    const claim = { instanceId, eligibility, fairness, now: this.clock.now() };
+    return stepOf(() => claimedChildIn(this.database, claim));
   }
 
   findQueuedIsolatedWorkerChildren(
@@ -238,19 +235,9 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     executionId: string,
     end: ChildExecutionEnd,
   ): Promise<boolean> {
-    const key = treeKeyOf(tenantId, executionId);
-    const stored = this.database.childQueue.get(key);
-    const isOwn =
-      stored?.status === ExecutionRecordStatus.Running &&
-      stored.instanceId === this.applicationContext.instanceId;
-    if (stored === undefined || !isOwn) return Promise.resolve(false);
-    this.database.childQueue.set(key, {
-      ...stored,
-      status: end.status,
-      endedAt: this.clock.now(),
-      failure: end.failure,
-    });
-    return Promise.resolve(true);
+    const { instanceId } = this.applicationContext;
+    const ended = { ...end, instanceId, at: this.clock.now() };
+    return stepOf(() => endedChildIn(this.database, treeKeyOf(tenantId, executionId), ended));
   }
 
   withdrawByTenantIdAndExecutionIdIfQueued(
@@ -277,6 +264,19 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   countActiveTenants(): Promise<number> {
     return Promise.resolve(activeTenantsIn(this.database));
+  }
+
+  markWaitingForChildren(
+    tenantId: string,
+    executionId: string,
+    isWaiting: boolean,
+  ): Promise<boolean> {
+    const { childQueue } = this.database;
+    return stepOf(() => isMarkedWaitingIn(childQueue, treeKeyOf(tenantId, executionId), isWaiting));
+  }
+
+  hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
+    return stepOf(() => hasChildUnderCap(this.database, { fairness, now: this.clock.now() }));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

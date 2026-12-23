@@ -38,6 +38,8 @@ const RootRow = z.object({
   is_shadow_dry_run: z.number().nullable(),
   erased: z.number(),
   payload_codec: z.string().nullable().optional(),
+  is_waiting: z.number().nullable(),
+  fair_charge: z.number().nullable(),
 });
 
 export const dateOf = (millis: number | null): Date | undefined =>
@@ -94,6 +96,8 @@ export function rootOf(row: unknown): QueuedRootExecution {
     variantId: unnull(parsed.variant_id),
     isShadowDryRun: shadowFlagOf(parsed.is_shadow_dry_run),
     erased: parsed.erased === 1 ? true : undefined,
+    isWaiting: parsed.is_waiting === 1 ? true : undefined,
+    fairCharge: unnull(parsed.fair_charge),
   };
 }
 

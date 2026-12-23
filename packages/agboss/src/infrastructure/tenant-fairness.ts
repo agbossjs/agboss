@@ -1,98 +1,109 @@
+import { MAX_TENANT_WEIGHT } from "../flow/context/tenant-context.js";
 import { QueueBalancingStrategy } from "../models/policies/rate-limit-policy.js";
 
 /**
  * How a claim of the durable queues shares what waits between tenants (#1616): the order the three strategies give, the virtual
  * time a tenant is charged, and the cap on what one tenant runs at once. Pure, and the same in every store: the in-memory queues
  * call it, the SQL stores write the same order and the same formula, and one contract suite holds them all to it.
+ *
+ * The order is start-time fair queueing. The system's virtual time `V` is the start of the last charged claim — the greatest
+ * `lastStartTime` of the tenants, 0 when there is none. A tenant's next claim starts at `max(its virtualTime, V)`, the least start
+ * goes first, and the claim moves the tenant's `virtualTime` to its start plus the charge. No clock is read: neither how far apart
+ * the claims are nor a worker's skewed clock moves the order, a tenant that was idle has no credit, and one that used slots
+ * nobody else wanted owes nothing.
  */
 
 /** What a claim is asked to keep to, over the order of 0.1.3 (omitted: that order, no cap). */
 export interface QueueClaimFairness {
   /** Which waiting tenant a free slot goes to. `Fifo`: the order of 0.1.3, and no virtual time is kept. */
   readonly strategy: QueueBalancingStrategy;
-  /** Most `Running` rows one tenant may have in this store's queues (roots and children together); omitted: no cap. */
+  /**
+   * Most executions one tenant may have at work in this store's queues, roots and children together; omitted: no cap. A row that
+   * waits for its remote children, whose lease ran out or whose tree is held is not at work (`claimsFairly`).
+   */
   readonly maxConcurrentPerTenant?: number | undefined;
   /** The tenants this instance runs at their `maxConcurrentPerTenantOnInstance`: their rows are not claimed by this call. */
   readonly excludeTenantIds?: readonly string[] | undefined;
 }
 
-/** What a store keeps of one tenant for the fair claim: its virtual time and how many claims it made. */
+/** What a store keeps of one tenant for the fair claim. */
 export interface TenantQueueState {
-  /** The virtual time of the tenant's next claim; a stale value counts as the clock (`virtualStartOf`). */
+  /** Where the tenant's next claim starts, unless `V` is past it. */
   readonly virtualTime: number;
+  /** Where its last charged claim started: the greatest of them all is `V`. */
+  readonly lastStartTime: number;
   readonly claimedTotal: number;
   readonly updatedAt: Date;
 }
 
-/** The virtual time one claim of weight 1 costs: a second of the clock, so a tenant that comes back late is level with the others. */
-export const VIRTUAL_TIME_STEP = 1000;
+/** The virtual time one claim of weight 1 costs: a whole number large enough that a third or a seventh of it is exact enough. */
+export const CLAIM_CHARGE = 1_000_000;
 
-/** The weight a claim is charged by: only `TenantWeighted` reads the row's own, the others charge one. */
-export const chargedWeightOf = (
-  strategy: QueueBalancingStrategy,
-  weight: number | undefined,
-): number => (strategy === QueueBalancingStrategy.TenantWeighted ? Math.max(weight ?? 1, 1) : 1);
+/** What a claim costs its tenant: only `TenantWeighted` reads the row's weight, the others charge the whole. */
+export const chargeOf = (strategy: QueueBalancingStrategy, weight: number | undefined): number =>
+  strategy === QueueBalancingStrategy.TenantWeighted
+    ? Math.round(CLAIM_CHARGE / Math.min(Math.max(weight ?? 1, 1), MAX_TENANT_WEIGHT))
+    : CLAIM_CHARGE;
 
 /** Whether a strategy keeps a virtual time: `Fifo` is the order of 0.1.3 and writes nothing. */
 export const keepsVirtualTime = (fairness: QueueClaimFairness | undefined): boolean =>
   fairness !== undefined && fairness.strategy !== QueueBalancingStrategy.Fifo;
 
-/** Where a tenant stands for the order: its virtual time, never before `now` (an idle tenant has no credit). */
-export const virtualStartOf = (state: TenantQueueState | undefined, now: number): number =>
-  Math.max(state?.virtualTime ?? 0, now);
+/** Where a tenant's next claim starts: its own virtual time, never before the system's (`V`). */
+export const virtualStartOf = (state: TenantQueueState | undefined, systemTime: number): number =>
+  Math.max(state?.virtualTime ?? 0, systemTime);
 
-/** The state after a claim of weight `weight` at `now`: `GREATEST(virtual_time, now) + 1000 / weight`. */
-export const chargedState = (
+/** The tenant's state after a claim that costs `charge`, made at `now` (kept for the retention alone). */
+export function chargedState(
   state: TenantQueueState | undefined,
+  systemTime: number,
+  charge: number,
   now: Date,
-  weight: number,
-): TenantQueueState => ({
-  virtualTime: virtualStartOf(state, now.getTime()) + VIRTUAL_TIME_STEP / weight,
-  claimedTotal: (state?.claimedTotal ?? 0) + 1,
-  updatedAt: now,
-});
+): TenantQueueState {
+  const start = virtualStartOf(state, systemTime);
+  return {
+    virtualTime: start + charge,
+    lastStartTime: start,
+    claimedTotal: (state?.claimedTotal ?? 0) + 1,
+    updatedAt: now,
+  };
+}
 
-/** What the in-memory claim reads of a store: the clock, each tenant's state and how many rows it has running. */
+/** What the in-memory claim reads of a store: the system's virtual time, each tenant's state and how many rows it has at work. */
 export interface FairView {
   readonly fairness: QueueClaimFairness;
-  readonly now: number;
+  readonly systemTime: number;
   readonly stateOf: (tenantId: string) => TenantQueueState | undefined;
-  readonly runningOf: (tenantId: string) => number;
+  readonly activeOf: (tenantId: string) => number;
 }
 
 /**
- * The depth from which a claim is never held by `maxConcurrentPerTenant` (#1616, spec question 3): a child of a running root
- * counts toward the cap but is not stopped by it — the root that waits for it holds a place, so a cap its roots fill would
- * keep their children, and with them the roots, from ever finishing.
+ * Whether a row of `tenantId` may be claimed: the tenant is not excluded and has room under the cap. The same for a root and for a
+ * child of any depth: a parent that waits for its children is not at work, so a cap its parents fill still lets their children run.
  */
-export const FIRST_UNCAPPED_DEPTH = 2;
-
-/** Whether a row of `tenantId` and `depth` may be claimed: its tenant is not excluded, and a root has room under the cap. */
-export function mayClaimFairly(view: FairView, tenantId: string, depth: number): boolean {
+export function mayClaimFairly(view: FairView, tenantId: string): boolean {
   const { excludeTenantIds, maxConcurrentPerTenant } = view.fairness;
   if (excludeTenantIds?.includes(tenantId) === true) return false;
-  return (
-    maxConcurrentPerTenant === undefined ||
-    depth >= FIRST_UNCAPPED_DEPTH ||
-    view.runningOf(tenantId) < maxConcurrentPerTenant
-  );
+  return maxConcurrentPerTenant === undefined || view.activeOf(tenantId) < maxConcurrentPerTenant;
 }
 
-/** The order the strategies give two rows of the same depth: negative when `a` goes first, 0 when the base order decides. */
+/** The order the strategies give two tenants: negative when `a` goes first, 0 when the base order decides. */
 function strategyOrder(view: FairView, a: string, b: string): number {
-  if (view.fairness.strategy === QueueBalancingStrategy.Fifo) return 0;
-  const start = (tenantId: string): number => virtualStartOf(view.stateOf(tenantId), view.now);
-  if (view.fairness.strategy === QueueBalancingStrategy.TenantLeastInFlight) {
-    const fewer = view.runningOf(a) - view.runningOf(b);
-    if (fewer !== 0) return fewer;
-  }
-  return start(a) - start(b);
+  const { strategy } = view.fairness;
+  if (strategy === QueueBalancingStrategy.Fifo) return 0;
+  const fewer =
+    strategy === QueueBalancingStrategy.TenantLeastInFlight
+      ? view.activeOf(a) - view.activeOf(b)
+      : 0;
+  const start = (tenantId: string): number =>
+    virtualStartOf(view.stateOf(tenantId), view.systemTime);
+  return fewer === 0 ? start(a) - start(b) : fewer;
 }
 
 /**
- * The row `candidates` — already in the order of 0.1.3 and within what the claiming build may take — gives the claim: the
- * deepest first (a parent waiting on remote children is never starved by a shallower root), then the tenant the strategy
- * serves, then the order of 0.1.3. `undefined` when no row may be claimed (every tenant at its cap or excluded).
+ * The row `candidates` — already in the base order (the longest waiting, then by id) and within what the claiming build may take —
+ * gives the claim: the deepest first (a parent waiting on remote children is never starved by a shallower row), then the tenant
+ * the strategy serves, then the base order. `undefined` when no row may be claimed (every tenant at its cap or excluded).
  */
 export function fairlyFirst<T extends { readonly tenantId: string }>(
   candidates: readonly T[],
@@ -101,7 +112,7 @@ export function fairlyFirst<T extends { readonly tenantId: string }>(
 ): T | undefined {
   let best: T | undefined;
   for (const row of candidates) {
-    if (!mayClaimFairly(view, row.tenantId, depthOf(row))) continue;
+    if (!mayClaimFairly(view, row.tenantId)) continue;
     if (best === undefined) {
       best = row;
       continue;

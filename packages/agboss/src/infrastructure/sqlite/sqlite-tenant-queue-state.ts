@@ -1,48 +1,71 @@
 import type { DatabaseSync } from "node:sqlite";
-import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
+import { EXECUTION_LEASE } from "../../app/lease-fence.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import {
-  FIRST_UNCAPPED_DEPTH,
-  VIRTUAL_TIME_STEP,
-  chargedWeightOf,
+  chargeOf,
+  chargedState,
   keepsVirtualTime,
   type QueueClaimFairness,
 } from "../tenant-fairness.js";
 
 /**
- * The fair claim of the two SQLite queues (#1616): the filter and the order a claim adds to its one `SELECT`, and the charge it
- * writes in the same `BEGIN IMMEDIATE` transaction. The order is the one of `tenant-fairness.ts`, in SQL: the deepest first, the
- * tenant's `MAX(virtual_time, now)`, the longest waiting. A tenant's running rows are counted live from both queues' tables —
- * never a counter — so a claimer that died leaves no place leaked once its row ends or is queued again.
+ * What the two SQLite queues read and write of a tenant for the fair claim (#1616): its rows at work, counted live from both queues'
+ * tables — never a counter, so a claimer that died leaves no place leaked — and its virtual time, charged in the claim's own
+ * `BEGIN IMMEDIATE` transaction and given back in the requeue's.
  */
 
-const { Running } = ExecutionRecordStatus;
+const { Queued, Running } = ExecutionRecordStatus;
 
-/** A condition (with its parameters) or an order term. */
+/** A condition, an order term or a common table (with its parameters, in the order of its placeholders). */
 export interface SqlPart {
   readonly sql: string;
   readonly params: readonly (string | number)[];
 }
 
-/** How many rows of the tenant of `alias` are `Running`, in the child queue and in the root queue. */
-const runningOf = (alias: string): string =>
-  `((SELECT COUNT(*) FROM child_execution_queue c WHERE c.tenant_id = ${alias}.tenant_id AND c.status = '${Running}')
-    + (SELECT COUNT(*) FROM root_execution_queue r WHERE r.tenant_id = ${alias}.tenant_id AND r.status = '${Running}'))`;
+/** The two queues as the count reads them (`q`), and the column of the tree a row belongs to. */
+const QUEUES = [
+  ["child_execution_queue", "root_execution_id"],
+  ["root_execution_queue", "execution_id"],
+] as const;
 
-/** The tenant's virtual start: its stored virtual time, never before `now` (an idle tenant has no credit). */
-const startOf = (alias: string): string =>
-  `MAX(COALESCE((SELECT s.virtual_time FROM tenant_queue_state s WHERE s.tenant_id = ${alias}.tenant_id), 0), ?)`;
+/** That the row `q` neither waits for its children nor belongs to a tree a framework hold froze. */
+const movedSql = (rootColumn: string): string =>
+  `q.is_waiting IS NOT 1 AND NOT EXISTS (SELECT 1 FROM agboss_tree_fences h
+     WHERE h.tenant_id = q.tenant_id AND h.root_execution_id = q.${rootColumn} AND h.hold_reason IS NOT NULL)`;
 
-/** The condition that keeps a claim to the tenants that may be claimed: not excluded here, under the cap. */
-export function fairFilterSql(
-  fairness: QueueClaimFairness | undefined,
-  alias: string,
-  /** The column of the row's depth: a child of `FIRST_UNCAPPED_DEPTH` or more is not held by the cap; none for the roots. */
-  depth?: string,
-): SqlPart {
-  if (fairness === undefined) return { sql: "", params: [] };
+/** The claimed rows at work: `?` now, `?` a lease's length ago. */
+const claimedSql = (table: string, rootColumn: string): string =>
+  `SELECT q.tenant_id FROM ${table} q INDEXED BY ${table}_running
+     LEFT JOIN execution_leases l ON l.tenant_id = q.tenant_id AND l.root_execution_id = q.execution_id
+   WHERE q.status = 'running' AND ${movedSql(rootColumn)}
+     AND (l.tenant_id IS NULL OR (l.released = 0 AND l.expires_at > ?) OR q.claimed_at > ?)`;
+
+/** The paused rows an answer resumed, found by the live leases (`?` now): the many that rest are never read. */
+const resumedSql = (table: string, rootColumn: string): string =>
+  `SELECT q.tenant_id FROM execution_leases l INDEXED BY execution_leases_live
+     CROSS JOIN ${table} q ON q.tenant_id = l.tenant_id AND q.execution_id = l.root_execution_id
+   WHERE l.released = 0 AND l.expires_at > ? AND q.status = 'paused' AND ${movedSql(rootColumn)}`;
+
+/**
+ * The common table `active (tenant_id, n)`: each tenant's rows at work in both queues. A row is at work while its lease lives — a
+ * claimed one, or a paused one an answer resumed —; a claimed one also for a lease's length after its claim (its worker has yet to
+ * take the lease) and while no lease row speaks of it.
+ */
+export const activeSql = (now: number): SqlPart => ({
+  sql: `active (tenant_id, n) AS MATERIALIZED (SELECT tenant_id, COUNT(*) FROM (${QUEUES.flatMap(
+    ([table, rootColumn]) => [claimedSql(table, rootColumn), resumedSql(table, rootColumn)],
+  ).join(" UNION ALL ")}) GROUP BY tenant_id)`,
+  params: QUEUES.flatMap(() => [now, now - EXECUTION_LEASE, now]),
+});
+
+/** The system's virtual time `V`: the start of the last charged claim. */
+export const SYSTEM_TIME_SQL = "(SELECT COALESCE(MAX(last_start_time), 0) FROM tenant_queue_state)";
+
+/** The condition that a claim may take a row of the tenant of `alias`: not excluded here, and room under the cap (`active a` joined). */
+export function tenantFilterSql(fairness: QueueClaimFairness, alias: string): SqlPart {
   const excluded = fairness.excludeTenantIds ?? [];
-  const parts: SqlPart[] = [
+  const cap = fairness.maxConcurrentPerTenant;
+  const parts: readonly SqlPart[] = [
     ...(excluded.length === 0
       ? []
       : [
@@ -51,14 +74,7 @@ export function fairFilterSql(
             params: [JSON.stringify(excluded)],
           },
         ]),
-    ...(fairness.maxConcurrentPerTenant === undefined
-      ? []
-      : [
-          {
-            sql: ` AND (${depth === undefined ? "" : `${depth} >= ${String(FIRST_UNCAPPED_DEPTH)} OR `}${runningOf(alias)} < ?)`,
-            params: [fairness.maxConcurrentPerTenant],
-          },
-        ]),
+    ...(cap === undefined ? [] : [{ sql: " AND COALESCE(a.n, 0) < ?", params: [cap] }]),
   ];
   return {
     sql: parts.map((part) => part.sql).join(""),
@@ -66,64 +82,101 @@ export function fairFilterSql(
   };
 }
 
-/**
- * The `ORDER BY` of a claim: `depthTerm` (the child queue's `q.depth DESC`, none for the roots), then the strategy's terms, then
- * `base` — the order of 0.1.3 (`q.queued_at`, …), which also decides every tie.
- */
-export function fairOrderSql(
-  fairness: QueueClaimFairness | undefined,
-  now: number,
-  alias: string,
-  parts: { readonly depth?: string; readonly base: string },
-): SqlPart {
-  const depth = parts.depth === undefined ? [] : [{ sql: parts.depth, params: [] as number[] }];
-  const strategy = fairness?.strategy ?? QueueBalancingStrategy.Fifo;
-  const terms: SqlPart[] = [
-    ...depth,
-    ...(strategy === QueueBalancingStrategy.TenantLeastInFlight
-      ? [{ sql: `${runningOf(alias)} ASC`, params: [] }]
-      : []),
-    ...(strategy === QueueBalancingStrategy.Fifo
-      ? []
-      : [{ sql: `${startOf(alias)} ASC`, params: [now] }]),
-    { sql: parts.base, params: [] },
-  ];
-  return {
-    sql: ` ORDER BY ${terms.map((term) => term.sql).join(", ")}`,
-    params: terms.flatMap((term) => term.params),
-  };
-}
+/** One number of the one row `sql` answers; 0 when it answers none. */
+const numberOf = (database: DatabaseSync, sql: string, ...params: string[]): number =>
+  Number(Object.values(database.prepare(sql).get(...params) ?? {})[0] ?? 0);
 
 /**
- * The claim charged to its tenant: `virtual_time = MAX(virtual_time, now) + 1000 / weight`, `claimed_total` one more — only for a
- * strategy that keeps a virtual time. Call it in the claim's transaction, for the row it takes and for none it skips.
+ * The claim charged to its tenant (`chargedState`): its start is remembered as the system's virtual time and its next one is the charge
+ * later — only for a strategy that keeps a virtual time. What it was charged, to keep on the claimed row; `undefined` for nothing.
+ * Call it in the claim's transaction, for the row it takes and for none it skips.
  */
 export function chargedTenant(
   database: DatabaseSync,
-  claimed: { readonly tenantId: string; readonly weight: number | undefined },
+  claimed: { readonly tenantId: string; readonly tenantWeight?: number | undefined },
   fairness: QueueClaimFairness | undefined,
   now: number,
-): void {
-  if (fairness === undefined || !keepsVirtualTime(fairness)) return;
-  const step = VIRTUAL_TIME_STEP / chargedWeightOf(fairness.strategy, claimed.weight);
+): number | undefined {
+  if (fairness === undefined || !keepsVirtualTime(fairness)) return undefined;
+  const { tenantId } = claimed;
+  const charge = chargeOf(fairness.strategy, claimed.tenantWeight);
+  const virtualTime = numberOf(
+    database,
+    "SELECT virtual_time FROM tenant_queue_state WHERE tenant_id = ?",
+    tenantId,
+  );
+  const systemTime = numberOf(database, `SELECT ${SYSTEM_TIME_SQL}`);
+  const at = new Date(now);
+  const stored = { virtualTime, lastStartTime: 0, claimedTotal: 0, updatedAt: at };
+  const next = chargedState(stored, systemTime, charge, at);
   database
     .prepare(
-      `INSERT INTO tenant_queue_state (tenant_id, virtual_time, claimed_total, updated_at)
-       VALUES (?, ?, 1, ?)
-       ON CONFLICT (tenant_id) DO UPDATE SET virtual_time = MAX(virtual_time, ?) + ?,
-         claimed_total = claimed_total + 1, updated_at = ?`,
+      `INSERT INTO tenant_queue_state (tenant_id, virtual_time, last_start_time, claimed_total, updated_at)
+       VALUES (?, ?, ?, 1, ?)
+       ON CONFLICT (tenant_id) DO UPDATE SET virtual_time = excluded.virtual_time,
+         last_start_time = excluded.last_start_time, claimed_total = claimed_total + 1,
+         updated_at = excluded.updated_at`,
     )
-    .run(claimed.tenantId, now + step, now, now, step, now);
+    .run(tenantId, next.virtualTime, next.lastStartTime, now);
+  return charge;
+}
+
+/** The claim of `table`'s row is put back: its tenant gets back what the row says it was charged. Call it before the row is queued, in its transaction. */
+export function givenBack(
+  database: DatabaseSync,
+  table: "child_execution_queue" | "root_execution_queue",
+  claim: { readonly tenantId: string; readonly executionId: string; readonly claimedAt: number },
+): void {
+  const { tenantId, executionId, claimedAt } = claim;
+  database
+    .prepare(
+      `UPDATE tenant_queue_state SET virtual_time = virtual_time - COALESCE((SELECT fair_charge FROM ${table}
+         WHERE tenant_id = ? AND execution_id = ? AND status = ? AND claimed_at = ?), 0)
+       WHERE tenant_id = ?`,
+    )
+    .run(tenantId, executionId, Running, claimedAt, tenantId);
+}
+
+/** The states that say nothing any more, removed (`prunedTenantStates`): untouched since `cutoff`, and behind the system's virtual time. */
+export function prunedStates(database: DatabaseSync, cutoff: number): void {
+  database
+    .prepare(
+      `DELETE FROM tenant_queue_state WHERE updated_at < ?
+         AND virtual_time <= ${SYSTEM_TIME_SQL} AND last_start_time < ${SYSTEM_TIME_SQL}`,
+    )
+    .run(cutoff);
+}
+
+/** Marks the claimed (or resumed) row of `table` as waiting for its remote children, or at work again; whether there is one. */
+export function markedWaiting(
+  database: DatabaseSync,
+  table: "child_execution_queue" | "root_execution_queue",
+  row: { readonly tenantId: string; readonly executionId: string; readonly isWaiting: boolean },
+): boolean {
+  const { changes } = database
+    .prepare(
+      `UPDATE ${table} SET is_waiting = ?
+       WHERE tenant_id = ? AND execution_id = ? AND status IN (?, ?)`,
+    )
+    .run(
+      row.isWaiting ? 1 : null,
+      row.tenantId,
+      row.executionId,
+      Running,
+      ExecutionRecordStatus.Paused,
+    );
+  return Number(changes) === 1;
 }
 
 /** How many tenants have a `Queued` or `Running` row in either queue. */
-export function activeTenantCount(database: DatabaseSync): number {
-  const row = database
-    .prepare(
-      `SELECT COUNT(*) AS tenants FROM (
-         SELECT tenant_id FROM child_execution_queue WHERE status IN (?, ?)
-         UNION SELECT tenant_id FROM root_execution_queue WHERE status IN (?, ?))`,
-    )
-    .get(ExecutionRecordStatus.Queued, Running, ExecutionRecordStatus.Queued, Running);
-  return Number((row as { tenants: number | bigint } | undefined)?.tenants ?? 0);
-}
+export const activeTenantCount = (database: DatabaseSync): number =>
+  numberOf(
+    database,
+    `SELECT COUNT(*) FROM (
+       SELECT tenant_id FROM child_execution_queue WHERE status IN (?, ?)
+       UNION SELECT tenant_id FROM root_execution_queue WHERE status IN (?, ?))`,
+    Queued,
+    Running,
+    Queued,
+    Running,
+  );

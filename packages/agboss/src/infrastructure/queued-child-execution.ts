@@ -50,4 +50,11 @@ export interface QueuedChildExecution {
   readonly entryKey?: string | undefined;
   /** The tenant's weight in a `TenantWeighted` claim (#1616): its `TenantContext.weight` when queued; absent = `1`. */
   readonly tenantWeight?: number | undefined;
+  /**
+   * Whether the claimed row only waits for its own remote children (#1616, `markWaitingForChildren`): it is then not at work and takes no
+   * place under `maxConcurrentPerTenant`. Set by the worker that moves it, cleared by every claim, requeue and end.
+   */
+  readonly isWaiting?: boolean | undefined;
+  /** What the fair claim charged the row's tenant (#1616), kept while the row is claimed: given back when the claim is put back. */
+  readonly fairCharge?: number | undefined;
 }

@@ -3,28 +3,47 @@ import type {
   RootClaimEligibility,
   RootExecutionQueueRepository,
 } from "../../infrastructure/root-execution-queue.repository.js";
+import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
-import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
+import { minutes } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
+import { queueFairnessGroups } from "./queue-fairness.cases.js";
 import {
-  queueFairnessCases,
+  ROUND_ROBIN,
+  cappedAt,
+  neededOf,
   withoutCapabilities,
   type FairnessSubject,
-} from "./queue-fairness.cases.js";
+  type LeavingRunning,
+} from "./queue-fairness-subject.js";
 import { queuedRoot as root } from "./queued-root.js";
 
 /**
- * #1616 on the root queue: the cases every queue passes (`queueFairnessCases`) over its roots, and the rule that a root the
+ * #1616 on the root queue: the cases every queue passes (`queueFairnessGroups`) over its roots, and the rule that a root the
  * claiming build may not start (#1465 R11) never charges its tenant — the build's filter and the fair order are one atomic claim.
  */
 
 const START = Date.parse("2026-01-05T09:00:00Z");
 const ENTRY = "items-workflow:items-start";
 
+type Store = RootExecutionQueueRepository;
+
+/** The time of the claim `store` holds on the root; the suite's start for none, which no claim matches. */
+const claimedAtOf = async (store: Store, tenant: string, id: string): Promise<Date> =>
+  (await store.findByTenantIdAndExecutionId(tenant, id))?.claimedAt ?? new Date(0);
+
+const putBack = async (store: Store, tenant: string, id: string): Promise<boolean> =>
+  store.requeueIfClaimed(tenant, id, await claimedAtOf(store, tenant, id));
+
+/** A root's run that ended with `status`, as its worker says it. */
+const ended = (status: ExecutionRecordStatus): LeavingRunning<Store> => ({
+  how: `completeByTenantIdAndExecutionId as ${status}`,
+  leave: (store, tenant, id) => store.completeByTenantIdAndExecutionId(tenant, id, status),
+});
+
 /** The root queue under the shared cases. */
-const ROOTS: FairnessSubject<RootExecutionQueueRepository> = {
-  isCapped: true,
+const ROOTS: FairnessSubject<Store> = {
   save: async (store, row) => {
     await store.enqueue(
       root(row.id, {
@@ -38,6 +57,28 @@ const ROOTS: FairnessSubject<RootExecutionQueueRepository> = {
     (await store.claimNextQueued(undefined, undefined, fairness))?.executionId,
   end: (store, tenant, id) =>
     store.completeByTenantIdAndExecutionId(tenant, id, ExecutionRecordStatus.Answered),
+  putBack,
+  markWaiting: (store, tenant, id, isWaiting) =>
+    neededOf("markWaitingForChildren", store.markWaitingForChildren?.(tenant, id, isWaiting)),
+  hasQueuedUnderCap: (store, fairness) =>
+    neededOf("hasQueuedUnderCap", store.hasQueuedUnderCap?.(fairness)),
+  leaving: [
+    ended(ExecutionRecordStatus.Answered),
+    ended(ExecutionRecordStatus.Paused),
+    ended(ExecutionRecordStatus.Failed),
+    ended(ExecutionRecordStatus.Cancelled),
+    { how: "requeueIfClaimed", leave: putBack },
+    {
+      how: "completeIfClaimed",
+      leave: async (store, tenant, id) =>
+        store.completeIfClaimed(
+          tenant,
+          id,
+          await claimedAtOf(store, tenant, id),
+          ExecutionRecordStatus.Failed,
+        ),
+    },
+  ],
 };
 
 /** The claim of a build of rank 1 that proved only the snapshot `h1` compatible. */
@@ -56,25 +97,89 @@ const stamped = (id: string, tenantId: string, at: number, snapshotHash: string)
   });
 
 const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
-  ...queueFairnessCases(ROOTS),
   {
     name: "fair claim (#1616): a root the build may not start is skipped and charges no one (#1465 R11)",
     run: async ({ first }) => {
       await first.enqueue(stamped("A-1", "A", 0, "h2"));
       await first.enqueue(stamped("A-2", "A", 1, "h1"));
       await first.enqueue(stamped("B-1", "B", 2, "h1"));
-      const fairness = { strategy: QueueBalancingStrategy.TenantRoundRobin };
 
       // A's first root is another build's: had it charged A, B would be first
-      expect((await first.claimNextQueued(BUILD, undefined, fairness))?.executionId).toBe("A-2");
-      expect((await first.claimNextQueued(BUILD, undefined, fairness))?.executionId).toBe("B-1");
-      expect(await first.claimNextQueued(BUILD, undefined, fairness)).toBeUndefined();
+      expect((await first.claimNextQueued(BUILD, undefined, ROUND_ROBIN))?.executionId).toBe("A-2");
+      expect((await first.claimNextQueued(BUILD, undefined, ROUND_ROBIN))?.executionId).toBe("B-1");
+      expect(await first.claimNextQueued(BUILD, undefined, ROUND_ROBIN)).toBeUndefined();
       expect(await first.findByTenantIdAndExecutionId("A", "A-1")).toMatchObject({
         status: ExecutionRecordStatus.Queued,
       });
     },
   },
+  {
+    name: "fair claim (#1616): the build's filter holds under a cap and with excluded tenants (#1465 R11)",
+    run: async ({ first }) => {
+      await first.enqueue(stamped("A-1", "A", 0, "h2"));
+      await first.enqueue(stamped("A-2", "A", 1, "h1"));
+      await first.enqueue(stamped("A-3", "A", 2, "h1"));
+      await first.enqueue(stamped("B-1", "B", 3, "h2"));
+      await first.enqueue(stamped("B-2", "B", 4, "h1"));
+      const claimed = async (fairness: QueueClaimFairness) =>
+        (await first.claimNextQueued(BUILD, undefined, fairness))?.executionId;
+
+      expect(await claimed({ ...cappedAt(1), excludeTenantIds: ["B"] })).toBe("A-2");
+      expect(await claimed({ ...cappedAt(1), excludeTenantIds: ["B"] })).toBeUndefined();
+      expect(await claimed(cappedAt(1))).toBe("B-2");
+      expect(await claimed(cappedAt(1))).toBeUndefined();
+      expect(await claimed(cappedAt(2))).toBe("A-3");
+    },
+  },
+  {
+    name: "fair claim (#1616): a root whose codec the claimer cannot read is skipped and charges no one (#1689)",
+    run: async ({ clock, first }) => {
+      const queuedAt = (seconds: number) => new Date(START + seconds * 1000);
+      const codecs = {
+        known: ["readable@1"],
+        giveUpBefore: new Date(clock.now().getTime() - minutes(1)),
+      };
+      const save = (id: string, tenantId: string, at: number, payloadCodec: string) =>
+        first.enqueue(root(id, { tenantId, threadId: id, queuedAt: queuedAt(at), payloadCodec }));
+      await save("A-1", "A", 0, "unknown@9");
+      await save("A-2", "A", 1, "readable@1");
+      await save("B-1", "B", 2, "readable@1");
+      await save("B-2", "B", 3, "unknown@9");
+      const claimed = async () =>
+        (await first.claimNextQueued(undefined, codecs, cappedAt(1)))?.executionId;
+
+      // had A's unread root charged A, B would be first; B's unread one is not claimed though B has room
+      expect(await claimed()).toBe("A-2");
+      expect(await claimed()).toBe("B-1");
+      expect(await ROOTS.end(first, "B", "B-1")).toBe(true);
+      expect(await claimed()).toBeUndefined();
+    },
+  },
+  {
+    name: "fair claim (#1616): the retention of ended roots leaves the tenants' turns where they were",
+    run: async ({ clock, first }) => {
+      const save = (tenant: string, number: number, at: number) =>
+        ROOTS.save(first, { tenant, id: `${tenant}-${String(number)}`, at });
+      for (const number of [1, 2, 3]) await save("A", number, number);
+      for (const id of ["A-1", "A-2", "A-3"]) {
+        expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe(id);
+        expect(await ROOTS.end(first, "A", id)).toBe(true);
+      }
+      await clock.advance(minutes(1));
+
+      // the rows, not the tenants' virtual times that went with them
+      expect(await first.deleteExpiredBefore(clock.now())).toBe(3);
+
+      await save("A", 4, 10);
+      await save("B", 1, 20);
+      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("B-1");
+      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-4");
+    },
+  },
 ];
+
+/** Every case of the suite below. */
+export const ROOT_FAIRNESS_GROUPS = queueFairnessGroups(ROOTS, ROOT_FAIRNESS_CASES);
 
 /**
  * The fair claim of a root queue (#1616), standalone: `rootExecutionQueueContract` does not include it, so a store that does not
@@ -87,7 +192,7 @@ export function rootQueueFairnessContract(
   registerContract(
     "root queue fairness contract",
     withoutCapabilities(target),
-    [{ cases: ROOT_FAIRNESS_CASES }],
+    ROOT_FAIRNESS_GROUPS,
     pingOf,
   );
 }
