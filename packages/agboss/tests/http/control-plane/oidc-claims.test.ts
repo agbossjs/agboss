@@ -3,6 +3,7 @@
  * claim or the issuer's map, the tenants — and the settings read at the start.
  */
 import { createServer } from "node:http";
+import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
 import { ControlPlaneAuthKind } from "../../../src/http/control-plane/auth-result.js";
 import { JwksCache, jwksUriOf } from "../../../src/http/control-plane/jwks-cache.js";
@@ -33,6 +34,7 @@ async function answerOf(
     jwks.keys = [signer.jwk];
     const clock = new VirtualClock();
     const auth = new OidcJwtControlPlaneAuthenticator({
+      ...(options.roleMap === undefined ? { trustRawRoleNames: true } : {}),
       issuer: ISSUER,
       audience: AUDIENCE,
       jwksUri: jwks.uri,
@@ -99,6 +101,8 @@ describe("#1626: the principal of a token", () => {
       reason: "the token grants no tenant",
     });
     expect(await answerOf({ tenants: [] })).toMatchObject({ kind: ControlPlaneAuthKind.Forbidden });
+    for (const tenants of [7, true, null, {}])
+      expect(await answerOf({ tenants })).toMatchObject({ kind: ControlPlaneAuthKind.Forbidden });
     expect(await answerOf({ tenants: ["acme", " x"] })).toMatchObject({
       kind: ControlPlaneAuthKind.Forbidden,
     });
@@ -188,7 +192,69 @@ describe("#1626: the principal of a token", () => {
 });
 
 describe("#1626: the settings of the OIDC authenticator", () => {
+  const base = { issuer: ISSUER, audience: AUDIENCE, jwksUri: "https://issuer.example.test/jwks" };
+
+  it("needs a roleMap or an explicit trust in the role names, never both", () => {
+    const make = (extra: object) => () =>
+      new OidcJwtControlPlaneAuthenticator({ ...base, ...extra });
+    expect(make({})).toThrow("[control.oidc-invalid] name a roleMap");
+    expect(make({})).toThrow(ConfigError.Option);
+    expect(make({ trustRawRoleNames: false })).toThrow("name a roleMap");
+    expect(make({ trustRawRoleNames: true })).not.toThrow();
+    expect(make({ roleMap: { ops: "operator" } })).not.toThrow();
+    expect(make({ roleMap: {}, trustRawRoleNames: true })).toThrow("exclude each other");
+  });
+
+  it("holds the key cache's ttl to the gap between renewals and the tolerance to zero or more", () => {
+    const make = (extra: object) => () =>
+      new OidcJwtControlPlaneAuthenticator({ ...base, trustRawRoleNames: true, ...extra });
+    expect(make({ jwksCacheTtl: seconds(9) })).toThrow("jwksCacheTtl is at least 10 seconds");
+    expect(make({ jwksCacheTtl: seconds(10) })).not.toThrow();
+    expect(make({ jwksCacheTtl: Number.NaN })).toThrow("jwksCacheTtl");
+    expect(make({ clockTolerance: -1 })).toThrow("clockTolerance is not negative");
+    expect(make({ clockTolerance: 0 })).not.toThrow();
+    expect(make({ clockTolerance: Number.NaN })).toThrow("clockTolerance");
+  });
+
+  it("checks the typ header and the azp claim only when asked", async () => {
+    const now = Math.floor(Date.parse("2026-01-05T09:00:00.000Z") / 1000);
+    const typed = { tokenType: "AT+JWT", authorizedParty: "client-1" };
+    const ok = { azp: "client-1", exp: now + 100 };
+    const kind = async (
+      claims: object,
+      header: object = { typ: "at+jwt" },
+      extra: object = typed,
+    ) => {
+      const jwks = await JwksServer.start();
+      try {
+        jwks.keys = [signer.jwk];
+        const clock = new VirtualClock();
+        const auth = new OidcJwtControlPlaneAuthenticator({
+          ...base,
+          jwksUri: jwks.uri,
+          trustRawRoleNames: true,
+          clock,
+          ...extra,
+        });
+        return (
+          await auth.authenticate(bearer(tokenOf(signer, validClaims(clock, claims), header)))
+        ).kind;
+      } finally {
+        await jwks.stop();
+      }
+    };
+    expect(await kind(ok)).toBe(ControlPlaneAuthKind.Authenticated);
+    expect(await kind(ok, { typ: "At+Jwt" })).toBe(ControlPlaneAuthKind.Authenticated);
+    expect(await kind(ok, { typ: "JWT" })).toBe(ControlPlaneAuthKind.Unauthenticated);
+    expect(await kind(ok, { typ: undefined })).toBe(ControlPlaneAuthKind.Unauthenticated);
+    expect(await kind(ok, { typ: 7 })).toBe(ControlPlaneAuthKind.Unauthenticated);
+    expect(await kind({ azp: "client-2" })).toBe(ControlPlaneAuthKind.Unauthenticated);
+    expect(await kind({ azp: undefined })).toBe(ControlPlaneAuthKind.Unauthenticated);
+    expect(await kind({ azp: "x" }, { typ: "JWT" }, {})).toBe(ControlPlaneAuthKind.Authenticated);
+  });
+
   const options = {
+    trustRawRoleNames: true,
     issuer: ISSUER,
     audience: AUDIENCE,
     jwksUri: "https://issuer.example.test/jwks",
@@ -200,6 +266,7 @@ describe("#1626: the settings of the OIDC authenticator", () => {
     expect(
       () =>
         new OidcJwtControlPlaneAuthenticator({
+          trustRawRoleNames: true,
           issuer: ref("ISS"),
           audience: ref("AUD"),
           jwksUri: ref("URI"),
@@ -215,6 +282,14 @@ describe("#1626: the settings of the OIDC authenticator", () => {
     expect(() => new OidcJwtControlPlaneAuthenticator({ ...options, issuer: "" })).toThrow(
       "issuer is empty",
     );
+    expect(
+      () => new OidcJwtControlPlaneAuthenticator({ ...options, jwksUri: ref("MISSING"), env }),
+    ).toThrow("jwksUri has no value: the variable MISSING is not set");
+    for (const make of [
+      () => new OidcJwtControlPlaneAuthenticator({ ...options, issuer: "" }),
+      () => new OidcJwtControlPlaneAuthenticator({ ...options, issuer: ref("MISSING"), env }),
+    ])
+      expect(make).toThrow(ConfigError.Option);
   });
 
   it.each([

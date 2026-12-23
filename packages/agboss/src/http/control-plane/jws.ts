@@ -67,6 +67,7 @@ const objectOf = (segment: string): Record<string, unknown> | undefined => {
     return typeof value === "object" && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : undefined;
+    // Stryker disable next-line BlockStatement: an empty catch answers `undefined` as well
   } catch {
     return undefined;
   }
@@ -110,19 +111,18 @@ export function isKeyFor(
 
 /** The key of a JWK; throws when it is not a usable public key (a private one, an RSA modulus under 2048 bits, any other malformed one). */
 function publicKeyOf(jwk: JsonWebKey): KeyObject {
-  if (Object.hasOwn(jwk, "d")) throw new Error("a private key");
+  if (Object.hasOwn(jwk, "d")) throw new TypeError();
   const key = createPublicKey({ key: jwk, format: "jwk" });
   const { modulusLength = 0 } = key.asymmetricKeyDetails ?? {};
-  if (key.asymmetricKeyType === "rsa" && modulusLength < MIN_RSA_BITS)
-    throw new Error("a weak key");
+  if (key.asymmetricKeyType === "rsa" && modulusLength < MIN_RSA_BITS) throw new TypeError();
   return key;
 }
 
 /** Whether the key `jwk` signed the token under its algorithm: a key that is unusable, or of another type, signed nothing. */
 export function isSignedBy(jwt: ParsedJwt, jwk: JsonWebKey): boolean {
-  const spec = ALGORITHMS[jwt.algorithm];
-  if (spec === undefined) return false;
   try {
+    // an algorithm outside the table has no spec: the catch says it signed nothing
+    const spec = ALGORITHMS[jwt.algorithm] as Algorithm;
     return verify(spec.digest, jwt.signed, spec.options(publicKeyOf(jwk)), jwt.signature);
   } catch {
     return false;

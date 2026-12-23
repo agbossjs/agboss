@@ -71,6 +71,8 @@ describe("#1626: parseJwt", () => {
       { alg: "toString" },
       { alg: "__proto__" },
       { alg: 7 },
+      { alg: ["ES256"] },
+      { alg: { toString: "ES256" } },
       { alg: null },
       {},
       { alg: "ES256", crit: ["x"] },
