@@ -2177,6 +2177,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/reflection-rollup-types.ts",
       "src/infrastructure/reflection-rollup.repository.ts",
       "src/infrastructure/sqlite/sqlite-reflection-schema.ts",
+      "src/reflection/run-facts.ts",
     ],
   ),
   ...reviewed(

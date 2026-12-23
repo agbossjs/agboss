@@ -8,6 +8,17 @@ export function reflectionShard() {
   return {
     configFile: "vitest.mutation-reflection.config.ts",
     mutate: [
+      "src/reflection/histogram.ts",
+      "src/reflection/names.ts",
+      "src/reflection/node-metrics.ts",
+      "src/reflection/anomaly-sample.ts",
+      "src/reflection/run-delta.ts",
+      "src/reflection/feedback-delta.ts",
+      "src/reflection/recorder.ts",
+      "src/reflection/summary.ts",
+      "src/reflection/service.ts",
+      "src/reflection/record-facts.ts",
+      "src/app/reflection-hook.ts",
       "src/infrastructure/reflection-rollup-merge.ts",
       "src/infrastructure/reflection-rollup-order.ts",
       "src/infrastructure/reflection-rollup-filter.ts",

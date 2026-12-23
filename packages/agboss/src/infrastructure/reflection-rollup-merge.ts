@@ -39,6 +39,25 @@ export const NO_METRICS: ReflectionBucketMetrics = {
   errorCodeCounts: {},
 };
 
+/** A node that has counted nothing. */
+export const NO_NODE: NodeRollupMetrics = {
+  visits: 0,
+  errors: 0,
+  judgeRetries: 0,
+  judgeFailures: 0,
+  maxVisitsHits: 0,
+  toolSpins: 0,
+  guardrailBlocks: 0,
+  pauseOpened: 0,
+  pauseExpiredOrAbandoned: 0,
+  toolApprovalsDeclinedOrEdited: 0,
+  inputTokens: 0,
+  cachedInputTokens: 0,
+  outputTokens: 0,
+  spendMicros: 0,
+  latencyBuckets: NO_LATENCY,
+};
+
 const addedLatency = (left: LatencyBuckets, right: LatencyBuckets): LatencyBuckets => [
   left[0] + right[0],
   left[1] + right[1],
@@ -51,7 +70,10 @@ const addedLatency = (left: LatencyBuckets, right: LatencyBuckets): LatencyBucke
   left[8] + right[8],
 ];
 
-const addedNode = (left: NodeRollupMetrics, right: NodeRollupMetrics): NodeRollupMetrics => ({
+export const addedNode = (
+  left: NodeRollupMetrics,
+  right: NodeRollupMetrics,
+): NodeRollupMetrics => ({
   visits: left.visits + right.visits,
   errors: left.errors + right.errors,
   judgeRetries: left.judgeRetries + right.judgeRetries,

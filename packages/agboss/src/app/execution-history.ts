@@ -225,7 +225,8 @@ export async function keepExecutionRecord(
   end: HistoryEnd,
 ): Promise<void> {
   const keeper = deps.executionHistory;
-  if (keeper === undefined && deps.expectations === undefined) return;
+  if (keeper === undefined && deps.expectations === undefined && deps.reflection === undefined)
+    return;
   try {
     // a checkpoint no key opens (#1401) cannot give a record: the header only, flagged (#1458: `app.stop`
     // is the escape hatch when the key is lost for good), so the execution still ends with a record
@@ -238,6 +239,12 @@ export async function keepExecutionRecord(
       await keeper.repository.save({ ...masked, ...(ended && { treeSummary: ended.summary }) });
     }
     await ended?.observe(keeper?.repository);
+    // a checkpoint no key opens has no steps to count (#1458): its run is left out of the rollups
+    const clock = keeper?.clock ?? deps.businessClock ?? deps.clock;
+    if (deps.reflection !== undefined && clock !== undefined && flag.checkpointUnreadable !== true)
+      await lazyLoad(import("./reflection-hook.js")).then(({ reflectEnded }) =>
+        reflectEnded(deps, state, values, end, clock.now()),
+      );
   } catch (error) {
     const text = `the history of execution ${state.runId} could not be saved: ${String(error)}`;
     deps.log.warn("execution-history.failed", text, {

@@ -1,0 +1,56 @@
+/** #1664: the history's save of an ended run calls the reflection recorder, even when no history is kept. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { keepExecutionRecord } from "../../src/app/execution-history.js";
+import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
+import { asFixture } from "../helpers/as-fixture.js";
+
+const reflected = vi.fn();
+let unreadable = false;
+
+vi.mock("../../src/app/checkpoint-readable.js", () => ({
+  keptValuesOf: () =>
+    Promise.resolve({ values: {}, flag: unreadable ? { checkpointUnreadable: true } : {} }),
+}));
+vi.mock("../../src/app/reflection-hook.js", () => ({
+  reflectEnded: (...args: unknown[]) => {
+    reflected(...args);
+    return Promise.resolve();
+  },
+}));
+
+const state = asFixture<never>({ tenantId: "acme", runId: "run-1" });
+const NOW = new Date("2026-12-23T10:00:07.000Z");
+const end = { status: ExecutionHistoryStatus.Finished };
+
+const depsOf = (more: object) =>
+  asFixture<never>({ clock: { now: () => NOW }, log: { warn: vi.fn() }, ...more });
+
+beforeEach(() => {
+  reflected.mockClear();
+  unreadable = false;
+});
+
+describe("keepExecutionRecord and the reflection recorder (#1664)", () => {
+  it("calls the recorder with the run's values and the instance's time, with no history kept", async () => {
+    const deps = depsOf({ reflection: {} });
+
+    await keepExecutionRecord(deps, state, end);
+
+    expect(reflected).toHaveBeenCalledTimes(1);
+    expect(reflected).toHaveBeenCalledWith(deps, state, {}, end, NOW);
+  });
+
+  it("does nothing, and reads no checkpoint, when the instance records nothing", async () => {
+    await keepExecutionRecord(depsOf({}), state, end);
+
+    expect(reflected).not.toHaveBeenCalled();
+  });
+
+  it("leaves out a run whose checkpoint no key opens: it has no steps to count", async () => {
+    unreadable = true;
+
+    await keepExecutionRecord(depsOf({ reflection: {} }), state, end);
+
+    expect(reflected).not.toHaveBeenCalled();
+  });
+});

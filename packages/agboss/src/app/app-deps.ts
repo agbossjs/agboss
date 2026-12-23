@@ -74,6 +74,7 @@ import type { GraphDeps } from "../graph/deps.js";
 import type { ReplyReaderParts } from "../channels/reply-reader.js";
 import type { PauseNoticeHub } from "../application/pause-notice-hub.js";
 import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
+import type { ReflectionRecorder } from "../reflection/recorder.js";
 
 /** Run dependencies, eval dependencies, and resources to release after the run. */
 export interface AppDeps extends AgentExecutionDeps<string> {
@@ -100,6 +101,8 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   readonly executionHistory?: ExecutionHistoryKeeper | undefined;
   /** The instance's window of ended executions and its soft limits (#1550); absent for a workflow on its own. */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** Records what an ended run adds to the reflection rollups (#1664); absent when the instance does not record. */
+  readonly reflection?: ReflectionRecorder | undefined;
   /**
    * Runs `onStop` of the components, waits for `executionsDone` (the running executions), runs
    * `onDestroy`, then closes MCP connections, tracing and the stores it opened.

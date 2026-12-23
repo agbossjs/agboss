@@ -5,8 +5,10 @@ import { HistoryError } from "../core/error-families/history-errors.js";
 import { type DtoIssue, invalidDto } from "../dto/errors.js";
 import { tenantRead } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { factsOfRecord } from "../reflection/record-facts.js";
 import type {
   ExecutionFeedbackEntry,
+  ExecutionHistoryRecord,
   ExecutionHistoryRepository,
 } from "../infrastructure/execution-history.repository.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../pii/observability-mask.js";
@@ -157,7 +159,27 @@ export async function recordFeedbackIn(
       ...(masked.comment === undefined ? {} : { comment: masked.comment }),
       ...(request.outcome === undefined ? {} : { outcome: request.outcome }),
     };
-    return history.appendFeedback(tenantId, request.executionId, entry);
+    const appended = await history.appendFeedback(tenantId, request.executionId, entry);
+    if (appended) await reflectFeedback(workflows, found, entry);
+    return appended;
+  });
+}
+
+/** Tells the reflection rollups (#1664) of a feedback that was kept; the recorder never fails the feedback. */
+async function reflectFeedback(
+  workflows: readonly BuiltApp[],
+  found: ExecutionHistoryRecord,
+  entry: ExecutionFeedbackEntry,
+): Promise<void> {
+  const own = workflows.find((workflow) => workflow.deps.config.name === found.workflow.name);
+  const reflection = own?.deps.reflection;
+  if (own === undefined || reflection === undefined) return;
+  const owner = await own.deps.turns
+    .threadOwner(found.workflow.name, found.tenantId, found.threadId)
+    .catch(() => undefined);
+  await reflection.recordFeedback(factsOfRecord(found, owner?.owner), {
+    recordedAt: new Date(entry.recordedAt),
+    score: entry.score,
   });
 }
 
