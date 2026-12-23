@@ -92,32 +92,49 @@ function passClosed(options: NextDueOptions, slot: number, until: number): Passe
   return { next: options.slots.next(latest ?? slot), passed: count + 1 };
 }
 
+/** Where a raw slot is due, when it is the one to fire. */
+interface DueHere {
+  readonly dueAt: number;
+}
+
+/** One look at a raw slot: due (now or deferred alone), what its closure passed, or nothing open up to `limit`. */
+async function lookAt(
+  options: NextDueOptions,
+  slot: number,
+  limit: number,
+): Promise<DueHere | Passed | undefined> {
+  const defers = options.policy === ScheduleCalendarPolicy.NextWorkingInstant;
+  const working =
+    options.calendar === undefined ? slot : await options.calendar.nextWorkingAt(slot);
+  if (working === slot) return { dueAt: slot };
+  if (working > limit) return undefined;
+  const found = passClosed(options, slot, defers ? working : working - 1);
+  const isAlone = found.passed === 1 && (found.next === undefined || found.next > working);
+  return defers && isAlone ? { dueAt: working } : found;
+}
+
 /** The first slot after `after` that survives the calendar; why there is none otherwise. */
 export async function nextDueSlot(
   options: NextDueOptions,
   after: number,
 ): Promise<DueSlot | NoDueSlot> {
-  const { slots, calendar, calendarSearchWindow = DEFAULT_CALENDAR_SEARCH_WINDOW } = options;
   const defers = options.policy === ScheduleCalendarPolicy.NextWorkingInstant;
-  let slot = slots.next(after);
+  let slot = options.slots.next(after);
   if (slot === undefined) return { none: "no-raw-slot" };
-  const limit = slot + calendarSearchWindow;
+  const limit = slot + (options.calendarSearchWindow ?? DEFAULT_CALENDAR_SEARCH_WINDOW);
   let left = 0;
-  const dueOf = (slotAt: number, dueAt: number): DueSlot => ({
-    slotAt,
-    dueAt,
-    skippedNonWorking: defers ? 0 : left,
-    coalesced: defers ? left : 0,
-  });
   while (slot !== undefined && slot <= limit) {
-    const working = calendar === undefined ? slot : await calendar.nextWorkingAt(slot);
-    if (working === slot) return dueOf(slot, slot);
-    if (working > limit) break; // nothing is open up to the end of the window
-    const { next, passed } = passClosed(options, slot, defers ? working : working - 1);
-    if (defers && passed === 1 && (next === undefined || next > working))
-      return dueOf(slot, working);
-    left += passed;
-    slot = next;
+    const look = await lookAt(options, slot, limit);
+    if (look === undefined) break;
+    if ("dueAt" in look)
+      return {
+        slotAt: slot,
+        dueAt: look.dueAt,
+        skippedNonWorking: defers ? 0 : left,
+        coalesced: defers ? left : 0,
+      };
+    left += look.passed;
+    slot = look.next;
   }
   return { none: "no-slot-within-window", checkedUntil: limit };
 }
