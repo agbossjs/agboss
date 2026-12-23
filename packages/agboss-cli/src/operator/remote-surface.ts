@@ -1,7 +1,7 @@
-import { Timeout } from "@agboss/core";
+import { Timeout, type ExecutionTreeQuery } from "@agboss/core";
 import { CliError } from "../cli/errors.js";
 import type { OperatorSurface } from "./operator-surface.js";
-import type { RemoteClient } from "./remote-client.js";
+import type { RemoteCall, RemoteClient } from "./remote-client.js";
 
 /**
  * The operator surface on a remote control plane (#1626): the same calls the commands make of the local one, each one
@@ -109,6 +109,13 @@ const threadCalls = (
     }),
 });
 
+/** What a root execution's tree recorded, of one kind. */
+const readOfTree = (tree: ExecutionTreeQuery, kind: "audit" | "outbound"): RemoteCall => ({
+  method: "GET",
+  path: `/executions/${encoded(tree.rootExecutionId)}/${kind}`,
+  query: { tenantId: tree.tenantId },
+});
+
 const executionCalls = (
   client: RemoteClient,
 ): Calls<
@@ -137,18 +144,8 @@ const executionCalls = (
       throw error;
     }
   },
-  getAuditLog: (tree) =>
-    client.call({
-      method: "GET",
-      path: `/executions/${encoded(tree.rootExecutionId)}/audit`,
-      query: { tenantId: tree.tenantId },
-    }),
-  getOutboundCalls: (tree) =>
-    client.call({
-      method: "GET",
-      path: `/executions/${encoded(tree.rootExecutionId)}/outbound`,
-      query: { tenantId: tree.tenantId },
-    }),
+  getAuditLog: (tree) => client.call(readOfTree(tree, "audit")),
+  getOutboundCalls: (tree) => client.call(readOfTree(tree, "outbound")),
   getPendingOutboundCalls: (query) =>
     client.call({ method: "GET", path: "/executions/pending-outbound", query: paramsOf(query) }),
   recordFeedback: (request) => {
