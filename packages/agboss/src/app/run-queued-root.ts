@@ -16,6 +16,7 @@ import { endCancelled, type CancelParts } from "./cancel-requests.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
 import { ensuredQueuedRecord } from "./queued-record.js";
+import { releasedKeyOf, type RefusedRootParts } from "./refused-root.js";
 import { openedQueuedPayload } from "./root-queue-payload.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
@@ -49,7 +50,7 @@ export interface QueuedRootParts {
   readonly deps: AppDeps;
   readonly moves: TreeMoves;
   /** What ending a root by a mark needs: its leases are the ones the root's tree is held with. */
-  readonly cancel: CancelParts;
+  readonly cancel: CancelParts & Pick<RefusedRootParts, "rootQueue">;
 }
 
 /** Runs one claimed root; `undefined` when it was handed over mid-run: the row stays `Running`, the recovery sweep continues the tree. */
@@ -170,8 +171,11 @@ async function preparedRoot(
     return { state, contexts, input, turnId: turn.id };
   } catch (error) {
     // another owner's thread is never adopted (two owners raced one id): the root is refused
-    if (error instanceof ExecutionError.ThreadOwnerMismatch) return failed;
-    throw error;
+    if (!(error instanceof ExecutionError.ThreadOwnerMismatch)) throw error;
+    // it can never run: its business key is given back (#1609), as the ingress that queued it would have
+    if (row.idempotencyKeyDigest !== undefined)
+      await releasedKeyOf({ ...parts.cancel, cancel: parts.cancel }, row);
+    return failed;
   }
 }
 

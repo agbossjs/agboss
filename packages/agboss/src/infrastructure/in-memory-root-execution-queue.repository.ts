@@ -11,6 +11,8 @@ import {
   codecBlockedIn,
   enqueuedIn,
   withdrawnOfThreadIn,
+  openOfThreadIn,
+  releasedKeyIn,
   withdrawnRootIn,
 } from "./in-memory-root-queue-ops.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
@@ -160,6 +162,16 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     return stepOf(() =>
       withdrawnRootIn(this.database, this.clock.now(), { tenantId, executionId }),
     );
+  }
+
+  findOpenByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => openOfThreadIn(this.database, { tenantId, threadId }));
+  }
+
+  releaseKey(tenantId: string, executionId: string): Promise<void> {
+    return stepOf(() => {
+      releasedKeyIn(this.database, { tenantId, executionId });
+    });
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {

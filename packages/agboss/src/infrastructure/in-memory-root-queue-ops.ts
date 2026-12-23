@@ -98,6 +98,30 @@ export const withdrawnOfThreadIn = (
     )
     .map((root) => withdrawnRow(database, now, root));
 
+/** The roots of a thread that are not over: `Queued` and `Running`. */
+export const openOfThreadIn = (
+  database: InMemoryDatabase,
+  thread: { readonly tenantId: string; readonly threadId: string },
+): readonly QueuedRootExecution[] =>
+  [...database.rootQueue.values()].filter(
+    (root) =>
+      root.tenantId === thread.tenantId &&
+      root.threadId === thread.threadId &&
+      (root.status === ExecutionRecordStatus.Queued ||
+        root.status === ExecutionRecordStatus.Running),
+  );
+
+/** The business key taken from a root that is not erased: its row replays nothing. */
+export function releasedKeyIn(
+  database: InMemoryDatabase,
+  root: { readonly tenantId: string; readonly executionId: string },
+): void {
+  const key = treeKeyOf(root.tenantId, root.executionId);
+  const stored = database.rootQueue.get(key);
+  if (stored !== undefined && stored.erased !== true)
+    database.rootQueue.set(key, withoutKey(stored));
+}
+
 /** One queued root, withdrawn; `true` when this call did. */
 export function withdrawnRootIn(
   database: InMemoryDatabase,

@@ -26,6 +26,7 @@ export default defineConfig({
       "tests/app/ingress-controls.test.ts",
       "tests/app/cancel-tree-units.test.ts",
       "tests/app/cancel-queued-units.test.ts",
+      "tests/app/cancel-claimed-roots.test.ts",
       "tests/app/cancel-queued-codec.test.ts",
       "tests/app/root-worker-undecodable.test.ts",
       "tests/infrastructure/root-claim-codecs.test.ts",

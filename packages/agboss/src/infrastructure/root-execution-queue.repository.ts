@@ -142,6 +142,20 @@ export abstract class RootExecutionQueueRepository {
   ): Promise<readonly QueuedRootExecution[]>;
   /** `withdrawQueuedByThread` for one root; `true` when this call withdrew it. */
   abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+  /**
+   * The roots of a thread that are not over, `Queued` and `Running` rows, in one read (#1609): what a cancel asks after
+   * `withdrawQueuedByThread`. One read, so a row a sweep puts back or a worker claims meanwhile is in it either way.
+   */
+  abstract findOpenByThread(
+    tenantId: string,
+    threadId: string,
+  ): Promise<readonly QueuedRootExecution[]>;
+  /**
+   * Takes the business key from a root, whatever its status (#1609): the row stays as it is and replays nothing any more, so the
+   * key is free for the next `enqueue` — as a key that ran out. For a root that was refused and can never run; idempotent, a
+   * root that is not kept or holds no key is a no-op, and an erased one (its tombstone refuses the key) keeps it.
+   */
+  abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
   /** Releases unstarted `targetBuildId`-pinned roots back to `NULL` (and drops queued shadow forks) when `#1665` aborts an experiment. */
   abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */
