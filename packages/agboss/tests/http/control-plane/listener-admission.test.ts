@@ -23,6 +23,11 @@ import {
 } from "./listener-fixture.js";
 
 let served: Served | undefined;
+/** The server of the test, for a call made in a closure. */
+const running = (): Served => {
+  if (served === undefined) throw new Error("no server is running");
+  return served;
+};
 afterEach(async () => {
   await served?.stop();
   served = undefined;
@@ -282,15 +287,13 @@ describe("#1626: the limits of the rate limit", () => {
   it("takes the tokens before the authenticator is asked: parallel tries cannot overshoot", async () => {
     const tries = { count: 0 };
     served = await strangers(fakeApp(), tries, { burst: 3, perSecond: 0.001 });
-    const answers = await Promise.all(
-      Array.from({ length: 12 }, () => get(served as Served, GET, "bad")),
-    );
+    const answers = await Promise.all(Array.from({ length: 12 }, () => get(running(), GET, "bad")));
     const statuses = answers.map((answer) => answer.status);
     expect(statuses.filter((status) => status === 401)).toHaveLength(3);
     expect(statuses.filter((status) => status === 429)).toHaveLength(9);
     expect(tries.count).toBe(3);
     const guesses = await Promise.all(
-      Array.from({ length: 40 }, (_, index) => get(served as Served, GET, `g${String(index)}`)),
+      Array.from({ length: 40 }, (_, index) => get(running(), GET, `g${String(index)}`)),
     );
     expect(guesses.filter((answer) => answer.status === 401)).toHaveLength(27);
   });
@@ -299,7 +302,7 @@ describe("#1626: the limits of the rate limit", () => {
     const clientAddress = (req: IncomingMessage) => String(req.headers["x-client"]);
     const tries = { count: 0 };
     served = await strangers(fakeApp(), tries, { burst: 1, perSecond: 0.001 }, { clientAddress });
-    const from = (who: string) => get(served as Served, GET, "bad", { "x-client": who });
+    const from = (who: string) => get(running(), GET, "bad", { "x-client": who });
     expect([(await from("a")).status, (await from("a")).status, (await from("b")).status]).toEqual([
       401, 429, 401,
     ]);
@@ -373,9 +376,7 @@ describe("#1626: the limits of the rate limit", () => {
     expect((await get(served, GET, "t")).status).toBe(200);
     asked = 0;
     revoked = true;
-    const answers = await Promise.all(
-      Array.from({ length: 40 }, () => get(served as Served, GET, "t")),
-    );
+    const answers = await Promise.all(Array.from({ length: 40 }, () => get(running(), GET, "t")));
     const statuses = answers.map((answer) => answer.status);
     // the pair's own bucket holds ten (ten times the burst); the rest are 429 whatever the authenticator would say
     expect(asked).toBeLessThanOrEqual(11);
@@ -436,7 +437,7 @@ describe("#1626: the limits of the rate limit", () => {
     const tries = { count: 0 };
     const credentialKey = (req: IncomingMessage) => req.headers["x-api-key"] as string | undefined;
     served = await strangers(fakeApp(), tries, { burst: 1, perSecond: 0.001 }, { credentialKey });
-    const withKey = (key: string) => get(served as Served, GET, undefined, { "x-api-key": key });
+    const withKey = (key: string) => get(running(), GET, undefined, { "x-api-key": key });
     expect([
       (await withKey("k")).status,
       (await withKey("k")).status,
@@ -459,6 +460,24 @@ describe("#1626: the limits of the rate limit", () => {
     expect(warned({ rateLimit: { burst: 1, perSecond: 1 } })).toBe(1);
     expect(warned({ rateLimit: { burst: 1, perSecond: 1 }, clientAddress: () => "a" })).toBe(0);
     expect(warned({})).toBe(0);
+  });
+
+  it("gives a try back when the authenticator could not judge it: an outage of the issuer does not lock a caller out", async () => {
+    let isDown = true;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => {
+        if (isDown) throw new Error("issuer down");
+        return ControlPlaneAuthResult.authenticated({
+          actor: { id: "a" },
+          roles: new Set(["viewer"]),
+          allowedTenants: "all",
+        });
+      },
+    };
+    served = await serve(fakeApp(), { authenticator, rateLimit: { burst: 1, perSecond: 0.001 } });
+    for (let call = 0; call < 12; call += 1) expect((await get(served, GET, "t")).status).toBe(500);
+    isDown = false;
+    expect((await get(served, GET, "t")).status).toBe(200);
   });
 
   it("counts a request that names no credential, and a refusal of a known caller", async () => {

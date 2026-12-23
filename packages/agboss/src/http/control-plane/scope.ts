@@ -17,7 +17,7 @@ const reached = new WeakMap<object, string>();
 export const reachedTenantOf = (response: object): string | undefined => reached.get(response);
 
 /** The tenant of the request (`?tenantId=`, else `"default"`), which the caller's tenants must reach: else `403`. */
-export function tenantOf(context: RouteContext, named: string | undefined = undefined): string {
+export function tenantOf(context: RouteContext, named?: string): string {
   const tenantId = named ?? context.query.get("tenantId") ?? DEFAULT_TENANT;
   // a tenant id is a key's text: what is none never reaches a log line or a store
   if (keyTextRuleOf(tenantId) !== undefined)

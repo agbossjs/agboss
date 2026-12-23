@@ -1,5 +1,5 @@
 import { recordOptionKeys } from "../../components/option-keys.js";
-import { CONTROL_PLANE_AUTHENTICATOR_KEYS } from "../../components/option-lists/infrastructure.js";
+import { CONTROL_PLANE_AUTHENTICATOR_KEYS } from "../../components/option-lists/http.js";
 import type { Class, ResolvedAll, Token } from "../../components/injection.js";
 import { componentOf, recordComponent } from "../../components/metadata.js";
 import { resolvedName } from "../../flow/names.js";

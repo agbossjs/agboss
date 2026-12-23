@@ -792,7 +792,7 @@ export function compareEvalSuiteWith(application: Class, suite: Class, options: 
 export const completedStatusOf: (finish: string, output: unknown, spentUsd: Usd, spentTokens?: number) => A2ATaskStatus;
 
 // @public
-export const COMPONENT_DECORATORS: readonly ["Application", "Workflow", "WorkflowStart", "WorkflowFinish", "Agent", "Injectable", "Tool", "Action", "Router", "Channel", "ToolApproval", "ExternalTask", "ChannelSelector", "ChannelInterpreter", "ChannelListener", "HttpAuthenticator", "Mesh", "FilePolicy", "InputGuardrail", "OutputGuardrail", "ToolInterceptor", "PiiPolicy", "Judge", "Arbiter", "Memory", "Budget", "HealthCheck", "Observer", "WorkingCalendar", "DatabaseStorage", "ClusterStorage", "ObjectStorage", "ModelProvider", "McpServer", "McpEndpoint", "Rag", "RagReranker", "A2AAgent", "A2AEndpoint", "EvalSuite"];
+export const COMPONENT_DECORATORS: readonly ["Application", "Workflow", "WorkflowStart", "WorkflowFinish", "Agent", "Injectable", "Tool", "Action", "Router", "Channel", "ToolApproval", "ExternalTask", "ChannelSelector", "ChannelInterpreter", "ChannelListener", "HttpAuthenticator", "ControlPlaneAuthenticator", "Mesh", "FilePolicy", "InputGuardrail", "OutputGuardrail", "ToolInterceptor", "PiiPolicy", "Judge", "Arbiter", "Memory", "Budget", "HealthCheck", "Observer", "WorkingCalendar", "DatabaseStorage", "ClusterStorage", "ObjectStorage", "ModelProvider", "McpServer", "McpEndpoint", "Rag", "RagReranker", "A2AAgent", "A2AEndpoint", "EvalSuite"];
 
 // @public
 export type ComponentDecoratorName = (typeof COMPONENT_DECORATORS)[number];

@@ -5,8 +5,6 @@ import type {
   EvalNodeSuiteOptions,
   EvalSuiteOptions,
 } from "../../eval/suite/eval-suite.decorator.js";
-import type { ControlPlaneAuthenticatorOptions } from "../../http/control-plane/authenticator.decorator.js";
-import type { HttpAuthenticatorOptions } from "../../http/http-authenticator.js";
 import type { McpEndpointOptions } from "../../mcp/mcp-endpoint.decorator.js";
 import type { MeshOptions } from "../../mesh/mesh.decorator.js";
 import type { ModelProviderOptions } from "../../models/model-provider.decorator.js";
@@ -153,19 +151,6 @@ export const MESH_KEYS = optionKeys<MeshOptions>()([
   "envelopeTtl",
   "maxClockSkew",
   "peers",
-]);
-
-export const HTTP_AUTHENTICATOR_KEYS = optionKeys<HttpAuthenticatorOptions>()([
-  "name",
-  "description",
-  "schemes",
-  "deps",
-]);
-
-export const CONTROL_PLANE_AUTHENTICATOR_KEYS = optionKeys<ControlPlaneAuthenticatorOptions>()([
-  "name",
-  "description",
-  "deps",
 ]);
 
 export const DATABASE_STORAGE_KEYS = optionKeys<DatabaseStorageOptions>()([

@@ -389,8 +389,8 @@ const service = new StaticBearerControlPlaneAuthenticator({
 The roles add up capabilities: a `viewer` reads (pauses without their ids); an `operator` also answers pauses, steers threads, lifts
 holds and sees pause ids; an `eraser` reads and erases and never operates; an `admin` holds all of them. A token that names no
 role or no tenant is `403`; one that is not valid is `401` with one answer for every cause, so a prober learns nothing of the
-token. An OIDC token is checked for `iss`, `aud`, `exp` (required), `nbf`, within `clockTolerance` (30 s) on the application's clock;
-only asymmetric algorithms verify (RS256/384/512, PS256, ES256/384, EdDSA). The issuer's keys are cached for 15 minutes and renewed
+token. An OIDC token is checked for `iss`, `aud`, `exp` (required), `nbf`, within `clockTolerance` (30 s, at most 5 minutes) on the application's clock;
+only asymmetric algorithms verify (RS256/384/512, PS256, ES256/384, EdDSA). The issuer's keys are cached for 15 minutes (`jwksCacheTtl`, at most 24 hours) and renewed
 at most once in ten seconds when a token names a key they do not hold; an issuer that cannot be read answers `500`, not `401`.
 
 ### Serving it
@@ -428,7 +428,9 @@ The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` 
 `/executions/stats`, `/executions/pending-outbound`, `/executions/:id`, `/executions/:id/audit`, `/executions/:id/outbound`,
 `/executions/:id/stream` (server-sent events) and `/snapshots` (a caller of every tenant). A request names its tenant with
 `?tenantId=` (`default` when it names none) or `?allTenants=true`, and a tenant the caller's token does not reach is `403
-control.tenant-forbidden`. A parameter a route does not take is `400`. Every answer is `{ "ok": true, "data": … }` or
+control.tenant-forbidden`. A parameter a route does not take is `400`,
+and so is a request target that is not a plain path (`//`, a dot segment, an absolute URL: `control.target-invalid`). Every JSON answer is
+`Cache-Control: no-store` and `{ "ok": true, "data": … }` or
 `{ "ok": false, "error": { "code", "message" } }`; the message is the plane's own fixed text. A client that was told `--actor` sends it
 as `X-AGBoss-Expected-Actor`; when it is not the authenticated principal the request is `403 control.actor-mismatch` and nothing runs.
 

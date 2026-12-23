@@ -1,13 +1,14 @@
-import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   ControlPlaneAuthKind,
   isControlPlaneAuthResult,
+  type RejectedControlPlaneResult,
   type ControlPlaneAuthenticatorHandler,
 } from "./auth-result.js";
 import { sendError } from "./refusal.js";
 import type { KnownCallers } from "./known-callers.js";
 import type { TokenBuckets } from "./rate-limit.js";
+import { reserved, type Reservation, type TryLimits } from "./tries.js";
 import type { ControlPlanePrincipal } from "./types.js";
 
 /** The header a client sends when its user typed `--actor`: the identity it expects to act as. */
@@ -43,76 +44,69 @@ export interface Admission {
   readonly onError: ((error: unknown, req: IncomingMessage) => void) | undefined;
 }
 
-/** The buckets a stranger's tries are counted in: one per (address, credential), and one per address with a higher ceiling. */
-export interface TryLimits {
-  readonly credential: TokenBuckets;
-  readonly address: TokenBuckets;
-  /** One per known (address, credential): finite, at the address's rate, and what caps the tries in flight on a pair. */
-  readonly known: TokenBuckets;
-}
+const sendLimited = (res: ServerResponse, wait: number): void => {
+  sendError(res, 429, "control.rate-limited", "too many requests", { "retry-after": String(wait) });
+};
 
-/** What the address's ceiling is, times the credential's: a few credentials of one office, not a table of guesses. */
-export const ADDRESS_CEILING_FACTOR = 10;
-
-/** What a try took, to give back to a caller who turns out to be known. */
-interface Reservation {
-  readonly refund: () => void;
-  /** The try was refused: a known pair is charged as a stranger's try now, and forgotten. */
-  readonly refused: () => void;
-  /** The pair of this try, to remember once the caller is accepted. */
-  readonly pair: string | undefined;
-}
-
-/**
- * Takes a token of the credential's bucket (a request with a credential) and one of the address's before anything is
- * judged, in the same turn — so parallel tries cannot overshoot either — and gives both back when the caller turns out to be
- * known. A refused try keeps them: a guess costs. A pair accepted lately has a finite bucket of its own (what caps its tries in flight); a refusal on that path charges the credential and the address as a stranger's try and forgets the pair. `wait` is the seconds until the
- * next token when a bucket is empty (nothing is taken).
- */
-function reserved(
+/** What the authenticator says of the request; a throw, told to the host, is no answer. */
+async function judged(
   admission: Admission,
   req: IncomingMessage,
-): Reservation | { readonly wait: number } | undefined {
-  const limits = admission.tries;
-  if (limits === undefined) return undefined;
-  const address = admission.clientAddress(req);
-  const offered = admission.credentialKey(req);
-  const pair =
-    offered === undefined
-      ? undefined
-      : `${address}\0${createHash("sha256").update(offered).digest("hex")}`;
-  if (pair !== undefined && admission.known?.has(pair) === true) {
-    const crowded = limits.known.take(pair);
-    if (crowded !== undefined) return { wait: crowded };
-    return {
-      pair,
-      refund: () => {
-        limits.known.refund(pair);
-      },
-      refused: () => {
-        limits.known.refund(pair);
-        limits.credential.take(pair);
-        limits.address.take(address);
-        admission.known?.forget(pair);
-      },
-    };
+  operation: string,
+): Promise<unknown> {
+  try {
+    return await admission.authenticator.authenticate({ http: req, operation });
+  } catch (error) {
+    notifyHost(admission.onError, error, req);
+    return undefined;
   }
-  const own = pair === undefined ? undefined : limits.credential.take(pair);
-  if (own !== undefined) return { wait: own };
-  const shared = limits.address.take(address);
-  if (shared !== undefined) {
-    if (pair !== undefined) limits.credential.refund(pair);
-    return { wait: shared };
+}
+
+/** Answers a caller the authenticator does not vouch for: `401` with its challenge, or `403`. */
+function sendRefused(res: ServerResponse, answer: RejectedControlPlaneResult): void {
+  if (answer.kind === ControlPlaneAuthKind.Forbidden) {
+    sendError(res, 403, "control.forbidden", answer.reason);
+    return;
   }
-  return {
-    pair,
-    refund: () => {
-      if (pair !== undefined) limits.credential.refund(pair);
-      limits.address.refund(address);
-    },
-    // a stranger's try keeps its tokens
-    refused: () => undefined,
-  };
+  sendError(
+    res,
+    401,
+    "control.unauthenticated",
+    answer.reason,
+    answer.challenge === undefined ? {} : { "www-authenticate": answer.challenge },
+  );
+}
+
+/** Whether the principal is who the client expects to act as, when it says so. */
+function isExpected(req: IncomingMessage, { actor }: ControlPlanePrincipal): boolean {
+  const id = req.headers[EXPECTED_ACTOR_HEADER];
+  const orgId = req.headers[EXPECTED_ORG_HEADER];
+  return (id === undefined || id === actor.id) && (orgId === undefined || orgId === actor.orgId);
+}
+
+/** The caller the authenticator vouches for, its try settled; `undefined` once the request is answered. */
+async function vouchedFor(
+  admission: Admission,
+  tried: Reservation | undefined,
+  req: IncomingMessage,
+  res: ServerResponse,
+  operation: string,
+): Promise<ControlPlanePrincipal | undefined> {
+  const answer = await judged(admission, req, operation);
+  if (!isControlPlaneAuthResult(answer)) {
+    // nobody was judged: an outage of the issuer costs a caller nothing
+    tried?.refund();
+    sendError(res, 500, "control.authentication-failed", "the caller could not be resolved");
+    return undefined;
+  }
+  if (answer.kind !== ControlPlaneAuthKind.Authenticated) {
+    tried?.refused();
+    sendRefused(res, answer);
+    return undefined;
+  }
+  tried?.refund();
+  if (tried?.pair !== undefined) admission.known?.remember(tried.pair);
+  return answer.principal;
 }
 
 /**
@@ -129,47 +123,17 @@ export async function admitted(
 ): Promise<ControlPlanePrincipal | undefined> {
   const tried = reserved(admission, req);
   if (tried !== undefined && "wait" in tried) {
-    sendError(res, 429, "control.rate-limited", "too many requests", {
-      "retry-after": String(tried.wait),
-    });
+    sendLimited(res, tried.wait);
     return undefined;
   }
-  let answer: unknown;
-  try {
-    answer = await admission.authenticator.authenticate({ http: req, operation });
-  } catch (error) {
-    notifyHost(admission.onError, error, req);
-  }
-  if (!isControlPlaneAuthResult(answer)) {
-    sendError(res, 500, "control.authentication-failed", "the caller could not be resolved");
-    return undefined;
-  }
-  if (answer.kind !== ControlPlaneAuthKind.Authenticated) tried?.refused();
-  if (answer.kind !== ControlPlaneAuthKind.Authenticated) {
-    const challenge: Record<string, string> =
-      answer.challenge === undefined ? {} : { "www-authenticate": answer.challenge };
-    if (answer.kind === ControlPlaneAuthKind.Unauthenticated)
-      sendError(res, 401, "control.unauthenticated", answer.reason, challenge);
-    else sendError(res, 403, "control.forbidden", answer.reason);
-    return undefined;
-  }
-  tried?.refund();
-  if (tried?.pair !== undefined) admission.known?.remember(tried.pair);
-  const { principal } = answer;
-  const expected = req.headers[EXPECTED_ACTOR_HEADER];
-  const expectedOrg = req.headers[EXPECTED_ORG_HEADER];
-  if (
-    (expected !== undefined && expected !== principal.actor.id) ||
-    (expectedOrg !== undefined && expectedOrg !== principal.actor.orgId)
-  ) {
+  const principal = await vouchedFor(admission, tried, req, res, operation);
+  if (principal === undefined) return undefined;
+  if (!isExpected(req, principal)) {
     sendError(res, 403, "control.actor-mismatch", "authenticated principal does not match --actor");
     return undefined;
   }
   const wait = admission.buckets?.take(principal.rateLimitKey ?? principal.actor.id);
-  if (wait !== undefined) {
-    const headers = { "retry-after": String(wait) };
-    sendError(res, 429, "control.rate-limited", "too many requests", headers);
-    return undefined;
-  }
-  return principal;
+  if (wait === undefined) return principal;
+  sendLimited(res, wait);
+  return undefined;
 }
