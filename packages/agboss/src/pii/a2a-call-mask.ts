@@ -9,6 +9,7 @@ import {
   HIDDEN_ERROR_TEXT,
   hiddenByName,
   holdsNamed,
+  nameKeyOf,
   recordNamesOf,
   type SummaryOf,
   type RecordNamesDeps,
@@ -41,7 +42,7 @@ function summaryFieldsOf(dtos: ReadonlyMap<string, DtoClass>): ReadonlyMap<strin
     if (seen.has(dto)) return;
     seen.add(dto);
     for (const field of fieldsOf(dto)) {
-      if (field.settings.observability === "summary") fields.set(field.name, field);
+      if (field.settings.observability === "summary") fields.set(nameKeyOf(field.name), field);
       if (field.element?.kind === "dto") visit(field.element.dto);
     }
   };

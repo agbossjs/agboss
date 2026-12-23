@@ -16,7 +16,10 @@ import { isSameAction, PiiAction, type MaskingPiiAction } from "./actions.js";
  * that has the name of a `sensitive` one is hidden wherever it stands: more is hidden than declared, never less.
  */
 
-/** What hides each sensitive field, by the field's name. */
+/** The form every name is kept and looked up under: a letter and its accent are one name however they are written. */
+export const nameKeyOf = (name: string): string => name.normalize();
+
+/** What hides each sensitive field, by the field's name (`nameKeyOf`). */
 export type SensitiveNames = ReadonlyMap<string, MaskingPiiAction>;
 
 /** The DTOs of a workflow's tools: an agent's `@Tool` input and output. */
@@ -42,7 +45,8 @@ export function sensitiveNamesOf(dtos: Iterable<DtoClass>): SensitiveNames {
     seen.add(dto);
     for (const { name, settings, element } of fieldsOf(dto)) {
       const action = settings.sensitive;
-      if (action !== undefined) names.set(name, strongerOf(names.get(name), action));
+      if (action !== undefined)
+        names.set(nameKeyOf(name), strongerOf(names.get(nameKeyOf(name)), action));
       if (element?.kind === "dto") visit(element.dto);
     }
   };
@@ -77,25 +81,31 @@ export function recordNamesOf({ graph, contexts }: RecordNamesDeps): SensitiveNa
 /** What a text that is no JSON shows when a sensitive field's name occurs in it: nothing of it. */
 export const HIDDEN_TEXT = "<hidden: it may hold a sensitive field>";
 
+/** The longest text that is read; a longer one is hidden whole. */
+const MAX_TEXT_LENGTH = 1_048_576;
+
 /** How many JSON texts, one inside the other, are read; one deeper is a text like any other. */
 const MAX_NESTED_TEXTS = 8;
 
 /** The object, list or text that `text` is the JSON of, as a whole. */
 function dataIn(text: string, depth: number): { readonly value: unknown } | undefined {
-  if (depth >= MAX_NESTED_TEXTS || !/^\s*["[{]/u.test(text)) return undefined;
+  if (depth >= MAX_NESTED_TEXTS || text.length > MAX_TEXT_LENGTH || !/^\s*["[{]/u.test(text))
+    return undefined;
   return parsedJson(text);
 }
 
-/** `text` with its `\\u0063` escapes, however often escaped, as the letters they are. */
+/** `text` with its `\\u0063` escapes, however often escaped, as the letters they are. A match starts a run of backslashes. */
 const unescaped = (text: string): string =>
-  text
-    .replace(/\\+u([\da-f]{4})/giu, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
-    .normalize();
+  text.replace(/(?<!\\)\\+u([\da-f]{4})/giu, (_, code: string) =>
+    String.fromCharCode(parseInt(code, 16)),
+  );
 
-/** Whether one of `names` occurs in `text`, as a key, in a sentence or inside another word (fails closed). */
+/** Whether one of `names` occurs in `text`, as a key, in a sentence or inside another word, or it is too long to tell. */
 function namesOne(names: SensitiveNames, text: string): boolean {
-  const plain = unescaped(text);
-  return [...names.keys()].some((name) => plain.includes(name.normalize()));
+  if (names.size === 0) return false;
+  if (text.length > MAX_TEXT_LENGTH) return true;
+  const plain = nameKeyOf(unescaped(text));
+  return [...names.keys()].some((name) => plain.includes(name));
 }
 
 /** A field that is no `sensitive` one but is kept as its summary (#1689), given its value with the sensitive fields below hidden. */
@@ -113,14 +123,14 @@ interface NamesWalk {
 
 function hiddenField(walk: NamesWalk, name: string, item: unknown): unknown {
   if (item === null || item === undefined) return item;
-  const action = walk.names.get(name);
+  const action = walk.names.get(nameKeyOf(name));
   if (action !== undefined)
     return walk.mask(
       action,
       fieldLabelOf(name),
       typeof item === "string" ? item : JSON.stringify(item),
     );
-  const summary = walk.summaryOf(name);
+  const summary = walk.summaryOf(nameKeyOf(name));
   // a summary tells nothing of a value a mask hides: it is made of what the display mask leaves
   return summary === undefined
     ? hiddenIn(walk, item)
@@ -128,12 +138,12 @@ function hiddenField(walk: NamesWalk, name: string, item: unknown): unknown {
 }
 
 function hiddenText(walk: NamesWalk, text: string): string {
+  const isNamed = namesOne(walk.names, text);
   const data = dataIn(text, walk.depth);
-  if (data === undefined) return namesOne(walk.names, text) ? HIDDEN_TEXT : text;
-  const inner = hiddenIn({ ...walk, depth: walk.depth + 1 }, data.value);
-  // a text with nothing to hide keeps its own spelling
-  const shown = JSON.stringify(inner);
-  return shown === JSON.stringify(data.value) ? text : shown;
+  if (data === undefined) return isNamed ? HIDDEN_TEXT : text;
+  const shown = JSON.stringify(hiddenIn({ ...walk, depth: walk.depth + 1 }, data.value));
+  // written again when a name is in it: of a key given twice parsing keeps the last, and the text holds both
+  return isNamed || shown !== JSON.stringify(data.value) ? shown : text;
 }
 
 function hiddenIn(walk: NamesWalk, value: unknown): unknown {
@@ -161,17 +171,16 @@ export const hiddenByName = (
   summaryOf: SummaryOf = NO_SUMMARY,
 ): unknown => hiddenIn({ names, mask, summaryOf, depth: 0 }, value);
 
-/** Whether `value` holds a field of `names` with a value, or a text that has such a name in it: what an error may quote. */
-export function holdsNamed(names: SensitiveNames, value: unknown, depth = 0): boolean {
-  if (typeof value === "string") {
-    const data = dataIn(value, depth);
-    return data === undefined ? namesOne(names, value) : holdsNamed(names, data.value, depth + 1);
-  }
-  if (Array.isArray(value)) return value.some((item: unknown) => holdsNamed(names, item, depth));
+/** Whether `value` holds a field of `names` with a value, or a text with such a name in it: what an error may quote. */
+export function holdsNamed(names: SensitiveNames, value: unknown): boolean {
+  if (typeof value === "string") return namesOne(names, value);
+  if (Array.isArray(value)) return value.some((item: unknown) => holdsNamed(names, item));
   if (typeof value !== "object" || value === null) return false;
   return Object.entries(value).some(
     ([name, item]: [string, unknown]) =>
-      item !== null && item !== undefined && (names.has(name) || holdsNamed(names, item, depth)),
+      item !== null &&
+      item !== undefined &&
+      (names.has(nameKeyOf(name)) || holdsNamed(names, item)),
   );
 }
 
