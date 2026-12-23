@@ -199,8 +199,16 @@ export class PiiPolicySet {
         });
   }
 
-  /** Every policy's findings in `text`, applied; new tokens made against `known`. */
-  async mask(text: string, known: PiiTokenMap, mode: DetectionMode): Promise<MaskedSearch> {
+  /**
+   * Every policy's findings in `text`, applied; new tokens made against `known` — or, `isPlaceholder`,
+   * none: a value to tokenize is its kind's placeholder (#1713, what an embedding reads).
+   */
+  async mask(
+    text: string,
+    known: PiiTokenMap,
+    mode: DetectionMode,
+    isPlaceholder = false,
+  ): Promise<MaskedSearch> {
     // an empty text is searched by nobody: no model detector is asked, so nothing is spent
     if (text === "") return { masked: { text, tokens: {}, blocked: [] }, usage: [] };
     const searches = await Promise.all(this.policies.map((policy) => policy.find(text, mode)));
@@ -209,7 +217,7 @@ export class PiiPolicySet {
       ...valueFindings(text, this.values, this.fieldKey, this.previous.fieldKey),
     ];
     return {
-      masked: maskedText(text, withoutOverlaps(findings), known),
+      masked: maskedText(text, withoutOverlaps(findings), known, isPlaceholder),
       usage: searches.flatMap((search) => search.usage),
     };
   }

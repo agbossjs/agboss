@@ -214,6 +214,7 @@ function siteOf(options: SiteOptions = {}): UndoSite {
     container: { get: () => instance as never },
     components: new Map(),
     observer: options.observer,
+    run: {},
     execution: {
       executionId: "root-1",
       threadId: "thread-1",

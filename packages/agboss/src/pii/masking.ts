@@ -56,9 +56,12 @@ function replacementOf(
   finding: PiiFinding,
   value: string,
   known: Record<string, string>,
+  isPlaceholder: boolean,
 ): { readonly text: string; readonly token?: string } {
   switch (finding.action.kind) {
+    // #1713: a text that must mask the same way in every run (what an embedding reads) holds no token
     case PiiActionKind.Tokenize: {
+      if (isPlaceholder) return { text: kindPlaceholder(finding.label) };
       const token = tokenOf(finding.label, value, finding.key, known, finding.previousKey);
       return { text: token, token };
     }
@@ -70,11 +73,15 @@ function replacementOf(
   }
 }
 
-/** Applies the findings (already without overlaps) to the text, right to left. */
+/**
+ * Applies the findings (already without overlaps) to the text, right to left. `isPlaceholder`: a value
+ * to tokenize is its kind's placeholder instead (`<email>`, #1713) — no token, the same in every run.
+ */
 export function maskedText(
   text: string,
   findings: readonly PiiFinding[],
   known: PiiTokenMap,
+  isPlaceholder = false,
 ): MaskedText {
   const tokens: Record<string, string> = {};
   const all: Record<string, string> = { ...known };
@@ -82,7 +89,7 @@ export function maskedText(
   let masked = text;
   for (const finding of [...findings].sort((first, second) => second.start - first.start)) {
     const value = text.slice(finding.start, finding.end);
-    const replacement = replacementOf(finding, value, all);
+    const replacement = replacementOf(finding, value, all, isPlaceholder);
     if (replacement.token !== undefined) {
       tokens[replacement.token] = value;
       all[replacement.token] = value;
