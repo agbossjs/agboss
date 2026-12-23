@@ -173,7 +173,9 @@ every duty; `split` is an `ingress` and a `worker` ([above](#an-ingress-and-a-wo
 worker keeps its CPU. Unless the database is SQLite, a one-shot Job (or task) `agboss db migrate --online-only` is written to run before the
 rollout ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)); the Kubernetes Job is named for its release (the version and a digest of
 it and the image: a Job cannot be changed, so the last release's would refuse this one) and is deleted a day after it ran. The files are the same
-bytes on every run. The containers' environment — the database's settings, the keys — is yours to add.
+bytes on every run. Yours to add: the containers' environment (the database's settings, the keys); a `securityContext` with an `fsGroup` when the image is
+not run by root and writes a volume; `executionRoleArn` on ECS for a private image. The image needs an `ENTRYPOINT` that takes `--role`, since `args` replaces its
+`CMD`, and `agboss` on its `PATH` for the migration.
 
 **SQLite** is a file of one instance, and losing it loses the leases and the fenced effects: on Kubernetes the generator writes a
 `PersistentVolumeClaim` (1 Gi, `ReadWriteOnce`), mounts it where the file is (the folder of an absolute path, or `/data` with the variable that names
@@ -198,7 +200,7 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.sqlite-rolling-update` | R2: a SQLite `Deployment` that is not `Recreate` runs two pods at each update |
 | `deploy.request-billing-on-worker` | R1: a Cloud Run `worker` / `all` whose CPU is throttled outside a request |
 | `deploy.scale-to-zero-without-app-flag` | a `worker` / `all` that may be at zero without `deployment.scaleToZero` |
-| `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most, with the migration's or those of the pods an update adds (`maxSurge`), reach `max_connections`; the extra instances of a Cloud Run or ECS rollout are not in a manifest: leave them a margin |
+| `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most, with the migration's or those of the pods an update adds (`maxSurge`), reach `max_connections`; the extra instances of a Cloud Run or ECS rollout are not in a manifest: leave them a margin, and one for what a store opens beside its pool (the listener of PostgreSQL, one connection more for MySQL) |
 | `deploy.manifest-unreadable`, `deploy.field-unreadable` | a file that is no valid YAML 1.2 or JSON (a key given twice too); a value that proves nothing (`replicas: "5"`, a placeholder) |
 | `deploy.no-workload` | nothing that serves in the manifests: a migration Job alone is no deployment |
 | `deploy.sqlite-path-relative` | R2: the SQLite path is relative and the manifest says no `workingDir` |
