@@ -5,7 +5,10 @@
 import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
-import { CompressingCheckpointSaver } from "../../src/app/compressing-checkpointer.js";
+import {
+  CompressingCheckpointSaver,
+  unwrappedSaverOf,
+} from "../../src/app/compressing-checkpointer.js";
 import { bytes } from "../../src/units/index.js";
 import { emptyCheckpoint, type RunnableConfig } from "../../src/langchain-adapter/index.js";
 import { SealingCheckpointSaver } from "../../src/app/sealed-checkpointer.js";
@@ -37,8 +40,10 @@ describe("#1401: sealedInfrastructureOf", () => {
       assembledWith("secret"),
     );
 
-    // nothing is sealed or compressed: the checkpointer and the rest are the very ones
-    expect(out.checkpointer).toBe(infrastructure.checkpointer);
+    // nothing is sealed: the checkpointer only reads what an earlier configuration compressed, over the very one
+    expect(out.checkpointer).toBeInstanceOf(CompressingCheckpointSaver);
+    expect(out.checkpointer).not.toBeInstanceOf(SealingCheckpointSaver);
+    expect(unwrappedSaverOf(out.checkpointer)).toBe(infrastructure.checkpointer);
     expect(out.steerSeal).toBeUndefined();
     expect(asFixture<{ other: string }>(out).other).toBe("kept");
   });
@@ -53,7 +58,8 @@ describe("#1401: sealedInfrastructureOf", () => {
     ]) {
       const out = sealedInfrastructureOf(infrastructure, key, assembled);
 
-      expect(out.checkpointer).toBe(infrastructure.checkpointer);
+      expect(out.checkpointer).toBeInstanceOf(CompressingCheckpointSaver);
+      expect(unwrappedSaverOf(out.checkpointer)).toBe(infrastructure.checkpointer);
       expect(out.steerSeal).toBeUndefined();
     }
   });
