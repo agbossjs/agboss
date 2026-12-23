@@ -4,6 +4,8 @@
  * renewed once; and no secret is in any error. Every request is checked by the in-process bucket (`FakeS3`).
  */
 import { describe, expect, it } from "vitest";
+import { ConfigError } from "../../../src/core/error-families/config-errors.js";
+import { StoreErrorKind } from "../../../src/core/error-families/store-errors.js";
 import { AwsAuth } from "../../../src/cloud/auth-descriptors.js";
 import { resolveReferences } from "../../../src/environments/define-env.js";
 import { secret } from "../../../src/environments/secret.js";
@@ -210,7 +212,7 @@ describe("#1400: S3Driver's auth", () => {
     expect(bucket.callers).toEqual(["AKIDTEST"]);
   });
 
-  it("a credential source that fails fails the request before any is sent, and its answer's body is in no error", async () => {
+  it("a credential source that fails is StoreError.CredentialsUnavailable before any request is sent: the original is its cause, the answer's body is in no message", async () => {
     const bucket = new FakeS3();
     const fetcher: typeof fetch = (input, init) =>
       urlOf(input).startsWith(POD)
@@ -225,7 +227,12 @@ describe("#1400: S3Driver's auth", () => {
 
     const failure: unknown = await store.save(fileOf()).catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(Error);
+    expect(failure).toMatchObject({
+      kind: StoreErrorKind.CredentialsUnavailable,
+      code: "store.credentials-unavailable",
+    });
+    expect((failure as Error).cause).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(ConfigError.ModelProvider);
     expect(String(failure)).not.toContain("leak");
     expect(bucket.requests).toEqual([]);
   });

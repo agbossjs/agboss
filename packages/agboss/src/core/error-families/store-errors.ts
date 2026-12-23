@@ -16,6 +16,7 @@ export type { StoreErrorOfKind, StoreErrorStatics } from "./store-error-of.js";
 import type { StoreErrorStatics } from "./store-error-of.js";
 
 import { StoreErrorKind } from "./store-error-kind.js";
+import type * as Variants from "./store-error-variants.js";
 export { StoreErrorKind };
 
 /** A store (a database, a cluster, an object storage) failed or refused. The store packages build these with `StoreError.of(kind, options)`. */
@@ -41,7 +42,8 @@ export type StoreError =
   | StoreError.ClusterLeaseBehind
   | StoreError.LockTimeout
   | StoreError.PayloadTooLarge
-  | StoreError.UnknownCompressionCodec;
+  | StoreError.UnknownCompressionCodec
+  | StoreError.CredentialsUnavailable;
 
 /** The variants of `StoreError`, each with the facts it carries. */
 export declare namespace StoreError {
@@ -133,33 +135,11 @@ export declare namespace StoreError {
   /** An object storage call failed. */
   export type ObjectStorage = ErrorVariant<StoreErrorKind.ObjectStorage, "store.object-storage">;
   /** The ledger's cutoff is not valid. */
-  export type LedgerCutoffInvalid = ErrorVariant<
-    StoreErrorKind.LedgerCutoffInvalid,
-    "store.ledger-cutoff-invalid"
-  > & {
-    /** What is wrong with the cutoff: `the cutoff is no valid Date: <what it got>`. */
-    readonly reason: string;
-  };
+  export type LedgerCutoffInvalid = Variants.LedgerCutoffInvalid;
   /** The ledger entry is past its retention. */
-  export type LedgerEntryExpired = ErrorVariant<
-    StoreErrorKind.LedgerEntryExpired,
-    "store.ledger-entry-expired"
-  > & {
-    /** The refused entries' `ledgerId`s. */
-    readonly ledgerIds: readonly string[];
-    /** The store's pruning mark when it refused them. */
-    readonly prunedBefore: Date;
-  };
+  export type LedgerEntryExpired = Variants.LedgerEntryExpired;
   /** The ledger entry is not valid. */
-  export type LedgerEntryInvalid = ErrorVariant<
-    StoreErrorKind.LedgerEntryInvalid,
-    "store.ledger-entry-invalid"
-  > & {
-    /** The entry's index in the save. */
-    readonly index: number;
-    /** What it lacks: `ledgerId`, `madeAt` or `costUsd`, and why. */
-    readonly reason: string;
-  };
+  export type LedgerEntryInvalid = Variants.LedgerEntryInvalid;
   /** The cluster's lease could not be recorded in the database: its token is behind the lease row's, or the row is unreachable (#1321e). */
   export type ClusterLeaseBehind = ErrorVariant<
     StoreErrorKind.ClusterLeaseBehind,
@@ -168,23 +148,11 @@ export declare namespace StoreError {
   /** The store's lock stayed held by another process past the wait: nothing was applied, a retry is safe. */
   export type LockTimeout = ErrorVariant<StoreErrorKind.LockTimeout, "store.lock-timeout">;
   /** A compressed payload would expand past the codec's `maxDecompressedBytes` (#1661): refused fail-closed, never decompressed whole. */
-  export type PayloadTooLarge = ErrorVariant<
-    StoreErrorKind.PayloadTooLarge,
-    "store.payload-too-large"
-  > & {
-    /** The codec that was reading it. */
-    readonly codec: string;
-    /** The limit, in bytes. */
-    readonly maxDecompressedBytes: number;
-  };
+  export type PayloadTooLarge = Variants.PayloadTooLarge;
   /** A stored payload names a compression codec this application has no decoder for (#1661): list it in `additionalDecoders`. */
-  export type UnknownCompressionCodec = ErrorVariant<
-    StoreErrorKind.UnknownCompressionCodec,
-    "store.unknown-compression-codec"
-  > & {
-    /** The codec id the payload names (the id is text the application wrote, never the payload). */
-    readonly codec: string;
-  };
+  export type UnknownCompressionCodec = Variants.UnknownCompressionCodec;
+  /** The store could not get the credentials it signs with (#1400): its credential source failed — the original error is the `cause`, never a key in the message. */
+  export type CredentialsUnavailable = Variants.CredentialsUnavailable;
 }
 
 /** `StoreError`: the family's constructor and its variants'. */
@@ -213,6 +181,7 @@ export const StoreError: FamilyConstructor<
     LockTimeout: StoreError.LockTimeout;
     PayloadTooLarge: StoreError.PayloadTooLarge;
     UnknownCompressionCodec: StoreError.UnknownCompressionCodec;
+    CredentialsUnavailable: StoreError.CredentialsUnavailable;
   }
 > &
   StoreErrorStatics = withOf(
@@ -243,6 +212,7 @@ export const StoreError: FamilyConstructor<
       LockTimeout: ["the store's lock stayed held by another process past the wait"],
       PayloadTooLarge: [payloadTooLargeMessageOf],
       UnknownCompressionCodec: [unknownCompressionCodecMessageOf],
+      CredentialsUnavailable: ["the store could not get the credentials it signs with"],
     },
   }),
 );

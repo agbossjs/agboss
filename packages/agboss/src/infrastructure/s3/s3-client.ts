@@ -1,5 +1,6 @@
 import { bytesUpTo } from "../../cloud/bounded-body.js";
 import type { ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
+import { StoreError, StoreErrorKind } from "../../core/error-families/store-errors.js";
 import { lazyLoad, type Clock } from "../clock.js";
 import type { S3Signer } from "./s3-auth.js";
 
@@ -112,12 +113,15 @@ export class S3Client {
     url: URL,
     more: { readonly headers?: Record<string, string>; readonly body?: Uint8Array },
   ): Promise<{ readonly response: Response; readonly accessKeyId: string }> {
-    const signed = await signer.sign({
-      method,
-      url,
-      headers: more.headers ?? {},
-      body: more.body,
-    });
+    const signed = await signer
+      .sign({ method, url, headers: more.headers ?? {}, body: more.body })
+      .catch((cause: unknown) => {
+        // the credential source's failure is the store's, in the store's family: no key in the message, the original its cause
+        throw StoreError.of(StoreErrorKind.CredentialsUnavailable, {
+          message: "S3 credentials unavailable: the credential source failed; no request was sent",
+          cause,
+        });
+      });
     const response = await this.fetcher(url, {
       method,
       headers: { ...more.headers, ...signed.headers },
