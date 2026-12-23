@@ -28,6 +28,7 @@ import {
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
+  type QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
@@ -149,13 +150,8 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     });
   }
 
-  withdrawQueuedByThread(
-    tenantId: string,
-    threadId: string,
-  ): Promise<readonly QueuedRootExecution[]> {
-    return stepOf(() =>
-      withdrawnOfThreadIn(this.database, this.clock.now(), { tenantId, threadId }),
-    );
+  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => withdrawnOfThreadIn(this.database, this.clock.now(), roots));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
@@ -164,8 +160,8 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     );
   }
 
-  findOpenByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]> {
-    return stepOf(() => openOfThreadIn(this.database, { tenantId, threadId }));
+  findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => openOfThreadIn(this.database, roots));
   }
 
   releaseKey(tenantId: string, executionId: string): Promise<void> {

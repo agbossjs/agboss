@@ -9,6 +9,7 @@ import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
+  type QueuedRootsOfThread,
 } from "../root-execution-queue.repository.js";
 import type {
   EnqueueRootOutcome,
@@ -151,12 +152,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(Number(changes) === 1);
   }
 
-  withdrawQueuedByThread(
-    tenantId: string,
-    threadId: string,
-  ): Promise<readonly QueuedRootExecution[]> {
+  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
     const at = this.clock.now().getTime();
-    return Promise.resolve(withdrawnOfThread(this.connection, at, { tenantId, threadId }));
+    return Promise.resolve(withdrawnOfThread(this.connection, at, roots));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
@@ -164,8 +162,8 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(withdrawnRoot(this.connection, at, { tenantId, executionId }));
   }
 
-  findOpenByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]> {
-    return stepOf(() => openOfThread(this.connection, { tenantId, threadId }));
+  findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
+    return stepOf(() => openOfThread(this.connection, roots));
   }
 
   releaseKey(tenantId: string, executionId: string): Promise<void> {

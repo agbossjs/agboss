@@ -126,12 +126,13 @@ async function stalledClaim(
     return turns;
   });
   const withdraw = queue.withdrawQueuedByThread.bind(queue);
-  vi.spyOn(queue, "withdrawQueuedByThread").mockImplementationOnce(async (tenantId, threadId) => {
+  vi.spyOn(queue, "withdrawQueuedByThread").mockImplementationOnce(async (roots) => {
+    const { tenantId } = roots;
     const row = await queue.findByTenantIdAndExecutionId(tenantId, root.executionId);
     const claimedAt = row?.claimedAt ?? new Date(0);
     // both asked in one turn: the worker's own claimer, woken by the requeue, does not take the row in between
     const requeued = queue.requeueIfClaimed(tenantId, root.executionId, claimedAt);
-    const rows = await withdraw(tenantId, threadId);
+    const rows = await withdraw(roots);
     expect(await requeued).toBe(true);
     expect(rows).toHaveLength(1);
     // an instance that moves trees looks at the thread's running roots beside its queue: that look is over by now
@@ -184,6 +185,7 @@ for (const storage of ["memory", "sqlite"] as const)
         `a cancel of a waiting root with no record that fails at ${failing} is asked again and ends it: the root never vanishes`,
         async ({ apps }) => {
           const [ingress] = apps;
+          if (ingress === undefined) throw new Error("the case runs one instance");
           await ingress.ready();
           const records = ingress.resolve(ExecutionRecordRepository);
           const statusOf = async (executionId: string) =>

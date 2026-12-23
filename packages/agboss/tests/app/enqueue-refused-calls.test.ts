@@ -241,8 +241,9 @@ for (const storage of ["memory", "sqlite"] as const)
         const first = await refusedOn("t-first", "k:1");
         const second = await refusedOn("t-second", "k:2");
 
+        // the refusal of a thread nobody has: it does not tell that somebody else has a root there
         await expect(api.cancel("t-first", { ownerId: "other" })).rejects.toBeInstanceOf(
-          ExecutionError.ThreadOwnerMismatch,
+          ExecutionError.UnknownThread,
         );
         await expect(api.cancel("t-none", { ownerId: "me" })).rejects.toBeInstanceOf(
           ExecutionError.UnknownThread,

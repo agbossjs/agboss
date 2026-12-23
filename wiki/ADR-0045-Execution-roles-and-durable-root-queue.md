@@ -107,6 +107,12 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    | The same, after the withdrawal and before the record's end                                                                                                  | a `queued` record with no row: a repeated cancel, or an erasure, ends it                                     | none, or the error; asked again: done |
    | A crash after the mark                                                                                                                                      | the worker ends the root                                                                                     | none; asked again: done               |
 
+   A root is queued before its thread is there, so a thread id alone names nobody's roots: two owners' or two workflows' may wait on
+   one. A cancel reaches the rows of its own workflow and owner only, by the store's statement. With no thread yet, the caller's own
+   row is what lets it in: the thread is written, then the access is checked again, on whoever's thread is there by then. Every
+   refusal on that path is `ExecutionError.UnknownThread`, the one of an id nobody uses. An application of several workflows
+   routes such a call to the workflow that has the caller's row.
+
 8. **Children first.** A worker claims queued children (`depth >= 2`) before queued roots, and a root only while it has a free step
    slot and no child waits: a parent that waits for `AnyWorker` children never deadlocks behind queued roots (#332, #333).
 9. **A root is claimed once, and a crash between the claim and the start loses nothing.** A worker claims the row, takes the tree
@@ -132,7 +138,9 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
   (`ExecutionError.Erased`), as `RootExecutionQueueRepository.enqueue` does: first in the transaction, the fence row seeded when
   absent, locked by its key alone (`FOR SHARE` in SQL at READ COMMITTED; an upsert that changes a field of the fence document every
   time on MongoDB), then its `erased_at` tested; a locking read that returns no row is an error. A root saved again under its own id
-  is `replayed` with its row. `findOpenByThread` reads the `Queued` and `Running` rows of a thread in one statement; `releaseKey`
+  is `replayed` with its row. `withdrawQueuedByThread` and `findOpenByThread` take a
+  `QueuedRootsOfThread` — the tenant, the thread, the workflow and the owner (`undefined`: the rows of no owner; `anyOwner`: an
+  audited operator) — and compare all of it in their own statement; the second reads the `Queued` and `Running` rows; `releaseKey`
   takes the business key from a root.
 - SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are online-safe
   for an `N-1` instance (ADR-0044).

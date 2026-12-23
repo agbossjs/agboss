@@ -6,7 +6,10 @@ import {
   type RootClaimCodecs,
   type RootClaimEligibility,
 } from "./root-claim.js";
-import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
+import type {
+  QueuedRootExecution,
+  QueuedRootsOfThread,
+} from "./root-execution-queue.repository.js";
 import {
   isKeyExpired,
   sameFingerprint,
@@ -83,30 +86,31 @@ function withdrawnRow(
   return root;
 }
 
+/** Whether a row is one of those `roots` names: its tenant, thread and workflow, and its owner unless any owner's are. */
+const isOneOf = (roots: QueuedRootsOfThread, row: QueuedRootExecution): boolean =>
+  row.tenantId === roots.tenantId &&
+  row.threadId === roots.threadId &&
+  row.workflow === roots.workflow &&
+  (roots.anyOwner === true || row.ownerId === roots.ownerId);
+
 /** The queued roots of a thread, withdrawn. */
 export const withdrawnOfThreadIn = (
   database: InMemoryDatabase,
   now: Date,
-  thread: { readonly tenantId: string; readonly threadId: string },
+  roots: QueuedRootsOfThread,
 ): readonly QueuedRootExecution[] =>
   [...database.rootQueue.values()]
-    .filter(
-      (root) =>
-        root.tenantId === thread.tenantId &&
-        root.threadId === thread.threadId &&
-        root.status === ExecutionRecordStatus.Queued,
-    )
+    .filter((root) => root.status === ExecutionRecordStatus.Queued && isOneOf(roots, root))
     .map((root) => withdrawnRow(database, now, root));
 
 /** The roots of a thread that are not over: `Queued` and `Running`. */
 export const openOfThreadIn = (
   database: InMemoryDatabase,
-  thread: { readonly tenantId: string; readonly threadId: string },
+  roots: QueuedRootsOfThread,
 ): readonly QueuedRootExecution[] =>
   [...database.rootQueue.values()].filter(
     (root) =>
-      root.tenantId === thread.tenantId &&
-      root.threadId === thread.threadId &&
+      isOneOf(roots, root) &&
       (root.status === ExecutionRecordStatus.Queued ||
         root.status === ExecutionRecordStatus.Running),
   );
