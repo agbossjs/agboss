@@ -1,0 +1,331 @@
+/**
+ * #1615 AC3: a slot against a working calendar. `Skip` drops a slot outside working time; `NextWorkingInstant` defers
+ * it to the next working instant and, when that instant reaches the next slot, folds it into that slot (never two
+ * bursts at Monday 09:00). Fixed instants, the calendar a real `WorkingWeek` (Berlin, Monday-Friday 09:00-17:00).
+ */
+import { describe, expect, it } from "vitest";
+import { Weekday, WorkingWeek, type WorkingCalendarHandler } from "../../src/index.js";
+import { isCronProblem, parseCron } from "../../src/schedules/cron-parser.js";
+import { nextCronSlot } from "../../src/schedules/cron-slots.js";
+import {
+  calendarProbeOf,
+  nextDueSlot,
+  ScheduleCalendarPolicy,
+  type CalendarProbe,
+} from "../../src/schedules/schedule-calendar.js";
+
+const OFFICE = WorkingWeek.of({
+  timeZone: "Europe/Berlin",
+  days: [Weekday.Monday, Weekday.Tuesday, Weekday.Wednesday, Weekday.Thursday, Weekday.Friday],
+  hours: [{ from: "09:00", to: "17:00" }],
+});
+
+function rawOf(expression: string, zone: string): (after: number) => number | undefined {
+  const spec = parseCron(expression);
+  if (isCronProblem(spec)) throw new Error(spec.problem);
+  return (after) => nextCronSlot(spec, zone, after);
+}
+
+const iso = (ms: number | undefined): string | undefined =>
+  ms === undefined ? undefined : new Date(ms).toISOString();
+
+async function due(
+  expression: string,
+  zone: string,
+  policy: ScheduleCalendarPolicy,
+  after: string,
+  calendar: CalendarProbe | null = calendarProbeOf(OFFICE, "default"),
+) {
+  const slot = await nextDueSlot(
+    { nextRaw: rawOf(expression, zone), policy, ...(calendar === null ? {} : { calendar }) },
+    Date.parse(after),
+  );
+  return slot === undefined
+    ? undefined
+    : { ...slot, slotAt: iso(slot.slotAt), dueAt: iso(slot.dueAt) };
+}
+
+describe("#1615 calendar probe", () => {
+  it("asks for one working millisecond of the tenant, and answers the instant itself when it is working", async () => {
+    const asked: { from: number; unit: string; amount: number; tenantId: string }[] = [];
+    const handler: WorkingCalendarHandler = {
+      addWorkingTime(request) {
+        asked.push({
+          from: request.from.getTime(),
+          unit: request.amount.unit,
+          amount: request.amount.amount,
+          tenantId: request.tenantId,
+        });
+        return new Date(request.from.getTime() + 1);
+      },
+    };
+
+    const answer = await calendarProbeOf(handler, "acme").nextWorkingAt(1_000);
+
+    expect(answer).toBe(1_000);
+    expect(asked).toEqual([{ from: 1_000, unit: "ms", amount: 1, tenantId: "acme" }]);
+  });
+
+  it("answers the opening instant for an instant outside working time, on the real week", async () => {
+    const probe = calendarProbeOf(OFFICE, "default");
+
+    // Friday 17:00 local (16:00Z) is closed: the week opens Monday 09:00 local (08:00Z)
+    expect(iso(await probe.nextWorkingAt(Date.parse("2026-01-09T16:00:00.000Z")))).toBe(
+      "2026-01-12T08:00:00.000Z",
+    );
+    // the last millisecond of the shift is working, the opening instant itself is working
+    expect(iso(await probe.nextWorkingAt(Date.parse("2026-01-09T15:59:59.999Z")))).toBe(
+      "2026-01-09T15:59:59.999Z",
+    );
+    expect(iso(await probe.nextWorkingAt(Date.parse("2026-01-12T08:00:00.000Z")))).toBe(
+      "2026-01-12T08:00:00.000Z",
+    );
+  });
+});
+
+describe("#1615 slots against a calendar", () => {
+  it("fires a working slot as it is, with either policy", async () => {
+    for (const policy of [ScheduleCalendarPolicy.Skip, ScheduleCalendarPolicy.NextWorkingInstant])
+      expect(await due("0 * * * *", "UTC", policy, "2026-01-09T14:59:00.000Z")).toEqual({
+        slotAt: "2026-01-09T15:00:00.000Z",
+        dueAt: "2026-01-09T15:00:00.000Z",
+        skippedNonWorking: 0,
+        coalesced: 0,
+      });
+  });
+
+  it("fires every slot with no calendar", async () => {
+    expect(
+      await due("0 * * * *", "UTC", ScheduleCalendarPolicy.Skip, "2026-01-10T03:30:00.000Z", null),
+    ).toEqual({
+      slotAt: "2026-01-10T04:00:00.000Z",
+      dueAt: "2026-01-10T04:00:00.000Z",
+      skippedNonWorking: 0,
+      coalesced: 0,
+    });
+  });
+
+  it("Skip drops the closed slots and counts them (Friday evening to Monday: 64 hourly slots)", async () => {
+    expect(
+      await due("0 * * * *", "UTC", ScheduleCalendarPolicy.Skip, "2026-01-09T15:00:00.000Z"),
+    ).toEqual({
+      slotAt: "2026-01-12T08:00:00.000Z",
+      dueAt: "2026-01-12T08:00:00.000Z",
+      skippedNonWorking: 64,
+      coalesced: 0,
+    });
+  });
+
+  it("Skip lands past the first opening when the slots miss it, and walks on over a second closure", async () => {
+    // daily 08:30 local: closed before opening; Saturday and Sunday closed: Monday 08:30 is closed too
+    expect(
+      await due(
+        "30 8 * * *",
+        "Europe/Berlin",
+        ScheduleCalendarPolicy.Skip,
+        "2026-01-08T12:00:00.000Z",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("Skip finds the slot that falls inside a later opening", async () => {
+    // daily 10:00 local: Friday is working; Saturday, Sunday dropped; Monday fires
+    expect(
+      await due(
+        "0 10 * * *",
+        "Europe/Berlin",
+        ScheduleCalendarPolicy.Skip,
+        "2026-01-09T09:30:00.000Z",
+      ),
+    ).toEqual({
+      slotAt: "2026-01-12T09:00:00.000Z",
+      dueAt: "2026-01-12T09:00:00.000Z",
+      skippedNonWorking: 2,
+      coalesced: 0,
+    });
+  });
+
+  it("NextWorkingInstant folds every closed hourly slot into the Monday opening slot", async () => {
+    expect(
+      await due(
+        "0 * * * *",
+        "UTC",
+        ScheduleCalendarPolicy.NextWorkingInstant,
+        "2026-01-09T15:00:00.000Z",
+      ),
+    ).toEqual({
+      slotAt: "2026-01-12T08:00:00.000Z",
+      dueAt: "2026-01-12T08:00:00.000Z",
+      skippedNonWorking: 0,
+      coalesced: 64,
+    });
+  });
+
+  it("NextWorkingInstant defers a slot to the opening when the next slot is later", async () => {
+    // daily 08:30 local: Friday 08:30 is before opening, deferred to 09:00 (08:00Z), the next slot is tomorrow
+    expect(
+      await due(
+        "30 8 * * *",
+        "Europe/Berlin",
+        ScheduleCalendarPolicy.NextWorkingInstant,
+        "2026-01-08T12:00:00.000Z",
+      ),
+    ).toEqual({
+      slotAt: "2026-01-09T07:30:00.000Z",
+      dueAt: "2026-01-09T08:00:00.000Z",
+      skippedNonWorking: 0,
+      coalesced: 0,
+    });
+  });
+
+  it("NextWorkingInstant folds a weekend's slots into Monday's, which is deferred alone", async () => {
+    expect(
+      await due(
+        "30 8 * * *",
+        "Europe/Berlin",
+        ScheduleCalendarPolicy.NextWorkingInstant,
+        "2026-01-09T12:00:00.000Z",
+      ),
+    ).toEqual({
+      slotAt: "2026-01-12T07:30:00.000Z",
+      dueAt: "2026-01-12T08:00:00.000Z",
+      skippedNonWorking: 0,
+      coalesced: 2,
+    });
+  });
+});
+
+describe("#1615 slots against a probe, by hand", () => {
+  /** Working time `[from, to)` pairs. */
+  const probeOf = (...open: [number, number][]): CalendarProbe => ({
+    nextWorkingAt: (at) => {
+      const reaching = open.find(([, to]) => at < to);
+      return Promise.resolve(
+        reaching === undefined ? Number.POSITIVE_INFINITY : Math.max(at, reaching[0]),
+      );
+    },
+  });
+  const every10 = (after: number): number | undefined =>
+    after < 100 ? Math.floor(after / 10) * 10 + 10 : undefined;
+
+  it("Skip is done when the slots run out before the calendar opens", async () => {
+    const slot = await nextDueSlot(
+      {
+        nextRaw: every10,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendar: probeOf([500, 600]),
+        within: 200,
+      },
+      0,
+    );
+
+    expect(slot).toBeUndefined();
+  });
+
+  it("Skip counts each slot before the opening, and a landing slot that is closed again is skipped too", async () => {
+    // open [30, 41) and [60, 71): slots 10, 20 closed (2); 30 and 40 open: the first is returned
+    const first = await nextDueSlot(
+      {
+        nextRaw: every10,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendar: probeOf([30, 41], [60, 71]),
+      },
+      0,
+    );
+    expect(first).toEqual({ slotAt: 30, dueAt: 30, skippedNonWorking: 2, coalesced: 0 });
+
+    // after 40: 50 is closed, the opening is 60, which a slot lands on
+    const second = await nextDueSlot(
+      {
+        nextRaw: every10,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendar: probeOf([30, 41], [60, 71]),
+      },
+      40,
+    );
+    expect(second).toEqual({ slotAt: 60, dueAt: 60, skippedNonWorking: 1, coalesced: 0 });
+
+    // an opening of [35, 38) holds no slot: 10..30 closed, 40 closed, ... exhausted
+    const none = await nextDueSlot(
+      {
+        nextRaw: every10,
+        policy: ScheduleCalendarPolicy.Skip,
+        calendar: probeOf([35, 38], [95, 96]),
+      },
+      0,
+    );
+    expect(none).toBeUndefined();
+  });
+
+  it("NextWorkingInstant defers the last slot, which has no next slot to be folded into", async () => {
+    const slot = await nextDueSlot(
+      {
+        nextRaw: every10,
+        policy: ScheduleCalendarPolicy.NextWorkingInstant,
+        calendar: probeOf([500, 600]),
+      },
+      90,
+    );
+
+    expect(slot).toEqual({ slotAt: 100, dueAt: 500, skippedNonWorking: 0, coalesced: 0 });
+  });
+
+  it("NextWorkingInstant folds a slot into the next when the opening is exactly the next slot", async () => {
+    const slot = await nextDueSlot(
+      {
+        nextRaw: every10,
+        policy: ScheduleCalendarPolicy.NextWorkingInstant,
+        calendar: probeOf([20, 100]),
+      },
+      0,
+    );
+
+    expect(slot).toEqual({ slotAt: 20, dueAt: 20, skippedNonWorking: 0, coalesced: 1 });
+  });
+
+  it("NextWorkingInstant keeps a deferral that lands before the next slot", async () => {
+    const slot = await nextDueSlot(
+      {
+        nextRaw: every10,
+        policy: ScheduleCalendarPolicy.NextWorkingInstant,
+        calendar: probeOf([19, 100]),
+      },
+      0,
+    );
+
+    expect(slot).toEqual({ slotAt: 10, dueAt: 19, skippedNonWorking: 0, coalesced: 0 });
+  });
+
+  it("ends the search after the window when every slot is closed, however many there are", async () => {
+    const closed: CalendarProbe = {
+      nextWorkingAt: (at) => Promise.resolve(Number.POSITIVE_INFINITY),
+    };
+    const every10 = (after: number): number => Math.floor(after / 10) * 10 + 10;
+
+    for (const policy of [ScheduleCalendarPolicy.Skip, ScheduleCalendarPolicy.NextWorkingInstant])
+      expect(
+        await nextDueSlot({ nextRaw: every10, policy, calendar: closed, within: 100 }, 0),
+      ).toBeUndefined();
+  });
+
+  it("looks a slot up on the window's last instant too", async () => {
+    const open: CalendarProbe = { nextWorkingAt: (at) => Promise.resolve(at) };
+    const slot = await nextDueSlot(
+      { nextRaw: () => 100, policy: ScheduleCalendarPolicy.Skip, calendar: open, within: 100 },
+      0,
+    );
+    const late = await nextDueSlot(
+      { nextRaw: () => 101, policy: ScheduleCalendarPolicy.Skip, calendar: open, within: 100 },
+      0,
+    );
+
+    expect(slot?.slotAt).toBe(100);
+    expect(late).toBeUndefined();
+  });
+
+  it("answers undefined when there is no slot at all", async () => {
+    expect(
+      await nextDueSlot({ nextRaw: () => undefined, policy: ScheduleCalendarPolicy.Skip }, 0),
+    ).toBeUndefined();
+  });
+});

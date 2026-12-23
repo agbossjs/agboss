@@ -115,6 +115,11 @@ export const SHARDS = {
       "src/mesh/inbound-trace.ts",
     ],
   },
+  // #1615: the slots of a @Schedule — the cron grammar, its DST-safe slots (a gap fires once at the transition, an overlap once on its first pass) and the working calendar's Skip / NextWorkingInstant filter
+  schedules: {
+    configFile: "vitest.mutation-schedules.config.ts",
+    mutate: ["src/schedules/{cron-parser,cron-slots,schedule-calendar}.ts"],
+  },
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
   "execution-stream": {
     configFile: "vitest.mutation-execution-stream.config.ts",
