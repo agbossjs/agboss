@@ -2,8 +2,8 @@ import {
   type FileOrphanSweep,
   type FileOwner,
   type FileOwnerCompletion,
+  type FileMetadata,
   type FileSweep,
-  type NewFile,
 } from "../file.repository.js";
 import type { S3Client } from "./s3-client.js";
 import { S3OwnerPurge } from "./s3-owner-purge.js";
@@ -23,6 +23,7 @@ import {
   ownerOfEntryBody,
   segmentOf,
   storedMetadataOf,
+  tenantFilesOf,
   textOf,
   type IndexEntry,
   type StoredMetadata,
@@ -53,40 +54,41 @@ export class S3FileSweeps {
     // a call again after a crash in the middle goes on from the first moment, never a later one
     const first = isNew ? undefined : await this.#client.get(mark);
     const at = first === undefined ? completion : completionOfBody(first);
-    await this.#client.putIfAbsent(
-      `${this.#prefix}${completedKeyOf(at)}`,
-      completionBodyOf(at),
-      {},
-    );
+    const completed = `${this.#prefix}${completedKeyOf(at)}`;
+    await this.#client.putIfAbsent(completed, completionBodyOf(at), {});
     // a file with a time of its own is up before its workflow's: indexed by when
+    const written = [completed];
     for await (const key of this.#client.keys(`${this.#prefix}${ownerFolderOf(completion)}`)) {
       const entry = indexEntryOf(key.slice(this.#prefix.length));
       if (entry === undefined) continue;
       const stored = await this.storedAt(`${this.#prefix}${fileKeyOf(entry.tenant, entry.file)}`);
-      if (stored?.ttl === undefined) continue;
-      const expiresAt = new Date(at.completedAt.getTime() + stored.ttl);
-      await this.#client.putIfAbsent(
-        `${this.#prefix}${expiresKeyOf(expiresAt, completion, stored.fileId)}`,
-        expiryBodyOf(at, stored.fileId),
-        {},
-      );
+      if (stored?.ownerId === at.ownerId) written.push(...(await this.#indexedExpiry(at, stored)));
     }
+    // the owner was purged meanwhile, its mark with it: nothing would find these keys again (#1400)
+    if ((await this.#client.get(mark, 1)) === undefined)
+      for (const key of written) await this.#client.delete(key);
+  }
+
+  /** The `expires/` entry of a file with a ttl of its own, written when it is not there: its key, none without a ttl. */
+  async #indexedExpiry(
+    at: FileOwnerCompletion,
+    file: Pick<FileMetadata, "fileId" | "ttl">,
+  ): Promise<readonly string[]> {
+    if (file.ttl === undefined) return [];
+    const expiresAt = new Date(at.completedAt.getTime() + file.ttl);
+    const key = `${this.#prefix}${expiresKeyOf(expiresAt, at, file.fileId)}`;
+    await this.#client.putIfAbsent(key, expiryBodyOf(at, file.fileId), {});
+    return [key];
   }
 
   /**
    * A file with a ttl of its own saved once its owner completed (#1400) is indexed by when it is up,
    * `completedAt + ttl` from the owner's first moment: `markCompleted` indexed only the files it found.
    */
-  async indexPostCompletionExpiry(file: NewFile): Promise<void> {
+  async indexPostCompletionExpiry(file: FileMetadata): Promise<void> {
     if (file.ttl === undefined) return;
     const mark = await this.#client.get(`${this.#prefix}${completionMarkKeyOf(file)}`);
-    if (mark === undefined) return;
-    const at = completionOfBody(mark);
-    await this.#client.putIfAbsent(
-      `${this.#prefix}${expiresKeyOf(new Date(at.completedAt.getTime() + file.ttl), at, file.fileId)}`,
-      expiryBodyOf(at, file.fileId),
-      {},
-    );
+    if (mark !== undefined) await this.#indexedExpiry(completionOfBody(mark), file);
   }
 
   async deleteExpired(sweep: FileSweep): Promise<number> {
@@ -125,8 +127,9 @@ export class S3FileSweeps {
       if (body === undefined) continue;
       const { completion, fileId } = expiryOfBody(body);
       if (await this.#purge.removedFile(completion, fileId)) removed += 1;
-      await this.#client.delete(key);
       await this.#purge.endedIfEmpty(completion);
+      // last: it is what a sweep cut short finds the rest by
+      await this.#client.delete(key);
     }
     return removed;
   }
@@ -165,19 +168,31 @@ export class S3FileSweeps {
 
   /**
    * Every file of every owner of a tenant removed (an erasure, #1471): the owners are read from the tenant's
-   * part of the index first, then each is removed as `purgeOwner` does; the number of files that were there.
+   * part of the index first, each is removed as `purgeOwner` does, then every object still in the tenant's own
+   * folder (#1400: a save that died before its index entry); the number of files that were there.
    */
   async erasedTenant(tenantId: string): Promise<number> {
+    let removed = 0;
+    for (const owner of await this.#ownersOfTenant(tenantId))
+      removed += await this.purgeOwner(owner);
+    for await (const object of this.#client.keys(`${this.#prefix}${tenantFilesOf(tenantId)}`)) {
+      await this.#client.delete(object);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  /** The owners the tenant's part of the index names, and the ones that completed with no file left (or none yet). */
+  async #ownersOfTenant(tenantId: string): Promise<readonly FileOwner[]> {
     const owners = new Map<string, FileOwner>();
     const folder = `${this.#prefix}owners/${segmentOf(tenantId)}/`;
     for await (const key of this.#client.keys(folder)) {
       const entry = indexEntryOf(key.slice(this.#prefix.length));
-      if (entry === undefined) continue;
-      if (owners.has(entry.owner)) continue;
+      if (entry === undefined || owners.has(entry.owner)) continue;
       const owner = await this.#ownerOf(key, entry);
       if (owner?.tenantId === tenantId) owners.set(entry.owner, owner);
     }
-    // an owner that completed with no file left (or none yet) is in no index of files: its mark names it
+    // an owner in no index of files: its mark names it
     const marks = `${this.#prefix}completion/${segmentOf(tenantId)}/`;
     for await (const key of this.#client.keys(marks)) {
       const body = await this.#client.get(key);
@@ -185,9 +200,12 @@ export class S3FileSweeps {
       const { tenantId: markTenant, ownerId } = completionOfBody(body);
       if (markTenant === tenantId) owners.set(segmentOf(ownerId), { tenantId, ownerId });
     }
-    let removed = 0;
-    for (const owner of owners.values()) removed += await this.purgeOwner(owner);
-    return removed;
+    return [...owners.values()];
+  }
+
+  /** Everything of an owner removed (an erasure), the files no index entry names too. */
+  erasedOwner(owner: FileOwner): Promise<number> {
+    return this.#purge.purgeOwner(owner, { isErasure: true });
   }
 
   /** The owner of an index entry: from its key, else (a digest) from its body. */
@@ -201,7 +219,7 @@ export class S3FileSweeps {
 
   /** Everything of an owner removed, its `expires/`, `completed/` and `completion/` keys too (#1400); the files there were. */
   purgeOwner(owner: FileOwner, known?: FileOwnerCompletion): Promise<number> {
-    return this.#purge.purgeOwner(owner, known);
+    return this.#purge.purgeOwner(owner, { known });
   }
 
   /** A file's stored metadata at an object's key: the start of its body, else the whole one. */

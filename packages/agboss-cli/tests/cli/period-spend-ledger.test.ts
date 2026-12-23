@@ -33,7 +33,7 @@ import {
   type SpendStore,
 } from "../../src/eval/period-spend-ledger.js";
 import { localDiskStore, s3Store, spendLedgerOf } from "../../src/eval/period-spend-store.js";
-import { S3Client } from "@agboss/core/internal";
+import { S3Client, SystemClock } from "@agboss/core/internal";
 import { agboss, envelope, type AgbossCall } from "./agboss.js";
 
 const APPLICATION = new URL("../fixtures/cli/gate-eval/gate-eval.application.ts", import.meta.url)
@@ -549,8 +549,12 @@ describe("the S3 store", () => {
     const broken = (() => Promise.reject(new TypeError("offline"))) as typeof fetch;
     const store = s3Store(
       new S3Client(
-        { bucket: "b", region: "r", credentials: { accessKeyId: "i", secretAccessKey: "k" } },
-        { now: () => new Date() },
+        {
+          bucket: "b",
+          region: "r",
+          auth: { kind: "credentials", keys: { accessKeyId: "i", secretAccessKey: "k" } },
+        },
+        new SystemClock(),
         broken,
       ),
     );

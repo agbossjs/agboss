@@ -95,12 +95,39 @@ export const indexKeyOf = (file: FileMetadata): string =>
 /** A file's object below the prefix, from its ids' parts. */
 export const fileKeyOf = (tenant: string, file: string): string => `files/${tenant}/${file}`;
 
-/** What a prefix breaks, if anything: it must leave room for the longest key. */
+/** The folder of a tenant's files, below the prefix. */
+export const tenantFilesOf = (tenantId: string): string => `files/${segmentOf(tenantId)}/`;
+
+/**
+ * What the keys of an owner's files start with, below the prefix, when their ids start with the owner's
+ * (`<owner>.<n>`, `<owner>.<sha256>`: how the framework names them): the part of the owner's id that the base64url of
+ * a longer id begins with too, whole groups of three bytes. Other owners' files may start with it.
+ */
+export const ownerFilesOf = (owner: FileOwner): string => {
+  const id = Buffer.from(owner.ownerId, "utf8");
+  const whole = id.subarray(0, id.byteLength - (id.byteLength % 3)).toString("base64url");
+  return `${tenantFilesOf(owner.tenantId)}${whole.slice(0, PIECE)}`;
+};
+
+/** An object no file is ever kept in: its delete asks the bucket whether a delete removes (#1400). */
+export const DELETE_PROBE_KEY = "delete-probe";
+
+/** Whether a URL's path carries `prefix` as it is: no `#`, `?`, `%XX`, `\\`, dot segment or line break in it. */
+const isKeptByUrl = (prefix: string): boolean =>
+  !prefix.includes("%") &&
+  decodeURIComponent(new URL(`http://bucket/${prefix}`).pathname) === `/${prefix}`;
+
+/**
+ * What a prefix breaks, if anything: it must leave room for the longest key, and a URL must carry it as it is — else
+ * the files are kept under other keys than the ones a listing asks for, and an erasure finds none.
+ */
 export function prefixProblemOf(prefix: string): string | undefined {
   const bytes = Buffer.byteLength(prefix, "utf8");
-  return bytes > MAX_PREFIX_BYTES
-    ? `the S3 prefix is ${String(bytes)} bytes: at most ${String(MAX_PREFIX_BYTES)} keep every key within S3's 1024`
-    : undefined;
+  if (bytes > MAX_PREFIX_BYTES)
+    return `the S3 prefix is ${String(bytes)} bytes: at most ${String(MAX_PREFIX_BYTES)} keep every key within S3's 1024`;
+  return isKeptByUrl(prefix)
+    ? undefined
+    : `the S3 prefix ${JSON.stringify(prefix)} is changed by a URL: use no "#", "?", "%", "\\", line break, or "." or ".." segment`;
 }
 
 /** A file's metadata as kept: JSON, its time as ISO 8601. */

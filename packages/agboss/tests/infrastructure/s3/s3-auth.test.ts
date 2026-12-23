@@ -10,7 +10,7 @@ import { AwsAuth } from "../../../src/cloud/auth-descriptors.js";
 import { resolveReferences } from "../../../src/environments/define-env.js";
 import { secret } from "../../../src/environments/secret.js";
 import { S3FileRepository } from "../../../src/infrastructure/s3/s3-file.repository.js";
-import { isS3RequestError } from "../../../src/infrastructure/s3/s3-client.js";
+import { isS3RequestError } from "../../../src/infrastructure/s3/s3-answers.js";
 import type { ResolvedSettings } from "../../../src/storage/settings.js";
 import { S3Driver } from "../../../src/storage/s3-driver.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
@@ -79,10 +79,13 @@ describe("#1400: S3Driver's auth", () => {
     expect(settings.awsAuth).toBe("credentials");
   });
 
-  it("keys given with an auth are refused: AwsAuth.credentials carries them", () => {
-    expect(() => S3Driver({ bucket: "b", auth: AwsAuth.iam(), accessKeyId: secret("K") })).toThrow(
-      /auth, or accessKeyId/,
-    );
+  it("keys given with an auth are refused, whichever it is: AwsAuth.credentials carries them", () => {
+    const key = secret("K");
+    for (const keys of [{ accessKeyId: key }, { secretAccessKey: key }, { sessionToken: key }]) {
+      const declared = () => S3Driver({ bucket: "b", auth: AwsAuth.iam(), ...keys });
+      expect(declared).toThrow(ConfigError.Option);
+      expect(declared).toThrow(/auth, or accessKeyId/);
+    }
   });
 
   it("temporary keys given as secrets sign with their session token: the bucket refuses them without it", async () => {
@@ -237,11 +240,15 @@ describe("#1400: S3Driver's auth", () => {
     expect(bucket.requests).toEqual([]);
   });
 
-  it("auth beside a key of its own is refused at the declaration, whichever key it is", () => {
-    const key = secret("SOME_KEY");
-    for (const keys of [{ accessKeyId: key }, { secretAccessKey: key }, { sessionToken: key }])
-      expect(() => S3Driver({ bucket: "files", auth: AwsAuth.iam(), ...keys })).toThrow(
-        ConfigError.Option,
-      );
+  it("keys no header can carry are StoreError.CredentialsUnavailable too, no request sent, the key in no message", async () => {
+    const bucket = new FakeS3();
+    const env = { AWS_ACCESS_KEY_ID: "AKID\nleak", AWS_SECRET_ACCESS_KEY: "secret-test" };
+    const store = new S3FileRepository(new VirtualClock(NOW), settingsOf({}, env), bucket.fetcher);
+
+    const failure: unknown = await store.save(fileOf()).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({ kind: StoreErrorKind.CredentialsUnavailable });
+    expect(`${String(failure)} ${String((failure as Error).cause)}`).not.toContain("leak");
+    expect(bucket.requests).toEqual([]);
   });
 });

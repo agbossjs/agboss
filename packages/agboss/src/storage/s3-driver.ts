@@ -5,10 +5,11 @@ import { env } from "../environments/env-readers.js";
 import type { EnvRef, OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import { secret } from "../environments/secret.js";
 import { S3FileRepository } from "../infrastructure/s3/s3-file.repository.js";
+import type { DriverTimeouts } from "./settings.js";
 import { defineStorageDriver, StorageRole, type ObjectDriver } from "./storage-driver.js";
 
 /** `S3Driver({ bucket })` options. */
-export interface S3DriverOptions {
+export interface S3DriverOptions extends Pick<DriverTimeouts, "commandTimeout"> {
   readonly bucket: string | EnvRef<string>;
   /** Default: `AWS_REGION` of the process. */
   readonly region?: string | EnvRef<string>;
@@ -26,7 +27,10 @@ export interface S3DriverOptions {
   readonly secretAccessKey?: SecretRef;
   /** The session token of temporary keys given as `accessKeyId` and `secretAccessKey`; none by default. Not with `auth`. */
   readonly sessionToken?: SecretRef | OptionalSecretRef;
-  /** The key prefix every object is under; default `agboss-a2a-files/`. */
+  /**
+   * The key prefix every object is under; default `agboss-a2a-files/`. One a URL would change — a `#`, `?`, `%` or
+   * `\\`, a `.` or `..` segment, a line break — is refused at start.
+   */
   readonly prefix?: string | EnvRef<string>;
 }
 
@@ -51,7 +55,7 @@ function authOf(options: S3DriverOptions): AwsAuth {
 
 /** The files in an S3 bucket (or an S3-compatible store), signed with Signature Version 4. */
 export function S3Driver(options: S3DriverOptions): ObjectDriver {
-  const { bucket, region, endpoint, prefix } = options;
+  const { bucket, region, endpoint, prefix, commandTimeout } = options;
   const auth = authOf(options);
   const aws = awsSettingsOf(auth);
   return defineStorageDriver({
@@ -65,6 +69,7 @@ export function S3Driver(options: S3DriverOptions): ObjectDriver {
       region: region ?? env("AWS_REGION"),
       ...(endpoint === undefined ? {} : { endpoint }),
       ...(prefix === undefined ? {} : { prefix }),
+      ...(commandTimeout === undefined ? {} : { commandTimeout }),
       awsAuth: auth.kind,
       ...aws.parameters,
       ...aws.secrets,

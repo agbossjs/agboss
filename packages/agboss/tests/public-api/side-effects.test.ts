@@ -151,8 +151,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
+ * 1,950 at #1400 (the root loads 1,940 here): the S3 file store's driver, its purge and the reading of its answers, split
+ * out under the line limits, and the auth settings and bounded body reader it shares with the models' clouds; its signer
+ * and credential chain load on the first request.
  */
-const MODULE_BUDGET = 1_940;
+const MODULE_BUDGET = 1_950;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

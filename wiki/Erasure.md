@@ -66,6 +66,16 @@ undos; and what is out of reach — the tracing backend, logs, backups, in-fligh
 cases in git (counted, at most 100 ids sampled). An owner's erasure says that identities recorded as actors in other
 owners' executions are not selected by an owner: an actor has a selector of its own.
 
+## Files in an S3 bucket (#1400)
+
+An erasure of `S3FileRepository` succeeds only when no byte of the erased that had landed remains; else it fails, and asked again it goes on.
+
+- **A save that died in the middle** is found: a file's index entry is written before the file, and an erasure also looks at the files themselves — a tenant's whole folder, and of an owner the files whose ids start with the owner's, as the framework's do. One limit: a file saved by your own code under an id that does not start with its owner's is found, for an owner, by its index entry only.
+- **An upload still in flight** may land after the erasure (`outOfReach.inFlightObjectStoragePuts`): ask for the erasure again once the uploads have ended.
+- **A listing** that is cut, or is no listing at all (a proxy's page), fails the erasure (`S3RequestError`).
+- **S3 Versioning.** In a bucket that keeps versions a delete only hides the object. The first delete of an erasure says so, before any file is hidden, and the erasure fails with `StoreError.ObjectStorage` (`store.object-storage`), its message naming the versioning; the `ttl` and orphan sweeps fail with the same error and count no such file. Keep the files in a bucket that never had versioning on (a suspended one still answers so).
+- **What no answer of the bucket shows** is the operator's: S3 Object Lock keeps an object against a delete, S3 Replication keeps the copies in the other bucket, and so do the bucket's backups.
+
 ## Who answered: `ApprovalRecord.by`
 
 A decision names no person: for a delegate pause `by` is `"an approver"` (the thread's owner for an owner's pause, the
@@ -153,7 +163,7 @@ The cases that need the application's layer run over the same stores: the `Order
 host's clock steps back (its out-of-order sentinel must carry the run's tenant and be erased with it), an undo that has not drained
 (the request fails closed with nothing erased and its block kept; `abandonUndo` goes on and names the tree; a request asked again
 after the undo drained completes by itself), and the cancel mark a lease take reads (#1238: a read that fails is an error at a take,
-none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The S3 file store's proof is its bucket's raw keys: an erasure of an owner, a thread or a tenant leaves no `files/`, `owners/`, `completion/`, `completed/` or `expires/` object of the erased, an owner that completed with no file left too (#1400). The in-memory
+none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The S3 file store's proof is its bucket's raw keys: an erasure of an owner, a thread or a tenant leaves no `files/`, `owners/`, `completion/`, `completed/` or `expires/` object of the erased, an owner that completed with no file left too; a save and an erasure are cut at every one of their requests, and the erasure after it leaves nothing (#1400). The in-memory
 stores have no raw-row reader: their state is private (the record store is an in-memory SQLite database), so `erasure (in-memory)` is
 not offered; the SQLite file is the proof for the core.
 

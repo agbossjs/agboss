@@ -98,10 +98,9 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
-    "the storage components' declarations and wiring (#1321): decorators, driver descriptors, settings and field readers, the in-memory database and the barrel — which store holds the leases, the idempotency keys and the retention is decided in the sharded storage-assembly, storage-rules, storage-secret-rules and ttl-problem (assembly-rules); covered by tests/storage/storage-application.test.ts, tests/storage/storage.test-d.ts and, for `S3Driver`'s auth or keys (#1400), tests/infrastructure/s3/s3-auth.test.ts",
+    "the storage components' declarations and wiring (#1321): decorators, driver descriptors, settings and field readers, the in-memory database and the barrel — which store holds the leases, the idempotency keys and the retention is decided in the sharded storage-assembly, storage-rules, storage-secret-rules and ttl-problem (assembly-rules); covered by tests/storage/storage-application.test.ts and tests/storage/storage.test-d.ts",
     [
       "src/storage/drivers.ts",
-      "src/storage/s3-driver.ts",
       "src/storage/in-memory-storage.ts",
       "src/storage/index.ts",
       "src/storage/settings.ts",
@@ -623,7 +622,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/core/error-families/store-error-messages.ts",
       "src/core/error-families/store-error-of.ts",
       "src/core/error-families/store-error-kind.ts",
-      "src/core/error-families/store-error-variants.ts",
       "src/core/error-families/store-errors.ts",
     ],
   ),
@@ -1060,9 +1058,15 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 31 mutants, 30 killed in the final run; the 13 that had lived in the first run each got a test (13), an equivalence reason (0) or was classed message text (0); covered by tests/sweep-1366h/infrastructure/sqlite/execution-record-delegation-1366h.test.ts, tests/infrastructure/store-conformance.sqlite.test.ts, tests/app/cancel-paused-crash.sqlite.test.ts; survivors listed in the #1366 round-8 notes",
     ["src/infrastructure/sqlite/sqlite-execution-record.repository.ts"],
   ),
-  ...reviewed("the S3 file store: a store of no spend, lease or cancel state", [
-    "src/infrastructure/s3/**",
-  ]),
+  ...reviewed(
+    "the S3 file store's keys, sweeps and purge: a store of no spend, lease or cancel state; what signs its requests — s3-answers, s3-auth, s3-client, s3-file-location and the driver — is in the cloud-auth shard (#1400)",
+    [
+      "src/infrastructure/s3/s3-file-layout.ts",
+      "src/infrastructure/s3/s3-file-sweeps.ts",
+      "src/infrastructure/s3/s3-file.repository.ts",
+      "src/infrastructure/s3/s3-owner-purge.ts",
+    ],
+  ),
   ...reviewed(
     "the SQLite stores of history, ids and the queue, and the schema version: no spend, lease or cancel state",
     [

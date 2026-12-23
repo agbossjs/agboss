@@ -10237,14 +10237,16 @@ export type RunTtlRuleCode = "limits.run-ttl-required" | "limits.run-ttl-invalid
 export function S3Driver(options: S3DriverOptions): ObjectDriver;
 
 // @public
-export interface S3DriverOptions {
+export interface S3DriverOptions extends Pick<DriverTimeouts, "commandTimeout"> {
     readonly accessKeyId?: SecretRef;
+    readonly auth?: AwsAuth;
     // (undocumented)
     readonly bucket: string | EnvRef<string>;
     readonly endpoint?: string | EnvRef<string>;
     readonly prefix?: string | EnvRef<string>;
     readonly region?: string | EnvRef<string>;
     readonly secretAccessKey?: SecretRef;
+    readonly sessionToken?: SecretRef | OptionalSecretRef;
 }
 
 // @public
@@ -11609,7 +11611,7 @@ export enum StopRequestState {
 }
 
 // @public
-export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.ttl-invalid";
+export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.object-driver-needs-database" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.ttl-invalid";
 
 // @public
 export interface StorageScrub {
@@ -14658,7 +14660,7 @@ export interface ZlibCodecOptions {
 // src/storage/compression.ts - (ae-undocumented) Missing documentation for "maxDecompressedBytes".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "inMemory".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "SqliteDriver".
-// src/storage/drivers.ts - (ae-undocumented) Missing documentation for "bucket".
+// src/storage/s3-driver.ts - (ae-undocumented) Missing documentation for "bucket".
 // src/storage/storage-assembly.ts - (ae-undocumented) Missing documentation for "database".
 // src/storage/storage-decorators.ts - (ae-undocumented) Missing documentation for "description".
 // src/storage/storage-decorators.ts - (ae-undocumented) Missing documentation for "name".

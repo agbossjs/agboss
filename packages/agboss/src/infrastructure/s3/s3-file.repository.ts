@@ -22,6 +22,7 @@ import { S3Client } from "./s3-client.js";
 import { S3FileSweeps } from "./s3-file-sweeps.js";
 import { locationOf } from "./s3-file-location.js";
 import {
+  DELETE_PROBE_KEY,
   entryBodyOf,
   fileBytesOf,
   fileKeyOf,
@@ -31,12 +32,11 @@ import {
   type StoredMetadata,
 } from "./s3-file-layout.js";
 
-/** How much of a file's object is read for its metadata: past it, the whole object. */
 /**
  * The files in an S3 bucket (#859): one object per file — its metadata, then its bytes
  * (`s3-a2a-file-layout.ts`) — written only when absent (`If-None-Match: *`, so of two saves one is kept and the other
- * compared with it), and one empty object per file in its owner's index,
- * `owners/<tenant>/<owner>/<saved at>/<file>` (its body the owner), what the sweep lists — every
+ * compared with it), and one small object per save in its owner's index,
+ * `owners/<tenant>/<owner>/<saved at>/<file>` (its body the owner), written before the file and what the sweep lists — every
  * key within S3's limits for every valid id (#904). Every instance reaches the
  * bucket: the store for files above 256 KB on shared leases. Pure `fetch` and Signature Version 4;
  * an S3-compatible store on the driver's `endpoint`. The bucket's own lifecycle rules are a safety net, never
@@ -73,17 +73,25 @@ export class S3FileRepository extends FileRepository {
   async save(file: NewFile): Promise<void> {
     const stored: StoredMetadata = { ...metadataOf(file), createdAt: file.createdAt.toISOString() };
     const body = objectBodyOf(stored, file.bytes);
+    // the index before the file: a save that dies in the middle leaves an entry, never bytes no erasure finds (#1400)
+    await this.#indexed(file);
     const isNew = await this.#client.putIfAbsent(this.#fileKey(file), body, {});
-    if (!isNew) {
-      const kept = await this.findMetadata(file);
-      if (kept !== undefined && !isSameFile(kept, file))
-        throw fileConflict({ fileId: file.fileId });
+    const kept = isNew ? file : await this.findMetadata(file);
+    // removed since the store said it was there: saved as a new one, never a success with no file
+    if (kept === undefined) {
+      await this.save(file);
+      return;
     }
-    // the index after the file: a file the sweep finds is there; one written twice is one key
-    const entry = `${this.#prefix}${indexKeyOf(file)}`;
-    await this.#client.putIfAbsent(entry, entryBodyOf(file), {});
-    // a ttl of its own after the owner completed: indexed by when it is up, after the index entry above (#1400)
-    await this.#sweeps.indexPostCompletionExpiry(file);
+    if (!isSameFile(kept, file)) throw fileConflict({ fileId: file.fileId });
+    // and again after it: an erasure between the two took the entry, not the file
+    await this.#indexed(kept);
+    // a ttl of its own after the owner completed: the kept file's, indexed by when it is up (#1400)
+    await this.#sweeps.indexPostCompletionExpiry(kept);
+  }
+
+  /** The entry of a file in its owner's index, written when it is not there. */
+  async #indexed(file: FileMetadata): Promise<void> {
+    await this.#client.putIfAbsent(`${this.#prefix}${indexKeyOf(file)}`, entryBodyOf(file), {});
   }
 
   async findBytes(key: FileKey): Promise<Uint8Array | undefined> {
@@ -115,16 +123,19 @@ export class S3FileRepository extends FileRepository {
 
   /**
    * Executes the data map's erasure for the scope (#1471, ADR-0037): a tenant's files whole, else the files of
-   * the scope's trees (a file is owned by its root execution). An object an uploader still PUTs after this
-   * call is out of reach (the report says so).
+   * the scope's trees (a file is owned by its root execution), the ones a save that died left out of the index too.
+   * It fails when a byte may remain: a delete that only hides the object, a listing that is not whole. An object an
+   * uploader still PUTs after this call is out of reach (the report says so).
    */
   async eraseData(target: ErasureTarget): Promise<StoreErasure> {
     const { scope } = target;
+    // asked first, so that a bucket that keeps versions hides none of the files it would keep
+    await this.#client.delete(`${this.#prefix}${DELETE_PROBE_KEY}`);
     let files = 0;
     if (scope.kind === ErasureKind.Tenant) files = await this.#sweeps.erasedTenant(scope.tenantId);
     else
       for (const ownerId of (await target.keys()).roots)
-        files += await this.#sweeps.purgeOwner({ tenantId: scope.tenantId, ownerId });
+        files += await this.#sweeps.erasedOwner({ tenantId: scope.tenantId, ownerId });
     return { erased: { files }, tombstoned: {}, cleared: {}, notSelected: [] };
   }
 

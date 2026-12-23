@@ -370,20 +370,15 @@ describe("#1618 AC1: STS answers", () => {
     );
   });
 
-  it("a refusal says its status, code and message cut short — and never more", () => {
+  it("a refusal says its status and its error code, never its message: that names the role and the account", () => {
+    const message = "User: arn:aws:sts::123456789012:assumed-role/files is not authorized";
     expect(
-      refusalOfStsXml(403, "<Error><Code>AccessDenied</Code><Message>nope</Message></Error>")
+      refusalOfStsXml(403, `<Error><Code>AccessDenied</Code><Message>${message}</Message></Error>`)
         .message,
-    ).toBe("AWS credentials: STS answered 403 (AccessDenied: nope)");
-    expect(refusalOfStsXml(500, "<Error><Code>Boom</Code></Error>").message).toBe(
-      "AWS credentials: STS answered 500 (Boom)",
-    );
+    ).toBe("AWS credentials: STS answered 403 (AccessDenied)");
     expect(refusalOfStsXml(500, "garbage").message).toBe(
       "AWS credentials: STS answered 500 (no error code)",
     );
-    expect(
-      refusalOfStsXml(400, `<Code>C</Code><Message>${"m".repeat(300)}</Message>`).message,
-    ).toHaveLength("AWS credentials: STS answered 400 (C: ".length + 200 + 1);
   });
 });
 

@@ -126,6 +126,19 @@ const SWEEP_CASES: readonly ContractCase<FileRepository>[] = [
     },
   },
   {
+    name: "#1400: a file kept with no ttl and saved again with one, once its owner completed, stays under Ttl.Forever: the kept file's ttl counts",
+    run: async ({ first, second }) => {
+      await first.save(fileOf());
+      await first.markOwnerCompleted(completion("task-1", NINE));
+      await second.save(fileOf({ ttl: ms(30 * 60_000) }));
+
+      const removed = await second.deleteExpired({ now: DAY_LATER, cutoffsByWorkflow: new Map() });
+
+      expect(removed).toBe(0);
+      expect(await first.findMetadata(fileOf())).toEqual(metaOf(fileOf()));
+    },
+  },
+  {
     name: "#904: a tenant id of 200 characters, three-byte ones too: its file is saved, read, swept after its owner completed",
     run: async ({ first, second }) => {
       const tenants = ["t".repeat(200), "€".repeat(200)];

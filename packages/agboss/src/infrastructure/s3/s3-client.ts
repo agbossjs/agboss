@@ -1,14 +1,26 @@
 import { bytesUpTo } from "../../cloud/bounded-body.js";
 import type { ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
 import { StoreError, StoreErrorKind } from "../../core/error-families/store-errors.js";
-import { lazyLoad, type Clock } from "../clock.js";
+import { untilAborted } from "../../models/calls/per-attempt.js";
+import type { Milliseconds } from "../../units/index.js";
+import { lazyLoad, timeoutOn, type Clock } from "../clock.js";
+import { StoreOutcomeSource } from "../store-call-timeout.js";
+import {
+  checkedDelete,
+  isExpiredKeys,
+  listingPageOf,
+  S3RequestError,
+  type S3Answer,
+  type S3ListingPage,
+} from "./s3-answers.js";
 import type { S3Signer } from "./s3-auth.js";
 
 /**
  * The few S3 calls a file store makes (#859), on plain `fetch` with Signature Version 4: `PUT` (only
  * when absent: `If-None-Match: *`), `GET`, `HEAD`, `DELETE` and `ListObjectsV2`, path-style on an
  * endpoint given (MinIO, a compatible store), virtual-hosted on AWS otherwise. A failure is
- * `S3RequestError` with its status, never the body (it may name the bucket's internals).
+ * `S3RequestError` with its status, never the body (it may name the bucket's internals). No redirect is followed: a
+ * request carries a session token and a file's bytes, signed for one host.
  */
 
 /** Where the bucket is and who signs. */
@@ -19,39 +31,26 @@ export interface S3Location {
   readonly endpoint?: string | undefined;
   /** Who signs: keys held in secrets, or the role the workload runs as (#1400). */
   readonly auth: ResolvedAwsAuth;
+  /** How long one request may take, its answer's body included; none: as long as its caller waits. */
+  readonly commandTimeout?: Milliseconds | undefined;
 }
 
-/** An S3 call that did not succeed: its operation and HTTP status. */
-export class S3RequestError extends Error {
-  override name = "S3RequestError";
-
-  readonly operation: string;
-  readonly status: number;
-
-  constructor(options: { readonly operation: string; readonly status: number }) {
-    super(`S3 ${options.operation} failed: HTTP ${String(options.status)}`);
-    this.operation = options.operation;
-    this.status = options.status;
-  }
+/** What a request carries besides its method and URL. */
+interface S3RequestParts {
+  readonly headers?: Record<string, string>;
+  readonly body?: Uint8Array;
 }
 
-/** Whether an error is an S3 call that did not succeed (the CLI reads it without the class, #726). */
-export const isS3RequestError = (error: unknown): error is S3RequestError =>
-  error instanceof S3RequestError;
-
-/** What an answer that refuses expired keys says (it is read to this many bytes, never kept). */
-const EXPIRED_KEYS = /<Code>(?:ExpiredToken|InvalidToken)<\/Code>/;
+/** How much of an answer that is no success is read: its error code. */
 const REFUSAL_BYTES = 4096;
-const REFUSED_STATUSES = new Set([400, 401, 403]);
 
-/** `&amp;` and its kin back to text (keys in a listing are XML). */
-const unescaped = (text: string): string =>
-  text
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
+/** The credential source's failure is the store's, in the store's family: no key in the message, the original its cause. */
+function credentialsUnavailable(cause: unknown): never {
+  throw StoreError.of(StoreErrorKind.CredentialsUnavailable, {
+    message: "S3 credentials unavailable: the credential source failed; no request was sent",
+    cause,
+  });
+}
 
 export class S3Client {
   #signer: Promise<S3Signer> | undefined;
@@ -73,10 +72,12 @@ export class S3Client {
     // the bucket itself (a listing) without a trailing slash, as path-style wants it
     const url = new URL(key === "" ? base : `${base}/${key}`);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    // a space as `%20`, as it is signed: S3 does not read a `+` as one
+    url.search = url.search.replaceAll("+", "%20");
     return url;
   }
 
-  /** The signer, loaded on the first request: the root import of the package loads no signer. */
+  /** The signer, loaded on the first request (again after a failure): the root import of the package loads no signer. */
   #signerOf(): Promise<S3Signer> {
     this.#signer ??= lazyLoad(import("./s3-auth.js")).then((module) =>
       module.s3SignerOf({
@@ -94,40 +95,54 @@ export class S3Client {
    * One request, signed now. Keys that the service refuses as expired (`ExpiredToken`) are not used again: they
    * are renewed and the request goes once more — for a role, never for keys held in secrets, which no renewal changes.
    */
-  async #send(
-    method: string,
-    url: URL,
-    more: { readonly headers?: Record<string, string>; readonly body?: Uint8Array } = {},
-  ): Promise<Response> {
-    const signer = await this.#signerOf();
+  async #send(method: string, url: URL, more: S3RequestParts = {}): Promise<S3Answer> {
+    // keys no header can carry are refused as the signer is made: the same failure, in the same family
+    const signer = await this.#signerOf().catch((cause: unknown) => {
+      this.#signer = undefined;
+      return credentialsUnavailable(cause);
+    });
     const first = await this.#attempt(signer, method, url, more);
-    if (this.location.auth.kind !== "iam" || !(await isExpiredKeys(first.response)))
-      return first.response;
+    if (this.location.auth.kind !== "iam" || !isExpiredKeys(first.answer)) return first.answer;
     signer.rejected(first.accessKeyId);
-    return (await this.#attempt(signer, method, url, more)).response;
+    return (await this.#attempt(signer, method, url, more)).answer;
   }
 
   async #attempt(
     signer: S3Signer,
     method: string,
     url: URL,
-    more: { readonly headers?: Record<string, string>; readonly body?: Uint8Array },
-  ): Promise<{ readonly response: Response; readonly accessKeyId: string }> {
+    more: S3RequestParts,
+  ): Promise<{ readonly answer: S3Answer; readonly accessKeyId: string }> {
     const signed = await signer
       .sign({ method, url, headers: more.headers ?? {}, body: more.body })
-      .catch((cause: unknown) => {
-        // the credential source's failure is the store's, in the store's family: no key in the message, the original its cause
-        throw StoreError.of(StoreErrorKind.CredentialsUnavailable, {
-          message: "S3 credentials unavailable: the credential source failed; no request was sent",
-          cause,
-        });
-      });
-    const response = await this.fetcher(url, {
+      .catch(credentialsUnavailable);
+    const init: RequestInit = {
       method,
       headers: { ...more.headers, ...signed.headers },
+      redirect: "manual",
       ...(more.body === undefined ? {} : { body: Buffer.from(more.body) }),
-    });
-    return { response, accessKeyId: signed.accessKeyId };
+    };
+    return { answer: await this.#answered(url, init, method), accessKeyId: signed.accessKeyId };
+  }
+
+  /** The answer to a signed request, its body read, within the driver's `commandTimeout` when it has one. */
+  async #answered(url: URL, init: RequestInit, operation: string): Promise<S3Answer> {
+    const { commandTimeout } = this.location;
+    if (commandTimeout === undefined) return await answerOf(this.fetcher(url, init));
+    const timer = timeoutOn(this.clock, commandTimeout, () =>
+      StoreError.of(StoreErrorKind.CallTimeout, {
+        store: "S3",
+        operation,
+        timeout: commandTimeout,
+        source: StoreOutcomeSource.Command,
+      }),
+    );
+    try {
+      const { signal } = timer;
+      return await untilAborted(answerOf(this.fetcher(url, { ...init, signal })), signal);
+    } finally {
+      timer.release();
+    }
   }
 
   /** Writes an object unless one is there: `false` when one was (`412`). */
@@ -139,12 +154,12 @@ export class S3Client {
     const headers = Object.fromEntries(
       Object.entries(metadata).map(([name, value]) => [`x-amz-meta-${name}`, value]),
     );
-    const response = await this.#send("PUT", this.#urlOf(key), {
+    const answer = await this.#send("PUT", this.#urlOf(key), {
       headers: { ...headers, "if-none-match": "*", "content-type": "application/octet-stream" },
       body,
     });
-    if (response.status === 412) return false;
-    if (!response.ok) throw new S3RequestError({ operation: "PUT", status: response.status });
+    if (answer.status === 412) return false;
+    if (!answer.ok) throw new S3RequestError({ operation: "PUT", status: answer.status });
     return true;
   }
 
@@ -152,53 +167,47 @@ export class S3Client {
   async get(key: string, firstBytes?: number): Promise<Uint8Array | undefined> {
     const range: Record<string, string> =
       firstBytes === undefined ? {} : { range: `bytes=0-${String(firstBytes - 1)}` };
-    const response = await this.#send("GET", this.#urlOf(key), { headers: range });
-    if (response.status === 404) return undefined;
-    if (!response.ok) throw new S3RequestError({ operation: "GET", status: response.status });
-    return new Uint8Array(await response.arrayBuffer());
+    const answer = await this.#send("GET", this.#urlOf(key), { headers: range });
+    if (answer.status === 404) return undefined;
+    if (!answer.ok) throw new S3RequestError({ operation: "GET", status: answer.status });
+    return answer.body;
   }
 
+  /** Removes an object; one that is not there is no failure, one a versioned bucket only hid is. */
   async delete(key: string): Promise<void> {
-    const response = await this.#send("DELETE", this.#urlOf(key));
-    if (!response.ok && response.status !== 404)
-      throw new S3RequestError({ operation: "DELETE", status: response.status });
+    checkedDelete(await this.#send("DELETE", this.#urlOf(key)));
+  }
+
+  async #page(query: Readonly<Record<string, string>>): Promise<S3ListingPage> {
+    return listingPageOf(await this.#send("GET", this.#urlOf("", { "list-type": "2", ...query })));
   }
 
   /** Every key under a prefix (after `startAfter`), page by page, in the store's (lexicographic) order. */
   async *keys(prefix: string, startAfter?: string): AsyncGenerator<string> {
     let token: string | undefined;
     do {
-      const query = {
-        "list-type": "2",
+      const page = await this.#page({
         prefix,
         ...(startAfter === undefined ? {} : { "start-after": startAfter }),
         ...(token === undefined ? {} : { "continuation-token": token }),
-      };
-      const response = await this.#send("GET", this.#urlOf("", query));
-      if (!response.ok) throw new S3RequestError({ operation: "LIST", status: response.status });
-      const xml = await response.text();
-      for (const match of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) yield unescaped(match[1] ?? "");
-      const next = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1];
-      token =
-        xml.includes("<IsTruncated>true</IsTruncated>") && next !== undefined
-          ? unescaped(next)
-          : undefined;
+      });
+      yield* page.keys;
+      token = page.next;
     } while (token !== undefined);
   }
 
   /** One fast round trip: a listing of at most one key. */
   async ping(): Promise<void> {
-    const response = await this.#send(
-      "GET",
-      this.#urlOf("", { "list-type": "2", "max-keys": "1" }),
-    );
-    if (!response.ok) throw new S3RequestError({ operation: "LIST", status: response.status });
+    await this.#page({ "max-keys": "1" });
   }
 }
 
-/** Whether an answer refuses the keys as expired: its status, then its error code — read to a bound, never kept. */
-async function isExpiredKeys(response: Response): Promise<boolean> {
-  if (!REFUSED_STATUSES.has(response.status)) return false;
-  const body = await bytesUpTo(response, REFUSAL_BYTES);
-  return EXPIRED_KEYS.test(Buffer.from(body).toString("utf8"));
+/** An answer with its body read: the whole of a success, of a refusal only its start. */
+async function answerOf(sent: Promise<Response>): Promise<S3Answer> {
+  const response = await sent;
+  const { status, ok, headers } = response;
+  const body = ok
+    ? new Uint8Array(await response.arrayBuffer())
+    : await bytesUpTo(response, REFUSAL_BYTES);
+  return { status, ok, headers, body };
 }

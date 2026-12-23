@@ -34,11 +34,15 @@ function locationOfSettings(settings: ResolvedSettings): S3Location & { readonly
     if (value === undefined) throw new ConfigError.Option({ message: `S3Driver needs ${name}` });
     return value;
   };
+  const { commandTimeout } = settings;
   return {
     bucket: required("bucket"),
     region: required("region"),
     endpoint: text("endpoint"),
     auth: authOf(settings, text, required),
+    ...(typeof commandTimeout === "number"
+      ? { commandTimeout: commandTimeout as Milliseconds }
+      : {}),
     prefix: checkedPrefix(text("prefix") ?? "agboss-a2a-files/"),
   };
 }
@@ -70,9 +74,10 @@ function authOf(
   };
 }
 
-/** The prefix, if it leaves room for every key (#904). */
+/** The prefix, if it leaves room for every key (#904) and a key under it is sent as it is (#1400). */
 function checkedPrefix(prefix: string): string {
   const problem = prefixProblemOf(prefix);
-  if (problem !== undefined) throw new Error(`S3FileRepository: ${problem}`);
+  if (problem !== undefined)
+    throw new ConfigError.Option({ message: `S3FileRepository: ${problem}` });
   return prefix;
 }

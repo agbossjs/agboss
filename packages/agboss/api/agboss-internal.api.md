@@ -4313,8 +4313,7 @@ export interface RuntimeContexts {
 
 // @public (undocumented)
 export class S3Client {
-    constructor(location: S3Location, clock: Pick<Clock, "now">, fetcher: typeof fetch);
-    // (undocumented)
+    constructor(location: S3Location, clock: Clock, fetcher: typeof fetch, environment?: NodeJS.ProcessEnv);
     delete(key: string): Promise<void>;
     get(key: string, firstBytes?: number): Promise<Uint8Array | undefined>;
     keys(prefix: string, startAfter?: string): AsyncGenerator<string>;
@@ -4323,19 +4322,11 @@ export class S3Client {
 }
 
 // @public
-export interface S3Credentials {
-    // (undocumented)
-    readonly accessKeyId: string;
-    // (undocumented)
-    readonly secretAccessKey: string;
-}
-
-// @public
 export interface S3Location {
+    readonly auth: ResolvedAwsAuth;
     // (undocumented)
     readonly bucket: string;
-    // (undocumented)
-    readonly credentials: S3Credentials;
+    readonly commandTimeout?: Milliseconds | undefined;
     readonly endpoint?: string | undefined;
     // (undocumented)
     readonly region: string;
@@ -4958,6 +4949,14 @@ export interface SurrogateStream {
     readonly letters: (count: number) => string;
     // (undocumented)
     readonly pick: <T>(list: readonly T[]) => T;
+}
+
+// @public
+export class SystemClock extends Clock {
+    // (undocumented)
+    now(): Date;
+    // (undocumented)
+    sleep(delay: Milliseconds, signal?: AbortSignal): Promise<void>;
 }
 
 // @public
@@ -6399,15 +6398,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "config".
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "registry".
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "observer".
+// src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "now".
+// src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "sleep".
 // src/infrastructure/execution-history-export.ts - (ae-undocumented) Missing documentation for "from".
 // src/infrastructure/execution-history-export.ts - (ae-undocumented) Missing documentation for "to".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "bucket".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "region".
-// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "credentials".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "S3Client".
-// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "delete".
-// src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "accessKeyId".
-// src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "getTuple".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "latestByStep".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "list".
