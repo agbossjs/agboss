@@ -83,10 +83,15 @@ export function minReaderOf(database: DatabaseSync): number {
   return MinReaderRow.parse(row).min_reader_version;
 }
 
-/** A stamp above this build's is read as it is when its `min_reader_version` is at most this build's; else refused. */
-function readableOrRefused(database: DatabaseSync, applied: number): void {
+/**
+ * Whether the file needs no stamp: it is this build's version, or a newer one this build reads as it is (its
+ * `min_reader_version` at most this build's). A newer one it does not read is refused, with the versions.
+ */
+function isCurrent(database: DatabaseSync, applied: number): boolean {
+  if (applied < SQLITE_SCHEMA_VERSION) return false;
   if (minReaderOf(database) > SQLITE_SCHEMA_VERSION)
     throw schemaTooNew(applied, SQLITE_SCHEMA_VERSION);
+  return true;
 }
 
 /** The refusal of a file that predates the 0.1.2 baseline: no stamp, or an older one, beside tables. Names no value of the file. */
@@ -98,7 +103,7 @@ function predatesBaseline(): StoreError.SchemaMissing {
 }
 
 /** Whether the file already holds a table of the baseline. */
-function holdsAgbossTables(database: DatabaseSync): boolean {
+export function holdsAgbossTables(database: DatabaseSync): boolean {
   const names = BASELINE_TABLES;
   const found = database
     .prepare(
@@ -127,30 +132,30 @@ export function checkedSchemaVersion(database: DatabaseSync): void {
 }
 
 function stampedOrRefused(database: DatabaseSync): void {
-  const seen = stampOf(database);
-  if (seen === SQLITE_SCHEMA_VERSION) return;
-  if (seen > SQLITE_SCHEMA_VERSION) return readableOrRefused(database, seen);
+  if (isCurrent(database, stampOf(database))) return;
   database.exec("BEGIN IMMEDIATE");
   try {
     const applied = stampOf(database);
-    if (applied > SQLITE_SCHEMA_VERSION) readableOrRefused(database, applied);
-    else if (applied < SQLITE_SCHEMA_VERSION) {
-      const isMigrated = applied >= MIGRATED_FROM;
-      if (!isMigrated && (applied !== 0 || holdsAgbossTables(database))) throw predatesBaseline();
-      database.exec(STAMP_TABLE);
-      if (!hasMinReaderColumn(database))
-        database.exec(
-          `ALTER TABLE ${SCHEMA_TABLE} ADD COLUMN min_reader_version INTEGER NOT NULL DEFAULT ${String(SQLITE_MIN_READER_VERSION)}`,
-        );
-      database
-        .prepare(
-          `INSERT OR REPLACE INTO ${SCHEMA_TABLE} (id, version, min_reader_version) VALUES (1, ?, ?)`,
-        )
-        .run(SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION);
-    }
+    if (!isCurrent(database, applied)) stamped(database, applied);
     database.exec("COMMIT");
   } catch (error) {
     if (database.isTransaction) database.exec("ROLLBACK");
     throw error;
   }
+}
+
+/** The stamp of a file below this build's: refused when it predates the baseline, else the column and the stamp written. */
+function stamped(database: DatabaseSync, applied: number): void {
+  const isMigrated = applied >= MIGRATED_FROM;
+  if (!isMigrated && (applied !== 0 || holdsAgbossTables(database))) throw predatesBaseline();
+  database.exec(STAMP_TABLE);
+  if (!hasMinReaderColumn(database))
+    database.exec(
+      `ALTER TABLE ${SCHEMA_TABLE} ADD COLUMN min_reader_version INTEGER NOT NULL DEFAULT ${String(SQLITE_MIN_READER_VERSION)}`,
+    );
+  database
+    .prepare(
+      `INSERT OR REPLACE INTO ${SCHEMA_TABLE} (id, version, min_reader_version) VALUES (1, ?, ?)`,
+    )
+    .run(SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION);
 }
