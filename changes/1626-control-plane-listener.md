@@ -11,3 +11,6 @@ may act in. `@ControlPlaneAuthenticator` lets an application write its own authe
 The reads: `health`, `pauses` (a pause's id only for a caller with the `pause:capability`), a thread's history, `holds`, `executions`
 (compact on request), their stats, pending outbound calls, one execution with its audit log, outbound calls and server-sent stream,
 and `snapshots`.
+A request target that is not a plain path (`//`, a dot segment, an absolute URL) is `400 control.target-invalid` before anything is
+asked, every JSON answer is `Cache-Control: no-store`, a try the authenticator could not judge costs the caller nothing, and
+`OidcJwtControlPlaneAuthenticator` refuses a `clockTolerance` over 5 minutes and a `jwksCacheTtl` over 24 hours (`Infinity` among them).

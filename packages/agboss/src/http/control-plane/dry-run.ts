@@ -1,6 +1,8 @@
 import { PauseStatus } from "../../infrastructure/pause-record.js";
 import type { AnyTenantApp } from "../../app/types.js";
-import { ThreadStatus } from "../../turns/status-transition.js";
+import { ThreadStatus } from "../../turns/index.js";
+import { DEFAULT_TENANT_ID } from "../../flow/context/tenant-context.js";
+import type { NamedTenant } from "./mutation-input.js";
 import { ControlPlaneRefusal } from "./refusal.js";
 
 /** What a `dryRun` of a change reports (#1626): the thing as it is and what the call would do; nothing is written. */
@@ -18,23 +20,23 @@ const WOULD_AFFECT: ReadonlyMap<ThreadStatus, "running" | "paused"> = new Map([
 export async function interruptDryRun(
   app: AnyTenantApp,
   threadId: string,
-  tenantId: string,
+  tenant: NamedTenant,
 ): Promise<unknown> {
-  const history = await app.getStatusHistory(threadId, { tenantId });
+  const history = await app.getStatusHistory(threadId, tenant);
   const last = history.at(-1);
   const wouldAffect = (last === undefined ? undefined : WOULD_AFFECT.get(last.toStatus)) ?? "none";
-  return { dryRun: true, threadId, tenantId, wouldAffect };
+  return { dryRun: true, threadId, tenantId: tenant.tenantId ?? DEFAULT_TENANT_ID, wouldAffect };
 }
 
 /** A change of an open pause that would run: the pause as it is, and what the request would change. */
 export async function pauseDryRun(
   app: AnyTenantApp,
   pauseId: string,
-  tenantId: string,
+  tenant: NamedTenant,
   wouldChange: Readonly<Record<string, unknown>>,
 ): Promise<unknown> {
   const page = await app.listPauses({
-    tenantId,
+    ...tenant,
     pauseId,
     includePauseIds: true,
     status: PauseStatus.Pending,

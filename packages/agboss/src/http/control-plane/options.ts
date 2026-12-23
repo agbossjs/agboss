@@ -28,7 +28,7 @@ export interface ControlPlaneHttpOptions {
   /**
    * The key an erasure's audit entry names the operator by: a pseudonym of `(tenant, actor id)`, never the id — what a
    * request may ask the system to forget. A `secret("…")` read at the start; without one a key made at the start is
-   * used, so entries correlate within one process only.
+   * used, so entries correlate within one process only (a start warning says so). At least 32 bytes.
    */
   readonly auditKey?: SecretRef | undefined;
   /** Where `auditKey` is read; the process's by default. */

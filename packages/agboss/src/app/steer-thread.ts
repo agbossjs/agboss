@@ -142,6 +142,8 @@ async function unpausedFor(
   await parts.unpause(thread.threadId, {
     ...(options.tenantId === undefined ? {} : { tenantId: options.tenantId }),
     ...(options.ownerId === undefined ? {} : { ownerId: options.ownerId }),
+    // the operator who steers is the one who lifts the pause: the history names them, not the thread's owner (#1626)
+    actor: options.actor,
   });
   return true;
 }

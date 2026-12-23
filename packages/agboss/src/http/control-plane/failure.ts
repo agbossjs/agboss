@@ -10,6 +10,9 @@ import { ControlPlaneRefusal } from "./refusal.js";
  */
 export function answerFor(error: unknown): ControlPlaneRefusal {
   if (error instanceof ControlPlaneRefusal) return error;
+  // the one refusal of a request the client can mend by a field: it says which
+  if (error instanceof ValidationError.TenantRequired)
+    return new ControlPlaneRefusal(400, error.code, "the application needs a tenantId: name one");
   if (error instanceof ValidationError)
     return new ControlPlaneRefusal(400, "control.request-invalid", "the request is not valid");
   if (error instanceof AGBossError && error.code !== "agboss") {

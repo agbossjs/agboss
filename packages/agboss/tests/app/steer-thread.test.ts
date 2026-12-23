@@ -201,7 +201,7 @@ describe("#1529: steerThread", () => {
     expect(recorded).toEqual([]);
   });
 
-  it("unpause lifts an operator's pause with the caller's tenant and owner; a thread not frozen from outside is left as it is", async () => {
+  it("unpause lifts an operator's pause as the operator who steers (#1626 F4), with the caller's tenant and owner; a thread not frozen from outside is left as it is", async () => {
     const frozen = partsOf([OWN_PAUSED], { paused: true });
     const lifted = await steerThread(frozen.parts, "thread-1", {
       ...CALL,
@@ -211,12 +211,12 @@ describe("#1529: steerThread", () => {
     });
     expect(lifted.unpaused).toBe(true);
     expect(frozen.unpause.mock.calls).toStrictEqual([
-      ["thread-1", { tenantId: "default", ownerId: "alice" }],
+      ["thread-1", { tenantId: "default", ownerId: "alice", actor: CALL.actor }],
     ]);
 
     const bare = partsOf([OWN_PAUSED], { paused: true });
     await steerThread(bare.parts, "thread-1", { ...CALL, unpause: true });
-    expect(bare.unpause.mock.calls).toStrictEqual([["thread-1", {}]]);
+    expect(bare.unpause.mock.calls).toStrictEqual([["thread-1", { actor: CALL.actor }]]);
 
     const running = partsOf([OWN_PAUSED]);
     expect(

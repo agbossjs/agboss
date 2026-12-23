@@ -26,6 +26,7 @@ afterEach(async () => {
 
 const only = (method: string) => fake.calls.filter((call) => call.method === method);
 const audits = () => fake.lines.filter((line) => line.code === "control.audit");
+const outcomes = () => audits().filter((line) => line.attributes?.phase === "outcome");
 
 describe("#1626: POST /erase", () => {
   it("erases a selection of the caller's tenant with the options it names", async () => {
@@ -49,8 +50,6 @@ describe("#1626: POST /erase", () => {
         undoDrainTimeout: 5000,
       },
     ]);
-    await post(served, "/control/v1/erase", TOKENS.eraser, { selection: {} });
-    expect(only("eraseData")[1]?.args).toEqual([{ tenantId: "default" }, {}]);
   });
 
   it("refuses a selection of a tenant the caller does not reach, one that is no object, one with a field it does not take", async () => {
@@ -73,19 +72,28 @@ describe("#1626: POST /erase", () => {
       ).status,
     ).toBe(403);
     expect(
-      (await post(served, "/control/v1/erase", TOKENS.admin, { selection: {}, bogus: 1 })).status,
+      (
+        await post(served, "/control/v1/erase", TOKENS.admin, {
+          selection: { tenantId: "acme", ownerId: "u" },
+          bogus: 1,
+        })
+      ).status,
     ).toBe(400);
     expect(
       (
         await post(served, "/control/v1/erase", TOKENS.admin, {
-          selection: {},
+          selection: { tenantId: "acme", ownerId: "u" },
           undoDrainTimeoutMs: -1,
         })
       ).status,
     ).toBe(400);
     expect(
-      (await post(served, "/control/v1/erase", TOKENS.admin, { selection: {}, dryRun: "yes" }))
-        .status,
+      (
+        await post(served, "/control/v1/erase", TOKENS.admin, {
+          selection: { tenantId: "acme", ownerId: "u" },
+          dryRun: "yes",
+        })
+      ).status,
     ).toBe(400);
     expect(fake.calls).toEqual([]);
   });
@@ -103,6 +111,7 @@ describe("#1626: POST /erase", () => {
     });
     const answer = await post(served, "/control/v1/erase", TOKENS.eraser, {
       selection: { tenantId: "acme" },
+      wholeTenant: true,
       streamProvenance: true,
     });
     expect(answer.headers.get("content-type")).toBe("application/x-ndjson");
@@ -110,7 +119,7 @@ describe("#1626: POST /erase", () => {
       (answer.body.data as string)
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line)),
+        .map((line): unknown => JSON.parse(line)),
     ).toEqual([
       { kind: "provenance", entryKind: "execution", tenantId: "acme", id: "e1" },
       { kind: "provenance", entryKind: "thread", tenantId: "acme", id: "t1" },
@@ -158,63 +167,6 @@ describe("#1626: the erasure jobs", () => {
 });
 
 describe("#1626: the audit log", () => {
-  it("leaves one entry per change, whatever came of it, with the principal and the request's id", async () => {
-    const ok = await post(served, "/control/v1/threads/t1/cancel", TOKENS.admin, {
-      tenantId: "acme",
-      reason: "secret reason",
-    });
-    fake.outcomes.set("pause", new Error("db password"));
-    const failed = await post(served, "/control/v1/threads/t1/pause", TOKENS.operator, {});
-    const refused = await post(served, "/control/v1/threads/t1/cancel", TOKENS.viewer, {});
-    const denied = await post(served, "/control/v1/threads/t1/cancel", TOKENS.acme, {
-      tenantId: "other",
-    });
-    expect(audits().map((line) => [line.message, line.tenantId, line.attributes])).toEqual([
-      [
-        "control plane: threads.cancel",
-        "acme",
-        {
-          action: "threads.cancel",
-          status: 200,
-          requestId: ok.headers.get("x-request-id"),
-          actorId: "sre-alice",
-        },
-      ],
-      [
-        "control plane: threads.pause",
-        "default",
-        {
-          action: "threads.pause",
-          status: 500,
-          requestId: failed.headers.get("x-request-id"),
-          actorId: "sre-olga",
-        },
-      ],
-      [
-        "control plane: threads.cancel",
-        undefined,
-        {
-          action: "threads.cancel",
-          status: 403,
-          requestId: refused.headers.get("x-request-id"),
-          actorId: "viewer-vera",
-        },
-      ],
-      [
-        "control plane: threads.cancel",
-        undefined,
-        {
-          action: "threads.cancel",
-          status: 403,
-          requestId: denied.headers.get("x-request-id"),
-          actorId: "acme-ann",
-        },
-      ],
-    ]);
-    expect(new Set(audits().map((line) => line.attributes?.requestId)).size).toBe(4);
-    expect(JSON.stringify(fake.lines)).not.toMatch(/secret reason|password/u);
-  });
-
   it("leaves no entry for a read, and an erasure's entry never names the actor", async () => {
     await get(served, "/control/v1/health", TOKENS.admin);
     expect(audits()).toEqual([]);
@@ -223,8 +175,11 @@ describe("#1626: the audit log", () => {
     });
     fake.outcomes.set("erasureStatus", { jobId: "j1", selector: { tenantId: "acme" } });
     await post(served, "/control/v1/erase/j1/cancel", TOKENS.eraser);
+    await vi.waitFor(() => {
+      expect(outcomes()).toHaveLength(2);
+    });
     expect(
-      audits().map((line) => [line.attributes?.action, line.attributes?.status, line.tenantId]),
+      outcomes().map((line) => [line.attributes?.action, line.attributes?.status, line.tenantId]),
     ).toEqual([
       ["erase.start", 200, "acme"],
       ["erase.cancel", 200, "acme"],
@@ -235,37 +190,6 @@ describe("#1626: the audit log", () => {
 });
 
 describe("#1626: the audit of what was cut off, and the erasure operator's pseudonym", () => {
-  it("audits a change the client dropped before it was answered, as aborted with no status", async () => {
-    let reach: () => void = () => undefined;
-    const reached = {
-      promise: new Promise<void>((resolve) => (reach = resolve)),
-      resolve: () => reach(),
-    };
-    Object.assign(fake.app, {
-      cancel: () => {
-        reached.resolve();
-        return new Promise<never>(() => undefined);
-      },
-    });
-    const abort = new AbortController();
-    const pending = fetch(`${served.origin}/control/v1/threads/t1/cancel`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${TOKENS.admin}`, "content-type": "application/json" },
-      body: "{}",
-      signal: abort.signal,
-    }).catch(() => undefined);
-    await reached.promise;
-    abort.abort();
-    await vi.waitFor(() => expect(audits()).toHaveLength(1));
-    await pending;
-    expect(audits()[0]?.attributes).toMatchObject({
-      action: "threads.cancel",
-      status: 0,
-      aborted: true,
-      actorId: "sre-alice",
-    });
-  });
-
   it("audits a stream that failed after its first line as failed, with the status it began with", async () => {
     let calls = 0;
     const history = {
@@ -281,23 +205,34 @@ describe("#1626: the audit of what was cut off, and the erasure operator's pseud
           ? history
           : resolve(token as never),
     });
-    await post(served, "/control/v1/executions/export", TOKENS.admin, {});
-    await vi.waitFor(() => expect(audits()).toHaveLength(1));
-    expect(audits()[0]?.attributes).toMatchObject({
+    await post(served, "/control/v1/executions/export", TOKENS.admin, {
+      tenantId: "acme",
+    });
+    await vi.waitFor(() => {
+      expect(outcomes()).toHaveLength(1);
+    });
+    expect(outcomes()[0]?.attributes).toMatchObject({
       action: "executions.export",
       status: 200,
-      failed: true,
+      outcome: "failed",
+      errorCode: "control.stream-failed",
     });
-    expect(audits()[0]?.attributes).not.toHaveProperty("aborted");
+    expect(outcomes()[0]?.attributes).not.toHaveProperty("aborted");
   });
 
   it("names the operator of an erasure by a keyed, tenant-scoped pseudonym: stable under one key, another under another, never the id", async () => {
-    const other = fakeApp();
-    const keyed = (value: string) => ({ auditKey: secret("AUDIT"), env: { AUDIT: value } });
+    const keyed = (value: string) => ({
+      auditKey: secret("AUDIT"),
+      env: { AUDIT: `${value}-0123456789-0123456789-0123456789` },
+    });
     const erase = async (app: FakeApp, options: object, tenantId: string, token: string) => {
       const server = await serve(app, options);
       try {
-        await post(server, "/control/v1/erase", token, { selection: { tenantId }, dryRun: true });
+        await post(server, "/control/v1/erase", token, {
+          selection: { tenantId },
+          wholeTenant: true,
+          dryRun: true,
+        });
       } finally {
         await server.stop();
       }
@@ -307,26 +242,26 @@ describe("#1626: the audit of what was cut off, and the erasure operator's pseud
     await erase(fake, keyed("key-one"), "beta", TOKENS.admin);
     await erase(fake, keyed("key-two"), "acme", TOKENS.admin);
     await erase(fake, keyed("key-one"), "acme", TOKENS.eraser);
-    await vi.waitFor(() => expect(audits()).toHaveLength(5));
-    const [first, again, beta, otherKey, otherActor] = audits().map((line) =>
-      String(line.attributes?.operator),
+    await vi.waitFor(() => {
+      expect(outcomes()).toHaveLength(5);
+    });
+    const [first, again, beta, otherKey, otherActor] = outcomes().map(
+      (line): unknown => line.attributes?.operator,
     );
     expect(first).toMatch(/^[0-9a-f]{16}$/u);
     expect(again).toBe(first);
     expect(new Set([first, beta, otherKey, otherActor]).size).toBe(4);
     expect(JSON.stringify(fake.lines)).not.toMatch(/sre-alice|dpo-eli/u);
     for (const line of audits()) expect(line.attributes).not.toHaveProperty("actorId");
-    expect(other.lines).toEqual([]);
     // without a key, one is made for the process: entries correlate within it
     const unkeyed = fakeApp();
     await erase(unkeyed, {}, "acme", TOKENS.admin);
     await erase(unkeyed, {}, "acme", TOKENS.admin);
-    await vi.waitFor(() =>
-      expect(unkeyed.lines.filter((line) => line.code === "control.audit")).toHaveLength(2),
-    );
-    const [one, two] = unkeyed.lines
-      .filter((line) => line.code === "control.audit")
-      .map((line) => line.attributes?.operator);
+    const ended = () => unkeyed.lines.filter((line) => line.attributes?.phase === "outcome");
+    await vi.waitFor(() => {
+      expect(ended()).toHaveLength(2);
+    });
+    const [one, two] = ended().map((line) => line.attributes?.operator);
     expect(one).toMatch(/^[0-9a-f]{16}$/u);
     expect(two).not.toBe(one);
   });

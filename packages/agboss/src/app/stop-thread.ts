@@ -1,3 +1,4 @@
+import { checkedInterruptMode } from "./interrupt-mode.js";
 import { operatorCallerOf } from "./operator-caller.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation } from "../core/observability.js";
@@ -37,18 +38,21 @@ export async function stopThread(
 ): Promise<StopOutput> {
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
   const request = { operation: ExecutionOperation.Stop, ...thread };
-  const caller = await parts.admit(request, async () => {
+  const { caller, mode } = await parts.admit(request, async () => {
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
+    const mode =
+      options.mode === undefined
+        ? InterruptMode.AfterStep
+        : checkedInterruptMode("StopOptions", options.mode);
     const operator = operatorCallerOf("StopOptions", thread.tenantId, options); // #589, #1624
     await parts.known({
       ...thread,
       ownerId: operator.ownerId,
       ...(operator.anyOwner ? { anyOwner: true as const } : {}),
     });
-    return operator;
+    return { caller: operator, mode };
   });
-  const mode = options.mode ?? InterruptMode.AfterStep;
   // the reason is kept by the tree (history, mark, key): masked by the workflow's PII policy
   const reason = await maskedOperatorReason(parts.deps, options.reason);
   const command: CancelCommand = {

@@ -25,7 +25,9 @@ export class KnownCallers {
   remember(key: string): void {
     this.#until.delete(key);
     this.#until.set(key, this.clock.monotonicNow() + REMEMBERED_FOR);
-    if (this.#until.size > MAX_KNOWN) this.#until.delete(this.#until.keys().next().value as string);
+    if (this.#until.size <= MAX_KNOWN) return;
+    const oldest = this.#until.keys().next();
+    if (oldest.done !== true) this.#until.delete(oldest.value);
   }
 
   /** Forgets `key`: the credential was refused. */

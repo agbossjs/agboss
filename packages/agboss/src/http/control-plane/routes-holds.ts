@@ -1,6 +1,16 @@
 import type { HeldCommand } from "../../app/hold-types.js";
-import { flagField, numberField, scopedChangeOf, textField } from "./mutation-input.js";
-import type { Route, RouteContext } from "./route-types.js";
+import { HoldReason } from "../../infrastructure/execution-hold.js";
+import {
+  choiceField,
+  flagField,
+  given,
+  invalidBody,
+  numberField,
+  scopedChangeOf,
+  selectorField,
+  textField,
+} from "./mutation-input.js";
+import type { Change, ChangeRoute, RouteContext } from "./route-types.js";
 
 /** The bulk routes on held executions (#1626): lift or cancel what a selection names. The actor is the principal's. */
 
@@ -9,43 +19,71 @@ const KEYS = [
   "threadId",
   "reason",
   "heldByBuildId",
+  "all",
   "limit",
   "operatorReason",
   "dryRun",
 ] as const;
 
+type Selection = Partial<
+  Pick<HeldCommand, "executionId" | "threadId" | "reason" | "heldByBuildId">
+>;
+
+/** What the body selects: at least one selector, or `all: true` alone — a selector a client lost never reads as "every one". */
+function selectionOf(body: Readonly<Record<string, unknown>>): Selection {
+  const selection = given({
+    executionId: selectorField(body, "executionId"),
+    threadId: selectorField(body, "threadId"),
+    reason: choiceField(body, "reason", Object.values(HoldReason)),
+    heldByBuildId: selectorField(body, "heldByBuildId"),
+  });
+  const isAll = flagField(body, "all") === true;
+  if (isAll === Object.keys(selection).length > 0)
+    throw invalidBody("name what to select, or all: true for every held execution, one of them");
+  return selection;
+}
+
 const hold =
   (kind: "lift" | "cancel") =>
-  async (context: RouteContext): Promise<unknown> => {
+  async (context: RouteContext): Promise<Change> => {
     const { body, scope } = await scopedChangeOf(context, KEYS);
-    const asked = Object.fromEntries(
-      Object.entries({
-        executionId: textField(body, "executionId"),
-        threadId: textField(body, "threadId"),
-        reason: textField(body, "reason"),
-        heldByBuildId: textField(body, "heldByBuildId"),
+    const selection = selectionOf(body);
+    const command = {
+      ...selection,
+      ...given({
         operatorReason: textField(body, "operatorReason"),
         limit: numberField(body, "limit"),
         dryRun: flagField(body, "dryRun"),
-      }).filter(([, value]) => value !== undefined),
-    );
-    const command = { ...asked, ...scope, actor: context.principal.actor } as HeldCommand;
-    return kind === "lift" ? context.app.liftHold(command) : context.app.cancelHeld(command);
+      }),
+      ...scope,
+      actor: context.principal.actor,
+    } as HeldCommand;
+    return {
+      ...("tenantId" in scope ? { tenantId: scope.tenantId } : {}),
+      target: {
+        ...selection,
+        ...(Object.keys(selection).length === 0 ? { all: true } : {}),
+        ...("allTenants" in scope ? scope : {}),
+      },
+      isDryRun: command.dryRun === true,
+      run: () =>
+        kind === "lift" ? context.app.liftHold(command) : context.app.cancelHeld(command),
+    };
   };
 
-export const HOLD_ROUTES: readonly Route[] = [
+export const HOLD_ROUTES: readonly ChangeRoute[] = [
   {
     method: "POST",
     path: "/holds/lift",
     capability: "operate",
-    audit: "holds.lift",
-    handle: hold("lift"),
+    action: "holds.lift",
+    plan: hold("lift"),
   },
   {
     method: "POST",
     path: "/holds/cancel",
     capability: "operate",
-    audit: "holds.cancel",
-    handle: hold("cancel"),
+    action: "holds.cancel",
+    plan: hold("cancel"),
   },
 ];

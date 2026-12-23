@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { checkedInterruptMode } from "../../app/interrupt-mode.js";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
@@ -189,6 +190,7 @@ export function pausedOn(
     readonly transition?: NewStatusTransition | undefined;
   },
 ): void {
+  checkedInterruptMode("requestPause", pause.request.mode);
   connection.transaction(() => {
     markedPaused(connection.database, tree, {
       request: pause.request,

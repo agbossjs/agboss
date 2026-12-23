@@ -31,7 +31,9 @@ export class TokenBuckets {
 
   /** `undefined` when the caller may go on (a token is taken); else the seconds to wait for the next one. */
   take(key: string): number | undefined {
-    return this.wait(key) ?? this.spend(key);
+    const wait = this.wait(key);
+    if (wait === undefined) this.spend(key);
+    return wait;
   }
 
   /** `undefined` when the caller has a token (none is taken); else the seconds to wait for the next one. */
@@ -40,11 +42,10 @@ export class TokenBuckets {
     return bucket.tokens >= 1 ? undefined : Math.ceil((1 - bucket.tokens) / this.limit.perSecond);
   }
 
-  /** Takes a token of the caller's (as many as it has: never below none); always `undefined`. */
-  spend(key: string): undefined {
+  /** Takes a token of the caller's (as many as it has: never below none). */
+  spend(key: string): void {
     const bucket = this.#refilled(key);
     bucket.tokens = Math.max(0, bucket.tokens - 1);
-    return undefined;
   }
 
   /** Gives a token back (never above the burst): what a try took of a caller who turned out to be known. */
