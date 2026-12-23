@@ -2,6 +2,7 @@ import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./famil
 
 /** The kinds of `ForkError`: `switch (error.kind)` is exhaustive. */
 export enum ForkErrorKind {
+  SourceNotFound = "source-not-found",
   UnknownStep = "unknown-step",
   AmbiguousVisit = "ambiguous-visit",
   ParallelBranchStep = "parallel-branch-step",
@@ -14,6 +15,7 @@ export enum ForkErrorKind {
 
 /** A fork of an execution (`app.fork`, `agboss executions fork`, #1621) refused before any model call. */
 export type ForkError =
+  | ForkError.SourceNotFound
   | ForkError.UnknownStep
   | ForkError.AmbiguousVisit
   | ForkError.ParallelBranchStep
@@ -25,6 +27,11 @@ export type ForkError =
 
 /** The variants of `ForkError`, each with the facts it carries: node names and counts, never a value. */
 export declare namespace ForkError {
+  /** No kept record of the execution (never kept, expired or erased): there is nothing to fork from. */
+  export type SourceNotFound = ErrorVariant<
+    ForkErrorKind.SourceNotFound,
+    "fork.source-not-found"
+  > & { readonly executionId: string };
   /** The step is no addressable `<nodeId>:<visit>` of the source: `targets` lists every one that is. */
   export type UnknownStep = ErrorVariant<ForkErrorKind.UnknownStep, "fork.unknown-step"> & {
     readonly nodeId: string;
@@ -79,6 +86,7 @@ export declare namespace ForkError {
 export const ForkError: FamilyConstructor<
   ForkError,
   {
+    SourceNotFound: ForkError.SourceNotFound;
     UnknownStep: ForkError.UnknownStep;
     AmbiguousVisit: ForkError.AmbiguousVisit;
     ParallelBranchStep: ForkError.ParallelBranchStep;
@@ -93,6 +101,7 @@ export const ForkError: FamilyConstructor<
   code: "fork",
   kinds: ForkErrorKind,
   variants: {
+    SourceNotFound: ["no kept record of the execution: it was never kept, has expired or was erased"],
     UnknownStep: ["the step is not a visit the source execution can be forked from"],
     AmbiguousVisit: ["the node ran more than once: name the visit to fork from"],
     ParallelBranchStep: [

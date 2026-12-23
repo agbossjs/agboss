@@ -14,6 +14,8 @@ export function forkShard() {
       "src/app/fork-visits.ts",
       "src/app/fork-project.ts",
       "src/app/fork-rehydrate.ts",
+      "src/app/fork.ts",
+      "src/run/fork-run.ts",
     ],
   };
 }

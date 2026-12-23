@@ -30,7 +30,8 @@ import { feedbackCallOf } from "./execution-feedback.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
 import type { DryRunHost } from "./dry-run-host.js";
-import { dryRunCallsOf } from "./dry-run-execute.js";
+import { dryRunCallsOf, type RoutedExecute } from "./dry-run-execute.js";
+import { forkIn } from "../app/fork.js";
 import type { LogPipeline } from "../logging/log-pipeline.js";
 
 /**
@@ -185,6 +186,18 @@ export function composeApp(
     ...instanceReadsOf(surface),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
     ...feedbackCallOf({ history: surface.executionHistory, workflows }),
+    fork: async (request) =>
+      settled(async () =>
+        forkIn(
+          {
+            history: surface.executionHistory,
+            workflows,
+            execute: async (start, input, options) =>
+              (app.execute as RoutedExecute)(start, input, options),
+          },
+          request,
+        ),
+      ),
     ...operatorCallsOf(surface, ofThread, ofPause, () => app),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),

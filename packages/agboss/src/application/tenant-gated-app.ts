@@ -80,6 +80,10 @@ const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => (
     need(TenantOperation.RecordFeedback, tenantIdOf(request));
     return app.recordFeedback(request);
   },
+  fork: async (request) => {
+    need(TenantOperation.Fork, tenantIdOf(request));
+    return app.fork(request);
+  },
 });
 
 /** The calls that take work in without running it (#1614), gated: a root names its tenant in its `tenant` values, an answer by `tenantId`. */

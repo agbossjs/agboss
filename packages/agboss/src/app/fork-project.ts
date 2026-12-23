@@ -8,6 +8,7 @@ import {
   type ScopeRecords,
   type ScopeValueRecord,
 } from "../flow/runtime/records.js";
+import { CostReport } from "../finops/usage.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import type { ForkGraph, ForkRehydrated, ForkSource, ForkVisit } from "./fork-types.js";
 
@@ -117,6 +118,7 @@ export function stateBefore(
     lastError: last?.error ?? null,
     sidePath: sidePathOf(last, handledErrors.at(-1), target),
     handledErrors,
+    stepRecords: done.map((one) => ({ ...one, spend: CostReport.fromUsage([]), isReplayed: true })),
     skippedUpstreamSteps: done.length,
     rehydratedSlots: Object.keys(scope),
   };

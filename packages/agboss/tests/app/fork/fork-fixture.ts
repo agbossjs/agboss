@@ -1,7 +1,7 @@
 import { Action, Application, Workflow, Ttl } from "../../../src/index.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { replyWith, TestModelProvider } from "../../../src/testing/index.js";
-import { days, seconds } from "../../../src/units/index.js";
+import { days, hours, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import {
   ChangesRequestedDto,
@@ -25,7 +25,14 @@ import {
 } from "../../flow/fixtures/kit.fixture.js";
 import { onAgent, onStart, toAction } from "../../flow/fixtures/paths.js";
 
-export { KitWorkflowStart, SecondKitWorkflowStart, DraftKitAgent, EditKitAgent, ReviewKitAgent };
+export {
+  SendKitAction,
+  KitWorkflowStart,
+  SecondKitWorkflowStart,
+  DraftKitAgent,
+  EditKitAgent,
+  ReviewKitAgent,
+};
 
 /** A writer / reviewer loop: draft, review (changes), edit, review (changes), edit, review (approved), send. */
 @Workflow({
@@ -77,6 +84,7 @@ export class ForkHandledWorkflow {}
 @Application({
   name: "fork-loop-application",
   modelProvider: TestModelProvider,
+  retention: { executionRecords: hours(24) },
   version: "1.0.0",
   workflows: [ForkLoopWorkflow, ForkHandledWorkflow],
   budgets: TEST_BUDGETS,

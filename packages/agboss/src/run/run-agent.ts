@@ -24,6 +24,7 @@ import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } 
 import { executionVersions } from "./versions.js";
 import { failureBeforePauseOf } from "../flow/runtime/run-failure.js";
 import { newPiiKey } from "../pii/tokens.js";
+import { forkRunOf } from "./fork-run.js";
 
 /**
  * Public entry point: validates the input, opens or continues a thread, opens the execution's
@@ -132,6 +133,7 @@ async function runOnce<TName extends string>(
   opened?: PassBudgets,
 ): Promise<AgentExecutionOutput> {
   const { start, input: payload, threadId: requested } = RunInputSchema.parse(given);
+  const fork = forkRunOf(options.configurable);
   const input = validStartInput(startNamed(deps.graph, start), payload);
   const contexts = options.contexts ?? DEFAULT_CONTEXT_VALUES;
   const { tenantId } = contexts.tenant;
@@ -148,7 +150,7 @@ async function runOnce<TName extends string>(
   const base = turnBaseOf(
     deps,
     { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
-    options,
+    fork === undefined ? options : { ...options, replayOf: fork.sourceExecutionId },
   );
   let turnId: string | undefined = options.queuedTurn;
   let config: ReturnType<typeof streamConfig> | undefined;
@@ -169,7 +171,10 @@ async function runOnce<TName extends string>(
     // no application key: the execution's own, kept in its checkpoint for every instance (#334)
     const piiKey = deps.pii?.isInstanceKey === true ? newPiiKey() : null;
     const startedAt = startedAtOf(deps);
-    const initial = { start, startInput: input, contexts, piiKey, startedAt, ...kept };
+    const initial = {
+      ...{ start, startInput: input, contexts, piiKey, startedAt, ...kept },
+      ...fork?.initialState(),
+    };
     const state = await drainRun(await graph.stream(initial, config), record, read.usage);
     const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
