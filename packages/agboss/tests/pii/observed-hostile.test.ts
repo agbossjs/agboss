@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { observeLeg } from "../../src/app/run-events.js";
 import type { ExecutionObserver } from "../../src/core/observer-hooks.js";
 import { ExecutionObserverManager } from "../../src/core/observer-manager.js";
-import type { ExecutionErrorEvent } from "../../src/core/observability.js";
+import type { ExecutionErrorEvent, ExecutionStartEvent } from "../../src/core/observability.js";
 import { MAX_OBJECTS } from "../../src/dto/observer-reading.js";
 import { summarisedForObservers } from "../../src/dto/summary.js";
 import { redactedFilesIn } from "../../src/a2a/files/a2a-file-scrub.js";
@@ -102,7 +102,10 @@ describe("objects linked to each other", () => {
     };
 
     expect(shown.first).toBeInstanceOf(Entity);
-    expect({ ...shown.first }).toEqual({ id: "<email>", links: ["[Circular]"] });
+    expect(Object.entries(shown.first)).toEqual([
+      ["id", "<email>"],
+      ["links", ["[Circular]"]],
+    ]);
     expect(shown.second[0]).toEqual(shown.first);
   });
 
@@ -116,7 +119,7 @@ describe("objects linked to each other", () => {
     };
     for (let level = 0; level < 40; level += 1) value = { left: value, right: value };
 
-    summarisedForObservers(value, { tenantId: "" });
+    summarisedForObservers(value, { key: undefined, tenantId: "" });
     redactedFilesIn(value);
 
     expect(reads).toBe(2);
@@ -227,7 +230,9 @@ describe("the observers' manager", () => {
       draft: revoked(),
     });
 
-    const leg = observeLeg(manager, asFixture({ executionId: "x" }), () => Promise.reject(own));
+    const leg = observeLeg(manager, asFixture<ExecutionStartEvent>({ executionId: "x" }), () =>
+      Promise.reject(own),
+    );
 
     await expect(leg).rejects.toBe(own);
     expect(seen).toEqual(["payment declined"]);
