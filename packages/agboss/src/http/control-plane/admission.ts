@@ -10,6 +10,8 @@ import type { ControlPlanePrincipal } from "./types.js";
 
 /** The header a client sends when its user typed `--actor`: the identity it expects to act as. */
 export const EXPECTED_ACTOR_HEADER = "x-agboss-expected-actor";
+/** The organisation that goes with it, when the user typed `--org`. */
+export const EXPECTED_ORG_HEADER = "x-agboss-expected-org";
 
 /** Tells the host's `onError` of an error; a failure of the hook itself is the host's, never the answer's. */
 export function notifyHost(
@@ -28,6 +30,8 @@ export function notifyHost(
 export interface Admission {
   readonly authenticator: ControlPlaneAuthenticatorHandler;
   readonly buckets: TokenBuckets | undefined;
+  /** What a stranger may try: one token of its address's per refused credential. */
+  readonly failures: TokenBuckets | undefined;
   readonly onError: ((error: unknown, req: IncomingMessage) => void) | undefined;
 }
 
@@ -43,6 +47,14 @@ export async function admitted(
   res: ServerResponse,
   operation: string,
 ): Promise<ControlPlanePrincipal | undefined> {
+  const address = req.socket.remoteAddress ?? "";
+  const stranger = admission.failures?.wait(address);
+  if (stranger !== undefined) {
+    sendError(res, 429, "control.rate-limited", "too many requests", {
+      "retry-after": String(stranger),
+    });
+    return undefined;
+  }
   let answer: unknown;
   try {
     answer = await admission.authenticator.authenticate({ http: req, operation });
@@ -53,6 +65,7 @@ export async function admitted(
     sendError(res, 500, "control.authentication-failed", "the caller could not be resolved");
     return undefined;
   }
+  if (answer.kind !== ControlPlaneAuthKind.Authenticated) admission.failures?.spend(address);
   if (answer.kind === ControlPlaneAuthKind.Unauthenticated) {
     const challenge =
       answer.challenge === undefined ? {} : { "www-authenticate": answer.challenge };
@@ -65,7 +78,11 @@ export async function admitted(
   }
   const { principal } = answer;
   const expected = req.headers[EXPECTED_ACTOR_HEADER];
-  if (expected !== undefined && expected !== principal.actor.id) {
+  const expectedOrg = req.headers[EXPECTED_ORG_HEADER];
+  if (
+    (expected !== undefined && expected !== principal.actor.id) ||
+    (expectedOrg !== undefined && expectedOrg !== principal.actor.orgId)
+  ) {
     sendError(res, 403, "control.actor-mismatch", "authenticated principal does not match --actor");
     return undefined;
   }

@@ -42,6 +42,7 @@ const setup = (
   jwks.status = 200;
   jwks.body = undefined;
   const auth = new OidcJwtControlPlaneAuthenticator({
+    trustRawRoleNames: true,
     issuer: ISSUER,
     audience: AUDIENCE,
     jwksUri: jwks.uri,

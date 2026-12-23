@@ -38,6 +38,17 @@ interface Entry {
 
 const digestOf = (token: string): Buffer => createHash("sha256").update(token).digest();
 
+/** The fewest bytes of a static token: a guessable service token is a credential anyone can try. */
+export const MIN_TOKEN_BYTES = 32;
+
+const strongToken = (index: number, token: string): string => {
+  if (Buffer.byteLength(token) < MIN_TOKEN_BYTES)
+    throw refused(
+      `tokens[${String(index)}].token is shorter than ${String(MIN_TOKEN_BYTES)} bytes`,
+    );
+  return token;
+};
+
 const refused = (why: string): ConfigError.Option =>
   new ConfigError.Option({ message: `[control.bearer-invalid] ${why}` });
 
@@ -57,7 +68,9 @@ export class StaticBearerControlPlaneAuthenticator implements ControlPlaneAuthen
     if (options.tokens.length === 0)
       throw refused("no token is configured: the control plane serves no anonymous caller");
     const entries = options.tokens.map((entry, index): Entry => ({
-      digest: digestOf(secretTextOf(`tokens[${String(index)}].token`, entry.token, env)),
+      digest: digestOf(
+        strongToken(index, secretTextOf(`tokens[${String(index)}].token`, entry.token, env)),
+      ),
       // the answer is made now: a principal that cannot be admitted fails the start, not a request
       principal: ControlPlaneAuthResult.authenticated({
         actor: entry.actor,
