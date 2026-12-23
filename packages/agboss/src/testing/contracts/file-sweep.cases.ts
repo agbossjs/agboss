@@ -104,6 +104,28 @@ const SWEEP_CASES: readonly ContractCase<FileRepository>[] = [
     },
   },
   {
+    name: "#1400: a file with a ttl saved after markOwnerCompleted ages from the owner's first completedAt, even when the workflow has Ttl.Forever; a sibling without one stays",
+    run: async ({ first, second }) => {
+      await first.save(fileOf({ fileId: "task-1.0" }));
+      await first.markOwnerCompleted(completion("task-1", NINE));
+      // the tree ended again at a later moment: not a later end
+      await second.markOwnerCompleted(completion("task-1", new Date(NINE.getTime() + 20 * 60_000)));
+      await second.save(fileOf({ fileId: "task-1.1", ttl: ms(30 * 60_000), ...ofText("late") }));
+      await second.save(fileOf({ fileId: "task-1.2", ...ofText("keep") }));
+      const none = new Map<string, Date>();
+      const at = (time: Date) => ({ now: time, cutoffsByWorkflow: none });
+
+      expect(await first.deleteExpired(at(new Date(NINE.getTime() + 30 * 60_000)))).toBe(0);
+      expect(await first.deleteExpired(at(new Date(NINE.getTime() + 30 * 60_000 + 1)))).toBe(1);
+
+      expect(
+        await second.findMetadata({ tenantId: "default", fileId: "task-1.1" }),
+      ).toBeUndefined();
+      expect(await second.findMetadata({ tenantId: "default", fileId: "task-1.2" })).toBeDefined();
+      expect(await first.deleteExpired(at(DAY_LATER))).toBe(0);
+    },
+  },
+  {
     name: "#904: a tenant id of 200 characters, three-byte ones too: its file is saved, read, swept after its owner completed",
     run: async ({ first, second }) => {
       const tenants = ["t".repeat(200), "€".repeat(200)];

@@ -22,7 +22,6 @@ import { S3Client } from "./s3-client.js";
 import { S3FileSweeps } from "./s3-file-sweeps.js";
 import { locationOf } from "./s3-file-location.js";
 import {
-  completionMarkKeyOf,
   entryBodyOf,
   fileBytesOf,
   fileKeyOf,
@@ -78,6 +77,8 @@ export class S3FileRepository extends FileRepository {
     // the index after the file: a file the sweep finds is there; one written twice is one key
     const entry = `${this.#prefix}${indexKeyOf(file)}`;
     await this.#client.putIfAbsent(entry, entryBodyOf(file), {});
+    // a ttl of its own after the owner completed: indexed by when it is up, after the index entry above (#1400)
+    await this.#sweeps.indexPostCompletionExpiry(file);
   }
 
   async findBytes(key: FileKey): Promise<Uint8Array | undefined> {
@@ -104,8 +105,7 @@ export class S3FileRepository extends FileRepository {
   }
 
   async deleteByOwner(owner: FileOwner): Promise<void> {
-    await this.#sweeps.removedOwner({ ...owner, workflow: "", completedAt: new Date(0) }, false);
-    await this.#client.delete(`${this.#prefix}${completionMarkKeyOf(owner)}`);
+    await this.#sweeps.purgeOwner(owner);
   }
 
   /**
@@ -118,14 +118,8 @@ export class S3FileRepository extends FileRepository {
     let files = 0;
     if (scope.kind === ErasureKind.Tenant) files = await this.#sweeps.erasedTenant(scope.tenantId);
     else
-      for (const ownerId of (await target.keys()).roots) {
-        const owner = { tenantId: scope.tenantId, ownerId };
-        files += await this.#sweeps.removedOwner(
-          { ...owner, workflow: "", completedAt: new Date(0) },
-          false,
-        );
-        await this.#client.delete(`${this.#prefix}${completionMarkKeyOf(owner)}`);
-      }
+      for (const ownerId of (await target.keys()).roots)
+        files += await this.#sweeps.purgeOwner({ tenantId: scope.tenantId, ownerId });
     return { erased: { files }, tombstoned: {}, cleared: {}, notSelected: [] };
   }
 
