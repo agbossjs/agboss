@@ -9,7 +9,7 @@ import { admitted, notifyHost, type Admission } from "./admission.js";
 import { controlPlaneAuthenticatorOf } from "./authenticator.decorator.js";
 import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
-import { TokenBuckets } from "./rate-limit.js";
+import { checkedRateLimit, TokenBuckets } from "./rate-limit.js";
 import { ControlPlaneRefusal, sendData, sendError } from "./refusal.js";
 import { matched, type Route } from "./route-types.js";
 import { READ_ROUTES } from "./routes-read.js";
@@ -123,6 +123,7 @@ export function controlPlaneHttpListener(
   options: ControlPlaneHttpOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const clock = app.resolve(Clock);
+  const limited = options.rateLimit === undefined ? undefined : checkedRateLimit(options.rateLimit);
   const serving: Serving = {
     app,
     base: baseOf(options.base),
@@ -130,8 +131,8 @@ export function controlPlaneHttpListener(
     log: frameworkLogOf(app.resolve(Logger), clock),
     admission: {
       authenticator: authenticatorOf(app, options.authenticator),
-      buckets:
-        options.rateLimit === undefined ? undefined : new TokenBuckets(options.rateLimit, clock),
+      buckets: limited === undefined ? undefined : new TokenBuckets(limited, clock),
+      failures: limited === undefined ? undefined : new TokenBuckets(limited, clock),
       onError: options.onError,
     },
   };

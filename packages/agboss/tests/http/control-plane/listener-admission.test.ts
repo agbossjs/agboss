@@ -12,7 +12,14 @@ import {
 import { ControlPlaneAuthenticator } from "../../../src/http/control-plane/authenticator.decorator.js";
 import { controlPlaneHttpListener } from "../../../src/http/control-plane/listener.js";
 import { seconds } from "../../../src/units/index.js";
-import { fakeApp, get, serve, TOKENS, type Served } from "./listener-fixture.js";
+import {
+  bearerAuthenticator,
+  fakeApp,
+  get,
+  serve,
+  TOKENS,
+  type Served,
+} from "./listener-fixture.js";
 
 let served: Served | undefined;
 afterEach(async () => {
@@ -178,5 +185,89 @@ describe("#1626: the rate limit", () => {
     served = await serve(fakeApp(), { authenticator, rateLimit: { burst: 1, perSecond: 1 } });
     expect((await get(served, GET, "t", { "x-who": "a" })).status).toBe(200);
     expect((await get(served, GET, "t", { "x-who": "b" })).status).toBe(429);
+  });
+});
+
+describe("#1626: the limits of the rate limit", () => {
+  it("is refused for a burst that is no whole number of 1 or more, or a refill that is not above 0", () => {
+    for (const rateLimit of [
+      { burst: 0, perSecond: 1 },
+      { burst: 1.5, perSecond: 1 },
+      { burst: Number.NaN, perSecond: 1 },
+      { burst: 1, perSecond: 0 },
+      { burst: 1, perSecond: -1 },
+      { burst: 1, perSecond: Number.POSITIVE_INFINITY },
+      { burst: 1, perSecond: Number.NaN },
+    ])
+      expect(() =>
+        controlPlaneHttpListener(fakeApp().app, {
+          authenticator: bearerAuthenticator(),
+          rateLimit,
+        }),
+      ).toThrow("[control.rate-limit-invalid]");
+    expect(() =>
+      controlPlaneHttpListener(fakeApp().app, {
+        authenticator: bearerAuthenticator(),
+        rateLimit: { burst: 1, perSecond: 0.001 },
+      }),
+    ).not.toThrow();
+  });
+
+  it("limits a stranger by its address: a token of its bucket for each refused credential, told 429 without being asked", async () => {
+    const fake = fakeApp();
+    let asked = 0;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => {
+        asked += 1;
+        return ControlPlaneAuthResult.unauthenticated("no");
+      },
+    };
+    served = await serve(fake, { authenticator, rateLimit: { burst: 2, perSecond: 1 } });
+    expect((await get(served, GET, "x")).status).toBe(401);
+    expect((await get(served, GET, "x")).status).toBe(401);
+    const limited = await get(served, GET, "x");
+    expect([limited.status, limited.body.error?.code, limited.headers.get("retry-after")]).toEqual([
+      429,
+      "control.rate-limited",
+      "1",
+    ]);
+    expect(asked).toBe(2);
+    await fake.clock.advance(seconds(1));
+    expect((await get(served, GET, "x")).status).toBe(401);
+  });
+
+  it("spends nothing of a caller who is let in, and counts a refusal of a known caller too", async () => {
+    const fake = fakeApp();
+    served = await serve(fake, { rateLimit: { burst: 2, perSecond: 0.001 } });
+    for (let index = 0; index < 2; index += 1)
+      expect((await get(served, GET, TOKENS.viewer)).status).toBe(200);
+    expect((await get(served, GET, TOKENS.viewer)).status).toBe(429);
+    await served.stop();
+    const forbidden: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => ControlPlaneAuthResult.forbidden("no"),
+    };
+    served = await serve(fake, {
+      authenticator: forbidden,
+      rateLimit: { burst: 1, perSecond: 0.001 },
+    });
+    expect((await get(served, GET, "x")).status).toBe(403);
+    expect((await get(served, GET, "x")).status).toBe(429);
+  });
+});
+
+describe("#1626: the actor and organisation the client expects", () => {
+  it("compares the organisation too, when it is sent", async () => {
+    served = await serve(fakeApp());
+    const ok = await get(served, GET, TOKENS.admin, {
+      "x-agboss-expected-actor": "sre-alice",
+      "x-agboss-expected-org": "ops",
+    });
+    const wrongOrg = await get(served, GET, TOKENS.admin, {
+      "x-agboss-expected-actor": "sre-alice",
+      "x-agboss-expected-org": "other",
+    });
+    const noOrg = await get(served, GET, TOKENS.operator, { "x-agboss-expected-org": "ops" });
+    expect([ok.status, wrongOrg.status, noOrg.status]).toEqual([200, 403, 403]);
+    expect(wrongOrg.body.error?.code).toBe("control.actor-mismatch");
   });
 });

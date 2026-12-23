@@ -13,11 +13,11 @@ import type { AnyTenantApp } from "../../../src/app/types.js";
 /** An application that records what the control plane asked of it, and a server that serves the listener. */
 
 export const TOKENS = {
-  viewer: "viewer-token-value",
-  operator: "operator-token-value",
-  eraser: "eraser-token-value",
-  admin: "admin-token-value",
-  acme: "acme-operator-token-value",
+  viewer: "viewer-token-value-0123456789-0123456789-0123456789",
+  operator: "operator-token-value-0123456789-0123456789-0123456789",
+  eraser: "eraser-token-value-0123456789-0123456789-0123456789",
+  admin: "admin-token-value-0123456789-0123456789-0123456789",
+  acme: "acme-operator-token-value-0123456789-0123456789-0123456789",
 } as const;
 
 const ENV = {
