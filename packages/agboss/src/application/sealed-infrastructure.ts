@@ -18,18 +18,15 @@ export function sealedInfrastructureOf(
 ): Infrastructure {
   const meta = assembled.storage?.database?.meta;
   const { compression, additionalDecoders, unknownCodecWait } = meta ?? {};
-  const isCompressing = compression !== undefined || additionalDecoders !== undefined;
   const codec = new PayloadCodec(compression, additionalDecoders, unknownCodecWait);
   if (piiKey.isInstanceKey || meta?.piiSecret === undefined)
-    // no seal: a value is compressed (or only read) by a wrapper of its own (#1661)
-    return isCompressing
-      ? {
-          ...infrastructure,
-          checkpointer: new CompressingCheckpointSaver(infrastructure.checkpointer, codec),
-          payloadCodec: codec,
-        }
-      : // compression turned off never strands a queued row an earlier configuration compressed (#1689)
-        { ...infrastructure, payloadCodec: codec };
+    // no seal: a value is compressed by a wrapper of its own (#1661), which reads every built-in codec even when
+    // nothing is compressed any more, so compression turned off strands no checkpoint an earlier configuration compressed
+    return {
+      ...infrastructure,
+      checkpointer: new CompressingCheckpointSaver(infrastructure.checkpointer, codec),
+      payloadCodec: codec,
+    };
   return {
     ...infrastructure,
     checkpointer: new SealingCheckpointSaver(
