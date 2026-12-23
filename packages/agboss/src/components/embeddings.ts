@@ -127,6 +127,8 @@ export interface EmbeddingService {
    * whose `outsidePolicies` cannot be resolved then refuses instead of sending its texts unmasked.
    */
   readonly declaresPolicies?: boolean;
+  /** How a service built with a holder of the application's policies is told them (#1713); none without a holder. */
+  readonly knowsPolicies?: ((policies: PiiPolicySet | undefined) => void) | undefined;
 }
 
 /**
@@ -142,7 +144,7 @@ export function embeddingServiceOf(
   const { embed, embeddingBatchSize } = gateway;
   if (embed === undefined) return undefined;
   const directory = directoryOf(providers);
-  const service: KnowingService = {
+  const service: EmbeddingService = {
     target: (model, modelProvider) => {
       const named = modelProvider === undefined ? undefined : modelProviderOf(modelProvider).name;
       const query = {
@@ -165,17 +167,9 @@ export function embeddingServiceOf(
     ...(outside === undefined
       ? {}
       : { outsidePolicies: outside.policies, declaresPolicies: outside.isDeclared }),
-    [KNOW]: outside?.know,
+    knowsPolicies: outside?.know,
   };
   return service;
-}
-
-/** The key of how a service built with a holder of the application's policies is told them (#1713). */
-const KNOW = Symbol("embedding-service.know-outside-policies");
-
-/** A service as it is built: the holder's way to tell it the application's policies, none without a holder. */
-interface KnowingService extends EmbeddingService {
-  readonly [KNOW]: ((policies: PiiPolicySet | undefined) => void) | undefined;
 }
 
 /**
@@ -200,7 +194,7 @@ export function knowOutsidePolicies(
   service: EmbeddingService | undefined,
   policies: PiiPolicySet | undefined,
 ): void {
-  (service as Partial<KnowingService> | undefined)?.[KNOW]?.(policies);
+  service?.knowsPolicies?.(policies);
 }
 
 /** The application's own PII policies, as an embedding with no reading takes them (#1713). */
