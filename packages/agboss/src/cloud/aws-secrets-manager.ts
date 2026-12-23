@@ -1,8 +1,7 @@
-import { untilAborted } from "../models/calls/per-attempt.js";
 import { AwsAuth } from "./auth-descriptors.js";
 import { awsSettingsOf } from "./auth-settings.js";
 import { AwsCredentialSource } from "./aws-credentials.js";
-import { signAwsRequest } from "./aws-sigv4.js";
+import { signAwsRequest, type AwsTemporaryCredentials } from "./aws-sigv4.js";
 import { prefixed, required, resolvedAwsOf } from "./db-auth-resolve.js";
 import {
   DEFAULT_REFRESH_INTERVAL,
@@ -10,11 +9,15 @@ import {
   type SecretDriver,
   type SecretDriverContext,
 } from "./secret-driver.js";
-import { secretRequest, SecretStoreError, withCredential } from "./secret-request.js";
-import { seconds, type Milliseconds, type Ttl } from "../units/index.js";
+import { ownStoreError, secretRequest, withCredential } from "./secret-request.js";
+import { seconds, type Milliseconds } from "../units/index.js";
 import type { TextSetting } from "../models/model-driver.js";
 import { isRecord } from "../models/calls/event-stream.js";
-import type { SecretSourceProvider, SecretValueLease } from "../environments/secret-runtime.js";
+import type {
+  SecretSourceProvider,
+  SecretTarget,
+  SecretValueLease,
+} from "../environments/secret-runtime.js";
 import { secureEndpointOf } from "./secure-endpoint.js";
 
 /**
@@ -29,7 +32,7 @@ export interface AwsSecretsManagerOptions {
   readonly auth?: AwsAuth;
   /** A local emulator or a VPC endpoint; default the region's public one. */
   readonly endpoint?: TextSetting;
-  /** Default fifteen minutes; `Ttl.Forever` pins the secret. */
+  /** Default fifteen minutes; `Ttl.Forever` asks once, at start: it pins no version. */
   readonly refreshInterval?: RefreshInterval;
   /** How long one request may take; default ten seconds. */
   readonly timeout?: Milliseconds;
@@ -49,9 +52,9 @@ function leaseOf(text: string): SecretValueLease {
     body = JSON.parse(text);
   } catch {
     // no cause: the parser's message quotes the text
-    throw new SecretStoreError({ message: NO_VALUE });
+    throw ownStoreError({ message: NO_VALUE });
   }
-  if (!isRecord(body)) throw new SecretStoreError({ message: NO_VALUE });
+  if (!isRecord(body)) throw ownStoreError({ message: NO_VALUE });
   const { SecretString: string, SecretBinary: binary, VersionId: version } = body;
   const value =
     typeof string === "string"
@@ -59,8 +62,36 @@ function leaseOf(text: string): SecretValueLease {
       : typeof binary === "string"
         ? Buffer.from(binary, "base64").toString("utf8")
         : undefined;
-  if (value === undefined) throw new SecretStoreError({ message: NO_VALUE });
+  if (value === undefined) throw ownStoreError({ message: NO_VALUE });
   return { value, version: typeof version === "string" ? version : undefined };
+}
+
+/** `GetSecretValue` of `target`, signed. */
+function signedInit(
+  target: SecretTarget,
+  by: {
+    readonly endpoint: URL;
+    readonly region: string;
+    readonly now: Date;
+    readonly credentials: AwsTemporaryCredentials;
+  },
+): RequestInit {
+  const body = JSON.stringify({
+    SecretId: target.secretId,
+    ...(target.versionId === undefined ? {} : { VersionId: target.versionId }),
+    ...(target.version === undefined ? {} : { VersionStage: target.version }),
+  });
+  const headers = {
+    "content-type": "application/x-amz-json-1.1",
+    "x-amz-target": "secretsmanager.GetSecretValue",
+  };
+  const { endpoint, region, now, credentials } = by;
+  const { host, pathname: path } = endpoint;
+  const signed = signAwsRequest(
+    { method: "POST", host, path, headers, body, service: "secretsmanager", region, now },
+    credentials,
+  );
+  return { method: "POST", headers: { ...headers, ...signed }, body };
 }
 
 function storeOf(
@@ -86,28 +117,8 @@ function storeOf(
     kind: "aws-secrets-manager",
     describes: WHAT,
     async resolve(target, call) {
-      const body = JSON.stringify({
-        SecretId: target.secretId,
-        ...(target.versionId === undefined ? {} : { VersionId: target.versionId }),
-        ...(target.version === undefined ? {} : { VersionStage: target.version }),
-      });
-      const headers = {
-        "content-type": "application/x-amz-json-1.1",
-        "x-amz-target": "secretsmanager.GetSecretValue",
-      };
-      const signed = signAwsRequest(
-        {
-          method: "POST",
-          host: endpoint.host,
-          path: endpoint.pathname,
-          headers,
-          body,
-          service: "secretsmanager",
-          region,
-          now: call.clock.now(),
-        },
-        await withCredential(WHAT, call.signal, () => keys.credentials()),
-      );
+      const credentials = await withCredential(WHAT, call.signal, () => keys.credentials());
+      const init = signedInit(target, { endpoint, region, now: call.clock.now(), credentials });
       const text = await secretRequest({
         fetch: call.fetch,
         clock: call.clock,
@@ -115,7 +126,7 @@ function storeOf(
         timeout,
         what: WHAT,
         url: endpoint.href,
-        init: { method: "POST", headers: { ...headers, ...signed }, body },
+        init,
       });
       return leaseOf(text);
     },
@@ -126,14 +137,18 @@ export function AwsSecretsManagerProvider(options: AwsSecretsManagerOptions): Se
   const auth = options.auth ?? AwsAuth.iam();
   const settings = awsSettingsOf(auth);
   const timeout = options.timeout ?? seconds(10);
+  const place = {
+    region: options.region,
+    ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
+  };
   return Object.freeze({
     kind: "aws-secrets-manager",
     describes: `aws-secrets-manager (${settings.label})`,
     refreshInterval: options.refreshInterval ?? DEFAULT_REFRESH_INTERVAL,
     supportsVersionId: true,
+    place: Object.freeze(place),
     parameters: Object.freeze({
-      region: options.region,
-      ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
+      ...place,
       ...prefixed("aws.", settings.parameters),
     }),
     secrets: Object.freeze(prefixed("aws.", settings.secrets)),

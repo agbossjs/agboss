@@ -2,10 +2,9 @@ import type { Clock } from "../infrastructure/clock.js";
 import { isRecord } from "../models/calls/event-stream.js";
 import type { Milliseconds } from "../units/index.js";
 import type { AwsCredentialSource } from "./aws-credentials.js";
-import { untilAborted } from "../models/calls/per-attempt.js";
 import { signAwsRequest } from "./aws-sigv4.js";
 import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
-import { secretRequest, SecretStoreError, withCredential } from "./secret-request.js";
+import { ownStoreError, secretRequest, withCredential } from "./secret-request.js";
 
 /**
  * The client token of a Vault login (#1619): obtained once for every reader, kept until its lease nears its end,
@@ -140,7 +139,7 @@ export class VaultClient {
     const token = known ?? auth.client_token;
     const lease = auth.lease_duration;
     if (typeof token !== "string" || token === "" || typeof lease !== "number" || !(lease >= 0))
-      throw new SecretStoreError({ message: NO_TOKEN });
+      throw ownStoreError({ message: NO_TOKEN });
     this.#granted = { token, isRenewable: auth.renewable === true && lease > 0 };
     return { value: token, lifetimeMs: lease === 0 ? Number.POSITIVE_INFINITY : lease * 1000 };
   }

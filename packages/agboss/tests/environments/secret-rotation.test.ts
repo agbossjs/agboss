@@ -14,7 +14,7 @@ import {
   type SecretValueLease,
 } from "../../src/environments/secret-runtime.js";
 import { Ttl, minutes, seconds } from "../../src/units/index.js";
-import { SecretStoreError } from "../../src/cloud/secret-request.js";
+import { ownStoreError, SecretStoreError } from "../../src/cloud/secret-request.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 
 const settled = async (): Promise<void> => {
@@ -41,7 +41,7 @@ function storeOf(...answers: readonly (string | SecretValueLease | Error)[]) {
       const answer = answers[Math.min(asked.length - 1, answers.length - 1)];
       if (answer instanceof Error) return Promise.reject(answer);
       return Promise.resolve(
-        typeof answer === "string" ? { value: answer } : (answer as SecretValueLease),
+        typeof answer === "string" ? { value: answer } : (answer ?? { value: "" }),
       );
     },
   };
@@ -641,15 +641,45 @@ describe("#1619: what a pinned secret is", () => {
   });
 });
 
+describe("#1619: what a failed refresh says", () => {
+  it("quotes nothing of a custom store's error, even one of the framework's own family", async () => {
+    const { manager, clock, warnings } = managerOf();
+    const { provider } = storeOf(
+      "v1",
+      new ConfigError.Environment({
+        envCode: "environment.invalid-value",
+        message: "the store said VALUE-123",
+      }),
+    );
+    await manager.start([bindingOf(provider, { refreshInterval: seconds(5) })]);
+
+    await clock.advance(seconds(5));
+
+    expect(warnings.map((one) => one.message)).toEqual([
+      "apiKey: fake store answered an error for prod/llm",
+    ]);
+    await manager.close();
+  });
+});
+
 describe("#1619: what a failed start says", () => {
   it("adds the reason of a store that never answered: its own message, which holds no value", async () => {
     const { manager } = managerOf();
     const { provider } = storeOf(
-      new SecretStoreError({ message: "Vault did not answer within 10000 ms" }),
+      ownStoreError({ message: "Vault did not answer within 10000 ms" }),
     );
     const failure = await manager.start([bindingOf(provider)]).catch((error: unknown) => error);
     expect((failure as Error).message).toBe(
       "[environment.secret-fetch-failed] apiKey: fake store answered an error for prod/llm (Vault did not answer within 10000 ms)",
+    );
+  });
+
+  it("says nothing of a store of your own, whose message may quote what it was answered", async () => {
+    const { manager } = managerOf();
+    const { provider } = storeOf(new SecretStoreError({ message: "it answered VALUE-123" }));
+    const failure = await manager.start([bindingOf(provider)]).catch((error: unknown) => error);
+    expect((failure as Error).message).toBe(
+      "[environment.secret-fetch-failed] apiKey: fake store answered an error for prod/llm",
     );
   });
 

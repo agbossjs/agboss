@@ -1,4 +1,4 @@
-import { SecretStoreError } from "../cloud/secret-request.js";
+import { isOwnStoreError, SecretStoreError } from "../cloud/secret-request.js";
 import type { SecretBinding } from "./secret-runtime.js";
 
 /**
@@ -7,40 +7,53 @@ import type { SecretBinding } from "./secret-runtime.js";
  * payload, the store's body or the error's own message, which may quote either.
  */
 
-/** The text of `payload` a binding reads: the whole text, or the string or number property `jsonKey` of a JSON object. */
-export function valueOfPayload(
-  payload: string,
-  jsonKey: string | undefined,
-  defaultKey?: string | undefined,
-): string | undefined {
-  if (jsonKey === undefined && defaultKey === undefined)
-    return payload === "" ? undefined : payload;
-  let parsed: unknown;
+/** The JSON object `payload` is; none for anything else. */
+function objectOf(payload: string): object | undefined {
   try {
-    parsed = JSON.parse(payload);
+    const parsed: unknown = JSON.parse(payload);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? parsed
+      : undefined;
   } catch {
     // no cause: the parser's message quotes the text
     return undefined;
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+}
+
+/** The key a binding that names none reads: the store's default one, else the only one; no guess among several. */
+function impliedKeyOf(parsed: object, defaultKey: string | undefined): string | undefined {
   const keys = Object.keys(parsed);
-  const key =
-    jsonKey ?? (defaultKey !== undefined && keys.includes(defaultKey) ? defaultKey : keys[0]);
-  // no key named and no default among several: no guess
-  if (key === undefined || (jsonKey === undefined && key !== defaultKey && keys.length !== 1))
-    return undefined;
-  const value = Reflect.get(parsed, key) as unknown;
-  if (typeof value === "string" && value !== "") return value;
-  return typeof value === "number" ? String(value) : undefined;
+  if (defaultKey !== undefined && keys.includes(defaultKey)) return defaultKey;
+  return keys.length === 1 ? keys[0] : undefined;
+}
+
+/** A value a secret can be: a text that is not empty, or a number as text. */
+function textOf(value: unknown): string | undefined {
+  if (typeof value === "number") return String(value);
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/** The text of `payload` a binding reads: the whole text, or the string or number property `jsonKey` of a JSON object. */
+export function valueOfPayload(
+  payload: string,
+  jsonKey: string | undefined,
+  defaultKey?: string,
+): string | undefined {
+  if (jsonKey === undefined && defaultKey === undefined) return textOf(payload);
+  const parsed = objectOf(payload);
+  if (parsed === undefined) return undefined;
+  const key = jsonKey ?? impliedKeyOf(parsed, defaultKey);
+  if (key === undefined || !Object.hasOwn(parsed, key)) return undefined;
+  return textOf(Reflect.get(parsed, key));
 }
 
 const statusOf = (error: unknown): string => {
   // the framework's own stores say why in a message made of their name and a status or a limit, never of an answer;
   // any other store's error says nothing: its message may quote what it was answered
   if (!(error instanceof SecretStoreError)) return "";
-  return error.status === undefined
-    ? " (" + error.message + ")"
-    : " (status " + String(error.status) + ")";
+  if (error.status !== undefined)
+    return Number.isInteger(error.status) ? " (status " + String(error.status) + ")" : "";
+  return isOwnStoreError(error) ? " (" + error.message + ")" : "";
 };
 
 /** What a failure of the group of `bindings` says. */

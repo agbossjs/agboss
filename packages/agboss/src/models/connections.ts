@@ -14,6 +14,8 @@ import {
 } from "./provider-environment.js";
 import type { ProviderConnection } from "./handler.js";
 import type { KeptModelProviderOptions } from "./model-provider.decorator.js";
+import { wireHeadersOf } from "./wire-headers.js";
+import { isPerAttempt } from "./calls/per-attempt.js";
 import { resilientFetch, type ProviderFetch, type ResilienceOptions } from "./resilient-fetch.js";
 
 /** How connections are made: the environments, whether keys must be set, the shared calls, the raw client. */
@@ -73,7 +75,10 @@ export function connectionOf(
   const parameters = providerParametersOf(options, connection);
   const secrets = providerSecretsOf(options, connection, connection.requireKeys);
   const raw = connection.send ?? ((input, init) => fetch(input, init));
-  const send = refusalsOf(raw, () => providerLiveSecretsOf(options, connection));
+  const checked = checkedHeadersOf(raw, options.name);
+  const sentNow = (): Sent => sentOf(providerLiveSecretsOf(options, connection));
+  const send: ProviderFetch = (input, init) => refusalsOf(checked, sentNow())(input, init);
+  const resilience = resilienceOf(options, connection);
   // read at every access, never kept: what a cloud store rotates — the key, the driver's secrets, its headers — is the next
   // call's (#1619); a missing one fails here, at start. A rotating secret that cannot be renewed is the provider's failure.
   const keyOf = (): string | undefined =>
@@ -89,7 +94,13 @@ export function connectionOf(
     environment: connection.env,
     ...(connection.clock === undefined ? {} : { clock: connection.clock }),
     send,
-    fetch: resilientFetch(resilienceOf(options, connection), send),
+    // the caller made its headers just now: a wait in the queue or between attempts changes the secret, not what they hold;
+    // headers made anew for each attempt hold what is current then
+    fetch: (input, init) =>
+      resilientFetch(resilience, isPerAttempt(init) ? send : refusalsOf(checked, sentNow()))(
+        input,
+        init,
+      ),
   };
   // a getter in an object literal is read when it is spread: these are defined on the object itself, read at every access
   if (headers !== undefined)
@@ -116,25 +127,45 @@ function liveRead<T>(read: () => T): T {
   }
 }
 
+/** The secrets of a request and the value each had. */
+type Sent = readonly (readonly [Secret, string])[];
+
+/** What `secrets` hold now; one that cannot be read is in no request. */
+const sentOf = (secrets: readonly Secret[]): Sent =>
+  secrets.flatMap((secret) => {
+    try {
+      return [[secret, secret.reveal()] as const];
+    } catch {
+      return [];
+    }
+  });
+
+/** Bedrock answers a bad key a 403 of these types; any other 403 is a permission, which no new key gives. */
+const REFUSED_CREDENTIAL =
+  /^(UnrecognizedClient|InvalidSignature|IncompleteSignature|InvalidClientTokenId|InvalidToken|ExpiredToken|MissingAuthenticationToken)/;
+
+const isRefusedCredential = (response: Response): boolean =>
+  response.status === 401 ||
+  (response.status === 403 &&
+    REFUSED_CREDENTIAL.test(response.headers.get("x-amzn-errortype") ?? ""));
+
 /**
- * `send`, telling the rotating secrets the provider refused them (a 401): each is fetched again, unless its value has moved on
- * since the request. The values are read as the request goes out, so a refusal names what was sent.
+ * `send`, telling the rotating secrets the provider refused them: each is fetched again, unless its value has moved on from
+ * the one that was `sent`.
  */
-function refusalsOf(send: ProviderFetch, liveOf: () => readonly Secret[]): ProviderFetch {
+function refusalsOf(send: ProviderFetch, sent: Sent): ProviderFetch {
   return async (input, init) => {
-    const sent = liveOf().map((secret) => [secret, revealedOrNone(secret)] as const);
     const response = await send(input, init);
-    if (response.status === 401)
+    if (isRefusedCredential(response))
       for (const [secret, value] of sent) secretInvalidate(secret, value);
     return response;
   };
 }
 
-/** A secret's value, or none when it cannot be had now (its refusal is then unconditional). */
-function revealedOrNone(secret: Secret): string | undefined {
-  try {
-    return secret.reveal();
-  } catch {
-    return undefined;
-  }
-}
+/** `send`, refusing a header the platform cannot carry before it does: its error quotes the value, which may be a key. */
+const checkedHeadersOf =
+  (send: ProviderFetch, provider: string): ProviderFetch =>
+  async (input, init) => {
+    wireHeadersOf(init?.headers, provider);
+    return await send(input, init);
+  };

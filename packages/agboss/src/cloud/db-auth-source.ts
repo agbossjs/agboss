@@ -2,14 +2,15 @@ import { StoreError } from "../core/error-families/store-errors.js";
 import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { TextSetting } from "../models/model-driver.js";
+import type { MongoAwsAuth, MongoOidcAuth } from "./db-mongo-auth.js";
 import { REFRESH_AHEAD_MS } from "./refreshing-cache.js";
 
 /**
  * What a database driver asks of a cloud login (#1619): a short-lived token it puts where the password goes.
  * `createSource` makes the one source of a connection pool; every connect (a pool checkout, a `LISTEN` reconnect,
  * a migration) asks it for the token of the moment, so no pool is rebuilt and no transaction is cut when a token
- * is renewed. A token is renewed `REFRESH_AHEAD_MS` before it ends, one exchange at a time, and one the server
- * refused is never handed out again.
+ * is renewed. A token is renewed `REFRESH_AHEAD_MS` before it ends, one exchange at a time; one the server refused is
+ * dropped, and the next connect asks the cloud for another.
  */
 
 /** What a source is made with: the driver's connection url, its clock and its transport. */
@@ -38,7 +39,8 @@ export interface DatabaseAuthSource {
   nextRefreshInMs(): number | undefined;
 }
 
-export interface DatabaseAuthProvider {
+/** A cloud login whose source gives a token (`token()`): every one but MongoDB's. */
+export interface DatabaseTokenProvider {
   readonly kind: "rds-iam" | "cloud-sql-iam" | "redis-iam" | "custom";
   /** What `agboss describe` says; never a value. */
   readonly describes: string;
@@ -51,6 +53,12 @@ export interface DatabaseAuthProvider {
     context: DatabaseAuthContext,
   ): DatabaseAuthSource;
 }
+
+/**
+ * A cloud login of a database, told apart by its `kind`: `mongo-iam` has a `mechanism` too, whose source gives keys
+ * (`credentials()`, `aws-iam`) or a token (`token()`, `oidc`).
+ */
+export type DatabaseAuthProvider = DatabaseTokenProvider | MongoAwsAuth | MongoOidcAuth;
 
 /** What a source needs of the cache holding its token. */
 export interface TokenCell {

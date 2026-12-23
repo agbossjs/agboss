@@ -134,13 +134,14 @@ export class PrefixedIdGenerator extends IdGenerator {
 ## Database IAM login (#1619)
 
 `@agboss/core/stores` gives a store package the tokens of a cloud login, signed with no SDK: `RdsIamAuth({ region, hostname?, port?, username?, auth? })`
-(RDS and Aurora; the host, port and user come from the driver's url), `RedisIamAuth({ cloud: "aws", region, clusterName, userId, auth? })` and
-`RedisIamAuth({ cloud: "gcp", auth? })` (ElastiCache and Memorystore), `CloudSqlIamAuth({ auth? })` (the `sqlservice.login` scope, whatever
-scopes `auth` names) and `MongoIamAuth({ kind: "aws-iam", region, auth? } | { kind: "oidc", tokenProvider })`.
+(RDS and Aurora; the host, port and user come from the driver's url), `RedisIamAuth({ cloud: "aws", region, clusterName, userId, serverless?, auth? })` and
+`RedisIamAuth({ cloud: "gcp", auth? })` (ElastiCache, `serverless: true` for a serverless cache, and Memorystore, whose user is always `default`), `CloudSqlIamAuth({ auth? })` (the `sqlservice.login` scope, whatever
+scopes `auth` names) and `MongoIamAuth({ kind: "aws-iam", region, auth? } | { kind: "oidc", tokenProvider })`, whose `mechanism` is
+`"aws-iam"` (the source gives keys, `credentials()`) or `"oidc"` (a token of any other provider here).
 
 Each is a frozen descriptor; the driver resolves its settings at start and asks `createSource` for one `DatabaseAuthSource` per pool:
-`token()` (single-flight, renewed five minutes before it ends), `peekToken()`, `warm()`, `rejected(token)` (the server refused it: never handed out
-again) and `nextRefreshInMs()`. A token's life is what the cloud gave (an RDS or ElastiCache token is valid for 900 s, AWS's own number), never less
+`token()` (single-flight, renewed five minutes before it ends), `peekToken()`, `warm()`, `rejected(token)` (the server refused it: dropped, the next connect asks
+for another), `remainingMs()` (how long it still lives) and `nextRefreshInMs()`. A token's life is what the cloud gave (an RDS or ElastiCache token is valid for 900 s, AWS's own number), never less
 than the keys it is signed with. A login that cannot be had is `StoreError.DatabaseAuthFailed` (`store.database-auth-failed`, `provider`, the
 failure as its `cause`); a failed exchange is backed off, never retried in a loop. A pool recycles connections by a lifetime derived from the
 token's, so open connections and the transactions on them finish on the credential they began with. The store packages take these in

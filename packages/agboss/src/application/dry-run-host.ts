@@ -7,6 +7,9 @@ import { FileRepository, isInlineFileStore } from "../infrastructure/file.reposi
 import { FileRedactor } from "../files/file-redactor.js";
 import { FileTranscriber } from "../files/file-transcriber.js";
 import { RateLimitRepository } from "../infrastructure/rate-limit.repository.js";
+import type { BuildOptions } from "../app/app-deps.js";
+import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
+import type { Clock } from "../infrastructure/clock.js";
 import type { DryRunScope, OverlayHost } from "../app/dry-run-scope.js";
 import { ReadThroughFileRepository } from "../app/dry-run-file-stores.js";
 import { ReadThroughRecordRepository } from "../app/dry-run-stores.js";
@@ -15,6 +18,9 @@ import {
   applicationContainerOf,
   type ApplicationContainerSources,
 } from "./application-container.js";
+import type { AssembledApplication } from "./assemble.js";
+import type { InstanceSeams } from "./instance-seams.js";
+import { sourcesOf } from "./instance-sources.js";
 
 /**
  * Where an application instance answers a dry run (#1620, ADR-0046): the stores of the run, made on
@@ -76,5 +82,39 @@ export function dryRunHostOf(sources: ApplicationContainerSources, owner: StoreB
         return fresh;
       },
     },
+  };
+}
+
+/** The application's container: one per instance, over the sources of its contexts and the seams. */
+export function sharedOf(
+  assembled: AssembledApplication,
+  options: BuildOptions,
+  seams: InstanceSeams,
+  parts: {
+    readonly clock: Clock;
+    readonly contexts: RuntimeContexts;
+    readonly processEnv: NodeJS.ProcessEnv;
+    readonly onCreate: (instance: unknown) => void;
+  },
+): {
+  readonly shared: ReturnType<typeof applicationContainerOf>;
+  readonly dryRun: DryRunHost | undefined;
+} {
+  const { clock, contexts, processEnv, onCreate } = parts;
+  const sources = sourcesOf(assembled, { clock, contexts, seams, processEnv });
+  const { database, reused: instances, quiet, storeClock } = seams;
+  const own = {
+    ...sources,
+    ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
+    ...{ outboundMasking: assembled.outboundMasking },
+  };
+  const shared = applicationContainerOf(own, { ...options.container, onCreate });
+  // #1620: a dry run of this instance is answered by overlays of its stores, over the same clock and ids
+  const { bounds } = shared;
+  if (bounds === undefined) return { shared, dryRun: undefined };
+  bounds.routesDryRun = true;
+  return {
+    shared,
+    dryRun: dryRunHostOf({ ...own, instances: undefined, database: undefined }, bounds),
   };
 }

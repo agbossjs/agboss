@@ -7,6 +7,7 @@ import { configureSecrets, defineEnv, env, secret, type SecretOverrides } from "
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import type { SecretDriver } from "../../src/cloud/secret-driver.js";
 import type { SecretSourceProvider } from "../../src/environments/secret-runtime.js";
+import { VaultSecretProvider } from "../../src/cloud/vault-secrets.js";
 import { startSecretRotation } from "../../src/application/secret-rotation.js";
 import { fromProcess, mergedSecrets } from "../../src/environments/overrides.js";
 import { processEnvWith, resolveEnv } from "../../src/environments/define-env.js";
@@ -358,6 +359,100 @@ describe("#1619: a refresh interval an environment variable names", () => {
 
     expect(store.asked).toHaveLength(2);
     await rotation?.close();
+  });
+});
+
+describe("#1619: a secret pinned to an immutable version", () => {
+  const immutable = (store: SecretSourceProvider): SecretDriver => ({
+    kind: "vault",
+    describes: "fake driver",
+    refreshInterval: seconds(5),
+    parameters: {},
+    secrets: {},
+    isImmutableVersion: (version) => version === "3",
+    supportsVersionId: true,
+    create: () => store,
+  });
+
+  it.each([
+    ["an immutable version", { secretId: "id", version: "3" }, 1],
+    ["an exact versionId", { secretId: "id", versionId: "v-1" }, 1],
+    ["a version that moves", { secretId: "id", version: "latest" }, 2],
+  ])("%s: asked %#", async (_what, target, asked) => {
+    const store = storeOf({ id: "v1" });
+    const { rotation, clock } = await rotationOf([
+      configureSecrets(appEnv, immutable(store.provider), { apiKey: target }),
+    ]);
+
+    await clock.advance(seconds(5));
+
+    expect(store.asked).toHaveLength(asked);
+    await rotation?.close();
+  });
+
+  it("a custom store that says nothing of its versions keeps the interval it was given", async () => {
+    const store = storeOf({ id: "v1" });
+    const { rotation, clock } = await rotationOf([
+      configureSecrets(
+        appEnv,
+        store.provider,
+        { apiKey: { secretId: "id", version: "stable" } },
+        { refreshInterval: seconds(5) },
+      ),
+    ]);
+
+    await clock.advance(seconds(5));
+
+    expect(store.asked).toHaveLength(2);
+    await rotation?.close();
+  });
+});
+
+describe("#1619 Q9: a Vault secret with one entry", () => {
+  const vaultOf = (data: Record<string, unknown>, kvVersion: 1 | 2) => {
+    const body = kvVersion === 2 ? { data: { data, metadata: { version: 1 } } } : { data };
+    const start = (target: { secretId: string; jsonKey?: string }) =>
+      startSecretRotation(
+        mergedSecrets([
+          configureSecrets(
+            appEnv,
+            VaultSecretProvider({
+              address: "https://vault.test",
+              auth: { kind: "token", token: secret("CLOUD_VAULT_TOKEN") },
+              engine: { kvVersion },
+            }),
+            { apiKey: target },
+          ),
+        ]),
+        {
+          clock: new VirtualClock(),
+          processEnv: { CLOUD_VAULT_TOKEN: "vault-token" },
+          fetch: () => Promise.resolve(Response.json(body)),
+        },
+      );
+    return start;
+  };
+
+  it.each([1, 2] as const)(
+    "KV v%i: an explicit jsonKey reads it, as no jsonKey does",
+    async (kv) => {
+      const start = vaultOf({ password: "p-1" }, kv);
+      for (const target of [{ secretId: "db", jsonKey: "password" }, { secretId: "db" }]) {
+        const rotation = await start(target);
+        expect(rotation?.secrets.get(appEnv.apiKey)?.reveal()).toBe("p-1");
+        await rotation?.close();
+      }
+    },
+  );
+
+  it("a jsonKey it does not have fails the start, never falls back to the one entry nor quotes it", async () => {
+    const failure = await vaultOf(
+      { password: "p-1" },
+      2,
+    )({ secretId: "db", jsonKey: "user" }).catch((error: unknown) => error);
+    expect((failure as Error).message).toBe(
+      "[environment.secret-fetch-failed] apiKey: Vault answered no usable value for db (#user)",
+    );
   });
 });
 

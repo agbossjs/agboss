@@ -6,10 +6,17 @@
 import { describe, expect, it } from "vitest";
 import { Application } from "../../src/application/application.js";
 import { applicationOf } from "../../src/application/assemble.js";
-import { assertBindingsUnambiguous } from "../../src/application/secret-rotation.js";
+import {
+  assertBindingsUnambiguous,
+  assertStorageKeysApart,
+} from "../../src/application/storage-secret-sharing.js";
 import type { Class } from "../../src/components/injection.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
+import { AwsSecretsManagerProvider } from "../../src/cloud/aws-secrets-manager.js";
+import { AwsAuth } from "../../src/cloud/auth-descriptors.js";
+import { GcpSecretManagerProvider } from "../../src/cloud/gcp-secret-manager.js";
 import type { SecretDriver } from "../../src/cloud/secret-driver.js";
+import { VaultSecretProvider } from "../../src/cloud/vault-secrets.js";
 import {
   configureSecrets,
   DatabaseStorage,
@@ -119,7 +126,7 @@ describe("#1619: [storage.rotating-encryption-secret]", () => {
       secrets: [configureSecrets(keys, driverOf(minutes(15)), { idem: "prod/idem" })],
     });
     expect(found).toEqual([
-      "[storage.rotating-encryption-secret] the storage's idempotencySecret is held by fake driver and can change under a running application: pin it with an immutable version (an exact versionId on AWS, a numeric version on Google and Vault KV v2 — never a stage, latest or Ttl.Forever alone: a pod started after a rotation reads the new value), and move to previousIdempotencySecret on a rollout",
+      "[storage.rotating-encryption-secret] the storage's idempotencySecret is held by fake driver and can change under a running application: pin it with an immutable version (an exact versionId on AWS, a numeric version on Google and Vault KV v2, an explicit version of a store of your own — never a stage, latest or Ttl.Forever alone: a pod started after a rotation reads the new value), and move to previousIdempotencySecret on a rollout",
     ]);
   });
 
@@ -135,6 +142,10 @@ describe("#1619: [storage.rotating-encryption-secret]", () => {
     [
       "a version the custom store calls immutable",
       () => configureSecrets(keys, idStore, { idem: { secretId: "p", version: "frozen" } }),
+    ],
+    [
+      "an explicit version of a custom store that says nothing of its versions",
+      () => configureSecrets(keys, custom, { idem: { secretId: "p", version: "2026-12-01" } }),
     ],
   ])("accepts a key pinned by %s", async (_what, bind) => {
     expect(await violationsOf({ secrets: [bind()] })).toEqual([]);
@@ -166,9 +177,81 @@ describe("#1619: [storage.rotating-encryption-secret]", () => {
       "a custom alias",
       () => configureSecrets(keys, idStore, { idem: { secretId: "p", version: "stable" } }),
     ],
+    ...["AWSCURRENT", "AWSPENDING", "AWSPREVIOUS", "", " "].map(
+      (versionId) =>
+        [
+          `"${versionId}" given as a versionId`,
+          () => configureSecrets(keys, idDriver, { idem: { secretId: "p", versionId } }),
+        ] as const,
+    ),
+    ...["", " ", "latest", "LATEST"].map(
+      (version) =>
+        [
+          `the version "${version}" of a custom store`,
+          () => configureSecrets(keys, custom, { idem: { secretId: "p", version } }),
+        ] as const,
+    ),
+    [
+      "latest, whatever the custom store says of it",
+      () =>
+        configureSecrets(
+          keys,
+          { ...custom, isImmutableVersion: () => true },
+          { idem: { secretId: "p", version: "latest" } },
+        ),
+    ],
+    [
+      "a versionId of a driver that takes none",
+      () => configureSecrets(keys, numericDriver, { idem: { secretId: "p", versionId: "3" } }),
+    ],
+    [
+      "a versionId of a custom store, which may not read it",
+      () => configureSecrets(keys, custom, { idem: { secretId: "p", versionId: "3" } }),
+    ],
     ["no version at all", () => configureSecrets(keys, custom, { idem: "p" })],
   ])("refuses a key pinned by %s", async (_what, bind) => {
     expect(await violationsOf({ secrets: [bind()] })).toHaveLength(1);
+  });
+
+  const aws = AwsSecretsManagerProvider({ region: "eu-west-1" });
+  const gcp = GcpSecretManagerProvider({ project: "p" });
+  const vaultOf = (kvVersion: 1 | 2) =>
+    VaultSecretProvider({
+      address: "https://vault.test",
+      auth: { kind: "token", token: secret("RULES_VAULT_TOKEN") },
+      engine: { kvVersion },
+    });
+
+  it.each([
+    ["AWS", aws, { versionId: "6f1c2d5e-0000-4000-8000-000000000001" }, 0],
+    ["AWS", aws, {}, 1],
+    ["AWS", aws, { version: "AWSCURRENT" }, 1],
+    ["AWS", aws, { version: "AWSPENDING" }, 1],
+    ["AWS", aws, { version: "AWSPREVIOUS" }, 1],
+    ["AWS", aws, { version: "3" }, 1],
+    ["Google", gcp, { version: "3" }, 0],
+    ["Google", gcp, {}, 1],
+    ["Google", gcp, { version: "latest" }, 1],
+    ["Google", gcp, { version: "0" }, 1],
+    ["Google", gcp, { version: "prod-alias" }, 1],
+    ["Vault KV v2", vaultOf(2), { version: "3" }, 0],
+    ["Vault KV v2", vaultOf(2), {}, 1],
+    ["Vault KV v2", vaultOf(2), { version: "latest" }, 1],
+    ["Vault KV v2", vaultOf(2), { version: "0" }, 1],
+    ["Vault KV v1", vaultOf(1), { version: "3" }, 1],
+  ])("%s with %#: %o, even asked once (Ttl.Forever)", async (_store, driver, pin, refusals) => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      secrets: [
+        configureSecrets(
+          keys,
+          driver,
+          { pii: { secretId: "p", ...pin } },
+          { refreshInterval: Ttl.Forever },
+        ),
+      ],
+    });
+    expect(found).toHaveLength(refusals);
   });
 
   it("an interval of its own over a driver's Ttl.Forever is no more a pin than Forever was", async () => {
@@ -275,6 +358,7 @@ describe("#1619 AC5: [storage.secret-shared] by the secret's place in the store"
   const awsOf = (region: string) => ({
     ...driverOf(Ttl.Forever),
     kind: "aws-secrets-manager" as const,
+    supportsVersionId: true,
     parameters: { region },
   });
 
@@ -305,7 +389,6 @@ describe("#1619 AC5: [storage.secret-shared] by the secret's place in the store"
   it.each([
     ["another JSON key", { llm: place({ jsonKey: "other" }) }, "eu-west-1"],
     ["another secret id", { llm: place({ secretId: "prod/other" }) }, "eu-west-1"],
-    ["another version", { llm: place({ version: "7" }) }, "eu-west-1"],
   ])("accepts %s", async (_what, llm, region) => {
     const found = await violationsOf({
       storage: storage({ piiSecret: keys.pii }),
@@ -313,6 +396,96 @@ describe("#1619 AC5: [storage.secret-shared] by the secret's place in the store"
       secrets: [configureSecrets(keys, awsOf(region), { pii: place(), ...llm })],
     });
     expect(found.join()).not.toContain("storage.secret-shared");
+  });
+
+  it("another version of the same secret is the same secret: a pinned storage key and a floating provider's key", async () => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [
+        configureSecrets(keys, AwsSecretsManagerProvider({ region: "eu-west-1" }), {
+          pii: place({ versionId: "v-1" }),
+          llm: place(),
+        }),
+      ],
+    });
+    expect(found.join()).toContain("the storage's piiSecret is held where llm is: prod/app#key");
+  });
+
+  it("two versions of one secret are a rollout of the storage's own key, not a shared one", async () => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii, previousPiiSecret: keys.llm }),
+      secrets: [
+        configureSecrets(keys, GcpSecretManagerProvider({ project: "p" }), {
+          pii: place({ version: "4" }),
+          llm: place({ version: "3" }),
+        }),
+      ],
+    });
+    expect(found).toEqual([]);
+  });
+
+  it("two logins to one store are one store", async () => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [
+        configureSecrets(keys, AwsSecretsManagerProvider({ region: "eu-west-1" }), {
+          pii: place({ versionId: "v-1" }),
+        }),
+        configureSecrets(
+          keys,
+          AwsSecretsManagerProvider({
+            region: "eu-west-1",
+            auth: AwsAuth.iam({ roleArn: "arn:aws:iam::1:role/reader" }),
+          }),
+          { llm: place() },
+        ),
+      ],
+    });
+    expect(found.join()).toContain("storage.secret-shared");
+  });
+
+  it.each([
+    ["one mount", "kv", "value", true],
+    ["another mount", "other", "value", false],
+    ["another key", "kv", "other", false],
+  ])("Vault, %s: no jsonKey is the key value", async (_what, mount, jsonKey, isShared) => {
+    const vault = (at: string) =>
+      VaultSecretProvider({
+        address: "https://vault.test",
+        auth: { kind: "token", token: secret("RULES_VAULT_TOKEN") },
+        engine: { mount: at },
+      });
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [
+        configureSecrets(keys, vault("kv"), { pii: { secretId: "app", version: "3" } }),
+        configureSecrets(keys, vault(mount), { llm: { secretId: "app", jsonKey } }),
+      ],
+    });
+    expect(found.join().includes("storage.secret-shared")).toBe(isShared);
+  });
+
+  it("two env(…) ids that name one secret are found when the application starts, before any fetch", async () => {
+    const app = await assembled({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [
+        configureSecrets(keys, awsOf("eu-west-1"), {
+          pii: { secretId: env("RULES_ID_A"), versionId: "v-1" },
+          llm: { secretId: env("RULES_ID_B", { default: "prod/app" }) },
+        }),
+      ],
+    });
+
+    expect(() => {
+      assertStorageKeysApart(app, { RULES_ID_A: "prod/app" });
+    }).toThrow(/storage\.secret-shared.*piiSecret is held where llm is/u);
+    expect(() => {
+      assertStorageKeysApart(app, { RULES_ID_A: "prod/pii" });
+    }).not.toThrow();
   });
 
   it("accepts the same id in another region: it is another store", async () => {

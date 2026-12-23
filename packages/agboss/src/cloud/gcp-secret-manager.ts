@@ -1,4 +1,3 @@
-import { untilAborted } from "../models/calls/per-attempt.js";
 import { GcpAuth } from "./auth-descriptors.js";
 import { gcpSettingsOf } from "./auth-settings.js";
 import { crc32c } from "./crc32c.js";
@@ -10,9 +9,14 @@ import {
   type SecretDriver,
   type SecretDriverContext,
 } from "./secret-driver.js";
-import { secretRequest, SecretStoreError, withCredential } from "./secret-request.js";
+import {
+  ownStoreError,
+  secretRequest,
+  SecretStoreError,
+  withCredential,
+} from "./secret-request.js";
 import { secureEndpointOf } from "./secure-endpoint.js";
-import { seconds, type Milliseconds, type Ttl } from "../units/index.js";
+import { seconds, type Milliseconds } from "../units/index.js";
 import type { TextSetting } from "../models/model-driver.js";
 import { CLOUD_PLATFORM_SCOPE } from "../models/gemini/vertex-jwt-auth.js";
 import { isRecord } from "../models/calls/event-stream.js";
@@ -30,7 +34,7 @@ export interface GcpSecretManagerOptions {
   readonly auth?: GcpAuth;
   /** A local emulator or a private endpoint; default `https://secretmanager.googleapis.com`. */
   readonly endpoint?: TextSetting;
-  /** Default fifteen minutes; `Ttl.Forever` pins the secret. */
+  /** Default fifteen minutes; `Ttl.Forever` asks once, at start: it pins no version. */
   readonly refreshInterval?: RefreshInterval;
   /** How long one request may take; default ten seconds. */
   readonly timeout?: Milliseconds;
@@ -47,15 +51,16 @@ function leaseOf(text: string): SecretValueLease {
     body = JSON.parse(text);
   } catch {
     // no cause: the parser's message quotes the text
-    throw new SecretStoreError({ message: NO_VALUE });
+    throw ownStoreError({ message: NO_VALUE });
   }
   const payload = isRecord(body) ? body.payload : undefined;
   const data = isRecord(payload) ? payload.data : undefined;
-  if (typeof data !== "string") throw new SecretStoreError({ message: NO_VALUE });
+  if (typeof data !== "string") throw ownStoreError({ message: NO_VALUE });
   const bytes = Buffer.from(data, "base64");
   const checksum = isRecord(payload) ? payload.dataCrc32c : undefined;
-  if (checksum !== undefined && String(crc32c(bytes)) !== String(checksum))
-    throw new SecretStoreError({ message: `${WHAT} answered a payload that fails its checksum` });
+  const isText = typeof checksum === "string" || typeof checksum === "number";
+  if (checksum !== undefined && !(isText && String(checksum) === String(crc32c(bytes))))
+    throw ownStoreError({ message: `${WHAT} answered a payload that fails its checksum` });
   return { value: bytes.toString("utf8") };
 }
 
@@ -104,14 +109,18 @@ export function GcpSecretManagerProvider(options: GcpSecretManagerOptions): Secr
   const settings = gcpSettingsOf(auth);
   const timeout = options.timeout ?? seconds(10);
   const credentials = settings.apiKey === undefined ? {} : { credentials: settings.apiKey };
+  const place = {
+    project: options.project,
+    ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
+  };
   return Object.freeze({
     kind: "gcp-secret-manager",
     describes: `gcp-secret-manager (${settings.label})`,
     refreshInterval: options.refreshInterval ?? DEFAULT_REFRESH_INTERVAL,
     isImmutableVersion: (version) => /^[1-9]\d*$/.test(version),
+    place: Object.freeze(place),
     parameters: Object.freeze({
-      project: options.project,
-      ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
+      ...place,
       ...prefixed("gcp.", settings.parameters),
     }),
     secrets: Object.freeze(prefixed("gcp.", { ...settings.secrets, ...credentials })),

@@ -180,4 +180,18 @@ describe("#1619: the Clock made before the instance belongs to it", () => {
 
     expect(clockLife.destroyed).toBe(1);
   });
+
+  it("is not made, nor any secret fetched, when the build is not the attested one", async () => {
+    store.held = { "prod/api-key": "v1" };
+    store.asked = 0;
+    clockLife.made = 0;
+    const processEnv = { ...built.processEnv, AGBOSS_SIGNERS_ROOT: "root" };
+
+    await expect(
+      builtApplicationOf(OwnClockApplication, { ...built, processEnv }, seams),
+    ).rejects.toThrow("AGBOSS_SIGNERS_ROOT");
+
+    expect(clockLife.made).toBe(0);
+    expect(store.asked).toBe(0);
+  });
 });

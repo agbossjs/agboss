@@ -7,7 +7,7 @@ import { presignAwsUrl } from "./aws-sigv4.js";
 import {
   databaseAuthSourceOf,
   type DatabaseAuthContext,
-  type DatabaseAuthProvider,
+  type DatabaseTokenProvider,
   type DatabaseAuthSource,
 } from "./db-auth-source.js";
 import { GcpTokenSource, type ResolvedGcpAuth } from "./gcp-auth.js";
@@ -43,8 +43,8 @@ export function descriptor(spec: {
   readonly parameters: Readonly<Record<string, TextSetting | undefined>>;
   readonly settings: AuthSettings;
   readonly prefix: string;
-  readonly createSource: DatabaseAuthProvider["createSource"];
-}): DatabaseAuthProvider {
+  readonly createSource: DatabaseTokenProvider["createSource"];
+}): DatabaseTokenProvider {
   const own = Object.entries(spec.parameters).filter(([, value]) => value !== undefined) as [
     string,
     TextSetting,

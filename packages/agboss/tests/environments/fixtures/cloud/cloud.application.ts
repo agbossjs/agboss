@@ -84,11 +84,16 @@ export class CloudSecretsApplication {}
 /** The application's own clock (`@Application({ providers })`): a test moves it, never the system's. */
 export const ownClock = new VirtualClock();
 
-/** How many times the application's own Clock was destroyed. */
-export const clockLife = { destroyed: 0 };
+/** How many times the application's own Clock was made and destroyed. */
+export const clockLife = { made: 0, destroyed: 0 };
 
 @Injectable({ effect: "pure" })
 export class OwnClock extends Clock {
+  constructor() {
+    super();
+    clockLife.made += 1;
+  }
+
   onDestroy(): void {
     clockLife.destroyed += 1;
   }

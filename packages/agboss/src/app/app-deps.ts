@@ -31,7 +31,7 @@ import { componentsAndBudgetsOf } from "./components-and-budgets.js";
 import { createModelRegistry } from "../llm/registry.js";
 import type { ProviderFetch } from "../models/resilient-fetch.js";
 import type { ChaosOptions } from "../eval/chaos/chaos-failure.js";
-import type { EnvOverrides } from "../environments/define-env.js";
+import type { EnvOverrides, SecretStoreOptions } from "../environments/overrides.js";
 import type { EnvContract } from "../environments/env-ref.js";
 import { startedModels } from "./started-models.js";
 import { appModelsFor } from "./models.js";
@@ -124,7 +124,7 @@ export type McpConnect = (
 ) => Promise<McpConnections>;
 
 /** Everything an app may be given instead of its production default. */
-export interface AppDepsOptions {
+export interface AppDepsOptions extends SecretStoreOptions {
   /** The process environment: model provider keys, MCP servers, stores. Default: process.env. */
   readonly processEnv?: NodeJS.ProcessEnv;
   /** Which execution duties the instance runs (#1614, `CreateAppOptions.role`); default `ExecutionRole.All`. */
@@ -136,16 +136,6 @@ export interface AppDepsOptions {
   readonly gateway?: ModelGateway;
   /** The raw HTTP client under every model provider (default: global fetch; tests: a local stub). */
   readonly providerFetch?: ProviderFetch;
-  /**
-   * The raw HTTP client of the cloud secret stores (#1619; default: global fetch). Never `providerFetch`: a test's stub of
-   * the model providers must not see credential traffic.
-   */
-  readonly secretsFetch?: typeof fetch;
-  /**
-   * Whether the secrets `configureSecrets` binds are fetched from their stores (default true). `testWith` and the test
-   * builders say false unless the test opts in: a test reads the process and calls no cloud.
-   */
-  readonly cloudSecrets?: boolean;
 
   /** MCP transports by server (default: stdio / streamable HTTP from the server's config). */
   readonly transport?: TransportFactory;

@@ -2,7 +2,7 @@ import type { TextSetting } from "../models/model-driver.js";
 import { CLOUD_PLATFORM_SCOPE } from "../models/gemini/vertex-jwt-auth.js";
 import { AwsAuth, GcpAuth } from "./auth-descriptors.js";
 import { awsSettingsOf, gcpSettingsOf } from "./auth-settings.js";
-import type { DatabaseAuthProvider } from "./db-auth-source.js";
+import type { DatabaseTokenProvider } from "./db-auth-source.js";
 import {
   descriptor,
   googleSourceOf,
@@ -15,6 +15,7 @@ import {
 export type {
   DatabaseAuthContext,
   DatabaseAuthProvider,
+  DatabaseTokenProvider,
   DatabaseAuthSource,
 } from "./db-auth-source.js";
 
@@ -59,7 +60,7 @@ function rdsTarget(url: string, resolved: Resolved): { host: string; username: s
 }
 
 /** An RDS or Aurora IAM login: a presigned `rds-db:connect` request, as the password. */
-export function RdsIamAuth(options: RdsIamOptions): DatabaseAuthProvider {
+export function RdsIamAuth(options: RdsIamOptions): DatabaseTokenProvider {
   const auth = options.auth ?? AwsAuth.iam();
   return descriptor({
     kind: "rds-iam",
@@ -99,8 +100,11 @@ export type RedisIamOptions =
     }
   | { readonly cloud: "gcp"; readonly auth?: GcpAuth };
 
-/** An ElastiCache IAM login (a presigned `elasticache:connect` request) or a Memorystore one (an OAuth2 token). */
-export function RedisIamAuth(options: RedisIamOptions): DatabaseAuthProvider {
+/**
+ * An ElastiCache IAM login (a presigned `elasticache:connect` request) or a Memorystore one (an OAuth2 token). Memorystore
+ * takes the token for the one user it has, `default`: there is no username to set.
+ */
+export function RedisIamAuth(options: RedisIamOptions): DatabaseTokenProvider {
   if (options.cloud === "gcp") {
     const auth = options.auth ?? GcpAuth.workloadIdentity();
     return descriptor({
@@ -141,7 +145,7 @@ export function RedisIamAuth(options: RedisIamOptions): DatabaseAuthProvider {
 }
 
 /** A Cloud SQL IAM login: the workload's OAuth2 token for the `sqlservice.login` scope, whatever scopes `auth` names. */
-export function CloudSqlIamAuth(options: { readonly auth?: GcpAuth } = {}): DatabaseAuthProvider {
+export function CloudSqlIamAuth(options: { readonly auth?: GcpAuth } = {}): DatabaseTokenProvider {
   const auth = options.auth ?? GcpAuth.workloadIdentity();
   return descriptor({
     kind: "cloud-sql-iam",

@@ -9,6 +9,7 @@ import {
   SecretRotationManager,
   type SecretSourceProvider,
 } from "../../src/environments/secret-runtime.js";
+import { FREE_PASS } from "../../src/models/calls/gate-pass.js";
 import { connectionOf } from "../../src/models/connections.js";
 import { OpenAiCompatibleDriver } from "../../src/models/model-drivers.js";
 import {
@@ -174,6 +175,78 @@ describe("#1619: everything a driver holds of a store is live", () => {
     expect(team.state.asked).toBe(2);
     expect(connection.apiKey).toBe("k2");
     expect(connection.headers?.["x-team-key"]).toBe("t2");
+    await manager.close();
+  });
+});
+
+describe("#1619: which secrets a refusal names", () => {
+  it("the ones the call was made with, not the ones of when it went out: a wait in the queue refuses no new key", async () => {
+    const refused: string[] = [];
+    let value = "k1";
+    let release = (): void => undefined;
+    const room = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const provider: SecretSourceProvider = {
+      kind: "fake",
+      describes: "fake store",
+      resolve: () => {
+        refused.push(value);
+        return Promise.resolve({ value });
+      },
+    };
+    const clock = new VirtualClock();
+    const manager = new SecretRotationManager({ clock, fetch, random: () => 1 });
+    const held = await manager.start([
+      { key: "apiKey", provider, secretId: "llm", refreshInterval: seconds(5) },
+    ]);
+    const connection = connectionOf(kept, {
+      env: processEnvWith({}, [], new Map([[key, [...held.values()][0]]])),
+      requireKeys: true,
+      calls: {
+        gateOf: () => ({ enter: () => room.then(() => FREE_PASS) }),
+      } as never,
+      send: () => Promise.resolve(new Response("{}", { status: 401 })),
+    });
+
+    const call = connection.fetch("http://llm.internal/v1/chat", { method: "POST" });
+    value = "k2";
+    await clock.advance(seconds(5));
+    expect(refused).toEqual(["k1", "k2"]);
+    release();
+    await call;
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+
+    expect(refused).toEqual(["k1", "k2"]);
+    await manager.close();
+  });
+
+  it.each([
+    ["UnrecognizedClientException:http://internal.amazon.com/coral/", 2],
+    ["InvalidSignatureException", 2],
+    ["AccessDeniedException", 1],
+    [undefined, 1],
+  ])("a 403 of the type %s asks the store %i time(s) in all", async (type, asked) => {
+    const clock = new VirtualClock();
+    const manager = new SecretRotationManager({ clock, fetch, random: () => 1 });
+    const { state, provider } = storeOf("k1");
+    const held = await manager.start([{ key: "apiKey", provider, secretId: "llm" }]);
+    const connection = connectionOf(kept, {
+      env: processEnvWith({}, [], new Map([[key, [...held.values()][0]]])),
+      requireKeys: true,
+      send: () =>
+        Promise.resolve(
+          new Response("{}", {
+            status: 403,
+            headers: type === undefined ? {} : { "x-amzn-errortype": type },
+          }),
+        ),
+    });
+
+    await connection.fetch("http://llm.internal/v1/chat", { method: "POST" });
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+
+    expect(state.asked).toBe(asked);
     await manager.close();
   });
 });

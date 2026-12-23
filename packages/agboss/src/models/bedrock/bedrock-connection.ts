@@ -41,7 +41,10 @@ export function credentialSourceOf(
   connection: ProviderConnection,
 ): AwsCredentialSource {
   return new AwsCredentialSource({
-    auth: resolvedAwsAuthOf(protocol.auth, connection),
+    // read at every use: keys a cloud store rotates are the next request's (#1619)
+    get auth() {
+      return resolvedAwsAuthOf(protocol.auth, connection);
+    },
     region: regionOf(connection),
     environment: connection.environment ?? {},
     // the raw transport: credential requests have their own timeouts, never the model's retries or breaker

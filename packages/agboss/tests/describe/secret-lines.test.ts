@@ -59,16 +59,29 @@ describe("#1619 AC5: describe's secrets section", () => {
     const at = lines.indexOf("secrets");
     expect(lines.slice(at, at + 3)).toEqual([
       "secrets",
-      "  apiKey → vault (token) agboss/llm#key (version 3)",
+      "  apiKey → vault (token) agboss/llm#key (version 3) · pinned",
       "  dbUrl → aws-secrets-manager (aws-iam) $DESC_DB_SECRET",
     ]);
   });
 
-  it("says a key is pinned when its store is asked once", async () => {
+  it("says a key is asked once, which pins no version, when its interval is Ttl.Forever", async () => {
     const lines = await describedWith([
       configureSecrets(appEnv, custom, { apiKey: "prod/key" }, { refreshInterval: Ttl.Forever }),
     ]);
-    expect(lines).toContain("  apiKey → the enterprise vault prod/key · pinned");
+    expect(lines).toContain("  apiKey → the enterprise vault prod/key · asked once");
+  });
+
+  it("calls no stage and no latest pinned", async () => {
+    const lines = await describedWith([
+      configureSecrets(appEnv, AwsSecretsManagerProvider({ region: "eu-west-1" }), {
+        apiKey: { secretId: "prod/key", version: "AWSCURRENT" },
+      }),
+      configureSecrets(appEnv, custom, { dbUrl: { secretId: "prod/db", version: "latest" } }),
+    ]);
+    expect(lines).toContain(
+      "  apiKey → aws-secrets-manager (aws-iam) prod/key (version AWSCURRENT)",
+    );
+    expect(lines).toContain("  dbUrl → the enterprise vault prod/db (version latest)");
   });
 
   it("prints nothing when no secret is bound", async () => {
@@ -89,7 +102,7 @@ describe("#1619: describe's exact versions", () => {
       }),
     ]);
     expect(lines).toContain(
-      "  apiKey → aws-secrets-manager (aws-iam) prod/key (versionId abc-123)",
+      "  apiKey → aws-secrets-manager (aws-iam) prod/key (versionId abc-123) · pinned",
     );
   });
 });

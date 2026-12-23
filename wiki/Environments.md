@@ -180,7 +180,7 @@ A profile can say that a secret of the `defineEnv` lives in a store instead of a
 unchanged (`secret("API_KEY")`); `dev` and `testWith` still read the process and touch no cloud. In `defineConfig({ secrets })`
 (or `@Application({ secrets })`, which a profile's binding wins over per key):
 
-- `configureSecrets(appEnv, store, { apiKey: "prod/api-key" })`; a binding is a secret id, or `{ secretId, jsonKey?, version? }`
+- `configureSecrets(appEnv, store, { apiKey: "prod/api-key" })`; a binding is a secret id, or `{ secretId, jsonKey?, version?, versionId? }`
   (`jsonKey` reads one property of a JSON secret; `version` is an AWS version stage, a Google version or a Vault KV v2 version; `versionId` is an AWS `VersionId`).
   A fourth argument `{ refreshInterval }` sets how often a custom store is asked again. Every `refreshInterval` is a duration, `Ttl.Forever`, or an `env.duration("…")` / `env.ttl("…")` read once at the start (a variable that is unset fails the start; the pinning rule below counts neither: only an immutable version pins a key that seals data).
 - The stores, from `@agboss/core/cloud`, with no SDK: `AwsSecretsManagerProvider({ region, auth?, endpoint?, refreshInterval?, timeout? })`,
@@ -191,24 +191,28 @@ unchanged (`secret("API_KEY")`); `dev` and `testWith` still read the process and
   `[environment.secret-fetch-failed] apiKey: <store> answered an error for <id> (status 503)` — the key, the store, the id and the
   status, never what the store said.
 - `secret.reveal()` stays synchronous and gives the value of the moment. A refresh runs every `refreshInterval` (default fifteen
-  minutes for AWS and Google; Vault uses its lease's `lease_duration`; `Ttl.Forever` fetches once), or sooner at 80 % of a lease's ttl,
-  on the application's `Clock`, ten percent jittered. A store that is down keeps the value in hand, warns
+  minutes), or sooner at 80 % of the time a lease gives (Vault's `lease_duration`, your own store's `ttl`); `Ttl.Forever` fetches once,
+  and a secret pinned to an immutable version is fetched once whatever the interval. It runs on the application's `Clock`, ten percent jittered. A store that is down keeps the value in hand, warns
   (`environment.secret-refresh-failed`) and is asked again after 1 s, 2 s … up to 30 s. A 401 from a model provider refreshes the key
   once, however many calls were refused; `secretInvalidate(secret)` says the same by hand. `app.close()` stops every timer.
 - A key a `@DatabaseStorage` seals data under (`piiSecret`, `idempotencySecret`, their previous ones, `anonymisationSecret`) and a PII
   policy's key must be pinned by an **immutable version** (`[storage.rotating-encryption-secret]`): an exact `versionId` on AWS, a numeric
-  `version` on Google and Vault KV v2. A stage (`AWSCURRENT`), `latest`, an alias and `Ttl.Forever` alone are no pin — `Ttl.Forever` stops the polling
+  `version` on Google and Vault KV v2, an explicit `version` of a store of your own (never `latest`; a store that knows better says so in
+  `isImmutableVersion`). A stage (`AWSCURRENT`), `latest`, an alias and `Ttl.Forever` alone are no pin — `Ttl.Forever` stops the polling
   of one instance, but every pod that starts after a rotation reads the new value. Such a key is rotated by a rollout through `previous…Secret`.
   One variable is one secret: bound twice to different secrets, or bound and also read from the process by another reference (`secret(…)` or a
-  plain `env(…)`), it refuses the start; and a storage key may not sit in the same place of the same store (store, secret id, JSON key, version) as
-  another key of the application (`[storage.secret-shared]`).
-- What a driver holds of a store rotates as the key does: its further secrets and the secrets of its headers are read at every call, and a 401
+  plain `env(…)`), it refuses the start; and a storage key may not sit in the same place of the same store (store, secret id, JSON key) as
+  another component's key, whatever the version or the login (`[storage.secret-shared]`). It is checked again at the start, with every `env(…)` id read.
+- What a driver holds of a store rotates as the key does: its further secrets and the secrets of its headers are read at every call, so one model kept for the life of the application sends the new value, and a 401 (or Bedrock's 403 for a bad credential)
   refreshes every secret the request carried, naming the value it was refused (a refusal of a value the secret has moved on from is ignored; at most
   one fetch a second). A key that cannot be renewed is the provider's failure (`ModelProviderFailureError`), not a configuration error.
+- What the framework reads by variable name — the storage's keys, a PII policy's — and a database password a store package reads from its
+  plain `env[variable]` is the value of the start: a rotated database password needs a restart. A login that rotates live is a
+  `DatabaseAuthProvider` ([Core-Storage-Clock-And-Ids](Core-Storage-Clock-And-Ids)).
 - A test reads the process and calls no cloud: `testWith` and `createTestAppWith` ignore the bindings unless they pass `cloudSecrets: true`. A profile
   takes a key back from the application's binding with `configureSecrets(appEnv, fromProcess, { key: "-" })`. The stores have a transport of their
   own (`secretsFetch`), never the model providers' `providerFetch`.
-- `agboss describe` prints the store and the secret ids (never a value). See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).
+- `agboss describe` prints the store and the secret ids (never a value), `pinned` for an immutable version and `asked once` for `Ttl.Forever`. See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).
 
 ## The PII key
 

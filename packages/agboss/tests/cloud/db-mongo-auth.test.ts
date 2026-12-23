@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { AwsAuth, GcpAuth } from "../../src/cloud/auth-descriptors.js";
-import { CloudSqlIamAuth } from "../../src/cloud/db-iam-auth.js";
+import { CloudSqlIamAuth, type DatabaseAuthProvider } from "../../src/cloud/db-iam-auth.js";
 import { MongoIamAuth } from "../../src/cloud/db-mongo-auth.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { secret } from "../../src/environments/secret.js";
@@ -24,7 +24,7 @@ describe("#1619: MongoIamAuth", () => {
 
     expect(Object.isFrozen(auth)).toBe(true);
     expect(auth.kind).toBe("mongo-iam");
-    expect(auth.mechanism).toBe("MONGODB-AWS");
+    expect(auth.mechanism).toBe("aws-iam");
     expect(auth.requiresTls).toBe(true);
     expect(auth.describes).toBe("mongo-iam aws (aws-credentials)");
     expect(auth.parameters).toEqual({ region: "eu-west-1" });
@@ -37,7 +37,6 @@ describe("#1619: MongoIamAuth", () => {
       region: "eu-west-1",
       auth: AwsAuth.credentials({ accessKeyId: secret("A"), secretAccessKey: secret("B") }),
     });
-    if (auth.mechanism !== "MONGODB-AWS") throw new Error("not the AWS mechanism");
     const source = auth.createSource(
       { region: "eu-west-1", ...KEYS, "aws.sessionToken": "SESSION" },
       { url: URL_, clock, environment: {} },
@@ -66,7 +65,6 @@ describe("#1619: MongoIamAuth", () => {
       ),
     );
     const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
-    if (auth.mechanism !== "MONGODB-AWS") throw new Error("not the AWS mechanism");
     const source = auth.createSource(
       { region: "r" },
       {
@@ -94,7 +92,6 @@ describe("#1619: MongoIamAuth", () => {
       kind: "oidc",
       tokenProvider: CloudSqlIamAuth({ auth: GcpAuth.workloadIdentity() }),
     });
-    if (auth.mechanism !== "MONGODB-OIDC") throw new Error("not the OIDC mechanism");
     expect(auth.describes).toBe("mongo-iam oidc (cloud-sql-iam (gcp-workload-identity))");
     expect(auth.requiresTls).toBe(true);
 
@@ -104,6 +101,19 @@ describe("#1619: MongoIamAuth", () => {
     expect(source.nextRefreshInMs()).toBe(minutes(55));
     source.rejected("oidc-token");
     expect(source.peekToken()).toBeUndefined();
+  });
+
+  it("is a branch of DatabaseAuthProvider, told apart by its kind", () => {
+    const providers: DatabaseAuthProvider[] = [
+      CloudSqlIamAuth(),
+      MongoIamAuth({ kind: "aws-iam", region: "r" }),
+      MongoIamAuth({ kind: "oidc", tokenProvider: CloudSqlIamAuth() }),
+    ];
+    expect(providers.map((one) => (one.kind === "mongo-iam" ? one.mechanism : one.kind))).toEqual([
+      "cloud-sql-iam",
+      "aws-iam",
+      "oidc",
+    ]);
   });
 
   it("both mechanisms ask for TLS whatever their token provider says", () => {
@@ -128,7 +138,6 @@ describe("#1619: MongoIamAuth failures", () => {
       on("GET", "http://169.254.170.23/", () => new Response("no", { status: 403 })),
     );
     const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
-    if (auth.mechanism !== "MONGODB-AWS") throw new Error("not the AWS mechanism");
     const source = auth.createSource(
       { region: "r" },
       {
@@ -163,7 +172,6 @@ describe("#1619: MongoAwsSource shares the source surface", () => {
       }),
     );
     const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
-    if (auth.mechanism !== "MONGODB-AWS") throw new Error("not the AWS mechanism");
     const source = auth.createSource(
       { region: "r" },
       {
@@ -197,6 +205,20 @@ describe("#1619: MongoAwsSource shares the source surface", () => {
 
     expect(fetched()).toBe(2);
     expect(next.accessKeyId).toBe("POD2");
+  });
+
+  it("holds no life to tell of once its keys were refused, until new ones are fetched", async () => {
+    const { source } = setup();
+    const { accessKeyId } = await source.credentials();
+
+    source.rejected("another-key");
+    expect(source.remainingMs()).toBe(minutes(60));
+    source.rejected(accessKeyId);
+
+    expect(source.remainingMs()).toBeUndefined();
+    expect(source.nextRefreshInMs()).toBeUndefined();
+    await source.warm();
+    expect(source.remainingMs()).toBe(minutes(60));
   });
 
   it("rejected() of keys it does not hold changes nothing", async () => {
