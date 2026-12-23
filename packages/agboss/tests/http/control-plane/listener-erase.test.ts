@@ -92,14 +92,15 @@ describe("#1626: POST /erase", () => {
 
   it("streams the provenance of an erasure as JSON lines before its report", async () => {
     const report = { jobId: "j1", status: "completed" };
-    const app = fake.app as unknown as { eraseData: (...args: unknown[]) => Promise<unknown> };
-    app.eraseData = async (_selection: unknown, options: unknown) => {
-      const sink = (options as { provenanceManifest: (entry: unknown) => Promise<void> })
-        .provenanceManifest;
-      await sink({ kind: "execution", tenantId: "acme", id: "e1" });
-      await sink({ kind: "thread", tenantId: "acme", id: "t1" });
-      return report;
-    };
+    Object.assign(fake.app, {
+      eraseData: async (_selection: unknown, options: unknown) => {
+        const sink = (options as { provenanceManifest: (entry: unknown) => Promise<void> })
+          .provenanceManifest;
+        await sink({ kind: "execution", tenantId: "acme", id: "e1" });
+        await sink({ kind: "thread", tenantId: "acme", id: "t1" });
+        return report;
+      },
+    });
     const answer = await post(served, "/control/v1/erase", TOKENS.eraser, {
       selection: { tenantId: "acme" },
       streamProvenance: true,
@@ -235,12 +236,13 @@ describe("#1626: the audit log", () => {
 
 describe("#1626: the audit of what was cut off, and the erasure operator's pseudonym", () => {
   it("audits a change the client dropped before it was answered, as aborted with no status", async () => {
-    const app = fake.app as unknown as { cancel: () => Promise<never> };
     const reached = Promise.withResolvers<void>();
-    app.cancel = () => {
-      reached.resolve();
-      return new Promise<never>(() => undefined);
-    };
+    Object.assign(fake.app, {
+      cancel: () => {
+        reached.resolve();
+        return new Promise<never>(() => undefined);
+      },
+    });
     const abort = new AbortController();
     const pending = fetch(`${served.origin}/control/v1/threads/t1/cancel`, {
       method: "POST",

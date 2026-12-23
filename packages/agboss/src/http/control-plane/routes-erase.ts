@@ -9,7 +9,7 @@ import { streamOf } from "./ndjson.js";
 
 /**
  * The erasure routes (#1626): `erase` is a capability of its own. The selection's tenant must be one the caller reaches; a
- * job of another tenant is as unknown as one nobody opened. Nothing here logs, echoes or keeps the id of an actor an
+ * job of another tenant is no more known than one nobody opened. Nothing here logs, echoes or keeps the id of an actor an
  * actor request names: the report carries its pseudonym only.
  */
 
@@ -66,7 +66,7 @@ async function erase(context: RouteContext): Promise<unknown> {
   );
 }
 
-/** The report of a job in a tenant the caller reaches; another's is as unknown as a job nobody opened. */
+/** The report of a job in a tenant the caller reaches; another's is as good as a job nobody opened. */
 async function reportOf(context: RouteContext): Promise<EraseReport> {
   const report = await context.app.erasureStatus(context.params.jobId as string);
   const reaches = report !== undefined && isReachable(context, report.selector.tenantId);
