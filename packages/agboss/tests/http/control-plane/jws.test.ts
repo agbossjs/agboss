@@ -54,10 +54,10 @@ describe("#1626: parseJwt", () => {
   });
 
   it("refuses a header or a payload that is no JSON object", () => {
-    const tail = good.split(".")[2] as string;
+    const [head, body, tail] = good.split(".") as [string, string, string];
     for (const bad of [b64("not json"), b64("[1]"), b64("null"), b64("7"), b64('"s"'), b64("")]) {
-      expect(parseJwt(`${bad}.${good.split(".")[1] as string}.${tail}`)).toBeUndefined();
-      expect(parseJwt(`${good.split(".")[0] as string}.${bad}.${tail}`)).toBeUndefined();
+      expect(parseJwt(`${bad}.${body}.${tail}`)).toBeUndefined();
+      expect(parseJwt(`${head}.${bad}.${tail}`)).toBeUndefined();
     }
   });
 
@@ -147,7 +147,8 @@ describe("#1626: isSignedBy", () => {
     const jwt = parseJwt(tokenOf(signer, claims));
     const [head] = tokenOf(signer, claims).split(".") as [string];
     const body = b64({ sub: "evil" });
-    const moved = parseJwt(`${head}.${body}.${tokenOf(signer, claims).split(".")[2] as string}`);
+    const [, , tail] = tokenOf(signer, claims).split(".") as [string, string, string];
+    const moved = parseJwt(`${head}.${body}.${tail}`);
     expect(jwt && isSignedBy(jwt, signer.jwk)).toBe(true);
     expect(moved && isSignedBy(moved, signer.jwk)).toBe(false);
   });
