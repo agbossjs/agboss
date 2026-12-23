@@ -18,7 +18,7 @@ import { settledOf } from "./stream-mask-window.js";
 /** A sentence's end, or a line's: where a project's detector gets the text it is asked about. */
 const SENTENCE_END = /[.!?]\s|\n/gu;
 
-/** The most text that waits for a sentence's end: past it, the text up to the last whitespace — or, with none, the cap's worth — is masked. */
+/** The most text that waits for a sentence's end: past it, the text up to the last whitespace is masked. */
 export const SEGMENT_CAP = 4096;
 
 export class StreamObservabilityMasker {
@@ -78,27 +78,18 @@ export class StreamObservabilityMasker {
 
   /** The text up to the last sentence end (or, at the cap, the last whitespace), queued for the project's detector. */
   #segment(isEnd: boolean): void {
-    for (let cut = isEnd ? this.#text.length : this.#cutOf(); cut > 0; cut = this.#cutOf()) {
-      const segment = this.#text.slice(0, cut);
-      this.#text = this.#text.slice(cut);
-      this.#queue(segment);
-      if (isEnd) return;
-    }
+    const cut = isEnd ? this.#text.length : this.#cutOf();
+    if (cut <= 0) return;
+    const segment = this.#text.slice(0, cut);
+    this.#text = this.#text.slice(cut);
+    this.#queue(segment);
   }
 
   #cutOf(): number {
     let cut = 0;
     for (const match of this.#text.matchAll(SENTENCE_END)) cut = match.index + match[0].length;
     if (cut > 0 || this.#text.length < SEGMENT_CAP) return cut;
-    const space = this.#text.search(/\s\S*$/u) + 1;
-    return space > 0 ? space : this.#capCut();
-  }
-
-  /** No break in a text of the cap: it is cut there, never between the two halves of a surrogate pair (that waits for its second half). */
-  #capCut(): number {
-    const last = this.#text.charCodeAt(SEGMENT_CAP - 1);
-    const cut = last >= 0xd800 && last <= 0xdbff ? SEGMENT_CAP + 1 : SEGMENT_CAP;
-    return cut <= this.#text.length ? cut : 0;
+    return this.#text.search(/\s\S*$/u) + 1;
   }
 
   #out(masked: string): void {
