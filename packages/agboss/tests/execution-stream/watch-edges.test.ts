@@ -186,6 +186,50 @@ describe("the reader of a stream: its refusals and its waits (#1613)", () => {
     await reading;
   });
 
+  it("a wake-up that brings no move is not heard again before the poll: the store is read once per wake, never in a loop", async () => {
+    const { streams, clock, watch } = world();
+    await streams.appendBatch(TREE, many(1), ROOMY);
+    let reads = 0;
+    let wake = (): void => undefined;
+    const store = asFixture<ExecutionStreamRepository>({
+      readAfter: (...args: Parameters<ExecutionStreamRepository["readAfter"]>) => {
+        reads += 1;
+        return streams.readAfter(...args);
+      },
+      watchTree: (_tree: unknown, onWake: () => void) => {
+        wake = onWake;
+        return Promise.resolve({ close: () => Promise.resolve() });
+      },
+    });
+    const stop = new AbortController();
+    const reading = drain(watch({ signal: stop.signal }, { streams: store }));
+    await tick();
+    expect(reads).toBe(1);
+
+    wake();
+    await tick();
+    expect(reads).toBe(2);
+    // the store tells again and again, and nothing moved: the poll is the pace now
+    wake();
+    wake();
+    await tick();
+    expect(reads).toBe(2);
+    await clock.advance(WATCH_POLL);
+    await tick();
+    expect(reads).toBe(3);
+
+    // a wake that follows a move is heard at once
+    await streams.appendBatch(TREE, many(1), ROOMY);
+    wake();
+    await tick();
+    expect(reads).toBe(4);
+    wake();
+    await tick();
+    expect(reads).toBe(5);
+    stop.abort();
+    expect(await reading).toHaveLength(2);
+  });
+
   it("an abort while it waits ends it at once, never on the poll; its sleep is let go either way", async () => {
     const { streams, clock, watch } = world();
     await streams.appendBatch(TREE, many(1), ROOMY);
