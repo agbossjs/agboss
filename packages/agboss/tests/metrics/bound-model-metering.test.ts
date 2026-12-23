@@ -161,3 +161,36 @@ describe("#1612 review I-1: a streamed bound call", () => {
     expect(seen.calls[0]?.ttftSeconds).toBeDefined();
   });
 });
+
+/** A chat model that cannot bind tools: `bindTools` is not defined on it. */
+class Plain extends BaseChatModel {
+  _llmType(): string {
+    return "plain";
+  }
+  _generate(): Promise<ChatResult> {
+    return Promise.resolve({ generations: [] });
+  }
+}
+
+describe("#1612 review I-1: what a metered model keeps", () => {
+  it("a model that cannot bind tools is left unable to", () => {
+    const seen = meters();
+    const model = meteredChat(new Plain({}), about, () => seen.live);
+
+    expect(model.bindTools).toBeUndefined();
+  });
+
+  it("a late model whose making failed makes again on the next call", async () => {
+    let made = 0;
+    const late = new LateModel(() => {
+      made += 1;
+      return made === 1 ? Promise.reject(new Error("not yet")) : Promise.resolve(new Plain({}));
+    });
+
+    await expect(late.get()).rejects.toThrow("not yet");
+    const again = await late.get();
+
+    expect(again).toBeInstanceOf(Plain);
+    expect(made).toBe(2);
+  });
+});

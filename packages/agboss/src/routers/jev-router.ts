@@ -80,6 +80,10 @@ const API_ZERO = { costUsd: usd(0), costSource: CostSource.Api } as const;
 
 type UsageFactory = (reportedModel: string | undefined, costUsd: Usd) => UsageRecord;
 
+/** A call with no answer costs nothing and is told to no meter; an answer's record is told once (#1612). */
+const recorderFor = (raw: unknown): typeof recordedDecision =>
+  raw === undefined ? pricedDecisionRecord : recordedDecision;
+
 /** The record of an answer: under who served it, priced by its table when it reports no cost (bughunt #2). */
 const usageFactoryOf =
   (deps: JevRouterDeps, raw: unknown): UsageFactory =>
@@ -93,8 +97,7 @@ const usageFactoryOf =
       costUsd,
       costSource: CostSource.Api,
     };
-    const priced = raw === undefined ? pricedDecisionRecord : recordedDecision;
-    return priced(record, raw, served?.model ?? deps.model, deps.pricing);
+    return recorderFor(raw)(record, raw, served?.model ?? deps.model, deps.pricing);
   };
 
 /** The one record of an answer the provider billed that is no usable decision (#1399), priced like any. */
