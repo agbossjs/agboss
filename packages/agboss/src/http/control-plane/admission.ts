@@ -145,14 +145,12 @@ export async function admitted(
     return undefined;
   }
   if (answer.kind !== ControlPlaneAuthKind.Authenticated) tried?.refused();
-  if (answer.kind === ControlPlaneAuthKind.Unauthenticated) {
-    const challenge =
+  if (answer.kind !== ControlPlaneAuthKind.Authenticated) {
+    const challenge: Record<string, string> =
       answer.challenge === undefined ? {} : { "www-authenticate": answer.challenge };
-    sendError(res, 401, "control.unauthenticated", answer.reason, challenge);
-    return undefined;
-  }
-  if (answer.kind === ControlPlaneAuthKind.Forbidden) {
-    sendError(res, 403, "control.forbidden", answer.reason);
+    if (answer.kind === ControlPlaneAuthKind.Unauthenticated)
+      sendError(res, 401, "control.unauthenticated", answer.reason, challenge);
+    else sendError(res, 403, "control.forbidden", answer.reason);
     return undefined;
   }
   tried?.refund();

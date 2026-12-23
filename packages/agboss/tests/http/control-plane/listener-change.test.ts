@@ -102,7 +102,10 @@ describe("#1626: the roles and the changing routes", () => {
     ]) {
       const response = await fetch(`${served.origin}/control/v1/threads/t1/cancel`, {
         method: "POST",
-        headers: { authorization: `Bearer ${TOKENS.admin}`, ...headers },
+        headers: {
+          authorization: `Bearer ${TOKENS.admin}`,
+          ...(headers as Record<string, string>),
+        },
         body: "{}",
       });
       expect([

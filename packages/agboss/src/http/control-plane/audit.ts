@@ -40,16 +40,17 @@ export function audited(
     const { id } = context.principal.actor;
     const operator =
       route.isErasure === true ? { operator: pseudonymOf(tenantId ?? "", id) } : { actorId: id };
+    const attributes: Record<string, string | number | boolean> = {
+      action: route.audit ?? "",
+      status: res.headersSent ? res.statusCode : 0,
+      requestId,
+      ...operator,
+    };
+    if (!res.writableFinished) attributes.aborted = true;
+    if (wasStreamFailure(res)) attributes.failed = true;
     log.info("control.audit", `control plane: ${route.audit ?? ""}`, {
       ...(tenantId === undefined ? {} : { tenantId }),
-      attributes: {
-        action: route.audit ?? "",
-        status: res.headersSent ? res.statusCode : 0,
-        requestId,
-        ...(res.writableFinished ? {} : { aborted: true }),
-        ...(wasStreamFailure(res) ? { failed: true } : {}),
-        ...operator,
-      },
+      attributes,
     });
   });
 }
