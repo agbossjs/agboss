@@ -47,6 +47,8 @@ export interface Admission {
 export interface TryLimits {
   readonly credential: TokenBuckets;
   readonly address: TokenBuckets;
+  /** One per known (address, credential): finite, at the address's rate, and what caps the tries in flight on a pair. */
+  readonly known: TokenBuckets;
 }
 
 /** What the address's ceiling is, times the credential's: a few credentials of one office, not a table of guesses. */
@@ -55,14 +57,16 @@ export const ADDRESS_CEILING_FACTOR = 10;
 /** What a try took, to give back to a caller who turns out to be known. */
 interface Reservation {
   readonly refund: () => void;
-  /** The pair of this try, to remember once the caller is accepted, and to forget once it is refused. */
+  /** The try was refused: a known pair is charged as a stranger's try now, and forgotten. */
+  readonly refused: () => void;
+  /** The pair of this try, to remember once the caller is accepted. */
   readonly pair: string | undefined;
 }
 
 /**
  * Takes a token of the credential's bucket (a request with a credential) and one of the address's before anything is
  * judged, in the same turn — so parallel tries cannot overshoot either — and gives both back when the caller turns out to be
- * known. A refused try keeps them: a guess costs. A pair accepted lately costs nothing. `wait` is the seconds until the
+ * known. A refused try keeps them: a guess costs. A pair accepted lately has a finite bucket of its own (what caps its tries in flight); a refusal on that path charges the credential and the address as a stranger's try and forgets the pair. `wait` is the seconds until the
  * next token when a bucket is empty (nothing is taken).
  */
 function reserved(
@@ -77,8 +81,22 @@ function reserved(
     offered === undefined
       ? undefined
       : `${address}\0${createHash("sha256").update(offered).digest("hex")}`;
-  if (pair !== undefined && admission.known?.has(pair) === true)
-    return { refund: () => undefined, pair };
+  if (pair !== undefined && admission.known?.has(pair) === true) {
+    const crowded = limits.known.take(pair);
+    if (crowded !== undefined) return { wait: crowded };
+    return {
+      pair,
+      refund: () => {
+        limits.known.refund(pair);
+      },
+      refused: () => {
+        limits.known.refund(pair);
+        limits.credential.take(pair);
+        limits.address.take(address);
+        admission.known?.forget(pair);
+      },
+    };
+  }
   const own = pair === undefined ? undefined : limits.credential.take(pair);
   if (own !== undefined) return { wait: own };
   const shared = limits.address.take(address);
@@ -92,6 +110,8 @@ function reserved(
       if (pair !== undefined) limits.credential.refund(pair);
       limits.address.refund(address);
     },
+    // a stranger's try keeps its tokens
+    refused: () => undefined,
   };
 }
 
@@ -124,8 +144,7 @@ export async function admitted(
     sendError(res, 500, "control.authentication-failed", "the caller could not be resolved");
     return undefined;
   }
-  if (answer.kind !== ControlPlaneAuthKind.Authenticated && tried?.pair !== undefined)
-    admission.known?.forget(tried.pair);
+  if (answer.kind !== ControlPlaneAuthKind.Authenticated) tried?.refused();
   if (answer.kind === ControlPlaneAuthKind.Unauthenticated) {
     const challenge =
       answer.challenge === undefined ? {} : { "www-authenticate": answer.challenge };

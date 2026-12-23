@@ -15,6 +15,8 @@ import {
 import { controlPlaneAuthenticatorOf } from "./authenticator.decorator.js";
 import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
+import { StaticBearerControlPlaneAuthenticator } from "./bearer-auth.js";
+import { OidcJwtControlPlaneAuthenticator } from "./oidc-jwt.js";
 import { KnownCallers } from "./known-callers.js";
 import { checkedRateLimit, TokenBuckets } from "./rate-limit.js";
 import type { ControlPlaneRateLimit } from "./rate-limit.js";
@@ -125,9 +127,23 @@ async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Pro
   if (data !== undefined) sendData(res, data);
 }
 
+/** Whether the authenticator is the application's own: only the built-in ones are known to read `Authorization`. */
+const isCustom = (authenticator: ControlPlaneHttpOptions["authenticator"]): boolean =>
+  !(
+    authenticator instanceof OidcJwtControlPlaneAuthenticator ||
+    authenticator instanceof StaticBearerControlPlaneAuthenticator
+  );
+
 /** The buckets of a stranger's tries: the limit per credential, and ten times it per address. */
 const triesOf = (limit: ControlPlaneRateLimit, clock: Clock): TryLimits => ({
   credential: new TokenBuckets(limit, clock),
+  known: new TokenBuckets(
+    {
+      burst: limit.burst * ADDRESS_CEILING_FACTOR,
+      perSecond: limit.perSecond * ADDRESS_CEILING_FACTOR,
+    },
+    clock,
+  ),
   address: new TokenBuckets(
     {
       burst: limit.burst * ADDRESS_CEILING_FACTOR,
@@ -163,6 +179,15 @@ export function controlPlaneHttpListener(
     serving.log.warn(
       "control.rate-limit-shared-address",
       "the control plane's rateLimit counts tries by the socket's address: behind a proxy every caller shares it — name clientAddress",
+    );
+  if (
+    limited !== undefined &&
+    options.credentialKey === undefined &&
+    isCustom(options.authenticator)
+  )
+    serving.log.warn(
+      "control.rate-limit-credential-key",
+      "the control plane's rateLimit reads the Authorization header as the credential: an authenticator of your own that reads another field must name it in credentialKey",
     );
   return (req, res) => {
     serve(serving, req, res).catch((error: unknown) => {
