@@ -16,6 +16,8 @@ export interface SecretDriverContext {
   readonly fetch: typeof fetch;
   /** The process's variables, which the AWS credential chain reads and nothing else does. */
   readonly environment: NodeJS.ProcessEnv;
+  /** Reads a token file (`token-file.ts` by default). */
+  readonly readFile?: ((path: string, setting: string) => Promise<string>) | undefined;
 }
 
 export interface SecretDriver {

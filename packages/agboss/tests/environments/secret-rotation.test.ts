@@ -187,6 +187,43 @@ describe("#1619: a JSON secret", () => {
   });
 });
 
+describe("#1619: a store whose secrets are objects of keys", () => {
+  const withDefault = (answer: string) => ({
+    ...storeOf(answer).provider,
+    defaultJsonKey: "value",
+  });
+
+  it("reads the default key when a binding names none", async () => {
+    const { manager } = managerOf();
+    const held = await manager.start([bindingOf(withDefault('{"value":"v","other":"o"}'))]);
+    expect(first(held).reveal()).toBe("v");
+  });
+
+  it("reads the only key of an object that has no default key", async () => {
+    const { manager } = managerOf();
+    const held = await manager.start([bindingOf(withDefault('{"password":"p"}'))]);
+    expect(first(held).reveal()).toBe("p");
+  });
+
+  it("refuses an object of several keys, none of them the default, without quoting it", async () => {
+    const { manager } = managerOf();
+    const failure = await manager
+      .start([bindingOf(withDefault('{"a":"SECRET-A","b":"SECRET-B"}'))])
+      .catch((error: unknown) => error);
+    expect((failure as Error).message).toBe(
+      "[environment.secret-fetch-failed] apiKey: fake store answered no usable value for prod/llm",
+    );
+  });
+
+  it("lets a binding's own key win over the default", async () => {
+    const { manager } = managerOf();
+    const held = await manager.start([
+      bindingOf(withDefault('{"value":"v","key":"k"}'), { jsonKey: "key" }),
+    ]);
+    expect(first(held).reveal()).toBe("k");
+  });
+});
+
 describe("#1619: the background refresh is fail-open", () => {
   it("renews the value on the clock after the refresh interval, for every reader of the secret", async () => {
     const { manager, clock } = managerOf();

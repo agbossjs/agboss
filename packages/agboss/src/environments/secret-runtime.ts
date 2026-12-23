@@ -36,6 +36,8 @@ export interface SecretSourceProvider {
   readonly kind: string;
   /** What messages say of it: never a value. */
   readonly describes: string;
+  /** The key a binding that names none reads of a payload that is an object (Vault's `value`); none: the whole text. */
+  readonly defaultJsonKey?: string | undefined;
   resolve(
     target: SecretTarget,
     context: { readonly fetch: typeof fetch; readonly clock: Clock; readonly signal: AbortSignal },
@@ -172,7 +174,9 @@ export class SecretRotationManager {
       throw isStart ? secretFetchFailedError(failureText(group.bindings, error)) : error;
     }
     if (this.#stop.signal.aborted && !isStart) return;
-    const values = group.cells.map((cell) => valueOfPayload(lease.value, cell.binding.jsonKey));
+    const values = group.cells.map((cell) =>
+      valueOfPayload(lease.value, cell.binding.jsonKey, first.provider.defaultJsonKey),
+    );
     const bad = values.findIndex((value) => value === undefined);
     if (bad !== -1)
       throw secretFetchFailedError(unusableText(group.bindings[bad] as SecretBinding));

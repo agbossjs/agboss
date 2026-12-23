@@ -7,8 +7,13 @@ import type { SecretBinding } from "./secret-runtime.js";
  */
 
 /** The text of `payload` a binding reads: the whole text, or the string or number property `jsonKey` of a JSON object. */
-export function valueOfPayload(payload: string, jsonKey: string | undefined): string | undefined {
-  if (jsonKey === undefined) return payload === "" ? undefined : payload;
+export function valueOfPayload(
+  payload: string,
+  jsonKey: string | undefined,
+  defaultKey?: string | undefined,
+): string | undefined {
+  if (jsonKey === undefined && defaultKey === undefined)
+    return payload === "" ? undefined : payload;
   let parsed: unknown;
   try {
     parsed = JSON.parse(payload);
@@ -17,7 +22,13 @@ export function valueOfPayload(payload: string, jsonKey: string | undefined): st
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-  const value = Reflect.get(parsed, jsonKey) as unknown;
+  const keys = Object.keys(parsed);
+  const key =
+    jsonKey ?? (defaultKey !== undefined && keys.includes(defaultKey) ? defaultKey : keys[0]);
+  // no key named and no default among several: no guess
+  if (key === undefined || (jsonKey === undefined && key !== defaultKey && keys.length !== 1))
+    return undefined;
+  const value = Reflect.get(parsed, key) as unknown;
   if (typeof value === "string" && value !== "") return value;
   return typeof value === "number" ? String(value) : undefined;
 }
