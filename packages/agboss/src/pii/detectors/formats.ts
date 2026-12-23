@@ -21,6 +21,8 @@ export interface FormatDetector {
   readonly kind: PiiKind;
   /** Global, with indices (`gd`). */
   readonly pattern: RegExp;
+  /** A match right after another, where `pattern` does not begin: sticky, with indices (`dy`). */
+  readonly glued?: RegExp;
   /** The match is that kind only when it passes (check digits, issuance rules). */
   readonly isValid?: (match: string) => boolean;
   /** Where the match ends once what is not of the kind is cut off (#729); the match's end when absent. */
@@ -67,11 +69,18 @@ function emailEndOf(text: string, start: number, end: number): number {
 export const PRIVATE_KEY =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/dg;
 
+/**
+ * An address from the beginning of its run of address characters: a run that holds none (a digest, base64) is read once, not once
+ * from each of its characters. One that follows another with nothing between them begins inside a run (`glued`).
+ */
+const ADDRESS = "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}";
+
 /** In order of specificity: of two matches of one span the first kind wins (a card before a phone). */
 export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   {
     kind: PiiKind.Email,
-    pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/dg,
+    pattern: new RegExp(`(?<![A-Za-z0-9._%+-])${ADDRESS}`, "dg"),
+    glued: new RegExp(ADDRESS, "dy"),
     endOf: emailEndOf,
   },
   { kind: PiiKind.UsSsn, pattern: BOUNDED("\\d{3}-\\d{2}-\\d{4}"), isValid: isUsSsnValid },

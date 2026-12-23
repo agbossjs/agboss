@@ -3,15 +3,18 @@ import type { UsageRecord } from "../finops/usage.js";
 import { PiiActionKind, type MaskingPiiAction } from "./actions.js";
 import type { PiiKind } from "./kinds.js";
 import { PiiFileAction } from "./pii-policy.decorator.js";
-import { maskedText, withoutOverlaps, type MaskedText, type PiiFinding } from "./masking.js";
+import { maskedText, type MaskedText, type PiiFinding } from "./masking.js";
+import { MASK_FAILED } from "./detector-timeout.js";
+import { withoutOverlaps } from "./overlaps.js";
 import { DetectionMode, type RuntimePiiPolicy } from "./runtime-policy.js";
 import type { PiiTokenMap } from "./tokens.js";
 import { PiiKeyPurpose, purposeDigestOf } from "./key-hierarchy.js";
+import { valueFindings } from "./value-findings.js";
 import { hashableOf, hashedPoliciesOf, policyKeyIdsOf } from "./policy-hash.js";
 
 /**
  * The policies in effect at one place (an agent's or a router's model, the observability layer),
- * applied together: every policy's findings, overlaps resolved (the longest wins), then the actions.
+ * applied together: every policy's findings, overlaps resolved (`withoutOverlaps`), then the actions.
  * Known sensitive values (the identity fields of the execution's contexts, #120 AC13) are found
  * wherever they appear.
  */
@@ -36,37 +39,6 @@ export interface PreviousPiiKeys {
   readonly fieldKey?: string | undefined;
   /** The root of every other digest (hash, caches). */
   readonly rootKey?: string | undefined;
-}
-
-function valueFindings(
-  text: string,
-  values: readonly SensitiveValue[],
-  key: string,
-  previousKey: string | undefined,
-): PiiFinding[] {
-  return values.flatMap((sensitive) => {
-    // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no findings is dropped as no finding (it has no range)
-    const found: PiiFinding[] = [];
-    if (sensitive.value.length < 2) return found;
-    for (
-      let at = text.indexOf(sensitive.value);
-      at >= 0;
-      at = text.indexOf(sensitive.value, at + 1)
-    ) {
-      const { label, action } = sensitive;
-      found.push({
-        start: at,
-        end: at + sensitive.value.length,
-        label,
-        action,
-        key,
-        previousKey,
-        policy: label,
-        rank: -2,
-      });
-    }
-    return found;
-  });
 }
 
 export class PiiPolicySet {
@@ -223,11 +195,16 @@ export class PiiPolicySet {
     };
   }
 
-  /** What the formats find, applied at once (the log); a block rule shows as `<kind>`. */
+  /**
+   * What the formats find, applied at once (the log); a block rule shows as `<kind>`. A text that a project's detector cannot
+   * tell at once (it answers with a promise, throws, breaks its own bound) is `MASK_FAILED`, never shown raw.
+   */
   maskNow(text: string): string {
     if (this.isEmpty || text === "") return text;
+    const found = this.policies.map((policy) => policy.findNow(text));
+    if (found.includes(undefined)) return MASK_FAILED;
     const findings = [
-      ...this.policies.flatMap((policy) => policy.findNow(text)),
+      ...found.flatMap((each) => each ?? []),
       ...valueFindings(text, this.values, this.fieldKey, this.previous.fieldKey),
     ];
     return findings.length === 0 ? text : maskedText(text, withoutOverlaps(findings), {}).text;

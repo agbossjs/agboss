@@ -21,28 +21,6 @@ export interface PiiFinding extends PiiMatch {
   readonly rank: number;
 }
 
-const lengthOf = (finding: PiiMatch): number => finding.end - finding.start;
-
-const isBefore = (first: PiiFinding, second: PiiFinding): boolean =>
-  lengthOf(first) !== lengthOf(second)
-    ? lengthOf(first) > lengthOf(second)
-    : first.rank !== second.rank
-      ? first.rank < second.rank
-      : first.start < second.start;
-
-/** Overlapping ranges: the longest wins (#120 AC3), a tie by rank; the rest in text order. */
-export function withoutOverlaps(findings: readonly PiiFinding[]): PiiFinding[] {
-  const kept: PiiFinding[] = [];
-  const ordered = [...findings]
-    .filter((finding) => finding.end > finding.start)
-    .sort((first, second) => (isBefore(first, second) ? -1 : 1));
-  for (const finding of ordered) {
-    const overlaps = kept.some((other) => finding.start < other.end && other.start < finding.end);
-    if (!overlaps) kept.push(finding);
-  }
-  return kept.sort((first, second) => first.start - second.start);
-}
-
 /** A text with its findings applied: the new tokens it made and what a block rule matched. */
 export interface MaskedText {
   readonly text: string;

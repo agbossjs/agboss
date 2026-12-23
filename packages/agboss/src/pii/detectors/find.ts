@@ -17,10 +17,25 @@ function rangeOf(match: RegExpExecArray): readonly [number, number] | undefined 
   return match.indices?.[0];
 }
 
+/** Every match of a detector's pattern, in order, and the ones glued to the end of another. */
+function* matchesOf({ pattern, glued }: FormatDetector, text: string): Generator<RegExpExecArray> {
+  // copies: `lastIndex` is this search's own
+  const first = new RegExp(pattern.source, pattern.flags);
+  const next = glued === undefined ? undefined : new RegExp(glued.source, glued.flags);
+  for (let match = first.exec(text); match !== null; match = first.exec(text)) {
+    yield match;
+    if (next === undefined) continue;
+    next.lastIndex = first.lastIndex;
+    for (let after = next.exec(text); after !== null; after = next.exec(text)) {
+      yield after;
+      first.lastIndex = next.lastIndex;
+    }
+  }
+}
+
 function rangesOf(detector: FormatDetector, rank: number, text: string): FoundRange[] {
   const found: FoundRange[] = [];
-  const pattern = new RegExp(detector.pattern.source, detector.pattern.flags);
-  for (const match of text.matchAll(pattern)) {
+  for (const match of matchesOf(detector, text)) {
     const range = rangeOf(match);
     if (range === undefined) continue;
     const [start, matchEnd] = range;

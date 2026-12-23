@@ -7,10 +7,11 @@ export function filesPiiShard() {
     mutate: [
       "src/files/*.ts",
       // the keys and tokens; the hashing, the masking and the spend of the policies' model detectors, taken up by a search
-      // and carried by a refusal; #1713: an embedding's placeholders (no token), what an action's model calls read through
-      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading}.ts",
+      // and carried by a refusal; #1713: an embedding's placeholders (no token), what an action's model calls read through;
+      // review 0.1.4: what an observer's walk reads of a value, the keys kept apart and the parts of overlapping values
+      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading,value-findings,observed-walk,opaque-value,framework-fields,free-keys,overlaps}.ts",
       // the masking of a text under the policies: the lines of its walk, where a mutant is a value that goes unmasked
-      "src/pii/masking.ts:55-100",
+      "src/pii/masking.ts:33-78",
       // #1703: media in a decision's state PII cannot mask (the guard), and the builders that refuse an address
       "src/{llm/{decision-media,media-audit},pii/decision-media-guard}.ts",
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value;

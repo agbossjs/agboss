@@ -498,8 +498,15 @@ union of the application's and every workflow's policies, as is a span that name
 application's workflows: fail closed, never weaker than any run's own mask
 ([Tracing → Off by default](Tracing#off-by-default)). The masking uses the formats and a project's own detectors, never a model (nothing
 outside a step calls one); a `block` kind is shown as `<kind>` and fails nothing. An
-event keeps its shape — every string masked, a model call's `messages` (plain `ShownModelMessage`s, #1313f) with
-their content masked, class instances (an `Error`) kept. A trace of the graph's state also hides
+event keeps its shape, and every text in it is masked wherever the value holds it: a model call's `messages` (plain
+`ShownModelMessage`s, #1313f), the keys of an object (two that become the same are `<email>` and `<email>#2`), the
+fields of a class instance (it stays of its class; one with a `toJSON` is shown as what that writes), the entries of a `Map` and
+a `Set`, an `Error` (a copy of its class: message, stack, cause and fields). What the mask cannot read is a placeholder: bytes
+are `[binary N bytes]`, a symbol `<symbol>`, a value that throws when it is read `<masked: the PII mask failed>`. The names of the
+framework's own fields and of a DTO's are code: no detector is asked about them, so an event keeps them when a project's detector
+is stuck; any other key is then the placeholder too. Numbers, booleans and dates are shown as they are.
+**A line of the framework's own log is masked at once**, so with a project detector that answers with a promise (or throws) its
+message is `<masked: the PII mask failed>`; its `code`, execution and tenant stay. A component's `Logger` waits for the detector. A trace of the graph's state also hides
 the execution's own PII channels: the token map's values (`piiTokens`), the sensitive values
 (`piiValues`) and the context fields marked `sensitive`. The tool itself, the scope and the
 checkpoint keep the real values ([Guards → PII policies](Guards#pii-policies)).

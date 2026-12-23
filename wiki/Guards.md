@@ -340,7 +340,8 @@ export class EmployeeIdPiiPolicy implements PiiPolicyHandler {
 ### Kinds and detection
 
 Only what the rules name is detected. Inside one policy a kind rule beats a group rule;
-overlapping ranges → the longest wins (a tie: the more specific format).
+overlapping ranges → the longest wins (a tie: the more specific format), and what it leaves uncovered of the others is
+masked as theirs, one-way or as a token of its own, never shown in part.
 
 | Group (`PiiGroup`) | Kinds (`PiiKind`)                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------- |

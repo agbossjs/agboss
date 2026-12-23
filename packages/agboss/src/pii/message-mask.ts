@@ -20,7 +20,7 @@ export type MessageTextMask = (text: string, isIncoming: boolean) => Promise<str
 /** The blocks that carry a file's bytes: the framework's part and the four a provider's wire has. */
 const FILE_BLOCK_TYPES = new Set(["image_url", "file", "input_audio", "video_url"]);
 
-const isFileBlock = (block: ContentBlock): boolean =>
+export const isFileBlock = (block: ContentBlock): boolean =>
   partOfBlock(block) !== undefined || FILE_BLOCK_TYPES.has(block.type);
 
 async function maskedContent(
@@ -53,13 +53,21 @@ export function messageWithBlocks(
 ): BaseMessage {
   const { content } = message;
   if (typeof content === "string") return message;
-  const blocks = content.map(shown);
-  if (message instanceof AIMessage)
-    return new AIMessage({ content: blocks, tool_calls: message.tool_calls ?? [] });
+  const calls = message instanceof AIMessage ? message.tool_calls : [];
+  return messageLike(message, content.map(shown), calls);
+}
+
+/** A message of `message`'s kind with the content and, for a model's move, the calls given. */
+export function messageLike(
+  message: BaseMessage,
+  content: MessageContent,
+  toolCalls: AIMessage["tool_calls"] = [],
+): BaseMessage {
+  if (message instanceof AIMessage) return new AIMessage({ content, tool_calls: toolCalls });
   if (message instanceof ToolMessage)
-    return new ToolMessage({ tool_call_id: message.tool_call_id, content: blocks });
-  if (message instanceof SystemMessage) return new SystemMessage({ content: blocks });
-  return new HumanMessage({ content: blocks });
+    return new ToolMessage({ tool_call_id: message.tool_call_id, content });
+  if (message instanceof SystemMessage) return new SystemMessage({ content });
+  return new HumanMessage({ content });
 }
 
 /** The message rebuilt of its kind, its texts masked. */
@@ -74,11 +82,7 @@ export async function maskedMessageOf(
       toolCalls.push({ ...call, args: asRecord(args) });
     }
     const content = await maskedContent(message.content, mask, false);
-    return new AIMessage({ content, tool_calls: toolCalls });
+    return messageLike(message, content, toolCalls);
   }
-  const content = await maskedContent(message.content, mask, true);
-  if (message instanceof ToolMessage)
-    return new ToolMessage({ tool_call_id: message.tool_call_id, content });
-  if (message instanceof SystemMessage) return new SystemMessage({ content });
-  return new HumanMessage({ content });
+  return messageLike(message, await maskedContent(message.content, mask, true));
 }

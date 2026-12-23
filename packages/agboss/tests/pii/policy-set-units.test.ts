@@ -111,11 +111,11 @@ describe("#1366: the sensitive values an execution knows", () => {
     expect(out.masked.text).toBe("a <two> a");
   });
 
-  it("is found at the very start of a text, and where it overlaps itself too: the first place wins", async () => {
+  it("is found at the very start of a text, and where it overlaps itself too: no part of it stays", async () => {
     const set = setOf([], [value("aa", "pair")]);
 
     expect((await set.mask("aa", {}, DetectionMode.WithModel)).masked.text).toBe("<pair>");
-    expect((await set.mask("aaa", {}, DetectionMode.WithModel)).masked.text).toBe("<pair>a");
+    expect((await set.mask("aaa", {}, DetectionMode.WithModel)).masked.text).toBe("<pair><pair>");
   });
 
   it("wins over a policy's finding of the same place: the more specific detector is the lower rank", async () => {

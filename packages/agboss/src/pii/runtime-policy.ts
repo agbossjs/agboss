@@ -76,8 +76,11 @@ export interface RuntimePiiPolicy {
   /** Its action per kind (a declarative policy); empty for a project's detector. */
   readonly actions: ReadonlyMap<PiiKind, AnyPiiAction>;
   find(text: string, mode: DetectionMode): Promise<PolicySearch>;
-  /** What the formats (and a project's detector that answers at once) find — for the log. */
-  findNow(text: string): readonly PiiFinding[];
+  /**
+   * What the formats (and a project's detector that answers at once) find — for the log. `undefined`: it is not known now (the
+   * detector answers later, throws or breaks its bound), so the text must not be shown.
+   */
+  findNow(text: string): readonly PiiFinding[] | undefined;
   /** The text a block rule sends: its own, or the class's `refusal(kind)`. */
   refusalOf(kind: PiiKind | undefined, action: BlockAction): Promise<string>;
 }
@@ -168,11 +171,16 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
       };
     },
     findNow: (text) => {
-      const found = handler.findMatches(text);
-      if (Array.isArray(found)) return found.map(findingOf);
-      // an answer that comes later is no finding now (`mask` waits for it): its failure is not the caller's, and no one is left to hear it
-      void Promise.resolve(found).catch(() => undefined);
-      return [];
+      try {
+        const found = handler.findMatches(text);
+        if (Array.isArray(found))
+          return checkedMatches(found, meta, parts.onViolation).map(findingOf);
+        // an answer that comes later is not known now (`mask` waits for it): its failure is not the caller's, and no one is left to hear it
+        void Promise.resolve(found).catch(() => undefined);
+      } catch {
+        // the caller writes a line of the log: it is told by the text it gets, never by an error
+      }
+      return undefined;
     },
     refusalOf: () => Promise.resolve(""),
   };
