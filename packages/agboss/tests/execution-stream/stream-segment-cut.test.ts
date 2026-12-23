@@ -4,77 +4,120 @@ import { LOOKAHEAD } from "../../src/run/stream/stream-mask-window.js";
 import {
   CUT_TRIES,
   cutCandidates,
-  isProvenCut,
   provenCutOf,
+  type CutLimits,
 } from "../../src/run/stream/stream-segment-cut.js";
+import { ShownContext } from "../../src/run/stream/stream-shown-context.js";
 
 const upper = (text: string): Promise<string> => Promise.resolve(text.toUpperCase());
 const pad = "x".repeat(LOOKAHEAD);
+const limitsOf = (isLong: boolean, openAt = Infinity): CutLimits => ({
+  isLong,
+  holdback: LOOKAHEAD,
+  openAt,
+});
+const NOTHING = { raw: "", masked: "" };
 
 describe("cutCandidates", () => {
   it("are the sentence ends at least the lookahead before the end, latest first", () => {
     const text = `A. B. ${pad}`;
 
-    expect(cutCandidates(text, false, LOOKAHEAD)).toEqual([6, 3]);
-    expect(cutCandidates(`A. B. ${pad.slice(1)}`, false, LOOKAHEAD)).toEqual([3]);
-    expect(cutCandidates(`A\\nB ${pad}`.replace("\\n", "\n"), false, LOOKAHEAD)).toEqual([2]);
+    expect(cutCandidates(text, limitsOf(false))).toEqual([6, 3]);
+    expect(cutCandidates(`A. B. ${pad.slice(1)}`, limitsOf(false))).toEqual([3]);
+    expect(cutCandidates(`A\nB ${pad}`, limitsOf(false))).toEqual([2]);
   });
 
   it("add the whitespaces once the text is long, and never a place inside a run with none", () => {
     const text = `ab cd ${pad}`;
 
-    expect(cutCandidates(text, false, LOOKAHEAD)).toEqual([]);
-    expect(cutCandidates(text, true, LOOKAHEAD)).toEqual([6, 3]);
-    expect(cutCandidates("x".repeat(500), true, LOOKAHEAD)).toEqual([]);
+    expect(cutCandidates(text, limitsOf(false))).toEqual([]);
+    expect(cutCandidates(text, limitsOf(true))).toEqual([6, 3]);
+    expect(cutCandidates("x".repeat(500), limitsOf(true))).toEqual([]);
   });
 
   it("are at most CUT_TRIES", () => {
-    expect(cutCandidates("a ".repeat(500), true, LOOKAHEAD)).toHaveLength(CUT_TRIES);
+    expect(cutCandidates("a ".repeat(500), limitsOf(true))).toHaveLength(CUT_TRIES);
+  });
+
+  it("are never after the place a value may have begun", () => {
+    expect(cutCandidates(`A. B. ${pad}`, limitsOf(false, 6))).toEqual([6, 3]);
+    expect(cutCandidates(`A. B. ${pad}`, limitsOf(false, 5))).toEqual([3]);
+    expect(cutCandidates(`A. B. ${pad}`, limitsOf(false, 0))).toEqual([]);
   });
 });
 
-describe("isProvenCut / provenCutOf", () => {
-  it("a cut is proven when the halves masked apart read as the whole, not otherwise", async () => {
+describe("provenCutOf", () => {
+  it("a cut is proven when the halves masked apart read as the whole, and gives the text as the proof masked it", async () => {
     const cards = (text: string): Promise<string> =>
       Promise.resolve(text.replaceAll("1111 1111", "<card>"));
-    const text = `${pad}1111 1111${pad}`;
-    const whole = await cards(text);
 
-    expect(await isProvenCut(text, LOOKAHEAD + 4, cards, whole)).toBe(false);
-    expect(await isProvenCut(text, LOOKAHEAD + 9, cards, whole)).toBe(true);
-    expect(await isProvenCut(text, LOOKAHEAD, cards, whole)).toBe(true);
+    expect(await provenCutOf(`ab 1111 1111 ${pad}`, cards, limitsOf(true), NOTHING)).toEqual({
+      at: 13,
+      masked: "ab <card> ",
+    });
+    // the place between the two groups is the latest one: it is skipped
+    expect(
+      await provenCutOf(`ab 1111 1111${pad.slice(4)}`, cards, limitsOf(true), NOTHING),
+    ).toEqual({ at: 3, masked: "ab " });
   });
 
   it("a match longer than the lookahead is caught: the whole text is what the halves are read against", async () => {
     const value = "ab ".repeat(100);
     const long = (text: string): Promise<string> => Promise.resolve(text.replaceAll(value, "<v>"));
-    const text = `${pad}${value}${pad}`;
 
-    expect(await isProvenCut(text, LOOKAHEAD + 150, long, await long(text))).toBe(false);
-    expect(await isProvenCut(text, LOOKAHEAD, long, await long(text))).toBe(true);
+    expect(
+      await provenCutOf(`${pad}${value}${pad.slice(9)}`, long, limitsOf(true), NOTHING),
+    ).toBeUndefined();
+    expect(await provenCutOf(`${pad}${value}${pad}`, long, limitsOf(true), NOTHING)).toEqual({
+      at: LOOKAHEAD + 300,
+      masked: `${pad}<v>`,
+    });
   });
 
-  it("the latest proven cut is the answer, an unproven one is skipped, none is undefined", async () => {
-    const text = `Dr. Al ${pad} word ${pad}`;
-    const named = (part: string): Promise<string> =>
-      Promise.resolve(part.replaceAll("Dr. Al", "<n>"));
+  it("no place to cut asks the mask nothing", async () => {
+    const asked: string[] = [];
+    const mask = (text: string): Promise<string> => {
+      asked.push(text);
+      return Promise.resolve(text);
+    };
 
-    expect(await provenCutOf(text, upper, { isLong: true, holdback: LOOKAHEAD })).toBeGreaterThan(
-      0,
-    );
-    expect(
-      await provenCutOf("Dr. Al ", upper, { isLong: false, holdback: LOOKAHEAD }),
-    ).toBeUndefined();
-    expect(await provenCutOf(`Dr. Al${pad}`, named, { isLong: false, holdback: LOOKAHEAD })).toBe(
-      undefined,
-    );
+    expect(await provenCutOf("Dr. Al ", mask, limitsOf(false), NOTHING)).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  it("the text shown before is read in front and left out of what is given", async () => {
+    const shown = { raw: "ab. ", masked: "AB. " };
+
+    expect(await provenCutOf(`cd. ${pad}`, upper, limitsOf(false), shown)).toEqual({
+      at: 4,
+      masked: "CD. ",
+    });
+  });
+
+  it("a mask that says something else of the text shown before proves nothing", async () => {
+    const shown = { raw: "ab. ", masked: "AX. " };
+
+    expect(await provenCutOf(`cd. ${pad}`, upper, limitsOf(false), shown)).toBeUndefined();
   });
 
   it("a mask that fails rejects", async () => {
     const fails = (): Promise<string> => Promise.reject(new Error("x"));
 
-    await expect(
-      provenCutOf(`A. ${pad}`, fails, { isLong: false, holdback: LOOKAHEAD }),
-    ).rejects.toThrow("x");
+    await expect(provenCutOf(`A. ${pad}`, fails, limitsOf(false), NOTHING)).rejects.toThrow("x");
+  });
+});
+
+describe("ShownContext", () => {
+  it("keeps whole segments, at least its size of the newest text, and forgets them", () => {
+    const context = new ShownContext(4);
+
+    for (const raw of ["ab", "cd", "ef"]) context.add({ raw, masked: raw.toUpperCase() });
+    expect(context.text).toEqual({ raw: "cdef", masked: "CDEF" });
+    context.add({ raw: "g", masked: "G" });
+    expect(context.text).toEqual({ raw: "cdefg", masked: "CDEFG" });
+    context.add({ raw: "long one", masked: "LONG ONE" });
+    expect(context.text).toEqual({ raw: "long one", masked: "LONG ONE" });
+    context.clear();
+    expect(context.text).toEqual({ raw: "", masked: "" });
   });
 });

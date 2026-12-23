@@ -1,10 +1,7 @@
 import { Injectable } from "../../../src/components/decorators.js";
 import { ApplicationContext } from "../../../src/flow/context/application-context.js";
-import { Clock, RUNTIME_CLOCK } from "../../../src/infrastructure/clock.js";
-import {
-  IN_MEMORY_DATABASE,
-  type InMemoryDatabase,
-} from "../../../src/infrastructure/in-memory-database.js";
+import { RUNTIME_CLOCK } from "../../../src/infrastructure/clock.js";
+import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { Window1Memory } from "../../helpers/window-memory.js";
 import { Application } from "../../../src/application/application.js";
@@ -172,11 +169,7 @@ export class LoggedApplication {}
 
 /** A root queue of its own: durable stores beside the built-in in-memory one are warned about (review 0.1.4, I-6). */
 @Injectable({ deps: [RUNTIME_CLOCK, ApplicationContext, IN_MEMORY_DATABASE] })
-class OwnRootQueue extends InMemoryRootExecutionQueueRepository {
-  constructor(clock: Clock, context: ApplicationContext, database: InMemoryDatabase) {
-    super(clock, context, database);
-  }
-}
+class OwnRootQueue extends InMemoryRootExecutionQueueRepository {}
 
 /** The same on durable stores of its own: no warning. */
 @Application({

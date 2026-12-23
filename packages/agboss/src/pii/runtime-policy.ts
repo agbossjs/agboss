@@ -5,6 +5,7 @@ import { boundedDetector, policyTimeoutOf, SYSTEM_CLOCK } from "./detector-timeo
 import { PiiAction, type AnyPiiAction, type BlockAction } from "./actions.js";
 import { findFormatRanges } from "./detectors/find.js";
 import { MODEL_ONLY_KINDS, type PiiKind } from "./kinds.js";
+import { checkedMatches } from "./match-bound.js";
 import type { PiiFinding } from "./masking.js";
 import { kindActionsOf } from "./policy-rules.js";
 import {
@@ -126,21 +127,6 @@ const detectorTimedOut = (policy: string): PiiError.DetectionFailed =>
     message: `${policy}: the PII policy did not answer in time`,
     usage: [],
   });
-
-/** The refusal of a match longer than its policy declared: the mask cannot place what lies beyond the bound it held back for. */
-function checkedMatches(
-  found: readonly PiiMatch[],
-  meta: PiiPolicyMeta,
-  onViolation: ((policy: string) => void) | undefined,
-): readonly PiiMatch[] {
-  const bound = isCustomPolicy(meta) ? meta.maxMatchLength : undefined;
-  if (bound === undefined || found.every((match) => match.end - match.start <= bound)) return found;
-  onViolation?.(meta.name);
-  throw new PiiError.DetectionFailed({
-    message: `${meta.name}: a match is longer than its maxMatchLength of ${String(bound)}`,
-    usage: [],
-  });
-}
 
 const NO_SEARCH: PolicySearch = { findings: [], usage: [] };
 

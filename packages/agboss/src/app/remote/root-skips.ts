@@ -21,7 +21,7 @@ export const SKIPS_PER_LOOK = 10;
 export async function skipsLogged(
   parts: SkipParts,
   codecs: RootClaimCodecs,
-  told: Set<string> = new Set(),
+  told = new Set<string>(),
 ): Promise<void> {
   const skipped = await parts.queue.codecBlocked?.(codecs, SKIPS_PER_LOOK);
   if (skipped === undefined) return;

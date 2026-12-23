@@ -3169,7 +3169,8 @@ export enum MigrationRefusal {
     LiveInstances = "live-instances",
     MigrationIncomplete = "migration-incomplete",
     SchemaIncompatible = "schema-incompatible",
-    StopRequired = "stop-required"
+    StopRequired = "stop-required",
+    Uninspectable = "uninspectable"
 }
 
 // @public
@@ -5395,6 +5396,9 @@ export interface UnknownCostTally {
     recorded(workflow: string, count: number): void;
     unrecorded(workflow: string): void;
 }
+
+// @public
+export function uninspectableDatabaseOf(storage: AssembledStorage | undefined): MigrationRefusedError | undefined;
 
 // @public
 export const unmasked: EventMask;

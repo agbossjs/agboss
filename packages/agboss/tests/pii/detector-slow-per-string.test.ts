@@ -24,11 +24,11 @@ function slowSet(clock: VirtualClock, delay: number, isStuck = false): PiiPolicy
 
 /** Advances the virtual clock by `step` until `walked` settles. */
 async function driven<T>(clock: VirtualClock, walked: Promise<T>, step: number): Promise<T> {
-  let isDone = false;
+  const state = { isDone: false };
   void walked.finally(() => {
-    isDone = true;
+    state.isDone = true;
   });
-  for (let turn = 0; turn < 2000 && !isDone; turn += 1) {
+  for (let turn = 0; turn < 2000 && !state.isDone; turn += 1) {
     await clock.advance(ms(step));
     await new Promise((resolve) => setImmediate(resolve));
   }

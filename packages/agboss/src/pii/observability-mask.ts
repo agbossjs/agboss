@@ -10,9 +10,11 @@ import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
 import type { Milliseconds } from "../units/index.js";
 import { PiiError } from "../core/error-families/limit-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
-import { detectorTimeoutOf, MASK_FAILED, SYSTEM_CLOCK } from "./detector-timeout.js";
+import { boundedWalk } from "./bounded-walk.js";
+import { openAtOf } from "./detectors/open-values.js";
+import { detectorTimeoutOf, SYSTEM_CLOCK } from "./detector-timeout.js";
+import { matchBoundOf } from "./match-bound.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
-import { DetectionMode } from "./runtime-policy.js";
 import { mappedStrings, mappedStringsAsync } from "./strings.js";
 import { BaseMessage } from "../langchain-adapter/messages.js";
 import { maskedMessageOf } from "./message-mask.js";
@@ -51,6 +53,11 @@ export interface ObservabilityMask {
    * the newest text back (at least `LOOKAHEAD`); with none declared it holds an attempt's text until its end.
    */
   readonly maxMatchLength?: number;
+  /**
+   * Where a value may begin that `text` ends inside and the formats and known values cannot tell yet, else the text's length
+   * (`openAtOf`): the execution stream makes no cut after it. Absent = none is known.
+   */
+  openAt?(text: string): number;
   /** No policy and no sensitive value masks anything (#1613): the execution stream forwards text as it comes. Absent = not known. */
   readonly isEmpty?: boolean;
 }
@@ -137,81 +144,22 @@ async function withMaskedMessages(
   return likeOriginal(data, Object.fromEntries(entries));
 }
 
-/** A walk's whole budget, in detector timeouts: a record of many strings under a slow detector is bounded, never open-ended. */
-export const WALK_BUDGET_TIMEOUTS = 24;
-
-/**
- * The text mask of one walk over a value (#1685): each string has its own deadline, so a detector that is merely slow
- * (an HTTP call of 20 ms) masks a record of thousands of strings. Once a string passes its deadline, or a detector
- * throws, the detector is taken as stuck: every string still to mask is `MASK_FAILED` at once — the shape of the value
- * stays, no raw text is shown, and a stuck detector costs one deadline, not one per string. The walk has a total budget too
- * (`WALK_BUDGET_TIMEOUTS` timeouts, started with its first bounded string): when it ends, the same happens. What a detector
- * answers later is swallowed. `failed()` counts the strings given up on, for the caller to tell out of band.
- */
-function boundedWalk(
-  set: PiiPolicySet,
-  clock: Clock,
-): {
-  readonly mask: (item: string) => Promise<string>;
-  readonly failed: () => number;
-  readonly end: () => void;
-} {
-  let count = 0;
-  let isStuck = false;
-  const giveUp = (): string => {
-    isStuck = true;
-    count += 1;
-    return MASK_FAILED;
-  };
-  // only a project's detector may be slow: formats answer at once
-  const isBounded = set.policies.some((policy) => isCustomPolicy(policy.meta));
-  const delay = detectorTimeoutOf(set);
-  const masked = (item: string): Promise<string> =>
-    set.mask(item, {}, DetectionMode.WithoutModel).then((found) => found.masked.text, giveUp);
-  const walkTimer = new AbortController();
-  let budget: Promise<string> | undefined;
-  const overBudget = (): Promise<string> =>
-    (budget ??= clock
-      .sleep((delay * WALK_BUDGET_TIMEOUTS) as Milliseconds, walkTimer.signal)
-      .then(() => (walkTimer.signal.aborted ? "" : giveUp())));
-  const bounded = async (item: string): Promise<string> => {
-    const timer = new AbortController();
-    const expired = clock
-      .sleep(delay, timer.signal)
-      .then(() => (timer.signal.aborted ? "" : giveUp()));
-    try {
-      return await Promise.race([masked(item), expired, overBudget()]);
-    } finally {
-      timer.abort();
-    }
-  };
-  return {
-    mask: (item) => {
-      if (item === "") return Promise.resolve(item);
-      if (isStuck) {
-        count += 1;
-        return Promise.resolve(MASK_FAILED);
-      }
-      return isBounded ? bounded(item) : masked(item);
-    },
-    failed: () => count,
-    end: () => {
-      walkTimer.abort();
-    },
-  };
+/** What a walk made of a value, and how many strings it gave up on. */
+interface Walked {
+  readonly value: unknown;
+  readonly failed: number;
 }
 
-/** The `maxMatchLength` of a set: the largest bound, when every project detector declares one. */
-function matchBoundOf(set: PiiPolicySet): { readonly maxMatchLength?: number } {
-  const customs = set.policies.flatMap((policy) =>
-    isCustomPolicy(policy.meta) ? [policy.meta] : [],
-  );
-  const bounds = customs.flatMap((meta) =>
-    meta.maxMatchLength === undefined ? [] : [meta.maxMatchLength],
-  );
-  return customs.length === 0 || bounds.length < customs.length
-    ? {}
-    : { maxMatchLength: Math.max(...bounds) };
+/** Every string of `shown` through the policies of `set`, under the bounds of one walk. */
+async function walkedOf(set: PiiPolicySet, clock: Clock, shown: unknown): Promise<Walked> {
+  if (set.isEmpty) return { value: shown, failed: 0 };
+  const walk = boundedWalk(set, clock);
+  try {
+    const value = await mappedStringsAsync(await withMaskedMessages(shown, walk.mask), walk.mask);
+    return { value, failed: walk.failed() };
+  } finally {
+    walk.end();
+  }
 }
 
 /** The mask of a workflow's observability: its policies, and the context classes of its application. */
@@ -224,23 +172,9 @@ export function observabilityMaskOf(
 ): ObservabilityMask {
   const scope = observerScopeOf(summaryKey);
   const text = (line: string): string => set.maskNow(line);
+  const kinds = new Set(set.policies.flatMap((policy) => [...policy.actions.keys()]));
   // a file's bytes are never shown, whatever the policies (#899 §0)
-  const walked = async (
-    data: unknown,
-  ): Promise<{ value: unknown; hasFailed: boolean; failed: number }> => {
-    const shown = shownOf(data, scope());
-    if (set.isEmpty) return { value: shown, hasFailed: false, failed: 0 };
-    const walk = boundedWalk(set, clock);
-    try {
-      const masked = await mappedStringsAsync(
-        await withMaskedMessages(shown, walk.mask),
-        walk.mask,
-      );
-      return { value: masked, hasFailed: walk.failed() > 0, failed: walk.failed() };
-    } finally {
-      walk.end();
-    }
-  };
+  const walked = (data: unknown): Promise<Walked> => walkedOf(set, clock, shownOf(data, scope()));
   // a caller that shows the placeholder (history, the record, a trace) is told of it: never a silent loss
   const value = async (data: unknown): Promise<unknown> => {
     const { value: masked, failed } = await walked(data);
@@ -249,8 +183,8 @@ export function observabilityMaskOf(
   };
   // the failure is told out of band, never by comparing a string with the placeholder
   const valueOrThrow = async (data: unknown): Promise<unknown> => {
-    const { value: masked, hasFailed } = await walked(data);
-    if (hasFailed)
+    const { value: masked, failed } = await walked(data);
+    if (failed > 0)
       throw new PiiError.DetectionFailed({ message: "the PII mask failed", usage: [] });
     return masked;
   };
@@ -262,6 +196,7 @@ export function observabilityMaskOf(
     isEmpty: set.isEmpty,
     detectorTimeout: detectorTimeoutOf(set),
     ...matchBoundOf(set),
+    openAt: (line) => openAtOf(line, kinds, set.values),
     valueNow: (data) =>
       set.isEmpty ? shownOf(data, scope()) : mappedStrings(shownOf(data, scope()), text),
     traceData: async (data) => {

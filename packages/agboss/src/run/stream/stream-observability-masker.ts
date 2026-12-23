@@ -1,7 +1,8 @@
 import { MASK_FAILED } from "../../pii/detector-timeout.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../../pii/observability-mask.js";
-import { LOOKAHEAD, settledOf, WINDOW_CAP } from "./stream-mask-window.js";
-import { provenCutOf } from "./stream-segment-cut.js";
+import { BACKLOG_CAP, LOOKAHEAD, settledOf, WINDOW_CAP } from "./stream-mask-window.js";
+import { provenCutOf, type ProvenCut } from "./stream-segment-cut.js";
+import { afterShown, CONTEXT_HOLDBACKS, ShownContext } from "./stream-shown-context.js";
 
 /**
  * What the execution stream keeps of an attempt's text (#1613, #1150): one masker per `AttemptStream`, fed the model's tokens
@@ -12,34 +13,38 @@ import { provenCutOf } from "./stream-segment-cut.js";
  * - policies that answer at once (the formats, sensitive values): the text is masked in a rolling window, so a value split
  *   across tokens is never shown in pieces (`stream-mask-window.ts`);
  * - a project's detector among them that declares no `maxMatchLength`: nothing is shown before `end()`, which masks the
- *   whole text once; past the window's cap (16 KiB) it is `MASK_FAILED`, sticky for the attempt, never raw;
+ *   whole text once; past the window's cap (16 KiB) it is `MASK_FAILED`;
  * - project detectors that all declare it: the text is masked, in order, a sentence at a time, under one deadline per string
- *   (`observabilityMaskOf`); a segment its detector failed on is `MASK_FAILED`, told by the mask's rejection, not by its text.
- *   A cut is made only where it is proven that no value lies across it (`stream-segment-cut.ts`), with the newest
- *   `LOOKAHEAD` characters always waiting; where none can be proven within the window's cap, the text is `MASK_FAILED`;
+ *   (`observabilityMaskOf`). A cut is made only where the text at hand proves it (`stream-segment-cut.ts`), with the newest
+ *   `max(LOOKAHEAD, the declared bounds)` characters always waiting;
  * - an attempt held for a blocking check: nothing, until `release(finalText)` — the answer once, as it passed the checks.
+ *
+ * In both windows no cut is made after the place a value may have begun that is told only by its end (a private key,
+ * `openAt`). A window with no cut at its cap, a mask that fails and a text that contradicts what was shown are `MASK_FAILED`,
+ * and so is the rest of the attempt: never raw.
  */
 
 /** The most text that waits for a sentence's end: past it, a proven cut at a whitespace is looked for. */
 export const SEGMENT_CAP = 4096;
-
-/** What a look answers when the mask itself failed. */
-const FAILED = -1;
 
 export class StreamObservabilityMasker {
   #text = "";
   #chain: Promise<void> = Promise.resolve();
   #isDropped = false;
   #isScheduled = false;
-  /** How long the buffer was at the last look: the next look waits for `LOOKAHEAD` more characters of text. */
+  /** How long the buffer was at the last look: the next look waits for `holdback` more characters of text. */
   #looked = 0;
   /** A cut could not be proven, or the mask failed: what is said after it is never shown, whatever it is. */
   #isFailed = false;
+  /** Text was said after the failure: the end of the attempt tells it, as `MASK_FAILED`. */
+  #isSaidAfter = false;
   readonly #isEmpty: boolean;
   /** Some project detector declares no `maxMatchLength`: the text waits whole for `end()`. */
   readonly #isUnbounded: boolean;
   /** The newest characters that always wait: `max(LOOKAHEAD, the declared bounds)`. */
   readonly #holdback: number;
+  /** The newest text shown: what a project's detector says of it later has to be what was shown. */
+  readonly #shown: ShownContext;
   readonly #mask: ObservabilityMask;
 
   constructor(
@@ -52,6 +57,7 @@ export class StreamObservabilityMasker {
     this.#isEmpty = mask === NO_OBSERVABILITY_MASK || mask.isEmpty === true;
     this.#isUnbounded = mask.isSyncOnly !== true && mask.maxMatchLength === undefined;
     this.#holdback = Math.max(LOOKAHEAD, mask.maxMatchLength ?? 0);
+    this.#shown = new ShownContext(Math.min(CONTEXT_HOLDBACKS * this.#holdback, WINDOW_CAP / 2));
   }
 
   /** One token of the model's text, as said. */
@@ -61,26 +67,35 @@ export class StreamObservabilityMasker {
       this.emit(token);
       return;
     }
+    if (this.#isFailed) {
+      this.#isSaidAfter = true;
+      return;
+    }
     this.#text += token;
     if (this.#mask.isSyncOnly === true) this.#settle(false);
-    else if (this.#text.length > WINDOW_CAP) this.#overgrown();
-    // a detector of no declared bound: nothing is shown before the end, when the whole text is masked once
-    else if (this.#isUnbounded) return;
-    else if (this.#text.length - this.#looked >= this.#holdback) this.#schedule();
+    else this.#grown();
   }
 
   /** The model call ended: what waited is masked and emitted. Resolves when everything pushed was emitted, in order. */
   async end(): Promise<void> {
     // nothing waits in a held attempt or behind a mask that masks nothing: what is asked then is no text
-    if (this.#mask.isSyncOnly === true) this.#settle(true);
-    else this.#chain = this.#chain.then(() => this.#drained(true));
+    if (this.#mask.isSyncOnly === true) {
+      this.#settle(true);
+      this.#toldAfter();
+    } else
+      this.#chain = this.#chain.then(async () => {
+        await this.#drained(true);
+        this.#toldAfter();
+      });
     await this.#chain;
   }
 
   /** The held answer, now that the checks passed: masked once and emitted whole. */
   async release(finalText: string): Promise<void> {
     if (!this.isHeld) return;
-    this.#queue(finalText);
+    this.#chain = this.#chain.then(async () => {
+      this.#out(await this.#maskedOrThrow(finalText).catch(() => MASK_FAILED));
+    });
     await this.#chain;
   }
 
@@ -90,17 +105,51 @@ export class StreamObservabilityMasker {
   }
 
   #settle(isEnd: boolean): void {
-    const { masked, rest } = settledOf(this.#text, (text) => this.#mask.text(text), isEnd);
+    const mask = (text: string): string => this.#mask.text(text);
+    const { masked, rest } = settledOf(this.#text, mask, isEnd, this.#openAt(this.#text));
     this.#text = rest;
     if (masked !== "") this.#out(masked);
+    if (rest.length > WINDOW_CAP) this.#fail();
   }
 
-  /** The buffer outgrew the window's cap with no cut proven: it is dropped, never kept or shown, and the failure is sticky. */
-  #overgrown(): void {
+  #openAt(text: string): number {
+    return this.#mask.openAt?.(text) ?? text.length;
+  }
+
+  /** What waits is dropped, never kept or shown, and the failure is sticky: its boundary was never proven, a value may straddle it. */
+  #fail(): void {
+    // the text outgrew its cap while a look was on its way: told already
+    if (this.#isFailed) return;
+    this.#close();
+    this.#out(MASK_FAILED);
+  }
+
+  #close(): void {
     this.#isFailed = true;
     this.#text = "";
-    this.#looked = 0;
-    this.#chain = this.#chain.then(() => this.#out(MASK_FAILED));
+    this.#shown.clear();
+  }
+
+  /** The text a project's detector masks grew: a look at it when enough is new, none when the text waits for its end. */
+  #grown(): void {
+    const { length } = this.#text;
+    // a detector of no declared bound: nothing is shown before the end, when the whole text is masked once
+    if (length > (this.#isUnbounded ? WINDOW_CAP : BACKLOG_CAP)) this.#overgrown();
+    else if (!this.#isUnbounded && length - this.#looked >= this.#holdback) this.#schedule();
+  }
+
+  /** The buffer outgrew what is kept: nothing more is taken in now, and the failure is told after what is queued. */
+  #overgrown(): void {
+    this.#close();
+    this.#chain = this.#chain.then(() => {
+      this.#out(MASK_FAILED);
+    });
+  }
+
+  /** At the end of an attempt that failed: the text said after the failure is told once. */
+  #toldAfter(): void {
+    if (this.#isSaidAfter) this.#out(MASK_FAILED);
+    this.#isSaidAfter = false;
   }
 
   /** One look at the text for a cut, after what is queued; pushes that come before it are looked at together. */
@@ -113,58 +162,53 @@ export class StreamObservabilityMasker {
     });
   }
 
-  /** Masks and emits every segment that ends at a proven cut; at the end, all that waits. A mask that fails closes the text. */
+  /** Emits every segment that ends at a proven cut, a window at a time; at the end, all that waits. A mask that fails closes the text. */
   async #drained(isEnd: boolean): Promise<void> {
-    while (!this.#isDropped && this.#text !== "") {
-      const text = this.#text;
-      if (this.#isFailed) {
-        // the boundary of what was dropped was never proven: a value may straddle it, so nothing after it is shown
-        this.#text = this.#text.slice(text.length);
-        this.#out(MASK_FAILED);
-        continue;
-      }
-      if (isEnd) {
-        this.#text = "";
-        this.#out(await this.#maskedAsync(text));
-        return;
-      }
-      const cut = await this.#provenCutOf(text);
-      if (cut === undefined || cut === FAILED) {
-        // a mask that cannot say whether a cut is safe, or nothing provable within the cap: the text is never shown raw
-        if (cut === FAILED || text.length >= WINDOW_CAP) {
-          this.#isFailed = true;
-          this.#text = this.#text.slice(text.length);
-          this.#out(MASK_FAILED);
+    try {
+      while (!this.#isDropped && this.#text !== "") {
+        const window = this.#text.slice(0, WINDOW_CAP);
+        if (isEnd && this.#text.length <= WINDOW_CAP) {
+          await this.#finished();
+          return;
         }
+        const cut = await this.#provenCutOf(window);
+        if (cut === undefined) {
+          if (window.length >= WINDOW_CAP) this.#fail();
+          this.#looked = this.#text.length;
+          return;
+        }
+        this.#text = this.#text.slice(cut.at);
         this.#looked = this.#text.length;
-        return;
+        this.#shown.add({ raw: window.slice(0, cut.at), masked: cut.masked });
+        this.#out(cut.masked);
       }
-      this.#text = this.#text.slice(cut);
-      this.#looked = this.#text.length;
-      this.#out(await this.#maskedAsync(text.slice(0, cut)));
+    } catch {
+      // closed: whatever went wrong, the raw text is not shown
+      this.#fail();
     }
   }
 
-  async #provenCutOf(text: string): Promise<number | undefined> {
-    try {
-      return await provenCutOf(text, (part) => this.#maskedOrThrow(part), {
-        isLong: text.length >= SEGMENT_CAP,
-        holdback: this.#holdback,
-      });
-    } catch {
-      return FAILED;
-    }
+  /** The end of the attempt: all that waits, masked behind what was shown; a mask that contradicts what was shown is `MASK_FAILED`. */
+  async #finished(): Promise<void> {
+    const text = this.#text;
+    this.#text = "";
+    const shown = this.#shown.text;
+    const masked = afterShown(await this.#maskedOrThrow(shown.raw + text), shown);
+    if (masked === undefined) this.#fail();
+    else this.#out(masked);
+  }
+
+  #provenCutOf(window: string): Promise<ProvenCut | undefined> {
+    const limits = {
+      isLong: window.length >= SEGMENT_CAP,
+      holdback: this.#holdback,
+      openAt: this.#openAt(window),
+    };
+    return provenCutOf(window, (part) => this.#maskedOrThrow(part), limits, this.#shown.text);
   }
 
   #out(masked: string): void {
     if (!this.#isDropped) this.emit(masked);
-  }
-
-  /** Masks `text` after everything queued before it, and emits it; the stream's order is the order of the calls. */
-  #queue(text: string): void {
-    this.#chain = this.#chain.then(async () => {
-      this.#out(await this.#maskedAsync(text));
-    });
   }
 
   /** The text masked; a mask that can fail says it by rejecting (#1685): the text is never compared with the placeholder. */
@@ -174,14 +218,5 @@ export class StreamObservabilityMasker {
         ? await this.#mask.value(text)
         : await this.#mask.valueOrThrow(text);
     return String(masked);
-  }
-
-  async #maskedAsync(text: string): Promise<string> {
-    try {
-      return await this.#maskedOrThrow(text);
-    } catch {
-      // closed: whatever went wrong, the raw text is not shown
-      return MASK_FAILED;
-    }
   }
 }

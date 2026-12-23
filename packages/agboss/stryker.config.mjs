@@ -125,7 +125,7 @@ export const SHARDS = {
       "src/application/stream-recording-setup.ts",
       "src/application/retention-stream.ts",
       "src/application/instance-watch.ts",
-      "src/run/stream/{stream-observability-masker,stream-mask-window,stream-segment-cut}.ts",
+      "src/run/stream/{stream-observability-masker,stream-mask-window,stream-segment-cut,stream-shown-context}.ts",
       "src/http/{execution-sse-frames,execution-sse-serve}.ts",
     ],
   },

@@ -1,12 +1,12 @@
-import { LOOKAHEAD } from "./stream-mask-window.js";
+import { afterShown, type ShownText } from "./stream-shown-context.js";
 
 /**
- * Where the text a project's detector masks may be cut (review 0.1.4, PR 1774). A cut is accepted only when it is proven:
- * over the whole buffered text (bounded by the window's cap, the rule `isSafeCut` of the format window uses), the two
- * halves masked apart read as the whole masked at once — the real, possibly slow, mask. What a value still needs of text that
- * has not arrived cannot be proven here: the newest `LOOKAHEAD` characters wait, and nothing more is claimed. A value that has whitespace or
- * a sentence end inside it (a card in groups, "Dr. Alice Smith") lies across the cut, the two reads differ, and the cut is
- * not made there. Nothing here knows a detector or a value's length.
+ * Where the text a project's detector masks may be cut (review 0.1.4, PR 1774). A cut is accepted only when it is proven on
+ * the text at hand, the newest text already shown in front of it (`stream-shown-context.ts`): the two halves masked apart read
+ * as the whole masked at once — the real, possibly slow, mask — and what was shown before still reads the same. A value that
+ * has whitespace or a sentence end inside it (a card in groups, "Dr. Alice Smith") lies across the cut, the two reads
+ * differ, and the cut is not made there. What only text still to come can tell is not proven here: the newest `holdback`
+ * characters wait for it, and no cut is made after `openAt`, where a value of a known format may have begun.
  */
 
 /** How many cuts one look tries, latest first: each costs two asks of the mask, beside the one of the whole text. */
@@ -14,42 +14,54 @@ export const CUT_TRIES = 16;
 
 const isSpace = (char: string): boolean => /\s/u.test(char);
 
+/** What a look for a cut is bounded by. */
+export interface CutLimits {
+  /** Whether any whitespace will do, not only a sentence end. */
+  readonly isLong: boolean;
+  /** The newest characters that always wait. */
+  readonly holdback: number;
+  /** Where a value may begin that the text ends inside; no cut is made after it. */
+  readonly openAt: number;
+}
+
 /**
  * The places a cut may be made, latest first: after a sentence end (`[.!?]` and a whitespace, or a line's end); and, once
  * `isLong`, after any whitespace. Never inside a run without whitespace: such a run is not cut at all. Scanned backwards from
- * the newest place that leaves `holdback` characters, it stops at `CUT_TRIES` found — never a regex over the whole buffer.
+ * the newest place the limits allow, it stops at `CUT_TRIES` found — never a regex over the whole buffer.
  */
-export function cutCandidates(text: string, isLong: boolean, holdback: number): number[] {
+export function cutCandidates(text: string, limits: CutLimits): number[] {
   const found: number[] = [];
-  for (let at = text.length - holdback; at >= 1 && found.length < CUT_TRIES; at -= 1) {
+  const latest = Math.min(text.length - limits.holdback, limits.openAt);
+  for (let at = latest; at >= 1 && found.length < CUT_TRIES; at -= 1) {
     const before = text.charAt(at - 1);
     if (!isSpace(before)) continue;
     const isSentenceEnd = before === "\n" || ".!?".includes(text.charAt(at - 2));
-    if (isSentenceEnd || isLong) found.push(at);
+    if (isSentenceEnd || limits.isLong) found.push(at);
   }
   return found;
 }
 
-/** Whether cutting `text` at `at` changes nothing the mask says of the whole buffered text; `whole` is `mask(text)`. */
-export async function isProvenCut(
-  text: string,
-  at: number,
-  mask: (text: string) => Promise<string>,
-  whole: string,
-): Promise<boolean> {
-  const apart = (await mask(text.slice(0, at))) + (await mask(text.slice(at)));
-  return apart === whole;
+/** A proven cut: its place, and the text before it as the proof masked it — what is shown, never a second answer of the mask. */
+export interface ProvenCut {
+  readonly at: number;
+  readonly masked: string;
 }
 
 /** The latest proven cut of `text`, or `undefined`; a mask that fails rejects, and the caller fails closed. */
 export async function provenCutOf(
   text: string,
   mask: (text: string) => Promise<string>,
-  limits: { readonly isLong: boolean; readonly holdback: number },
-): Promise<number | undefined> {
-  const candidates = cutCandidates(text, limits.isLong, limits.holdback);
+  limits: CutLimits,
+  shown: ShownText,
+): Promise<ProvenCut | undefined> {
+  const candidates = cutCandidates(text, limits);
   if (candidates.length === 0) return undefined;
-  const whole = await mask(text);
-  for (const at of candidates) if (await isProvenCut(text, at, mask, whole)) return at;
+  const whole = afterShown(await mask(shown.raw + text), shown);
+  if (whole === undefined) return undefined;
+  for (const at of candidates) {
+    const masked = afterShown(await mask(shown.raw + text.slice(0, at)), shown);
+    if (masked !== undefined && masked + (await mask(text.slice(at))) === whole)
+      return { at, masked };
+  }
   return undefined;
 }

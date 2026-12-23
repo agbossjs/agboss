@@ -1,4 +1,3 @@
-import { MemorySaver } from "../langchain-adapter/checkpoints.js";
 import type { Class, Provider } from "../components/injection.js";
 import { tokenName } from "../components/injection.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
@@ -12,16 +11,8 @@ import { idStoreClassOf } from "./id-store-class.js";
 import { A2ATaskRepository } from "../infrastructure/a2a-task.repository.js";
 import { FencedEffectRepository } from "../infrastructure/fenced-effect.repository.js";
 import { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
-import {
-  INFRASTRUCTURE_DEFAULTS,
-  InMemoryCheckpointSaver,
-  infrastructureContractOf,
-} from "../infrastructure/contracts.js";
-import { InMemoryCostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
-import { InMemoryPausedExecutionRepository } from "../infrastructure/in-memory-paused-execution.repository.js";
-import { InMemoryExecutionHistoryRepository } from "../infrastructure/execution-history.repository.js";
-import { InMemoryChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
-import { InMemoryRootExecutionQueueRepository } from "../infrastructure/in-memory-root-execution-queue.repository.js";
+import { INFRASTRUCTURE_DEFAULTS, infrastructureContractOf } from "../infrastructure/contracts.js";
+import { IN_MEMORY_STORES } from "./in-memory-stores.js";
 
 /**
  * Which implementation of each infrastructure contract an application runs on, and why (#261):
@@ -83,24 +74,10 @@ const REASON_TEXT: Readonly<Record<ImplementationReason, string>> = {
 export const implementationLine = (choice: ImplementationChoice): string =>
   `${tokenName(choice.contract)} → ${tokenName(choice.implementation)} (${REASON_TEXT[choice.reason]})`;
 
-/**
- * The built-in in-memory classes (and LangGraph's `MemorySaver` listed as it is): lost on restart,
- * not shared by instances. A project's own subclass is its own choice and is not flagged.
- */
-const IN_MEMORY: readonly Class[] = [
-  InMemoryCostLedgerRepository,
-  InMemoryPausedExecutionRepository,
-  InMemoryCheckpointSaver,
-  MemorySaver,
-  InMemoryExecutionHistoryRepository,
-  InMemoryChildExecutionQueueRepository,
-  InMemoryRootExecutionQueueRepository,
-];
-
 /** Whether the contract's implementation is a built-in one that keeps its data in memory. */
 export function isInMemory(choices: readonly ImplementationChoice[], contract: Class): boolean {
   const choice = choices.find((found) => found.contract === contract);
-  return choice !== undefined && IN_MEMORY.includes(choice.implementation);
+  return choice !== undefined && IN_MEMORY_STORES.includes(choice.implementation);
 }
 
 /**

@@ -83,7 +83,7 @@ describe("a cut never lies across a value", () => {
 
   it("a name with a sentence end inside it, straddling the cap and straddling a late sentence end, is masked", async () => {
     for (const at of [SEGMENT_CAP, SEGMENT_CAP + 500, 1000]) {
-      const shown = await said(`${placed(NAME, at, " is here. And more words follow")}`, 9);
+      const shown = await said(placed(NAME, at, " is here. And more words follow"), 9);
 
       expect(shown).not.toContain("Alice");
       expect(shown).not.toContain("Smith");
@@ -174,7 +174,7 @@ describe("no cut can be proven: fail closed", () => {
       false,
     );
 
-    masker.push(`${"secret ".repeat(Math.ceil(WINDOW_CAP / 7) + 20)}`);
+    masker.push("secret ".repeat(Math.ceil(WINDOW_CAP / 7) + 20));
     await masker.end();
 
     expect(out.length).toBeGreaterThan(0);

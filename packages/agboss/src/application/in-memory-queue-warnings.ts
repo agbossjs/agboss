@@ -1,7 +1,5 @@
 import type { Class } from "../components/injection.js";
 import { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
-import { CostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
-import { ExecutionHistoryRepository } from "../infrastructure/execution-history.repository.js";
 import { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
 import { ExecutionStreamRepository } from "../infrastructure/execution-stream.repository.js";
@@ -9,7 +7,7 @@ import { PausedExecutionRepository } from "../infrastructure/paused-execution.re
 import { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
 import { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import type { AssemblyWarning } from "./start-log.js";
-import { ImplementationReason, type ImplementationChoice } from "./implementations.js";
+import { isInMemory, type ImplementationChoice } from "./implementations.js";
 
 /**
  * The warnings of a store that stays in memory under durable storage (review 0.1.4, I-6): the root queue and the
@@ -17,14 +15,15 @@ import { ImplementationReason, type ImplementationChoice } from "./implementatio
  * not yet updated) leaves them in the process's memory while every other store is durable.
  */
 
-/** The contracts a durable `@DatabaseStorage` (or listed stores) replaces: one of them listed means the application is durable. */
-const DURABLE_CONTRACTS: readonly Class[] = [
+/**
+ * The contracts an execution lives in: one of them outside this process's memory means an execution is expected to outlive it.
+ * A ledger or a history kept durably says nothing of that: the executions themselves may all be in memory.
+ */
+const EXECUTION_CONTRACTS: readonly Class[] = [
   ExecutionRecordRepository,
   PausedExecutionRepository,
   BaseCheckpointSaver,
   ExecutionLeaseRepository,
-  CostLedgerRepository,
-  ExecutionHistoryRepository,
   ChildExecutionQueueRepository,
 ];
 
@@ -42,25 +41,18 @@ const IN_MEMORY_EXECUTION_STREAM: AssemblyWarning = {
 
 const isDurable = (choices: readonly ImplementationChoice[]): boolean =>
   choices.some(
-    (choice) =>
-      DURABLE_CONTRACTS.includes(choice.contract) && choice.reason !== ImplementationReason.Default,
+    ({ contract }) => EXECUTION_CONTRACTS.includes(contract) && !isInMemory(choices, contract),
   );
 
-/** Whether nothing was listed for the contract: the built-in default, which keeps its data in memory. */
-const isDefault = (choices: readonly ImplementationChoice[], contract: Class): boolean =>
-  choices.some(
-    (choice) => choice.contract === contract && choice.reason === ImplementationReason.Default,
-  );
-
-/** The in-memory root queue and execution stream warnings of an application whose other stores are durable. */
+/** The in-memory root queue and execution stream warnings — left to the defaults or listed by name — of an application whose executions are durable. */
 export function inMemoryQueueWarningsOf(
   choices: readonly ImplementationChoice[],
   recordsStreams: boolean,
 ): readonly AssemblyWarning[] {
   if (!isDurable(choices)) return [];
   return [
-    ...(isDefault(choices, RootExecutionQueueRepository) ? [IN_MEMORY_ROOT_QUEUE] : []),
-    ...(recordsStreams && isDefault(choices, ExecutionStreamRepository)
+    ...(isInMemory(choices, RootExecutionQueueRepository) ? [IN_MEMORY_ROOT_QUEUE] : []),
+    ...(recordsStreams && isInMemory(choices, ExecutionStreamRepository)
       ? [IN_MEMORY_EXECUTION_STREAM]
       : []),
   ];

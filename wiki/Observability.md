@@ -531,10 +531,11 @@ passed is told (`cursor-expired`).
 
 **What is stored is masked before it is stored (#1150).** The text is masked by the policies of the workflow chain that
 makes it (the application's, the root's, the ancestors' and the child's), never revealed: the tokens of a model that said
-`ann@example.com` in pieces of two characters are held in a window of 128 characters until no value to mask can lie across
-the cut, so no piece of it is ever written. A project's own detector (`PiiPolicyHandler`) masks a sentence at a time, in
-order, under one deadline per string: a detector that fails or is late leaves `<masked: the PII mask failed>` for that
-sentence, never the text. An agent whose answer waits for a blocking check (an output guardrail, a blocking policy) writes
+`ann@example.com` in pieces of two characters are held in a window of 128 characters — a private key's block from its BEGIN
+line on — until no value of a known format lies across the cut. With a project's own detector (`PiiPolicyHandler`) the
+attempt's text is written at its end, masked once; when every such detector declares `maxMatchLength`, a sentence at a time as it
+is said, which is as safe as the bound is right ([PII policies](Core-PII-Policies)). A detector that fails or is late leaves
+`<masked: the PII mask failed>` for what waited and for the rest of the attempt, never the text. An agent whose answer waits for a blocking check (an output guardrail, a blocking policy) writes
 nothing until the checks passed, and then the answer once; a retracted attempt leaves a `discarded` event if any of its text
 was written. No actor is ever in a stream row, so an actor's anonymisation never rewrites one. The other events are what an
 observer hears (already masked) — a step's end carries its duration and, when its own usage records say it (an agent, a model router), its spend `costUsd`: absent when it is not known, never `0`, and only in the operator view.

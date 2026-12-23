@@ -74,7 +74,8 @@ export class PiiPolicySet {
     readonly policies: readonly RuntimePiiPolicy[],
     /** The root of the tokens no policy key covers: sensitive fields and values (an execution's own, #334). */
     readonly fieldKey: string,
-    private readonly values: readonly SensitiveValue[] = [],
+    /** The known values found wherever they appear. */
+    readonly values: readonly SensitiveValue[] = [],
     /**
      * The root every other digest of this set is keyed under (#1269): the application's key, or the
      * instance's — never an execution's own key, which its checkpoint keeps: a digest kept beside that key

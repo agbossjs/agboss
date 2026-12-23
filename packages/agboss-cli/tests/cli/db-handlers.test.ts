@@ -13,12 +13,15 @@ const state: {
   report: unknown;
   run: unknown;
   failure: Error | undefined;
+  /** The refusal of a driver that migrates a schema it cannot inspect. */
+  uninspectable: Error | undefined;
   migrateOptions: unknown[];
   profiles: unknown[];
 } = {
   report: undefined,
   run: undefined,
   failure: undefined,
+  uninspectable: undefined,
   migrateOptions: [],
   profiles: [],
 };
@@ -27,6 +30,7 @@ vi.mock("@agboss/core/internal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agboss/core/internal")>()),
   inspectedDatabaseOf: () =>
     state.failure === undefined ? Promise.resolve(state.report) : Promise.reject(state.failure),
+  uninspectableDatabaseOf: () => state.uninspectable,
   migratedDatabaseOf: (_storage: unknown, _env: unknown, options: unknown) => {
     state.migrateOptions.push(options);
     return state.failure === undefined ? Promise.resolve(state.run) : Promise.reject(state.failure);
@@ -74,6 +78,7 @@ beforeEach(() => {
   state.report = undefined;
   state.run = undefined;
   state.failure = undefined;
+  state.uninspectable = undefined;
   state.migrateOptions = [];
   state.profiles = [];
   said.length = 0;
@@ -143,6 +148,31 @@ describe("agboss db check", () => {
 
     expect(said).toEqual(["the application's database driver reports no schema: nothing to check"]);
     expect(outcome.result).toStrictEqual({ backend: null, rollout: "unknown", ready: true });
+  });
+
+  it("--online-only with nothing to migrate is ready too", async () => {
+    const outcome = await handle(contextOf(["check"], { "online-only": true }));
+
+    expect(outcome.result).toStrictEqual({ backend: null, rollout: "unknown", ready: true });
+  });
+
+  it("a driver that migrates a schema it cannot inspect is never said to be ready, and fails --online-only", async () => {
+    state.uninspectable = new MigrationRefusedError({
+      reason: MigrationRefusal.Uninspectable,
+      message: "cannot inspect",
+    });
+
+    const outcome = await handle(contextOf(["check"]));
+
+    expect(said).toEqual([
+      "the application's database driver cannot inspect its schema: whether a migration is pending is not known",
+    ]);
+    expect(outcome.result).toStrictEqual({ backend: null, rollout: "unknown", ready: null });
+    await expect(handle(contextOf(["check"], { "online-only": true }))).rejects.toMatchObject({
+      kind: "compatibility",
+      code: "db.uninspectable",
+      message: "cannot inspect",
+    });
   });
 
   it("a pending step is db.migration-pending naming the versions and the steps, and the command that migrates", async () => {
