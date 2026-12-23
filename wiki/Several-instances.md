@@ -2004,6 +2004,10 @@ waiting for `AnyWorker` children never deadlocks behind roots.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).
+- **Whose queued roots a cancel reaches.** The caller's own: of its owner (or, with none, those of no owner) and of the thread's workflow.
+  Two owners may queue under one thread id before the thread is there; neither reaches the other's root. An operator's `anyOwner`
+  reaches every owner's of the workflow. While there is no thread, a caller with no root under the id gets
+  `ExecutionError.UnknownThread`, whether or not somebody else has one.
 - **Builds.** A worker claims a root only when its own build may start it (the gate of [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)).
 - **A2A.** On an `Ingress` instance `a2aHttpListener` queues each `A2AReply.Task` skill's task under the task's id and a follow-up through
   `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).

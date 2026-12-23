@@ -13,7 +13,7 @@ import {
 } from "./cancel-queued-record.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { assertUndoReadable } from "./ended-tree.js";
-import type { ThreadKey } from "./live-runs.js";
+import type { ThreadAccess } from "../run/thread.js";
 
 /**
  * `app.cancel` and `app.stop` of the roots that wait in the durable queue (#1614, ADR-0045). A root nobody claimed has run no
@@ -177,22 +177,23 @@ async function settledRecord(
  */
 export async function interruptedQueued(
   parts: QueuedInterruptParts,
-  thread: ThreadKey,
+  thread: ThreadAccess,
   command: CancelCommand,
 ): Promise<QueuedSettlement> {
   const { deps, rootQueue } = parts;
-  const { tenantId, threadId } = thread;
+  const { tenantId, threadId, ownerId, anyOwner } = thread;
+  // the caller's own roots, by the store's statement: another owner's or workflow's row on the same id is not this call's
+  const roots = { tenantId, threadId, workflow: deps.config.name, ownerId, anyOwner };
   const settled: Settled[] = [];
   const seen = new Set<string>();
-  for (const row of await rootQueue.findOpenByThread(tenantId, threadId))
-    if (row.workflow === deps.config.name && row.status === ExecutionRecordStatus.Queued)
-      await recordBeforeWithdrawal(deps, row);
-  for (const row of await rootQueue.withdrawQueuedByThread(tenantId, threadId)) {
+  for (const row of await rootQueue.findOpenByThread(roots))
+    if (row.status === ExecutionRecordStatus.Queued) await recordBeforeWithdrawal(deps, row);
+  for (const row of await rootQueue.withdrawQueuedByThread(roots)) {
     seen.add(row.executionId);
     settled.push(await settledWithdrawn(parts, row, command));
   }
-  for (const row of await rootQueue.findOpenByThread(tenantId, threadId)) {
-    if (row.workflow !== deps.config.name || seen.has(row.executionId)) continue;
+  for (const row of await rootQueue.findOpenByThread(roots)) {
+    if (seen.has(row.executionId)) continue;
     seen.add(row.executionId);
     settled.push(await settledRow(parts, row, command));
   }

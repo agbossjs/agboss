@@ -4,7 +4,8 @@
  * runs twice, nothing of an erased root comes back, a cancel answered as done holds. In-memory stores and SQLite.
  *
  * A failure names its seed. `ENQUEUE_SEARCH_SEED=<seed>` runs that one alone; `ENQUEUE_SEARCH_FROM` and `ENQUEUE_SEARCH_TRIALS`
- * search another range (per store).
+ * search another range (per store). A seed fixes every draw, not the turn on which the sealing of a payload (a thread of the
+ * runtime) comes back: a rare interleaving may need its seed run more than once.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
@@ -57,13 +58,13 @@ for (const storage of ["memory", "sqlite"] as const)
       testWith(sealedJobSearchApplication(storage), { instances: INSTANCES })(
         `seed ${String(seed)}`,
         async ({ apps, clock, mockModel }) => {
-          const trial = await trialOf(storage, seed, { apps, clock, mockModel });
+          const trial = await trialOf(seed, { apps, clock, mockModel });
           const [ingress] = apps;
           if (ingress === undefined) throw new Error("a trial has an ingress");
 
           const problems = await problemsOf(ingress, trial);
 
-          const story = `\nENQUEUE_SEARCH_SEED=${String(seed)} (${storage})\n${trial.log.join("\n")}`;
+          const story = `\nENQUEUE_SEARCH_SEED=${String(seed)} (${storage})\n${trial.stores.log.join("\n")}`;
           expect(problems, problems.length === 0 ? "" : story).toEqual([]);
         },
       );

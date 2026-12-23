@@ -1,4 +1,4 @@
-import { operatorCallerOf } from "./operator-caller.js";
+import { accessOf, operatorCallerOf } from "./operator-caller.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
@@ -39,11 +39,7 @@ export async function pauseThread(
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
     const operator = operatorCallerOf("PauseExecutionOptions", thread.tenantId, options); // #589, #1624
-    await parts.known({
-      ...thread,
-      ownerId: operator.ownerId,
-      ...(operator.anyOwner ? { anyOwner: true as const } : {}),
-    });
+    await parts.known(accessOf(thread, operator));
     return operator;
   });
   const mode = options.mode ?? InterruptMode.AfterStep;

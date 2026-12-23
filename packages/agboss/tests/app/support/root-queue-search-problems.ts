@@ -21,8 +21,10 @@ function startsOf(): ReadonlyMap<string, number> {
 }
 
 /** Whether a refused root may have run (ADR-0045): its mark was not written, or its save landed after the look and was claimed before the mark. */
-const isDocumented = ({ unmarked, at }: Trial, id: string): boolean =>
-  unmarked.has(id) || (at("looked", id) < at("landed", id) && at("claimed", id) < at("marked", id));
+const isDocumented = ({ stores }: Trial, id: string): boolean =>
+  stores.unmarked.has(id) ||
+  (stores.at("looked", id) < stores.at("landed", id) &&
+    stores.at("claimed", id) < stores.at("marked", id));
 
 /** Whether the root's tree was erased: a write of it says so. */
 const isErasedRoot = (records: ExecutionRecordRepository, rootExecutionId: string) =>
@@ -49,38 +51,68 @@ async function leftOf(app: TestApp, id: string): Promise<readonly string[]> {
   return left.map((what) => `the erased root ${id} left ${what}`);
 }
 
-/** Every invariant `trial` broke. */
-export async function problemsOf(app: TestApp, trial: Trial): Promise<readonly string[]> {
+/** The roots erased in the trial, and what they left. */
+async function erasedOf(app: TestApp, trial: Trial) {
+  const records = app.resolve(ExecutionRecordRepository);
+  const erased = new Set<string>();
+  const problems: string[] = [];
+  for (const id of trial.stores.roots) {
+    if (!(await isErasedRoot(records, id))) continue;
+    erased.add(id);
+    problems.push(...(await leftOf(app, id)));
+  }
+  return { erased, problems };
+}
+
+/** What an accepted root that nobody erased became: its record's status, or its row's. */
+async function statusOf(app: TestApp, id: string): Promise<string> {
   const records = app.resolve(ExecutionRecordRepository);
   const queue = app.resolve(RootExecutionQueueRepository);
-  const { accepted, roots, cancelled } = trial;
-  const problems: string[] = [];
-  const starts = startsOf();
-  for (const [id, times] of starts)
-    if (times > 1) problems.push(`the root ${id} ran its step ${String(times)} times`);
-  const waiting = await queue.countByStatus();
-  if (waiting.queued + waiting.running > 0) problems.push(`rows left: ${JSON.stringify(waiting)}`);
+  const record = await records.findByTenantIdAndRunId("default", id);
+  const row = await queue.findByTenantIdAndExecutionId("default", id);
+  return record?.status ?? row?.status ?? "nothing";
+}
 
-  const erased = new Set<string>();
-  for (const id of roots) if (await isErasedRoot(records, id)) erased.add(id);
-  for (const id of erased) problems.push(...(await leftOf(app, id)));
-
+/** What is wrong with an accepted root that ended — or did not — as `status`. */
+function wrongEnd(trial: Trial, id: string, status: string): readonly string[] {
+  const { cancelled, hasCancel, hasErasure, stores } = trial;
   const isUndisturbed =
-    !trial.hasCancel && !trial.hasErasure && !trial.log.some((line) => line.endsWith("stalls"));
-  for (const { executionId: id } of accepted) {
-    if (erased.has(id)) continue;
-    const record = await records.findByTenantIdAndRunId("default", id);
-    const row = await queue.findByTenantIdAndExecutionId("default", id);
-    const status = record?.status ?? row?.status ?? "nothing";
-    if (!OVER.includes(status)) problems.push(`the accepted root ${id} is ${status}, not over`);
-    if (isUndisturbed && status !== "answered")
-      problems.push(`the accepted root ${id} is ${status}, and nobody cancelled it`);
-    if (cancelled.includes(true) && roots.size === 1 && status === "answered")
-      problems.push(`a cancel said it was cancelled, the root ${id} was answered`);
-  }
-  const answered = new Set(accepted.map(({ executionId }) => executionId));
+    !hasCancel && !hasErasure && !stores.log.some((line) => line.endsWith("stalls"));
+  const isCancelBroken =
+    cancelled.includes(true) && stores.roots.size === 1 && status === "answered";
+  return [
+    ...(OVER.includes(status) ? [] : [`the accepted root ${id} is ${status}, not over`]),
+    ...(isUndisturbed && status !== "answered"
+      ? [`the accepted root ${id} is ${status}, and nobody cancelled it`]
+      : []),
+    ...(isCancelBroken ? [`a cancel said it was cancelled, the root ${id} was answered`] : []),
+  ];
+}
+
+/** Roots that ran twice, or beside the one that was accepted. */
+function ranTooOften(trial: Trial): readonly string[] {
+  const starts = startsOf();
+  const answered = new Set(trial.accepted.map(({ executionId }) => executionId));
   const beside = [...starts.keys()].filter((id) => !answered.has(id));
-  if (starts.size > 1 && !beside.every((id) => isDocumented(trial, id)))
-    problems.push(`${String(starts.size)} roots ran, refused ones among them: ${beside.join()}`);
+  const isBesideAllowed = starts.size <= 1 || beside.every((id) => isDocumented(trial, id));
+  return [
+    ...[...starts].flatMap(([id, times]) =>
+      times > 1 ? [`the root ${id} ran its step ${String(times)} times`] : [],
+    ),
+    ...(isBesideAllowed
+      ? []
+      : [`${String(starts.size)} roots ran, refused ones among them: ${beside.join()}`]),
+  ];
+}
+
+/** Every invariant `trial` broke. */
+export async function problemsOf(app: TestApp, trial: Trial): Promise<readonly string[]> {
+  const problems: string[] = [...ranTooOften(trial)];
+  const waiting = await app.resolve(RootExecutionQueueRepository).countByStatus();
+  if (waiting.queued + waiting.running > 0) problems.push(`rows left: ${JSON.stringify(waiting)}`);
+  const { erased, problems: left } = await erasedOf(app, trial);
+  problems.push(...left);
+  for (const { executionId: id } of trial.accepted)
+    if (!erased.has(id)) problems.push(...wrongEnd(trial, id, await statusOf(app, id)));
   return problems;
 }

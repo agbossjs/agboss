@@ -122,8 +122,8 @@ function rig(
     }),
   };
   const rootQueue = {
-    withdrawQueuedByThread: vi.fn(() => Promise.resolve(over.rows ?? [])),
-    findOpenByThread: vi.fn(() =>
+    withdrawQueuedByThread: vi.fn((..._roots: unknown[]) => Promise.resolve(over.rows ?? [])),
+    findOpenByThread: vi.fn((..._roots: unknown[]) =>
       Promise.resolve(
         Object.values(over.queue ?? {}).filter((row) => row !== undefined && OPEN.has(row.status)),
       ),
@@ -155,7 +155,7 @@ function rig(
   return { parts: parts as never, turns, rootQueue, leases, trees };
 }
 
-const thread = { tenantId: "default", threadId: "th-1" };
+const thread = { tenantId: "default", threadId: "th-1", ownerId: undefined };
 
 describe("#1614 AC4: one queued root withdrawn (an erasure's first phase)", () => {
   const tree = { tenantId: "default", rootExecutionId: "r-1" };
@@ -502,7 +502,7 @@ describe("#1609: what a cancel says of a root a worker holds", () => {
     },
   );
 
-  it("a running root's undo must be readable before its request is written; a row of another workflow is left", async () => {
+  it("a running root's undo must be readable before its request is written; the rows are asked for by the caller's owner and workflow", async () => {
     const running = {
       queue: { "r-1": rowOf("r-1", RUNNING_ROW) },
       records: [recordOf("r-1", "running")],
@@ -517,11 +517,20 @@ describe("#1609: what a cancel says of a root a worker holds", () => {
       withdrawn: 0,
       requested: 1,
     });
-    const other = rig({ queue: { "r-1": rowOf("r-1", { ...RUNNING_ROW, workflow: "other" }) } });
-    expect(await interruptedQueued(other.parts, thread, {})).toEqual({
-      withdrawn: 0,
-      requested: 0,
-    });
+    // whose rows they are is the store's statement: the call's own workflow and owner, an operator's any owner
+    const operator = { ...thread, anyOwner: true as const };
+    await interruptedQueued(readable.parts, operator, {});
+    const mine = { ...thread, workflow: readable.parts.deps.config.name };
+    expect(readable.rootQueue.withdrawQueuedByThread.mock.calls).toEqual([
+      [mine],
+      [{ ...mine, anyOwner: true }],
+    ]);
+    expect(readable.rootQueue.findOpenByThread.mock.calls).toEqual([
+      [mine],
+      [mine],
+      [{ ...mine, anyOwner: true }],
+      [{ ...mine, anyOwner: true }],
+    ]);
   });
 
   it.each([

@@ -25,6 +25,7 @@ export function rootQueueShard() {
       "src/app/cancel-queued.ts",
       "src/app/cancel-queued-record.ts",
       "src/app/known-thread.ts",
+      "src/application/thread-routes.ts",
       "src/app/refused-root.ts",
       "src/app/enqueue-id.ts",
       "src/app/unbegun-root.ts",

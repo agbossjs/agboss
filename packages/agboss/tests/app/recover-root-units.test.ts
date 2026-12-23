@@ -217,7 +217,7 @@ describe("#633: recoverRootOf", () => {
       await recoverRootOf({
         deps,
         moves: moves as never,
-      cancel: NO_ROW,
+        cancel: NO_ROW,
         current,
         policy: undefined,
       })(recordOf(), signal);

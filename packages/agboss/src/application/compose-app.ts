@@ -5,6 +5,7 @@ import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { operatorCallsOf } from "./operator-calls.js";
+import { routesOf, type OfThread } from "./thread-routes.js";
 import type { RagTarget } from "../app/erase-rags.js";
 import { erasureResumeOf, ragTargetsOf, type EraseStores } from "./erase-calls.js";
 import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
@@ -16,7 +17,6 @@ import { appWorkflowOf, rememberAppWorkflow } from "../app/app-workflow.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { AnyTenantApp } from "../app/types.js";
 import type { Class } from "../components/injection.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { GracefulStop } from "./graceful-stop.js";
 import { listedProviderCheckOf, rememberListedProviders } from "./listed-providers.js";
@@ -108,45 +108,26 @@ const logsSettled =
 
 /** `cancel` and `stop`: each routed to the workflow its thread belongs to. */
 const threadCallsOf = (
-  ofThread: (thread: string, tenantId?: string) => Promise<BuiltApp>,
+  ofThread: OfThread,
   settled: ReturnType<typeof logsSettled>,
 ): Pick<AnyTenantApp, "cancel" | "stop" | "pause" | "unpause" | "steer"> => ({
   cancel: async (threadId, options) =>
     settled(async () =>
-      (await ofThread(threadId, options?.tenantId)).app.cancel(threadId, options),
+      (await ofThread(threadId, options?.tenantId, options)).app.cancel(threadId, options),
     ),
   stop: async (threadId, options) =>
-    settled(async () => (await ofThread(threadId, options?.tenantId)).app.stop(threadId, options)),
+    settled(async () =>
+      (await ofThread(threadId, options?.tenantId, options)).app.stop(threadId, options),
+    ),
   pause: async (threadId, options) =>
-    (await ofThread(threadId, options?.tenantId)).app.pause(threadId, options),
+    (await ofThread(threadId, options?.tenantId, options)).app.pause(threadId, options),
   unpause: async (threadId, options) =>
     settled(async () =>
-      (await ofThread(threadId, options?.tenantId)).app.unpause(threadId, options),
+      (await ofThread(threadId, options?.tenantId, options)).app.unpause(threadId, options),
     ),
   steer: async (threadId, options) =>
-    (await ofThread(threadId, options.tenantId)).app.steer(threadId, options),
+    (await ofThread(threadId, options.tenantId, options)).app.steer(threadId, options),
 });
-
-/** Which workflow a tenant's thread and a tenant's pause belong to: the first for what no workflow knows. */
-function routesOf(workflows: readonly BuiltApp[], first: BuiltApp) {
-  /** The workflow a tenant's thread belongs to; an unknown thread goes to the first, which rejects it. */
-  const ofThread = async (thread: string, tenantId = DEFAULT_TENANT_ID): Promise<BuiltApp> => {
-    for (const workflow of workflows) {
-      const { turns, config } = workflow.deps;
-      if (await turns.hasThread(config.name, tenantId, thread)) return workflow;
-    }
-    return first;
-  };
-  /** The workflow a tenant's pause waits in (a child's: its root's); an unknown one goes to the first. */
-  const ofPause = async (pauseId: string, tenantId = DEFAULT_TENANT_ID): Promise<BuiltApp> => {
-    const pause = await first.deps.pause?.pauses.findByTenantIdAndPauseId(tenantId, pauseId);
-    // a pause inside a child workflow (#263) is resumed by its root's workflow: the thread's
-    if (pause !== undefined && pause.executionId !== pause.rootExecutionId)
-      return ofThread(pause.threadId, tenantId);
-    return workflows.find((workflow) => workflow.deps.config.name === pause?.workflow) ?? first;
-  };
-  return { ofThread, ofPause };
-}
 
 export function composeApp(
   assembled: AssembledApplication,
@@ -160,7 +141,7 @@ export function composeApp(
   // the assembly rejects an application without workflows
   if (first === undefined) throw new Error(`${assembled.name} has no workflows`);
   const starts = startsOf(workflows);
-  const { ofThread, ofPause } = routesOf(workflows, first);
+  const { ofThread, ofPause } = routesOf(workflows, first, surface.rootQueue);
   const app: AnyTenantApp = keptAlive(assembled.hasTenantContext, {
     name: assembled.name,
     version: assembled.version,

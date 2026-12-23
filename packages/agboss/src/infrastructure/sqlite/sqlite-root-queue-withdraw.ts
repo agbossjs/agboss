@@ -1,4 +1,7 @@
-import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
+import type {
+  QueuedRootExecution,
+  QueuedRootsOfThread,
+} from "../root-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { rootOf } from "./sqlite-root-queue-rows.js";
@@ -22,18 +25,26 @@ function withdrawn(connection: SqliteConnection, root: QueuedRootExecution, at: 
     .run(ExecutionRecordStatus.Cancelled, at, root.tenantId, root.executionId);
 }
 
+/** The rows `roots` names; `IS`, not `=`: a row of no owner is found by a call that names none. */
+const whereOf = (roots: QueuedRootsOfThread) => ({
+  sql: `tenant_id = ? AND thread_id = ? AND workflow = ?${roots.anyOwner === true ? "" : " AND owner_id IS ?"}`,
+  values: [
+    ...[roots.tenantId, roots.threadId, roots.workflow],
+    ...(roots.anyOwner === true ? [] : [roots.ownerId ?? null]),
+  ],
+});
+
 /** The queued roots of a thread, withdrawn; the rows as they were. */
 export const withdrawnOfThread = (
   connection: SqliteConnection,
   at: number,
-  thread: { readonly tenantId: string; readonly threadId: string },
+  roots: QueuedRootsOfThread,
 ): readonly QueuedRootExecution[] =>
   connection.transaction(() => {
+    const { sql, values } = whereOf(roots);
     const rows = connection.database
-      .prepare(
-        "SELECT * FROM root_execution_queue WHERE tenant_id = ? AND thread_id = ? AND status = ?",
-      )
-      .all(thread.tenantId, thread.threadId, ExecutionRecordStatus.Queued)
+      .prepare(`SELECT * FROM root_execution_queue WHERE ${sql} AND status = ?`)
+      .all(...values, ExecutionRecordStatus.Queued)
       .map(rootOf);
     for (const row of rows) withdrawn(connection, row, at);
     return rows;
@@ -42,19 +53,14 @@ export const withdrawnOfThread = (
 /** The roots of a thread that are not over (`Queued`, `Running`), in one statement. */
 export const openOfThread = (
   connection: SqliteConnection,
-  thread: { readonly tenantId: string; readonly threadId: string },
-): readonly QueuedRootExecution[] =>
-  connection.database
-    .prepare(
-      "SELECT * FROM root_execution_queue WHERE tenant_id = ? AND thread_id = ? AND status IN (?, ?)",
-    )
-    .all(
-      thread.tenantId,
-      thread.threadId,
-      ExecutionRecordStatus.Queued,
-      ExecutionRecordStatus.Running,
-    )
+  roots: QueuedRootsOfThread,
+): readonly QueuedRootExecution[] => {
+  const { sql, values } = whereOf(roots);
+  return connection.database
+    .prepare(`SELECT * FROM root_execution_queue WHERE ${sql} AND status IN (?, ?)`)
+    .all(...values, ExecutionRecordStatus.Queued, ExecutionRecordStatus.Running)
     .map(rootOf);
+};
 
 /** One queued root, withdrawn; `true` when this call did. */
 export const withdrawnRoot = (

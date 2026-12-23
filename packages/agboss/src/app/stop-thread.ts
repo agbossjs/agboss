@@ -1,4 +1,5 @@
-import { operatorCallerOf } from "./operator-caller.js";
+import type { ThreadAccess } from "../run/thread.js";
+import { accessOf, operatorCallerOf } from "./operator-caller.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
@@ -41,11 +42,7 @@ export async function stopThread(
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
     const operator = operatorCallerOf("StopOptions", thread.tenantId, options); // #589, #1624
-    await parts.known({
-      ...thread,
-      ownerId: operator.ownerId,
-      ...(operator.anyOwner ? { anyOwner: true as const } : {}),
-    });
+    await parts.known(accessOf(thread, operator));
     return operator;
   });
   const mode = options.mode ?? InterruptMode.AfterStep;
@@ -61,14 +58,14 @@ export async function stopThread(
   if (!runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE)) {
     const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
     const { markedOnly } = await lazyLoad(import("./cancel-marked.js"));
-    const queued = await interruptedQueued(parts, thread, command);
+    const queued = await interruptedQueued(parts, accessOf(thread, caller), command);
     const isMarked = await markedOnly(parts, thread, command);
     return { state: stateOfQueued(queued, isMarked) };
   }
   // the trees and the queued roots (#1614) are two stores' business: asked together, so a stop answers when it did before the queue
   const [stopped, queued] = await Promise.all([
     stoppedTrees(parts, thread, { command, reason, mode }),
-    queuedStopped(parts, thread, command),
+    queuedStopped(parts, accessOf(thread, caller), command),
   ]);
   return {
     state: stopped === StopRequestState.NotRunning ? stateOfQueued(queued, false) : stopped,
@@ -78,11 +75,11 @@ export async function stopThread(
 /** The thread's queued roots, stopped: a row nobody claimed is withdrawn and stopped, one a worker claimed is left the request. */
 async function queuedStopped(
   parts: CancelThreadParts,
-  thread: ThreadKey,
+  access: ThreadAccess,
   command: CancelCommand,
 ): Promise<QueuedSettlement> {
   const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
-  return interruptedQueued(parts, thread, command);
+  return interruptedQueued(parts, access, command);
 }
 
 /** The thread's trees this instance moves or can reach, stopped: marked and told, ended when paused, or asked of their holder elsewhere. */

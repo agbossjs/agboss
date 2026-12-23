@@ -4,7 +4,7 @@ import { ExecutionRecordStatus } from "../../infrastructure/execution-record.rep
 import { ErasureKind, type ErasureTarget } from "../../infrastructure/execution-erasure.js";
 import { hours, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
-import { queuedRoot as root } from "./queued-root.js";
+import { queuedRoot as root, rootsOfThread } from "./queued-root.js";
 import { rootQueueResendCases } from "./root-execution-queue-resend.cases.js";
 
 /** A root under business key digest `key` with fingerprint `print`, living until `until`. */
@@ -165,7 +165,7 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
     run: async ({ first, second }) => {
       await first.enqueue(keyed("r-1", "key-a", "print-1", TOMORROW));
 
-      const withdrawn = await second.withdrawQueuedByThread("default", "thread-1");
+      const withdrawn = await second.withdrawQueuedByThread(rootsOfThread());
 
       expect(withdrawn.map((one) => one.executionId)).toEqual(["r-1"]);
       expect(await second.findByTenantIdAndExecutionId("default", "r-1")).toMatchObject({
