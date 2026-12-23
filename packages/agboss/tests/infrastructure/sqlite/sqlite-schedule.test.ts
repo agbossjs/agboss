@@ -27,7 +27,7 @@ const newFile = (): string => join(mkdtempSync(join(tmpdir(), "schedules-")), "a
 function storeOn(path: string): SqliteScheduleRepository {
   const connection = new SqliteConnection({ kind: "sqlite", path });
   onTestFinished(() => {
-    connection.close();
+    connection.onDestroy();
   });
   return new SqliteScheduleRepository(connection, new VirtualClock(at(0)));
 }
