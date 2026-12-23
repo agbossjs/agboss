@@ -13,3 +13,4 @@ export { indexEmbeddingServicesOf } from "./components/index-embeddings.js";
 // the schema a database driver reports and the migration it is gated by (#1624, #1617): `agboss db status | check | migrate`
 export { inspectedDatabaseOf, refusalOfMigration } from "./storage/storage-migrate.js";
 export { MigrationRefusal, MigrationRefusedError } from "./storage/migration-refused.js";
+export { migratedDatabaseOf, type DatabaseMigrationRun } from "./storage/storage-migrate.js";
