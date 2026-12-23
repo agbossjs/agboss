@@ -164,7 +164,7 @@ function siteOf(
       input: {},
       parent: {},
       piiPolicies: [],
-      initial: { child: { inheritedUsage: 1 } },
+      initial: { child: { inheritedUsage: 1 }, contexts: { tenant: { weight: 1 } } },
     },
     signal: options.signal ?? new AbortController().signal,
   };
