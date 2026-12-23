@@ -146,3 +146,64 @@ describe("#1619: MongoIamAuth failures", () => {
     expect((failure as { cause?: unknown }).cause).toBeInstanceOf(Error);
   });
 });
+
+describe("#1619: MongoAwsSource shares the source surface", () => {
+  const setup = () => {
+    const clock = newClock();
+    let fetched = 0;
+    const stub = routed(
+      on("GET", "http://169.254.170.23/", () => {
+        fetched += 1;
+        return Response.json({
+          AccessKeyId: `POD${String(fetched)}`,
+          SecretAccessKey: "s",
+          Token: "t",
+          Expiration: new Date(clock.now().getTime() + minutes(60)).toISOString(),
+        });
+      }),
+    );
+    const auth = MongoIamAuth({ kind: "aws-iam", region: "r" });
+    if (auth.mechanism !== "MONGODB-AWS") throw new Error("not the AWS mechanism");
+    const source = auth.createSource(
+      { region: "r" },
+      {
+        url: URL_,
+        clock,
+        fetch: stub.fetch,
+        environment: { AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.23/v1/credentials" },
+      },
+    );
+    return { source, clock, fetched: () => fetched };
+  };
+
+  it("warm() holds keys, and remainingMs() says how long they live", async () => {
+    const { source, clock } = setup();
+    expect(source.remainingMs()).toBeUndefined();
+
+    const keys = await source.warm();
+
+    expect(keys.accessKeyId).toBe("POD1");
+    expect(source.remainingMs()).toBe(minutes(60));
+    await clock.advance(minutes(10));
+    expect(source.remainingMs()).toBe(minutes(50));
+  });
+
+  it("rejected() drops the keys: the next credentials() fetches new ones", async () => {
+    const { source, fetched } = setup();
+    const first = await source.credentials();
+
+    source.rejected(first.accessKeyId);
+    const next = await source.credentials();
+
+    expect(fetched()).toBe(2);
+    expect(next.accessKeyId).toBe("POD2");
+  });
+
+  it("rejected() of keys it does not hold changes nothing", async () => {
+    const { source, fetched } = setup();
+    await source.credentials();
+    source.rejected("OTHER");
+    await source.credentials();
+    expect(fetched()).toBe(1);
+  });
+});

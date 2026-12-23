@@ -13,6 +13,7 @@ import { overriddenOf, overridesOf, type EnvOverrides } from "./overrides.js";
 
 export {
   configureSecrets,
+  fromProcess,
   processEnvWith,
   type EnvOverrides,
   type SecretBindingTarget,

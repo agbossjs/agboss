@@ -28,6 +28,12 @@ export interface MongoAwsCredentials {
 export interface MongoAwsSource {
   /** The keys of the moment: renewed before they end, one exchange at a time. */
   credentials(): Promise<MongoAwsCredentials>;
+  /** Makes sure keys with time left are held before a connect. */
+  warm(): Promise<MongoAwsCredentials>;
+  /** The server refused the keys with this access key id: they are not used again, the next call gets new ones. */
+  rejected(accessKeyId: string): void;
+  /** How long the held keys still live; none while none are held or when they never end. */
+  remainingMs(): number | undefined;
   /** How long until the keys held are due for renewal; none while no keys are held or when they never end. */
   nextRefreshInMs(): number | undefined;
 }
@@ -67,20 +73,29 @@ function awsSourceOf(
     clock: context.clock,
   });
   let endsAt: number | undefined;
-  return {
-    async credentials() {
-      const held = await authenticated("mongo-iam", () => keys.credentials());
+  const credentials = () =>
+    authenticated("mongo-iam", async () => {
+      const held = await keys.credentials();
       endsAt = held.expiresAt;
       return {
         accessKeyId: held.accessKeyId,
         secretAccessKey: held.secretAccessKey,
         sessionToken: held.sessionToken,
       };
+    });
+  const remainingMs = (): number | undefined =>
+    endsAt === undefined ? undefined : Math.max(0, endsAt - context.clock.now().getTime());
+  return {
+    credentials,
+    warm: credentials,
+    rejected: (accessKeyId) => {
+      keys.rejected(accessKeyId);
     },
-    nextRefreshInMs: () =>
-      endsAt === undefined
-        ? undefined
-        : Math.max(0, endsAt - context.clock.now().getTime() - REFRESH_AHEAD_MS),
+    remainingMs,
+    nextRefreshInMs: () => {
+      const left = remainingMs();
+      return left === undefined ? undefined : Math.max(0, left - REFRESH_AHEAD_MS);
+    },
   };
 }
 

@@ -1,13 +1,15 @@
 import type { Clock } from "../infrastructure/clock.js";
 import type { Secret } from "../environments/secret.js";
-import { secretInvalidate } from "../environments/secret-runtime.js";
+import { SecretUnavailableError, secretInvalidate } from "../environments/secret-runtime.js";
+import { ModelProviderFailureError } from "./transport/failure-error.js";
+import { ModelFailure } from "./model-failure.js";
 import type { ProviderCalls } from "./calls/provider-calls.js";
 import {
   providerBaseUrlOf,
   providerHeadersOf,
   providerKeyOf,
   providerParametersOf,
-  providerSecretOf,
+  providerLiveSecretsOf,
   providerSecretsOf,
 } from "./provider-environment.js";
 import type { ProviderConnection } from "./handler.js";
@@ -71,33 +73,68 @@ export function connectionOf(
   const parameters = providerParametersOf(options, connection);
   const secrets = providerSecretsOf(options, connection, connection.requireKeys);
   const raw = connection.send ?? ((input, init) => fetch(input, init));
-  const send = refusalsOf(raw, providerSecretOf(options, connection));
-  // read at every access, never kept: a key a cloud store rotates is the next call's (#1619); a missing one fails here, at start
+  const send = refusalsOf(raw, () => providerLiveSecretsOf(options, connection));
+  // read at every access, never kept: what a cloud store rotates — the key, the driver's secrets, its headers — is the next
+  // call's (#1619); a missing one fails here, at start. A rotating secret that cannot be renewed is the provider's failure.
   const keyOf = (): string | undefined =>
-    providerKeyOf(options, connection, connection.requireKeys);
+    liveRead(() => providerKeyOf(options, connection, connection.requireKeys));
   keyOf();
-  return {
+  const made: ProviderConnection = {
     provider: options.name,
     baseUrl: providerBaseUrlOf(options, connection),
     get apiKey() {
       return keyOf();
     },
-    ...(headers === undefined ? {} : { headers }),
     ...(parameters === undefined ? {} : { parameters }),
-    ...(secrets === undefined ? {} : { secrets }),
     environment: connection.env,
     ...(connection.clock === undefined ? {} : { clock: connection.clock }),
     send,
     fetch: resilientFetch(resilienceOf(options, connection), send),
   };
+  // a getter in an object literal is read when it is spread: these are defined on the object itself, read at every access
+  if (headers !== undefined)
+    Object.defineProperty(made, "headers", {
+      enumerable: true,
+      get: () => liveRead(() => providerHeadersOf(options, connection)),
+    });
+  if (secrets !== undefined)
+    Object.defineProperty(made, "secrets", {
+      enumerable: true,
+      get: () => liveRead(() => providerSecretsOf(options, connection, connection.requireKeys)),
+    });
+  return made;
 }
 
-/** `send`, telling a rotating secret that the provider refused it (a 401): it is fetched again at once. */
-function refusalsOf(send: ProviderFetch, rotating: Secret | undefined): ProviderFetch {
-  if (rotating === undefined) return send;
+/** A read of a rotating secret: when the store cannot renew a refused one, the provider failed (a network failure: it may recover). */
+function liveRead<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof SecretUnavailableError)
+      throw new ModelProviderFailureError({ failure: ModelFailure.NetworkError, cause: error });
+    throw error;
+  }
+}
+
+/**
+ * `send`, telling the rotating secrets the provider refused them (a 401): each is fetched again, unless its value has moved on
+ * since the request. The values are read as the request goes out, so a refusal names what was sent.
+ */
+function refusalsOf(send: ProviderFetch, liveOf: () => readonly Secret[]): ProviderFetch {
   return async (input, init) => {
+    const sent = liveOf().map((secret) => [secret, revealedOrNone(secret)] as const);
     const response = await send(input, init);
-    if (response.status === 401) secretInvalidate(rotating);
+    if (response.status === 401)
+      for (const [secret, value] of sent) secretInvalidate(secret, value);
     return response;
   };
+}
+
+/** A secret's value, or none when it cannot be had now (its refusal is then unconditional). */
+function revealedOrNone(secret: Secret): string | undefined {
+  try {
+    return secret.reveal();
+  } catch {
+    return undefined;
+  }
 }

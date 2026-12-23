@@ -16,6 +16,8 @@ export interface SecretDriverContext {
   readonly fetch: typeof fetch;
   /** The process's variables, which the AWS credential chain reads and nothing else does. */
   readonly environment: NodeJS.ProcessEnv;
+  /** Aborted when the application closes: a login or a credential request in flight stops. */
+  readonly signal?: AbortSignal | undefined;
   /** Reads a token file (`token-file.ts` by default). */
   readonly readFile?: ((path: string, setting: string) => Promise<string>) | undefined;
 }
@@ -29,6 +31,13 @@ export interface SecretDriver {
   /** The settings the application reads from the process when it starts, passed back resolved to `create`. */
   readonly parameters: Readonly<Record<string, TextSetting>>;
   readonly secrets: Readonly<Record<string, SecretRef | OptionalSecretRef>>;
+  /**
+   * Whether `version` names content that never changes (a numeric Google or Vault KV v2 version). A store that has none — an
+   * AWS version stage, `latest`, KV v1 — pins by nothing but an exact id (`supportsVersionId`).
+   */
+  isImmutableVersion?(version: string): boolean;
+  /** The store takes an exact `versionId` (AWS `VersionId`): the one pin that never moves. */
+  readonly supportsVersionId?: boolean;
   create(
     resolved: Readonly<Record<string, string | undefined>>,
     context: SecretDriverContext,

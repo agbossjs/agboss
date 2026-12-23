@@ -2,9 +2,10 @@ import type { Clock } from "../infrastructure/clock.js";
 import { isRecord } from "../models/calls/event-stream.js";
 import type { Milliseconds } from "../units/index.js";
 import type { AwsCredentialSource } from "./aws-credentials.js";
+import { untilAborted } from "../models/calls/per-attempt.js";
 import { signAwsRequest } from "./aws-sigv4.js";
 import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
-import { secretRequest, SecretStoreError } from "./secret-request.js";
+import { secretRequest, SecretStoreError, withCredential } from "./secret-request.js";
 
 /**
  * The client token of a Vault login (#1619): obtained once for every reader, kept until its lease nears its end,
@@ -42,6 +43,8 @@ export interface VaultClientOptions {
   readonly fetch: typeof fetch;
   readonly clock: Clock;
   readonly timeout: Milliseconds;
+  /** Aborted when the application closes: a login in flight ends. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 interface Granted {
@@ -52,11 +55,12 @@ interface Granted {
 export class VaultClient {
   readonly #options: VaultClientOptions;
   readonly #cache: RefreshingCache<string>;
-  readonly #stop = new AbortController();
+  readonly #signal: AbortSignal;
   #granted: Granted | undefined;
 
   constructor(options: VaultClientOptions) {
     this.#options = options;
+    this.#signal = options.signal ?? new AbortController().signal;
     this.#cache = new RefreshingCache(() => this.#exchange(), options.clock);
   }
 
@@ -86,7 +90,7 @@ export class VaultClient {
     const text = await secretRequest({
       fetch: this.#options.fetch,
       clock,
-      signal: this.#stop.signal,
+      signal: this.#signal,
       timeout,
       what: WHAT,
       url: new URL(path, this.#options.address).href,
@@ -170,7 +174,7 @@ export class VaultClient {
         now: this.#options.clock.now(),
         contentSha256Header: false,
       },
-      await login.keys.credentials(),
+      await withCredential(WHAT, this.#signal, () => login.keys.credentials()),
     );
     const named: Record<string, string> = {
       "Content-Type": STS_CONTENT_TYPE,

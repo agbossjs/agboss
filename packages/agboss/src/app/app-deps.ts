@@ -136,6 +136,16 @@ export interface AppDepsOptions {
   readonly gateway?: ModelGateway;
   /** The raw HTTP client under every model provider (default: global fetch; tests: a local stub). */
   readonly providerFetch?: ProviderFetch;
+  /**
+   * The raw HTTP client of the cloud secret stores (#1619; default: global fetch). Never `providerFetch`: a test's stub of
+   * the model providers must not see credential traffic.
+   */
+  readonly secretsFetch?: typeof fetch;
+  /**
+   * Whether the secrets `configureSecrets` binds are fetched from their stores (default true). `testWith` and the test
+   * builders say false unless the test opts in: a test reads the process and calls no cloud.
+   */
+  readonly cloudSecrets?: boolean;
 
   /** MCP transports by server (default: stdio / streamable HTTP from the server's config). */
   readonly transport?: TransportFactory;

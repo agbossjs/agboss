@@ -83,6 +83,7 @@ export {
   bearer,
   configureEnv,
   configureSecrets,
+  fromProcess,
   defineEnv,
   type HeaderSecretTemplate,
   type EnvContract,

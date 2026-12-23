@@ -344,3 +344,90 @@ describe("#1619: CloudSqlIamAuth", () => {
     expect(CloudSqlIamAuth().describes).toBe("cloud-sql-iam (gcp-workload-identity)");
   });
 });
+
+describe("#1619: ElastiCache Serverless", () => {
+  it("signs ResourceType=ServerlessCache for a serverless cache, between Action and User", async () => {
+    const { context, clock } = contextOf("rediss://cache.internal:6379");
+    const provider = RedisIamAuth({
+      cloud: "aws",
+      region: "us-east-1",
+      clusterName: "my-serverless-cache",
+      userId: "iam-user",
+      serverless: true,
+      auth: staticKeys(),
+    });
+
+    const token = await provider
+      .createSource(
+        { region: "us-east-1", clusterName: "my-serverless-cache", userId: "iam-user", ...KEYS },
+        context,
+      )
+      .token();
+
+    const expected = presignAwsUrl(
+      {
+        method: "GET",
+        protocol: "http:",
+        host: "my-serverless-cache",
+        path: "/",
+        query: { Action: "connect", ResourceType: "ServerlessCache", User: "iam-user" },
+        service: "elasticache",
+        region: "us-east-1",
+        now: clock.now(),
+        expiresInSeconds: 900,
+      },
+      { accessKeyId: KEYS["aws.accessKeyId"], secretAccessKey: KEYS["aws.secretAccessKey"] },
+    );
+    expect(token).toBe(expected.href.slice("http://".length));
+    expect(
+      token.startsWith(
+        "my-serverless-cache/?Action=connect&ResourceType=ServerlessCache&User=iam-user&",
+      ),
+    ).toBe(true);
+  });
+
+  it("a replication group's token has no ResourceType", async () => {
+    const { context } = contextOf("rediss://cache.internal:6379");
+    const token = await RedisIamAuth({
+      cloud: "aws",
+      region: "r",
+      clusterName: "c",
+      userId: "u",
+      auth: staticKeys(),
+    })
+      .createSource({ region: "r", clusterName: "c", userId: "u", ...KEYS }, context)
+      .token();
+    expect(token).not.toContain("ResourceType");
+  });
+});
+
+describe("#1619: the remaining life of a token", () => {
+  it("is none before a token is held, then the real life left, on every source", async () => {
+    const { context, clock } = contextOf(PG);
+    const source = RdsIamAuth({ region: "r", auth: staticKeys() }).createSource(
+      { region: "r", ...KEYS },
+      context,
+    );
+    expect(source.remainingMs()).toBeUndefined();
+
+    await source.warm();
+    expect(source.remainingMs()).toBe(minutes(15));
+    await clock.advance(minutes(4));
+    expect(source.remainingMs()).toBe(minutes(11));
+  });
+
+  it("is a Google token's life", async () => {
+    const stub = routed(
+      on("GET", "http://metadata.google.internal/", () =>
+        Response.json({ access_token: "t", expires_in: 1800 }),
+      ),
+    );
+    const { clock } = contextOf(PG);
+    const source = CloudSqlIamAuth().createSource(
+      {},
+      { url: PG, clock, fetch: stub.fetch, environment: {} },
+    );
+    await source.warm();
+    expect(source.remainingMs()).toBe(minutes(30));
+  });
+});

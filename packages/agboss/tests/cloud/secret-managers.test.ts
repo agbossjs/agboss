@@ -136,7 +136,7 @@ describe("#1619: AwsSecretsManagerProvider", () => {
   it("refuses an endpoint that is not https, before any request", () => {
     const attempt = () =>
       open(driver, { region: "eu-west-1", endpoint: "http://evil.example.com", ...KEYS }, []);
-    expect(attempt).toThrow(ConfigError.ModelProvider);
+    expect(attempt).toThrow(ConfigError.Option);
   });
 
   it.each([400, 403, 404, 429, 500, 503])(
@@ -376,5 +376,65 @@ describe("#1619: crc32c", () => {
   it("is the Castagnoli checksum: the standard check value of 123456789 and of the empty text", () => {
     expect(crc32c(Buffer.from("123456789"))).toBe(0xe3069283);
     expect(crc32c(Buffer.from(""))).toBe(0);
+  });
+});
+
+describe("#1619: which versions never change", () => {
+  it("AWS: a VersionId is asked as VersionId, and no stage is immutable", async () => {
+    const driver = AwsSecretsManagerProvider({ region: "eu-west-1", auth: keysAuth });
+    expect(driver.supportsVersionId).toBe(true);
+    expect(driver.isImmutableVersion?.("AWSCURRENT")).not.toBe(true);
+    expect(driver.isImmutableVersion?.("3")).not.toBe(true);
+
+    const { call, stub } = open(driver, { region: "eu-west-1", ...KEYS }, [
+      awsRoute(() => ({ SecretString: "x" })),
+    ]);
+    await call({ secretId: "s", versionId: "11111111-2222-3333-4444-555555555555" } as never);
+
+    expect(JSON.parse(stub.asked[0]?.body ?? "")).toEqual({
+      SecretId: "s",
+      VersionId: "11111111-2222-3333-4444-555555555555",
+    });
+  });
+
+  it.each([
+    ["1", true],
+    ["42", true],
+    ["latest", false],
+    ["stable", false],
+    ["3.0", false],
+    ["", false],
+    ["-1", false],
+  ])("GCP: version %j is immutable: %s", (version, expected) => {
+    const driver = GcpSecretManagerProvider({ project: "p" });
+    expect(driver.supportsVersionId).not.toBe(true);
+    expect(driver.isImmutableVersion?.(version)).toBe(expected);
+  });
+});
+
+describe("#1619: credentials that cannot be had are the store's failure", () => {
+  it("AWS: the chain failing is a SecretStoreError naming the store, the failure its cause", async () => {
+    const driver = AwsSecretsManagerProvider({ region: "eu-west-1" });
+    const { call } = open(
+      driver,
+      { region: "eu-west-1" },
+      [on("GET", "http://169.254.170.23/", () => new Response("no", { status: 403 }))],
+      { AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.23/v1/credentials" },
+    );
+
+    const failure = await call({ secretId: "s" }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SecretStoreError);
+    expect((failure as Error).message).toBe("AWS Secrets Manager credentials could not be had");
+    expect((failure as Error).cause).toBeInstanceOf(Error);
+  });
+
+  it("GCP: the token failing is a SecretStoreError too", async () => {
+    const { call } = open(GcpSecretManagerProvider({ project: "p" }), { project: "p" }, [
+      on("GET", "http://metadata.google.internal/", () => new Response("no", { status: 403 })),
+    ]);
+    const failure = await call({ secretId: "s" }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SecretStoreError);
+    expect((failure as Error).message).toBe("GCP Secret Manager credentials could not be had");
   });
 });
