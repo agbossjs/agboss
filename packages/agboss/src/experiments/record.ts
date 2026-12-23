@@ -16,10 +16,7 @@ export interface ExperimentVariantRecord extends ExperimentVariantSpec {
  * (`slotMap`, one entry per slot: `"control"` or a `variantId`) and a `version` every write moves by one, so two
  * writers never overwrite each other.
  */
-export interface ExperimentRecord extends Omit<
-  CreateExperimentInput,
-  "variants" | "stickyBy" | "ttl"
-> {
+export interface ExperimentRecord extends Omit<CreateExperimentInput, "variants" | "stickyBy"> {
   readonly experimentId: string;
   readonly stickyBy: StickyBy;
   readonly variants: readonly ExperimentVariantRecord[];

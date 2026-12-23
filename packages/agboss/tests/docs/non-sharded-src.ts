@@ -1300,7 +1300,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "the experiment record's types and its stored schema (#1665): interfaces with no code, and the zod schema the stores read a stored document back through — a value of the wrong type is StoreError.UnreadableRecord there; no spend, lease or routing decision; covered by tests/experiments/experiment-store-units.test.ts and the experiment contract",
-    ["src/experiments/record.ts", "src/experiments/record-schema.ts"],
+    ["src/experiments/record.ts", "src/experiments/record-schema.ts", "src/experiments/errors.ts"],
   ),
   ...reviewed("a polyfill", ["src/polyfills/**"]),
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),

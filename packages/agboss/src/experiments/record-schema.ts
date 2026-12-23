@@ -58,6 +58,7 @@ export const ExperimentDoc = z.object({
   promotionMode: z.enum(PromotionMode).optional(),
   maxConcurrentShadows: number,
   maxDuration: duration.optional(),
+  ttl: duration.optional(),
   guardrails: Guardrails.optional(),
   criteria: Criteria.optional(),
   salt: z.string(),

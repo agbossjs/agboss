@@ -133,3 +133,7 @@ export const variantOfSubject = (
   salt: string,
   subjectKey: string,
 ): string => ring[slotOfSubject(salt, subjectKey)] ?? CONTROL;
+
+/** A point of `0..FULL_BPS - 1` a subject maps to for one variant, independent of every other variant: the mirror of a shadow is chosen by it. */
+export const unitOfSubject = (salt: string, variantId: string, subjectKey: string): number =>
+  wordOf(salt, "mirror", variantId, subjectKey) % FULL_BPS;
