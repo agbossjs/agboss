@@ -24,8 +24,10 @@ class FakeResponse extends EventEmitter {
     this.headersSent = true;
     return this;
   }
-  write(text: string): boolean {
-    this.lines.push(text);
+  write(bytes: unknown): boolean {
+    // a string that waits for the socket can wait for ever on Node 24 (#1252)
+    if (!Buffer.isBuffer(bytes)) throw new TypeError("a write that waits for drain is bytes");
+    this.lines.push(bytes.toString("utf8"));
     return this.lines.length !== this.blockedAt;
   }
   end(): void {

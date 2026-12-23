@@ -35,7 +35,7 @@ export const leaseMarksOf = (
   markedOf: (tree) => repository.markedOf(tree),
   requestPause: async (tree, request, transition) => {
     checkedInterruptMode("PauseExecutionOptions", request.mode);
-    await repository.requestPause(tree, request, transition);
+    return repository.requestPause(tree, request, transition);
   },
   unpause: (tree, transition) => repository.unpause(tree, transition),
   pauseOf: (tree) => repository.pauseOf(tree),

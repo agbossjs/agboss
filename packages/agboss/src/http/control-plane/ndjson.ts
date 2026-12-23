@@ -31,11 +31,15 @@ function drained(res: ServerResponse, clock: Clock): Promise<void> {
       if (error === undefined) resolve();
       else reject(error);
     };
-    const onDrain = (): void => done();
-    const onClose = (): void => done(new StreamAbandonedError());
+    const onDrain = (): void => {
+      done();
+    };
+    const onClose = (): void => {
+      done(new StreamAbandonedError());
+    };
     res.once("drain", onDrain);
     res.once("close", onClose);
-    stall.signal.addEventListener("abort", () => done(new StreamAbandonedError()), { once: true });
+    stall.signal.addEventListener("abort", onClose, { once: true });
   });
 }
 
@@ -49,7 +53,8 @@ export async function streamOf(
     if (res.destroyed) throw new StreamAbandonedError();
     if (!res.headersSent) res.writeHead(200, { "content-type": "application/x-ndjson" });
     const text = typeof line === "string" ? line : JSON.stringify(line);
-    if (!res.write(`${text}\n`)) await drained(res, clock);
+    // bytes, never a string: on Node 24 a long non-ASCII string may never drain (#1252)
+    if (!res.write(Buffer.from(`${text}\n`))) await drained(res, clock);
   };
   try {
     await produce(write);
@@ -60,7 +65,7 @@ export async function streamOf(
       res.destroy();
       return undefined;
     }
-    res.write(`${JSON.stringify({ kind: "error", code: "control.stream-failed" })}\n`);
+    res.write(Buffer.from(`${JSON.stringify({ kind: "error", code: "control.stream-failed" })}\n`));
   }
   if (!res.headersSent) res.writeHead(200, { "content-type": "application/x-ndjson" });
   res.end();
