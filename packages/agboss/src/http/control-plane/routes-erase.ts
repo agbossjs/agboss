@@ -55,7 +55,7 @@ async function erase(context: RouteContext): Promise<unknown> {
   );
   if (flagField(body, "streamProvenance") !== true)
     return context.app.eraseData(selection, options);
-  return streamOf(context.res, (write) =>
+  return streamOf(context.res, context.clock, (write) =>
     context.app
       .eraseData(selection, {
         ...options,

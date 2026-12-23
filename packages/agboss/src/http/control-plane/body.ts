@@ -25,12 +25,22 @@ async function textOf(req: IncomingMessage, max: number): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** The body as an object with at most `keys`; an absent body is `{}`. */
+/** Whether the request says its body is JSON: `application/json`, with any parameters. A cross-site form cannot say it without a preflight. */
+const isJson = (req: IncomingMessage): boolean =>
+  /^application\/json\s*(;|$)/iu.test(req.headers["content-type"] ?? "");
+
+/** The body as an object with at most `keys`; an absent body is `{}`. A request that does not say it is JSON is `415`. */
 export async function bodyOf(
   req: IncomingMessage,
   max: number,
   keys: readonly string[],
 ): Promise<Readonly<Record<string, unknown>>> {
+  if (!isJson(req))
+    throw new ControlPlaneRefusal(
+      415,
+      "control.content-type",
+      "the request body is application/json",
+    );
   const text = await textOf(req, max);
   if (text === "") return {};
   let parsed: unknown;

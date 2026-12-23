@@ -14,7 +14,7 @@ import type { ControlPlaneHttpOptions } from "./options.js";
 import { checkedRateLimit, TokenBuckets } from "./rate-limit.js";
 import { sendData, sendError } from "./refusal.js";
 import { matched, type Route } from "./route-types.js";
-import { audited } from "./audit.js";
+import { audited, pseudonymizer } from "./audit.js";
 import { ERASE_ROUTES } from "./routes-erase.js";
 import { EXECUTION_CHANGE_ROUTES } from "./routes-executions-change.js";
 import { HOLD_ROUTES } from "./routes-holds.js";
@@ -89,6 +89,9 @@ interface Serving {
   readonly base: string;
   readonly log: FrameworkLog;
   readonly maxBody: number;
+  readonly clock: Clock;
+  /** What an erasure's audit entry names of the operator, in place of its id. */
+  readonly pseudonymOf: (tenantId: string, actorId: string) => string;
 }
 
 async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -122,8 +125,9 @@ async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Pro
     params,
     query: target.query,
     maxBody: s.maxBody,
+    clock: s.clock,
   };
-  if (route.audit !== undefined) audited(s.log, route, context, requestId);
+  if (route.audit !== undefined) audited(s.log, route, context, requestId, s.pseudonymOf);
   requireCapability(context, route.capability);
   const data = await route.handle(context);
   if (data !== undefined) sendData(res, data);
@@ -148,6 +152,8 @@ export function controlPlaneHttpListener(
       ...ERASE_ROUTES,
     ],
     maxBody: options.maxBodySize ?? kilobytes(256),
+    clock,
+    pseudonymOf: pseudonymizer(options),
     log: frameworkLogOf(app.resolve(Logger), clock),
     admission: {
       authenticator: authenticatorOf(app, options.authenticator),

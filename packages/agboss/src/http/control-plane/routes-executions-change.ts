@@ -24,8 +24,14 @@ async function feedback(context: RouteContext): Promise<unknown> {
     "comment",
     "outcome",
   ]);
+  // the feedback names who gave it: the principal, as a tag the record keeps beside the others (a tags that is no list is the application's to refuse)
+  const given = body.tags;
+  const tags =
+    given === undefined || Array.isArray(given)
+      ? [...((given as unknown[] | undefined) ?? []), `operator:${context.principal.actor.id}`]
+      : given;
   const request = Object.fromEntries(
-    Object.entries({ ...body, tenantId, executionId: context.params.id }).filter(
+    Object.entries({ ...body, tags, tenantId, executionId: context.params.id }).filter(
       ([, value]) => value !== undefined,
     ),
   );
@@ -67,7 +73,7 @@ async function exportRecords(context: RouteContext): Promise<unknown> {
     includeRunning: flagField(body, "includeRunning") === true,
     ...(workflow === undefined ? {} : { workflow }),
   };
-  return streamOf(context.res, async (write) => {
+  return streamOf(context.res, context.clock, async (write) => {
     for await (const record of historyRecordsOf(history, query))
       await write(exportedRecordLine(record));
   });

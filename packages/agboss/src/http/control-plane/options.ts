@@ -1,4 +1,5 @@
 import type { IncomingMessage } from "node:http";
+import type { SecretRef } from "../../environments/env-ref.js";
 import type { Class } from "../../components/injection.js";
 import type { Bytes } from "../../units/index.js";
 import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
@@ -23,6 +24,14 @@ export interface ControlPlaneHttpOptions {
    * every caller has the proxy's, so name the one your trusted proxy sets (its `X-Forwarded-For`, parsed as you trust it).
    */
   readonly clientAddress?: ((req: IncomingMessage) => string) | undefined;
+  /**
+   * The key an erasure's audit entry names the operator by: a pseudonym of `(tenant, actor id)`, never the id — what a
+   * request may ask the system to forget. A `secret("…")` read at the start; without one a key made at the start is
+   * used, so entries correlate within one process only.
+   */
+  readonly auditKey?: SecretRef | undefined;
+  /** Where `auditKey` is read; the process's by default. */
+  readonly env?: NodeJS.ProcessEnv | undefined;
   /** Told of an error the listener or the authenticator hit, with the request: its text never goes on the wire. */
   readonly onError?: ((error: unknown, req: IncomingMessage) => void) | undefined;
 }

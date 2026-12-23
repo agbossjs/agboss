@@ -6,17 +6,17 @@ import type { Route, RouteContext } from "./route-types.js";
 
 /** The routes that act on a pause (#1626): answer, reassign, change its deadline. The actor is the principal's. */
 
-/** The caller of a pause change: the thread's owner the operator names, else the principal as the channel's side. */
-const callerOf = (context: RouteContext, tenantId: string, ownerId: string | undefined) =>
-  ownerId === undefined ? { tenantId, actor: context.principal.actor } : { tenantId, ownerId };
+/**
+ * The caller of a pause change: always the principal, as the channel's side. A request never names an `ownerId`: an
+ * owner's pause answered "as its owner" would record the end user, not the operator who did it — fail closed.
+ */
+const callerOf = (context: RouteContext, tenantId: string) => ({
+  tenantId,
+  actor: context.principal.actor,
+});
 
 async function answer(context: RouteContext): Promise<unknown> {
-  const { body, tenantId } = await changeOf(context, [
-    "decision",
-    "reply",
-    "ownerId",
-    "includeRecord",
-  ]);
+  const { body, tenantId } = await changeOf(context, ["decision", "reply", "includeRecord"]);
   const pauseId = context.params.pauseId as string;
   if ((body.decision === undefined) === (body.reply === undefined))
     throw new ControlPlaneRefusal(
@@ -30,7 +30,7 @@ async function answer(context: RouteContext): Promise<unknown> {
       : { pauseId, decision: body.decision };
   const includeRecord = flagField(body, "includeRecord");
   return context.app.resume(request, {
-    ...callerOf(context, tenantId, textField(body, "ownerId")),
+    ...callerOf(context, tenantId),
     ...(includeRecord === undefined ? {} : { includeRecord }),
   });
 }
@@ -47,7 +47,6 @@ async function reassign(context: RouteContext): Promise<unknown> {
     "timeout",
     "reason",
     "dryRun",
-    "ownerId",
   ]);
   const pauseId = context.params.pauseId as string;
   const { assignees, timeout } = {
@@ -69,20 +68,11 @@ async function reassign(context: RouteContext): Promise<unknown> {
     }).filter(([, value]) => value !== undefined),
   );
   if (flagField(body, "dryRun") === true) return pauseDryRun(context.app, pauseId, tenantId, asked);
-  return context.app.reassignPause(
-    { pauseId, ...asked },
-    callerOf(context, tenantId, textField(body, "ownerId")),
-  );
+  return context.app.reassignPause({ pauseId, ...asked }, callerOf(context, tenantId));
 }
 
 async function timeout(context: RouteContext): Promise<unknown> {
-  const { body, tenantId } = await changeOf(context, [
-    "timeout",
-    "clear",
-    "reason",
-    "dryRun",
-    "ownerId",
-  ]);
+  const { body, tenantId } = await changeOf(context, ["timeout", "clear", "reason", "dryRun"]);
   const pauseId = context.params.pauseId as string;
   const clear = flagField(body, "clear") === true;
   if (clear === (body.timeout !== undefined))
@@ -97,10 +87,7 @@ async function timeout(context: RouteContext): Promise<unknown> {
     ...(reason === undefined ? {} : { reason }),
   };
   if (flagField(body, "dryRun") === true) return pauseDryRun(context.app, pauseId, tenantId, asked);
-  return context.app.setPauseTimeout(
-    { pauseId, ...asked },
-    callerOf(context, tenantId, textField(body, "ownerId")),
-  );
+  return context.app.setPauseTimeout({ pauseId, ...asked }, callerOf(context, tenantId));
 }
 
 export const PAUSE_ROUTES: readonly Route[] = [
