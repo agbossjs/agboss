@@ -184,6 +184,42 @@ describe("#633: the child's entries and its mark", () => {
 });
 
 describe("#633: where the child's undo runs", () => {
+  it("#1713: with no state of the child, its undo reads with no run facts (a sensitive context then refuses)", async () => {
+    const { site } = siteOf({ keys: { correlationKey: "pii-key", fingerprintKeys: {} } });
+
+    await unwoundChild(site, new Error("x"));
+
+    expect(unwindAsked().undoSiteOf(ofChild("x")).run).toStrictEqual({});
+  });
+
+  it("#1713: with its state, the child's contexts, key and tokens", async () => {
+    const { site } = siteOf({ keys: { correlationKey: "pii-key", fingerprintKeys: {} } });
+    const contexts = { tag: "contexts" };
+    const piiTokens = { "<email:1>": "a@b.c" };
+    const state = { contexts, piiKey: "own-key", piiTokens };
+
+    await unwoundChild({ ...site, state } as never, new Error("x"));
+
+    expect(unwindAsked().undoSiteOf(ofChild("x")).run).toStrictEqual({
+      contexts,
+      piiKey: "own-key",
+      piiTokens,
+    });
+  });
+
+  it("#1713: a state with no key of its own: the run's correlation key", async () => {
+    const { site } = siteOf({ keys: { correlationKey: "pii-key", fingerprintKeys: {} } });
+    const state = { contexts: undefined, piiKey: undefined, piiTokens: undefined };
+
+    await unwoundChild({ ...site, state } as never, new Error("x"));
+
+    expect(unwindAsked().undoSiteOf(ofChild("x")).run).toStrictEqual({
+      contexts: undefined,
+      piiKey: "pii-key",
+      piiTokens: undefined,
+    });
+  });
+
   it("its own facts — and its place in the tree and its parent's lease when it has them", async () => {
     const lease = { scopeKey: "acme:root-1" };
     const parent = { execution: {} };

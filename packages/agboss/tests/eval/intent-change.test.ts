@@ -207,9 +207,9 @@ describe("what an intent change covers", () => {
 });
 
 describe("what an intent change covers by node and by case (#1589)", () => {
-  const base = read(TEXT);
+  // read inside a test, never while the file is collected: a mutant that rejects TEXT then fails a test
   const scoped = (more: Record<string, readonly string[]>) => ({
-    ...base,
+    ...read(TEXT),
     scope: { cohorts: ["*"], ...more },
   });
   const caseOf = (id: string, nodes?: readonly string[]) => ({

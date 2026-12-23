@@ -15,6 +15,7 @@ import { compensationsOfVisit } from "../compensation.js";
 import type { CompensationParts } from "./compensation/registry.js";
 import type { Class } from "../../components/injection.js";
 import type { GraphDeps } from "../../graph/deps.js";
+import type { PiiRuntime } from "../../pii/runtime.js";
 import type { StepEntries } from "./step-entries.js";
 import type { Milliseconds } from "../../units/index.js";
 import type { RuntimeProvenance } from "./provenance.js";
@@ -61,6 +62,8 @@ export interface VisitDeps extends StepFrameDeps {
   readonly childDepsOf?: ((workflow: Class) => GraphDeps<string> | undefined) | undefined;
   /** Where a missing required input is asked of a person (#1571); absent: the tree is held at once. */
   readonly missingInput?: MissingInputAsk | undefined;
+  /** The workflow's PII runtime (#1713): what an undo's DecisionModel / Embeddings read through. */
+  readonly pii?: PiiRuntime | undefined;
 }
 
 /** A visit that succeeded: its bookkeeping, its way out and what its write did to the scope. */

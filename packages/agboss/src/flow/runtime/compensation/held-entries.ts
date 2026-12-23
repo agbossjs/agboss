@@ -234,5 +234,12 @@ export function heldUndoSiteOf(
   });
   if (own === undefined) return { ...holder, execution };
   const graph = { graph: own.graph, container: own.container };
-  return { ...holder, ...graph, components: joinKeysOf(own).components, execution };
+  return {
+    ...holder,
+    ...graph,
+    components: joinKeysOf(own).components,
+    execution,
+    // #1713: the undo action is that workflow's: its policies
+    pii: own.pii,
+  };
 }
