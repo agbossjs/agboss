@@ -38,7 +38,7 @@ describe("#1471: the erasure surface of the call stores", () => {
       applicationOn(path),
     );
     const report = await queue.eraseData(target);
-    expect(report.erased).toEqual({ child_execution_queue: 0 });
+    expect(report.erased).toEqual({ child_execution_queue: 0, tenant_queue_state: 0 });
     expect(await queue.scrubStorage()).toEqual({ file: connection.path, isClean: true });
   });
 });
