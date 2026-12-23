@@ -1,15 +1,18 @@
+import { currentShadowRun, type ShadowRun } from "../../experiments/shadow-run.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import { waitOf } from "../../infrastructure/clock.js";
 import type {
   RateLimitLease,
   RateLimitRepository,
 } from "../../infrastructure/rate-limit.repository.js";
-import { minutes, seconds, type Milliseconds } from "../../units/index.js";
+import { seconds, type Milliseconds } from "../../units/index.js";
 import type { RateLimitPolicy } from "../policies/rate-limit-policy.js";
 import { concurrencyAt, halvedAt, type ConcurrencyLevel } from "./concurrency-level.js";
-import { heldPass, SLOT_LEASE, type GatePass, type PassRelease } from "./gate-pass.js";
+import { heldPass, type GatePass, type PassRelease } from "./gate-pass.js";
 import { waitInQueue, type GateTicket, type Waiter } from "./gate-waiter.js";
 import { TenantFairQueue } from "./tenant-fair-queue.js";
+import { sharedRoomFor, WINDOW, type CapKeys, type SharedCaps } from "./shared-room.js";
+import { shadowPassOf } from "./shadow-shed.js";
 import type { ModelMeters } from "../../metrics/call-meters.js";
 
 /**
@@ -29,14 +32,6 @@ export interface ProviderGateOptions {
   readonly meters?: () => ModelMeters | undefined;
 }
 
-type Room =
-  { readonly kind: "granted"; readonly lease?: RateLimitLease } | { readonly kind: "full" };
-
-const FULL: Room = { kind: "full" };
-
-const granted = (lease: RateLimitLease | undefined): Room =>
-  lease === undefined ? { kind: "granted" } : { kind: "granted", lease };
-const WINDOW = minutes(1);
 /** How often room held elsewhere (another instance's slots, a full window) is asked for again. */
 const POLL = seconds(0.25);
 
@@ -49,8 +44,11 @@ export class ProviderGate {
   #pauseEnd = 0;
   #pumping = false;
   #again = false;
+  /** Whether the last look found no room for a call that waits. */
+  #isFull = false;
   #wake: AbortController | undefined;
-  readonly #keys: Readonly<Record<"slots" | "calls" | "tokens" | "cooldown", string>>;
+  readonly #keys: CapKeys;
+  readonly #caps: SharedCaps;
 
   /** A tenant's slots per round under the policy's `TenantWeighted`; none for any other strategy. */
   get tenantWeight(): RateLimitPolicy["tenantWeight"] {
@@ -66,10 +64,13 @@ export class ProviderGate {
       tokens: `${provider}:tokens-per-minute`,
       cooldown: `${provider}:cooldown`,
     };
+    this.#caps = { rateLimits: options.rateLimits, policy: options.policy, keys: this.#keys };
   }
 
   /** Waits for room; the ticket's signal ends the wait with its reason (`app.cancel`, a timeout). */
   async enter(ticket: GateTicket): Promise<GatePass> {
+    const shadow = currentShadowRun();
+    if (shadow !== undefined) return this.#enterShadow(ticket.tenantId, shadow);
     const { clock, provider, meters } = this.options;
     const enteredAt = clock.monotonicNow();
     const pass = await waitInQueue(this.#queue, ticket, () => {
@@ -78,6 +79,14 @@ export class ProviderGate {
     // a call that was let in: how long it waited (one cancelled or failed in the queue was never admitted)
     meters?.()?.queueWait(provider, Math.max(0, clock.monotonicNow() - enteredAt) / 1000);
     return pass;
+  }
+
+  /** A call of a shadow run (#1665): let in at once while the provider has room to spare, else shed — it never waits. */
+  #enterShadow(tenantId: string, run: ShadowRun): Promise<GatePass> {
+    const { provider } = this.options;
+    const taken = { isFull: this.#isFull, inFlight: this.#total, allowed: this.allowedNow() };
+    const room = { ...this.#caps, ...taken };
+    return shadowPassOf(run, provider, room, (lease) => this.#held(tenantId, lease));
   }
 
   /** The calls waiting in this instance's queue for room now (#1612). */
@@ -142,17 +151,20 @@ export class ProviderGate {
   async #grant(): Promise<void> {
     for (;;) {
       const waiter = this.#queue.peek(this.#inFlightOf);
-      if (waiter === undefined || this.#total >= this.allowedNow()) {
+      this.#isFull = waiter !== undefined && this.#total >= this.allowedNow();
+      if (waiter === undefined || this.#isFull) {
         this.#stopWaking();
         return; // nobody waits, or a release here pumps again
       }
       const pausedUntil = await this.options.rateLimits.pausedUntil(this.#keys.cooldown);
       if (pausedUntil !== undefined) {
+        this.#isFull = true;
         this.#wakeAfter(pausedUntil.getTime() - this.options.clock.now().getTime());
         return;
       }
-      const room = await this.#roomFor(waiter);
+      const room = await sharedRoomFor(this.#caps, waiter);
       if (room.kind === "full") {
+        this.#isFull = true;
         this.#wakeAfter(POLL);
         return;
       }
@@ -164,48 +176,18 @@ export class ProviderGate {
     }
   }
 
-  /** The shared caps for one call: tokens used below the limit, a free slot, a call left. */
-  async #roomFor(waiter: Waiter): Promise<Room> {
-    if (!(await this.#tokensLeft())) return FULL;
-    const slot = await this.#slot();
-    if (slot.kind === "full") return FULL;
-    if (waiter.isSettled() || (await this.#callCounted())) return slot;
-    if (slot.lease !== undefined) await this.options.rateLimits.release(slot.lease);
-    return FULL;
-  }
-
-  /** `perMinute.tokens`: whether the window's used tokens are below the limit (or none is set). */
-  async #tokensLeft(): Promise<boolean> {
-    const { tokens } = this.options.policy.perMinute;
-    if (tokens === undefined) return true;
-    const used = await this.options.rateLimits.addToWindow(this.#keys.tokens, 0, WINDOW);
-    return (used ?? 0) < tokens;
-  }
-
-  /** A `maxConcurrentCalls` slot (no lease without that limit); full while every slot is taken. */
-  async #slot(): Promise<Room> {
-    const max = this.options.policy.maxConcurrentCalls;
-    if (max === undefined) return granted(undefined);
-    const lease = await this.options.rateLimits.acquire(this.#keys.slots, max, SLOT_LEASE);
-    return lease === undefined ? FULL : granted(lease);
-  }
-
-  /** `perMinute.calls`: the call counted in the window, or `false` when the window is full. */
-  async #callCounted(): Promise<boolean> {
-    const { calls } = this.options.policy.perMinute;
-    if (calls === undefined) return true;
-    return (
-      (await this.options.rateLimits.addToWindow(this.#keys.calls, 1, WINDOW, calls)) !== undefined
-    );
-  }
-
   #admit(waiter: Waiter, lease: RateLimitLease | undefined): void {
     this.#queue.take(waiter);
+    waiter.admit(this.#held(waiter.tenantId, lease));
+  }
+
+  /** The pass of a call let in: counted in flight until it is released. */
+  #held(tenantId: string, lease: RateLimitLease | undefined): GatePass {
     this.#total += 1;
-    this.#inFlight.set(waiter.tenantId, this.#inFlightOf(waiter.tenantId) + 1);
+    this.#inFlight.set(tenantId, this.#inFlightOf(tenantId) + 1);
     const { rateLimits, clock } = this.options;
     const onRelease = (release: PassRelease): Promise<void> => this.#released(release);
-    waiter.admit(heldPass({ rateLimits, clock, onRelease }, lease, waiter.tenantId));
+    return heldPass({ rateLimits, clock, onRelease }, lease, tenantId);
   }
 
   async #released({ tenantId, tokens }: PassRelease): Promise<void> {

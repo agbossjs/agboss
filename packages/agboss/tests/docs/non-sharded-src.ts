@@ -23,6 +23,15 @@ const expandBraces = (glob: string): string[] => {
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
+    "the seams of the online experiments' wiring (#1665): `root-routing.ts` is types only; `remembered-experiments.ts` is a WeakMap set once by the builder and read by tests and operators' calls; `instance-base.ts` is the instance builder's own assembly (stores, log, observers, build), and `instance-surface.ts` what its app is composed from, both moved out of `create-app.ts` as they were so a candidate profile's set can run on it. No lease, spend or fence decision is made in them; the decisions are in the shard `experiments`. Pinned by tests/experiments/profile-split.test.ts and shadow-mirror.test.ts",
+    [
+      "src/app/root-routing.ts",
+      "src/application/remembered-experiments.ts",
+      "src/application/instance-base.ts",
+      "src/application/instance-surface.ts",
+    ],
+  ),
+  ...reviewed(
     "the rescore of a run artifact by the judges that changed (#871, decisions 96 and 107): `rescore-report.ts` replaces a changed judge's checks and recomputes the run, the case and the summary with the existing `caseReportOf` / `summaryOf` (all or nothing: a run without `judged` or a verdict nobody could give leaves no report), `rescorer.ts` takes each verdict from the replay session (`judgeThroughReplay`, mutated by the shard `replay`) or, only when allowed, from the judge's model through `runJudgeCheck`, metered by the run's own `SpendMeter`; `judged-snapshot.ts` is the masked, JSON-plain record of what a judge was shown and its reader. No agent runs, no lease, fence or cancel is touched; every path is pinned by tests/eval/rescore-report.test.ts and the `#871` block of tests/eval/eval-run.test.ts. A mutation shard `rescore` is a follow-up",
     [
       "src/eval/rescore/rescore-report.ts",
@@ -1189,6 +1198,9 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/metrics/metric-catalog.ts",
     // #1552: the shape of a metric and its builders, and the hold policy's metrics, split out for the line limit
     "src/metrics/metric-spec.ts",
+    "src/metrics/metric-catalog-experiments.ts",
+    "src/metrics/own-counters.ts",
+    "src/application/metered-notices.ts",
     "src/metrics/metric-catalog-holds.ts",
     "src/metrics/metric-catalog-roots.ts",
   ]),

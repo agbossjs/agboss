@@ -23,7 +23,7 @@ function gateOf(): Gate {
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 function rig(open: ReadonlySet<string> | undefined = new Set()) {
-  const state = { open };
+  const state: { open: ReadonlySet<string> | undefined } = { open };
   const looks: (() => void)[] = [];
   const source = {
     check: vi.fn((_profile: string) => Promise.resolve()),

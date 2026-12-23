@@ -1,3 +1,4 @@
+import { SHADOW_LEASE } from "../queued-shadow.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import {
   ExecutionRecordStatus,
@@ -50,6 +51,14 @@ async function settledIfAbandoned(
   const { claimedAt } = row;
   if (claimedAt === undefined || claimedAt.getTime() > cutoff) return;
   if (running.has(treeKeyOf(row.tenantId, row.executionId))) return;
+  if (row.isShadowDryRun === true) {
+    // a shadow (#1665) keeps no record, so another instance may be at it: only past its lease is its worker gone, and then it is over
+    if (claimedAt.getTime() <= parts.clock.now().getTime() - SHADOW_LEASE)
+      await parts.queue.completeIfClaimed(
+        ...([row.tenantId, row.executionId, claimedAt, ExecutionRecordStatus.Failed] as const),
+      );
+    return;
+  }
   const record = await parts.records.findByTenantIdAndRunId(row.tenantId, row.executionId);
   if (record === undefined || record.status === QUEUED) {
     await parts.queue.requeueIfClaimed(row.tenantId, row.executionId, claimedAt);

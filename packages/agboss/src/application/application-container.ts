@@ -19,8 +19,7 @@ import {
   clockEntriesOf,
   StoreClock,
 } from "../infrastructure/clock.js";
-import { IN_MEMORY_DATABASE } from "../infrastructure/in-memory-database.js";
-import { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
+import { IN_MEMORY_DATABASE, InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import { OutboundMasking } from "../app/outbound-masking.js";
 import { ComponentOptions } from "../components/component-options.js";
 import {

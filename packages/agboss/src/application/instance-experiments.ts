@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BuiltApp } from "../app/create-app.js";
-import type { RootRouting } from "../app/root-routing.js";
-import { ExperimentRouter } from "../experiments/experiment-router.js";
+import type { RootRouting, RootTarget } from "../app/root-routing.js";
+import { ExperimentRouter, type RoutedSubject } from "../experiments/experiment-router.js";
 import { ExperimentService } from "../experiments/experiment-service.js";
 import { CandidateSets } from "../experiments/candidate-sets.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
@@ -17,6 +17,10 @@ import {
 } from "./candidate-application.js";
 import type { BuiltApplication } from "./create-app.js";
 import { openProfilesOf } from "./experiment-profiles.js";
+import type { AnyTenantApp } from "../app/types.js";
+import type { ShadowDropReason } from "../experiments/shadow-run.js";
+import { shadowDispatcherOf, type ShadowDispatcher } from "./shadow-dispatcher.js";
+import { shadowRunnerOf } from "./shadow-runner.js";
 import { rememberExperiments } from "./remembered-experiments.js";
 import { routedWorkflows, treeProfilesOf, type TreeProfiles } from "./variant-routing.js";
 
@@ -65,6 +69,65 @@ function candidateSetsOf(
   });
 }
 
+/** What a new root runs on: the variant its experiment sends it to. */
+async function targetOf(
+  router: ExperimentRouter,
+  log: FrameworkLog,
+  subject: RoutedSubject,
+): Promise<RootTarget> {
+  try {
+    const assigned = await router.assign(subject);
+    if (assigned === undefined) return {};
+    const { experimentId, variantId, profile, buildId } = assigned;
+    return { experimentId, variantId, targetProfile: profile, targetBuildId: buildId };
+  } catch (error) {
+    // an experiment never stops the traffic it is of
+    log.warn(
+      "experiment.not-routed",
+      `the experiments of ${subject.workflow} could not be read, the root runs on control: ${messageOf(error)}`,
+      { executionId: subject.executionId, tenantId: subject.tenantId },
+    );
+    return {};
+  }
+}
+
+/** The service that changes the experiments of the instance's stores: a profile is checked before anything is written. */
+function serviceOf(
+  host: ExperimentHost,
+  sets: CandidateSets<BuiltApplication>,
+  now: () => Date,
+): ExperimentService {
+  const { infrastructure } = host.base.pii;
+  return new ExperimentService({
+    repository: infrastructure.experiments,
+    now,
+    newId: () => randomUUID(),
+    release: (experimentId, variantId) =>
+      infrastructure.rootQueue.releasePinnedBuildForExperiment(experimentId, variantId),
+    validateProfiles: (profiles) => sets.validate(profiles),
+    ttl: host.assembled.experimentRetention,
+  });
+}
+
+/** The sets' part of the instance's stop. */
+const stopOf = (
+  sets: CandidateSets<BuiltApplication>,
+  dispatcher: ShadowDispatcher,
+): Pick<InstanceExperiments, "close" | "interrupt"> => ({
+  close: async (deadline) => {
+    await dispatcher.settled();
+    const refused = sets.each((set) => {
+      for (const workflow of set.workflows) workflow.refuse(deadline);
+    });
+    await Promise.all([refused, sets.close()]);
+  },
+  interrupt: (reason) => {
+    void sets.each((set) => {
+      for (const workflow of set.workflows) workflow.interrupt(reason);
+    });
+  },
+});
+
 /** The experiments of the instance `host` is. */
 export function instanceExperimentsOf(host: ExperimentHost): InstanceExperiments {
   const { infrastructure, log } = host.base.pii;
@@ -73,52 +136,33 @@ export function instanceExperimentsOf(host: ExperimentHost): InstanceExperiments
   const repository = infrastructure.experiments;
   const sets = candidateSetsOf(host, infrastructure, log);
   const router = new ExperimentRouter({ repository, now });
-  const service = new ExperimentService({
-    repository,
-    now,
-    newId: () => randomUUID(),
-    release: (experimentId, variantId) =>
-      infrastructure.rootQueue.releasePinnedBuildForExperiment(experimentId, variantId),
-    validateProfiles: (profiles) => sets.validate(profiles),
-    ttl: host.assembled.experimentRetention,
+  const service = serviceOf(host, sets, now);
+  const onDropped = (reason: ShadowDropReason): void =>
+    host.base.observed.onShadowDropped?.(reason);
+  const dispatcher = shadowDispatcherOf({ router, infrastructure, log, onDropped });
+  let own: AnyTenantApp | undefined;
+  const shadow = shadowRunnerOf({
+    ...{ infrastructure, log, onDropped },
+    onVariant: async ({ targetProfile: profile }, work) => {
+      if (profile !== undefined) return sets.use(profile, (set) => work(set.app));
+      if (own === undefined) throw new Error("the instance is not built yet");
+      return work(own);
+    },
   });
-  const trees = treeProfilesOf({ infrastructure, sets, log });
+  const trees = treeProfilesOf({ infrastructure, sets, log, shadow });
   const experiments: InstanceExperiments = {
     service,
     candidates: sets,
-    targetOf: async (subject) => {
-      try {
-        const assigned = await router.assign(subject);
-        if (assigned === undefined) return {};
-        const { experimentId, variantId, profile, buildId } = assigned;
-        return { experimentId, variantId, targetProfile: profile, targetBuildId: buildId };
-      } catch (error) {
-        // an experiment never stops the traffic it is of
-        log.warn(
-          "experiment.not-routed",
-          `the experiments of ${subject.workflow} could not be read, the root runs on control: ${messageOf(error)}`,
-          { executionId: subject.executionId, tenantId: subject.tenantId },
-        );
-        return {};
-      }
-    },
+    targetOf: (subject) => targetOf(router, log, subject),
+    mirrored: dispatcher.mirrored,
     onPauseOf: trees.onPauseOf,
     onTreeRegistry: trees.onTreeRegistry,
     routed: (workflows) => routedWorkflows(workflows, trees),
     bind: ({ app }) => {
+      own = app;
       rememberExperiments(app, () => experiments);
     },
-    close: async (deadline) => {
-      const refused = sets.each((set) => {
-        for (const workflow of set.workflows) workflow.refuse(deadline);
-      });
-      await Promise.all([refused, sets.close()]);
-    },
-    interrupt: (reason) => {
-      void sets.each((set) => {
-        for (const workflow of set.workflows) workflow.interrupt(reason);
-      });
-    },
+    ...stopOf(sets, dispatcher),
   };
   return experiments;
 }

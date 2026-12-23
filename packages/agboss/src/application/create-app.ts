@@ -20,19 +20,17 @@ export type { InstanceSeams } from "./instance-seams.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { attachedBudgetsOf, budgetsOfApplication } from "../budgets/budget-rules.js";
 import type { BudgetListing } from "../app/app-deps.js";
-import { attachChannelInbound } from "../metrics/channel-metrics.js";
 import { withExecutionControl as byId } from "../app/tree-control.js";
 import type { ApplicationClass } from "./types.js";
 import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type * as StartWorkflows from "./start-workflows.js";
-import { surfaceOf } from "./instance-workers.js";
+import { attachInbound, experimentsOf, surfaceOf } from "./instance-surface.js";
 import { buildOf } from "./instance-build.js";
 import { withBuild } from "./instance-own-build.js";
 import { dutiesOf } from "./canary.js";
-import { instanceBaseOf } from "./instance-base.js";
-import type * as InstanceExperiments from "./instance-experiments.js";
+import { lentOrOwnBase } from "./instance-base.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -67,12 +65,6 @@ const startWorkflows = async (
   ...args: Parameters<typeof StartWorkflows.startWorkflows>
 ): ReturnType<typeof StartWorkflows.startWorkflows> =>
   (await lazyLoad(import("./start-workflows.js"))).startWorkflows(...args);
-
-/** The instance's online experiments (#1665), loaded with the instance. */
-const experimentsOf = async (
-  host: InstanceExperiments.ExperimentHost,
-): Promise<InstanceExperiments.InstanceExperiments> =>
-  (await lazyLoad(import("./instance-experiments.js"))).instanceExperimentsOf(host);
 
 /** The budgets every workflow of the application counts against. */
 export const budgetsOf = (assembled: AssembledApplication): BudgetListing => {
@@ -174,11 +166,8 @@ async function builtOn(
   const sharedParts = { clock, contexts, processEnv, onCreate };
   const { shared, dryRun } = sharedOf(assembled, options, seams, sharedParts);
   const container: ContainerOptions = { ...options.container, application: shared };
-  const base =
-    host ??
-    (await instanceBaseOf(assembled, options, seams, {
-      ...{ ...sharedParts, shared, container, created },
-    }));
+  const baseSources = { ...sharedParts, shared, container, created };
+  const base = await lentOrOwnBase(assembled, options, seams, baseSources);
   const { instance, observed, own } = base;
   const { piiKey, mask, log, logs, infrastructure } = base.pii;
   const { observer, auditLog } = observed;
@@ -191,9 +180,8 @@ async function builtOn(
   );
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
   const keys = applicationIdempotencyKeysOf(assembled, processEnv, seams.idempotencyTestKeys);
-  const experiments = host
-    ? undefined
-    : await experimentsOf({ assembled, options, seams, base, build: buildApplication });
+  const sets = { assembled, options, seams, base, build: buildApplication };
+  const experiments = await experimentsOf(host, sets);
   const parts = { ...common, contexts, observer, piiKey, budgets: budgetsOf(assembled), ...keys };
   const workflows: BuiltApp[] = [];
   await startWorkflows(
@@ -209,9 +197,7 @@ async function builtOn(
   const rebuild = rebuilderOf(assembled, options, seams);
   const moved = experiments?.routed(workflows) ?? workflows;
   const app = byId(instanceAppOf(assembled, moved, surface), moved);
-  // `reportChannelInbound(app, …)` counts on this instance's meters (#1612)
-  if (host === undefined && observed.onChannelInbound !== undefined)
-    attachChannelInbound(app.app, observed.onChannelInbound);
+  attachInbound(app, host, observed);
   const built = { ...app, assembled, workflows: moved, rebuild };
   experiments?.bind(built);
   return built;

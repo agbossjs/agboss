@@ -1,3 +1,4 @@
+import { ALL_TURNS, byTime, lastOf, lastSeen, seenOf } from "./thread-turns.js";
 import type { Page } from "./page.js";
 import { ExecutionRecordRepository } from "../infrastructure/execution-record-contract.js";
 import type { ExecutionRecordStatusQuery } from "../infrastructure/execution-record-status-page.js";
@@ -23,16 +24,7 @@ import type {
  * is dropped with the run. Production never sees a write; the overlay never hides a production row.
  */
 
-/** Far above any thread's length: "all the turns of a thread" for a count. */
-const ALL_TURNS = 1_000_000;
-
 const threadKey = (tenantId: string, threadId: string): string => `${tenantId}\u0000${threadId}`;
-
-const byTime = (left: Turn, right: Turn): number => left.createdAt.localeCompare(right.createdAt);
-
-/** Turns of production then of the overlay, oldest first, the last `limit`. */
-const lastOf = (production: readonly Turn[], own: readonly Turn[], limit: number): Turn[] =>
-  [...production, ...own].sort(byTime).slice(-limit);
 
 /**
  * `ExecutionRecordRepository` for a dry run (#1620): the thread's rows come from production and from
@@ -139,7 +131,7 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
   }
 
   async lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]> {
-    const production = await this.production.lastTurns(tenantId, threadId, limit);
+    const production = await lastSeen(this.production, tenantId, threadId, limit);
     return lastOf(production, await this.overlay.lastTurns(tenantId, threadId, limit), limit);
   }
 
@@ -176,7 +168,9 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
   async uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]> {
     // a compaction in this run covers what production had: only the overlay's own turns follow it
     const covered = (await this.overlay.summaryCount(tenantId, threadId, memory)) > 0;
-    const production = covered ? [] : await this.production.uncovered(tenantId, threadId, memory);
+    const production = covered
+      ? []
+      : seenOf(await this.production.uncovered(tenantId, threadId, memory));
     return [...production, ...(await this.overlay.uncovered(tenantId, threadId, memory))].sort(
       byTime,
     );
@@ -185,14 +179,14 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
   async before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]> {
     const own = await this.overlay.byIds([turnId]);
     if (own.length === 0) return this.production.before(tenantId, threadId, turnId, limit);
-    const production = await this.production.lastTurns(tenantId, threadId, limit);
+    const production = await lastSeen(this.production, tenantId, threadId, limit);
     return lastOf(production, await this.overlay.before(tenantId, threadId, turnId, limit), limit);
   }
 
   async turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number> {
     const own = await this.overlay.byIds([turnId]);
     if (own.length === 0) return this.production.turnNumber(tenantId, threadId, turnId);
-    const before = await this.production.lastTurns(tenantId, threadId, ALL_TURNS);
+    const before = await lastSeen(this.production, tenantId, threadId, ALL_TURNS);
     return before.length + (await this.overlay.turnNumber(tenantId, threadId, turnId));
   }
 

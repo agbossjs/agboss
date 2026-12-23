@@ -6,7 +6,7 @@ import { erasedFencedOf } from "./cancel-fenced.js";
 import { checkedRequest, requestOf } from "./enqueue-checks.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import { queuedTurnOf } from "./queued-record.js";
-import { openedRoot, type OpenedRoot } from "./enqueue-row.js";
+import { openedRoot, payloadOf, type OpenedRoot } from "./enqueue-row.js";
 import type { EnqueuedExecution, EnqueueOptions } from "./enqueue-types.js";
 import type { WorkflowApp } from "./workflow-app.js";
 
@@ -110,5 +110,7 @@ export const enqueueOf =
       return refusedAnswer(outcome, root, call);
     }
     await recordedRoot(parts, root);
+    const { seal, codec } = parts.deps.steering;
+    parts.experiments?.mirrored({ row: root.row, payload: payloadOf(checked), seal, codec });
     return answerOf(outcome.row, false);
   };

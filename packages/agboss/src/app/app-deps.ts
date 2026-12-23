@@ -1,10 +1,9 @@
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
 import type { BudgetListing } from "./budget-listing.js";
-
 export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
-import type { RootRouting } from "./root-routing.js";
+import type { EnqueueParts } from "./enqueue-parts.js";
 import type { CreateAppOptions } from "./create-app-options.js";
 import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
@@ -59,7 +58,6 @@ import { ownNoticesOf } from "./own-notices.js";
 import { startedOwn } from "./own-start.js";
 import { historyKeeperOf, type ExecutionHistoryKeeper } from "./execution-history.js";
 import { piiFor } from "./pii-parts.js";
-
 import type { ApplicationPiiKey } from "../application/application-pii.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { StreamRecording } from "./stream-recording.js";
@@ -186,7 +184,7 @@ export interface BuildOptions extends AppDepsOptions {
  * when the application runs the lifecycle hooks itself (all its workflows' components at once), the
  * list its container's instances go into.
  */
-export interface WorkflowDepsParts {
+export interface WorkflowDepsParts extends Pick<EnqueueParts, "experiments"> {
   /** The instance's build (#1461), checked at start. */
   readonly build?: StartedBuild;
   readonly ownBuild?: OwnBuild;
@@ -223,8 +221,6 @@ export interface WorkflowDepsParts {
   readonly executionHistory?: Infrastructure["executionHistory"] | undefined;
   /** The instance's pause notices (#940): each workflow's seam is made with them; absent = none. */
   readonly notices?: PauseNoticeHub;
-  /** The instance's online experiments (#1665): absent = every root runs on control. */
-  readonly experiments?: RootRouting | undefined;
 }
 
 /**

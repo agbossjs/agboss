@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { currentShadowRun } from "../../experiments/shadow-run.js";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
 import { waitOf } from "../../infrastructure/clock.js";
 import type { Milliseconds } from "../../units/index.js";
@@ -6,6 +7,7 @@ import { ModelCallError, type CircuitBreaker } from "../circuit-breaker.js";
 import { ModelFailure } from "../model-failure.js";
 import { delayBefore, isRetried, longestWaitOf, type RetryPolicy } from "../retry-policy.js";
 import { attemptOnce, UnpreparedAttempt, type Attempt, type AttemptCarrier } from "./model-call.js";
+import { shadowCallOf, shedOf } from "./shadow-shed.js";
 import type { ProviderGate } from "./provider-gate.js";
 
 /**
@@ -104,6 +106,19 @@ async function tellBreakerOfAnswer<T>(
     await options.breaker?.recordSuccess();
 }
 
+/** A shadow run's 429 (#1665) sheds it: no retry, and the live queue is not slowed down — a live call meets the limit itself. */
+async function shedAtLimit<T>(
+  attempt: Attempt<T>,
+  provider: string,
+  carrier: AttemptCarrier<T>,
+): Promise<void> {
+  const shadow = currentShadowRun();
+  if (shadow === undefined || attempt.kind === "rejected") return;
+  if (attempt.failure !== ModelFailure.RateLimited) return;
+  if (attempt.kind === "answered") await carrier.drop(attempt.answer);
+  throw shedOf(shadow, provider, "rate_limit");
+}
+
 /** The end of attempt number `tries`: the breaker told, a 429 slowing the provider down. */
 async function outcomeOf<T>(
   attempt: Attempt<T>,
@@ -111,6 +126,7 @@ async function outcomeOf<T>(
   options: ResilienceOptions,
   carrier: AttemptCarrier<T>,
 ): Promise<AttemptOutcome<T>> {
+  await shedAtLimit(attempt, options.provider, carrier);
   // a request the provider refused itself: thrown as it is, never retried, the breaker not told
   if (attempt.kind === "rejected") throw attempt.error;
   if (attempt.kind === "answered" && attempt.failure === undefined) {
@@ -140,9 +156,13 @@ export async function runModelCall<T>(
     maxStreamDuration: options.maxStreamDuration,
     clock,
   };
+  const shadow = shadowCallOf(options.provider);
   // open, or half-open with every probe taken: the call is refused
   const admission = await options.breaker?.admit();
-  if (admission === "refused") throw circuitOpenError(options.provider);
+  if (admission === "refused")
+    throw shadow === undefined
+      ? circuitOpenError(options.provider)
+      : shedOf(shadow, options.provider, "circuit_open");
   // the breaker of a half-open probe: the one told when no attempt could be made
   const probed = admission === "probe" ? options.breaker : undefined;
   for (let tries = 1; ; tries++) {

@@ -582,13 +582,13 @@ decides what to show:
 | `totalUsd`, `calls`                    | the turn in total (`totalUsd` is `Usd`)                                                         |
 | `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `totalTokens` | the turn's tokens; `totalTokens` is input plus output, what a token budget counts |
 | `unknownCalls`                         | the [lost passes of unknown cost](#a-lost-pass-unknown-cost-853) (#853), outside every sum      |
-| `byCategory`                           | `agents`, `routing`, `guardrails`, `review`, `tools`, `memory`, `rag`, `files`, `pii`, `arbiters`, `pauses` — every key present |
+| `byCategory`                           | `agents`, `routing`, `guardrails`, `review`, `tools`, `memory`, `rag`, `files`, `pii`, `arbiters`, `pauses`, `shadow-experiment` — every key present |
 | `byModel`, `byCaller`                  | the same money by model and by caller                                                           |
 | `trace`                                | every call in order: caller, category, model, cost, how it was priced, tokens                   |
 
 Categories come from the caller: `tool:*` and `action:*` → tools, `memory:*` → memory, `rag:*` and `reranker:*` → rag, `pii:*` → pii,
 `files:*`, `file-redactor:*` and `file-transcriber:*` → files, `arbiter:*` → arbiters, `channel-interpreter:*` → pauses, `guardrail:*` → guardrails,
-`router:quality:*` and `judge:*` → review, other `router:*` → routing, an agent name → agents. A resumed (paused) run reports the whole
+`router:quality:*` and `judge:*` → review, other `router:*` → routing, an agent name → agents. What a shadow run of an online experiment spends (#1665) is `shadow-experiment` whoever its caller: it is metered in its variant's own ledger scope, stopped by the variant's `maxSpendUsd`, and never charged to a budget of the execution, the tenant or the application. A resumed (paused) run reports the whole
 run.
 
 The CLI and the chat print it every turn:

@@ -1,3 +1,4 @@
+import { lazyLoad } from "../infrastructure/clock.js";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildOptions } from "../app/app-deps.js";
 import { ExecutionRole } from "../app/execution-role.js";
@@ -77,7 +78,7 @@ const lentNotices = (hub: PauseNoticeHub): PauseNoticeHub => ({
 async function lentBaseOf(host: CandidateHost, candidate: AssembledApplication) {
   const { base } = host;
   const { pii, own, observed, instance } = base;
-  const { instancePartsOf } = await import("./instance-steps.js");
+  const { instancePartsOf } = await lazyLoad(import("./instance-steps.js"));
   const contexts = { application: { instanceId: instance.remoteChildren.instanceId } };
   const { clock } = pii.infrastructure;
   const fresh = await instancePartsOf(candidate, clock, pii.log, pii.infrastructure, contexts);

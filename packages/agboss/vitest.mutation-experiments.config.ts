@@ -16,6 +16,7 @@ export default defineConfig({
       "tests/infrastructure/store-conformance.{in-memory,sqlite}.test.ts",
       "tests/experiments/*.test.ts",
       "tests/application/canary-instance.test.ts",
+      "tests/models/shadow-shedding.test.ts",
     ],
   },
 });

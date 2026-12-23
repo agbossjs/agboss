@@ -22,6 +22,7 @@ export function dryRunShard() {
       "src/app/dry-run-json-schema.ts",
       "src/app/dry-run-answers.ts",
       "src/app/dry-run-stores.ts",
+      "src/app/thread-turns.ts",
       "src/app/dry-run-file-stores.ts",
       "src/components/dry-tool.ts",
       "src/flow/runtime/runners/dry-action.ts",

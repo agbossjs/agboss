@@ -9,6 +9,7 @@ import {
 } from "../langchain-adapter/models.js";
 import type { CallbackManagerForLLMRun, Runnable } from "../langchain-adapter/runnables.js";
 import type { AIMessageChunk, BaseMessage } from "../langchain-adapter/messages.js";
+import { currentShadowRun } from "../experiments/shadow-run.js";
 import { ModelCallError, type CircuitBreaker } from "./circuit-breaker.js";
 import type { ModelCost } from "./cost.js";
 import { isFailoverError } from "./failover-error.js";
@@ -73,9 +74,9 @@ export class FallbackChatModel extends BaseChatModel {
     super({});
   }
 
-  /** The primary's breaker is open: its calls are not tried. */
+  /** The primary's breaker is open: its calls are not tried — a shadow run's (#1665) is, and is shed there, never carried on. */
   async #isOpen(): Promise<boolean> {
-    return (await this.parts.breaker?.isOpen()) === true;
+    return currentShadowRun() === undefined && (await this.parts.breaker?.isOpen()) === true;
   }
 
   _llmType(): string {

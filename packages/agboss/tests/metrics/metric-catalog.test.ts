@@ -128,6 +128,7 @@ const DOCUMENTED = {
     "{action}",
     ["workflow", "reason", "action", "outcome"],
   ],
+  "agboss.instance.experiments.shadow_dropped": [MetricKind.Counter, "{execution}", ["reason"]],
   "agboss.instance.resume.skipped_newer_format": [MetricKind.Counter, "{execution}", []],
   "agboss.instance.models.calls": [
     MetricKind.Counter,

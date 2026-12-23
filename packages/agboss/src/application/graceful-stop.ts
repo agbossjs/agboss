@@ -20,13 +20,8 @@ import type { PauseTimers } from "./pause-timers.js";
 import { instanceTimersOf, type InstanceTimerParts } from "./instance-timers.js";
 import type { OwnBuild } from "../app/own-build.js";
 import type { ErasureResume } from "../infrastructure/execution-erasure.js";
-import {
-  continuesNothing,
-  workersOf,
-  idleLooks,
-  beatOnlyTimersOf,
-  type IsolatedParts,
-} from "./instance-workers.js";
+import { continuesNothing, workersOf, idleLooks, beatOnlyTimersOf } from "./instance-workers.js";
+import type { IsolatedParts } from "./instance-surface.js";
 import { ownTreesOnly } from "./canary.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
 import type { InstanceExperiments } from "./instance-experiments.js";

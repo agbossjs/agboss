@@ -2001,6 +2001,8 @@ waiting for `AnyWorker` children never deadlocks behind roots.
 - **Builds.** A worker claims a root only when its own build may start it (the gate of [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)).
 - **A2A.** On an `Ingress` instance `a2aHttpListener` queues each `A2AReply.Task` skill's task under the task's id and a follow-up through
   `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).
+- **A canary worker** (`createApp(App, { canary: true })` or `AGBOSS_CANARY=true`, #1665) claims only the roots pinned to its own build and
+  its sweep continues only the trees its build stamped last; the stable workers take none of them.
 - **Metrics.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` ([Metrics](Metrics)).
 - **The CLI.** `agboss run --enqueue` queues and exits; `agboss dev --role worker` runs a worker on the project's stores ([CLI](CLI)).
 

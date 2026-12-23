@@ -7,6 +7,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
+import type { RunShadow } from "./shadow-runner.js";
 import type { BuiltApplication } from "./create-app.js";
 
 /**
@@ -43,6 +44,8 @@ export interface TreeProfileParts {
   readonly infrastructure: Pick<Infrastructure, "rootQueue" | "pausedExecutions" | "experiments">;
   readonly sets: Pick<CandidateSets<BuiltApplication>, "use">;
   readonly log: FrameworkLog;
+  /** Runs a claimed shadow root. */
+  readonly shadow: RunShadow;
 }
 
 const LOCKED: QueuedRootEnd = { kind: "locked" };
@@ -77,8 +80,36 @@ async function released(
   await rootQueue.releasePinnedBuildForExperiment(experimentId, variantId);
 }
 
+/** A claimed row run: a shadow's as one, a variant's on its set — or put back while that cannot be built — any other on `one`. */
+async function ranRow(
+  parts: TreeProfileParts,
+  row: QueuedRootExecution,
+  one: BuiltApp,
+): ReturnType<BuiltApp["runQueued"]> {
+  if (row.isShadowDryRun === true) return parts.shadow(row, one);
+  const { targetProfile: profile, executionId, tenantId } = row;
+  if (profile === undefined) return one.runQueued(row);
+  if (await isAborted(parts, row)) {
+    await released(parts, row);
+    return undefined;
+  }
+  try {
+    return await parts.sets.use(profile, (set) =>
+      workflowNamed(set, one.deps.config.name).runQueued(row),
+    );
+  } catch (error) {
+    if (!(error instanceof CandidateUnavailableError)) throw error;
+    // never on control under the variant's name: the row waits, for this instance or another
+    parts.log.warn("experiment.profile-set", `root ${executionId} waits: ${error.message}`, {
+      executionId,
+      tenantId,
+    });
+    return LOCKED;
+  }
+}
+
 export function treeProfilesOf(parts: TreeProfileParts): TreeProfiles {
-  const { infrastructure, sets, log } = parts;
+  const { infrastructure, sets } = parts;
   const registries = new WeakMap<BuiltApplication, ChildRegistry>();
   const profileOf = async ({ tenantId, rootExecutionId }: TreeId): Promise<string | undefined> => {
     if (rootExecutionId === null) return undefined;
@@ -116,27 +147,7 @@ export function treeProfilesOf(parts: TreeProfileParts): TreeProfiles {
         return work(registry);
       });
     },
-    run: async (row, one) => {
-      const { targetProfile: profile, executionId, tenantId } = row;
-      if (profile === undefined) return one.runQueued(row);
-      if (await isAborted(parts, row)) {
-        await released(parts, row);
-        return undefined;
-      }
-      try {
-        return await sets.use(profile, (set) =>
-          workflowNamed(set, one.deps.config.name).runQueued(row),
-        );
-      } catch (error) {
-        if (!(error instanceof CandidateUnavailableError)) throw error;
-        // never on control under the variant's name: the row waits, for this instance or another
-        log.warn("experiment.profile-set", `root ${executionId} waits: ${error.message}`, {
-          executionId,
-          tenantId,
-        });
-        return LOCKED;
-      }
-    },
+    run: (row, one) => ranRow(parts, row, one),
   };
 }
 

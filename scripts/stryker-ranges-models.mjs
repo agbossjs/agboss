@@ -65,6 +65,7 @@ export function modelCallsShard() {
       "src/models/calls/model-call.ts",
       "src/models/calls/per-attempt.ts",
       "src/models/calls/input-refusal.ts",
+      "src/models/calls/shared-room.ts",
       "src/models/circuit-breaker.ts",
       "src/models/resilient-fetch.ts",
     ],

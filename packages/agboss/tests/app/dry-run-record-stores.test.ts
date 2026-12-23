@@ -5,6 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ReadThroughRecordRepository } from "../../src/app/dry-run-stores.js";
+import { inShadowRun } from "../../src/experiments/shadow-run.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
@@ -464,5 +465,47 @@ describe("#1620 AC1 pruning a thread's turns", () => {
     expect(kept).not.toHaveBeenCalled();
     expect(removed).toBe(2);
     expect(await production.lastTurns(TENANT, "t-1", 10)).toHaveLength(2);
+  });
+});
+
+describe("#1665: the thread a shadow run reads", () => {
+  const shadowOf = (sourceExecutionId: string) => ({
+    ...{ experimentId: "exp-1", variantId: "v1", sourceExecutionId },
+  });
+
+  it("ends before the live execution it mirrors: neither that turn nor a later one is shown", async () => {
+    await seeded();
+    await production.append(turn("run-later"));
+    await tick();
+    const own = await through.append(turn("run-shadow"));
+
+    await inShadowRun(shadowOf("run-2"), async () => {
+      const runs = (turns: readonly { readonly runId: string | null }[]) =>
+        turns.map(({ runId }) => runId);
+      expect(runs(await through.lastTurns(TENANT, "t-1", 10))).toEqual(["run-1", "run-shadow"]);
+      expect(runs(await through.uncovered(TENANT, "t-1", "m"))).toEqual(["run-1", "run-shadow"]);
+      expect(runs(await through.before(TENANT, "t-1", own.id, 10))).toEqual(["run-1"]);
+      expect(await through.turnNumber(TENANT, "t-1", own.id)).toBe(2);
+    });
+  });
+
+  it("still ends there when more later turns were added than are asked for", async () => {
+    await seeded();
+    for (const runId of ["later-1", "later-2", "later-3"]) {
+      await production.append(turn(runId));
+      await tick();
+    }
+
+    const seen = await inShadowRun(shadowOf("run-2"), () => through.lastTurns(TENANT, "t-1", 1));
+
+    expect(seen.map(({ runId }) => runId)).toEqual(["run-1"]);
+  });
+
+  it("is the whole thread when the live execution left no turn", async () => {
+    await seeded();
+
+    const seen = await inShadowRun(shadowOf("gone"), () => through.lastTurns(TENANT, "t-1", 1));
+
+    expect(seen.map(({ runId }) => runId)).toEqual(["run-2"]);
   });
 });

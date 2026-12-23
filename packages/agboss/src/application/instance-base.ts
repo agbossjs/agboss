@@ -51,6 +51,11 @@ const instancePartsOf = async (
 ): Promise<InstanceSteps.SharedInstanceParts> =>
   (await lazyLoad(import("./instance-steps.js"))).instancePartsOf(...args);
 
+/** The base an application is built on: the one its host lends it (#1665), else one of its own. */
+export const lentOrOwnBase = async (
+  ...args: Parameters<typeof instanceBaseOf>
+): Promise<InstanceBase> => args[2].host ?? (await instanceBaseOf(...args));
+
 /** The base of an instance of its own. */
 export async function instanceBaseOf(
   assembled: AssembledApplication,
