@@ -45,9 +45,13 @@ export function standingOf(database: DatabaseSync, applied: number): SchemaStand
       rollout: minReaderOf(database) > SQLITE_SCHEMA_VERSION ? "too-new" : "current",
       pending: [],
     };
-  if (applied === MIGRATED_FROM)
-    return { rollout: "stop-required", pending: [PENDING_STEER, MIN_READER_COLUMN] };
-  if (applied > MIGRATED_FROM) return { rollout: "online-safe", pending: [MIN_READER_COLUMN] };
+  if (applied >= MIGRATED_FROM) {
+    const isBaseline = applied === MIGRATED_FROM;
+    return {
+      rollout: isBaseline ? "stop-required" : "online-safe",
+      pending: isBaseline ? [PENDING_STEER, MIN_READER_COLUMN] : [MIN_READER_COLUMN],
+    };
+  }
   const isNew = applied === 0 && !holdsAgbossTables(database);
   return { rollout: isNew ? "uninitialized" : "incompatible", pending: [] };
 }
