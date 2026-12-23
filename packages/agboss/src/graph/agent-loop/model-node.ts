@@ -2,6 +2,7 @@ import { StepError } from "../../core/error-families/step-errors.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { AIMessageChunk, BaseMessage } from "../../langchain-adapter/messages.js";
 import { shownMessagesOf } from "../../models/messages.js";
+import { originalErrorOf } from "../../models/transport/failed-call.js";
 import type { ToolDefinition } from "../../langchain-adapter/models.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { NO_PROVIDER, recordUsage, type UsageRecord } from "../../finops/usage.js";
@@ -121,7 +122,7 @@ async function observedCall(
       throw new StepError.Agent({
         agent: name,
         usage: [...loopUsage(state), ...request.usage, ...spent],
-        cause: error,
+        cause: originalErrorOf(error),
       });
     },
   );

@@ -7,6 +7,7 @@ import type { Class } from "../../src/components/injection.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { describeWorkflow } from "../../src/describe/describe-workflow.js";
 import { modelSlotsOf } from "../../src/manifest/manifest-profile.js";
+import { Reasoning, ReasoningEffort } from "../../src/models/index.js";
 import type { AssembledWorkflow } from "../../src/workflow.js";
 import { JobSearchApplication } from "../app/fixtures/run-input.workflow.js";
 import { AzureApplication } from "../models/azure/azure-app.workflow.js";
@@ -67,6 +68,17 @@ describe("agboss describe: an agent's temperature is the one its provider sends"
       described: "0.7",
       recorded: 0.7,
     });
+  });
+
+  it("beside reasoning Azure is sent none, so a set one is unset in both", async () => {
+    const bundle = withTemperature(await workflowOf(AzureApplication), { own: 0.7 });
+    const { defaults } = bundle.config;
+    const thinking = Reasoning.on({ effort: ReasoningEffort.Low });
+    const models = { ...defaults.models, thinking };
+
+    expect(
+      toldOf({ ...bundle, config: { ...bundle.config, defaults: { ...defaults, models } } }),
+    ).toEqual({ described: "unset", recorded: undefined });
   });
 
   it("on a provider that always sends one, one set nowhere is 0", async () => {

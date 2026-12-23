@@ -2,7 +2,8 @@ import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { currentFrame } from "../../flow/context/frame.js";
 import type { UsageRecord } from "../../finops/usage.js";
-import { takenEmbeddingSpendOf } from "../../finops/embedding-spend.js";
+import { embeddingSpendOf } from "../../finops/embedding-spend.js";
+import { originalErrorOf } from "../transport/failed-call.js";
 import { SpendOutsideStepError } from "../../components/spend-recorder.js";
 import {
   ragSpendCollector,
@@ -197,9 +198,9 @@ export async function runEmbeddings(
       .call(specOf(consumer, target, batch, { ...options, signal }))
       .catch((error: unknown) => {
         // what the failed request had been billed before it failed is charged all the same (review 0.1.4 I-4)
-        const billed = takenEmbeddingSpendOf(error);
+        const billed = embeddingSpendOf(error);
         if (billed !== undefined) sink.report(billed);
-        throw error;
+        throw originalErrorOf(error);
       });
     sink.report(outcome.usage);
     usage.push(outcome.usage);

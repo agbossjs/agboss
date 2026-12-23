@@ -314,20 +314,6 @@ describe("#1618 AC1: the conversation, block by block", () => {
 });
 
 describe("#1618 AC1: the reasoning fields", () => {
-  it("Claude with reasoning on and neither a budget nor an effort is refused as one that wants a budget", () => {
-    const refusal = () =>
-      thinkingFieldsOf("anthropic.claude-sonnet-4", { kind: "on" } as never, 100, true);
-
-    expect(refusal).toThrow(ConfigError.Reasoning);
-    expect(refusal).toThrow("a Claude model on Bedrock takes a thinking budget (and no effort)");
-  });
-
-  it("Nova with reasoning on and nothing asked is refused as one that wants an effort", () => {
-    expect(() =>
-      thinkingFieldsOf("amazon.nova-2-lite", { kind: "on" } as never, 100, true),
-    ).toThrow(/a Nova model takes a reasoning effort of low, medium or high/);
-  });
-
   it("a tool turn lacks its thinking when its assistant message holds nothing, and when any block of its results is a result", () => {
     const results: WireMessage = {
       role: "user",

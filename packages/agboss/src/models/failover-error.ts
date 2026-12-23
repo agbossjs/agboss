@@ -1,4 +1,5 @@
 import { ModelCallError } from "./circuit-breaker.js";
+import { originalErrorOf } from "./transport/failed-call.js";
 import { ModelProviderFailureError } from "./transport/failure-error.js";
 import { isProviderSideCode } from "./model-failure.js";
 
@@ -34,9 +35,13 @@ const NETWORK_NAMES: ReadonlySet<string> = new Set([
 const NETWORK_MESSAGES =
   /fetch failed|socket hang up|connection error|network error|throttl|too many requests|rate limit|service unavailable|timed out/i;
 
-/** The error and its causes, nearest first. */
+/** The error and its causes, nearest first; what carries a failed call's spend is no cause of its own. */
 export function* causesOf(error: unknown): Generator<Error> {
-  for (let cause = error, depth = 0; cause instanceof Error && depth < MAX_CAUSES; depth++) {
+  for (
+    let cause = originalErrorOf(error), depth = 0;
+    cause instanceof Error && depth < MAX_CAUSES;
+    depth++
+  ) {
     yield cause;
     cause = cause.cause;
   }

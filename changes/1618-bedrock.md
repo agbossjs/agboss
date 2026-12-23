@@ -13,7 +13,7 @@ served when `knownModels` lists them. Usage
 counts cache reads and writes into the input, so the ledger and `@Budget` price them exactly.
 `BedrockEmbeddingsDriver` speaks Titan Text Embeddings v2, Cohere Embed v3 and v4 and Amazon Nova; a text too long
 fails the call as a `model.unsupported-input` of a `text` part, a failure after some texts were answered charges the
-requests already billed, and the driver sets no batch ceiling of its own (`maxBatchSize` does). `agboss check` asks for no
+requests already billed (each by the tokens it reported, else an estimate of its own texts), and the driver sets no batch ceiling of its own (`maxBatchSize` does). `agboss check` asks for no
 `AWS_ACCESS_KEY_ID` under `AwsAuth.iam()`, and `agboss describe` prints the declared auth. The keys come over the
 connection's raw transport (never the model's retries or breaker); Converse follows no redirect, goes only to an
 `https:` `baseUrl` (or `http:` to this machine), never to a `.` or `..` model id; a thinking budget is sent as asked. No `@aws-sdk/*` is

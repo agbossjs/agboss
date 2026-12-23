@@ -381,8 +381,7 @@ error's body is read up to 1 MiB. The role needs
   `agboss check` for a list that has not heard of it. An application inference profile or a custom model — an
   ARN — is served when `knownModels` lists it, with the baseline of a text model; an unlisted one is
   `[model.unknown-model]`. What the wire has no word for is refused where the request is made: an hour of caching
-  (Bedrock keeps five minutes), an effort on Claude (it takes a budget), a budget on Nova (it takes an effort), a
-  reasoning setting on a family with no reasoning field.
+  (Bedrock keeps five minutes).
 - **No credentials at all.** With `auth` left out, no cloud workload's credential variables
   (`AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_CONTAINER_CREDENTIALS_*`, `IDENTITY_ENDPOINT`, `AZURE_FEDERATED_TOKEN_FILE`,
   `GCE_METADATA_HOST`, `KUBERNETES_SERVICE_HOST`) and an instance metadata service that never answered in the process
@@ -392,9 +391,12 @@ error's body is read up to 1 MiB. The role needs
 - **Prompt caching.** At most four `cachePoint` blocks, the API's ceiling: after the last tool, the last
   system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
   text or a `reasoningContent`.
-- **Extended thinking.** A budget on Claude is `additionalModelRequestFields.thinking: { type: "enabled",
-  budget_tokens }` with `inferenceConfig.maxTokens = maxTokens + budget.tokens` and no `temperature`; the budget
-  is sent as asked (the smallest Claude takes is Bedrock's to say: its refusal is a `BedrockError` of status 400). The
+- **Temperature and reasoning.** They follow the use's settings, never a model's name. A `temperature` is sent only
+  when one is set, and never beside reasoning. `Reasoning.on({ budget: { tokens } })` is
+  `additionalModelRequestFields.thinking: { type: "enabled", budget_tokens }` with `inferenceConfig.maxTokens =
+  maxTokens + budget.tokens`; `Reasoning.on({ effort })` is Converse's own `outputConfig.effort`, in its own word
+  (`xhigh` is `xhigh`), within `maxTokens`; with both set, both are sent. Whether a model takes one is Bedrock's to say:
+  its refusal is a `BedrockError` of status 400. The
   `reasoningContent` of an answer (its text and signature, or a redacted block) stays in the message and goes back
   with the tool results of the same turn; a tool turn another provider began is continued without thinking.
 - **Files and guardrails.** An image (JPEG, PNG, GIF, WebP), a document (PDF, CSV, DOC, XLS, HTML, TXT, MD) or a

@@ -118,7 +118,7 @@ describe("review 0.1.4 I-4: the spend of the requests answered before one failed
     expect(usage[0]?.costUsd).toBeCloseTo((7 * 0.02) / 1_000_000, 15);
   });
 
-  it("Titan: a request answered with no count of its own is estimated with the others answered, never the one that failed", async () => {
+  it("Titan: a request answered with no count of its own is estimated beside what the others reported, never the one that failed", async () => {
     const server = scripted([
       titanAnswer(3),
       titanAnswer(),
@@ -132,8 +132,8 @@ describe("review 0.1.4 I-4: the spend of the requests answered before one failed
     );
 
     expect(error).toBeInstanceOf(BedrockError);
-    // the two answered texts estimated as a call's are (a token per 3 bytes: 2 + 3) — the refused text not counted
-    expect(usage.map((record) => record.inputTokens)).toEqual([5]);
+    // 3 reported, 8 bytes estimated at a token per 3 (3) — the refused text not counted
+    expect(usage.map((record) => record.inputTokens)).toEqual([6]);
   });
 
   it("Nova: the token header of the answered request is what is charged", async () => {

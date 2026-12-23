@@ -69,7 +69,7 @@ export class TransportChatModel extends BaseChatModel {
       ...super.getLsParams(options),
       ls_provider: provider,
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: temperatureOf(settings),
       ls_max_tokens: settings.maxTokens,
     };
   }

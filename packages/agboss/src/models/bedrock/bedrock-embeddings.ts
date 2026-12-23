@@ -9,16 +9,15 @@ import type {
   ProviderHandler,
 } from "../handler.js";
 import { checkedVectors, tooLongRefusalOf, vectorOf } from "../embeddings/embedding-wire.js";
-import { ZERO_USAGE } from "../../finops/usage.js";
-import { withPartialSpend } from "../transport/stream-partial.js";
+import { billedEmbedding, type BilledRequests } from "../embeddings/billed-requests.js";
 import {
-  Billed,
   DIALECT,
   malformed,
   novaBodyOf,
-  novaPartOf,
+  novaVectorOf,
   titanBodyOf,
-  titanPartOf,
+  titanTokensOf,
+  titanVectorOf,
   tokensOfHeader,
 } from "./bedrock-embedding-parts.js";
 import { embeddingFamilyOf as familyOf } from "./bedrock-embedding-family.js";
@@ -62,8 +61,7 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
     if (request.texts.length === 0) return { vectors: [], inputTokens: 0 };
     const family = familyOf(request.model);
     if (family === undefined) throw malformed(`no known embedding family for ${request.model}`);
-    const billed = new Billed();
-    try {
+    return billedEmbedding(async (billed) => {
       const vectors =
         family === "cohere"
           ? await this.#cohere(request, billed)
@@ -73,12 +71,7 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
         vectors: checkedVectors(vectors, asked, DIALECT),
         inputTokens: billed.inputTokens(),
       };
-    } catch (error) {
-      // the requests answered before the failure were billed: their spend goes with the error (review 0.1.4 I-4)
-      throw billed.isEmpty
-        ? error
-        : withPartialSpend(error, { usage: { ...ZERO_USAGE, inputTokens: billed.inputTokens() } });
-    }
+    });
   }
 
   async #invoke(request: DriverEmbeddingRequest, body: unknown): Promise<Response> {
@@ -106,7 +99,7 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
   async #perText(
     request: DriverEmbeddingRequest,
     family: Exclude<ReturnType<typeof familyOf>, "cohere" | undefined>,
-    billed: Billed,
+    billed: BilledRequests,
   ): Promise<Float32Array[]> {
     const vectors: Float32Array[] = [];
     for (const text of request.texts) {
@@ -116,16 +109,14 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
       const response = await this.#invoke(request, body);
       billed.answered([text], tokensOfHeader(response));
       const answer = await jsonOf(response);
-      const part =
-        family === "titan" ? titanPartOf(answer, response) : novaPartOf(answer, response);
-      billed.counted(part.tokens);
-      vectors.push(...part.vectors);
+      if (family === "titan") billed.counted(titanTokensOf(answer));
+      vectors.push(family === "titan" ? titanVectorOf(answer) : novaVectorOf(answer));
     }
     return vectors;
   }
 
   /** Cohere takes the batch's texts in one request (`maxBatchSize` bounds the batch, the provider the request). */
-  async #cohere(request: DriverEmbeddingRequest, billed: Billed): Promise<Float32Array[]> {
+  async #cohere(request: DriverEmbeddingRequest, billed: BilledRequests): Promise<Float32Array[]> {
     const body = {
       texts: request.texts,
       input_type: request.taskType === "query" ? "search_query" : "search_document",

@@ -18,6 +18,7 @@ import {
   withFailoverTrace,
   type EarlierShare,
 } from "./transport/stream-partial.js";
+import { originalErrorOf } from "./transport/failed-call.js";
 import { markedChunk, streamedAnswer } from "./fallback-stream.js";
 import { discardStreamedText } from "./stream-discard.js";
 
@@ -116,7 +117,7 @@ export class FallbackChatModel extends BaseChatModel {
   /** Tells the listener the call goes to `hop`; what the listener throws is not the call's failure. */
   async #told(hop: FallbackTarget, after: unknown): Promise<void> {
     try {
-      await this.parts.onHop?.(hop, after);
+      await this.parts.onHop?.(hop, originalErrorOf(after));
     } catch {
       // an observer's own failure is its manager's to report; the call goes on
     }

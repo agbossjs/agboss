@@ -1,4 +1,5 @@
 import { sentTemperatureOf } from "../models/sampling.js";
+import { reasoningOfThinking } from "../models/reasoning.js";
 import {
   defaultSourceOf,
   defaultsLevelsOf,
@@ -74,10 +75,12 @@ export function maxResultSizeLabel(bundle: AssembledWorkflow, tool: AnyTool): st
  */
 export function agentDefaultsLine(bundle: AssembledWorkflow, agent: AgentSettings): string {
   const { defaults } = bundle.config;
+  const thinking = agent.thinking ?? defaults.models.thinking;
   const temperature = sentTemperatureOf(
     {
       temperature: agent.temperature ?? defaults.models.temperature,
       modelProvider: agent.modelProvider,
+      ...(thinking === undefined ? {} : { reasoning: reasoningOfThinking(thinking) }),
     },
     bundle.modelProviders,
   );

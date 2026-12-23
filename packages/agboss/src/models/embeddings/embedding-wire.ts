@@ -92,6 +92,14 @@ export const estimatedTokensOf = (texts: readonly string[]): number =>
 
 const recordsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
+/** The prompt tokens an OpenAI answer reports, if it reports any. */
+export function openAiTokensOf(answer: unknown): number | undefined {
+  const usage = isRecord(answer) ? answer.usage : undefined;
+  return isRecord(usage)
+    ? (tokenCountOf(usage.prompt_tokens) ?? tokenCountOf(usage.total_tokens))
+    : undefined;
+}
+
 /** An OpenAI answer: the vectors in the order of `index`, its prompt tokens and its model. */
 export function openAiAnswerOf(
   answer: unknown,
@@ -103,14 +111,10 @@ export function openAiAnswerOf(
   const vectors = ordered.map((one, at) =>
     vectorOf(isRecord(one) ? one.embedding : undefined, dialect, at),
   );
-  const usage = isRecord(answer) ? answer.usage : undefined;
-  const reported = isRecord(usage)
-    ? (tokenCountOf(usage.prompt_tokens) ?? tokenCountOf(usage.total_tokens))
-    : undefined;
   const version = isRecord(answer) && typeof answer.model === "string" ? answer.model : undefined;
   return {
     vectors,
-    inputTokens: reported ?? estimatedTokensOf(texts),
+    inputTokens: openAiTokensOf(answer) ?? estimatedTokensOf(texts),
     ...(version === undefined ? {} : { modelVersion: version }),
   };
 }

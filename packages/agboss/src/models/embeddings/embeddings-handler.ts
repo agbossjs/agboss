@@ -16,9 +16,11 @@ import {
   embeddingsErrorOf,
   estimatedTokensOf,
   openAiAnswerOf,
+  openAiTokensOf,
   tokenCountOf,
   vectorOf,
 } from "./embedding-wire.js";
+import { billedEmbedding, type BilledRequests } from "./billed-requests.js";
 
 /**
  * What speaks an embeddings driver's wire (#1519), with no SDK: an OpenAI-compatible `POST /embeddings`,
@@ -55,14 +57,16 @@ export class EmbeddingsHandler implements ProviderHandler {
 
   async embed(request: DriverEmbeddingRequest): Promise<EmbeddingAnswer> {
     if (request.texts.length === 0) return { vectors: [], inputTokens: 0 };
-    const answer =
-      this.flavour === "openai"
-        ? await this.#openAi(request)
-        : this.flavour === "ai-studio"
-          ? await this.#aiStudio(request)
-          : await this.#vertex(request);
-    const asked = { texts: request.texts.length, dimensions: request.dimensions };
-    return { ...answer, vectors: checkedVectors(answer.vectors, asked, DIALECTS[this.flavour]) };
+    return billedEmbedding(async (billed) => {
+      const answer =
+        this.flavour === "openai"
+          ? await this.#openAi(request, billed)
+          : this.flavour === "ai-studio"
+            ? await this.#aiStudio(request, billed)
+            : await this.#vertex(request, billed);
+      const asked = { texts: request.texts.length, dimensions: request.dimensions };
+      return { ...answer, vectors: checkedVectors(answer.vectors, asked, DIALECTS[this.flavour]) };
+    });
   }
 
   capabilities(
@@ -77,7 +81,7 @@ export class EmbeddingsHandler implements ProviderHandler {
   }
 
   /** `POST {baseUrl}/embeddings`: `data[]` by `index`, `usage.prompt_tokens`. */
-  async #openAi(request: DriverEmbeddingRequest): Promise<EmbeddingAnswer> {
+  async #openAi(request: DriverEmbeddingRequest, billed: BilledRequests): Promise<EmbeddingAnswer> {
     const { connection, model, texts, dimensions, signal } = request;
     const auth: Record<string, string> =
       connection.apiKey === undefined ? {} : { authorization: `Bearer ${connection.apiKey}` };
@@ -96,12 +100,17 @@ export class EmbeddingsHandler implements ProviderHandler {
       ...(signal === undefined ? {} : { signal }),
     });
     if (!response.ok) throw await embeddingsErrorOf(response);
+    billed.answered(texts);
     const answer = await answerOf(response, DIALECTS.openai);
+    billed.counted(openAiTokensOf(answer));
     return openAiAnswerOf(answer, texts, DIALECTS.openai);
   }
 
   /** `POST …/models/{id}:batchEmbedContents`: `embeddings[].values`; tokens estimated when none are reported. */
-  async #aiStudio(request: DriverEmbeddingRequest): Promise<EmbeddingAnswer> {
+  async #aiStudio(
+    request: DriverEmbeddingRequest,
+    billed: BilledRequests,
+  ): Promise<EmbeddingAnswer> {
     const { model, texts, dimensions, taskType, signal } = request;
     const requests = texts.map((text) => ({
       model: `models/${modelIdOf(model)}`,
@@ -112,18 +121,19 @@ export class EmbeddingsHandler implements ProviderHandler {
     }));
     const transport = this.#transportOf(request.connection, AI_STUDIO);
     const response = await transport.post(model, "batchEmbedContents", { requests }, signal);
+    billed.answered(texts);
     const answer = await answerOf(response, DIALECTS["ai-studio"]);
+    const usage = isRecord(answer) ? answer.usageMetadata : undefined;
+    billed.counted(isRecord(usage) ? tokenCountOf(usage.promptTokenCount) : undefined);
     const embeddings = recordsOf(isRecord(answer) ? answer.embeddings : undefined);
     const vectors = embeddings.map((one, index) =>
       vectorOf(isRecord(one) ? one.values : undefined, DIALECTS["ai-studio"], index),
     );
-    const usage = isRecord(answer) ? answer.usageMetadata : undefined;
-    const reported = isRecord(usage) ? tokenCountOf(usage.promptTokenCount) : undefined;
-    return { vectors, inputTokens: reported ?? estimatedTokensOf(texts) };
+    return { vectors, inputTokens: billed.inputTokens() };
   }
 
   /** `POST …/models/{id}:predict`: `predictions[].embeddings.values`, each one's `statistics.token_count`. */
-  async #vertex(request: DriverEmbeddingRequest): Promise<EmbeddingAnswer> {
+  async #vertex(request: DriverEmbeddingRequest, billed: BilledRequests): Promise<EmbeddingAnswer> {
     const { model, texts, dimensions, taskType, signal } = request;
     const instances = texts.map((content) => ({
       content,
@@ -133,18 +143,20 @@ export class EmbeddingsHandler implements ProviderHandler {
     const parameters = { autoTruncate: false, outputDimensionality: dimensions };
     const transport = this.#transportOf(request.connection, VERTEX);
     const response = await transport.post(model, "predict", { instances, parameters }, signal);
+    billed.answered(texts);
     const answer = await answerOf(response, DIALECTS.vertex);
     const predictions = recordsOf(isRecord(answer) ? answer.predictions : undefined);
     const embeddings = predictions.map((one) => (isRecord(one) ? one.embeddings : undefined));
-    const vectors = embeddings.map((one, index) =>
-      vectorOf(isRecord(one) ? one.values : undefined, DIALECTS.vertex, index),
-    );
     const inputTokens = texts.reduce((sum, text, index) => {
       const statistics = embeddings[index];
       const stats = isRecord(statistics) ? statistics.statistics : undefined;
       const count = isRecord(stats) ? tokenCountOf(stats.token_count) : undefined;
       return sum + (count ?? estimatedTokensOf([text]));
     }, 0);
+    billed.counted(inputTokens);
+    const vectors = embeddings.map((one, index) =>
+      vectorOf(isRecord(one) ? one.values : undefined, DIALECTS.vertex, index),
+    );
     return { vectors, inputTokens };
   }
 

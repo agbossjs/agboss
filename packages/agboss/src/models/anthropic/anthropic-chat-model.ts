@@ -1,4 +1,4 @@
-import { temperatureOf } from "../sampling.js";
+import { temperatureOf, wireTemperatureOf } from "../sampling.js";
 import type { CallbackManagerForLLMRun } from "../../langchain-adapter/runnables.js";
 import {
   BaseChatModel,
@@ -70,12 +70,12 @@ export class AnthropicChatModel extends BaseChatModel<AnthropicCallOptions> {
   }
 
   override getLsParams(options: this["ParsedCallOptions"]): LangSmithParams {
-    const { settings, connection } = this.parts;
+    const { settings, connection, reasoning } = this.parts;
     return {
       ...super.getLsParams(options),
       ls_provider: connection.provider,
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: wireTemperatureOf("anthropic", settings, reasoning),
       ls_max_tokens: settings.maxTokens,
     };
   }

@@ -216,15 +216,17 @@ describe("#1356: a decision priced by its provider's table", () => {
 });
 
 describe("#1356: the spend a failed streamed call carries", () => {
-  it("is on the error itself, found through its causes; a thrown text is wrapped", () => {
+  it("is on an error of the call's own over the failure, found through its causes; a thrown text is wrapped", () => {
     const spend = { usage: { ...ZERO_USAGE, inputTokens: 5 }, cost: usd(0.5) };
-    const own = new Error("own");
+    const failure = new Error("own");
+    const own = withPartialSpend(failure, spend);
     const outer = new Error("outer", { cause: own });
 
-    expect(withPartialSpend(own, spend)).toBe(own);
+    expect(own.cause).toBe(failure);
+    expect(partialSpendOfError(failure)).toBeUndefined();
     expect(partialSpendOfError(own)).toBe(spend);
     expect(partialSpendOfError(outer)).toBe(spend);
-    const wrapped = withPartialSpend("a text", spend) as Error;
+    const wrapped = withPartialSpend("a text", spend);
     expect(wrapped.message).toBe("a text");
     expect(wrapped.cause).toBe("a text");
     expect(partialSpendOfError(wrapped)).toBe(spend);
@@ -238,13 +240,15 @@ describe("#1356: the spend a failed streamed call carries", () => {
       server: { provider: "backup", model: "b/m", cost: undefined },
       earlier: [{ chars: 4 }],
     };
-    const own = new Error("own");
+    const failure = new Error("own");
+    const own = withFailoverTrace(failure, trace);
     const outer = new Error("outer", { cause: own });
 
-    expect(withFailoverTrace(own, trace)).toBe(own);
+    expect(own.cause).toBe(failure);
+    expect(failoverTraceOf(failure)).toBeUndefined();
     expect(failoverTraceOf(outer)).toBe(trace);
     expect(partialSpendOfError(outer)).toBeUndefined();
-    const wrapped = withFailoverTrace("a text", trace) as Error;
+    const wrapped = withFailoverTrace("a text", trace);
     expect([wrapped.message, wrapped.cause]).toEqual(["a text", "a text"]);
     expect(failoverTraceOf(wrapped)).toBe(trace);
     expect(failoverTraceOf(new Error("none"))).toBeUndefined();
@@ -649,8 +653,8 @@ describe("#1356: a failed call's records, the cases that settle which are spend"
     const record = billedDecisionRecord({ caller: "c", model: "m" }, {}, {});
 
     for (const wrapped of [
-      withPartialSpend(null, spend) as Error,
-      withFailoverTrace(null, trace) as Error,
+      withPartialSpend(null, spend),
+      withFailoverTrace(null, trace),
       withDecisionSpend(null, record) as Error,
     ]) {
       expect(wrapped).toBeInstanceOf(Error);

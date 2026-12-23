@@ -89,87 +89,52 @@ describe("#1618 AC4: the capabilities of a model by its id (review 0.1.4 I-6: no
   });
 });
 
-describe("#1618 AC1: reasoning on the wire, by family", () => {
-  it("Claude: a budget on top of maxTokens, no temperature; an effort or a budget with one is refused", () => {
-    expect(thinkingFieldsOf(CLAUDE, budget(2048), 1000, true)).toEqual({
+describe("#1618 AC1, review 0.1.4 M-4: reasoning on the wire, as the use chose it", () => {
+  const effortOf = (effort: ReasoningEffort) => Reasoning.on({ effort });
+
+  it("a budget is sent as asked, on top of maxTokens, with no temperature", () => {
+    expect(thinkingFieldsOf(budget(2048), 1000, true)).toEqual({
       maxTokens: 3048,
       additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: 2048 } },
       sampled: false,
     });
-    expect(thinkingFieldsOf(CLAUDE, budget(1024), 1, true).maxTokens).toBe(1025);
     // no floor of the driver's own: a small budget goes as asked, for Bedrock to take or refuse
-    expect(thinkingFieldsOf(CLAUDE, budget(1), 1000, true).maxTokens).toBe(1001);
-    expect(() =>
-      thinkingFieldsOf(CLAUDE, Reasoning.on({ effort: ReasoningEffort.Low }), 1000, true),
-    ).toThrow(ConfigError.Reasoning);
-    expect(() =>
-      thinkingFieldsOf(
-        CLAUDE,
-        Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2048 } }),
-        1000,
-        true,
-      ),
-    ).toThrow(ConfigError.Reasoning);
+    expect(thinkingFieldsOf(budget(1), 1000, true).maxTokens).toBe(1001);
   });
 
-  it("Claude in the middle of a tool turn another provider began, or with reasoning off: no thinking, sampled", () => {
-    expect(thinkingFieldsOf(CLAUDE, budget(2048), 1000, false)).toEqual({
-      maxTokens: 1000,
-      sampled: true,
-    });
-    expect(thinkingFieldsOf(CLAUDE, Reasoning.off(), 1000, true)).toEqual({
-      maxTokens: 1000,
-      sampled: true,
-    });
-  });
-
-  it.each([
-    [ReasoningEffort.Low, "low"],
-    [ReasoningEffort.Medium, "medium"],
-    [ReasoningEffort.High, "high"],
-  ])(
-    "Nova: the effort %s is reasoningConfig's %s, with no temperature and the ceiling as it is",
-    (effort, wire) => {
-      expect(
-        thinkingFieldsOf("us.amazon.nova-premier-v1:0", Reasoning.on({ effort }), 1000, true),
-      ).toEqual({
+  it.each(Object.values(ReasoningEffort))(
+    "the effort %s is Converse's outputConfig.effort in its own word, with no temperature and the ceiling as it is",
+    (effort) => {
+      expect(thinkingFieldsOf(effortOf(effort), 1000, true)).toEqual({
         maxTokens: 1000,
-        additionalModelRequestFields: {
-          reasoningConfig: { type: "enabled", maxReasoningEffort: wire },
-        },
+        outputConfig: { effort },
         sampled: false,
       });
     },
   );
 
-  it("Nova refuses a budget, an effort it has no word for, and a budget beside one", () => {
-    const nova = "amazon.nova-premier-v1:0";
+  it("a budget and an effort are both sent", () => {
+    const both = Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2048 } });
 
-    expect(() => thinkingFieldsOf(nova, budget(2048), 1000, true)).toThrow(/low, medium or high/);
-    expect(() =>
-      thinkingFieldsOf(nova, Reasoning.on({ effort: ReasoningEffort.Minimal }), 1000, true),
-    ).toThrow(/low, medium or high/);
-    expect(() =>
-      thinkingFieldsOf(
-        nova,
-        Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2048 } }),
-        1000,
-        true,
-      ),
-    ).toThrow(/low, medium or high/);
+    expect(thinkingFieldsOf(both, 1000, true)).toEqual({
+      maxTokens: 3048,
+      additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: 2048 } },
+      outputConfig: { effort: "low" },
+      sampled: false,
+    });
   });
 
-  it("DeepSeek-R1 is asked nothing, a model of another family refuses a setting it has no word for", () => {
-    expect(thinkingFieldsOf("deepseek.r1-v1:0", budget(2048), 1000, true)).toEqual({
+  it("in the middle of a tool turn another provider began a budget is left out and an effort kept; off asks nothing", () => {
+    expect(thinkingFieldsOf(budget(2048), 1000, false)).toEqual({ maxTokens: 1000, sampled: true });
+    expect(thinkingFieldsOf(effortOf(ReasoningEffort.High), 1000, false)).toEqual({
+      maxTokens: 1000,
+      outputConfig: { effort: "high" },
+      sampled: false,
+    });
+    expect(thinkingFieldsOf(Reasoning.off(), 1000, true)).toEqual({
       maxTokens: 1000,
       sampled: true,
     });
-    expect(() =>
-      thinkingFieldsOf("meta.llama3-1-8b-instruct-v1:0", budget(2048), 1000, true),
-    ).toThrow(/meta.llama3-1-8b-instruct-v1:0 on Bedrock takes no reasoning setting/);
-    expect(
-      thinkingFieldsOf("meta.llama3-1-8b-instruct-v1:0", Reasoning.off(), 1000, true).sampled,
-    ).toBe(true);
   });
 
   it("a tool turn lacks its thinking to continue only when its assistant message does not begin with reasoning", () => {

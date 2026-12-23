@@ -10,6 +10,7 @@ import {
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { ResolvedModelSettings } from "../../config/types.js";
 import { EventStreamError } from "../calls/event-stream-guard.js";
+import { wireTemperatureOf } from "../sampling.js";
 import type { ProviderConnection } from "../handler.js";
 import type { PromptCaching } from "../prompt-caching.js";
 import type { Reasoning } from "../reasoning.js";
@@ -74,12 +75,12 @@ export class AzureChatModel extends BaseChatModel<AzureCallOptions> {
   }
 
   override getLsParams(options: this["ParsedCallOptions"]): LangSmithParams {
-    const { settings, connection } = this.parts;
+    const { settings, connection, reasoning } = this.parts;
     return {
       ...super.getLsParams(options),
       ls_provider: connection.provider,
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: wireTemperatureOf("azure-openai", settings, reasoning),
       ls_max_tokens: settings.maxTokens,
     };
   }

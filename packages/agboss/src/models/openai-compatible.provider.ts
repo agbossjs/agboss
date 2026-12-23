@@ -69,7 +69,7 @@ export abstract class OpenAiCompatibleProvider<
       ls_provider: connection.provider,
       ls_model_type: "chat",
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: temperatureOf(settings),
       ls_max_tokens: settings.maxTokens,
     });
   }

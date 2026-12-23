@@ -6,11 +6,12 @@
 import { describe, expect, it } from "vitest";
 import { embeddingOf } from "../../../src/llm/embedding-call.js";
 import { LiveEmbeddings, type EmbeddingService } from "../../../src/components/embeddings.js";
-import { takenEmbeddingSpendOf, withEmbeddingSpend } from "../../../src/finops/embedding-spend.js";
+import { embeddingSpendOf, withEmbeddingSpend } from "../../../src/finops/embedding-spend.js";
 import { CostSource } from "../../../src/finops/cost-source.js";
 import { ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import type { ModelClients } from "../../../src/llm/gateway.js";
 import { withPartialSpend } from "../../../src/models/transport/stream-partial.js";
+import { originalErrorOf } from "../../../src/models/transport/failed-call.js";
 import { usd } from "../../../src/units/index.js";
 import { inStepFrame } from "./embeddings.fixture.js";
 
@@ -35,16 +36,18 @@ const billedRecord: UsageRecord = {
 };
 
 describe("review 0.1.4 I-4: the gateway prices what a failed call had billed", () => {
-  it("a failure carrying a partial spend: priced as its tokens at the model's input price, attached to the same error", async () => {
+  it("a failure carrying a partial spend: priced as its tokens at the model's input price, carried by an error of this call over the same failure", async () => {
     const failure = new Error("text 3 refused");
-    withPartialSpend(failure, { usage: { ...ZERO_USAGE, inputTokens: 500_000, outputTokens: 7 } });
+    const carried = withPartialSpend(failure, {
+      usage: { ...ZERO_USAGE, inputTokens: 500_000, outputTokens: 7 },
+    });
 
-    const thrown = await embeddingOf(failingClients(failure), SPEC).catch(
+    const thrown = await embeddingOf(failingClients(carried), SPEC).catch(
       (error: unknown) => error,
     );
 
-    expect(thrown).toBe(failure);
-    expect(takenEmbeddingSpendOf(thrown)).toMatchObject({
+    expect(originalErrorOf(thrown)).toBe(failure);
+    expect(embeddingSpendOf(thrown)).toMatchObject({
       caller: "embeddings:docs",
       model: "m",
       provider: "p",
@@ -63,28 +66,27 @@ describe("review 0.1.4 I-4: the gateway prices what a failed call had billed", (
     );
 
     expect(thrown).toBe(failure);
-    expect(takenEmbeddingSpendOf(thrown)).toBeUndefined();
+    expect(embeddingSpendOf(thrown)).toBeUndefined();
   });
 });
 
 describe("review 0.1.4 I-4: the carrier", () => {
-  it("is taken once: a second read gives none, so the spend is reported once", () => {
+  it("is this call's own: the failure it was made over carries nothing", () => {
     const error = new Error("x");
-    withEmbeddingSpend(error, billedRecord);
 
-    expect(takenEmbeddingSpendOf(error)).toBe(billedRecord);
-    expect(takenEmbeddingSpendOf(error)).toBeUndefined();
+    expect(embeddingSpendOf(withEmbeddingSpend(error, billedRecord))).toBe(billedRecord);
+    expect(embeddingSpendOf(error)).toBeUndefined();
   });
 
   it("a thrown value that is no object is wrapped, so the spend is never dropped; none is read off a primitive", () => {
     const carrier = withEmbeddingSpend("boom", billedRecord);
 
     expect(carrier).toBeInstanceOf(Error);
-    expect((carrier as Error).message).toBe("boom");
-    expect((carrier as Error).cause).toBe("boom");
-    expect(takenEmbeddingSpendOf(carrier)).toBe(billedRecord);
-    expect(takenEmbeddingSpendOf("boom")).toBeUndefined();
-    expect(takenEmbeddingSpendOf(null)).toBeUndefined();
+    expect(carrier.message).toBe("boom");
+    expect(carrier.cause).toBe("boom");
+    expect(embeddingSpendOf(carrier)).toBe(billedRecord);
+    expect(embeddingSpendOf("boom")).toBeUndefined();
+    expect(embeddingSpendOf(null)).toBeUndefined();
   });
 });
 
@@ -97,11 +99,12 @@ describe("review 0.1.4 I-4: the run reports it to the step, once, and fails as t
   });
 
   it("the billed record is reported to the step's report, and the error is the call's own", async () => {
-    const failure = withEmbeddingSpend(new Error("text 3 refused"), billedRecord) as Error;
+    const failure = new Error("text 3 refused");
+    const carried = withEmbeddingSpend(failure, billedRecord);
     const reported: UsageRecord[] = [];
 
     const thrown = await inStepFrame(
-      () => new LiveEmbeddings("docs", serviceFailingWith(failure)).embed("m", ["a", "b"]),
+      () => new LiveEmbeddings("docs", serviceFailingWith(carried)).embed("m", ["a", "b"]),
       { report: (record) => reported.push(record) },
     ).catch((error: unknown) => error);
 

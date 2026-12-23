@@ -2,6 +2,7 @@ import { type Callbacks, ensureConfig } from "../langchain-adapter/runnables.js"
 import { currentFrame } from "../flow/context/frame.js";
 import { ChunkCounter, withChunkCounter } from "../graph/agent-loop/chunk-counter.js";
 import type { ResolvedModelSettings } from "../config/types.js";
+import { originalErrorOf } from "../models/transport/failed-call.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "./partial-usage.js";
 import type { UsageRecord } from "./usage.js";
 
@@ -77,7 +78,7 @@ export async function chargedCall<T extends { readonly response_metadata?: unkno
       answerChars: counter.chars,
     });
     if (spent.length > 0) spec.sink(spent);
-    throw error;
+    throw originalErrorOf(error);
   }
 }
 

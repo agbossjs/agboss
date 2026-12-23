@@ -1,7 +1,7 @@
 /**
  * Review 0.1.4 spec answer Q2: a temperature is set by a component, its workflow or its application — or not at all.
- * Unset, it stays unset through the cascade: Azure OpenAI sends none (a reasoning model refuses one), and every other
- * provider sends its default (0), as it always has. One that is set is sent as set.
+ * Unset, it stays unset through the cascade: Azure OpenAI and Bedrock send none (some of their models refuse one), and
+ * every other provider sends its default (0), as it always has. One that is set is sent as set.
  */
 import { describe, expect, it } from "vitest";
 import { AzureAuth } from "../../../src/cloud/auth-descriptors.js";
@@ -10,9 +10,13 @@ import { HumanMessage } from "../../../src/langchain-adapter/index.js";
 import { resolveSettings } from "../../../src/llm/registry.js";
 import { AzureHandler } from "../../../src/models/azure/azure-handler.js";
 import { BedrockDriver } from "../../../src/models/bedrock/bedrock-drivers.js";
-import { PromptCaching, Reasoning } from "../../../src/models/index.js";
+import { PromptCaching, Reasoning, ReasoningEffort } from "../../../src/models/index.js";
 import { driverHandlerOf } from "../../../src/models/model-driver.js";
-import { DEFAULT_TEMPERATURE, temperatureOf } from "../../../src/models/sampling.js";
+import {
+  DEFAULT_TEMPERATURE,
+  temperatureOf,
+  wireTemperatureOf,
+} from "../../../src/models/sampling.js";
 import { completion, fakeConnection as azureConnection } from "./azure.fixture.js";
 import {
   KEYS,
@@ -70,8 +74,11 @@ describe("review 0.1.4 Q2: on the wire", () => {
     expect(sent[1]?.body).toMatchObject({ temperature: 0.3 });
   });
 
-  it("Bedrock: an unset temperature is sent as 0, as before", async () => {
-    const { connection, sent } = bedrockConnection([() => converse([{ text: "x" }])]);
+  it("Bedrock: an unset temperature is not sent; a set one is (review 0.1.4 M-4)", async () => {
+    const { connection, sent } = bedrockConnection([
+      () => converse([{ text: "x" }]),
+      () => converse([{ text: "y" }]),
+    ]);
     const handler = driverHandlerOf(BedrockDriver({ region: "us-east-1" }));
     const withKeys = {
       ...connection,
@@ -79,10 +86,36 @@ describe("review 0.1.4 Q2: on the wire", () => {
       environment: { AWS_ACCESS_KEY_ID: "E", AWS_SECRET_ACCESS_KEY: "F" },
     };
 
-    await handler
-      .chat?.({ ...request({ model: BEDROCK_MODEL, maxTokens: 10 }), connection: withKeys })
-      .invoke([new HumanMessage("hi")]);
+    for (const set of [{}, { temperature: 0 }])
+      await handler
+        .chat?.({
+          ...request({ model: BEDROCK_MODEL, maxTokens: 10, ...set }),
+          connection: withKeys,
+        })
+        .invoke([new HumanMessage("hi")]);
 
-    expect(sent[0]?.body.inferenceConfig).toMatchObject({ temperature: 0, maxTokens: 10 });
+    expect(sent[0]?.body.inferenceConfig).toEqual({ maxTokens: 10 });
+    expect(sent[1]?.body.inferenceConfig).toEqual({ temperature: 0, maxTokens: 10 });
+  });
+});
+
+describe("review 0.1.4 M3: the temperature a driver sends for a use", () => {
+  const on = Reasoning.on({ effort: ReasoningEffort.Low });
+
+  it.each([
+    // dialect, a set 0.3 with reasoning off, with it on; an unset one with it off, with it on
+    ["azure-openai", 0.3, undefined, undefined, undefined],
+    ["bedrock", 0.3, undefined, undefined, undefined],
+    ["anthropic", 0.3, undefined, 0, undefined],
+    ["gemini", 0.3, 0.3, 0, 0],
+    ["openai-compatible", 0.3, 0.3, 0, 0],
+    [undefined, 0.3, 0.3, 0, 0],
+  ])("%s", (dialect, setOff, setOn, unsetOff, unsetOn) => {
+    expect([
+      wireTemperatureOf(dialect, { temperature: 0.3 }, Reasoning.off()),
+      wireTemperatureOf(dialect, { temperature: 0.3 }, on),
+      wireTemperatureOf(dialect, {}, undefined),
+      wireTemperatureOf(dialect, {}, on),
+    ]).toEqual([setOff, setOn, unsetOff, unsetOn]);
   });
 });

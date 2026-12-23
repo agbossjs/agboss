@@ -142,6 +142,8 @@ export function streamShard() {
       // #1399: what a stream that failed mid-way had spent — the record, the error's carrier, the counter
       "src/finops/partial-usage.ts",
       "src/models/transport/stream-partial.ts",
+      // review 0.1.4 B1, B2: the error of one failed call that carries its spend, and the rule of a billed answer
+      "src/models/transport/{failed-call,billed-answer}.ts",
       // #1311b: a transport stream's chunks as they come
       "src/models/transport/transport-chunks.ts",
       "src/graph/agent-loop/chunk-counter.ts",

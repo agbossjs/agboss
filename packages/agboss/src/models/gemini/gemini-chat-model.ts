@@ -8,6 +8,7 @@ import {
 } from "../../langchain-adapter/models.js";
 import { AIMessage, AIMessageChunk, type BaseMessage } from "../../langchain-adapter/messages.js";
 import type { ChatRequest } from "../handler.js";
+import { temperatureOf } from "../sampling.js";
 import { toolDefinitionsOf } from "../transport/messages.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
@@ -71,7 +72,7 @@ export class GeminiChatModel extends BaseChatModel {
       ...super.getLsParams(options),
       ls_provider: connection.provider,
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: temperatureOf(settings),
       ls_max_tokens: settings.maxTokens,
     };
   }
