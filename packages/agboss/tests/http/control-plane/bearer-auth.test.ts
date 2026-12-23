@@ -153,6 +153,8 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
       'tokens[0].allowedTenants must be "all" or a list of tenant ids',
     );
     expect(() => make({ allowedTenants: [" x"] })).toThrow("allowedTenants");
+    expect(() => make({ allowedTenants: ["acme", " x"] })).toThrow("allowedTenants");
+    expect(() => make({ allowedTenants: ["acme", "beta"] })).not.toThrow();
     try {
       make({ roles: [] });
     } catch (error) {

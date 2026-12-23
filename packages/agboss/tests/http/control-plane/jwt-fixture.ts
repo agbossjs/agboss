@@ -98,6 +98,7 @@ export class JwksServer {
   keys: readonly object[] = [];
   requests = 0;
   status = 200;
+  accept: string | undefined;
   body: string | undefined;
   readonly #server: Server;
 
@@ -107,10 +108,11 @@ export class JwksServer {
 
   static async start(): Promise<JwksServer> {
     const holder: { self?: JwksServer } = {};
-    const server = createServer((_req, res) => {
+    const server = createServer((req, res) => {
       const self = holder.self;
       if (self === undefined) return;
       self.requests += 1;
+      self.accept = req.headers.accept;
       res.writeHead(self.status, { "content-type": "application/json" });
       res.end(self.body ?? JSON.stringify({ keys: self.keys }));
     });

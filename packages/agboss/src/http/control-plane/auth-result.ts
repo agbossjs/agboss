@@ -1,7 +1,7 @@
 import type { HttpAuthRequest } from "../http-auth.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { keyTextRuleOf } from "../../core/key-text-rule.js";
-import { CONTROL_PLANE_ROLES } from "./rbac.js";
+import { CONTROL_PLANE_ROLES, reachesAllTenants } from "./rbac.js";
 import type { ControlPlanePrincipal } from "./types.js";
 
 /**
@@ -70,7 +70,7 @@ function assertAdmissible(principal: ControlPlanePrincipal): void {
   for (const role of principal.roles)
     if (!CONTROL_PLANE_ROLES.includes(role)) throw refused("the principal names an unknown role");
   const { allowedTenants } = principal;
-  if (allowedTenants !== "all" && allowedTenants.size === 0)
+  if (!reachesAllTenants(allowedTenants) && !(allowedTenants.size > 0))
     throw refused('allowedTenants is empty: name the tenants or "all"');
 }
 
@@ -106,4 +106,4 @@ export const ControlPlaneAuthResult = {
 
 /** Whether a value is an answer the builders made (an authenticator in plain JS may return anything). */
 export const isControlPlaneAuthResult = (value: unknown): value is ControlPlaneAuthResult =>
-  typeof value === "object" && value !== null && built.has(value);
+  built.has(Object(value));
