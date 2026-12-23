@@ -4,10 +4,10 @@
  * others are counted for the metric. The count is a number, not rows: nothing is written per skipped slot.
  */
 import { ScheduleMisfirePolicy } from "./misfire-policy.js";
+import type { RawSlots } from "./raw-slots.js";
 
 export interface MisfireInput {
-  /** The raw slot strictly after an instant, or `undefined`. */
-  readonly nextRaw: (after: number) => number | undefined;
+  readonly slots: RawSlots;
   /** The oldest slot that is due (`next_fire_at`), at or before `now`. */
   readonly dueAt: number;
   readonly now: number;
@@ -27,15 +27,10 @@ export interface MisfirePlan {
 
 /** The plan for the slots due at `now`. */
 export function planMisfire(input: MisfireInput): MisfirePlan {
-  const { nextRaw, now, grace, policy } = input;
-  let latest = input.dueAt;
-  let due = 1;
-  let next = nextRaw(latest);
-  while (next !== undefined && next <= now) {
-    latest = next;
-    due++;
-    next = nextRaw(latest);
-  }
+  const { slots, dueAt, now, grace, policy } = input;
+  const later = slots.within(dueAt, now);
+  const latest = later.latest ?? dueAt;
+  const next = slots.next(latest);
   const fires = policy === ScheduleMisfirePolicy.CatchUpOne || now - latest <= grace;
-  return fires ? { fire: latest, missed: due - 1, next } : { missed: due, next };
+  return fires ? { fire: latest, missed: later.count, next } : { missed: later.count + 1, next };
 }

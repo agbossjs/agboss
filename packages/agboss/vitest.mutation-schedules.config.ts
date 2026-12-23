@@ -17,6 +17,7 @@ export default defineConfig({
       "tests/schedules/cron-dst.test.ts",
       "tests/schedules/schedule-calendar.test.ts",
       "tests/schedules/misfire-and-interval.test.ts",
+      "tests/schedules/raw-slots.test.ts",
     ],
   },
 });

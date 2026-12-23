@@ -1,5 +1,6 @@
 import type { WorkingCalendarHandler } from "../calendar/working-calendar.js";
 import { workingMinutes } from "../units/index.js";
+import type { RawSlots } from "./raw-slots.js";
 
 /** One working millisecond: the unit has no constructor of its own, a minute over 60,000 is exactly it. */
 const ONE_WORKING_MS = workingMinutes(1 / 60_000);
@@ -63,8 +64,7 @@ export interface NoDueSlot {
 export const isDueSlot = (answer: DueSlot | NoDueSlot): answer is DueSlot => "slotAt" in answer;
 
 export interface NextDueOptions {
-  /** The raw slot strictly after an instant, or `undefined` when there is none. */
-  readonly nextRaw: (after: number) => number | undefined;
+  readonly slots: RawSlots;
   readonly calendar?: CalendarProbe;
   readonly policy: ScheduleCalendarPolicy;
   /**
@@ -74,29 +74,22 @@ export interface NextDueOptions {
   readonly calendarSearchWindow?: number;
 }
 
-/** What one closed slot leads to: the slot to go on with, and what it cost on the way. */
+/** What one closed slot leads to: the slot to go on with, and how many slots it left behind, itself included. */
 interface Passed {
   readonly next: number | undefined;
-  readonly skipped: number;
-  readonly coalesced: number;
-  /** Set when the slot is deferred and so is the answer. */
-  readonly deferredTo?: number;
+  readonly passed: number;
 }
 
-/** A closed slot under the policy; `working` is the first working instant after it. */
-function passClosed(options: NextDueOptions, slot: number, working: number, limit: number): Passed {
-  let next = options.nextRaw(slot);
-  if (options.policy === ScheduleCalendarPolicy.NextWorkingInstant) {
-    if (next === undefined || working < next)
-      return { next, skipped: 0, coalesced: 0, deferredTo: working };
-    return { next, skipped: 0, coalesced: 1 };
-  }
-  let skipped = 1;
-  while (next !== undefined && next < working && next <= limit) {
-    skipped++;
-    next = options.nextRaw(next);
-  }
-  return { next, skipped, coalesced: 0 };
+/**
+ * The slots a closure swallows, from the closed `slot` to `until`, the last instant of it that matters; one question to
+ * the calendar covers them all. `Skip` goes on from the first slot past the closure. `NextWorkingInstant` goes on from
+ * the last slot the closure or its end holds: that one fires, or is deferred alone.
+ */
+function passClosed(options: NextDueOptions, slot: number, until: number): Passed {
+  const { count, latest } = options.slots.within(slot, until);
+  if (options.policy === ScheduleCalendarPolicy.NextWorkingInstant && latest !== undefined)
+    return { next: latest, passed: count };
+  return { next: options.slots.next(latest ?? slot), passed: count + 1 };
 }
 
 /** The first slot after `after` that survives the calendar; why there is none otherwise. */
@@ -104,21 +97,27 @@ export async function nextDueSlot(
   options: NextDueOptions,
   after: number,
 ): Promise<DueSlot | NoDueSlot> {
-  const { nextRaw, calendar, calendarSearchWindow = DEFAULT_CALENDAR_SEARCH_WINDOW } = options;
-  let slot = nextRaw(after);
+  const { slots, calendar, calendarSearchWindow = DEFAULT_CALENDAR_SEARCH_WINDOW } = options;
+  const defers = options.policy === ScheduleCalendarPolicy.NextWorkingInstant;
+  let slot = slots.next(after);
   if (slot === undefined) return { none: "no-raw-slot" };
   const limit = slot + calendarSearchWindow;
-  let skippedNonWorking = 0;
-  let coalesced = 0;
+  let left = 0;
+  const dueOf = (slotAt: number, dueAt: number): DueSlot => ({
+    slotAt,
+    dueAt,
+    skippedNonWorking: defers ? 0 : left,
+    coalesced: defers ? left : 0,
+  });
   while (slot !== undefined && slot <= limit) {
     const working = calendar === undefined ? slot : await calendar.nextWorkingAt(slot);
-    if (working === slot) return { slotAt: slot, dueAt: slot, skippedNonWorking, coalesced };
-    const passed = passClosed(options, slot, working, limit);
-    if (passed.deferredTo !== undefined)
-      return { slotAt: slot, dueAt: passed.deferredTo, skippedNonWorking, coalesced };
-    skippedNonWorking += passed.skipped;
-    coalesced += passed.coalesced;
-    slot = passed.next;
+    if (working === slot) return dueOf(slot, slot);
+    if (working > limit) break; // nothing is open up to the end of the window
+    const { next, passed } = passClosed(options, slot, defers ? working : working - 1);
+    if (defers && passed === 1 && (next === undefined || next > working))
+      return dueOf(slot, working);
+    left += passed;
+    slot = next;
   }
   return { none: "no-slot-within-window", checkedUntil: limit };
 }

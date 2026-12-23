@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { isCronProblem, parseCron } from "../../src/schedules/cron-parser.js";
-import { nextCronSlot } from "../../src/schedules/cron-slots.js";
+import { cronSlots } from "../../src/schedules/cron-slots.js";
 
 /** The slots of `expression` in `zone` after `from`, as ISO instants, `count` of them. */
 function slots(expression: string, zone: string, from: string, count: number): string[] {
@@ -14,7 +14,7 @@ function slots(expression: string, zone: string, from: string, count: number): s
   const out: string[] = [];
   let at = Date.parse(from);
   for (let i = 0; i < count; i++) {
-    const next = nextCronSlot(spec, zone, at);
+    const next = cronSlots(spec, zone).next(at);
     if (next === undefined) break;
     out.push(new Date(next).toISOString());
     at = next;

@@ -7,6 +7,7 @@ import {
 } from "../calendar/time-zones.js";
 import { definedOf } from "../infrastructure/clock.js";
 import type { CronSpec } from "./cron-parser.js";
+import type { RawSlots } from "./raw-slots.js";
 
 const DAY = 86_400_000;
 const MINUTE = 60_000;
@@ -22,12 +23,16 @@ function dateMatches(spec: CronSpec, date: LocalDate): boolean {
   return spec.dayFieldsOr ? ofMonth || ofWeek : ofMonth && ofWeek;
 }
 
+/** The stretch of local days whose offsets are read at once, so a minute cron asks the zone per stretch, not per slot. */
+const STRETCH = 32 * DAY;
+
 /**
  * The instant of a local wall-clock time (read as UTC in `local`) in the zone. A time that falls in a
  * spring-forward gap is the instant of the transition; one that occurs twice in a fall-back overlap is its first pass.
  */
 function instantOf(zone: string, local: number): number {
-  const windows = offsetWindows(zone, local - 2 * DAY, local + 2 * DAY);
+  const start = Math.floor(local / STRETCH) * STRETCH;
+  const windows = offsetWindows(zone, start - 2 * DAY, start + STRETCH + 2 * DAY);
   const window = definedOf(
     windows.find((candidate) => local - candidate.offset < candidate.end),
     "the windows cover two days either side of a local time, an offset is under 15 hours",
@@ -35,23 +40,48 @@ function instantOf(zone: string, local: number): number {
   return Math.max(local - window.offset, window.start);
 }
 
+/** The local times of day the hour and minute fields name, in order (ms since midnight). */
+const timesOf = (spec: CronSpec): readonly number[] =>
+  [...spec.hours]
+    .flatMap((hour) => [...spec.minutes].map((minute) => (hour * 60 + minute) * MINUTE))
+    .sort((a, b) => a - b);
+
 /**
- * The first slot of a cron strictly after `after` (epoch ms), in the zone; `undefined` when none falls within the
- * horizon. Slots are instants: the minutes of a gap collapse into one slot at the transition, an overlap is read once.
+ * The slots of a cron in the zone. Slots are instants: the minutes of a gap collapse into one slot at the transition, an
+ * overlap is read once. `next` looks as far as the horizon; `within` reads each matching date of the span once.
  */
-export function nextCronSlot(spec: CronSpec, zone: string, after: number): number | undefined {
-  const first = addDays(localDateAt(zone, after), -1);
-  const times: number[] = [];
-  for (const hour of [...spec.hours].sort((a, b) => a - b))
-    for (const minute of [...spec.minutes].sort((a, b) => a - b))
-      times.push(hour * 60 * MINUTE + minute * MINUTE);
-  for (let offset = 0; offset <= CRON_HORIZON_DAYS; offset++) {
-    const date = addDays(first, offset);
-    if (!dateMatches(spec, date)) continue;
-    for (const time of times) {
-      const slot = instantOf(zone, localEpochOf(date) + time);
-      if (slot > after) return slot;
-    }
-  }
-  return undefined;
+export function cronSlots(spec: CronSpec, zone: string): RawSlots {
+  const times = timesOf(spec);
+  return {
+    next(after) {
+      const first = addDays(localDateAt(zone, after), -1);
+      for (let offset = 0; offset <= CRON_HORIZON_DAYS; offset++) {
+        const date = addDays(first, offset);
+        if (!dateMatches(spec, date)) continue;
+        const midnight = localEpochOf(date);
+        for (const time of times) {
+          const slot = instantOf(zone, midnight + time);
+          if (slot > after) return slot;
+        }
+      }
+      return undefined;
+    },
+    within(after, upTo) {
+      const last = localEpochOf(addDays(localDateAt(zone, upTo), 1));
+      let count = 0;
+      let latest: number | undefined;
+      let date = addDays(localDateAt(zone, after), -1);
+      for (; localEpochOf(date) <= last; date = addDays(date, 1)) {
+        if (!dateMatches(spec, date)) continue;
+        const midnight = localEpochOf(date);
+        for (const time of times) {
+          const slot = instantOf(zone, midnight + time);
+          if (slot <= (latest ?? after) || slot > upTo) continue;
+          count++;
+          latest = slot;
+        }
+      }
+      return { count, latest };
+    },
+  };
 }
