@@ -12,20 +12,22 @@ import { LOOKAHEAD } from "./stream-mask-window.js";
 /** How many cuts one look tries, latest first: each costs two asks of the mask, beside the one of the whole text. */
 export const CUT_TRIES = 16;
 
-/** The ends of the sentences (or lines) of `text`: where a project's detector is first asked about the text before. */
-const SENTENCE_END = /[.!?]\s|\n/gu;
+const isSpace = (char: string): boolean => /\s/u.test(char);
 
-/** The places a cut may be made, latest first: after a sentence end; else after a whitespace once `isLong`; else anywhere once `isForced`. */
-export function cutCandidates(text: string, isLong: boolean, isForced: boolean): number[] {
-  const last = text.length - LOOKAHEAD;
-  const sentences = [...text.matchAll(SENTENCE_END)]
-    .map((match) => match.index + match[0].length)
-    .filter((at) => at <= last);
-  const found = new Set(sentences);
-  if (isLong || isForced)
-    for (let at = last; at >= 1; at -= 1)
-      if (isForced || /\s/u.test(text.charAt(at - 1))) found.add(at);
-  return [...found].sort((first, second) => second - first).slice(0, CUT_TRIES);
+/**
+ * The places a cut may be made, latest first: after a sentence end (`[.!?]` and a whitespace, or a line's end); and, once
+ * `isLong`, after any whitespace. Never inside a run without whitespace: such a run is not cut at all. Scanned backwards from
+ * the newest place that leaves the lookahead, it stops at `CUT_TRIES` found — never a regex over the whole buffer.
+ */
+export function cutCandidates(text: string, isLong: boolean): number[] {
+  const found: number[] = [];
+  for (let at = text.length - LOOKAHEAD; at >= 1 && found.length < CUT_TRIES; at -= 1) {
+    const before = text.charAt(at - 1);
+    if (!isSpace(before)) continue;
+    const isSentenceEnd = before === "\n" || ".!?".includes(text.charAt(at - 2));
+    if (isSentenceEnd || isLong) found.push(at);
+  }
+  return found;
 }
 
 /** Whether cutting `text` at `at` changes nothing the mask says of the whole buffered text; `whole` is `mask(text)`. */
@@ -43,9 +45,9 @@ export async function isProvenCut(
 export async function provenCutOf(
   text: string,
   mask: (text: string) => Promise<string>,
-  limits: { readonly isLong: boolean; readonly isForced: boolean },
+  isLong: boolean,
 ): Promise<number | undefined> {
-  const candidates = cutCandidates(text, limits.isLong, limits.isForced);
+  const candidates = cutCandidates(text, isLong);
   if (candidates.length === 0) return undefined;
   const whole = await mask(text);
   for (const at of candidates) if (await isProvenCut(text, at, mask, whole)) return at;

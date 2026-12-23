@@ -1,6 +1,6 @@
 import { MASK_FAILED } from "../../pii/detector-timeout.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../../pii/observability-mask.js";
-import { settledOf, WINDOW_CAP } from "./stream-mask-window.js";
+import { LOOKAHEAD, settledOf, WINDOW_CAP } from "./stream-mask-window.js";
 import { provenCutOf } from "./stream-segment-cut.js";
 
 /**
@@ -29,6 +29,8 @@ export class StreamObservabilityMasker {
   #chain: Promise<void> = Promise.resolve();
   #isDropped = false;
   #isScheduled = false;
+  /** How long the buffer was at the last look: the next look waits for `LOOKAHEAD` more characters of text. */
+  #looked = 0;
   /** A cut could not be proven, or the mask failed: what is said after it is never shown, whatever it is. */
   #isFailed = false;
   readonly #isEmpty: boolean;
@@ -53,7 +55,8 @@ export class StreamObservabilityMasker {
     }
     this.#text += token;
     if (this.#mask.isSyncOnly === true) this.#settle(false);
-    else this.#schedule();
+    else if (this.#text.length > WINDOW_CAP) this.#overgrown();
+    else if (this.#text.length - this.#looked >= LOOKAHEAD) this.#schedule();
   }
 
   /** The model call ended: what waited is masked and emitted. Resolves when everything pushed was emitted, in order. */
@@ -80,6 +83,14 @@ export class StreamObservabilityMasker {
     const { masked, rest } = settledOf(this.#text, (text) => this.#mask.text(text), isEnd);
     this.#text = rest;
     if (masked !== "") this.#out(masked);
+  }
+
+  /** The buffer outgrew the window's cap with no cut proven: it is dropped, never kept or shown, and the failure is sticky. */
+  #overgrown(): void {
+    this.#isFailed = true;
+    this.#text = "";
+    this.#looked = 0;
+    this.#chain = this.#chain.then(() => this.#out(MASK_FAILED));
   }
 
   /** One look at the text for a cut, after what is queued; pushes that come before it are looked at together. */
@@ -115,19 +126,22 @@ export class StreamObservabilityMasker {
           this.#text = this.#text.slice(text.length);
           this.#out(MASK_FAILED);
         }
+        this.#looked = this.#text.length;
         return;
       }
       this.#text = this.#text.slice(cut);
+      this.#looked = this.#text.length;
       this.#out(await this.#maskedAsync(text.slice(0, cut)));
     }
   }
 
   async #provenCutOf(text: string): Promise<number | undefined> {
     try {
-      return await provenCutOf(text, (part) => this.#maskedOrThrow(part), {
-        isLong: text.length >= SEGMENT_CAP,
-        isForced: text.length >= WINDOW_CAP,
-      });
+      return await provenCutOf(
+        text,
+        (part) => this.#maskedOrThrow(part),
+        text.length >= SEGMENT_CAP,
+      );
     } catch {
       return FAILED;
     }
