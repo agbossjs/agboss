@@ -131,12 +131,16 @@ async function withMaskedMessages(
   return likeOriginal(data, Object.fromEntries(entries));
 }
 
+/** A walk's whole budget, in detector timeouts: a record of many strings under a slow detector is bounded, never open-ended. */
+export const WALK_BUDGET_TIMEOUTS = 24;
+
 /**
  * The text mask of one walk over a value (#1685): each string has its own deadline, so a detector that is merely slow
  * (an HTTP call of 20 ms) masks a record of thousands of strings. Once a string passes its deadline, or a detector
  * throws, the detector is taken as stuck: every string still to mask is `MASK_FAILED` at once — the shape of the value
- * stays, no raw text is shown, and a stuck detector costs one deadline, not one per string. What it answers later is
- * swallowed. `failed()` counts the strings given up on, for the caller to tell out of band.
+ * stays, no raw text is shown, and a stuck detector costs one deadline, not one per string. The walk has a total budget too
+ * (`WALK_BUDGET_TIMEOUTS` timeouts, started with its first bounded string): when it ends, the same happens. What a detector
+ * answers later is swallowed. `failed()` counts the strings given up on, for the caller to tell out of band.
  */
 function boundedWalk(
   set: PiiPolicySet,
@@ -144,6 +148,7 @@ function boundedWalk(
 ): {
   readonly mask: (item: string) => Promise<string>;
   readonly failed: () => number;
+  readonly end: () => void;
 } {
   let count = 0;
   let isStuck = false;
@@ -157,13 +162,19 @@ function boundedWalk(
   const delay = detectorTimeoutOf(set);
   const masked = (item: string): Promise<string> =>
     set.mask(item, {}, DetectionMode.WithoutModel).then((found) => found.masked.text, giveUp);
+  const walkTimer = new AbortController();
+  let budget: Promise<string> | undefined;
+  const overBudget = (): Promise<string> =>
+    (budget ??= clock
+      .sleep((delay * WALK_BUDGET_TIMEOUTS) as Milliseconds, walkTimer.signal)
+      .then(() => (walkTimer.signal.aborted ? "" : giveUp())));
   const bounded = async (item: string): Promise<string> => {
     const timer = new AbortController();
     const expired = clock
       .sleep(delay, timer.signal)
       .then(() => (timer.signal.aborted ? "" : giveUp()));
     try {
-      return await Promise.race([masked(item), expired]);
+      return await Promise.race([masked(item), expired, overBudget()]);
     } finally {
       timer.abort();
     }
@@ -178,6 +189,9 @@ function boundedWalk(
       return isBounded ? bounded(item) : masked(item);
     },
     failed: () => count,
+    end: () => {
+      walkTimer.abort();
+    },
   };
 }
 
@@ -198,8 +212,15 @@ export function observabilityMaskOf(
     const shown = shownOf(data, scope());
     if (set.isEmpty) return { value: shown, hasFailed: false, failed: 0 };
     const walk = boundedWalk(set, clock);
-    const masked = await mappedStringsAsync(await withMaskedMessages(shown, walk.mask), walk.mask);
-    return { value: masked, hasFailed: walk.failed() > 0, failed: walk.failed() };
+    try {
+      const masked = await mappedStringsAsync(
+        await withMaskedMessages(shown, walk.mask),
+        walk.mask,
+      );
+      return { value: masked, hasFailed: walk.failed() > 0, failed: walk.failed() };
+    } finally {
+      walk.end();
+    }
   };
   // a caller that shows the placeholder (history, the record, a trace) is told of it: never a silent loss
   const value = async (data: unknown): Promise<unknown> => {

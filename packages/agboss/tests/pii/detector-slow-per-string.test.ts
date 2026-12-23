@@ -64,4 +64,21 @@ describe("a slow project detector", () => {
     expect(masked).toEqual({ steps: [MASK_FAILED, MASK_FAILED, MASK_FAILED] });
     expect(onFailed).toHaveBeenCalledExactlyOnceWith(3);
   });
+
+  it("the walk has a total budget: past it the rest is MASK_FAILED at once and the failure is told", async () => {
+    const clock = new VirtualClock();
+    const onFailed = vi.fn();
+    // each string answers inside its own 5 s deadline, but 40 of them take longer than the walk's budget
+    const mask = observabilityMaskOf(slowSet(clock, 4000), undefined, clock, undefined, onFailed);
+    const strings = Array.from({ length: 40 }, (_, at) => `line ${String(at)}`);
+
+    const masked = (await driven(clock, mask.value(strings), 1000)) as string[];
+
+    const kept = masked.filter((text) => text !== MASK_FAILED);
+    expect(kept).toEqual(strings.slice(0, kept.length));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(strings.length);
+    expect(masked.slice(kept.length).every((text) => text === MASK_FAILED)).toBe(true);
+    expect(onFailed).toHaveBeenCalledExactlyOnceWith(strings.length - kept.length);
+  });
 });
