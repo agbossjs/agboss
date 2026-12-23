@@ -15,10 +15,13 @@ import type { VisitDeps } from "./visit.js";
 function failedCompensations(
   site: Parameters<typeof compensationsOfVisit>[0],
   deps: VisitDeps,
-  { isHeldBack, clock }: { readonly isHeldBack: boolean; readonly clock: Clock },
+  held: { readonly isHeldBack: boolean; readonly clock: Clock; readonly state: ExecutionStateType },
 ): ReturnType<typeof compensationsOfHeldVisit> {
+  const { isHeldBack, clock, state } = held;
+  // #1713: the owed undo's DecisionModel / Embeddings read through the workflow's policies
+  const run = { contexts: state.contexts, piiKey: state.piiKey, piiTokens: state.piiTokens };
   return isHeldBack
-    ? compensationsOfHeldVisit({ ...site, clock, deps })
+    ? compensationsOfHeldVisit({ ...site, clock, deps, run })
     : compensationsOfVisit(site);
 }
 
@@ -52,7 +55,7 @@ export async function handledFailure(
   },
 ): Promise<ExecutionStateUpdate> {
   const { deps, clock, isHeldBack, reported, state, frame } = site;
-  const own = await failedCompensations(site, deps, { isHeldBack, clock });
+  const own = await failedCompensations(site, deps, { isHeldBack, clock, state });
   // #1281: what the step's finished children left open is undone before the side path runs
   const held = await heldEntriesUndone({ state, frame, deps, clock, cause: site.failure });
   const entries = [...(held?.compensations ?? []), ...reported.compensations];

@@ -1,3 +1,4 @@
+import { PiiError } from "../../core/error-families/guardrail-errors.js";
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { DecisionRequest, DecisionQuestions } from "../../llm/decisions.js";
@@ -17,6 +18,8 @@ import { revealedText, type PiiTokenMap } from "../../pii/tokens.js";
 export class JudgeReading {
   readonly tokens: Record<string, string> = {};
   readonly usage: UsageRecord[] = [];
+  /** The keys of a request already read and found clean: each distinct key is searched once. */
+  readonly #cleanKeys = new Set<string>();
 
   constructor(private readonly mask: ModelReadingMask) {}
 
@@ -38,7 +41,10 @@ export class JudgeReading {
   /**
    * A decision's request as the model reads it, as plain data (a class instance is read by its
    * fields, never passed through): every string masked but the data of a real image part — an
-   * `image_url` part whose whole url is a base64 image data URL (no prefix exempts a text).
+   * `image_url` part whose whole url is a base64 image data URL (no prefix exempts a text). A key
+   * is never masked — a masked key could merge with another and lose a value, or no longer name
+   * the question its answer comes back under —: one the policies would change refuses the call
+   * (`PiiError.Refused`, #1707).
    * Any other media part cannot be masked: refused before the call unless its payload is in
    * `allowed` (the pieces of files a file view let through, #1703).
    */
@@ -61,10 +67,28 @@ export class JudgeReading {
     }
     if (typeof value === "object" && value !== null) {
       const entries: [string, unknown][] = [];
-      for (const [key, item] of Object.entries(value)) entries.push([key, await this.#read(item)]);
+      for (const [key, item] of Object.entries(value)) {
+        await this.#assertCleanKey(key);
+        entries.push([key, await this.#read(item)]);
+      }
       return Object.fromEntries(entries);
     }
     return mappedStringsAsync(value, this.text);
+  }
+
+  /** Refuses a key the policies would mask: it goes as it is, or the call does not go. */
+  async #assertCleanKey(key: string): Promise<void> {
+    if (this.#cleanKeys.has(key)) return;
+    if ((await this.text(key)) !== key) {
+      // never the key itself: it holds the value; what the search cost is in `usage` already
+      throw new PiiError.Refused({
+        piiKind: "decision-key",
+        refusal:
+          "a key of the decision's request holds a value its PII policies mask; keys are never masked, so the call is refused",
+        usage: [],
+      });
+    }
+    this.#cleanKeys.add(key);
   }
 
   /**

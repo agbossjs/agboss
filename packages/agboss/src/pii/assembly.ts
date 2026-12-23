@@ -37,6 +37,8 @@ export interface AssembledPii {
   readonly classes: readonly Class[];
   /** The policies with `model`. */
   readonly detectors: readonly PiiDetectorUse[];
+  /** The application's own list (#1713): what a call outside any execution reads through. */
+  readonly application?: readonly Class[];
 }
 
 /** What the levels give one workflow, and the rules they break. */
@@ -85,6 +87,7 @@ export function piiAssemblyOf(sources: PiiSources): PiiAssembly {
       chains: effective.chains,
       classes: effective.classes,
       detectors: detectorsOf(effective.classes, sources.resolver),
+      application: sources.application,
     },
     violations: effective.violations,
   };

@@ -169,8 +169,8 @@ describe("#1324e: an application with a tenantContext refuses a call that names 
 
       await rejection(app.getExecution("e-default"));
       await rejection(app.listExecutions());
-      await rejection(app.listExecutions({ tenantId: undefined, allTenants: undefined } as never));
-      await rejection(app.listPauses({ tenantId: undefined, allTenants: undefined } as never));
+      await rejection(app.listExecutions({ tenantId: undefined, allTenants: undefined }));
+      await rejection(app.listPauses({ tenantId: undefined, allTenants: undefined }));
 
       expect(reads.map((read) => read.mock.calls.length)).toEqual([0, 0]);
       expect(pauseReads.map((read) => read.mock.calls.length)).toEqual([0, 0]);

@@ -104,6 +104,7 @@ export function nodeDepsOf(
     ...(deps.stepEntries === undefined ? {} : { stepEntries: deps.stepEntries }),
     ...(deps.childDepsOf === undefined ? {} : { childDepsOf: deps.childDepsOf }),
     ...missingInputOf(deps),
+    ...(deps.pii === undefined ? {} : { pii: deps.pii }),
   };
   const launchDeps = launchDepsOf(deps, visitDeps, checkpointer);
   return { visitDeps, launchDeps };

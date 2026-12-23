@@ -170,10 +170,10 @@ export const SHARDS = {
   expectations: expectations.expectationsShard(),
   // #1517: the native Anthropic driver: the wire, the stream, the cache planner, the usage it counts
   anthropic: models.anthropicShard(),
-  // #1618: the cloud auth (SigV4, credentials, tokens) and the binary event stream's framing
+  // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
-  // #1618: the native Bedrock drivers over it
   "models-bedrock": models.bedrockShard(),
+  "models-azure": models.azureShard(),
   // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
   "model-calls": models.modelCallsShard(),
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery

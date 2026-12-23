@@ -39,6 +39,18 @@ export function bedrockShard() {
 }
 
 /**
+ * #1618: the native Azure OpenAI drivers — the URL of each mode and its deployment, the completion's wire, the stream it
+ * reads (past the prompt-filter chunk), the usage with its cached tokens, the Entra bearer's retry, the capabilities by
+ * the canonical name, the embeddings. What it sends and counts is what is billed: no mutant lives.
+ */
+export function azureShard() {
+  return {
+    configFile: "vitest.mutation-azure.config.ts",
+    mutate: ["src/models/azure/*.ts"],
+  };
+}
+
+/**
  * #1745: a model call's attempts over HTTP — the attempt runner (retries, the 429's pause, the breaker told of each
  * end), the circuit breaker, the provider's fetch (`resilientFetch`: the answer read under the attempt's timeout and
  * within the caller's bound, a refusal of an input), one attempt under its gate and timer, and the headers made anew for

@@ -14,7 +14,7 @@ import {
   type ResolvedDetector,
   type RuntimePiiPolicy,
 } from "./runtime-policy.js";
-import { sensitiveValuesOf } from "./sensitive-values.js";
+import { contextPiiOf } from "./sensitive-values.js";
 import { observabilityMaskOf, type ObservabilityMask } from "./observability-mask.js";
 
 /**
@@ -40,6 +40,10 @@ export interface PiiRuntime {
    * channel role's) and a compaction's (#120 PR 3, shared by its readers).
    */
   readonly workflowPolicies: PiiPolicySet;
+  /** The application's own list (#1713): what an embedding with no reading of its work reads through. */
+  readonly applicationPolicies?: PiiPolicySet;
+  /** Whether a context declares a `sensitive` field (#1713): a call that cannot read the run's refuses. */
+  readonly hasSensitiveContexts?: boolean;
   /** The values of an execution's contexts marked `sensitive` (#120 AC13). */
   readonly contextValuesOf: (contexts: ExecutionContextValues) => readonly SensitiveValue[];
   /** The key of the tokens of `sensitive` fields. */
@@ -151,6 +155,7 @@ interface OwnPii {
   readonly elementSet: (element: string) => PiiPolicySet | undefined;
   readonly observed: PiiPolicySet;
   readonly model: PiiPolicySet;
+  readonly application: PiiPolicySet;
   readonly none: PiiPolicySet;
   readonly isDeclared: boolean;
   /** The names an element (or, `undefined`, the workflow) removes at its models. */
@@ -202,15 +207,12 @@ function runtimeOf(
     observability: observabilityMaskOf(observed, parts.contexts, parts.clock, parts.summaryKey),
     observed,
     workflowPolicies,
+    applicationPolicies: own.application,
     fieldKey: parts.fieldKey,
     summaryKey: parts.summaryKey,
     previousFieldKey: parts.previousFieldKey,
     isInstanceKey: parts.isInstanceKey === true,
-    contextValuesOf: (contexts) =>
-      sensitiveValuesOf([
-        { type: parts.contexts.tenantContext, values: contexts.tenant },
-        { type: parts.contexts.executionContext, values: contexts.execution },
-      ]),
+    ...contextPiiOf(parts.contexts),
     inChain: (more) => runtimeOf(own, [...inherited, ...more], declared ?? runtime),
     get declared() {
       return declared ?? runtime;
@@ -244,6 +246,7 @@ function ownPiiOf(pii: AssembledPii, parts: PiiRuntimeParts): OwnPii {
     elementSet: (element) => sets.get(element),
     observed: setOf(pii.observability),
     model: setOf(pii.model),
+    application: setOf(pii.application ?? []),
     none: setOf([]),
     isDeclared: true,
     excludedAt: (element) =>

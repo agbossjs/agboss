@@ -112,6 +112,8 @@ async function undoneChild(
       budgets: parent.undo.budgets,
       last: held,
       error: run.error,
+      // #1713: the child's contexts, key and tokens: what its undo's model calls read with
+      state: run.last,
     },
     thrown,
   );

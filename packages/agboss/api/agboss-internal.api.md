@@ -2435,7 +2435,7 @@ export interface HoldoutVerifyOptions {
 export type HookResult = Promise<void> | void;
 
 // @public
-export function indexEmbeddingServicesOf(providers: readonly ModelProviderType[], env: NodeJS.ProcessEnv): {
+export function indexEmbeddingServicesOf(providers: readonly ModelProviderType[], env: NodeJS.ProcessEnv, application?: IndexPiiSource): {
     readonly embed?: EmbeddingService;
 };
 

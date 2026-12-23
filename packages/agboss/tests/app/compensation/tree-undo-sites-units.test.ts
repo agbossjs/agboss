@@ -157,6 +157,25 @@ describe("#633: undoSiteOf", () => {
     });
   });
 
+  it("#1713: the undo reads with the checkpoint's contexts, key and tokens, under the workflow's policies", () => {
+    const pii = { fieldKey: "app-pii-key" };
+    const own = sitesOf({ pii } as never);
+    const piiTokens = { "<email:1>": "a@b.c" };
+    const sites = {
+      ...own,
+      checkpoint: { ...own.checkpoint, piiKey: "execution-pii-key", piiTokens } as never,
+    };
+
+    const site = undoSiteOf(sites, entryOf("k"));
+
+    expect(site.pii).toBe(pii);
+    expect(site.run).toStrictEqual({
+      contexts: { tenant: { tenantId: "acme" }, execution: { v: 1 } },
+      piiKey: "execution-pii-key",
+      piiTokens,
+    });
+  });
+
   it("a descendant on its own workflow, its version; one of no namespace on the root's", () => {
     const sites = sitesOf();
 
