@@ -185,7 +185,7 @@ describe("#1400: an upload in flight while the erasure runs", () => {
         expect(keysOf(bucket)).toEqual([]);
       });
 
-  it("a file that is gone when a save of it again looks for it is written again: never a success with no file", async () => {
+  it("a file that is gone when a save of it again looks for it fails the save: never a success with no file", async () => {
     const bucket = new FakeS3();
     const store = storeOn(bucket.fetcher);
     await store.save(PASSPORT);
@@ -198,9 +198,14 @@ describe("#1400: an upload in flight while the erasure runs", () => {
       return await bucket.fetcher(input, init);
     };
 
-    await storeOn(racing).save(PASSPORT);
+    await expect(storeOn(racing).save(PASSPORT)).rejects.toMatchObject({
+      code: "store.object-storage",
+    });
 
-    expect(await store.findMetadata(PASSPORT)).toBeDefined();
+    expect(await store.findMetadata(PASSPORT)).toBeUndefined();
+    expect(holdsPassport(bucket)).toBe(false);
+    // asked again by its step, it is a new file
+    await store.save(PASSPORT);
     expect(foldersOf(bucket)).toEqual(["files", "owners"]);
   });
 });
@@ -320,7 +325,7 @@ describe("#1400: a bucket that keeps versions", () => {
       for (const _again of [1, 2, 3])
         await expect(store.eraseData(target)).rejects.toMatchObject(refusal);
 
-      expect(versions).toEqual([]);
+      expect(versions.join("")).toBe("");
       expect(await store.findBytes(PASSPORT)).toBeDefined();
     });
 

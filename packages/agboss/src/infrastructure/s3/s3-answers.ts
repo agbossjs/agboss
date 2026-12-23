@@ -49,14 +49,36 @@ export const isExpiredKeys = (answer: S3Answer): boolean =>
   REFUSED_STATUSES.has(answer.status) &&
   EXPIRED_KEYS.test(Buffer.from(answer.body).toString("utf8"));
 
-/** `&amp;` and its kin back to text (keys in a listing are XML). */
-const unescaped = (text: string): string =>
-  text
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  amp: "&",
+};
+
+/** The character an entity names: one of XML's five, or one by its number (`&#39;`, `&#x27;`). */
+function characterOf(entity: string): string | undefined {
+  const number = /^#(?:x([\da-f]+)|(\d+))$/i.exec(entity);
+  if (number === null) return NAMED_ENTITIES[entity];
+  const [, hex, decimal] = number;
+  const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : undefined;
+}
+
+/** An XML text with its entities read; `undefined` when one of them names no character. */
+function unescaped(text: string): string | undefined {
+  // what stands before each `&`, then the entity and the text after it
+  const [start = "", ...rest] = text.split("&");
+  let read = start;
+  for (const piece of rest) {
+    const end = piece.indexOf(";");
+    const character = characterOf(piece.slice(0, Math.max(end, 0)));
+    if (character === undefined) return undefined;
+    read += character + piece.slice(end + 1);
+  }
+  return read;
+}
 
 /** One page of a listing: its keys, and the token of the next page; none: it is the last. */
 export interface S3ListingPage {
@@ -68,28 +90,37 @@ export interface S3ListingPage {
 const LISTING = /<ListBucketResult[\s>][^]*<\/ListBucketResult>/;
 
 /**
- * The page a `ListObjectsV2` answer holds. One that is no listing (a proxy's page), was cut, does not say whether it
- * is whole, or says it is not and names no next page is a failure: read as the last page, it would hide the rest.
+ * The page a `ListObjectsV2` answer holds of the keys under `prefix`. One that is no listing (a proxy's page), was cut,
+ * holds a key that cannot be read or is not under the prefix, does not say whether it is whole, or says it is not and
+ * names no next page is a failure: read as the last page, or its keys skipped, it would hide files.
  */
-export function listingPageOf(answer: S3Answer): S3ListingPage {
+export function listingPageOf(answer: S3Answer, prefix: string): S3ListingPage {
   if (!answer.ok) throw new S3RequestError({ operation: "LIST", status: answer.status });
   const page = pageOf(LISTING.exec(Buffer.from(answer.body).toString("utf8"))?.[0] ?? "");
-  if (page === undefined)
+  if (page?.keys.every((key) => key.startsWith(prefix)) !== true)
     throw new S3RequestError({
       operation: "LIST",
       status: answer.status,
-      problem: "the answer is not a whole listing",
+      problem:
+        page === undefined
+          ? "the answer is not a whole listing"
+          : "the answer lists a key that is not under the prefix asked for",
     });
   return page;
 }
 
-/** The page of a listing's XML; `undefined` when it does not say that it is the last, nor what is next. */
+/** The page of a listing's XML; `undefined` when it cannot be read whole. */
 function pageOf(xml: string): S3ListingPage | undefined {
-  const keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((match) => unescaped(match[1] ?? ""));
+  const keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)]
+    .map((match) => unescaped(match[1] ?? ""))
+    .filter((key) => key !== undefined);
+  if (keys.length !== [...xml.matchAll(/<Contents[\s>]/g)].length) return undefined;
   if (xml.includes("<IsTruncated>false</IsTruncated>")) return { keys, next: undefined };
-  const token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1];
-  return xml.includes("<IsTruncated>true</IsTruncated>") && token !== undefined
-    ? { keys, next: unescaped(token) }
+  const next = unescaped(
+    /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "",
+  );
+  return xml.includes("<IsTruncated>true</IsTruncated>") && next !== undefined && next !== ""
+    ? { keys, next }
     : undefined;
 }
 

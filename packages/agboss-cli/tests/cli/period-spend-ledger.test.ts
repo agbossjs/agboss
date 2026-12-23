@@ -533,6 +533,16 @@ describe("the S3 store", () => {
     );
   });
 
+  it("an endpoint with a password in it is refused before a request, and is not shown (#1400)", () => {
+    const { calls, fetcher } = bucket();
+    const open = (): unknown =>
+      spendLedgerOf({ ...S3, endpoint: "https://root:HUNTER2@minio.test" }, "/", ENV, fetcher);
+
+    expect(open).toThrow(/the S3 endpoint must be an http or https URL/u);
+    expect(open).not.toThrow(/HUNTER2/u);
+    expect(calls).toEqual([]);
+  });
+
   it.each([
     ["create", (store: SpendStore) => store.create("k", "b")],
     ["list", (store: SpendStore) => store.keys("p/")],

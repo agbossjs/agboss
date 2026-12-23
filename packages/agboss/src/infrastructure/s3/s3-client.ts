@@ -1,5 +1,6 @@
 import { bytesUpTo } from "../../cloud/bounded-body.js";
 import type { ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
+import { ConfigError } from "../../core/error-families/config-errors.js";
 import { StoreError, StoreErrorKind } from "../../core/error-families/store-errors.js";
 import { untilAborted } from "../../models/calls/per-attempt.js";
 import type { Milliseconds } from "../../units/index.js";
@@ -52,6 +53,23 @@ function credentialsUnavailable(cause: unknown): never {
   });
 }
 
+/**
+ * Refuses an endpoint a request cannot go to as it is (#1400): one with a user or a password, which `fetch` refuses with
+ * an error that quotes both, one with a query or a fragment, which would cut every key off, or one that is no HTTP URL.
+ * The refusal does not show the value.
+ */
+function checkEndpoint(endpoint: string | undefined): void {
+  if (endpoint === undefined) return;
+  const url = URL.canParse(endpoint) ? new URL(endpoint) : undefined;
+  const isPlain =
+    url !== undefined && /^https?:$/.test(url.protocol) && url.username + url.password === "";
+  if (isPlain && !/[?#]/.test(endpoint)) return;
+  throw new ConfigError.Option({
+    message:
+      "the S3 endpoint must be an http or https URL with no user, password, query or fragment (its value is not shown: it may hold a password)",
+  });
+}
+
 export class S3Client {
   #signer: Promise<S3Signer> | undefined;
 
@@ -60,7 +78,9 @@ export class S3Client {
     private readonly clock: Clock,
     private readonly fetcher: typeof fetch,
     private readonly environment: NodeJS.ProcessEnv = process.env,
-  ) {}
+  ) {
+    checkEndpoint(location.endpoint);
+  }
 
   /** The URL of a key (each segment as it is: the store's keys are URL-safe). */
   #urlOf(key: string, query: Readonly<Record<string, string>> = {}): URL {
@@ -178,27 +198,34 @@ export class S3Client {
     checkedDelete(await this.#send("DELETE", this.#urlOf(key)));
   }
 
-  async #page(query: Readonly<Record<string, string>>): Promise<S3ListingPage> {
-    return listingPageOf(await this.#send("GET", this.#urlOf("", { "list-type": "2", ...query })));
+  async #page(prefix: string, more: Readonly<Record<string, string>>): Promise<S3ListingPage> {
+    const query = { "list-type": "2", ...(prefix === "" ? {} : { prefix }), ...more };
+    return listingPageOf(await this.#send("GET", this.#urlOf("", query)), prefix);
   }
 
   /** Every key under a prefix (after `startAfter`), page by page, in the store's (lexicographic) order. */
   async *keys(prefix: string, startAfter?: string): AsyncGenerator<string> {
     let token: string | undefined;
     do {
-      const page = await this.#page({
-        prefix,
+      const page = await this.#page(prefix, {
         ...(startAfter === undefined ? {} : { "start-after": startAfter }),
         ...(token === undefined ? {} : { "continuation-token": token }),
       });
       yield* page.keys;
+      // a page that names itself as the next one would be asked for without end
+      if (page.next !== undefined && page.next === token)
+        throw new S3RequestError({
+          operation: "LIST",
+          status: 200,
+          problem: "the answer names its own page as the next",
+        });
       token = page.next;
     } while (token !== undefined);
   }
 
   /** One fast round trip: a listing of at most one key. */
   async ping(): Promise<void> {
-    await this.#page({ "max-keys": "1" });
+    await this.#page("", { "max-keys": "1" });
   }
 }
 
