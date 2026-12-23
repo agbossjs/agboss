@@ -30,7 +30,7 @@ export function bearerTokenOf(
   const count = names.filter((name) => name.toLowerCase() === "authorization").length;
   if (count === 0) return "none";
   if (count > 1) return "invalid";
-  const match = /^Bearer ([^ ]+)$/iu.exec(req.headers.authorization ?? "");
+  const match = /^Bearer ([^ ]+)$/iu.exec(String(req.headers.authorization));
   const token = match?.[1];
   return token !== undefined && TOKEN.test(token) ? { token } : "invalid";
 }

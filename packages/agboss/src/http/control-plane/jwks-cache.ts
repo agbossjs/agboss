@@ -72,6 +72,7 @@ const keysOf = (body: Uint8Array | undefined): readonly Jwk[] | undefined => {
 
 /** The issuer's key set, cached. */
 export class JwksCache {
+  // Stryker disable next-line ArrayDeclaration: equivalent: never read before the first answer sets it (the cache is expired until then)
   #keys: readonly Jwk[] = [];
   /** When the keys were read; `undefined` before the first answer. */
   #fetchedAt: number | undefined;
