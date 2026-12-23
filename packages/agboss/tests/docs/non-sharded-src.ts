@@ -98,9 +98,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
-    "the storage components' declarations and wiring (#1321): decorators, driver descriptors, settings and field readers, the in-memory database and the barrel — which store holds the leases, the idempotency keys and the retention is decided in the sharded storage-assembly, storage-rules, storage-secret-rules and ttl-problem (assembly-rules); covered by tests/storage/storage-application.test.ts and tests/storage/storage.test-d.ts",
+    "the storage components' declarations and wiring (#1321): decorators, driver descriptors, settings and field readers, the in-memory database and the barrel — which store holds the leases, the idempotency keys and the retention is decided in the sharded storage-assembly, storage-rules, storage-secret-rules and ttl-problem (assembly-rules); covered by tests/storage/storage-application.test.ts, tests/storage/storage.test-d.ts and, for `S3Driver`'s auth or keys (#1400), tests/infrastructure/s3/s3-auth.test.ts",
     [
       "src/storage/drivers.ts",
+      "src/storage/s3-driver.ts",
       "src/storage/in-memory-storage.ts",
       "src/storage/index.ts",
       "src/storage/settings.ts",
@@ -622,6 +623,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/core/error-families/store-error-messages.ts",
       "src/core/error-families/store-error-of.ts",
       "src/core/error-families/store-error-kind.ts",
+      "src/core/error-families/store-error-variants.ts",
       "src/core/error-families/store-errors.ts",
     ],
   ),

@@ -233,7 +233,15 @@ describe("#1400: S3Driver's auth", () => {
     });
     expect((failure as Error).cause).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(ConfigError.ModelProvider);
-    expect(String(failure)).not.toContain("leak");
+    expect(`${String(failure)} ${String((failure as Error).cause)}`).not.toContain("leak");
     expect(bucket.requests).toEqual([]);
+  });
+
+  it("auth beside a key of its own is refused at the declaration, whichever key it is", () => {
+    const key = secret("SOME_KEY");
+    for (const keys of [{ accessKeyId: key }, { secretAccessKey: key }, { sessionToken: key }])
+      expect(() => S3Driver({ bucket: "files", auth: AwsAuth.iam(), ...keys })).toThrow(
+        ConfigError.Option,
+      );
   });
 });
