@@ -35,7 +35,7 @@ export default defineConfig({
       "tests/flow/runtime/run-failure-units.test.ts",
       "tests/app/pause-failed-step.test.ts",
       // review-014 B2: an A2A peer's contract DTOs masked in the kept records (src/flow/runtime/child-own.ts)
-      "tests/app/{history-sensitive-calls,history-peer-sensitive}.test.ts",
+      "tests/app/{history-sensitive-calls,history-peer-sensitive,history-peer-overlap}.test.ts",
       "tests/pii/record-dtos.test.ts",
     ],
   },

@@ -5,8 +5,8 @@ import { objectSchemaOf } from "../dto/schema.js";
 import { checkToolData } from "./runtime.js";
 import type { McpServerClient, ServerTools } from "./mcp-client.js";
 import type { ComponentOptions } from "./component-options.js";
-import type { Class, Token } from "./injection.js";
-import type { DtoClass } from "../dto/types.js";
+import { createdClassesOf, type Class, type Token } from "./injection.js";
+import type { PeerContract } from "../pii/record-dtos.js";
 import { componentOf, requireComponent } from "./metadata.js";
 import { depsOf } from "./container/container.js";
 import type { ProviderModule } from "./container/registrations.js";
@@ -122,14 +122,22 @@ export const mcpServerClassesOf = (
   modules: readonly ProviderModule[],
 ): readonly Class[] => mcpServersIn(reachedClassesOf(roots, modules));
 
-/** The contract DTOs (`input`, `output`) of the `@A2AAgent` classes among `classes` (review-014 B2). */
-export const a2aContractDtosOf = (classes: readonly Class[]): readonly DtoClass[] =>
-  classes.flatMap((cls) => {
+/**
+ * The A2A peers (`@A2AAgent`) among `classes` and the classes they reach — those a module binds to a token too
+ * (`provide(TOKEN, PeerAgent)`) —, each with its contract DTOs (`input`, `output`; review-014 B2).
+ */
+export function a2aContractsOf(
+  classes: readonly Class[],
+  modules: readonly ProviderModule[],
+): readonly PeerContract[] {
+  const bound = createdClassesOf(modules.flatMap((module) => module.providers));
+  return reachedClassesOf([...classes, ...bound], []).flatMap((cls) => {
     const meta = componentOf(cls);
     if (meta?.kind !== "a2a-agent") return [];
-    const { input, output } = meta.meta;
-    return [input, output].filter((dto) => dto !== undefined);
+    const { name, input, output } = meta.meta;
+    return [{ agent: name, dtos: [input, output].filter((dto) => dto !== undefined) }];
   });
+}
 
 /** The workflow's MCP servers, their facades and instances. */
 export function mcpOf(servers: readonly Class[], options: ComponentOptions): Mcp {

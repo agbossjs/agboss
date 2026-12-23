@@ -23,7 +23,7 @@ import type { HoldPolicy } from "../application/hold-policy.js";
 import { askOf, toolClassesOf } from "./workflow-tool-classes.js";
 import { providerModulesOf, ragParts, toolBuilder } from "./runtime.js";
 import {
-  a2aContractDtosOf,
+  a2aContractsOf,
   mcpOf,
   mcpPartsOf,
   mcpServersIn,
@@ -212,7 +212,7 @@ export async function workflowOf(
   const reached = reachedClassesOf(components, modules);
   const mcp = mcpOf(mcpServersIn(reached), files.options);
   // an A2A peer's contract DTOs are masked in the kept records as the paths' are (review-014 B2)
-  rememberPeerDtos(graph, a2aContractDtosOf(reached));
+  rememberPeerDtos(graph, a2aContractsOf(reached, modules));
   checkComponents(bundle, { components, modules, mcp, contexts });
   const names = await checkedToolNamesOf(bundle, tools, agents);
   const plain = withAgentFiles(configOf(bundle, agents, names, judges, memories), files);

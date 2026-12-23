@@ -10,7 +10,7 @@ import {
 import type { EndedChild } from "./child-exit.js";
 import type { DtoClass } from "../../dto/types.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
-import { recordDtosOf } from "../../pii/record-dtos.js";
+import { callDtosOf, recordDtosOf } from "../../pii/record-dtos.js";
 
 /**
  * The records a child that ended keeps of its own run (#263, #395, #1586): from its state and from what its
@@ -86,27 +86,37 @@ export function maskedOwnRecords<T extends Own>(
 ): T {
   const mask = storedFieldMask(deps.pii);
   const summaryScope = summaryScopeOf(deps, tenantId);
-  const hide = (value: unknown): unknown =>
-    maskedSensitiveValue(recordDtosOf(deps.graph), value, mask, summaryScope);
+  const hideBy =
+    (dtos: ReadonlyMap<string, DtoClass>) =>
+    (value: unknown): unknown =>
+      maskedSensitiveValue(dtos, value, mask, summaryScope);
+  const hide = hideBy(recordDtosOf(deps.graph));
   const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),
   });
-  const fieldsOf = <V extends { readonly input: unknown; readonly output?: unknown }>(
-    call: V,
-  ): V => ({
-    ...call,
-    input: hide(call.input),
-    ...("output" in call ? { output: hide(call.output) } : {}),
-  });
+  const fieldsOf =
+    (by: (call: object) => (value: unknown) => unknown) =>
+    <V extends { readonly input: unknown; readonly output?: unknown }>(call: V): V => ({
+      ...call,
+      input: by(call)(call.input),
+      ...("output" in call ? { output: by(call)(call.output) } : {}),
+    });
+  // an A2A call is masked by its own agent's contract first (review-014 B2)
+  const ofAgent = (call: object): ((value: unknown) => unknown) =>
+    "agent" in call && typeof call.agent === "string"
+      ? hideBy(callDtosOf(deps.graph, call.agent))
+      : hide;
   return {
     ...own,
     ...(own.scope === undefined ? {} : { scope: own.scope.map(valueOf) }),
     ...(own.outdatedValues === undefined
       ? {}
       : { outdatedValues: own.outdatedValues.map(valueOf) }),
-    ...(own.actionCalls === undefined ? {} : { actionCalls: own.actionCalls.map(fieldsOf) }),
-    ...(own.a2aCalls === undefined ? {} : { a2aCalls: own.a2aCalls.map(fieldsOf) }),
+    ...(own.actionCalls === undefined
+      ? {}
+      : { actionCalls: own.actionCalls.map(fieldsOf(() => hide)) }),
+    ...(own.a2aCalls === undefined ? {} : { a2aCalls: own.a2aCalls.map(fieldsOf(ofAgent)) }),
   };
 }
 

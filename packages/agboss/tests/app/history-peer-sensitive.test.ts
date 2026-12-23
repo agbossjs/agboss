@@ -6,10 +6,11 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   Action,
   Application,
+  InjectionToken,
   ExecutionStatus,
   PiiAction,
   SqliteExecutionHistoryRepository,
@@ -17,12 +18,14 @@ import {
   Workflow,
   WorkflowFinish,
   WorkflowStart,
+  provide,
   type Tracked,
 } from "../../src/index.js";
 import { historyRecordsOf, openExecutionHistory } from "../../src/internal.js";
 import type { ExecutionHistoryRecord } from "../../src/stores/index.js";
 import { A2AAgent, A2AClient } from "../../src/a2a/index.js";
 import { Text, WorkflowStartTextDto } from "../../src/dto/index.js";
+import type { Class } from "../../src/components/injection.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { days, hours, seconds, usd } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -53,84 +56,97 @@ const agent = new SdkAgent({
   script: scripts.completeWith({ data: { text: "charged", pin: PIN } }),
 });
 
-@A2AAgent({
-  name: "charge-desk-agent",
-  url: AGENT_URL,
-  input: ChargeAskDto,
-  output: ChargeReplyDto,
-  costPerCall: usd(0),
-})
-class ChargeDeskAgent extends A2AClient<ChargeAskDto, ChargeReplyDto> {
-  constructor() {
-    super({ fetcher: (input, init) => agent.fetcher(input, init) });
+/** The application; `bound`: its action reaches the peer through a token (`provide(TOKEN, Peer)`), not its class. */
+function peerApplicationOf(bound: boolean): { readonly App: Class; readonly Start: Class } {
+  @A2AAgent({
+    name: "charge-desk-agent",
+    url: AGENT_URL,
+    input: ChargeAskDto,
+    output: ChargeReplyDto,
+    costPerCall: usd(0),
+  })
+  class ChargeDeskAgent extends A2AClient<ChargeAskDto, ChargeReplyDto> {
+    constructor() {
+      super({ fetcher: (input, init) => agent.fetcher(input, init) });
+    }
   }
-}
 
-@Action({
-  timeout: seconds(30),
-  name: "peer-charge-action",
-  description: "Charges through the peer",
-  effect: "at-least-once",
-  reason: "a test double: a repeat of its step is harmless",
-  input: { message: WorkflowStartTextDto },
-  deps: [ChargeDeskAgent],
-})
-class PeerChargeAction {
-  constructor(private readonly peer: ChargeDeskAgent) {}
+  const PEER = new InjectionToken<ChargeDeskAgent>("charge-desk");
 
-  async execute({ message }: { readonly message: Tracked<WorkflowStartTextDto> }): Promise<void> {
-    await this.peer.execute({ text: message.text, cardNumber: CARD }, { key: "charge" });
+  @Action({
+    timeout: seconds(30),
+    name: "peer-charge-action",
+    description: "Charges through the peer",
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
+    input: { message: WorkflowStartTextDto },
+    deps: [bound ? PEER : ChargeDeskAgent],
+  })
+  class PeerChargeAction {
+    constructor(private readonly peer: ChargeDeskAgent) {}
+
+    async execute({ message }: { readonly message: Tracked<WorkflowStartTextDto> }): Promise<void> {
+      await this.peer.execute({ text: message.text, cardNumber: CARD }, { key: "charge" });
+    }
   }
+
+  @WorkflowStart({
+    name: "peer-workflow-start",
+    description: "A request",
+    input: WorkflowStartTextDto,
+  })
+  class PeerStart {}
+
+  @WorkflowFinish({
+    name: "peer-workflow-finish",
+    description: "Done",
+    output: WorkflowStartTextDto,
+  })
+  class PeerFinish {}
+
+  @Workflow({
+    name: "peer-workflow",
+    version: "1.0.0",
+    runTtl: days(7),
+    historyTtl: Ttl.Forever,
+    providers: [bound ? provide(PEER, ChargeDeskAgent) : ChargeDeskAgent],
+    flow: [onStart(PeerStart).toAction(PeerChargeAction).toFinish(PeerFinish)],
+  })
+  class PeerWorkflow {}
+
+  @Application({
+    name: "peer-history-application",
+    version: "1.0.0",
+    storage: sqliteTestStorage({ only: [SqliteExecutionHistoryRepository] }),
+    workflows: [PeerWorkflow],
+    budgets: TEST_BUDGETS,
+    retention: { executionRecords: hours(24) },
+  })
+  class PeerHistoryApplication {}
+
+  return { App: PeerHistoryApplication, Start: PeerStart };
 }
-
-@WorkflowStart({
-  name: "peer-workflow-start",
-  description: "A request",
-  input: WorkflowStartTextDto,
-})
-class PeerStart {}
-
-@WorkflowFinish({ name: "peer-workflow-finish", description: "Done", output: WorkflowStartTextDto })
-class PeerFinish {}
-
-@Workflow({
-  name: "peer-workflow",
-  version: "1.0.0",
-  runTtl: days(7),
-  historyTtl: Ttl.Forever,
-  providers: [ChargeDeskAgent],
-  flow: [onStart(PeerStart).toAction(PeerChargeAction).toFinish(PeerFinish)],
-})
-class PeerWorkflow {}
-
-@Application({
-  name: "peer-history-application",
-  version: "1.0.0",
-  storage: sqliteTestStorage({ only: [SqliteExecutionHistoryRepository] }),
-  workflows: [PeerWorkflow],
-  budgets: TEST_BUDGETS,
-  retention: { executionRecords: hours(24) },
-})
-class PeerHistoryApplication {}
 
 const dir = mkdtempSync(join(tmpdir(), "agboss-peer-history-"));
-const envOf = (): NodeJS.ProcessEnv => ({
-  AGBOSS_SQLITE_TEST_PATH: join(dir, "peer.db"),
+const envOf = (file: string): NodeJS.ProcessEnv => ({
+  AGBOSS_SQLITE_TEST_PATH: join(dir, file),
   AGBOSS_SQLITE_TEST_IDEMPOTENCY: "peer-history-test-idempotency-secret-0123456789",
 });
 
-async function keptRecords(): Promise<ExecutionHistoryRecord[]> {
-  const app = await createTestAppWith(PeerHistoryApplication, {
-    processEnv: envOf(),
+async function keptRecords(bound: boolean): Promise<ExecutionHistoryRecord[]> {
+  const { App, Start } = peerApplicationOf(bound);
+  const file = bound ? "bound.db" : "listed.db";
+  const app = await createTestAppWith(App, {
+    processEnv: envOf(file),
     handleSignals: false,
   });
   try {
-    const output = await execute(app, PeerStart, { text: "charge 10 USD" });
+    const output = await execute(app, Start, { text: "charge 10 USD" });
     expect(output.status).toBe(ExecutionStatus.Finished);
   } finally {
     await app.close();
   }
-  const opened = await openExecutionHistory(PeerHistoryApplication, { processEnv: envOf() });
+  const opened = await openExecutionHistory(App, { processEnv: envOf(file) });
   try {
     const kept: ExecutionHistoryRecord[] = [];
     const reading = { from: new Date(0), to: new Date("9999-01-01"), tenantId: "default" };
@@ -141,21 +157,19 @@ async function keptRecords(): Promise<ExecutionHistoryRecord[]> {
   }
 }
 
-afterAll(() => {
-  agent.received.length = 0;
-});
-
 describe("B2: an A2A peer's sensitive contract fields in the kept history", () => {
-  it("keeps the placeholder in a2aCalls' input and output, never the value", async () => {
-    const [record] = await keptRecords();
+  for (const bound of [false, true])
+    it(`keeps the placeholder in a2aCalls' input and output, never the value (${bound ? "a peer bound to a token" : "a listed peer"})`, async () => {
+      agent.received.length = 0;
+      const [record] = await keptRecords(bound);
 
-    expect(agent.received.length).toBeGreaterThan(0);
-    const text = JSON.stringify(record?.a2aCalls);
-    expect(text).not.toContain(CARD);
-    expect(text).not.toContain(PIN);
-    expect(record?.a2aCalls?.[0]).toMatchObject({
-      input: { text: "charge 10 USD", cardNumber: "<card-number>" },
-      output: { text: "charged", pin: "<pin>" },
+      expect(agent.received.length).toBeGreaterThan(0);
+      const text = JSON.stringify(record?.a2aCalls);
+      expect(text).not.toContain(CARD);
+      expect(text).not.toContain(PIN);
+      expect(record?.a2aCalls?.[0]).toMatchObject({
+        input: { text: "charge 10 USD", cardNumber: "<card-number>" },
+        output: { text: "charged", pin: "<pin>" },
+      });
     });
-  });
 });
