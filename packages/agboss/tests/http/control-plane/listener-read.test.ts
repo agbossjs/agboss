@@ -391,7 +391,10 @@ describe("#1626: what goes wrong", () => {
     const told: unknown[] = [];
     await served.stop();
     served = await serve(fake, { onError: (error) => told.push(error) });
-    fake.outcomes.set("listPauses", new ValidationError.TenantRequired());
+    fake.outcomes.set(
+      "listPauses",
+      new ValidationError.TenantRequired({ operation: "listPauses", help: "x" }),
+    );
     const invalid = await get(served, "/control/v1/pauses", TOKENS.admin);
     expect(invalid).toMatchObject({
       status: 400,

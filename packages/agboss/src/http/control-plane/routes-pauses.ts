@@ -1,4 +1,4 @@
-import { Timeout } from "../../units/index.js";
+import { Timeout, type Milliseconds } from "../../units/index.js";
 import { pauseDryRun } from "./dry-run.js";
 import { ControlPlaneRefusal } from "./refusal.js";
 import { changeOf, flagField, numberField, textField } from "./mutation-input.js";
@@ -87,7 +87,10 @@ async function timeout(context: RouteContext): Promise<unknown> {
     ...(reason === undefined ? {} : { reason }),
   };
   if (flagField(body, "dryRun") === true) return pauseDryRun(context.app, pauseId, tenantId, asked);
-  return context.app.setPauseTimeout({ pauseId, ...asked }, callerOf(context, tenantId));
+  return context.app.setPauseTimeout(
+    { pauseId, ...asked, timeout: asked.timeout as Milliseconds | Timeout },
+    callerOf(context, tenantId),
+  );
 }
 
 export const PAUSE_ROUTES: readonly Route[] = [

@@ -236,7 +236,11 @@ describe("#1626: the audit log", () => {
 
 describe("#1626: the audit of what was cut off, and the erasure operator's pseudonym", () => {
   it("audits a change the client dropped before it was answered, as aborted with no status", async () => {
-    const reached = Promise.withResolvers<void>();
+    let reach: () => void = () => undefined;
+    const reached = {
+      promise: new Promise<void>((resolve) => (reach = resolve)),
+      resolve: () => reach(),
+    };
     Object.assign(fake.app, {
       cancel: () => {
         reached.resolve();
