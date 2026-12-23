@@ -52,6 +52,25 @@ describe("AC4: what the source check finds", () => {
     ).toEqual([]);
   });
 
+  it.each(["Logger", "ConsoleLogger", "JsonLogger", "SilentLogger"])(
+    "AC4: a class that extends %s writes the line itself and has no finding",
+    (base) => {
+      expect(
+        foundIn({
+          "src/a.service.ts": `import { Injectable, ${base} } from "@agboss/core";\n@Injectable()\nexport class A extends ${base} { write() { console.log(1); } }\n`,
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it("AC4: a class that extends some other base is not exempt", () => {
+    expect(
+      foundIn({
+        "src/a.service.ts": `import { Injectable, Tool } from "@agboss/core";\nclass Other { }\n@Injectable()\nexport class A extends Other { write() { console.log(1); } }\n`,
+      }),
+    ).toEqual(["A: console.log"]);
+  });
+
   it("AC4: only the console is reported of the ambient names a class uses", () => {
     expect(
       foundIn({
