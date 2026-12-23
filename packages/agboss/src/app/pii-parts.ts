@@ -77,6 +77,12 @@ export function piiFor(
     summaryKey: summaryKeyOf(key.summaryRoot),
     isInstanceKey: key.isInstanceKey,
     clock: instance.infrastructure.clock,
+    onPolicyViolation: (policy) => {
+      log.warn(
+        "pii.match-too-long",
+        `${policy}: a match of this PII policy is longer than its maxMatchLength: the text is masked as failed (MASK_FAILED); raise the declared bound, or leave it out`,
+      );
+    },
     onMaskFailed: (strings) => {
       log.warn(
         "pii.mask-failed",

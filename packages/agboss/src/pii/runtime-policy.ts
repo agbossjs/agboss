@@ -101,6 +101,8 @@ export interface RuntimePolicyParts {
   readonly detector?: ResolvedDetector | undefined;
   /** What a project's detector and refusal text are bounded on at the model boundary (#1685); the system's when absent. */
   readonly clock?: Clock | undefined;
+  /** Told the name of a policy whose match was longer than its declared `maxMatchLength` (never the text). */
+  readonly onViolation?: ((policy: string) => void) | undefined;
 }
 
 /** A project detector's label: its name without `-pii-policy`. */
@@ -124,6 +126,21 @@ const detectorTimedOut = (policy: string): PiiError.DetectionFailed =>
     message: `${policy}: the PII policy did not answer in time`,
     usage: [],
   });
+
+/** The refusal of a match longer than its policy declared: the mask cannot place what lies beyond the bound it held back for. */
+function checkedMatches(
+  found: readonly PiiMatch[],
+  meta: PiiPolicyMeta,
+  onViolation: ((policy: string) => void) | undefined,
+): readonly PiiMatch[] {
+  const bound = isCustomPolicy(meta) ? meta.maxMatchLength : undefined;
+  if (bound === undefined || found.every((match) => match.end - match.start <= bound)) return found;
+  onViolation?.(meta.name);
+  throw new PiiError.DetectionFailed({
+    message: `${meta.name}: a match is longer than its maxMatchLength of ${String(bound)}`,
+    usage: [],
+  });
+}
 
 const NO_SEARCH: PolicySearch = { findings: [], usage: [] };
 
@@ -159,7 +176,10 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
               () => detectorTimedOut(meta.name),
             )
           : await handler.findMatches(text);
-      return { findings: found.map(findingOf), usage: [] };
+      return {
+        findings: checkedMatches(found, meta, parts.onViolation).map(findingOf),
+        usage: [],
+      };
     },
     findNow: (text) => {
       const found = handler.findMatches(text);

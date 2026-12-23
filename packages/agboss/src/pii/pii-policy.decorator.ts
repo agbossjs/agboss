@@ -103,6 +103,9 @@ export interface DeclarativePiiPolicyOptions<D extends readonly Token[] = readon
   readonly action?: never;
 }
 
+/** The largest `maxMatchLength` a project detector may declare: half of the stream's window (16 KiB), so a held-back tail fits twice. */
+export const MAX_PII_MATCH_LENGTH = 8192;
+
 /** The form of a project's own detector (`implements PiiPolicyHandler`). */
 export interface CustomPiiPolicyOptions<D extends readonly Token[] = readonly Token[]> {
   /** What the policy does to the files an agent's model reads (#899 §5); `PiiFileAction.Mask` when left out. */
@@ -118,6 +121,15 @@ export interface CustomPiiPolicyOptions<D extends readonly Token[] = readonly To
    * it the call is refused with `PiiError.DetectionFailed`. `DEFAULT_PII_DETECTOR_TIMEOUT` (5 s) when left out.
    */
   readonly timeout?: Milliseconds;
+  /**
+   * The most characters one match of `findMatches` can span (an integer, 1 to `MAX_PII_MATCH_LENGTH`; `[pii.max-match-length-invalid]`
+   * otherwise). It lets the execution stream show the text of a model's attempt as it is said: the newest `max(128, maxMatchLength)`
+   * characters wait for the text after them, so no match is cut in two. When any project detector of a chain omits it, the
+   * stream holds the attempt's text until its end and masks it once (past 16 KiB: `MASK_FAILED`, never raw). A match longer
+   * than the declared bound is a violation: the mask fails closed (`MASK_FAILED`, a `PiiError.DetectionFailed`) and the
+   * policy's name — never the text — is logged as a warning.
+   */
+  readonly maxMatchLength?: number;
   readonly deps?: D;
   readonly rules?: never;
 }

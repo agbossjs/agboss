@@ -91,6 +91,8 @@ export interface PiiRuntimeParts {
   readonly clock?: Clock;
   /** Told how many strings the observability mask gave up on (`MASK_FAILED`) in one value: never a silent loss (review 0.1.4, I-4). */
   readonly onMaskFailed?: (strings: number) => void;
+  /** Told the name of a policy whose match was longer than its declared `maxMatchLength`. */
+  readonly onPolicyViolation?: (policy: string) => void;
 }
 
 /** What the cascade resolved a policy's detection model to, when it has one (`pii.detectors`). */
@@ -114,6 +116,7 @@ function runtimePoliciesOf(
         meta,
         instance: parts.resolve(cls),
         clock: parts.clock,
+        onViolation: parts.onPolicyViolation,
         ...policyKeysOf(meta, parts),
         ...detectorOf(pii, meta.name),
         ...(model === undefined ? {} : { detection: parts.detectionOf(meta.name, model) }),

@@ -27,7 +27,7 @@ const SAID = `Contact ${EMAIL} or ${CARD} today. Then call the desk, and say hel
 })
 class ContactPolicy {}
 
-@PiiPolicy({ name: "shouting-pii-policy", action: PiiAction.mask() })
+@PiiPolicy({ name: "shouting-pii-policy", action: PiiAction.mask(), maxMatchLength: 6 })
 class ShoutingPolicy implements PiiPolicyHandler {
   findMatches(text: string): readonly PiiMatch[] {
     return [...text.matchAll(/SECRET/gu)].map((found) => ({

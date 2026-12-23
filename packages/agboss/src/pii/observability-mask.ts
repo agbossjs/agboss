@@ -45,6 +45,12 @@ export interface ObservabilityMask {
   valueNow?(value: unknown): unknown;
   /** The longest a project's detector may take for one log entry (#1610); absent = the default. */
   readonly detectorTimeout?: Milliseconds;
+  /**
+   * The longest match any project detector among the policies can give (`maxMatchLength`), when every one of them declares it;
+   * absent when one does not (its matches are unbounded) or none is a project's. The execution stream keeps that much of
+   * the newest text back (at least `LOOKAHEAD`); with none declared it holds an attempt's text until its end.
+   */
+  readonly maxMatchLength?: number;
   /** No policy and no sensitive value masks anything (#1613): the execution stream forwards text as it comes. Absent = not known. */
   readonly isEmpty?: boolean;
 }
@@ -195,6 +201,19 @@ function boundedWalk(
   };
 }
 
+/** The `maxMatchLength` of a set: the largest bound, when every project detector declares one. */
+function matchBoundOf(set: PiiPolicySet): { readonly maxMatchLength?: number } {
+  const customs = set.policies.flatMap((policy) =>
+    isCustomPolicy(policy.meta) ? [policy.meta] : [],
+  );
+  const bounds = customs.flatMap((meta) =>
+    meta.maxMatchLength === undefined ? [] : [meta.maxMatchLength],
+  );
+  return customs.length === 0 || bounds.length < customs.length
+    ? {}
+    : { maxMatchLength: Math.max(...bounds) };
+}
+
 /** The mask of a workflow's observability: its policies, and the context classes of its application. */
 export function observabilityMaskOf(
   set: PiiPolicySet,
@@ -242,6 +261,7 @@ export function observabilityMaskOf(
     isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
     isEmpty: set.isEmpty,
     detectorTimeout: detectorTimeoutOf(set),
+    ...matchBoundOf(set),
     valueNow: (data) =>
       set.isEmpty ? shownOf(data, scope()) : mappedStrings(shownOf(data, scope()), text),
     traceData: async (data) => {

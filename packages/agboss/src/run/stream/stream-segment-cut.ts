@@ -17,11 +17,11 @@ const isSpace = (char: string): boolean => /\s/u.test(char);
 /**
  * The places a cut may be made, latest first: after a sentence end (`[.!?]` and a whitespace, or a line's end); and, once
  * `isLong`, after any whitespace. Never inside a run without whitespace: such a run is not cut at all. Scanned backwards from
- * the newest place that leaves the lookahead, it stops at `CUT_TRIES` found — never a regex over the whole buffer.
+ * the newest place that leaves `holdback` characters, it stops at `CUT_TRIES` found — never a regex over the whole buffer.
  */
-export function cutCandidates(text: string, isLong: boolean): number[] {
+export function cutCandidates(text: string, isLong: boolean, holdback: number): number[] {
   const found: number[] = [];
-  for (let at = text.length - LOOKAHEAD; at >= 1 && found.length < CUT_TRIES; at -= 1) {
+  for (let at = text.length - holdback; at >= 1 && found.length < CUT_TRIES; at -= 1) {
     const before = text.charAt(at - 1);
     if (!isSpace(before)) continue;
     const isSentenceEnd = before === "\n" || ".!?".includes(text.charAt(at - 2));
@@ -45,9 +45,9 @@ export async function isProvenCut(
 export async function provenCutOf(
   text: string,
   mask: (text: string) => Promise<string>,
-  isLong: boolean,
+  limits: { readonly isLong: boolean; readonly holdback: number },
 ): Promise<number | undefined> {
-  const candidates = cutCandidates(text, isLong);
+  const candidates = cutCandidates(text, limits.isLong, limits.holdback);
   if (candidates.length === 0) return undefined;
   const whole = await mask(text);
   for (const at of candidates) if (await isProvenCut(text, at, mask, whole)) return at;

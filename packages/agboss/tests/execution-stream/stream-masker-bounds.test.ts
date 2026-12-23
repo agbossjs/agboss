@@ -16,6 +16,7 @@ function asked() {
   const mask = asFixture<ObservabilityMask>({
     text: (text: string) => text,
     isSyncOnly: false,
+    maxMatchLength: 1,
     value: (text: string) => {
       lengths.push(text.length);
       return Promise.resolve(text.toUpperCase());

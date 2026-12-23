@@ -43,6 +43,7 @@ const maskOf = (parts: Partial<ObservabilityMask>): ObservabilityMask =>
 const upperOf = (): ObservabilityMask =>
   maskOf({
     isSyncOnly: false,
+    maxMatchLength: 1,
     value: (text: string) => Promise.resolve(text.toUpperCase()),
   });
 

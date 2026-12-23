@@ -110,7 +110,7 @@ export const SINCE_TEXT = `
   ask.channel-ignored
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
   retention.unbounded-storage
-  pii.timeout-invalid
+  pii.timeout-invalid pii.max-match-length-invalid
   vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer

@@ -35,7 +35,7 @@ const EMAIL = "alice@example.com";
 class Formats {}
 
 /** A project's detector: a value with a sentence end inside it. */
-@PiiPolicy({ name: "cut-name-pii-policy", action: PiiAction.mask() })
+@PiiPolicy({ name: "cut-name-pii-policy", action: PiiAction.mask(), maxMatchLength: 15 })
 class Names implements PiiPolicyHandler {
   findMatches(text: string): readonly PiiMatch[] {
     const found: PiiMatch[] = [];
@@ -107,7 +107,7 @@ describe("a cut never lies across a value", () => {
 describe("a match longer than the lookahead", () => {
   it("is proven against the whole buffered text: a cut inside a 300-character match is never made", async () => {
     const value = "abc ".repeat(75);
-    @PiiPolicy({ name: "cut-long-pii-policy", action: PiiAction.mask() })
+    @PiiPolicy({ name: "cut-long-pii-policy", action: PiiAction.mask(), maxMatchLength: 300 })
     class Long implements PiiPolicyHandler {
       findMatches(text: string): readonly PiiMatch[] {
         const at = text.indexOf(value);

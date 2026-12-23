@@ -15,21 +15,21 @@ describe("cutCandidates", () => {
   it("are the sentence ends at least the lookahead before the end, latest first", () => {
     const text = `A. B. ${pad}`;
 
-    expect(cutCandidates(text, false)).toEqual([6, 3]);
-    expect(cutCandidates(`A. B. ${pad.slice(1)}`, false)).toEqual([3]);
-    expect(cutCandidates(`A\\nB ${pad}`.replace("\\n", "\n"), false)).toEqual([2]);
+    expect(cutCandidates(text, false, LOOKAHEAD)).toEqual([6, 3]);
+    expect(cutCandidates(`A. B. ${pad.slice(1)}`, false, LOOKAHEAD)).toEqual([3]);
+    expect(cutCandidates(`A\\nB ${pad}`.replace("\\n", "\n"), false, LOOKAHEAD)).toEqual([2]);
   });
 
   it("add the whitespaces once the text is long, and never a place inside a run with none", () => {
     const text = `ab cd ${pad}`;
 
-    expect(cutCandidates(text, false)).toEqual([]);
-    expect(cutCandidates(text, true)).toEqual([6, 3]);
-    expect(cutCandidates("x".repeat(500), true)).toEqual([]);
+    expect(cutCandidates(text, false, LOOKAHEAD)).toEqual([]);
+    expect(cutCandidates(text, true, LOOKAHEAD)).toEqual([6, 3]);
+    expect(cutCandidates("x".repeat(500), true, LOOKAHEAD)).toEqual([]);
   });
 
   it("are at most CUT_TRIES", () => {
-    expect(cutCandidates("a ".repeat(500), true)).toHaveLength(CUT_TRIES);
+    expect(cutCandidates("a ".repeat(500), true, LOOKAHEAD)).toHaveLength(CUT_TRIES);
   });
 });
 
@@ -59,14 +59,22 @@ describe("isProvenCut / provenCutOf", () => {
     const named = (part: string): Promise<string> =>
       Promise.resolve(part.replaceAll("Dr. Al", "<n>"));
 
-    expect(await provenCutOf(text, upper, true)).toBeGreaterThan(0);
-    expect(await provenCutOf("Dr. Al ", upper, false)).toBeUndefined();
-    expect(await provenCutOf(`Dr. Al${pad}`, named, false)).toBe(undefined);
+    expect(await provenCutOf(text, upper, { isLong: true, holdback: LOOKAHEAD })).toBeGreaterThan(
+      0,
+    );
+    expect(
+      await provenCutOf("Dr. Al ", upper, { isLong: false, holdback: LOOKAHEAD }),
+    ).toBeUndefined();
+    expect(await provenCutOf(`Dr. Al${pad}`, named, { isLong: false, holdback: LOOKAHEAD })).toBe(
+      undefined,
+    );
   });
 
   it("a mask that fails rejects", async () => {
     const fails = (): Promise<string> => Promise.reject(new Error("x"));
 
-    await expect(provenCutOf(`A. ${pad}`, fails, false)).rejects.toThrow("x");
+    await expect(
+      provenCutOf(`A. ${pad}`, fails, { isLong: false, holdback: LOOKAHEAD }),
+    ).rejects.toThrow("x");
   });
 });

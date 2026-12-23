@@ -11,7 +11,9 @@ import { provenCutOf } from "./stream-segment-cut.js";
  * - no policy and no sensitive value: each token goes on as it comes;
  * - policies that answer at once (the formats, sensitive values): the text is masked in a rolling window, so a value split
  *   across tokens is never shown in pieces (`stream-mask-window.ts`);
- * - a project's detector among them: the text is masked, in order, a sentence at a time, under one deadline per string
+ * - a project's detector among them that declares no `maxMatchLength`: nothing is shown before `end()`, which masks the
+ *   whole text once; past the window's cap (16 KiB) it is `MASK_FAILED`, sticky for the attempt, never raw;
+ * - project detectors that all declare it: the text is masked, in order, a sentence at a time, under one deadline per string
  *   (`observabilityMaskOf`); a segment its detector failed on is `MASK_FAILED`, told by the mask's rejection, not by its text.
  *   A cut is made only where it is proven that no value lies across it (`stream-segment-cut.ts`), with the newest
  *   `LOOKAHEAD` characters always waiting; where none can be proven within the window's cap, the text is `MASK_FAILED`;
@@ -34,6 +36,10 @@ export class StreamObservabilityMasker {
   /** A cut could not be proven, or the mask failed: what is said after it is never shown, whatever it is. */
   #isFailed = false;
   readonly #isEmpty: boolean;
+  /** Some project detector declares no `maxMatchLength`: the text waits whole for `end()`. */
+  readonly #isUnbounded: boolean;
+  /** The newest characters that always wait: `max(LOOKAHEAD, the declared bounds)`. */
+  readonly #holdback: number;
   readonly #mask: ObservabilityMask;
 
   constructor(
@@ -44,6 +50,8 @@ export class StreamObservabilityMasker {
     // nothing to mask: the built-in mask of a workflow with no policy, or a mask that says so
     this.#mask = mask;
     this.#isEmpty = mask === NO_OBSERVABILITY_MASK || mask.isEmpty === true;
+    this.#isUnbounded = mask.isSyncOnly !== true && mask.maxMatchLength === undefined;
+    this.#holdback = Math.max(LOOKAHEAD, mask.maxMatchLength ?? 0);
   }
 
   /** One token of the model's text, as said. */
@@ -56,7 +64,9 @@ export class StreamObservabilityMasker {
     this.#text += token;
     if (this.#mask.isSyncOnly === true) this.#settle(false);
     else if (this.#text.length > WINDOW_CAP) this.#overgrown();
-    else if (this.#text.length - this.#looked >= LOOKAHEAD) this.#schedule();
+    // a detector of no declared bound: nothing is shown before the end, when the whole text is masked once
+    else if (this.#isUnbounded) return;
+    else if (this.#text.length - this.#looked >= this.#holdback) this.#schedule();
   }
 
   /** The model call ended: what waited is masked and emitted. Resolves when everything pushed was emitted, in order. */
@@ -137,11 +147,10 @@ export class StreamObservabilityMasker {
 
   async #provenCutOf(text: string): Promise<number | undefined> {
     try {
-      return await provenCutOf(
-        text,
-        (part) => this.#maskedOrThrow(part),
-        text.length >= SEGMENT_CAP,
-      );
+      return await provenCutOf(text, (part) => this.#maskedOrThrow(part), {
+        isLong: text.length >= SEGMENT_CAP,
+        holdback: this.#holdback,
+      });
     } catch {
       return FAILED;
     }
