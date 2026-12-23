@@ -30,6 +30,7 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   doctor: async () => (await import("../doctor.js")).handle,
   db: async () => (await import("../db.js")).handle,
   threads: async () => (await import("../threads.js")).handle,
+  deploy: async () => (await import("../deploy.js")).handle,
   observability: async () => (await import("../observability.js")).handle,
   steer: async () => (await import("../steer.js")).handle,
   snapshots: async () => (await import("../snapshots.js")).handle,

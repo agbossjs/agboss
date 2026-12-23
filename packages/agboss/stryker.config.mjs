@@ -11,6 +11,7 @@ import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
+import * as deploy from "../../scripts/stryker-ranges-deploy.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -162,6 +163,8 @@ export const SHARDS = {
   erasure: ranges.erasureShard(),
   // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
   "storage-compression": compression.storageCompressionShard(),
+  // #1617: the rules of agboss deploy check — the grace, the liveness window, the probes, SQLite, billing, scale to zero, the connection budget
+  "deploy-rules": deploy.deployRulesShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it

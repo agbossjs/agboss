@@ -5,11 +5,13 @@ import type { CheckReport } from "./cli/check-report.js";
 import {
   flagOption,
   listOption,
+  textOption,
   type CommandContext,
   type CommandHandler,
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError } from "./cli/errors.js";
+import { deploymentVerdict } from "./deploy.js";
 import { skillsField, syncCommandSkills } from "./cli/skills.js";
 import { loadCliApplication } from "./cli/cli-application.js";
 import { writeCheckedTypes } from "./cli/flow-types.js";
@@ -114,7 +116,7 @@ function failureOf(checked: LanguageCheck, incompatible: number): CliError {
  * `--against`, the compatibility layer follows: the source against the snapshots of other builds
  * (exit 6).
  */
-export const handle: CommandHandler = async (context) => {
+async function languageOutcome(context: CommandContext): Promise<CommandOutcome> {
   if (flagOption(context.values, "sync-only")) return syncOnly(context);
   const language = await languageCheck(context);
   const { found, checked } = withCompatibility(context, language);
@@ -125,4 +127,18 @@ export const handle: CommandHandler = async (context) => {
   return checked.problems.length === 0
     ? { result, warnings: checked.notes }
     : { result, failure: failureOf(language, found.problems.length), warnings: checked.notes };
+}
+
+/** The language's verdict and, with `--deployment`, the manifests' (#1617): the first failure is the exit. */
+export const handle: CommandHandler = async (context) => {
+  const outcome = await languageOutcome(context);
+  const path = textOption(context.values, "deployment");
+  if (path === undefined || flagOption(context.values, "sync-only")) return outcome;
+  const deployment = await deploymentVerdict(context, path);
+  const failure = outcome.failure ?? deployment.failure;
+  return {
+    ...outcome,
+    result: { ...(outcome.result as Record<string, unknown>), deployment: deployment.result },
+    ...(failure === undefined ? {} : { failure }),
+  };
 };

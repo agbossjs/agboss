@@ -161,6 +161,39 @@ unattested build, a held execution older than 15 minutes, dead pause notices, an
 timeouts, unknown model costs, failing workflows, soft-limit breaches, failing channel polls and the model spend rate.
 See [Metrics](Metrics) and [CLI](CLI#observability-1612).
 
+## Generated manifests and their check (#1617)
+
+`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] --output deploy/` assembles the application (no key, no
+store) and writes a manifest per workload — a Kubernetes `Deployment`, a Cloud Run `Service`, an ECS Fargate task definition — made of what
+the application declares: `terminationGracePeriodSeconds` / `stopTimeout` = the pre-stop wait (5 s on Kubernetes, none elsewhere) +
+`shutdownTimeout` + 10 s to drain, liveness `/livez` every 10 s with 9 misses (90 s, longer than the 60 s a lease takes to be taken over),
+readiness `/readyz` every 5 s with 2 misses — the paths [`@agboss/core/http`](Health-checks) answers. `unified` is one workload that runs
+every duty; `split` is an `ingress` and a `worker` ([above](#an-ingress-and-a-worker-deployment-1614)) started with `--role ingress` /
+`--role worker` — the image's entry point hands it to `createApp(App, { role })`. On Cloud Run the ingress is billed by request and the
+worker keeps its CPU. Unless the database is SQLite, a one-shot Job (or task) `agboss db migrate --online-only` is written to run before the
+rollout ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)). The files are the same bytes on every run.
+
+`agboss deploy check <path>` — and `agboss check --deployment <path>`, beside the language's verdict — reads the manifests of a file or a
+folder (YAML or JSON; the YAML subset of block maps and lists, flow collections, quotes and comments — no block scalars, anchors or tags) and
+proves them against the application, exit 3 with the code of what is wrong:
+
+| Code | Rule |
+| --- | --- |
+| `deploy.grace-period-too-short` | R3: the grace is under pre-stop + `shutdownTimeout` + 10 s |
+| `deploy.fargate-grace-above-platform-cap` | R3: Fargate allows a `stopTimeout` of 120 s at most |
+| `deploy.cloud-run-grace-exceeded` | R3: Cloud Run stops an instance 10 s after SIGTERM, so `shutdownTimeout` is 8 s at most |
+| `deploy.liveness-shorter-than-takeover` | R4: a `worker` / `all` liveness window under 60 s kills a slow step holding its lease |
+| `deploy.probe-path-mismatch` | R4: a probe asks a path the adapter does not answer |
+| `deploy.sqlite-shared-across-pods` | R2: SQLite is one instance's file: one workload, one replica |
+| `deploy.request-billing-on-worker` | R1: a Cloud Run `worker` / `all` whose CPU is throttled outside a request |
+| `deploy.scale-to-zero-without-app-flag` | a `worker` / `all` that may be at zero without `deployment.scaleToZero` |
+| `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most and the migration's reach `max_connections` |
+
+Cloud Run's grace is fixed, so no manifest can give a `shutdownTimeout` of 25 s time to run: `generate` writes the manifests for 8 s with a
+warning, and `check` fails until the application's own is lowered (a profile can) — `agboss deploy check deploy/ --profile cloud-run`.
+Not yet: the KEDA `ScaledObject` and its store-read wake query (a follow-up of #786 — a worker at zero on Kubernetes needs one you write), and
+the `threshold` rule that goes with it.
+
 ## Recommended production settings
 
 | Setting | Value | Why |
