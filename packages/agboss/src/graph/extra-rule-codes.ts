@@ -56,6 +56,13 @@ export type DecoratorRuleCode = "decorator.unknown-option";
 export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history-ttl-invalid";
 
 /**
+ * The reflection policy (#1664): a rollup or sample TTL that is no finite duration (`reflection.unbounded-ttl`), a ring that
+ * is no whole number of 0 to 200 (`reflection.invalid-reservoir`), a bucket that is no hour and no day (`reflection.invalid-window`).
+ */
+export type ReflectionRuleCode =
+  "reflection.unbounded-ttl" | "reflection.invalid-reservoir" | "reflection.invalid-window";
+
+/**
  * `@Workflow({ runTtl })` (#1661): a workflow with no `@Memory` sets none and its application sets none
  * (`limits.run-ttl-required`), a value that is no duration above 0, `Ttl.Forever` or `Ttl.None`
  * (`limits.run-ttl-invalid`), `Ttl.None` beside a `@Memory` (`limits.run-ttl-conflicts-with-memory`); and the warning
@@ -100,5 +107,6 @@ export type ExtraRuleCode =
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode
   | PiiRuleCode
+  | ReflectionRuleCode
   | RunTtlRuleCode
   | StorageRuleCode;

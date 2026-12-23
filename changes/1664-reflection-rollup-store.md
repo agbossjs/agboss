@@ -17,5 +17,10 @@ anything is written; a store of your own calls `assertReflectionWrite` (`@agboss
 **The recorder and the reads** (#1664). A `ReflectionRecorder` turns an ended run (its steps, spend, errors, judge verdicts and guardrail
 decisions) and a feedback into the delta and the sample; a shadow dry run's sample is marked and stays out of the primary scope.
 `ReflectionService` reads `summarize`, `listAnomalies` and `getSample` at `$0` (no preview, no text); a percentile is interpolated inside
-its histogram bucket, `60 000` ms in the open last one and `0` with no runs. The recorder is called from the history's save of an ended
+its histogram bucket, `60 000` ms in the open last one and `0` with no runs. `detectHotspots` ranks seven
+deterministic hotspots (judge drift, tool spin, saturated cycle, abandoned pauses, cost, latency, cache misses) with the runs that show them;
+its thresholds are a parameter with documented defaults, and a judge people disagree with flags every hotspot of its workflow
+`judgeFirstBlocked`. `Reflection.periodic(...)` and `Reflection.disabled()` are the policy: `rollupTtl: Ttl.None` disables the rollups, an
+unbounded TTL, a ring outside 0 to 200 or an unknown bucket window is refused (`reflection.unbounded-ttl`, `reflection.invalid-reservoir`,
+`reflection.invalid-window`). The recorder is called from the history's save of an ended
 run and from `app.recordFeedback`, and is not enabled yet: the `@Application` setting and `agboss reflect` follow.

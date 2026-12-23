@@ -18,6 +18,8 @@ export function reflectionShard() {
       "src/reflection/recorder.ts",
       "src/reflection/summary.ts",
       "src/reflection/service.ts",
+      "src/reflection/policy.ts",
+      "src/reflection/hotspot-{detector,rules,advice}.ts",
       "src/reflection/record-facts.ts",
       "src/app/{reflection-hook,ended-run-observers}.ts",
       "src/infrastructure/reflection-rollup-check.ts",
