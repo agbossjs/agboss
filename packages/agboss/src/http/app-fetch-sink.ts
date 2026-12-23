@@ -33,13 +33,16 @@ export class Sink extends Socket {
 /**
  * The response to `req` on `sink`. Node's server clears a response's "needs a drain" mark as it tells it of the socket's `drain`; no
  * server owns this socket, and the mark, once set, would stay: a stream piped into the response after a held write was
- * released would wait for a `drain` that never comes. So whether it needs one is what the socket says now.
+ * released would wait for a `drain` that never comes. So whether it needs one is what the socket says now. And it frames no
+ * body: node writes chunks once a listener sets `Transfer-Encoding: chunked` (a proxy copying its upstream's headers), which are
+ * a connection's, and the caller would read the frames as the body.
  */
 export function sinkResponseOf(req: IncomingMessage, sink: Sink): ServerResponse {
   const res = new ServerResponse(req);
   Object.defineProperty(res, "writableNeedDrain", {
     get: () => !res.destroyed && !res.writableEnded && sink.writableNeedDrain,
   });
+  Object.defineProperty(res, "chunkedEncoding", { get: () => false, set: () => undefined });
   return res;
 }
 

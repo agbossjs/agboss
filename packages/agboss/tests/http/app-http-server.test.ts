@@ -1,7 +1,7 @@
 /**
  * #1617 AC1: `serveAppHttp` — it listens, and `close()` (or `SIGTERM`) stops it in order: `/readyz` is `503` at once, the
  * connections stay open for `preStopDrainDelay`, then no new connection and the idle ones closed, the requests in flight and
- * every `settled()` awaited — at most the timeout, then the rest cut —, and last `app.close(options)`.
+ * every `settled()` awaited — at most `drainTimeout`, then the rest cut —, and last `app.close(options)`.
  */
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
@@ -139,19 +139,68 @@ describe("#1617 AC1: serveAppHttp", () => {
     expect(fake.events).toEqual(["close undefined"]);
   });
 
-  it("a request that never ends is cut when the timeout has run out, and app.close still runs", async () => {
+  it("a request that never ends is cut when drainTimeout has run out, and app.close then has its own whole timeout", async () => {
     const slow = heldRoute();
-    const { fake, server } = await serve({ routes: [slow.route] });
+    const { fake, server } = await serve({ routes: [slow.route], drainTimeout: seconds(4) });
     const answer = fetch(`${server.url}/slow`).catch((error: unknown) => error);
     await until(slow.hasArrived);
 
-    const closing = server.close({ timeout: seconds(10) });
+    const closing = server.close({ timeout: seconds(25) });
     await turn();
-    void fake.clock.advance(seconds(10));
+    void fake.clock.advance(seconds(3));
+    await turn();
+    expect(fake.events).toEqual([]);
+    void fake.clock.advance(seconds(1));
     await closing;
 
     expect(await answer).toBeInstanceOf(Error);
-    expect(fake.events).toEqual(["close 10000"]);
+    expect(fake.events).toEqual(["close 25000"]);
+  });
+
+  it("an open stream is cut at drainTimeout: app.close does not wait for its reader", async () => {
+    const { fake, server } = await serve({
+      drainTimeout: seconds(4),
+      routes: [
+        {
+          pathPrefix: "/events",
+          handler: (_req, res) => {
+            res.writeHead(200, { "content-type": "text/event-stream" });
+            res.write("data: 1\n\n");
+          },
+        },
+      ],
+    });
+    const reader = (await fetch(`${server.url}/events`)).body?.getReader();
+    await reader?.read();
+
+    const closing = server.close();
+    await turn();
+    void fake.clock.advance(seconds(4));
+    await closing;
+
+    await expect(reader?.read()).rejects.toThrow();
+    expect(fake.events).toEqual(["close undefined"]);
+  });
+
+  it("an endpoint mounted with no publicUrl is a warning: its card names localhost", async () => {
+    class OrdersEndpoint {
+      readonly unlisted = true;
+    }
+    const mount = { endpoint: OrdersEndpoint, base: "/a2a", allowAnonymous: true };
+    const fake = fakeApp();
+
+    // the fake application lists no endpoint: the mount is refused, after the warning
+    await expect(serveAppHttp(fake.app, { port: 0, endpoints: [mount] })).rejects.toThrow();
+    const named = fakeApp();
+    await expect(
+      serveAppHttp(named.app, { port: 0, endpoints: [mount], publicUrl: "https://a.example" }),
+    ).rejects.toThrow();
+
+    expect(fake.logged).toEqual([
+      expect.objectContaining({ level: "warn", code: "http.public-url-defaulted" }),
+    ]);
+    expect(named.logged).toEqual([]);
+    expect((await serve()).fake.logged).toEqual([]);
   });
 
   it("an idle keep-alive connection does not hold close() back", async () => {
@@ -207,13 +256,20 @@ describe("#1617 AC1: SIGTERM and SIGINT", () => {
   it("SIGINT is handled the same, and a close that fails exits 1", async () => {
     const before = listenersOf("SIGINT");
     const { fake } = await serve({ handleSignals: true });
-    fake.app.close = () => Promise.reject(new Error("x"));
+    fake.app.close = () => Promise.reject(new RangeError("secret-detail"));
     const [handler] = newOf("SIGINT", before);
 
     handler?.("SIGINT");
     await until(() => process.exitCode === 1);
 
     expect(process.exitCode).toBe(1);
+    expect(fake.logged).toEqual([
+      expect.objectContaining({
+        level: "error",
+        code: "http.close-failed",
+        message: "the application did not close cleanly: RangeError",
+      }),
+    ]);
   });
 
   it("handleSignals: false leaves the process's handlers alone", async () => {

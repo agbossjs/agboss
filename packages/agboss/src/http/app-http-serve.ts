@@ -6,7 +6,6 @@ import type { RouteTable } from "./app-http-routes.js";
 import type { AppHttpOptions } from "./app-http-types.js";
 import { serveRawWebhook } from "./app-http-webhook.js";
 
-const OK_STATUS = 200;
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
 const METHOD_NOT_ALLOWED = 405;
@@ -19,8 +18,12 @@ export interface Serving {
   readonly options: AppHttpOptions;
   readonly isDraining: () => boolean;
   readonly failed: (error: unknown, req?: IncomingMessage) => void;
-  /** A probe answered `503`: the whole report, for the log and `onError`. */
-  readonly unhealthy: (report: HealthReport, req: IncomingMessage) => void;
+  /** A probe was answered from `report`, the whole of it: the log and `onError` are told when what is unhealthy changes. */
+  readonly probed: (
+    probe: "liveness" | "readiness",
+    report: HealthReport,
+    req: IncomingMessage,
+  ) => void;
 }
 
 function writeJson(res: ServerResponse, answer: JsonAnswer): void {
@@ -38,8 +41,8 @@ function literalPathOf(target: string | undefined): string | undefined {
   const query = url.indexOf("?");
   const path = query === -1 ? url : url.slice(0, query);
   if (!path.startsWith("/") || path.startsWith("//")) return undefined;
-  const hash = path.includes("#");
-  return !hash && new URL(path, "http://adapter").pathname === path ? path : undefined;
+  if (path.includes("#")) return undefined;
+  return URL.parse(path, "http://adapter")?.pathname === path ? path : undefined;
 }
 
 /** The request is over: its response closed, finished or destroyed. */
@@ -73,12 +76,12 @@ async function serveProbe(
       : kind === "detail"
         ? await detailOf(app)
         : await readinessOf(app, readiness);
-  if (answer.status !== OK_STATUS && answer.report !== undefined && kind !== "detail")
-    serving.unhealthy(answer.report, req);
+  if (answer.report !== undefined && kind !== "detail") serving.probed(kind, answer.report, req);
   writeJson(res, answer);
 }
 
-/** Serves one request: the probe, the webhook or the node handler its path names, or `404`; resolves when it is answered. */
+/** Serves one request: the probe, the webhook or the node handler its path names, or `404`; resolves when it is answered and its handler
+ * is done, rejects when its handler did. */
 export async function serveRequest(
   serving: Serving,
   req: IncomingMessage,
@@ -103,6 +106,6 @@ export async function serveRequest(
     await serveRawWebhook(req, res, target, (error) => {
       serving.failed(error, req);
     });
-  else target.handler(req, res);
+  else await target.handler(req, res);
   await answered(res);
 }

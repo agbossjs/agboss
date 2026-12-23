@@ -5,25 +5,40 @@ import type { RawBodyWebhookRequest, RawBodyWebhookResponse } from "./app-http-t
 const PAYLOAD_TOO_LARGE = 413;
 const BAD_GATEWAY = 502;
 
-/** The body as text, or `undefined` once it is over `max` bytes (the rest is discarded) or the caller hung up. */
-function bodyOf(req: IncomingMessage, max: number): Promise<string | undefined> {
+/** What reading a body came to: its text, `over` its bound, or `gone` — the caller hung up. */
+type BodyRead = { readonly text: string } | "over" | "gone";
+
+/** The body as text; `over` at once when its declared length is above `max`, else at the first byte above it. */
+function bodyOf(req: IncomingMessage, max: number): Promise<BodyRead> {
+  if (Number(req.headers["content-length"] ?? 0) > max) return Promise.resolve("over");
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    let isOver = false;
-    req.on("data", (chunk: Buffer) => {
+    const take = (chunk: Buffer): void => {
       size += chunk.length;
-      if (size <= max) chunks.push(chunk);
-      else isOver = true;
-    });
+      if (size <= max) {
+        chunks.push(chunk);
+        return;
+      }
+      req.off("data", take);
+      req.pause();
+      resolve("over");
+    };
+    req.on("data", take);
     req.once("end", () => {
-      resolve(isOver ? undefined : Buffer.concat(chunks).toString("utf8"));
+      resolve({ text: Buffer.concat(chunks).toString("utf8") });
     });
     req.once("close", () => {
-      if (!req.complete) resolve(undefined);
+      resolve("gone"); // after `end` it changes nothing
     });
     req.once("error", reject);
   });
+}
+
+/** `413`, and the end of the connection: the rest of the upload is not read, so no other request can follow it. */
+function refuse(req: IncomingMessage, res: ServerResponse): void {
+  res.once("finish", () => req.destroy());
+  res.writeHead(PAYLOAD_TOO_LARGE, { connection: "close" }).end();
 }
 
 function write(res: ServerResponse, answer: RawBodyWebhookResponse): void {
@@ -35,7 +50,7 @@ function write(res: ServerResponse, answer: RawBodyWebhookResponse): void {
 
 /**
  * Serves a raw-body webhook listener on a node request: the body read within `maxBodyBytes` (`megabytes(1)` by default;
- * over it `413`, the listener not called), the listener's answer written. A listener that rejects is a `502` with no text of
+ * over it `413` before the upload ends, the listener not called), the listener's answer written. A listener that rejects is a `502` with no text of
  * the error on the wire, and the error goes to `onError`.
  */
 export async function serveRawWebhook(
@@ -48,10 +63,8 @@ export async function serveRawWebhook(
   onError: (error: unknown) => void,
 ): Promise<void> {
   const body = await bodyOf(req, listener.maxBodyBytes ?? megabytes(1));
-  if (body === undefined) {
-    if (req.complete) write(res, { status: PAYLOAD_TOO_LARGE });
-    return;
-  }
+  if (body === "over") refuse(req, res);
+  if (typeof body === "string") return;
   try {
     write(
       res,
@@ -59,7 +72,7 @@ export async function serveRawWebhook(
         method: req.method ?? "POST",
         url: req.url ?? "/",
         headers: req.headers,
-        body,
+        body: body.text,
       }),
     );
   } catch (error) {

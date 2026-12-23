@@ -2,7 +2,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { App, CloseOptions } from "../app/types.js";
 import { Clock } from "../infrastructure/clock.js";
-import { ms, seconds } from "../units/index.js";
+import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
+import { ms } from "../units/index.js";
 import { adapterOf } from "./app-http-handler.js";
 import type { RunningAppHttpServer, ServeAppHttpOptions } from "./app-http-types.js";
 
@@ -37,11 +38,36 @@ const closed = (server: Server): Promise<void> =>
     });
   });
 
+type Log = ReturnType<typeof frameworkLogOf>;
+
+/** The card of an endpoint names where callers reach it: with no `publicUrl` that is this host alone. */
+function warnOfLocalUrl(options: ServeAppHttpOptions, log: Log): void {
+  if (options.publicUrl !== undefined || (options.endpoints ?? []).length === 0) return;
+  log.warn(
+    "http.public-url-defaulted",
+    "no publicUrl is set: the cards of the endpoints name http://localhost, which only this host reaches",
+  );
+}
+
+/** The exit code of a stop a signal began: `0`, or `1` and a line of the log when it failed. */
+function exitingWith(stopped: Promise<void>, log: Log): void {
+  stopped.then(
+    () => {
+      process.exitCode = 0;
+    },
+    (error: unknown) => {
+      const what = error instanceof Error ? error.name : typeof error;
+      log.error("http.close-failed", `the application did not close cleanly: ${what}`);
+      process.exitCode = 1;
+    },
+  );
+}
+
 /**
  * `createAppHttpHandler` on a `node:http` server (#1617). `close()` — and `SIGTERM` / `SIGINT`, once — runs the drain in its
  * order: `/readyz` is `503` at once, the connections stay open for `preStopDrainDelay` (the balancer is still taking the
  * pod out), then the server stops listening and closes the idle connections, the requests in flight and every `settled()` are
- * awaited (at most the close's `timeout`, then the connections left are closed), and last `app.close(options)` runs with the
+ * awaited (what `preStopDrainDelay` left of `drainTimeout`, then the connections left are closed), and last `app.close(options)` runs with the
  * whole of its own timeout — nothing of it is spent on the drain.
  */
 export async function serveAppHttp<TApp>(
@@ -49,11 +75,13 @@ export async function serveAppHttp<TApp>(
   options: ServeAppHttpOptions = {},
 ): Promise<RunningAppHttpServer> {
   let port = 0;
+  const clock = app.resolve(Clock);
+  const log = frameworkLogOf(app.resolve(Logger), clock);
+  warnOfLocalUrl(options, log);
   const adapter = adapterOf(app, {
     ...options,
     publicUrl: options.publicUrl ?? (() => `http://localhost:${String(port)}`),
   });
-  const clock = app.resolve(Clock);
   const server = createServer(adapter.handler.listener);
   await listening(server, options.port ?? 8080, options.host ?? "0.0.0.0");
   port = (server.address() as AddressInfo).port;
@@ -69,7 +97,7 @@ export async function serveAppHttp<TApp>(
       const sweep = sweepingIdle(server, clock);
       try {
         server.closeIdleConnections();
-        if (!(await adapter.waitIdle(close?.timeout ?? seconds(25)))) server.closeAllConnections();
+        if (!(await adapter.waitIdle())) server.closeAllConnections();
         await done;
       } finally {
         sweep.abort();
@@ -80,14 +108,7 @@ export async function serveAppHttp<TApp>(
   };
 
   function onSignal(): void {
-    stop(undefined).then(
-      () => {
-        process.exitCode = 0;
-      },
-      () => {
-        process.exitCode = 1;
-      },
-    );
+    exitingWith(stop(undefined), log);
   }
   if (handled) for (const signal of SIGNALS) process.once(signal, onSignal);
 

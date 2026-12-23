@@ -1,10 +1,12 @@
-import { IncomingMessage } from "node:http";
-import type { Socket } from "node:net";
+import { incomingOf } from "./app-fetch-request.js";
 import { Sink, holdingWhile, sinkResponseOf } from "./app-fetch-sink.js";
-import type { NodeHttpHandler } from "./app-http-types.js";
+import type { AppHttpHandler } from "./app-http-types.js";
 
 const HEAD_END = Buffer.from("\r\n\r\n");
-const NO_BODY = new Set([101, 204, 205, 304]);
+const NO_BODY = new Set([204, 205, 304]);
+const SWITCHING_PROTOCOLS = 101;
+const FIRST_FINAL = 200;
+const LAST_STATUS = 599;
 /** Headers of the message the response writes for a connection, not for a caller. */
 const HOP_BY_HOP = new Set(["connection", "transfer-encoding", "keep-alive"]);
 
@@ -20,51 +22,42 @@ function headOf(text: string): { readonly status: number; readonly headers: Head
   return { status: Number(/^HTTP\/1\.\d (\d{3})/u.exec(statusLine)?.[1] ?? 502), headers };
 }
 
+interface FinalHead {
+  readonly head: ReturnType<typeof headOf>;
+  readonly rest: Buffer;
+}
+
 /**
- * The request as a node one: its method, path, headers and body, which a listener reads as it does a socket's. The body is
- * pulled from the `Request` as the listener reads it (one `read()` for each `_read`, none while the stream holds enough),
- * and `cancelBody` lets go of what was not read.
+ * The final head at the front of `bytes`, and what follows it; `undefined` until it is whole. A `1xx` before it (early hints,
+ * `100 Continue`) is the connection's news, which a `Response` cannot carry: skipped. `101` is final — no `1xx` follows it.
  */
-function incomingOf(
-  request: Request,
-  socket: Socket,
-): { readonly req: IncomingMessage; readonly cancelBody: () => void } {
-  const url = new URL(request.url);
-  const req = new IncomingMessage(socket);
-  req.method = request.method;
-  req.url = `${url.pathname}${url.search}`;
-  // a request that came over a socket names its host; a fetch `Request` carries it only in its URL
-  req.headers = { host: url.host, ...Object.fromEntries(request.headers) };
-  req.rawHeaders = Object.entries(req.headers).flatMap(([name, value]) => [name, String(value)]);
-  if (request.body === null) {
-    req.complete = true; // read to its end: the message is not an aborted one when its stream is destroyed
-    req.push(null);
-    return { req, cancelBody: () => undefined };
+function finalHeadOf(bytes: Buffer): FinalHead | undefined {
+  let rest = bytes;
+  for (;;) {
+    const end = rest.indexOf(HEAD_END);
+    if (end === -1) return undefined;
+    const head = headOf(rest.subarray(0, end).toString("latin1"));
+    rest = rest.subarray(end + HEAD_END.length);
+    if (head.status >= FIRST_FINAL || head.status === SWITCHING_PROTOCOLS) return { head, rest };
   }
-  const reader = request.body.getReader();
-  let isPulling = false;
-  // one `read()` for each `_read`; after a part that the stream took, the next, until `push` says it holds enough
-  const pull = (): void => {
-    if (isPulling) return;
-    isPulling = true;
-    reader.read().then(
-      (part) => {
-        isPulling = false;
-        if (part.done) {
-          req.complete = true;
-          req.push(null);
-        } else if (req.push(Buffer.from(part.value))) pull();
-      },
-      (error: unknown) => req.destroy(error instanceof Error ? error : new Error("body")),
-    );
+}
+
+/** The bytes of a response until its final head is whole: then the head and what followed it. */
+function headReader(): (chunk: Buffer) => FinalHead | undefined {
+  let received = Buffer.alloc(0);
+  return (chunk) => {
+    received = Buffer.concat([received, chunk]);
+    return finalHeadOf(received);
   };
-  req._read = pull;
-  return {
-    req,
-    cancelBody: () => {
-      reader.cancel().catch(() => undefined);
-    },
-  };
+}
+
+/** The end of a body, unless the caller cancelled its stream first. */
+function closeOf(body: ReadableStreamDefaultController<Uint8Array> | undefined): void {
+  try {
+    body?.close();
+  } catch {
+    // the caller cancelled the stream first
+  }
 }
 
 /** What the listener may write before the caller reads: a part of it, so that a small answer never waits for a reader. */
@@ -93,6 +86,18 @@ function bodyStream(
   );
 }
 
+/** The `Response` of a final head, its body from `rest` on; an error when none can carry its status. */
+function responseOf(
+  request: Request,
+  { head: { status, headers }, rest }: FinalHead,
+  ...stream: [Parameters<typeof bodyStream>[1], Parameters<typeof bodyStream>[2]]
+): Response | Error {
+  if (status < FIRST_FINAL || status > LAST_STATUS)
+    return new Error(`the listener answered ${String(status)}, which a Response cannot carry`);
+  const hasBody = request.method !== "HEAD" && !NO_BODY.has(status);
+  return new Response(hasBody ? bodyStream(rest, ...stream) : null, { status, headers });
+}
+
 /** What a response's socket is wired to: its bytes, the held write and its release, and the two ends of the response. */
 interface ResponseReader {
   readonly read: (chunk: Buffer) => void;
@@ -104,17 +109,36 @@ interface ResponseReader {
 
 /**
  * The bytes a response writes, read back: the head until its blank line, then the body as a stream. `answer` is called
- * once, with the `Response`, as soon as the head is complete; `cancel` is what the caller's cancelling the stream does.
+ * once, with the `Response`, as soon as the head is complete, `refuse` when no `Response` can carry it; `cancel` is what the
+ * caller's cancelling the stream does.
  */
 function responseReader(
   request: Request,
-  answer: (response: Response) => void,
-  cancel: () => void,
+  caller: {
+    readonly answer: (response: Response) => void;
+    readonly refuse: (error: Error) => void;
+    readonly cancel: () => void;
+  },
 ): ResponseReader {
-  let head = Buffer.alloc(0);
+  const headIn = headReader();
   let isCancelled = false;
   let body: ReadableStreamDefaultController<Uint8Array> | undefined;
   const { release, hold } = holdingWhile(() => (body?.desiredSize ?? 1) <= 0);
+  const stop = (): void => {
+    isCancelled = true;
+    caller.cancel();
+  };
+  const begin = (head: FinalHead): void => {
+    const response = responseOf(request, head, { release, cancel: stop }, (controller) => {
+      body = controller;
+    });
+    if (response instanceof Response) {
+      caller.answer(response);
+      return;
+    }
+    isCancelled = true;
+    caller.refuse(response);
+  };
   return {
     release,
     hold,
@@ -124,31 +148,12 @@ function responseReader(
         body.enqueue(new Uint8Array(chunk));
         return;
       }
-      head = Buffer.concat([head, chunk]);
-      const end = head.indexOf(HEAD_END);
-      if (end === -1) return;
-      const { status, headers } = headOf(head.subarray(0, end).toString("latin1"));
-      const rest = head.subarray(end + HEAD_END.length);
-      if (request.method === "HEAD" || NO_BODY.has(status)) {
-        answer(new Response(null, { status, headers }));
-        return;
-      }
-      const stop = (): void => {
-        isCancelled = true;
-        cancel();
-      };
-      const stream = bodyStream(rest, { release, cancel: stop }, (controller) => {
-        body = controller;
-      });
-      answer(new Response(stream, { status, headers }));
+      const found = headIn(chunk);
+      if (found !== undefined) begin(found);
     },
     end() {
       release();
-      try {
-        body?.close();
-      } catch {
-        // the caller cancelled the stream first
-      }
+      closeOf(body);
     },
     fail() {
       release();
@@ -160,15 +165,25 @@ function responseReader(
 /**
  * Serves a fetch `Request` with a node `listener`: the request becomes an `IncomingMessage`, the listener writes a real
  * `ServerResponse` into a socket nobody holds, and the bytes it writes are read back as a `Response` — its head as soon as it
- * is written, its body as a stream (an SSE stream or an MCP session streams). A request the caller aborts destroys both.
+ * is written, its body as a stream (an SSE stream or an MCP session streams). A request the caller aborts destroys both;
+ * one already aborted runs no listener.
  */
-export function fetchedThrough(listener: NodeHttpHandler, request: Request): Promise<Response> {
+export function fetchedThrough(
+  listener: AppHttpHandler["listener"],
+  request: Request,
+): Promise<Response> {
+  if (request.signal.aborted) return Promise.reject(request.signal.reason as Error);
   return new Promise((resolve, reject) => {
-    const reader = responseReader(request, resolve, () => {
-      res.destroy();
+    const reader = responseReader(request, {
+      answer: resolve,
+      refuse(error) {
+        reject(error);
+        res.destroy();
+      },
+      cancel: () => res.destroy(),
     });
     const sink = new Sink(reader.read, reader.hold);
-    const { req, cancelBody } = incomingOf(request, sink);
+    const { req, answered, over } = incomingOf(request, sink);
     const res = sinkResponseOf(req, sink);
     res.useChunkedEncodingByDefault = false;
     res.shouldKeepAlive = false;
@@ -178,15 +193,15 @@ export function fetchedThrough(listener: NodeHttpHandler, request: Request): Pro
     // node's server does this for the sockets it owns: a listener waiting on `drain` is told when the socket takes more. A relay: the
     // bridge writes nothing itself, and the sink takes a listener's string whole, as bytes (#1252)
     sink.on("drain", () => res.emit("drain"));
-    res.once("finish", cancelBody);
+    res.once("finish", answered);
     res.once("close", () => {
-      cancelBody();
       reader.release();
-      if (res.writableFinished) return;
+      if (res.writableFinished) return; // answered: the listener may still be reading the body
+      over();
       reader.fail();
       reject(new Error("the listener ended without a response"));
     });
-    req.once("close", cancelBody);
+    req.once("close", over);
     request.signal.addEventListener("abort", () => {
       req.destroy();
       res.destroy();

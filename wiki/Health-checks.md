@@ -120,7 +120,7 @@ frozen pod's takeover: [Deploying on Kubernetes](Deploying-on-Kubernetes).
 `@agboss/core/http` serves them with no dependency beyond `node:http` (#1617): `/livez` and
 `/health/live`, `/readyz` and `/health/ready`, the body the verdict as JSON — `status`, `isAlive`, `isBusy`, `isReady`, never a component, a reason or a
 name of a store (a probe may be reached by anyone). `detailedHealthPath: "/internal/health"` serves the whole report, `503` while not ready, on a
-path the host names and keeps to its own network. A probe that answers `503` writes the unhealthy components (name, kind, status) to the log at `warn` and gives `onError` the whole report (`error.report`) — its reasons may carry raw dependency text, so the host keeps them out of its logs. Liveness is `503` once the instance
+path the host names and keeps to its own network. A probe that answers `503` for an unhealthy component writes the unhealthy ones (name, kind, status) to the log at `warn` and gives `onError` the whole report (`error.report`) — its reasons may carry raw dependency text, so the host keeps them out of its logs. It does so once until what is unhealthy changes, however often the probe is asked; a `503` of an instance that is only busy, or stopping, is told to nobody. Liveness is `503` once the instance
 is `Unhealthy`; readiness is `503` when it is not `isReady` — `Unhealthy`, **or busy**: while every step slot
 of `@Application({ maxConcurrentSteps })` is taken `/readyz` answers `503` with `"isBusy": true`, so the load
 balancer sends the next request to another instance (`readyWhenBusy: true` keeps a busy instance in rotation).
@@ -178,9 +178,19 @@ adapter as `(request: Request) => Promise<Response>` for a runtime that speaks t
 **The drain.** `close()` — and `SIGTERM`, once — runs in this order: `/readyz` is `503` with `"reason":
 "stopping"` at once (no store is asked), the connections stay open for `preStopDrainDelay` (the balancer is
 still taking the pod out), then the server stops listening and closes its idle connections, the requests in
-flight and every mount's `settled()` are awaited — at most the close's `timeout`, `seconds(25)` as `app.close`
-by default, then the connections left are cut —, and last `app.close(options)` runs with all of its own
-`shutdownTimeout`. A webhook's background dispatch (Slack's `ackWithin`) is finished before the stores close.
+flight and every mount's `settled()` are awaited, then the connections left — an SSE stream, a blocking
+call — are cut, and last `app.close(options)` runs. A webhook's background dispatch (Slack's `ackWithin`) is
+finished before the stores close.
+
+All of the HTTP part, `preStopDrainDelay` included, takes at most `drainTimeout` (default `seconds(10)`), and
+`app.close` then has the whole of its own `shutdownTimeout` (default `seconds(25)`). So the platform's grace
+period must be at least the `preStop` hook + `drainTimeout` + `shutdownTimeout` and a margin: 50 s with the
+defaults and a 5 s hook. With a shorter one the platform kills the instance inside `app.close`, and its
+executions wait for their leases to expire instead of being handed over. A `preStopDrainDelay` that leaves
+the requests nothing of `drainTimeout` is a `ConfigError.Option` when the adapter is made.
+
+A mounted handler may be async: its rejection is a `500` told to `onError`, as a throw is. A raw-body webhook
+over its `maxBodyBytes` is answered `413` before the upload ends, and its connection is closed.
 
 During a rolling deploy the stopping instance turns `Unhealthy` as soon as `app.close()` (or
 SIGTERM) begins, so the orchestrator stops sending it requests while it drains its running

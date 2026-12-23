@@ -1,12 +1,14 @@
 /**
  * #1617 AC1: the drain — `/readyz` is `503` from its first moment, `preStopDrainDelay` is waited on the clock, then every
- * request in flight and every `settled()` of a mount, at most the timeout; a request that comes during it is served.
+ * request in flight and every `settled()` of a mount, all of it at most `drainTimeout`; a request that comes during it is served.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it } from "vitest";
 import { createAppHttpHandler } from "../../src/http/app-http-handler.js";
 import type { AppHttpOptions } from "../../src/http/app-http-types.js";
-import { seconds } from "../../src/units/index.js";
+import { DEFAULT_DRAIN_TIMEOUT } from "../../src/http/app-http-drain.js";
+import { ConfigError } from "../../src/core/error-families/config-errors.js";
+import { days, ms, seconds } from "../../src/units/index.js";
 import { fakeApp } from "./fixtures/fake-app.js";
 
 const get = (path: string): Request => new Request(`http://adapter.test${path}`);
@@ -172,41 +174,81 @@ describe("#1617 AC1: the drain", () => {
     expect((await late).status).toBe(200);
   });
 
-  it("is bounded by the timeout: a request that never ends is left, the drain ends when the clock has run out", async () => {
-    const { fake, handler } = adapter({ routes: [heldRoute(new Promise(() => undefined))] });
+  /** What `drain()` of `options` takes while a request never ends: whether it ended after each step of the clock. */
+  async function drainedAfter(options: AppHttpOptions, ...steps: number[]): Promise<boolean[]> {
+    const { fake, handler } = adapter({
+      ...options,
+      routes: [heldRoute(new Promise(() => undefined))],
+    });
     void handler.fetch(get("/slow"));
     await turn();
     let isDrained = false;
-
-    const draining = handler.drain({ timeout: seconds(10) }).then(() => {
+    void handler.drain().then(() => {
       isDrained = true;
     });
-    await turn();
-    void fake.clock.advance(seconds(9));
-    await turn();
-    expect(isDrained).toBe(false);
-    void fake.clock.advance(seconds(1));
-    await draining;
+    const seen: boolean[] = [];
+    for (const step of steps) {
+      await turn();
+      void fake.clock.advance(seconds(step));
+      await turn();
+      seen.push(isDrained);
+    }
+    return seen;
+  }
 
-    expect(isDrained).toBe(true);
+  it("is bounded by drainTimeout: a request that never ends is left, the drain ends when the clock has run out", async () => {
+    expect(await drainedAfter({ drainTimeout: seconds(20) }, 19, 1)).toEqual([false, true]);
   });
 
-  it("the timeout is seconds(25) when none is given, as app.close's", async () => {
-    const { fake, handler } = adapter({ routes: [heldRoute(new Promise(() => undefined))] });
-    void handler.fetch(get("/slow"));
-    await turn();
-    let isDrained = false;
+  it("the bound is DEFAULT_DRAIN_TIMEOUT when none is given: what `agboss deploy` counts with", async () => {
+    expect(DEFAULT_DRAIN_TIMEOUT).toBe(seconds(10));
+    expect(await drainedAfter({}, 9, 1)).toEqual([false, true]);
+  });
 
-    const draining = handler.drain().then(() => {
-      isDrained = true;
+  it("preStopDrainDelay is part of drainTimeout, not beside it", async () => {
+    const options = { preStopDrainDelay: seconds(4), drainTimeout: seconds(10) };
+
+    expect(await drainedAfter(options, 4, 5, 1)).toEqual([false, false, true]);
+  });
+
+  it.each([
+    [{ preStopDrainDelay: seconds(10) }, "preStopDrainDelay is 10000 ms"],
+    [{ preStopDrainDelay: seconds(6), drainTimeout: seconds(5) }, "is 5000 ms"],
+  ])("a preStopDrainDelay that leaves the requests nothing is refused: %o", (options, text) => {
+    expect(() => adapter(options)).toThrow(ConfigError.Option);
+    expect(() => adapter(options)).toThrow(text);
+  });
+
+  it("a delay just under the bound is taken, and so is a drainTimeout of zero: cut at once", async () => {
+    expect(() =>
+      adapter({ preStopDrainDelay: ms(9_999), drainTimeout: seconds(10) }),
+    ).not.toThrow();
+    expect(await drainedAfter({ drainTimeout: seconds(0) }, 0)).toEqual([true]);
+  });
+
+  it.each(["drainTimeout", "preStopDrainDelay"])(
+    "a %s no timer holds is refused by name",
+    (field) => {
+      expect(() => adapter({ [field]: days(2) })).toThrow(ConfigError.Unit);
+      expect(() => adapter({ [field]: days(2) })).toThrow(field);
+    },
+  );
+
+  it("a settled() that throws is one that rejects: the drain goes on", async () => {
+    const { fake, handler } = adapter({
+      routes: [
+        {
+          pathPrefix: "/r",
+          handler: () => undefined,
+          settled: () => {
+            throw new RangeError("x");
+          },
+        },
+      ],
     });
-    await turn();
-    void fake.clock.advance(seconds(24));
-    await turn();
-    expect(isDrained).toBe(false);
-    void fake.clock.advance(seconds(1));
-    await draining;
 
-    expect(isDrained).toBe(true);
+    await handler.drain();
+
+    expect(fake.logged).toHaveLength(1);
   });
 });
