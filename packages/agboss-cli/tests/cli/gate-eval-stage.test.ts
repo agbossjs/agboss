@@ -15,7 +15,8 @@ import { CliError } from "../../src/cli/errors.js";
 import type { HoldoutStage } from "../../src/cli/gate-eval-holdout.js";
 import { remainingOf } from "../../src/cli/gate-eval-remaining.js";
 import { evalPlanOf } from "../../src/cli/gate-eval-plan.js";
-import { evalRunValuesOf, evalStage, withEval } from "../../src/cli/gate-eval-stage.js";
+import { evalRunValuesOf } from "../../src/cli/gate-eval-run.js";
+import { evalStage, withEval } from "../../src/cli/gate-eval-stage.js";
 import { readGatesPolicy, type GatesPolicy, type Trigger } from "../../src/cli/gates-policy.js";
 
 const APPLICATION = new URL("../fixtures/cli/gate-eval/gate-eval.application.ts", import.meta.url)

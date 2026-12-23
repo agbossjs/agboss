@@ -1,19 +1,11 @@
-import { loadEvalSuites } from "@agboss/core/internal";
 import type { EvalRunReport } from "@agboss/core/eval";
 import { driftOfStage, type SuiteDrift } from "../eval/drift-cli.js";
-import { runAllOf } from "../eval/run-all.js";
-import { loadCliApplication } from "./cli-application.js";
-import {
-  loadOptions,
-  textOption,
-  type CommandContext,
-  type CommandOutcome,
-  type OptionValues,
-} from "./context.js";
-import { CliError, EXIT_CODES, usageError } from "./errors.js";
+import type { CommandContext, CommandOutcome } from "./context.js";
+import { CliError, EXIT_CODES } from "./errors.js";
 import { afterRunRefusalOf } from "./gate-eval-ratchets.js";
 import { admittedOf, holdoutRunOf, NO_HOLDOUT, type HoldoutStage } from "./gate-eval-holdout.js";
 import { evalPlanOf, type EvalPlan } from "./gate-eval-plan.js";
+import { ranOf, runContextOf } from "./gate-eval-run.js";
 import { spentOfReports, type StageSpend } from "./gate-stage-spend.js";
 import type { GateSuiteEvalVerdict } from "./gate-summary-types.js";
 import { caseVerdictsOf, holdoutFindingOf } from "./gate-verdicts.js";
@@ -29,9 +21,6 @@ import type { GatesPolicy, Trigger } from "./gates-policy.js";
  * never accepts less than its policy asks. A regression is exit 5; a limit, a judge or a hidden set that stopped the
  * run, exit 8; everything the approvals find, 7.
  */
-
-/** The options of `gate run` the eval stage shares with `eval run`: where the project is and which profile and base it reads. */
-const SHARED_OPTIONS = ["application", "project", "base", "profile"] as const;
 
 /** What the stage reports. */
 export interface EvalStage {
@@ -63,56 +52,6 @@ export interface EvalSummary {
   readonly limits: { readonly maxSpendUsd?: number; readonly maxTokens: number };
 }
 
-/**
- * The options of the run, built from the plan alone — the only values the stage takes from the command line are where
- * the project is. Exported so a test can pin that no flag that weakens a gate is ever in them.
- */
-export function evalRunValuesOf(
-  context: CommandContext,
-  trigger: Trigger,
-  plan: EvalPlan,
-): OptionValues {
-  const shared = Object.fromEntries(
-    SHARED_OPTIONS.flatMap((name) => {
-      const given = textOption(context.values, name);
-      return given === undefined ? [] : [[name, given]];
-    }),
-  );
-  const base = textOption(context.values, "base");
-  if (plan.selection === "affected" && base === undefined && trigger === "pull-request")
-    throw usageError(
-      "gate run",
-      "usage.option-missing",
-      `gates.${trigger}.eval.suites: affected needs --base <ref>: the baselines of the base branch say what changed, not the ones in a tree under review`,
-    );
-  return {
-    ...shared,
-    mode: plan.mode,
-    ...(plan.selection === "affected" ? { affected: base ?? "" } : { all: true }),
-    ...(plan.maxSpendUsd === undefined ? {} : { "max-spend": String(plan.maxSpendUsd) }),
-    "max-tokens": String(plan.maxTokens),
-  };
-}
-
-/** Every suite the policy names must be a suite of the application: a renamed suite is not one a gate stops running. */
-async function checkNamedSuites(
-  context: CommandContext,
-  application: Parameters<typeof loadEvalSuites>[0],
-  named: readonly string[],
-  trigger: Trigger,
-): Promise<void> {
-  const known = new Set(
-    (await loadEvalSuites(application, loadOptions(context))).map((one) => one.name),
-  );
-  const missing = named.filter((name) => !known.has(name));
-  if (missing.length > 0)
-    throw new CliError(
-      "gate",
-      "gates.invalid",
-      `gates.${trigger}.eval.suites names ${missing.join(", ")}, which the application has no eval suite of`,
-    );
-}
-
 /** The suites of the run's result, read for the summary. */
 export const reportsOf = (outcome: CommandOutcome): readonly EvalRunReport[] =>
   (outcome.result as { suites?: readonly EvalRunReport[] } | undefined)?.suites ?? [];
@@ -121,36 +60,6 @@ export const skippedOf = (outcome: CommandOutcome): readonly string[] =>
   ((outcome.result as { skipped?: readonly { suite: string }[] } | undefined)?.skipped ?? []).map(
     (one) => one.suite,
   );
-
-/** The context `eval run --all` runs in: its own command and no verb, the options of the plan. */
-export const runContextOf = (
-  context: CommandContext,
-  trigger: Trigger,
-  plan: EvalPlan,
-): CommandContext => ({
-  ...context,
-  command: "eval run",
-  positionals: [],
-  values: evalRunValuesOf(context, trigger, plan),
-});
-
-/** The run, once the plan was admitted; the failure it came to, if any. */
-async function ranOf(
-  context: CommandContext,
-  trigger: Trigger,
-  plan: EvalPlan,
-): Promise<CommandOutcome> {
-  const run = runContextOf(context, trigger, plan);
-  const loaded = await loadCliApplication(run);
-  const only = typeof plan.selection === "string" ? undefined : plan.selection;
-  if (only !== undefined) await checkNamedSuites(run, loaded.application, only, trigger);
-  return runAllOf(run, loaded, undefined, {
-    trigger: plan.judge,
-    only,
-    driftMinSamples: plan.driftMinSamples,
-    replayTtlMs: plan.replayTtlMs,
-  });
-}
 
 export const stopOf = (failure: CliError): EvalStage => ({
   report: { stage: "eval", status: "failed", exitCode: EXIT_CODES[failure.kind] },
@@ -186,6 +95,45 @@ function summaryOf(
   };
 }
 
+/** What the policy says of the suites that ran: the run's own failure, the hidden set's, a late refusal, or a pass. */
+async function judgedOf(
+  context: CommandContext,
+  stage: {
+    readonly trigger: Trigger;
+    readonly policy: GatesPolicy;
+    readonly plan: EvalPlan;
+    readonly holdout: HoldoutStage;
+  },
+  outcome: CommandOutcome,
+): Promise<EvalStage> {
+  const { trigger, policy, plan, holdout } = stage;
+  const reports = reportsOf(outcome);
+  const kept = {
+    // Stryker disable next-line ArrayDeclaration: equivalent: `eval run --all` always gives its warnings (a list, empty when it has none)
+    warnings: outcome.warnings ?? [],
+    spent: spentOfReports(reports),
+    verdicts: caseVerdictsOf(reports),
+  };
+  const drift = driftOfStage(reports);
+  if (outcome.failure !== undefined) return { ...stopOf(outcome.failure), ...kept, drift };
+  const hidden = await holdoutRunOf(context, plan, holdout, reports);
+  if (hidden !== undefined)
+    return { ...stopOf(hidden), ...kept, result: { holdout: holdoutFindingOf(hidden) } };
+  // a node no approved case ran live (#867), then a p95 ratchet gone past (#1550)
+  const late = await afterRunRefusalOf(runContextOf(context, trigger, plan), {
+    trigger,
+    policy,
+    reports,
+  });
+  if (late !== undefined) return { ...stopOf(late), ...kept, drift };
+  return {
+    report: { stage: "eval", status: "passed", exitCode: 0 },
+    ...kept,
+    summary: summaryOf(plan, outcome, reports),
+    drift,
+  };
+}
+
 /**
  * Runs the stage. Every refusal — a policy that cannot be honoured, a hidden set that is not reachable, a suite that
  * is not there — comes before the first model call; a failure keeps its layer's exit code.
@@ -204,44 +152,7 @@ export async function evalStage(
       `running the eval: ${typeof plan.selection === "string" ? plan.selection : plan.selection.join(", ")} (${plan.mode})`,
     );
     const outcome = await ranOf(context, trigger, plan);
-    // Stryker disable next-line ArrayDeclaration: equivalent: `eval run --all` always gives its warnings (a list, empty when it has none)
-    const warnings = outcome.warnings ?? [];
-    const reports = reportsOf(outcome);
-    const spent = spentOfReports(reports);
-    const verdicts = caseVerdictsOf(reports);
-    if (outcome.failure !== undefined)
-      return {
-        ...stopOf(outcome.failure),
-        warnings,
-        drift: driftOfStage(reports),
-        spent,
-        verdicts,
-      };
-    const hidden = await holdoutRunOf(context, plan, holdout, reports);
-    if (hidden !== undefined)
-      return {
-        ...stopOf(hidden),
-        warnings,
-        spent,
-        verdicts,
-        result: { holdout: holdoutFindingOf(hidden) },
-      };
-    // a node no approved case ran live (#867), then a p95 ratchet gone past (#1550)
-    const late = await afterRunRefusalOf(runContextOf(context, trigger, plan), {
-      trigger,
-      policy,
-      reports,
-    });
-    if (late !== undefined)
-      return { ...stopOf(late), warnings, drift: driftOfStage(reports), spent, verdicts };
-    return {
-      report: { stage: "eval", status: "passed", exitCode: 0 },
-      warnings,
-      summary: summaryOf(plan, outcome, reports),
-      drift: driftOfStage(reports),
-      spent,
-      verdicts,
-    };
+    return await judgedOf(context, { trigger, policy, plan, holdout }, outcome);
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
     return stopOf(gateFailureOf(error, trigger));

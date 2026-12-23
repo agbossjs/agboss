@@ -195,6 +195,7 @@ export const SHARDS = {
       "src/cli/gate-eval-holdout.ts",
       "src/cli/gate-eval-plan.ts",
       "src/cli/gate-eval-remaining.ts",
+      "src/cli/gate-eval-run.ts",
       "src/cli/gate-eval-stage.ts",
       "src/cli/gate-next-command.ts",
       "src/cli/gate-pending.ts",
