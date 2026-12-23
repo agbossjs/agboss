@@ -445,6 +445,8 @@ describe("AC6: the tools read from a command", () => {
           options: [
             { name: "vcr", type: "string", value: "<m>", help: "m", choices: ["replay", "record"] },
             { name: "vcr-node", type: "string", value: "<n>", help: "n" },
+            { name: "fuzz", type: "boolean", help: "f" },
+            { name: "chaos", type: "boolean", help: "c" },
             { name: "other", type: "string", value: "<o>", help: "o", choices: ["c", "d"] },
           ],
         }),
@@ -466,6 +468,10 @@ describe("AC6: the tools read from a command", () => {
     expect(test === undefined ? [] : problemsOf(test, { vcr: "record", "vcr-node": "a" })).toEqual([
       "vcr-node: records, and the server is --read-only",
       "vcr: only replay is allowed, the server is --read-only",
+    ]);
+    expect(test === undefined ? [] : problemsOf(test, { fuzz: true, chaos: false })).toEqual([
+      "fuzz: runs the application's own code, and the server is --read-only",
+      "chaos: runs the application's own code, and the server is --read-only",
     ]);
     expect(test === undefined ? [] : problemsOf(test, { vcr: "replay" })).toEqual([]);
   });

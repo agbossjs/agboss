@@ -717,6 +717,9 @@ type FieldPartial<TField> = TField extends undefined ? undefined : TField extend
 export const FULL_GATEWAY_CAPABILITIES: FakeGatewayCapabilities;
 
 // @public
+export const FUZZ_ENV_VARIABLE = "AGBOSS_FUZZ";
+
+// @public
 export const FUZZ_SEED_ENV_VARIABLE = "AGBOSS_FUZZ_SEED";
 
 // @public

@@ -6,14 +6,15 @@ import {
   Budget,
   BudgetPeriod,
   BudgetScope,
+  ComponentKind,
   Idempotency,
-  onStart,
   Ttl,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
 } from "@agboss/core";
 import { KeyText } from "@agboss/core/dto";
+import { fromSource } from "@agboss/core/internal";
 import { days, hours, seconds, usd, type Usd } from "@agboss/core/units";
 
 export class PayDto {
@@ -57,31 +58,45 @@ export class LookWorkflowStart {}
 @WorkflowFinish({ name: "looked-workflow-finish", description: "Told", output: PayDto })
 export class LookedWorkflowFinish {}
 
-const settings = {
+@Workflow({
   version: "1.0.0",
   defaults: { models: { maxTokens: 1000 } },
   runTtl: days(7),
   historyTtl: Ttl.Forever,
-} as const;
-
-@Workflow({
-  ...settings,
   name: "pay-workflow",
-  flow: [onStart(PayWorkflowStart).toAction(PayOrderAction).toFinish(PaidWorkflowFinish)],
+  flow: [
+    fromSource({ kind: ComponentKind.WorkflowStart, node: PayWorkflowStart })
+      .toAction(PayOrderAction)
+      .toFinish(PaidWorkflowFinish),
+  ],
 })
 export class PayWorkflow {}
 
 @Workflow({
-  ...settings,
+  version: "1.0.0",
+  defaults: { models: { maxTokens: 1000 } },
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
   name: "look-workflow",
-  flow: [onStart(LookWorkflowStart).toFinish(LookedWorkflowFinish)],
+  flow: [
+    fromSource({ kind: ComponentKind.WorkflowStart, node: LookWorkflowStart }).toFinish(
+      LookedWorkflowFinish,
+    ),
+  ],
 })
 export class LookWorkflow {}
 
 @Workflow({
-  ...settings,
+  version: "1.0.0",
+  defaults: { models: { maxTokens: 1000 } },
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
   name: "spare-workflow",
-  flow: [onStart(LookWorkflowStart).toFinish(LookedWorkflowFinish)],
+  flow: [
+    fromSource({ kind: ComponentKind.WorkflowStart, node: LookWorkflowStart }).toFinish(
+      LookedWorkflowFinish,
+    ),
+  ],
 })
 export class SpareWorkflow {}
 

@@ -2,6 +2,7 @@ import { KeyText } from "../../../../src/dto/index.js";
 import {
   Action,
   Agent,
+  DecidedBy,
   Idempotency,
   inline,
   oneOf,
@@ -113,6 +114,7 @@ export class StatusWorkflowFinish {}
 @Router({
   name: "chaos-desk-router",
   description: "Settled, or once more",
+  decidedBy: DecidedBy.Model,
   prompt: inline("Choose."),
   model: "test/desk",
   input: { settled: SettledDto },

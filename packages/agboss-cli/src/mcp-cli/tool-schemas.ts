@@ -21,12 +21,20 @@ const LONG_LIVED: ReadonlySet<string> = new Set([
 /**
  * Commands that stay in a `--read-only` server although they can write: `test` records cassettes (a model call,
  * money) only with `--vcr` other than replay, or `--vcr-node`. There they are offered with `replay` only and a
- * call asking for more is refused; everywhere else their labels say what the command can do.
+ * call asking for more, or for `--fuzz` / `--chaos`, is refused; everywhere else their labels say what the command can do.
  */
 const READ_ONLY_RESTRICTED: ReadonlySet<string> = new Set(["agboss_test"]);
 
-/** The options that make a restricted command record, whatever their value. */
-const RECORDING_OPTIONS: ReadonlySet<string> = new Set(["vcr-node"]);
+/**
+ * The options a restricted command does not have, whatever their value, and why: `vcr-node` records; `fuzz` and `chaos`
+ * run a workflow no test covers in the application itself, and `chaos` its actions' own code with nothing mocked — a
+ * database or a file they write is written. A plain run stays: it is what the project's own tests do.
+ */
+const REFUSED_OPTIONS: ReadonlyMap<string, string> = new Map([
+  ["vcr-node", "records"],
+  ["fuzz", "runs the application's own code"],
+  ["chaos", "runs the application's own code"],
+]);
 
 /** The only cassette mode a read-only server runs a restricted command in. */
 export const READ_ONLY_VCR = "replay";
@@ -84,7 +92,7 @@ function inputSchemaOf(
     },
   };
   for (const option of spec.options)
-    if (!(restricted && RECORDING_OPTIONS.has(option.name)))
+    if (!(restricted && REFUSED_OPTIONS.has(option.name)))
       properties[option.name] = propertyOf(option, restricted);
   if (spec.positionals !== undefined)
     properties.args = {
@@ -203,15 +211,15 @@ function argumentProblem(
   return option === undefined ? `${key}: no such option` : optionProblem(key, option, value);
 }
 
-/** What a restricted tool (`--read-only`) refuses besides its schema: the options that record. */
+/** What a restricted tool (`--read-only`) refuses besides its schema: `REFUSED_OPTIONS`, and any cassette mode but replay. */
 function restrictedProblems(entry: ToolEntry, args: Readonly<Record<string, unknown>>): string[] {
   if (!entry.restricted) return [];
-  const recording = [...RECORDING_OPTIONS]
-    .filter((name) => args[name] !== undefined)
-    .map((name) => `${name}: records, and the server is --read-only`);
+  const refused = [...REFUSED_OPTIONS]
+    .filter(([name]) => args[name] !== undefined)
+    .map(([name, why]) => `${name}: ${why}, and the server is --read-only`);
   return args.vcr !== undefined && args.vcr !== READ_ONLY_VCR
-    ? [...recording, "vcr: only replay is allowed, the server is --read-only"]
-    : recording;
+    ? [...refused, "vcr: only replay is allowed, the server is --read-only"]
+    : refused;
 }
 
 /** The arguments of a call that do not fit the tool's schema: what is wrong, one line each. */

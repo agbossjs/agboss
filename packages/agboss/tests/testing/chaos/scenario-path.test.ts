@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { EdgeKind, type FlowEdge } from "../../../src/flow/analyse/flow-graph.js";
+import type { ComponentName } from "../../../src/flow/registry.js";
 import { scenarioOrder } from "../../../src/testing/chaos/scenario-path.js";
 import { FuzzRng } from "../../../src/testing/fuzz/fuzz-rng.js";
 
 /** #1625: the way a crash-recovery run with no script takes — never an error path, always to an end. */
 
 const edge = (from: string, kind: EdgeKind, to: string, caseKey?: string): FlowEdge => ({
-  from,
-  to,
+  from: from as ComponentName,
+  to: to as ComponentName,
   kind,
   writes: [],
   ...(caseKey === undefined ? {} : { caseKey }),

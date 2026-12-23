@@ -382,7 +382,7 @@ envelope as `structuredContent`; stdout carries only protocol (a dependency's `c
 shell and no file tool of its own: a call's `cwd`, every path option and every positional are confined to the folder the
 server started in (`..`, absolute paths, `~` and symlinks out are `-32602`); a call gets a fresh copy of the environment taken at
 startup, so one call's `.env` is in no other call. With `--read-only` only the commands that change nothing are tools and
-`agboss_test` runs replay only. A project's `.mcp.json`:
+`agboss_test` runs replay only, without `fuzz` and `chaos` (they run the application's own code, unmocked). A project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }

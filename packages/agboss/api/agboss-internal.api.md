@@ -5605,7 +5605,43 @@ export interface WorkflowDepsParts {
 }
 
 // @public
+export interface WorkflowFuzzRun extends FuzzSummary {
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface WorkflowNamed {
+    // (undocumented)
+    readonly className: string;
+    // (undocumented)
+    readonly name: string;
+}
+
+// @public
 export const workflowOf: (workflow: Class, application?: readonly ProviderModule[]) => Promise<AssembledWorkflow>;
+
+// @public
+export interface WorkflowProofs {
+    // (undocumented)
+    readonly fuzzWorkflow: typeof fuzzWorkflow;
+    // (undocumented)
+    readonly verifyWorkflowRecovery: typeof verifyWorkflowRecovery;
+    // (undocumented)
+    readonly workflowClassOf: typeof workflowClassOf;
+}
+
+// @public (undocumented)
+export const workflowProofs: () => Promise<WorkflowProofs>;
+
+// @public
+export interface WorkflowRecoveryRun extends ChaosSummary {
+    readonly seed: number;
+    // (undocumented)
+    readonly start: string;
+    // (undocumented)
+    readonly workflow: string;
+}
 
 // @public
 export interface WorkflowServices {
@@ -6413,6 +6449,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "list".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "put".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "putWrites".
+// src/internal-proofs.ts - (ae-undocumented) Missing documentation for "workflowProofs".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "file".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "suite".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "name".
@@ -6493,10 +6530,18 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "name".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "reason".
+// src/testing/chaos/workflow-recovery.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/testing/chaos/workflow-recovery.ts - (ae-undocumented) Missing documentation for "start".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "file".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "component".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "changes".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "stale".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "className".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "name".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "workflowClassOf".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "fuzzWorkflow".
+// src/testing/workflow-proofs.ts - (ae-undocumented) Missing documentation for "verifyWorkflowRecovery".
 // src/tools/mcp/facade.ts - (ae-undocumented) Missing documentation for "isMcpFacade".
 // src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemKind".

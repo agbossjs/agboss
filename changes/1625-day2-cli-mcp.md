@@ -16,4 +16,4 @@ issue: 1625
   (`tests.failed`, `test.missing`). `--fuzz`, `--chaos` and `--seed <n>` set `AGBOSS_FUZZ`, `AGBOSS_CHAOS` and `AGBOSS_FUZZ_SEED`; the summaries of `fuzzWorkflowPaths` and `verifyCrashRecovery` (appended to `AGBOSS_TEST_SUMMARY_FILE`) are `result.fuzz` and `result.chaos`, a violation is exit 7. With `--fuzz` or `--chaos` a workflow no test covers is proved directly, with no test file.
 - `agboss mcp-cli [--cwd <dir>] [--read-only]`: every headless command as an MCP tool on stdio, built from `COMMANDS`, no
   dependency. Its `cwd`, path options and positionals are confined to the server's folder, every call gets a fresh copy of the
-  environment, and `agboss_test` runs replay only with `--read-only`.
+  environment, and with `--read-only` `agboss_test` runs replay only and refuses `fuzz` and `chaos`.
