@@ -82,4 +82,27 @@ describe("A1: an operator's unpause with anyOwner runs the tree as its owner", (
     expect((await resumed).status).toBe(ExecutionStatus.Finished);
     expect(stopSeen.payers).toEqual(["user-42"]);
   });
+
+  test("an operator's unpause of a thread no one owns runs it as no one", async ({
+    app,
+    mockModel,
+  }) => {
+    mockModel(GateAgent).thenReturn(
+      callTool(Gate, { text: "a" }),
+      replyWith(NoteDto, { text: "x" }),
+    );
+    const started = begun();
+    const run = execute(app, GateStart, { text: "go" });
+    const threadId = await started;
+    await app.pause(threadId, { mode: InterruptMode.Immediate, actor: OPERATOR, anyOwner: true });
+    await run;
+
+    const next = begun();
+    const resumed = app.unpause(threadId, { actor: OPERATOR, anyOwner: true });
+    await next;
+    stopSeen.open?.();
+
+    expect((await resumed).status).toBe(ExecutionStatus.Finished);
+    expect(stopSeen.payers).toEqual([undefined]);
+  });
 });

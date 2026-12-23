@@ -38,6 +38,8 @@ const limitsChildAndRouterSpend = () => [
   "src/flow/runtime/limits.ts",
   "src/flow/runtime/child-exit.ts",
   "src/flow/runtime/child-own.ts",
+  // the DTOs a child's and a root's kept records are masked by, an A2A peer's contract included (review-014 B2)
+  "src/pii/record-dtos.ts",
   "src/flow/runtime/runners/router.ts",
 ];
 
