@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
-import { flagOption, textOption, type CommandContext } from "../cli/context.js";
+import { flagOption, textOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 
 /**
@@ -79,7 +79,7 @@ export async function remoteTokenOf(context: CommandContext): Promise<string> {
       ? fromFile(context, file)
       : isStdin
         ? await fromStdin(context)
-        : context.io.env[name];
+        : trustedEnvOf(context.io)[name];
   const token = raw?.trim() ?? "";
   if (token === "")
     throw refusal(

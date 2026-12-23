@@ -26,7 +26,7 @@ const refusal = (code: string, message: string, hint?: string): CliError =>
 
 /** The URL asked for: `--remote`, else `AGBOSS_REMOTE_URL`; `undefined` for a local command. */
 export const remoteUrlOf = (context: CommandContext): string | undefined => {
-  const given = textOption(context.values, "remote") ?? context.io.env.AGBOSS_REMOTE_URL;
+  const given = textOption(context.values, "remote") ?? (context.io.trustedEnv ?? context.io.env ?? {}).AGBOSS_REMOTE_URL;
   return given === undefined || given === "" ? undefined : given;
 };
 
@@ -73,4 +73,18 @@ export async function remoteTargetOf(context: CommandContext): Promise<RemoteTar
   }
   const base = baseOf(text, flagOption(context.values, "allow-insecure-http"));
   return { base, token: await remoteTokenOf(context) };
+}
+
+/**
+ * Refuses a command that is not on `--remote` yet when a remote is named (by `AGBOSS_REMOTE_URL`: the option is no option of
+ * these commands): it would act on the project's own application while the user thinks of production.
+ */
+export function refuseRemote(context: CommandContext): void {
+  if (isRemote(context))
+    throw new CliError(
+      "usage",
+      "remote.command-unsupported",
+      `agboss ${context.command} does not go to a remote control plane yet: it acts on this project's application`,
+      { hint: "unset AGBOSS_REMOTE_URL to run it locally" },
+    );
 }

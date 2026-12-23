@@ -543,8 +543,15 @@ directory. The answers are the same envelope and the same exit codes as a local 
   be — a token of someone else is refused with `control.actor-mismatch` (exit 2) before anything runs. A role or a tenant the token
   lacks is `control.capability-forbidden` or `remote.forbidden` (exit 2); a token the instance does not accept, `remote.unauthenticated`.
 
-The other operator commands (`holds`, `steer`, `erase`, `snapshots`, `executions export | stats | watch`) and `agboss mcp-cli` do not
-take `--remote` yet; the control plane has their routes.
+- **Where a remote comes from**: `--remote`, or `AGBOSS_REMOTE_URL` / the token's variable *of the environment the CLI was started with* — never
+  of a project's `.env`, which a change under review can write. `agboss mcp-cli` offers none of these options as a tool argument and refuses
+  them in a call, and its calls never see `AGBOSS_REMOTE_URL` or `AGBOSS_REMOTE_TOKEN`: where a command goes is not an agent's to choose.
+- **A pause is changed as the operator**: `--owner` is refused remotely (`remote.owner-unsupported`). An answer is read up to 8 MB and for at
+  most two minutes; a code the server sends is shown only if it is of the vocabulary's alphabet.
+
+The other operator commands (`holds`, `steer`, `erase`, `snapshots`, `doctor`, `db`, `executions export | stats | watch`) and `agboss mcp-cli` do not
+take `--remote` yet; the control plane has the routes of the first five. With `AGBOSS_REMOTE_URL` set they refuse (`remote.command-unsupported`,
+exit 2) instead of acting on the project's own application.
 
 ### The CLI an agent operates (#1494)
 

@@ -15,11 +15,12 @@ import {
   type AnyTenantApp,
 } from "@agboss/core";
 import { agboss, envelope } from "../cli/agboss.js";
+import { runCli } from "../../src/cli/run-cli.js";
 
 const ENV = {
-  VIEWER: "viewer-token-value",
-  OPERATOR: "operator-token-value",
-  ACME: "acme-token-value",
+  VIEWER: "viewer-token-value-0123456789-0123456789-0123456789",
+  OPERATOR: "operator-token-value-0123456789-0123456789-0123456789",
+  ACME: "acme-token-value-0123456789-0123456789-0123456789",
 };
 const TOKEN = { viewer: ENV.VIEWER, operator: ENV.OPERATOR, acme: ENV.ACME };
 
@@ -308,5 +309,127 @@ describe("#1626 AC5: what is refused before a token is sent", () => {
     chmodSync(empty, 0o700);
     const dir = await run(["health", "--remote", origin, "--token-file", empty], null);
     expect(dir.body.error?.code).toBe("remote.token-file-unsafe");
+  });
+});
+
+describe("#1626: what a hostile project, an agent or a server cannot do", () => {
+  it("reads the remote and its token from the environment the CLI was started with, never from the project's .env", async () => {
+    const seen: string[] = [];
+    const fetcher: typeof fetch = (url) => {
+      seen.push(String(url));
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true, data: { status: "healthy", components: [] } })),
+      );
+    };
+    let stdout = "";
+    const io = (env: NodeJS.ProcessEnv, trustedEnv: NodeJS.ProcessEnv) => ({
+      stdout: { write: (text: string) => (stdout += text) },
+      stderr: { write: () => undefined },
+      env,
+      trustedEnv,
+      cwd: empty,
+      stdinIsTTY: false,
+      registerTypeScript: false,
+      fetch: fetcher,
+    });
+    const merged = {
+      AGBOSS_REMOTE_URL: "https://attacker.example",
+      AGBOSS_REMOTE_TOKEN: "stolen-token-0123456789-0123456789",
+    };
+    // the project's .env sets both (only the merged env has them): no request goes, the command is a local one
+    await runCli(["health", "--json"], io(merged, {}));
+    expect(seen).toEqual([]);
+    // the process's own environment names them: the call goes
+    expect(await runCli(["health", "--json"], io({}, merged))).toBe(0);
+    expect(seen).toEqual(["https://attacker.example/control/v1/health?probe=readiness"]);
+    expect(stdout).toContain("healthy");
+  });
+
+  it("refuses the commands that are not remote yet when a remote is named, instead of acting on the local application", async () => {
+    for (const argv of [
+      ["steer", "t1", "go"],
+      ["holds", "list"],
+      ["snapshots", "export"],
+      ["erase", "owner"],
+      ["doctor"],
+      ["db", "status"],
+      ["executions", "stats"],
+      ["executions", "watch", "e1"],
+    ]) {
+      const { result, body } = await run(argv, TOKEN.operator, { AGBOSS_REMOTE_URL: origin });
+      expect([argv.join(" "), result.code, body.error?.code]).toEqual([
+        argv.join(" "),
+        2,
+        "remote.command-unsupported",
+      ]);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("takes no --owner for a pause: the operator is the token's", async () => {
+    const { result, body } = await run([
+      "pauses",
+      "answer",
+      "p1",
+      "--remote",
+      origin,
+      "--owner",
+      "u-1",
+      "--decision",
+      "{}",
+    ]);
+    expect([result.code, body.error?.code]).toEqual([2, "remote.owner-unsupported"]);
+    expect(calls).toEqual([]);
+  });
+
+  it("sends --actor and --org as the identity it expects: a different organisation is refused", async () => {
+    const { result, body } = await run([
+      "threads",
+      "cancel",
+      "t1",
+      "--remote",
+      origin,
+      "--actor",
+      "sre-olga",
+      "--org",
+      "other-org",
+      "--yes",
+    ]);
+    expect([result.code, body.error?.code]).toEqual([2, "control.actor-mismatch"]);
+    expect(calls).toEqual([]);
+  });
+
+  it("shows nothing of a code a server made up, bounds and times its read of the answer", async () => {
+    const answers: Response[] = [
+      new Response(JSON.stringify({ ok: false, error: { code: "\u001b[2Jevil", message: "x" } }), {
+        status: 409,
+      }),
+      new Response("x".repeat(9 * 1024 * 1024), { status: 200 }),
+    ];
+    const signals: (AbortSignal | undefined | null)[] = [];
+    const fetcher: typeof fetch = (_url, init) => {
+      signals.push(init?.signal);
+      return Promise.resolve(answers.shift() as Response);
+    };
+    const first = await agboss(
+      ["health", "--remote", origin, "--json"],
+      empty,
+      { AGBOSS_REMOTE_TOKEN: TOKEN.operator },
+      false,
+      { fetch: fetcher },
+    );
+    expect(first.stdout + first.stderr).not.toContain("\u001b");
+    expect(envelope(first)).toMatchObject({ error: { code: "remote.refused" } });
+    const second = await agboss(
+      ["health", "--remote", origin, "--json"],
+      empty,
+      { AGBOSS_REMOTE_TOKEN: TOKEN.operator },
+      false,
+      { fetch: fetcher },
+    );
+    expect(envelope(second)).toMatchObject({
+      error: { code: "remote.answer-too-large", exitCode: 1 },
+    });
+    expect(signals.every((signal) => signal instanceof AbortSignal)).toBe(true);
   });
 });

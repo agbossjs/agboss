@@ -149,6 +149,16 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "control.actor-mismatch",
       "--actor is not the identity of the token: remotely the actor is always the token's",
     ],
+    [
+      "remote.owner-unsupported",
+      "--owner is not taken remotely: a pause is changed as the operator the token names",
+      "drop --owner",
+    ],
+    [
+      "remote.command-unsupported",
+      "the command is not on a remote control plane yet and a remote is named (AGBOSS_REMOTE_URL)",
+      "unset AGBOSS_REMOTE_URL to run it on this project's application",
+    ],
     ["remote.request-invalid", "the control plane found the request not valid"],
   ]),
   ...of("conflict", [
@@ -164,6 +174,10 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "remote.unreachable",
       "the control plane could not be reached",
       "check --remote and the network (a port-forward, a VPN)",
+    ],
+    [
+      "remote.answer-too-large",
+      "the control plane's answer was over the bound or did not arrive in time",
     ],
     ["remote.server-error", "the control plane failed to answer: its own logs say why"],
   ]),

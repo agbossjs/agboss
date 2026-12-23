@@ -1,3 +1,4 @@
+import { CliError } from "../cli/errors.js";
 import type { OperatorSurface, TenantScope } from "./operator-surface.js";
 import type { RemoteClient } from "./remote-client.js";
 
@@ -23,9 +24,19 @@ const paramsOf = (query: Query) =>
 const bodyOf = (fields: Query): Record<string, unknown> =>
   Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 
-const actorOf = (caller: {
-  readonly actor?: { readonly id: string } | undefined;
-}): string | undefined => caller.actor?.id;
+type Expected = { readonly id: string; readonly orgId?: string | undefined } | undefined;
+
+const actorOf = (caller: { readonly actor?: Expected }): Expected => caller.actor;
+
+/** A pause is changed as the operator: a remote call names no owner to answer it as. */
+function noOwner(caller: { readonly ownerId?: string | undefined }): void {
+  if (caller.ownerId !== undefined)
+    throw new CliError(
+      "usage",
+      "remote.owner-unsupported",
+      "--owner is not taken remotely: the operator is the token's, and a pause is changed as the operator",
+    );
+}
 
 /** `GET /executions/:id` for an id that holds nothing is `404 records.not-found`: the local surface says `undefined`. */
 const isAbsent = (error: unknown): boolean =>
@@ -43,13 +54,13 @@ export function remoteSurfaceOf(client: RemoteClient): OperatorSurface {
       client.call({ method: "GET", path: "/pauses", query: paramsOf(query) }),
     answerPause: (request, caller) => {
       const { pauseId, ...answer } = request;
+      noOwner(caller);
       return client.call({
         method: "POST",
         path: pause(pauseId, "answer"),
         expectedActor: actorOf(caller),
         body: bodyOf({
           tenantId: caller.tenantId,
-          ownerId: caller.ownerId,
           includeRecord: Reflect.get(caller, "includeRecord"),
           ...answer,
         }),
@@ -57,22 +68,23 @@ export function remoteSurfaceOf(client: RemoteClient): OperatorSurface {
     },
     reassignPause: (request, caller) => {
       const { pauseId, ...change } = request;
+      noOwner(caller);
       return client.call({
         method: "POST",
         path: pause(pauseId, "reassign"),
         expectedActor: actorOf(caller),
-        body: bodyOf({ tenantId: caller.tenantId, ownerId: caller.ownerId, ...change }),
+        body: bodyOf({ tenantId: caller.tenantId, ...change }),
       });
     },
     setPauseTimeout: (request, caller) => {
       const { pauseId, timeout, ...rest } = request;
+      noOwner(caller);
       return client.call({
         method: "POST",
         path: pause(pauseId, "timeout"),
         expectedActor: actorOf(caller),
         body: bodyOf({
           tenantId: caller.tenantId,
-          ownerId: caller.ownerId,
           ...rest,
           ...(timeout === "none" ? { clear: true } : { timeout }),
         }),
@@ -134,14 +146,14 @@ function thread0(
   client: RemoteClient,
   threadId: string,
   verb: string,
-  options: Query & { readonly actor?: { readonly id: string } | undefined },
+  options: Query & { readonly actor?: Expected },
   command?: "stop",
 ): Promise<never> {
   const { actor, ...fields } = options;
   return client.call({
     method: "POST",
     path: `/threads/${encodeURIComponent(threadId)}/${verb}`,
-    expectedActor: actor?.id,
+    expectedActor: actor,
     body: bodyOf(fields),
     ...(command === undefined ? {} : { command }),
   });

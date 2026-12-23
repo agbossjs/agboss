@@ -28,8 +28,8 @@ export interface RemoteCall {
     Record<string, string | number | boolean | readonly string[] | undefined>
   >;
   readonly body?: Readonly<Record<string, unknown>>;
-  /** What `--actor` said: the identity the user expects to act as. */
-  readonly expectedActor?: string | undefined;
+  /** What `--actor` (and `--org`) said: the identity the user expects to act as. */
+  readonly expectedActor?: { readonly id: string; readonly orgId?: string | undefined } | undefined;
   /** A refusal of the application, told as the thread's `stop` does. */
   readonly command?: "stop";
 }
@@ -48,13 +48,21 @@ const REMOTE_CODES: ReadonlyMap<string, readonly [CliError["kind"], string]> = n
   ["control.rate-limited", ["conflict", "remote.rate-limited"]],
 ]);
 
+/** The largest answer read: a page of records, not a store. */
+const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
+/** How long a call may take at most, answer included. */
+const CALL_TIMEOUT_MS = 120_000;
+/** A code of the control plane or the application as a terminal may be shown it: the ones this vocabulary writes, nothing else. */
+const SAFE_CODE = /^[a-z0-9][a-z0-9.-]{0,63}$/u;
+
 /** The CLI's error for an answer that is not `200`: by the control plane's code, else by the application's, else by the status. */
 export function failureOf(
   status: number,
   envelope: Envelope | undefined,
   command?: "stop",
 ): CliError {
-  const code = envelope?.error?.code ?? "";
+  const sent = envelope?.error?.code;
+  const code = typeof sent === "string" && SAFE_CODE.test(sent) ? sent : "";
   const text = `the control plane answered ${String(status)}${code === "" ? "" : ` (${code})`}`;
   const known = REMOTE_CODES.get(code);
   if (known !== undefined) return new CliError(known[0], known[1], text);
@@ -91,14 +99,20 @@ export class RemoteClient {
       authorization: `Bearer ${this.target.token}`,
       accept: "application/json",
     };
-    if (call.body !== undefined) headers["content-type"] = "application/json";
-    if (call.expectedActor !== undefined) headers["x-agboss-expected-actor"] = call.expectedActor;
+    // every change says it is JSON, with a body even when it has nothing to say: the control plane takes no other
+    const body = call.method === "POST" ? (call.body ?? {}) : call.body;
+    if (body !== undefined) headers["content-type"] = "application/json";
+    if (call.expectedActor !== undefined)
+      headers["x-agboss-expected-actor"] = call.expectedActor.id;
+    if (call.expectedActor?.orgId !== undefined)
+      headers["x-agboss-expected-org"] = call.expectedActor.orgId;
     try {
       return await this.fetchWith(url, {
         method: call.method,
         headers,
         redirect: "error",
-        ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch {
       throw new CliError(
@@ -115,7 +129,7 @@ export class RemoteClient {
   /** The `data` of a call, or the error it answered. */
   async call<T>(call: RemoteCall): Promise<T> {
     const response = await this.send(call);
-    const text = await response.text();
+    const text = await boundedText(response);
     let envelope: Envelope | undefined;
     try {
       envelope = JSON.parse(text, revived) as Envelope;
@@ -126,4 +140,26 @@ export class RemoteClient {
       throw failureOf(response.status, envelope, call.command);
     return envelope.data as T;
   }
+}
+
+/** The answer's body as text; an answer over the bound or one that stalls is an unreachable control plane. */
+async function boundedText(response: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of response.body ?? []) {
+      size += chunk.length;
+      if (size > MAX_ANSWER_BYTES) break;
+      chunks.push(chunk);
+    }
+  } catch {
+    size = MAX_ANSWER_BYTES + 1;
+  }
+  if (size > MAX_ANSWER_BYTES)
+    throw new CliError(
+      "internal",
+      "remote.answer-too-large",
+      "the control plane's answer is too large or did not arrive",
+    );
+  return Buffer.concat(chunks).toString("utf8");
 }
