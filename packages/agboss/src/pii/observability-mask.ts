@@ -1,6 +1,6 @@
 import { isWalkable, likeOriginal } from "../dto/plain.js";
 import { displayMask, maskedDtoValue } from "../dto/redact.js";
-import { observerScopeOf, shownOf } from "./observed-value.js";
+import { observerScopeOf, shownOf, storedOf } from "./observed-value.js";
 import { parsedJson } from "./parsed-json.js";
 
 export { NO_OBSERVABILITY_MASK } from "./no-observability-mask.js";
@@ -15,6 +15,7 @@ import { openAtOf } from "./detectors/open-values.js";
 import { detectorTimeoutOf, SYSTEM_CLOCK } from "./detector-timeout.js";
 import { matchBoundOf } from "./match-bound.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
+import { NO_SHAPES, type SensitiveShapes } from "./sensitive-shapes.js";
 import { ObservedWalk, walkedLater, walkedNow, type Walk } from "./observed-walk.js";
 
 /**
@@ -27,6 +28,11 @@ import { ObservedWalk, walkedLater, walkedNow, type Walk } from "./observed-walk
 export interface ObservabilityMask {
   /** A value (an event, the record) with every text in it masked, keys and class instances included; its shape stays (`ObservedWalk`). */
   value(value: unknown): Promise<unknown>;
+  /**
+   * `value` for what a run reads back (an outbound call's request and result, #508): the policies mask it, and a field a DTO marks
+   * `sensitive` keeps its value — a replay must get the number the call answered, not a placeholder. Absent = `value`.
+   */
+  stored?(value: unknown): Promise<unknown>;
   /**
    * `value`, but it rejects when the walk gave up on a string (a detector that threw or ran past its deadline, #1685):
    * for a caller that fails a whole entry (the log, #1610) instead of showing `MASK_FAILED` leaves. Absent = `value` cannot fail.
@@ -137,6 +143,43 @@ async function walkedOf(set: PiiPolicySet, clock: Clock, texts: Walk): Promise<W
   }
 }
 
+/** How a value is read: what is shown of it before the policies, and the walk that asks them. */
+interface Reading {
+  readonly set: PiiPolicySet;
+  readonly clock: Clock;
+  readonly onFailed: ((strings: number) => void) | undefined;
+  readonly shown: (data: unknown) => unknown;
+  readonly texts: ObservedWalk;
+}
+
+function readsOf({
+  set,
+  clock,
+  onFailed,
+  shown,
+  texts,
+}: Reading): Required<Pick<ObservabilityMask, "value" | "valueOrThrow">> {
+  const walked = async (data: unknown): Promise<Walked> =>
+    set.isEmpty
+      ? { value: shown(data), failed: 0 }
+      : walkedOf(set, clock, texts.value(shown(data)));
+  return {
+    // a caller that shows the placeholder (history, the record, a trace) is told of it: never a silent loss
+    value: async (data) => {
+      const { value: masked, failed } = await walked(data);
+      if (failed > 0) onFailed?.(failed);
+      return masked;
+    },
+    // the failure is told out of band, never by comparing a string with the placeholder
+    valueOrThrow: async (data) => {
+      const { value: masked, failed } = await walked(data);
+      if (failed > 0)
+        throw new PiiError.DetectionFailed({ message: "the PII mask failed", usage: [] });
+      return masked;
+    },
+  };
+}
+
 /** The mask of a workflow's observability: its policies, and the context classes of its application. */
 export function observabilityMaskOf(
   set: PiiPolicySet,
@@ -144,33 +187,21 @@ export function observabilityMaskOf(
   clock: Clock = SYSTEM_CLOCK,
   summaryKey?: Buffer,
   onFailed?: (strings: number) => void,
+  shapes: SensitiveShapes = NO_SHAPES,
 ): ObservabilityMask {
   const scope = observerScopeOf(summaryKey);
   const text = (line: string): string => set.maskNow(line);
   const kinds = new Set(set.policies.flatMap((policy) => [...policy.actions.keys()]));
   // a file's bytes are never shown, whatever the policies (#899 §0)
-  const shown = (data: unknown): unknown => shownOf(data, scope());
-  const texts = new ObservedWalk(shown);
-  const walked = async (data: unknown): Promise<Walked> =>
-    set.isEmpty
-      ? { value: shown(data), failed: 0 }
-      : walkedOf(set, clock, texts.value(shown(data)));
-  // a caller that shows the placeholder (history, the record, a trace) is told of it: never a silent loss
-  const value = async (data: unknown): Promise<unknown> => {
-    const { value: masked, failed } = await walked(data);
-    if (failed > 0) onFailed?.(failed);
-    return masked;
-  };
-  // the failure is told out of band, never by comparing a string with the placeholder
-  const valueOrThrow = async (data: unknown): Promise<unknown> => {
-    const { value: masked, failed } = await walked(data);
-    if (failed > 0)
-      throw new PiiError.DetectionFailed({ message: "the PII mask failed", usage: [] });
-    return masked;
-  };
+  const shown = (data: unknown): unknown => shownOf(data, scope(), shapes);
+  const texts = new ObservedWalk(shown, (tool, args) => shapes.argumentsOf(tool, args));
+  const { value, valueOrThrow } = readsOf({ set, clock, onFailed, shown, texts });
+  const kept = (data: unknown): unknown => storedOf(data, scope());
+  const stored = { set, clock, onFailed, shown: kept, texts: new ObservedWalk(kept) };
   return {
     value,
     valueOrThrow,
+    stored: readsOf(stored).value,
     text,
     isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
     isEmpty: set.isEmpty,

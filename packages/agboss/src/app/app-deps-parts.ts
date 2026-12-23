@@ -61,9 +61,7 @@ export const observedBy = (
 ): { readonly observer: ExecutionObserverManager; readonly log: FrameworkLog } => ({
   observer: (observer ?? new ExecutionObserverManager([])).masked((event) => mask.value(event)),
   // stamped by the business time (#884)
-  log: frameworkLogOf(infrastructure.logger, businessClockOf(infrastructure), (message) =>
-    mask.text(message),
-  ),
+  log: frameworkLogOf(infrastructure.logger, businessClockOf(infrastructure), mask),
 });
 
 /** The clocks a workflow's deps keep: the runtime's, and the business one when it is another (#884). */

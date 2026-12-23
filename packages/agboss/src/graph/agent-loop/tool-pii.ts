@@ -6,6 +6,7 @@ import { tokenFieldMask } from "../../pii/field-masks.js";
 import type { PiiFinding } from "../../pii/masking.js";
 import { errorRecordOf, type ErrorRecord } from "../../core/error-record.js";
 import type { PiiPolicySet } from "../../pii/policy-set.js";
+import { searchedKeys } from "../../pii/object-keys.js";
 import { DetectionMode } from "../../pii/runtime-policy.js";
 import { asRecord, mappedStringsAsync } from "../../pii/strings.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
@@ -42,17 +43,21 @@ export interface ScreenedArguments {
 
 /**
  * Every string of a call's arguments searched, one after the other: the masked copy, the findings
- * of block rules, the tokens and the spend. No policy: the arguments as they are.
+ * of block rules, the tokens and the spend. A key that holds a value is a finding of any rule: the
+ * model reads the call back at its next move, where no key can be masked, so the call is refused before
+ * it runs. No policy: the arguments as they are.
  */
 export async function screenedArguments(
   set: PiiPolicySet | undefined,
   args: Readonly<Record<string, unknown>>,
   known: PiiTokenMap,
+  declared: ReadonlySet<string> = new Set(),
 ): Promise<ScreenedArguments> {
   if (set === undefined || set.isEmpty)
     return { masked: { ...args }, blocked: [], tokens: {}, usage: [] };
-  const blocked: PiiFinding[] = [];
-  const usage: UsageRecord[] = [];
+  const keys = await searchedKeys(set, args, declared);
+  const blocked: PiiFinding[] = [...keys.findings];
+  const usage: UsageRecord[] = [...keys.usage];
   let tokens: PiiTokenMap = {};
   const masked = await mappedStringsAsync(args, async (text) => {
     const search = await set.mask(text, { ...known, ...tokens }, DetectionMode.WithModel);

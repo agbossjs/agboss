@@ -28,6 +28,7 @@ import {
 } from "./state.js";
 import { loopPoliciesOf } from "./model-pii.js";
 import { beforeCall, interceptorsOf } from "./tool-interception.js";
+import { declaredNamesOfTool } from "./declared-names.js";
 import { argumentsRefusalOf, screenedArguments, type ScreenedArguments } from "./tool-pii.js";
 import { keepStopCause } from "./tool-stops.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
@@ -150,7 +151,7 @@ async function startedOf(site: PrepareSite, target: PrepareTarget, own: Own): Pr
   }
   const checked = tool.question === undefined ? args : { ...parsed.value };
   const set = loopPoliciesOf(state, deps);
-  const screened = await screenedArguments(set, checked, known);
+  const screened = await screenedArguments(set, checked, known, declaredNamesOfTool(tool));
   const refused = await refusedBy(set, screened);
   if (refused === undefined) return { checked, screened };
   return { end: own.end(refused, { usage: screened.usage }) };
@@ -192,7 +193,12 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
   const final =
     input === checked
       ? screened
-      : await screenedArguments(loopPoliciesOf(site.state, deps), input, target.known);
+      : await screenedArguments(
+          loopPoliciesOf(site.state, deps),
+          input,
+          target.known,
+          declaredNamesOfTool(target.tool),
+        );
   const refusedFinal =
     input === checked ? undefined : await refusedBy(loopPoliciesOf(state, deps), final);
   const guides = end.guides.length === 0 ? {} : { guides: end.guides };

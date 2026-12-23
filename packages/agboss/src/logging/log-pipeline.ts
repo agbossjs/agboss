@@ -1,5 +1,6 @@
 import {
   warnLoggerFailed,
+  type LineMask,
   type LogEntry,
   type LogLevel,
   type LogPlace,
@@ -22,6 +23,9 @@ import {
   type LogPayload,
 } from "./log-payload.js";
 import { DEFAULT_PII_DETECTOR_TIMEOUT } from "../pii/pii-policy.decorator.js";
+import { MASK_FAILED } from "../pii/detector-timeout.js";
+import type { Milliseconds } from "../units/index.js";
+import { lineTimeoutOf, maskedLine } from "./line-mask.js";
 import type { OtelLogSink } from "./otel-logs.js";
 
 export { MASK_FAILED, attributeValueOf } from "./log-payload.js";
@@ -110,17 +114,27 @@ export class LogPipeline {
   }
 
   /**
-   * An entry the framework wrote (its message masked already): stamped with the instance, build and
-   * the step's place where it is written inside one, and handed on at once.
+   * An entry the framework wrote: stamped with the instance, build and the step's place where it is written inside one. One
+   * masked already is handed on at once; one with `masks`, whose policies have a detector that may wait, queues with the components'
+   * entries and is written when they answered, `MASK_FAILED` past their bound (review 0.1.4).
    */
-  writeFramework(entry: LogEntry): void {
+  writeFramework(entry: LogEntry, masks: readonly LineMask[] = []): void {
     const parts = this.#parts;
     if (parts === undefined) return;
     const frame = openFrame();
     const place = framePlaceOf(frame);
     // an entry about another execution than the step's keeps nothing of the step's place or trace
     const isOther = entry.executionId !== undefined && entry.executionId !== place.executionId;
-    this.#emit(parts, { ...(isOther ? {} : place), ...identityOf(parts), ...entry });
+    const placed = { ...(isOther ? {} : place), ...identityOf(parts), ...entry };
+    if (masks.length === 0) {
+      this.#emit(parts, placed);
+      return;
+    }
+    this.#queue(async () => {
+      const masked = maskedLine(entry.message, masks);
+      const message = await this.#within(parts, lineTimeoutOf(masks), masked, MASK_FAILED);
+      this.#emit(parts, { ...placed, message });
+    });
   }
 
   /**
@@ -136,29 +150,35 @@ export class LogPipeline {
       this.#write(parts, site, call, maskedNow(site.mask, site.sensitive, payload));
       return;
     }
+    this.#queue(async () => {
+      const masked = maskedLater(site.mask, site.sensitive, payload);
+      const timeout = site.mask.detectorTimeout ?? DEFAULT_PII_DETECTOR_TIMEOUT;
+      const shown = await this.#within(parts, timeout, masked, failedPayload(payload));
+      this.#write(parts, site, call, shown);
+    });
+  }
+
+  /** `write` after every entry that is waiting already. */
+  #queue(write: () => Promise<void>): void {
     this.#pending += 1;
-    this.#tail = this.#tail
-      .then(async () => {
-        this.#write(parts, site, call, await this.#maskedWithin(parts, site, payload));
-      })
-      .finally(() => {
-        this.#pending -= 1;
-      });
+    this.#tail = this.#tail.then(write).finally(() => {
+      this.#pending -= 1;
+    });
   }
 
   /**
-   * The payload masked by a detector that may wait, within the detector's bound (the policies' `timeout`, five
-   * seconds by default) and the stop's end: past either the entry is `MASK_FAILED`, never raw, and the queue goes on.
+   * What a detector that may wait answers, within its bound (the policies' `timeout`, five seconds by default) and
+   * the stop's end: past either it is `failed`, never raw, and the queue goes on.
    */
-  async #maskedWithin(
+  async #within<T>(
     parts: LogPipelineParts,
-    site: CallSite,
-    payload: LogPayload,
-  ): Promise<LogPayload> {
-    const failed = failedPayload(payload);
+    timeout: Milliseconds,
+    masked: Promise<T>,
+    failed: T,
+  ): Promise<T> {
     const own = new AbortController();
     const closing = this.#closing.signal;
-    const closed = new Promise<LogPayload>((resolve) => {
+    const closed = new Promise<T>((resolve) => {
       if (closing.aborted) resolve(failed);
       else
         closing.addEventListener(
@@ -169,11 +189,9 @@ export class LogPipeline {
           { signal: own.signal },
         );
     });
-    const late = parts.clock
-      .sleep(site.mask.detectorTimeout ?? DEFAULT_PII_DETECTOR_TIMEOUT, own.signal)
-      .then(() => failed);
+    const late = parts.clock.sleep(timeout, own.signal).then(() => failed);
     try {
-      return await Promise.race([maskedLater(site.mask, site.sensitive, payload), late, closed]);
+      return await Promise.race([masked, late, closed]);
     } finally {
       own.abort();
     }

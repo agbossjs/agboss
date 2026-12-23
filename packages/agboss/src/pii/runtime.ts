@@ -14,6 +14,7 @@ import {
   type ResolvedDetector,
   type RuntimePiiPolicy,
 } from "./runtime-policy.js";
+import type { SensitiveShapes } from "./sensitive-shapes.js";
 import { contextPiiOf } from "./sensitive-values.js";
 import { observabilityMaskOf, type ObservabilityMask } from "./observability-mask.js";
 
@@ -63,6 +64,8 @@ export interface PiiRuntime {
    * Added up: a chained runtime's `inChain` adds to what it already inherits.
    */
   readonly inChain: (inherited: readonly RuntimePiiPolicy[]) => PiiRuntime;
+  /** The `sensitive` fields of the workflow's DTOs, by which `observability` masks a value that lost its class. */
+  readonly shapes?: SensitiveShapes | undefined;
   /** The policies the workflow declares, none inherited: what its `configHash` covers (#1150). */
   readonly declared: PiiRuntime;
   /** A policy this workflow's runtime made, by its `@PiiPolicy` name; `undefined` for none. */
@@ -87,6 +90,8 @@ export interface PiiRuntimeParts {
   readonly summaryKey?: Buffer | undefined;
   /** The key is the instance's own (S94); absent = the application's (or a test's). */
   readonly isInstanceKey?: boolean;
+  /** The `sensitive` fields of the workflow's DTOs: what an observer sees of a value is masked by them; absent = none is known. */
+  readonly shapes?: SensitiveShapes | undefined;
   /** The clock the project detectors' bounds run on (#1685); the system's when absent. */
   readonly clock?: Clock;
   /** Told how many strings the observability mask gave up on (`MASK_FAILED`) in one value: never a silent loss (review 0.1.4, I-4). */
@@ -200,7 +205,7 @@ function runtimeOf(
   declared?: PiiRuntime,
 ): PiiRuntime {
   const { parts } = own;
-  const { contexts, clock, summaryKey, onMaskFailed } = parts;
+  const { contexts, clock, summaryKey, onMaskFailed, shapes } = parts;
   const removed = own.excludedAt(undefined);
   const atModels = inherited.filter((policy) => !removed.has(policy.name));
   const observed =
@@ -210,7 +215,8 @@ function runtimeOf(
   const byName = new Map([...own.policies.values()].map((policy) => [policy.name, policy]));
   const runtime: PiiRuntime = {
     policiesOf: elementSetsOf(own, inherited, workflowPolicies),
-    observability: observabilityMaskOf(observed, contexts, clock, summaryKey, onMaskFailed),
+    observability: observabilityMaskOf(observed, contexts, clock, summaryKey, onMaskFailed, shapes),
+    shapes,
     observed,
     workflowPolicies,
     applicationPolicies: own.application,

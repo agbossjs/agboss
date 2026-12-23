@@ -9,8 +9,14 @@ import { afterShown, type ShownText } from "./stream-shown-context.js";
  * characters wait for it, and no cut is made after `openAt`, where a value of a known format may have begun.
  */
 
-/** How many cuts one look tries, latest first: each costs two asks of the mask, beside the one of the whole text. */
-export const CUT_TRIES = 16;
+/** How many places of a text one look finds, latest first. */
+export const CUT_PLACES = 16;
+
+/**
+ * Which of them it tries, the latest and then each twice as far back: every try costs two asks of the project's detector, beside the one
+ * of the whole text, so a look asks it at most eleven times (review 0.1.4, M-1). A value over the latest places is passed by a far one.
+ */
+const TRIED: readonly number[] = [0, 1, 3, 7, 15];
 
 const isSpace = (char: string): boolean => /\s/u.test(char);
 
@@ -27,12 +33,12 @@ export interface CutLimits {
 /**
  * The places a cut may be made, latest first: after a sentence end (`[.!?]` and a whitespace, or a line's end); and, once
  * `isLong`, after any whitespace. Never inside a run without whitespace: such a run is not cut at all. Scanned backwards from
- * the newest place the limits allow, it stops at `CUT_TRIES` found — never a regex over the whole buffer.
+ * the newest place the limits allow, it stops at `CUT_PLACES` found — never a regex over the whole buffer.
  */
 export function cutCandidates(text: string, limits: CutLimits): number[] {
   const found: number[] = [];
   const latest = Math.min(text.length - limits.holdback, limits.openAt);
-  for (let at = latest; at >= 1 && found.length < CUT_TRIES; at -= 1) {
+  for (let at = latest; at >= 1 && found.length < CUT_PLACES; at -= 1) {
     const before = text.charAt(at - 1);
     if (!isSpace(before)) continue;
     const isSentenceEnd = before === "\n" || ".!?".includes(text.charAt(at - 2));
@@ -58,7 +64,7 @@ export async function provenCutOf(
   if (candidates.length === 0) return undefined;
   const whole = afterShown(await mask(shown.raw + text), shown);
   if (whole === undefined) return undefined;
-  for (const at of candidates) {
+  for (const at of TRIED.flatMap((place) => candidates[place] ?? [])) {
     const masked = afterShown(await mask(shown.raw + text.slice(0, at)), shown);
     if (masked !== undefined && masked + (await mask(text.slice(at))) === whole)
       return { at, masked };

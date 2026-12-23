@@ -40,8 +40,11 @@ export const dtoOf = (schema: object): DtoClass | undefined => dtoOfSchema.get(s
 
 const isRecord = (value: unknown): value is Record<string, unknown> => isWalkable(value);
 
-const textOf = (value: unknown): string =>
-  typeof value === "string" ? value : JSON.stringify(value);
+/** A field's value as the text its action reads; JSON has no form for a `bigint` that a class holds unchecked: its digits. */
+export const fieldTextOf = (value: unknown): string => {
+  if (typeof value === "string") return value;
+  return typeof value === "bigint" ? value.toString() : JSON.stringify(value);
+};
 
 /**
  * What a summarised field's summary is made of (#1689): its value with the `sensitive` fields of the DTOs below it through the
@@ -69,7 +72,7 @@ function maskedField(
 ): unknown {
   if (value === undefined || value === null) return value;
   const action = field.settings.sensitive;
-  if (action !== undefined) return mask(action, fieldLabelOf(field.name), textOf(value));
+  if (action !== undefined) return mask(action, fieldLabelOf(field.name), fieldTextOf(value));
   // what an observer keeps shows a heavy field as its summary (#1689); a stored output, a thread's memory and a channel keep it whole
   if (summary !== undefined && field.settings.observability === "summary")
     return summaryOf(field, maskedBelow(field, value, summary, untouched), summary);

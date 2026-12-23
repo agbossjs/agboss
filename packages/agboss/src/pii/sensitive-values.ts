@@ -1,4 +1,4 @@
-import { fieldLabelOf, hasSensitiveFields } from "../dto/redact.js";
+import { fieldLabelOf, fieldTextOf, hasSensitiveFields } from "../dto/redact.js";
 import { fieldsOf } from "../dto/metadata.js";
 import type { DtoClass } from "../dto/types.js";
 import type { SensitiveValue } from "./policy-set.js";
@@ -24,7 +24,7 @@ export function sensitiveValuesOf(levels: readonly ContextLevel[]): SensitiveVal
       const action = field.settings.sensitive;
       const value = values[field.name];
       if (action === undefined || value === undefined || value === null) return [];
-      const text = typeof value === "string" ? value : JSON.stringify(value);
+      const text = fieldTextOf(value);
       return text === "" ? [] : [{ value: text, label: fieldLabelOf(field.name), action }];
     }),
   );

@@ -8,6 +8,7 @@ import {
 import type { UsageRecord } from "../../finops/usage.js";
 import { maskForModel, revealFromModel, type MaskedRequest } from "../../pii/model-boundary.js";
 import type { PiiFinding } from "../../pii/masking.js";
+import { isBlocking, searchedKeys } from "../../pii/object-keys.js";
 import { DetectionMode } from "../../pii/runtime-policy.js";
 import { mappedStringsAsync } from "../../pii/strings.js";
 import type { PiiPolicySet } from "../../pii/policy-set.js";
@@ -15,6 +16,7 @@ import { unknownTokenMessage } from "../../prompts/pii.js";
 import { reminderAnnouncement } from "../../prompts/agents.js";
 import { normalisePromptText } from "../../components/prompt-render.js";
 import { invalidAnswer } from "./answer-node.js";
+import { declaredNamesOf } from "./declared-names.js";
 import { callsOf, isAnswerCall, keptReminderTokenOf, type AgentLoopDeps } from "./deps.js";
 import { loopUsage, type AgentLoopStateType, type AgentLoopUpdate } from "./state.js";
 
@@ -49,7 +51,13 @@ export async function maskedRequest(
   const messages = [new SystemMessage(systemPromptOf(state, deps)), ...state.messages];
   const set = loopPoliciesOf(state, deps);
   if (set === undefined) return { messages, tokens: {}, cache: {}, blocked: [], usage: [] };
-  const request = await maskForModel(set, messages, state.piiTokens, state.piiMasked);
+  const request = await maskForModel(
+    set,
+    messages,
+    state.piiTokens,
+    state.piiMasked,
+    declaredNamesOf(deps.agent),
+  );
   const refused = await set.refusalError(request.blocked, [...loopUsage(state), ...request.usage]);
   if (refused !== undefined) throw refused;
   return request;
@@ -71,6 +79,7 @@ async function checkAnswer(
   move: AIMessage,
   set: PiiPolicySet,
   state: AgentLoopStateType,
+  deps: AgentLoopDeps,
   spent: readonly UsageRecord[],
 ): Promise<readonly UsageRecord[]> {
   const usage: UsageRecord[] = [];
@@ -85,6 +94,11 @@ async function checkAnswer(
     [move.content, ...(move.tool_calls ?? []).map((call) => call.args)],
     check,
   );
+  // a key of the answer reaches the caller, no model: only a block rule refuses it
+  const args = (move.tool_calls ?? []).map((call) => call.args);
+  const keys = await searchedKeys(set, args, declaredNamesOf(deps.agent), isBlocking);
+  usage.push(...keys.usage);
+  blocked.push(...keys.findings);
   const refused = await set.refusalError(blocked, [...loopUsage(state), ...spent, ...usage]);
   if (refused !== undefined) throw refused;
   return usage;
@@ -108,7 +122,7 @@ export async function outgoingMove(
 ): Promise<OutgoingMove> {
   const set = loopPoliciesOf(state, deps);
   if (set === undefined) return { kind: "move", move, usage: [] };
-  const usage = isFinal(move, deps) ? await checkAnswer(move, set, state, spent) : [];
+  const usage = isFinal(move, deps) ? await checkAnswer(move, set, state, deps, spent) : [];
   const revealed = revealFromModel(move, { ...state.piiTokens, ...request.tokens });
   if (revealed.unknownTokens.length === 0) return { kind: "move", move: revealed.move, usage };
   const problem = unknownTokenMessage(revealed.unknownTokens);

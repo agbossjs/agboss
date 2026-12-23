@@ -23,6 +23,14 @@ const FILE_BLOCK_TYPES = new Set(["image_url", "file", "input_audio", "video_url
 export const isFileBlock = (block: ContentBlock): boolean =>
   partOfBlock(block) !== undefined || FILE_BLOCK_TYPES.has(block.type);
 
+/** What of a message is objects: the arguments of a move's calls, and the blocks that are neither a text nor a file. */
+export const objectsOf = (message: BaseMessage): readonly unknown[] => [
+  ...(message instanceof AIMessage ? (message.tool_calls ?? []).map(({ args }) => args) : []),
+  ...(typeof message.content === "string"
+    ? []
+    : message.content.filter((block) => !isFileBlock(block) && block.type !== "text")),
+];
+
 async function maskedContent(
   content: MessageContent,
   mask: MessageTextMask,

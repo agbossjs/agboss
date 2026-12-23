@@ -1,7 +1,6 @@
 import type { Class } from "../components/injection.js";
 import type { GraphDeps } from "../graph/deps.js";
-import type { FrameworkLog } from "../infrastructure/logger.js";
-import type { ObservabilityMask } from "../pii/observability-mask.js";
+import { maskedLogOf } from "../infrastructure/logger.js";
 import type { PiiPolicySet } from "../pii/policy-set.js";
 import type { PiiRuntime } from "../pii/runtime.js";
 import type { RuntimePiiPolicy } from "../pii/runtime-policy.js";
@@ -23,19 +22,6 @@ const keyOf = (policies: readonly RuntimePiiPolicy[]): string =>
     .map((policy) => policy.name)
     .sort()
     .join(",");
-
-/** The log with every message masked by `mask` first (then by its own). */
-const chainedLog = (log: FrameworkLog, mask: ObservabilityMask): FrameworkLog => ({
-  info: (code, message, subject) => {
-    log.info(code, mask.text(message), subject);
-  },
-  warn: (code, message, subject) => {
-    log.warn(code, mask.text(message), subject);
-  },
-  error: (code, message, subject) => {
-    log.error(code, mask.text(message), subject);
-  },
-});
 
 /** Chained deps by the workflow's own deps and what they inherit: one object per chain. */
 const chained = new WeakMap<GraphDeps<string>, Map<string, GraphDeps<string>>>();
@@ -65,7 +51,7 @@ export function inChainOf(
     ...(child.observer === undefined
       ? {}
       : { observer: child.observer.masked((event) => mask.value(event)) }),
-    ...(child.log === undefined ? {} : { log: chainedLog(child.log, mask) }),
+    ...(child.log === undefined ? {} : { log: maskedLogOf(child.log, mask) }),
     childDepsOf: chainedChildDepsOf(lookup, pii),
   };
   const byKey = chained.get(child) ?? new Map<string, GraphDeps<string>>();

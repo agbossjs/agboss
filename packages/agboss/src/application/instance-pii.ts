@@ -1,7 +1,7 @@
 import type { ApplicationContainer, ContainerOptions } from "../components/container/container.js";
 import type { Class } from "../components/injection.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
-import { frameworkLogOf, type FrameworkLog } from "../infrastructure/logger.js";
+import { frameworkLogOf, withLateWrite, type FrameworkLog, type Logger } from "../infrastructure/logger.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { maskedLoggerOf, viewOfLogger } from "../pii/masked-logger.js";
@@ -15,6 +15,7 @@ import {
   type ApplicationPiiKey,
   type ApplicationPiiMask,
 } from "./application-pii.js";
+import { maskFailedOn } from "../pii/mask-failed-log.js";
 import { summaryKeyOf } from "../pii/key-hierarchy.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { InstanceSeams } from "./instance-seams.js";
@@ -33,6 +34,17 @@ export interface InstancePiiSources {
   /** The OpenTelemetry sink of `createApp({ loggerProvider })`. */
   readonly otel?: OtelLogSink | undefined;
 }
+
+/** The instance's logger as the framework's own log writes to it: through the pipeline, a line whose mask may wait too. */
+const frameworkViewOf = (logger: Logger, logs: LogPipeline): Logger =>
+  withLateWrite(
+    viewOfLogger(logger, (entry) => {
+      logs.writeFramework(entry);
+    }),
+    (entry, masks) => {
+      logs.writeFramework(entry, masks);
+    },
+  );
 
 /**
  * An instance's PII (#120, #1301): its key (a test's instances share a fixed one when the application
@@ -63,10 +75,15 @@ export function instancePiiOf(
   const { processEnv, contexts, clock } = sources;
   const { key: fieldKey, previousKey: previousFieldKey } = piiKey;
   const summaryKey = summaryKeyOf(piiKey.summaryRoot);
-  const piiParts = { processEnv, fieldKey, previousFieldKey, summaryKey, contexts, clock };
+  const logs = new LogPipeline();
+  const logger = frameworkViewOf(infrastructure.logger, logs);
+  const onMaskFailed = maskFailedOn(frameworkLogOf(logger, clock));
+  const piiParts = {
+    ...{ processEnv, fieldKey, previousFieldKey, summaryKey, contexts, clock },
+    onMaskFailed,
+  };
   const mask = applicationPiiMaskOf(assembled, shared, sources.container, piiParts);
   const text = (message: string): string => mask.text(message);
-  const logs = new LogPipeline();
   // what a component's `StepLogger` writes through; the container resolves it as it does the instance's `Logger`
   shared.instances.set(LogPipeline, logs);
   logs.bind({
@@ -79,10 +96,7 @@ export function instancePiiOf(
     fieldKey: piiKey.key,
     otel: sources.otel,
   });
-  const logger = viewOfLogger(infrastructure.logger, (entry) => {
-    logs.writeFramework(entry);
-  });
-  const log = frameworkLogOf(logger, sources.clock, text);
+  const log = frameworkLogOf(logger, sources.clock, mask);
   shared.instances.set(
     infrastructure.logger.constructor as Class,
     maskedLoggerOf(infrastructure.logger, text, logs),

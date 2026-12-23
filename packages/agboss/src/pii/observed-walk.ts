@@ -56,7 +56,11 @@ export class ObservedWalk {
   readonly #clean = new Set<string>();
 
   /** `shown`: a value as an observer may see it before it is masked (`shownOf`): the walk enters what that does not. */
-  constructor(private readonly shown: (value: unknown) => unknown) {}
+  constructor(
+    private readonly shown: (value: unknown) => unknown,
+    /** A model's call of a tool: its arguments with what the tool's input marks `sensitive` masked. */
+    private readonly called: (tool: string, args: unknown) => unknown = (_, args) => args,
+  ) {}
 
   *value(value: unknown, path: Path = []): Walk {
     if (typeof value === "string") return yield value;
@@ -158,14 +162,14 @@ export class ObservedWalk {
     if (!(message instanceof AIMessage)) return messageLike(message, content);
     const calls = [];
     for (const call of message.tool_calls ?? []) {
-      const args = yield* this.value(this.shown(call.args), path);
+      const args = yield* this.value(this.shown(this.called(call.name, call.args)), path);
       calls.push({ ...call, args: asRecord(args) });
     }
     return messageLike(message, content, calls);
   }
 
   *#content(content: MessageContent, path: Path): Generator<string, MessageContent, string> {
-    if (typeof content === "string") return yield content;
+    if (typeof content === "string") return yield String(this.shown(content));
     const blocks: ContentBlock[] = [];
     for (const block of content) {
       if (isFileBlock(block)) blocks.push(block);

@@ -32,8 +32,10 @@ export class StreamObservabilityMasker {
   #chain: Promise<void> = Promise.resolve();
   #isDropped = false;
   #isScheduled = false;
-  /** How long the buffer was at the last look: the next look waits for `holdback` more characters of text. */
+  /** How long the buffer was at the last look: the next look waits for `#pace` more characters of text. */
   #looked = 0;
+  /** How much more text the next look waits for: `holdback`, twice as much after each look that proved no cut, up to `SEGMENT_CAP`. */
+  #pace = 0;
   /** A cut could not be proven, or the mask failed: what is said after it is never shown, whatever it is. */
   #isFailed = false;
   /** Text was said after the failure: the end of the attempt tells it, as `MASK_FAILED`. */
@@ -57,6 +59,7 @@ export class StreamObservabilityMasker {
     this.#isEmpty = mask === NO_OBSERVABILITY_MASK || mask.isEmpty === true;
     this.#isUnbounded = mask.isSyncOnly !== true && mask.maxMatchLength === undefined;
     this.#holdback = Math.max(LOOKAHEAD, mask.maxMatchLength ?? 0);
+    this.#pace = this.#holdback;
     this.#shown = new ShownContext(Math.min(CONTEXT_HOLDBACKS * this.#holdback, WINDOW_CAP / 2));
   }
 
@@ -135,7 +138,7 @@ export class StreamObservabilityMasker {
     const { length } = this.#text;
     // a detector of no declared bound: nothing is shown before the end, when the whole text is masked once
     if (length > (this.#isUnbounded ? WINDOW_CAP : BACKLOG_CAP)) this.#overgrown();
-    else if (!this.#isUnbounded && length - this.#looked >= this.#holdback) this.#schedule();
+    else if (!this.#isUnbounded && length - this.#looked >= this.#pace) this.#schedule();
   }
 
   /** The buffer outgrew what is kept: nothing more is taken in now, and the failure is told after what is queued. */
@@ -175,8 +178,10 @@ export class StreamObservabilityMasker {
         if (cut === undefined) {
           if (window.length >= WINDOW_CAP) this.#fail();
           this.#looked = this.#text.length;
+          this.#pace = Math.max(this.#holdback, Math.min(2 * this.#pace, SEGMENT_CAP));
           return;
         }
+        this.#pace = this.#holdback;
         this.#text = this.#text.slice(cut.at);
         this.#looked = this.#text.length;
         this.#shown.add({ raw: window.slice(0, cut.at), masked: cut.masked });

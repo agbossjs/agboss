@@ -115,7 +115,9 @@ export async function storedJson<TRequest, TResult>(
 ): Promise<string> {
   const mask = run.frame.execution.observability;
   if (mask === undefined && run.parts.requiresMask) throw unmaskedError(run.key.name);
-  const text = JSON.stringify(mask === undefined ? value : await mask.value(value));
+  // a field marked `sensitive` keeps its value: a replay gives the step what the call answered
+  const kept = mask?.stored === undefined ? mask?.value(value) : mask.stored(value);
+  const text = JSON.stringify(mask === undefined ? value : await kept);
   const size = Buffer.byteLength(text, "utf8") as Bytes;
   const { maxPayloadSize } = run.options;
   if (size > maxPayloadSize)

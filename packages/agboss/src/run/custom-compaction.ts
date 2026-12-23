@@ -4,6 +4,7 @@ import { isMemoryError, memoryError } from "../memory/memory-error.js";
 import type { CustomCompactionInUse } from "../memory/plan.js";
 import { summaryTextsOf } from "../memory/stored-summaries.js";
 import type { UsageRecord } from "../finops/usage.js";
+import { namesOfDtos, searchedKeys } from "../pii/object-keys.js";
 import { mappedStringsAsync } from "../pii/strings.js";
 import { revealedText, type PiiTokenMap } from "../pii/tokens.js";
 import type { Turn } from "../turns/index.js";
@@ -55,6 +56,30 @@ interface MaskedInput {
   readonly usage: readonly UsageRecord[];
 }
 
+/**
+ * Refuses the compaction for a turn with a key a policy finds a value in: `compact()` may hand the turns to a model, and a key is
+ * never masked (`PiiError.Refused`). The names the workflow's DTOs declare are its code, and not searched.
+ */
+async function assertCleanKeys<TName extends string>(
+  deps: AgentExecutionDeps<TName>,
+  turns: readonly CompactionTurn[],
+  run: CompactionRun,
+): Promise<readonly UsageRecord[]> {
+  const policies = deps.pii?.workflowPolicies;
+  if (policies === undefined) return [];
+  const values = turns.flatMap(({ input, output }) => [input, output]);
+  const { findings, usage } = await searchedKeys(
+    policies,
+    values,
+    namesOfDtos(deps.graph.dtos.values()),
+  );
+  await run.record(usage);
+  // the spend is recorded already: the error carries none
+  const refused = await policies.refusalError(findings, []);
+  if (refused !== undefined) throw refused;
+  return usage;
+}
+
 /** Every text of the input through the policies, one after the other (each may call a model). */
 async function maskedInputOf<TName extends string>(
   deps: AgentExecutionDeps<TName>,
@@ -62,7 +87,7 @@ async function maskedInputOf<TName extends string>(
   run: CompactionRun,
 ): Promise<MaskedInput> {
   let tokens = run.tokens;
-  const usage: UsageRecord[] = [];
+  const usage = [...(await assertCleanKeys(deps, input.turnsToCompact, run))];
   const mask = async (text: string): Promise<string> => {
     const masked = await maskedTextOf(deps, text, run, tokens);
     tokens = masked.tokens;

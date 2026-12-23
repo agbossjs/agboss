@@ -2,7 +2,8 @@ import { PiiError } from "../../core/error-families/guardrail-errors.js";
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { DecisionRequest, DecisionQuestions } from "../../llm/decisions.js";
-import { maskedMessageOf } from "../../pii/message-mask.js";
+import { maskedMessageOf, objectsOf } from "../../pii/message-mask.js";
+import { freeKeysOf } from "../../pii/object-keys.js";
 import { assertMaskable, isImagePart, isMediaPart } from "../../pii/decision-media-guard.js";
 import type { ModelReadingMask } from "../../pii/model-boundary.js";
 import { mappedStringsAsync } from "../../pii/strings.js";
@@ -13,6 +14,9 @@ import { revealedText, type PiiTokenMap } from "../../pii/tokens.js";
  * messages, a decision's state and questions — through the agent's PII policies, and a chat reply
  * revealed before the judge's code reads it, so the judge sees real values and its model none.
  */
+
+/** The names no schema at hand declares: every key of a judge's request is searched. */
+const NO_NAMES: ReadonlySet<string> = new Set();
 
 /** One judge's reading: each text masked as it is sent, the tokens met, what masking cost. */
 export class JudgeReading {
@@ -34,7 +38,10 @@ export class JudgeReading {
   async input(input: string | readonly BaseMessage[]): Promise<string | BaseMessage[]> {
     if (typeof input === "string") return this.text(input);
     const messages = [];
-    for (const message of input) messages.push(await maskedMessageOf(message, this.text));
+    for (const message of input) {
+      for (const key of freeKeysOf(objectsOf(message), NO_NAMES)) await this.#assertCleanKey(key);
+      messages.push(await maskedMessageOf(message, this.text));
+    }
     return messages;
   }
 
@@ -84,7 +91,7 @@ export class JudgeReading {
       throw new PiiError.Refused({
         piiKind: "decision-key",
         refusal:
-          "a key of the decision's request holds a value its PII policies mask; keys are never masked, so the call is refused",
+          "a key of the request holds a value its PII policies mask; keys are never masked, so the call is refused",
         usage: [],
       });
     }

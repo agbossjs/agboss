@@ -14,7 +14,7 @@ import type { QueuedRootEnd, RunQueuedRoot } from "../run-queued-root.js";
 import { claimRoomOf, type StepCapacity } from "../step-slots.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
-import { skipsLogged } from "./root-skips.js";
+import { SkipsTold, skipsLogged } from "./root-skips.js";
 import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
 
 /**
@@ -71,8 +71,8 @@ class Workers implements RootWorkers {
   #asked = 0;
   #isRechecking = false;
 
-  /** The roots whose skip was told: once each, not on every empty look. */
-  readonly #told = new Set<string>();
+  /** The skips told: each root once, not on every empty look. */
+  readonly #told = new SkipsTold();
 
   constructor(private readonly parts: RootWorkerParts) {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);

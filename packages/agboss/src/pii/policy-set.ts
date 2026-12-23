@@ -9,6 +9,8 @@ import { withoutOverlaps } from "./overlaps.js";
 import { DetectionMode, type RuntimePiiPolicy } from "./runtime-policy.js";
 import type { PiiTokenMap } from "./tokens.js";
 import { PiiKeyPurpose, purposeDigestOf } from "./key-hierarchy.js";
+import { keyRefusalOf } from "./key-refusal.js";
+import type { KeySearch } from "./object-keys.js";
 import { valueFindings } from "./value-findings.js";
 import { hashableOf, hashedPoliciesOf, policyKeyIdsOf } from "./policy-hash.js";
 
@@ -261,14 +263,30 @@ export class PiiPolicySet {
     return undefined;
   }
 
+  /** What every policy finds in the name of an object's field: each finding refuses the call (`refusalError`). */
+  async findInKey(key: string): Promise<KeySearch> {
+    const searches = await Promise.all(
+      this.policies.map((policy) => policy.find(key, DetectionMode.WithModel)),
+    );
+    const findings = [
+      ...searches.flatMap((search) => search.findings),
+      ...valueFindings(key, this.values, this.fieldKey, this.previous.fieldKey),
+    ];
+    return {
+      findings: findings.map((finding) => ({ ...finding, isInKey: true })),
+      usage: searches.flatMap((search) => search.usage),
+    };
+  }
+
   /** The refusal of the first blocked finding, as the error the boundary throws. */
   async refusalError(
     blocked: readonly PiiFinding[],
     usage: readonly UsageRecord[],
   ): Promise<PiiError.Refused | undefined> {
     const [finding] = blocked;
+    const policy = this.policies.find(({ name }) => name === finding?.policy);
+    if (finding?.isInKey === true) return keyRefusalOf(finding, usage, policy !== undefined);
     if (finding?.action.kind !== PiiActionKind.Block) return undefined;
-    const policy = this.policies.find((candidate) => candidate.name === finding.policy);
     const refusal = (await policy?.refusalOf(finding.kind, finding.action)) ?? "";
     return new PiiError.Refused({ piiKind: finding.label, refusal, usage });
   }

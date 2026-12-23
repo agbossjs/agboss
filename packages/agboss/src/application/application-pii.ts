@@ -3,6 +3,7 @@ import type { ApplicationContainer, ContainerOptions } from "../components/conta
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { observabilityMaskOf, type ObservabilityMask } from "../pii/observability-mask.js";
 import { PiiPolicySet } from "../pii/policy-set.js";
+import { NO_SHAPES } from "../pii/sensitive-shapes.js";
 import { piiRuntimeOf, type PiiRuntime } from "../pii/runtime.js";
 import type { ModelDetection } from "../pii/runtime-policy.js";
 import { resolveListed } from "./application-container.js";
@@ -111,7 +112,7 @@ const noDetection = (): ModelDetection => () =>
  */
 export interface ApplicationPiiMask extends ObservabilityMask {
   /** The union grows by a built workflow's observability policies. */
-  readonly withWorkflow: (pii: Pick<PiiRuntime, "observed"> | undefined) => void;
+  readonly withWorkflow: (pii: Pick<PiiRuntime, "observed" | "shapes"> | undefined) => void;
 }
 
 /** One set of every policy of `sets`, each once (by name), on the first set's field key. */
@@ -134,6 +135,8 @@ export interface ApplicationMaskParts {
   readonly summaryKey?: Buffer | undefined;
   readonly contexts: RuntimeContexts;
   readonly clock?: Clock | undefined;
+  /** Told how many strings the mask gave up on: never a silent loss (review 0.1.4, M-6). */
+  readonly onMaskFailed?: ((strings: number) => void) | undefined;
 }
 
 /** The application's mask (#1130): its own `piiPolicies` at first, the union once workflows are added. */
@@ -160,9 +163,11 @@ export function applicationPiiMaskOf(
     previousFieldKey: parts.previousFieldKey,
     summaryKey: parts.summaryKey,
     ...(parts.clock === undefined ? {} : { clock: parts.clock }),
+    ...(parts.onMaskFailed === undefined ? {} : { onMaskFailed: parts.onMaskFailed }),
   });
   const sets: PiiPolicySet[] = [own.observed];
   let mask = own.observability;
+  let shapes = NO_SHAPES;
   return {
     value: (data) => mask.value(data),
     valueOrThrow: (data) => (mask.valueOrThrow ?? mask.value)(data),
@@ -179,7 +184,9 @@ export function applicationPiiMaskOf(
       if (workflow === undefined) return;
       // its observability set: never less for a workflow's excludes (#1150)
       sets.push(workflow.observed);
-      mask = observabilityMaskOf(unionOf(sets), parts.contexts, parts.clock, parts.summaryKey);
+      if (workflow.shapes !== undefined) shapes = shapes.with(workflow.shapes);
+      const { contexts, clock, summaryKey, onMaskFailed } = parts;
+      mask = observabilityMaskOf(unionOf(sets), contexts, clock, summaryKey, onMaskFailed, shapes);
     },
   };
 }
