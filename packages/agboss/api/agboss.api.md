@@ -7962,6 +7962,7 @@ export interface OidcJwtControlPlaneOptions {
     readonly actorIdClaim?: string;
     // (undocumented)
     readonly audience: string | EnvRef<string>;
+    readonly authorizedParty?: string;
     readonly clock?: Clock;
     readonly clockTolerance?: Milliseconds;
     readonly defaultAllowedTenants?: "all" | readonly string[];
@@ -7976,6 +7977,8 @@ export interface OidcJwtControlPlaneOptions {
     readonly roleMap?: Readonly<Record<string, ControlPlaneRole | readonly ControlPlaneRole[]>>;
     readonly rolesClaim?: string;
     readonly tenantsClaim?: string;
+    readonly tokenType?: string;
+    readonly trustRawRoleNames?: boolean;
 }
 
 // @public

@@ -8,8 +8,8 @@
 
 import {
   type CharRange,
-  CLASS_ESCAPES,
   PRINTABLE,
+  classEscapesOf,
   SIMPLE_ESCAPES,
   complementOf,
   single,
@@ -59,7 +59,9 @@ class Reader {
     return this.source.charAt(this.at);
   }
 
+  /** The next character; the source's end is `UnsupportedPatternError`: a source the engine accepted never reads past it. */
   take(): string {
+    if (this.isDone) throw new UnsupportedPatternError("unexpected end of the pattern");
     const char = this.peek();
     this.at += 1;
     return char;
@@ -92,7 +94,7 @@ function numericEscape(reader: Reader, letter: string): number {
 /** One escape after its backslash: a class, or one character's code (`\b` a backspace: in a class only). */
 function escapeOf(reader: Reader): readonly CharRange[] {
   const letter = reader.take();
-  const asClass = CLASS_ESCAPES.get(letter);
+  const asClass = classEscapesOf().get(letter);
   if (asClass !== undefined) return asClass;
   const simple = SIMPLE_ESCAPES.get(letter);
   if (simple !== undefined) return [single(simple)];

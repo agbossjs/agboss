@@ -341,7 +341,9 @@ describe("#1626: the key set's transport", () => {
     redirect.close();
     const hanging: typeof fetch = (_url, init) =>
       new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        init?.signal?.addEventListener("abort", () => {
+          reject(new Error("aborted"));
+        });
       });
     const pending = cache("http://127.0.0.1:1/jwks", hanging).keysFor(undefined);
     const outcome = expect(pending).rejects.toThrow("could not be fetched");

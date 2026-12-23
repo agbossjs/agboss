@@ -126,15 +126,21 @@ export class JwksServer {
   }
 
   async stop(): Promise<void> {
-    await new Promise<void>((resolve) => this.#server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      this.#server.close(() => {
+        resolve();
+      });
+    });
   }
 }
 
 /** An `HttpAuthRequest` with the given raw headers (`["Authorization", "Bearer x"]`, …). */
 export function requestWith(...rawHeaders: string[]): HttpAuthRequest {
   const headers: Record<string, string> = {};
-  for (let index = 0; index < rawHeaders.length; index += 2)
-    headers[(rawHeaders[index] as string).toLowerCase()] ??= rawHeaders[index + 1] as string;
+  for (let index = 0; index < rawHeaders.length; index += 2) {
+    const [name, value] = rawHeaders.slice(index, index + 2) as [string, string];
+    headers[name.toLowerCase()] ??= value;
+  }
   const http = new IncomingMessage(new Socket());
   http.headers = headers;
   http.rawHeaders = rawHeaders;
