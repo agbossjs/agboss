@@ -48,6 +48,10 @@ function applicationPoliciesOf(
   { workflow, base }: IndexPiiSource,
   models: Pick<PiiParts, "gateway" | "pricing" | "env">,
 ): () => PiiPolicySet | undefined {
+  // Stryker disable next-line ObjectLiteral: only a model detector's warning of a kind it cannot place is logged, to nobody
+  const quiet = { logger: new SilentLogger(), clock: systemClock };
+  // Stryker disable next-line ObjectLiteral: with no infrastructure given the logger and the clock are these same ones
+  const options = { infrastructure: quiet };
   const built: { once?: { readonly policies: PiiPolicySet | undefined } } = {};
   return () => {
     built.once ??= {
@@ -55,9 +59,7 @@ function applicationPoliciesOf(
         workflow,
         workflow.config,
         { ...models, services: base, contexts: base.contexts },
-        // Stryker disable next-line ObjectLiteral: only a model detector's warning of a kind it cannot place is
-        // logged here, to a log nobody reads; the detectors' clock, left out, is the system's as well
-        { infrastructure: { logger: new SilentLogger(), clock: systemClock } },
+        options,
       ).applicationPolicies,
     };
     return built.once.policies;

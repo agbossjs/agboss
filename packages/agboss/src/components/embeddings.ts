@@ -142,7 +142,7 @@ export function embeddingServiceOf(
   const { embed, embeddingBatchSize } = gateway;
   if (embed === undefined) return undefined;
   const directory = directoryOf(providers);
-  const service: EmbeddingService = {
+  const service: KnowingService = {
     target: (model, modelProvider) => {
       const named = modelProvider === undefined ? undefined : modelProviderOf(modelProvider).name;
       const query = {
@@ -165,15 +165,18 @@ export function embeddingServiceOf(
     ...(outside === undefined
       ? {}
       : { outsidePolicies: outside.policies, declaresPolicies: outside.isDeclared }),
+    [KNOW]: outside?.know,
   };
-  const know = outside?.know;
-  // Stryker disable next-line ConditionalExpression: a service kept with nothing to tell is one never told
-  if (know !== undefined) knowers.set(service, know);
   return service;
 }
 
-/** How each embedding service built with a holder of the application's policies is told them (#1713). */
-const knowers = new WeakMap<EmbeddingService, (policies: PiiPolicySet | undefined) => void>();
+/** The key of how a service built with a holder of the application's policies is told them (#1713). */
+const KNOW = Symbol("embedding-service.know-outside-policies");
+
+/** A service as it is built: the holder's way to tell it the application's policies, none without a holder. */
+interface KnowingService extends EmbeddingService {
+  readonly [KNOW]: ((policies: PiiPolicySet | undefined) => void) | undefined;
+}
 
 /**
  * A holder of the application's own policies, filled once its PII runtime is built — which the services come
@@ -197,8 +200,7 @@ export function knowOutsidePolicies(
   service: EmbeddingService | undefined,
   policies: PiiPolicySet | undefined,
 ): void {
-  // Stryker disable next-line ConditionalExpression: no service is kept under no service
-  if (service !== undefined) knowers.get(service)?.(policies);
+  (service as Partial<KnowingService> | undefined)?.[KNOW]?.(policies);
 }
 
 /** The application's own PII policies, as an embedding with no reading takes them (#1713). */
