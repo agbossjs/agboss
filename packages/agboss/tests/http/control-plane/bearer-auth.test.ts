@@ -12,7 +12,11 @@ import { StaticBearerControlPlaneAuthenticator } from "../../../src/http/control
 import { ConfigError } from "../../../src/index.js";
 import { bearer, requestWith } from "./jwt-fixture.js";
 
-const env = { OPS_TOKEN: "ops-token-value", ERASE_TOKEN: "erase-token-value", EMPTY: "" };
+const env = {
+  OPS_TOKEN: "ops-token-value-0123456789-0123456789-0123456789",
+  ERASE_TOKEN: "erase-token-value-0123456789-0123456789-0123456789",
+  EMPTY: "",
+};
 
 const authenticator = (): StaticBearerControlPlaneAuthenticator =>
   new StaticBearerControlPlaneAuthenticator({
@@ -35,8 +39,12 @@ const authenticator = (): StaticBearerControlPlaneAuthenticator =>
 
 describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
   it("authenticates each token as its own principal", () => {
-    const first = authenticator().authenticate(bearer("ops-token-value"));
-    const second = authenticator().authenticate(bearer("erase-token-value"));
+    const first = authenticator().authenticate(
+      bearer("ops-token-value-0123456789-0123456789-0123456789"),
+    );
+    const second = authenticator().authenticate(
+      bearer("erase-token-value-0123456789-0123456789-0123456789"),
+    );
     expect(first).toMatchObject({
       kind: ControlPlaneAuthKind.Authenticated,
       principal: {
@@ -61,16 +69,30 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
 
   it.each([
     ["a wrong token", ["Authorization", "Bearer nope"]],
-    ["a token with a suffix", ["Authorization", "Bearer ops-token-value1"]],
-    ["a token with a prefix", ["Authorization", "Bearer 1ops-token-value"]],
+    [
+      "a token with a suffix",
+      ["Authorization", "Bearer ops-token-value-0123456789-0123456789-01234567891"],
+    ],
+    [
+      "a token with a prefix",
+      ["Authorization", "Bearer 1ops-token-value-0123456789-0123456789-0123456789"],
+    ],
     ["another scheme", ["Authorization", "Basic b3BzLXRva2VuLXZhbHVl"]],
-    ["no scheme", ["Authorization", "ops-token-value"]],
-    ["two spaces", ["Authorization", "Bearer  ops-token-value"]],
-    ["trailing text", ["Authorization", "Bearer ops-token-value extra"]],
+    ["no scheme", ["Authorization", "ops-token-value-0123456789-0123456789-0123456789"]],
+    ["two spaces", ["Authorization", "Bearer  ops-token-value-0123456789-0123456789-0123456789"]],
+    [
+      "trailing text",
+      ["Authorization", "Bearer ops-token-value-0123456789-0123456789-0123456789 extra"],
+    ],
     ["an empty token", ["Authorization", "Bearer "]],
     [
       "a repeated header",
-      ["Authorization", "Bearer ops-token-value", "authorization", "Bearer ops-token-value"],
+      [
+        "Authorization",
+        "Bearer ops-token-value-0123456789-0123456789-0123456789",
+        "authorization",
+        "Bearer ops-token-value-0123456789-0123456789-0123456789",
+      ],
     ],
     ["a token with a control character", ["Authorization", "Bearer ops\u0001"]],
   ])("refuses %s as an invalid token, the same way", (_name, headers) => {
@@ -83,7 +105,7 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
 
   it("accepts the scheme in any case", () => {
     const answer = authenticator().authenticate(
-      requestWith("authorization", "bEaReR ops-token-value"),
+      requestWith("authorization", "bEaReR ops-token-value-0123456789-0123456789-0123456789"),
     );
     expect(answer.kind).toBe(ControlPlaneAuthKind.Authenticated);
   });
@@ -91,7 +113,11 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
   it("finds the token wherever it is among many, and none that is not", () => {
     const names = ["T_ONE", "T_TWO", "T_THREE"];
     const many = new StaticBearerControlPlaneAuthenticator({
-      env: { T_ONE: "one-value", T_TWO: "two-value", T_THREE: "three-value" },
+      env: {
+        T_ONE: "one-value-0123456789-0123456789-0123456789",
+        T_TWO: "two-value-0123456789-0123456789-0123456789",
+        T_THREE: "three-value-0123456789-0123456789-0123456789",
+      },
       tokens: names.map((name, index) => ({
         token: secret(name),
         actor: { id: `actor-${String(index)}` },
@@ -99,13 +125,35 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
         allowedTenants: "all",
       })),
     });
-    const actors = ["one-value", "two-value", "three-value"].map(
+    const actors = [
+      "one-value-0123456789-0123456789-0123456789",
+      "two-value-0123456789-0123456789-0123456789",
+      "three-value-0123456789-0123456789-0123456789",
+    ].map(
       (token) =>
         (many.authenticate(bearer(token)) as { principal: { actor: { id: string } } }).principal
           .actor.id,
     );
     expect(actors).toEqual(["actor-0", "actor-1", "actor-2"]);
-    expect(many.authenticate(bearer("four-value")).kind).toBe(ControlPlaneAuthKind.Unauthenticated);
+    expect(many.authenticate(bearer("four-value-0123456789-0123456789-0123456789")).kind).toBe(
+      ControlPlaneAuthKind.Unauthenticated,
+    );
+  });
+
+  it("refuses a token shorter than 32 bytes, naming nothing of it", () => {
+    const short = (value: string) => () =>
+      new StaticBearerControlPlaneAuthenticator({
+        env: { SHORT: value },
+        tokens: [
+          { token: secret("SHORT"), actor: { id: "a" }, roles: ["viewer"], allowedTenants: "all" },
+        ],
+      });
+    expect(short("x".repeat(31))).toThrow("tokens[0].token is shorter than 32 bytes");
+    expect(short("x".repeat(31))).toThrow(ConfigError.Option);
+    expect(short("x".repeat(32))).not.toThrow();
+    expect(short("é".repeat(16))).not.toThrow();
+    expect(short("é".repeat(15) + "e")).toThrow("shorter");
+    expect(() => short("x".repeat(31))()).not.toThrow(/xxxx/u);
   });
 
   it("fails the start without a token, with an unset or empty variable, with two equal tokens", () => {
@@ -160,11 +208,19 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
     // a secret already resolved by the application's environment is used as it is: its variable is not read again
     const resolved = new StaticBearerControlPlaneAuthenticator({
       env: {},
-      tokens: [{ ...base, token: resolvedSecret("NOT_IN_ENV", "resolved-token-value") as never }],
+      tokens: [
+        {
+          ...base,
+          token: resolvedSecret(
+            "NOT_IN_ENV",
+            "resolved-token-value-0123456789-0123456789-0123456789",
+          ) as never,
+        },
+      ],
     });
-    expect(resolved.authenticate(bearer("resolved-token-value")).kind).toBe(
-      ControlPlaneAuthKind.Authenticated,
-    );
+    expect(
+      resolved.authenticate(bearer("resolved-token-value-0123456789-0123456789-0123456789")).kind,
+    ).toBe(ControlPlaneAuthKind.Authenticated);
   });
 
   it("fails the start for a principal that cannot be admitted, naming no token", () => {
@@ -185,7 +241,7 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
     try {
       make({ roles: [] });
     } catch (error) {
-      expect(String(error)).not.toContain("ops-token-value");
+      expect(String(error)).not.toContain("ops-token-value-0123456789-0123456789-0123456789");
     }
     expect(ControlPlaneAuthResult.forbidden("x").kind).toBe(ControlPlaneAuthKind.Forbidden);
   });

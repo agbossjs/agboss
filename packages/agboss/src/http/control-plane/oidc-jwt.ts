@@ -1,3 +1,4 @@
+import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { EnvRef } from "../../environments/env-ref.js";
 import { Clock, systemClock } from "../../infrastructure/clock.js";
 import { minutes, seconds, type Milliseconds } from "../../units/index.js";
@@ -32,15 +33,25 @@ export interface OidcJwtControlPlaneOptions {
   readonly orgIdClaim?: string;
   /** The claim of the role, a string or a list; default `"roles"`. */
   readonly rolesClaim?: string;
-  /** The issuer's role names as control-plane roles; without it the claim names the roles themselves. */
+  /**
+   * The issuer's role names as control-plane roles. Required, unless `trustRawRoleNames` says the claim's own values
+   * (`"admin"`, `"operator"`, …) are control-plane roles: in a shared identity provider a generic role name is often
+   * granted for other reasons.
+   */
   readonly roleMap?: Readonly<Record<string, ControlPlaneRole | readonly ControlPlaneRole[]>>;
+  /** Read the role claim's values as control-plane role names, with no `roleMap`: an explicit opt-in. */
+  readonly trustRawRoleNames?: boolean;
+  /** The `typ` header the token must have (`"at+jwt"`, RFC 9068), compared without case; not checked when left out. */
+  readonly tokenType?: string;
+  /** The `azp` claim the token must have (the client it was issued to); not checked when left out. */
+  readonly authorizedParty?: string;
   /** The claim of the tenants, `"*"` or a list; default `"tenants"`. */
   readonly tenantsClaim?: string;
   /** The tenants of a token whose claim names none; with neither, such a token is forbidden. */
   readonly defaultAllowedTenants?: "all" | readonly string[];
   /** How far a clock may differ from the issuer's; default `seconds(30)`. */
   readonly clockTolerance?: Milliseconds;
-  /** How long the keys are kept; default `minutes(15)`. An unknown `kid` renews them at most once in `seconds(10)`. */
+  /** How long the keys are kept: `minutes(15)` by default, at least `seconds(10)` (the gap between two renewals). */
   readonly jwksCacheTtl?: Milliseconds;
   /** The framework's time (a test's `VirtualClock`); the system's by default. */
   readonly clock?: Clock;
@@ -50,15 +61,35 @@ export interface OidcJwtControlPlaneOptions {
   readonly fetch?: typeof fetch;
 }
 
+const refused = (why: string): ConfigError.Option =>
+  new ConfigError.Option({ message: `[control.oidc-invalid] ${why}` });
+
+/** The settings that make the authenticator unsafe or unusable: refused at the start. */
+function checkedSettings(options: OidcJwtControlPlaneOptions): void {
+  if (options.roleMap === undefined && options.trustRawRoleNames !== true)
+    throw refused(
+      "name a roleMap, or set trustRawRoleNames: true to read the role claim's values as roles",
+    );
+  if (options.roleMap !== undefined && options.trustRawRoleNames === true)
+    throw refused("roleMap and trustRawRoleNames exclude each other");
+  if (options.jwksCacheTtl !== undefined && !(options.jwksCacheTtl >= JWKS_DEFAULTS.refreshGap))
+    throw refused("jwksCacheTtl is at least 10 seconds");
+  if (options.clockTolerance !== undefined && !(options.clockTolerance >= 0))
+    throw refused("clockTolerance is not negative");
+}
+
 /** Verifies an OIDC access token as a control-plane principal. */
 export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticatorHandler {
   readonly #policy: ClaimsPolicy;
   readonly #keys: JwksCache;
   readonly #clock: Clock;
+  readonly #tokenType: string | undefined;
 
   constructor(options: OidcJwtControlPlaneOptions) {
     const env = options.env ?? process.env;
+    checkedSettings(options);
     this.#clock = options.clock ?? systemClock;
+    this.#tokenType = options.tokenType?.toLowerCase();
     this.#policy = {
       issuer: textOf("issuer", options.issuer, env),
       audience: textOf("audience", options.audience, env),
@@ -66,6 +97,7 @@ export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticat
       orgIdClaim: options.orgIdClaim,
       rolesClaim: options.rolesClaim ?? "roles",
       roleMap: options.roleMap,
+      authorizedParty: options.authorizedParty,
       tenantsClaim: options.tenantsClaim ?? "tenants",
       defaultAllowedTenants: options.defaultAllowedTenants,
       toleranceSeconds: (options.clockTolerance ?? seconds(30)) / 1000,
@@ -85,7 +117,12 @@ export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticat
     if (bearer === "none") return missingToken();
     const jwt = bearer === "invalid" ? undefined : parseJwt(bearer.token);
     if (jwt === undefined) return invalidToken();
-    const kid = jwt.header.kid;
+    const { typ, kid } = jwt.header;
+    if (
+      this.#tokenType !== undefined &&
+      !(typeof typ === "string" && typ.toLowerCase() === this.#tokenType)
+    )
+      return invalidToken();
     if (kid !== undefined && typeof kid !== "string") return invalidToken();
     const candidates = (await this.#keys.keysFor(kid)).filter((key) =>
       isKeyFor(key, jwt.algorithm),
