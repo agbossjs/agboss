@@ -8,6 +8,7 @@ import {
   type PortSpec,
 } from "./openapi-effect.js";
 import { render } from "./plan.js";
+import { AWS_IMPORT, awsMember, awsSignLine } from "./openapi-aws.js";
 
 const WIDTH = 100;
 
@@ -42,6 +43,8 @@ function authLine(auth: AuthModel): string {
       return `    headers.authorization = \`Bearer \${await this.${tokenMethod(auth)}(signal)}\`;`;
     case "oidc":
       return "    headers.authorization = `Bearer ${await this.tokens.getBearerToken(signal)}`;";
+    case "sigv4":
+      return awsSignLine(auth.scheme);
     case "bearer":
       return `    headers.authorization = \`Bearer \${${secret}}\`;`;
     case "basic":
@@ -68,13 +71,14 @@ function decoratorOf(writes: boolean, names: readonly string[], deps: readonly s
   return ["@Injectable({", ...lines, "})"].join("\n");
 }
 
-const importsOf = (needsConfig: boolean): string =>
+const importsOf = (needsConfig: boolean, hasAws: boolean): string =>
   [
     importLine(
       ["AllowAmbientEffects", ...(needsConfig ? ["type InferEnv"] : []), "Injectable", "Port"],
       "@agboss/core",
     ),
     ...(needsConfig ? ['import { appEnv } from "../config/app.env.js";'] : []),
+    ...(hasAws ? [AWS_IMPORT] : []),
   ].join("\n");
 
 /** `export class X implements A, B {` — on three lines when it does not fit, as prettier writes it. */
@@ -130,6 +134,9 @@ function oauthMember(auth: AuthModel): string {
   }
 `;
 }
+
+const awsOf = (auth: AuthModel): string =>
+  auth.aws === undefined ? "" : awsMember(auth.scheme, auth.key, auth.aws);
 
 /** The member that says where the API lives: the environment's, or (a project without `app.env.ts`) the document's server. */
 function baseUrlMember(settings: ApiSettings): string {
@@ -194,7 +201,10 @@ export function serviceSource(
     provenance: settings.provenance,
     title: api.title,
     source: comment(source),
-    imports: importsOf(needsConfig),
+    imports: importsOf(
+      needsConfig,
+      auth.some((one) => one.kind === "sigv4"),
+    ),
     ports: [
       ...ports.map((port) => `\n${portSource(api, port)}\n`),
       ...(hasTokens ? [`\n${tokenPortSource(api)}\n`] : []),
@@ -206,12 +216,16 @@ export function serviceSource(
     ]),
     header: headerOf(api.className, names),
     baseUrl: baseUrlMember(settings),
-    constructor: `${constructorOf(params)}${auth.map(oauthMember).join("")}`,
+    constructor: `${constructorOf(params)}${auth.map(oauthMember).join("")}${auth.map(awsOf).join("")}`,
     schemesField: settings.perOperation
       ? "  /** The security schemes that apply to this call; none listed: the document's own. */\n  readonly auth?: readonly string[];\n"
       : "",
     schemes: settings.perOperation ? "    auth: schemes,\n" : "",
     timeout: String(settings.timeoutMs),
-    authorize: auth.map((a) => guarded(a, settings.perOperation)).join(""),
+    // the signature covers the request as it goes out: it is added after every other credential
+    authorize: [...auth]
+      .sort((a, b) => Number(a.kind === "sigv4") - Number(b.kind === "sigv4"))
+      .map((a) => guarded(a, settings.perOperation))
+      .join(""),
   });
 }

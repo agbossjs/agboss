@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path/posix";
 import { ScaffoldError } from "./errors.js";
-import { envKeysOf, type EnvKey } from "./openapi-env-keys.js";
+import { envKeysOf, secretVariablesOf, type EnvKey } from "./openapi-env-keys.js";
 import { namesOf, type Names } from "./names.js";
 import { applicationGraph } from "./application-graph.js";
-import { secretsOf, type AuthModel } from "./openapi-auth.js";
+import type { AuthModel } from "./openapi-auth.js";
 import type { OperationEffect } from "./openapi-effect.js";
 import { read } from "./project-files.js";
 import { addImport, addProperty } from "./wire.js";
@@ -197,10 +197,7 @@ export function projectChanges(
     ? storageChanges(root, dir, needs.application)
     : { create: [], modify: [], base: undefined };
   const envKeys = envKeysOf(auth, storage.base, needs.baseUrl);
-  const variables = secretsOf(auth).flatMap((a) => [
-    a.variable,
-    ...(a.oauth === undefined ? [] : [a.oauth.idVariable]),
-  ]);
+  const variables = secretVariablesOf(auth);
   return {
     create: storage.create,
     modify: [

@@ -3,6 +3,7 @@ import { ExecutionStatus } from "../../app/types.js";
 import type { Class } from "../../components/injection.js";
 import { withTestNetwork } from "../network-guard.js";
 import { checkScenario, type Baseline } from "./chaos-checks.js";
+import { recordChaosSummary, recordChaosViolation } from "./chaos-summary.js";
 import { CrashRecoveryViolationError } from "./chaos-errors.js";
 import { openRun } from "./chaos-run.js";
 import { runScenario } from "./chaos-scenario.js";
@@ -66,8 +67,22 @@ function seamsOf(
   return chosen;
 }
 
-/** Verifies the execution's recovery at every seam it reaches; the report, or the first violation thrown. */
+/** Verifies the execution's recovery at every seam it reaches; the report, or the first violation thrown. Either is told to `agboss test --chaos` (#1625). */
 export async function verifyCrashRecovery<TApplication extends Class>(
+  application: ApplicationClass<TApplication>,
+  options: VerifyCrashRecoveryOptions,
+): Promise<CrashRecoveryReport> {
+  try {
+    const report = await verifiedRecovery(application, options);
+    recordChaosSummary(report);
+    return report;
+  } catch (error) {
+    if (error instanceof CrashRecoveryViolationError) recordChaosViolation(error);
+    throw error;
+  }
+}
+
+async function verifiedRecovery<TApplication extends Class>(
   application: ApplicationClass<TApplication>,
   options: VerifyCrashRecoveryOptions,
 ): Promise<CrashRecoveryReport> {

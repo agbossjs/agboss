@@ -81,9 +81,9 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Testing & Eval",
     summary: "run the project's tests; one JSON envelope instead of the runner's output",
     description:
-      "Runs the project's vitest tests and reports them as an agboss envelope: per-file counts and, for each failure, the file, the test, the message and a cassette diff when a VCR cassette no longer matches. A target is a file or a glob, or a component or workflow name resolved to the tests that cover it. A component with no test is exit 7 (test.missing) and a target that is neither is exit 2. --vcr sets AGBOSS_VCR_MODE for the run: replay answers from the cassettes; record, auto, record-stale and update-missing can call live models and write cassettes into the repository. --vcr-node records only that component anew (AGBOSS_VCR_TARGETS). Exit 0 when everything passes, 7 (tests.failed) when anything fails.",
+      "Runs the project's vitest tests and reports them as an agboss envelope: per-file counts and, for each failure, the file, the test, the message and a cassette diff when a VCR cassette no longer matches. A target is a file or a glob, or a component or workflow name resolved to the tests that cover it. A component with no test is exit 7 (test.missing) and a target that is neither is exit 2. --vcr sets AGBOSS_VCR_MODE for the run: replay answers from the cassettes; record, auto, record-stale and update-missing can call live models and write cassettes into the repository. --vcr-node records only that component anew (AGBOSS_VCR_TARGETS). --fuzz sets AGBOSS_FUZZ=1 and --chaos AGBOSS_CHAOS=1 so the suites that run fuzzWorkflowPaths and verifyCrashRecovery (@agboss/core/testing) run; --seed <n> sets AGBOSS_FUZZ_SEED, so the same seed gives the same paths. What those runs found (seed, paths, edges, violations with their codes) is in the envelope as result.fuzz and result.chaos, and a violation is exit 7 (tests.failed). Exit 0 when everything passes, 7 (tests.failed) when anything fails.",
     usage:
-      "agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>] [--profile <list>] [--application <path>] [--json]",
+      "agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--fuzz] [--chaos] [--seed <n>] [--timeout <ms>] [--profile <list>] [--application <path>] [--json]",
     positionals: "[<target…>] (a test file, a glob, or a component or workflow name)",
     options: [
       text(
@@ -97,6 +97,12 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<name>",
         "re-record only this component's interactions (AGBOSS_VCR_TARGETS)",
       ),
+      flag("fuzz", "run the fuzz suites (AGBOSS_FUZZ=1); their summaries are result.fuzz"),
+      flag(
+        "chaos",
+        "run the crash-recovery suites (AGBOSS_CHAOS=1); their summaries are result.chaos",
+      ),
+      text("seed", "<n>", "the fuzzers' seed, a whole number from 0 (AGBOSS_FUZZ_SEED)"),
       text("timeout", "<ms>", "end the run after this many milliseconds (exit 7, tests.failed)"),
       PROFILE,
       APPLICATION,
@@ -104,6 +110,8 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     examples: [
       { command: "agboss test --json" },
       { command: "agboss test intake-agent --vcr replay --json" },
+      { command: "agboss test --fuzz --seed 42 --json" },
+      { command: "agboss test --chaos --json" },
       { command: "agboss test intake-agent --vcr update-missing --vcr-node intake-agent --json" },
     ],
     layer: "project-gate",
@@ -114,6 +122,9 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.gate],
     environmentVariables: [
       { name: "AGBOSS_VCR_MODE", description: "set by --vcr: the cassette mode the tests read" },
+      { name: "AGBOSS_FUZZ", description: "set by --fuzz: the fuzz suites run" },
+      { name: "AGBOSS_FUZZ_SEED", description: "set by --seed: the seed of the fuzzers" },
+      { name: "AGBOSS_CHAOS", description: "set by --chaos: the crash-recovery suites run" },
       {
         name: "AGBOSS_VCR_TARGETS",
         description: "set by --vcr-node: the component to record anew",

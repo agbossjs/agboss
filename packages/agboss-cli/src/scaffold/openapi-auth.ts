@@ -1,12 +1,13 @@
 import type { OpenAPIV3 } from "openapi-types";
 import { ScaffoldUsageError } from "./errors.js";
 import { namesOf } from "./names.js";
+import { awsVariables, isAwsScheme, regionOf, type AwsVariables } from "./openapi-aws.js";
 
 /**
  * How one credential goes out: the `Authorization` header (bearer, basic), another header, a query parameter, a
  * bearer token the client fetches itself (`oauth2`, client credentials) or one an injected port gives it (`oidc`).
  */
-export type AuthKind = "bearer" | "basic" | "header" | "query" | "oauth2" | "oidc";
+export type AuthKind = "bearer" | "basic" | "header" | "query" | "oauth2" | "oidc" | "sigv4";
 
 /** The variables of an OAuth 2 client-credentials scheme besides its secret. */
 export interface OAuthVariables {
@@ -30,6 +31,8 @@ export interface AuthModel {
   /** The key in `appEnv`: `billingApiKey`. */
   readonly key: string;
   readonly oauth?: OAuthVariables;
+  /** The variables of an AWS Signature Version 4 scheme: its `variable` is the secret access key. */
+  readonly aws?: AwsVariables;
 }
 
 /** A scheme name the generated code may carry: letters, digits, `-` and `_`, starting with a letter. Nothing else is escaped, it is refused. */
@@ -52,6 +55,7 @@ export const AUTH_CHOICES = [
   "api-key",
   "oauth2-client-credentials",
   "oidc-port",
+  "aws-sigv4",
 ] as const;
 
 type Supported = Pick<AuthModel, "kind" | "parameter"> & { readonly tokenUrl?: string };
@@ -62,6 +66,7 @@ function supportedOf(scheme: OpenAPIV3.SecuritySchemeObject): Supported | undefi
     const name = scheme.scheme.toLowerCase();
     return name === "bearer" || name === "basic" ? { kind: name, parameter: undefined } : undefined;
   }
+  if (isAwsScheme(scheme)) return { kind: "sigv4", parameter: undefined };
   if (scheme.type === "apiKey" && (scheme.in === "header" || scheme.in === "query"))
     return { kind: scheme.in, parameter: scheme.name };
   if (scheme.type === "oauth2" && scheme.flows.clientCredentials !== undefined)
@@ -97,6 +102,7 @@ const FORCED: Readonly<Record<string, (found: Supported | undefined) => Supporte
     );
   },
   "oidc-port": () => ({ kind: "oidc", parameter: undefined }),
+  "aws-sigv4": () => ({ kind: "sigv4", parameter: undefined }),
 };
 
 const KIND_OF: Readonly<Record<string, AuthKind[]>> = {
@@ -105,11 +111,29 @@ const KIND_OF: Readonly<Record<string, AuthKind[]>> = {
   "api-key": ["header", "query"],
   "oauth2-client-credentials": ["oauth2"],
   "oidc-port": ["oidc"],
+  "aws-sigv4": ["sigv4"],
 };
 
 /** The variables a scheme's credentials are read from: one secret for the scheme (`<NAME>_API_KEY`), plus the client id and token URL of OAuth 2. */
-function schemeModel(scheme: string, found: Supported, base: string, several: boolean): AuthModel {
+function schemeModel(
+  scheme: string,
+  found: Supported,
+  base: string,
+  several: boolean,
+  region: string,
+): AuthModel {
   const prefix = several ? `${base}_${namesOf(scheme).snake.toUpperCase()}` : base;
+  if (found.kind === "sigv4") {
+    const variable = `${prefix}_AWS_SECRET_ACCESS_KEY`;
+    return {
+      scheme,
+      kind: "sigv4",
+      parameter: undefined,
+      variable,
+      key: camelOfVariable(variable),
+      aws: awsVariables(prefix, region, camelOfVariable),
+    };
+  }
   if (found.kind === "oidc")
     return { scheme, kind: "oidc", parameter: undefined, variable: "", key: "" };
   if (found.kind === "oauth2") {
@@ -144,13 +168,16 @@ function forcedAuth(
   forced: string,
   supported: readonly (readonly [string, Supported])[],
   base: string,
+  region: string,
 ): readonly AuthModel[] {
   const make = FORCED[forced];
   if (make === undefined) throw new ScaffoldUsageError(`--auth: no such kind ${forced}`);
   const own = supported.find(([, found]) => (KIND_OF[forced] ?? []).includes(found.kind));
   const chosen = make(own?.[1]);
   assertPlain(own === undefined ? [] : [own[0]]);
-  return chosen === undefined ? [] : [schemeModel(own?.[0] ?? "default", chosen, base, false)];
+  return chosen === undefined
+    ? []
+    : [schemeModel(own?.[0] ?? "default", chosen, base, false, region)];
 }
 
 /**
@@ -172,12 +199,14 @@ export function authOf(
     const found = supportedOf(object as OpenAPIV3.SecuritySchemeObject);
     return found === undefined ? [] : [[scheme, found] as const];
   });
-  if (forced !== "auto") return forcedAuth(forced, supported, base);
+  if (forced !== "auto") return forcedAuth(forced, supported, base, regionOf(document));
   const required = Object.keys(document.security?.find((r) => Object.keys(r).length > 0) ?? {});
   const chosen = supported.filter(([scheme]) => [...required, ...named].includes(scheme));
   const used = chosen.length > 0 ? chosen : supported.slice(0, 1);
   assertPlain([...used.map(([scheme]) => scheme), ...required, ...named]);
-  return used.map(([scheme, found]) => schemeModel(scheme, found, base, used.length > 1));
+  return used.map(([scheme, found]) =>
+    schemeModel(scheme, found, base, used.length > 1, regionOf(document)),
+  );
 }
 
 /** The credentials that are a secret of the process: every kind but a token from a port. */

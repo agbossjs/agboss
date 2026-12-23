@@ -8,6 +8,7 @@ import { TestSetupError } from "../errors.js";
 import type { FuzzDtoOptions } from "./dto-generator.js";
 import { GraphFuzzError } from "./fuzz-errors.js";
 import { fuzzOnePath, type WorkflowFuzzSetup } from "./fuzz-one-path.js";
+import { recordFuzzSummary } from "./fuzz-summary.js";
 import { fuzzSeedOf } from "./fuzz-rng.js";
 import type {
   ExploredFuzzPath,
@@ -164,6 +165,7 @@ export async function fuzzWorkflowPaths<TApplication extends Class>(
   }
   const totalPathsRun = workflows.reduce((sum, one) => sum + one.paths.length, 0);
   const report: GraphFuzzReport = { seed, totalPathsRun, workflows, violations };
+  recordFuzzSummary(report);
   if (violations.length > 0 && (options.throwOnViolation ?? true))
     throw new GraphFuzzError({ violations, report });
   return report;

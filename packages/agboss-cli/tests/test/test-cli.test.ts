@@ -119,3 +119,85 @@ describe("AC5: agboss test runs the project's vitest as one envelope", () => {
     expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: "tests.failed" } });
   }, 120_000);
 });
+
+const WRITES_SUMMARY = (kind: string, summary: string): string =>
+  `import { appendFileSync } from "node:fs";\nimport { expect, it } from "vitest";\nit("summary", () => {\n  appendFileSync(process.env.AGBOSS_TEST_SUMMARY_FILE ?? "", JSON.stringify({ kind: "${kind}", summary: ${summary} }) + "\\n");\n  expect([process.env.AGBOSS_FUZZ, process.env.AGBOSS_FUZZ_SEED, process.env.AGBOSS_CHAOS]).toEqual(SEEN);\n});\n`;
+
+describe("AC5: --fuzz, --chaos and --seed", () => {
+  it("AC5: --fuzz --seed reach the tests as AGBOSS_FUZZ and AGBOSS_FUZZ_SEED and the suite's summary is result.fuzz", async () => {
+    const root = freshRoot("test-fuzz");
+    writeFiles(root, {
+      "package.json": '{"name":"p","type":"module"}',
+      "tests/fuzz.test.ts": WRITES_SUMMARY(
+        "fuzz",
+        "{ seed: 42, pathsRun: 3, violations: [] }",
+      ).replace("SEEN", '["1", "42", undefined]'),
+    });
+
+    const run = await agboss(["test", "--fuzz", "--seed", "42", "--json"], root);
+
+    expect(run.code, run.stdout).toBe(0);
+    expect(JSON.parse(run.stdout).result).toMatchObject({
+      fuzz: { seed: 42, runs: [{ seed: 42, pathsRun: 3, violations: [] }] },
+    });
+    expect(JSON.parse(run.stdout).result.chaos).toBeUndefined();
+  }, 120_000);
+
+  it("AC5: --chaos reaches the tests as AGBOSS_CHAOS and its summary is result.chaos; without the flags nothing is set", async () => {
+    const root = freshRoot("test-chaos");
+    writeFiles(root, {
+      "package.json": '{"name":"p","type":"module"}',
+      "tests/chaos.test.ts": WRITES_SUMMARY(
+        "chaos",
+        "{ seams: 2, scenarios: 3, violations: [] }",
+      ).replace("SEEN", '[undefined, undefined, "1"]'),
+    });
+
+    const run = await agboss(["test", "--chaos", "--json"], root);
+
+    expect(run.code, run.stdout).toBe(0);
+    expect(JSON.parse(run.stdout).result).toMatchObject({
+      chaos: { runs: [{ seams: 2, scenarios: 3, violations: [] }] },
+    });
+    expect(JSON.parse(run.stdout).result.fuzz).toBeUndefined();
+  }, 120_000);
+
+  it("AC5: a violation in a summary is exit 7 even when the suite's own test passed, and the summary is in the error's details", async () => {
+    const root = freshRoot("test-violation");
+    writeFiles(root, {
+      "package.json": '{"name":"p","type":"module"}',
+      "tests/fuzz.test.ts": WRITES_SUMMARY(
+        "fuzz",
+        '{ seed: 5, violations: [{ code: "fuzz.uncovered-edges", seed: 5 }] }',
+      ).replace("SEEN", '["1", "5", undefined]'),
+    });
+
+    const run = await agboss(["test", "--fuzz", "--seed", "5", "--json"], root);
+
+    expect(run.code).toBe(7);
+    const envelope = JSON.parse(run.stdout) as {
+      error: { code: string; message: string; details: { fuzz: unknown[] } };
+    };
+    expect(envelope.error).toMatchObject({
+      code: "tests.failed",
+      message: "1 fuzz or chaos violations",
+    });
+    expect(envelope.error.details.fuzz).toHaveLength(1);
+  }, 120_000);
+
+  it("AC5: a seed that is no whole number from 0 is exit 2 and nothing runs", async () => {
+    const root = freshRoot("test-seed");
+    writeFiles(root, {
+      "package.json": '{"name":"p","type":"module"}',
+      "tests/a.test.ts": PASSING,
+    });
+
+    const codes = await Promise.all(
+      ["-1", "1.5", "abc", " "].map(
+        async (seed) => (await agboss(["test", "--seed", seed, "--json"], root)).code,
+      ),
+    );
+
+    expect(codes).toEqual([2, 2, 2, 2]);
+  }, 120_000);
+});

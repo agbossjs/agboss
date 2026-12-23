@@ -1537,7 +1537,10 @@ component or workflow (`agboss test billing-agent`) resolved, from the source, t
 is exit 7 (`test.missing`), an unknown name exit 2. `--vcr replay|record|auto|record-stale|update-missing` sets
 `AGBOSS_VCR_MODE` for the run and `--vcr-node <name>` sets `AGBOSS_VCR_TARGETS` (#1622); each failure carries the file, the test, the
 message and, for a cassette that no longer matches, the lines of its `cassetteDiff`. Exit 0 when everything passes, 7
-(`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` and `--chaos` come with #1623.
+(`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` sets `AGBOSS_FUZZ=1`, `--chaos` sets `AGBOSS_CHAOS=1` and `--seed <n>` sets `AGBOSS_FUZZ_SEED` (a whole number from 0), for the suites
+that call `fuzzWorkflowPaths` and `verifyCrashRecovery`. Each of those calls appends a summary (the seed, paths and edges, the violations with
+their codes) to the file `AGBOSS_TEST_SUMMARY_FILE` names, and the envelope carries them as `result.fuzz.runs` and `result.chaos.runs`; a violation
+is exit 7 even when the suite's own test passed. The same seed gives the same paths.
 
 ## VCR — recorded runs
 

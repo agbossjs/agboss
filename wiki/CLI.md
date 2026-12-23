@@ -144,7 +144,7 @@ in a header or the query, OAuth 2 client credentials, OpenID Connect) becomes a 
 tool and one for the client (`tests/services/<name>-api.service.test.ts`) come with it ([Tools → Effect](Tools#effect)).
 Since #1625 the client's base URL is `<NAME>_BASE_URL` of `app.env.ts` (the document's server URL is its default), a call ends after
 `--timeout <ms>` (default 30000), an operation's own `security` is honoured (`security: []` sends no credential), `--auth
-<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port>` overrides what the document says, and
+<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port|aws-sigv4>` overrides what the document says (an `apiKey` scheme with `x-amazon-apigateway-authtype: awsSigv4` is AWS Signature Version 4 by itself: the client signs each call with `signAwsRequest` of `@agboss/core/cloud` from the secrets `<NAME>_AWS_ACCESS_KEY_ID`, `<NAME>_AWS_SECRET_ACCESS_KEY` and the optional `<NAME>_AWS_SESSION_TOKEN`, with `<NAME>_AWS_REGION` and `<NAME>_AWS_SERVICE` (default `execute-api`); a key is never printed), and
 `agboss generate openapi <name> --sync [--url <spec>] [--dry-run]` brings the client up to date with its document: the line
 `// @agboss-openapi {…}` at the top of the service says what it was made from, the operations the document added get their files and
 are wired into the agent that has the others, the changed ones are written again with the options a person put on a `@Tool`
@@ -368,7 +368,7 @@ for a cassette that no longer matches, the `cassetteDiff` lines of #1622. A targ
 name resolved to the tests that cover it; a component with none is exit 7 (`test.missing`, with `agboss generate test <file>`),
 a name that is nothing is exit 2 (`test.target-not-found`). `--vcr` is the `AGBOSS_VCR_MODE` of the run (replay, record, auto,
 record-stale, update-missing) and `--vcr-node` the `AGBOSS_VCR_TARGETS`. Everything but replay can call live models and writes
-cassettes: the command is labelled `writes-repo` and `llm`. Exit 0 when all pass, 7 (`tests.failed`) otherwise.
+cassettes: `--fuzz` (`AGBOSS_FUZZ=1`), `--chaos` (`AGBOSS_CHAOS=1`) and `--seed <n>` (`AGBOSS_FUZZ_SEED`) run the fuzz and crash-recovery suites, whose summaries are `result.fuzz` and `result.chaos` and whose violation is exit 7; the command is labelled `writes-repo` and `llm`. Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
 **`agboss mcp-cli [--cwd <dir>] [--read-only]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
 protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and

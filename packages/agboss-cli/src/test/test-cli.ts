@@ -4,9 +4,22 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applicationPathOf } from "../cli/application-path.js";
-import { textOption, type CommandHandler, type CommandOutcome } from "../cli/context.js";
+import {
+  flagOption,
+  textOption,
+  type CommandHandler,
+  type CommandOutcome,
+} from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { projectRootOf, resolveTargets } from "./targets.js";
+import {
+  CHAOS_VARIABLE,
+  FUZZ_VARIABLE,
+  SEED_VARIABLE,
+  SUMMARY_FILE_VARIABLE,
+  summariesOf,
+  violationCountOf,
+} from "./summaries.js";
 import { reportOf, type TestReport } from "./vitest-json.js";
 
 /**
@@ -18,6 +31,7 @@ import { reportOf, type TestReport } from "./vitest-json.js";
 
 interface RunResult {
   readonly report: string | undefined;
+  readonly summaries: string | undefined;
   readonly timedOut: boolean;
   readonly status: number | null;
 }
@@ -32,6 +46,7 @@ function runVitest(
 ): Promise<RunResult> {
   const dir = mkdtempSync(join(tmpdir(), "agboss-test-"));
   const outputFile = join(dir, "report.json");
+  const summaryFile = join(dir, "summaries.jsonl");
   const bin = join(
     createRequire(join(root, "package.json")).resolve("vitest/package.json"),
     "..",
@@ -41,7 +56,11 @@ function runVitest(
     const child = spawn(
       process.execPath,
       [bin, "run", "--reporter=json", `--outputFile=${outputFile}`, ...filters],
-      { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] },
+      {
+        cwd: root,
+        env: { ...env, [SUMMARY_FILE_VARIABLE]: summaryFile },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
     );
     let timedOut = false;
     const timer =
@@ -64,8 +83,9 @@ function runVitest(
     child.on("close", (status) => {
       clearTimeout(timer);
       const report = existsSync(outputFile) ? readFileSync(outputFile, "utf8") : undefined;
+      const summaries = existsSync(summaryFile) ? readFileSync(summaryFile, "utf8") : undefined;
       rmSync(dir, { recursive: true, force: true });
-      resolve({ report, timedOut, status });
+      resolve({ report, summaries, timedOut, status });
     });
   });
 }
@@ -83,10 +103,26 @@ function timeoutOf(text: string | undefined): number | undefined {
   return ms;
 }
 
+/** The `--seed`: a whole number from 0 (the fuzzers' own rule), else a usage error. */
+function seedOf(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const seed = Number(text);
+  if (text.trim() === "" || !Number.isSafeInteger(seed) || seed < 0)
+    throw usageError(
+      "test",
+      "usage.option-value",
+      `option --seed needs a whole number from 0, got ${text}`,
+    );
+  return String(seed);
+}
+
 export const handle: CommandHandler = async (context) => {
   const root = projectRootOf(context.io.cwd);
   const vcr = textOption(context.values, "vcr");
   const node = textOption(context.values, "vcr-node");
+  const seed = seedOf(textOption(context.values, "seed"));
+  const fuzz = flagOption(context.values, "fuzz");
+  const chaos = flagOption(context.values, "chaos");
   const timeout = timeoutOf(textOption(context.values, "timeout"));
   const { filters } = resolveTargets(
     root,
@@ -98,6 +134,9 @@ export const handle: CommandHandler = async (context) => {
     ...context.io.env,
     ...(vcr === undefined ? {} : { AGBOSS_VCR_MODE: vcr }),
     ...(node === undefined ? {} : { AGBOSS_VCR_TARGETS: node }),
+    ...(fuzz ? { [FUZZ_VARIABLE]: "1" } : {}),
+    ...(seed === undefined ? {} : { [SEED_VARIABLE]: seed }),
+    ...(chaos ? { [CHAOS_VARIABLE]: "1" } : {}),
   };
   // replay answers every call from the cassettes: no component is recorded anew, whatever the environment says
   if (vcr === "replay") delete env.AGBOSS_VCR_TARGETS;
@@ -123,14 +162,31 @@ export const handle: CommandHandler = async (context) => {
   context.say(
     `${String(totals.passed)} passed, ${String(totals.failed)} failed, ${String(totals.skipped)} skipped in ${String(report.files.length)} files`,
   );
-  const result = { ...report, ...(vcr === undefined ? {} : { vcr }), targets: context.positionals };
+  const summaries = summariesOf(ran.summaries);
+  const result = {
+    ...report,
+    ...(vcr === undefined ? {} : { vcr }),
+    ...(fuzz
+      ? { fuzz: { ...(seed === undefined ? {} : { seed: Number(seed) }), runs: summaries.fuzz } }
+      : {}),
+    ...(chaos ? { chaos: { runs: summaries.chaos } } : {}),
+    targets: context.positionals,
+  };
   const outcome: CommandOutcome = { result };
-  return totals.failed === 0 && ran.status === 0
-    ? outcome
-    : {
-        ...outcome,
-        failure: new CliError("gate", "tests.failed", `${String(totals.failed)} tests failed`, {
-          details: { failures: report.failures },
-        }),
-      };
+  const found =
+    (fuzz ? violationCountOf(summaries.fuzz) : 0) + (chaos ? violationCountOf(summaries.chaos) : 0);
+  if (totals.failed === 0 && ran.status === 0 && found === 0) return outcome;
+  const message =
+    totals.failed === 0 && found > 0
+      ? `${String(found)} fuzz or chaos violations`
+      : `${String(totals.failed)} tests failed`;
+  return {
+    ...outcome,
+    failure: new CliError("gate", "tests.failed", message, {
+      details: {
+        failures: report.failures,
+        ...(found === 0 ? {} : { fuzz: summaries.fuzz, chaos: summaries.chaos }),
+      },
+    }),
+  };
 };

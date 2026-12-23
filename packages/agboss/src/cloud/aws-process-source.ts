@@ -1,0 +1,19 @@
+import { AwsCredentialSource, type ResolvedAwsAuth } from "./aws-credentials.js";
+
+/**
+ * The credential source of code that cannot read the process itself (#1625): a generated OpenAPI client, whose project may
+ * not touch `process.env`. The chain of `AwsAuth.iam()` — the process's keys, EKS Pod Identity, IRSA, the ECS task role, the
+ * EC2 instance profile, then `roleArn` assumed over them — reads the process's variables here, in the framework, and its
+ * requests go through the global `fetch` with the credential timeouts of `AwsCredentialSource`.
+ */
+export function awsCredentialSourceOf(options: {
+  readonly auth: ResolvedAwsAuth;
+  readonly region: string;
+}): AwsCredentialSource {
+  return new AwsCredentialSource({
+    auth: options.auth,
+    region: options.region,
+    environment: process.env,
+    fetch: (input, init) => fetch(input, init),
+  });
+}
