@@ -20,7 +20,7 @@ import {
   OpenRouterDriver,
   RetryPolicy,
 } from "../../../src/models/index.js";
-import { minutes, seconds } from "../../../src/units/index.js";
+import { minutes, seconds, days } from "../../../src/units/index.js";
 import { onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 
@@ -201,7 +201,7 @@ const defaults = { actions: { timeout: seconds(30) }, models: { temperature: 0, 
 @Workflow({
   name: "fast-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(FastStart)
     .toAgent(FastAgent)
     .toFinish(FastFinish)],
@@ -213,7 +213,7 @@ export class FastWorkflow {}
 @Workflow({
   name: "plain-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(PlainStart)
     .toAgent(PlainAgent)
     .toFinish(PlainFinish)],
@@ -225,7 +225,7 @@ export class PlainWorkflow {}
 @Workflow({
   name: "own-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(OwnStart)
     .toAgent(OwnAgent)
     .toFinish(OwnFinish)],
@@ -237,7 +237,7 @@ export class OwnWorkflow {}
 @Workflow({
   name: "literal-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(LiteralStart)
     .toAgent(LiteralAgent)
     .toFinish(LiteralFinish)],
@@ -270,7 +270,7 @@ export class UnlistedApplication {}
 @Workflow({
   name: "bare-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(BareStart)
     .toAgent(PlainAgent)
     .toFinish(BareFinish)],
@@ -292,7 +292,7 @@ export class BareApplication {}
 @Workflow({
   name: "no-provider-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(NopStart)
     .toAgent(FastAgent)
     .toFinish(NopFinish)],
@@ -314,7 +314,7 @@ export class NoProviderApplication {}
 @Workflow({
   name: "decision-provider-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(DecStart)
     .toAgent(LiteralAgent)
     .toFinish(DecFinish)],

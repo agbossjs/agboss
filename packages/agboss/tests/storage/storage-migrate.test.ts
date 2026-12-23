@@ -44,7 +44,11 @@ describe("#1321f: migratedDatabaseOf", () => {
       { allowLiveLeases: false },
     );
 
-    expect(run).toEqual({ backend: "fake-sql", applied: ["0001_baseline_0_1_1"] });
+    expect(run).toStrictEqual({
+      backend: "fake-sql",
+      applied: ["0001_baseline_0_1_1"],
+      dryRun: false,
+    });
     expect(migrate).toHaveBeenCalledExactlyOnceWith(
       { kind: "fake-sql", url: "fake://db" },
       { allowLiveLeases: false },

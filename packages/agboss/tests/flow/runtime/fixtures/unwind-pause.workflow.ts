@@ -101,7 +101,7 @@ export class UnwindGuestWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "unwind-guest-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(UnwindGuestWorkflowStart)
       .toAction(ReserveRoomAction)
@@ -148,7 +148,7 @@ export class SeatReservedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "unwind-paused-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(UnwindPausedWorkflowStart)
       .toAction(ReserveSeatAction)

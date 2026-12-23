@@ -48,6 +48,7 @@ const offline = (book = new ScriptBook()) => ({
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "front-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundWorkflowStart).toWorkflow(CardRefundsWorkflow).toFinish(RefundWorkflowFinish),
@@ -158,6 +159,7 @@ describe("#267 AC9: implementations in @Application({ providers })", () => {
     @Workflow({
       name: "misplaced-refunds-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(RefundWorkflowStart).toAgent(RefundClerkAgent).toFinish(RefundWorkflowFinish)],
       defaults: {
@@ -258,6 +260,7 @@ describe("#267 AC8 (PR 1 part): one interpreter belongs to one role", () => {
     @Workflow({
       name: "replies-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(RefundWorkflowStart).toAgent(RepliesAgent).toFinish(RefundWorkflowFinish)],
       defaults: {

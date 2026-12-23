@@ -32,7 +32,7 @@ import {
   Reasoning,
 } from "../../../src/models/index.js";
 import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy.js";
-import { minutes, seconds } from "../../../src/units/index.js";
+import { minutes, seconds, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "./budgets.js";
 import { oneOf } from "../../../src/flow/dto-wrappers.js";
 import { onStart, toFinish } from "./paths.js";
@@ -190,7 +190,7 @@ export class HandOverWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "eval-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskWorkflowStart)
       .toAgent(DeskAgent)

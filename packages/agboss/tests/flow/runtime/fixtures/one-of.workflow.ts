@@ -12,7 +12,7 @@ import { Application } from "../../../../src/application/application.js";
 import { onStart, toAction } from "../../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { BugDto, QuestionDto, ReportDto, TicketDto } from "./triage.workflow.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * The triage of `triage.workflow.ts` branched by `.toOneOf([…])` (#1275a): no DTO in the flow —
@@ -115,7 +115,7 @@ export class OneOfTicketStart {}
 @Workflow({
   name: "one-of-triage-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OneOfTicketStart)
       .toAction(SortAction)

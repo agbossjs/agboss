@@ -147,7 +147,9 @@ Every `@Tool` says what a repeat of its call does — the one required option `e
 A tool that says nothing is `[effect.undeclared]`, and `@Tool({ readOnly })` of 0.1.1 is gone. `agboss generate openapi`
 writes tools in exactly these three shapes: one per HTTP method, over a port split by what the method does
 ([CLI](CLI#create-and-generate-angular-like)) — a bare `POST` is `at-least-once` with its reason, never `idempotent`. The
-same option, with the same three values, is on `@Action`.
+same option, with the same three values, is on `@Action`. The client it writes reads its base URL from `<NAME>_BASE_URL`, bounds every call with
+`AbortSignal.timeout`, authenticates per operation (a bearer, basic or `apiKey` secret, an OAuth 2 client-credentials token it fetches and
+caches, or the token a `<Name>ApiTokenPort` the project implements gives) and is kept in step with its document by `--sync` (#1625).
 
 ### What a service says it does
 
@@ -258,6 +260,15 @@ export class FindMailTool {
   `sendOnce`, or any write in a `read-only` step — throws `IdempotencyError.UnprotectedWrite` before the
   service runs. `Idempotency.fenced(name, fn)` is the lightweight fence for a leaf `writes-idempotent`
   write; an `at-least-once` step is not wrapped.
+
+## `simulate(input)`: what a dry run answers (#1620)
+
+A `@Tool` or `@Action` that is not `"read-only"` may declare `simulate(input)` beside `execute`: what a dry run
+([`app.simulate`](App), [ADR-0046](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams)) answers
+instead of `execute`. It may read live (`"reads"` services) and must write nothing: `agboss check` reports a write
+in it as `[effect.simulate-writes]`, the runtime refuses it under the step's read-only guard, and its result is checked
+against `output`. A `"read-only"` step runs live in a dry run, so a `simulate()` on it is `[effect.simulate-on-read-only]`.
+`Idempotency.runOnce`, `sendOnce` and `fenced` take the same `simulate` callback.
 
 ## Names
 
@@ -706,6 +717,7 @@ instance serves every workflow of the application. `AutoApproveChannel.for(Targe
 
 <!-- snippet-context
 import { inline, Agent, Application, Injectable, Workflow, WorkflowFinish, WorkflowStart, onStart, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Integer, Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 export class RefundCardInputDto {
   @Text() orderId!: string;
@@ -730,7 +742,7 @@ export class RefundWorkflowFinish {}
 @Workflow({
   name: "refund-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(RefundWorkflowStart).toAgent(RefundAgent).toFinish(RefundWorkflowFinish)],
   providers: [SlackService],
 })
@@ -885,3 +897,9 @@ In a workflow test the tool's dependencies are replaced with `mockService(Servic
 `app.runTool(CountIssues, input)` runs the tool alone with the app's real (or mocked)
 dependencies, in an execution of its own (its `ExecutionContext` reads `step.callId`
 `"tool-slice"`) ([Testing](Testing)).
+
+#### MCP facade tools in a dry run (#1708)
+
+With no `mocks.mcp["<server>__<tool>"]`, a dry run answers a facade tool from the `outputSchema` the server listed
+(deterministic, checked by the facade's own output); a tool with no `outputSchema` is refused, and says so. See
+[ADR-0046](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams).

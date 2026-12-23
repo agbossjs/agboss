@@ -24,6 +24,7 @@ import { onStart } from "../helpers/flow.js";
 import { DEFAULTS, MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js";
 import { ContactPiiPolicy } from "../pii/pii.fixture.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
+import { days } from "../../src/units/index.js";
 
 /** What the judge's model is asked: it answers `PASS…` or `FAIL…`. */
 @Judge({
@@ -66,6 +67,7 @@ export class AuditFinish {}
 @Workflow({
   name: "audit-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(AuditStart).toAgent(AuditWriter).toFinish(AuditFinish)],
   defaults: DEFAULTS,

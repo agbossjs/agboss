@@ -63,13 +63,14 @@ import { Workflow, onAgent, onStart } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { CodeDto, CoderAgent, PullRequestWorkflowFinish, ReviewDto, ReviewerAgent, TaskWorkflowStart } from "./agents.js";
 import { ReviewGateRouter } from "./review-gate.router.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts
 @Workflow({
   name: "review-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskWorkflowStart)
       .toAgent(CoderAgent),
@@ -230,13 +231,14 @@ import { toAgent, toAction, Ttl } from "@agboss/core";
 import { Workflow, onAction, onStart, toFinish } from "@agboss/core";
 import { ApprovalAgent, ApprovalDto, ChargeCardAction, ChargeResultDto, ChargedWorkflowFinish, CreditService, CreditServiceUnavailableError, OrderDto, OrderHeldWorkflowFinish, OrderWorkflowStart } from "./credit.parts.js";
 import { CreditLimitRouter } from "./credit-limit.router.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts file=credit.workflow.ts
 @Workflow({
   name: "credit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OrderWorkflowStart)
       .toRouter(CreditLimitRouter)
@@ -373,6 +375,7 @@ In a workflow test a router answers by script — `routeTo(Target)` — or by a 
 <!--
 ```ts file=desk.workflow.ts
 import { inline, Agent, DecidedBy, Router, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toFinish, toRouter, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 @WorkflowStart({ name: "desk-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class DeskStart {}
@@ -387,7 +390,7 @@ export class DeskRouter {}
 @Workflow({
   name: "desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskStart)
       .toRouter(DeskRouter)

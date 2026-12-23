@@ -9,7 +9,7 @@ import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { hours, seconds } from "../../../src/units/index.js";
+import { hours, seconds, days } from "../../../src/units/index.js";
 import { OfferDraftDto } from "../fixtures/dtos.js";
 import { DraftKitWorkflowFinish, SecondKitWorkflowStart } from "../fixtures/kit.fixture.js";
 import { onAction, onRouter, onStart, toAgent, toFinish } from "../fixtures/paths.js";
@@ -63,6 +63,7 @@ const cyclesOf = (name: string, flow: unknown) => {
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: flow as never,
   })

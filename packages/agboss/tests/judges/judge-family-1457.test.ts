@@ -26,7 +26,7 @@ import {
   type ModelProviderHandler,
   type ModelProviderResponse,
 } from "../../src/models/index.js";
-import { minutes, seconds } from "../../src/units/index.js";
+import { minutes, seconds, days } from "../../src/units/index.js";
 import {
   FamilyReply,
   FamilyTaskStart,
@@ -239,6 +239,7 @@ describe("#1457 the agents of a graph and the retries message", () => {
       @Workflow({
         name: "retry-message-workflow",
         version: "1.0.0",
+        runTtl: days(7),
         historyTtl: Ttl.Forever,
         flow: [
           onStart(FamilyTaskStart)

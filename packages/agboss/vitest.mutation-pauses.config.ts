@@ -15,7 +15,7 @@ export default defineConfig({
       "tests/infrastructure/store-conformance.in-memory.test.ts",
       "tests/infrastructure/pause-key-of-columns.test.ts",
       "tests/infrastructure/{instants,pause-poll-transitions,pause-rules-units,pause-limits-stored,pause-mailboxes-units,pause-transitions-units,pause-reassign-transition-units,pause-store-units,pause-copies-units,pause-instants-refusal,pause-mailbox-store-units,recovery-log-repair,orphan-pauses,orphan-wakes,pause-record-kind,stored-pause-reading,recovery-wake-order}.test.ts",
-      "tests/app/pause-{closed-error,decide-stale,expiry-*,extension,limits-stored,set-timeout,reassign-moved-extension,reassign-targets,reassignment*,reminders,working-time}.test.ts",
+      "tests/app/pause-{closed-error,decide-stale,expiry-*,extension,limits-stored,set-timeout,reassign-moved-extension,reassign-names-units,reassign-targets,reassignment*,reminders,working-time}.test.ts",
       "tests/app/{tree-end-pauses,tree-end-pauses-units,list-pauses,pause-answer-log,pause-dates-public}.test.ts",
       "tests/metrics/pause-metrics.test.ts",
       // #1520: whose answer asks permitAnswer (answer-permit.ts's isPersonsAnswer)

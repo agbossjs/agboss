@@ -10,6 +10,7 @@ import { KitWorkflowStart } from "../fixtures/kit.fixture.js";
 import { OfferWorkflow } from "../fixtures/offer.fixture.js";
 import { onStart } from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** Answer tools of agents with `output` (#272 S6): their names and the model's tool calling. */
 
@@ -41,6 +42,7 @@ class LongWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "long-answer-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KitWorkflowStart).toAgent(LongAnswerAgent).toFinish(LongWorkflowFinish)],
 })

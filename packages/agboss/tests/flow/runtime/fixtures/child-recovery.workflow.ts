@@ -21,6 +21,7 @@ import {
 } from "./fan-out.workflow.js";
 import { RecoverableItemAction } from "./launch-recovery.workflow.js";
 import { ChildEventLog } from "./children.workflow.js";
+import { days } from "../../../../src/units/index.js";
 
 /**
  * #263 S24 (#265): a child interrupted by its instance's stop — the item "hold" waits inside its
@@ -45,7 +46,7 @@ export class HoldCheckedWorkflowFinish {}
 @Workflow({
   name: "hold-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HoldCheckWorkflowStart)
       .toAction(RecoverableItemAction)
@@ -64,7 +65,7 @@ export class HoldItemsWorkflowStart {}
 @Workflow({
   name: "hold-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HoldItemsWorkflowStart)
       .forEachItem(toWorkflow(HoldCheckWorkflow), { takeFirst: 10 })

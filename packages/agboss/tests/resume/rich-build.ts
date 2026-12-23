@@ -262,6 +262,7 @@ class AlphaFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "rich-split-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SplitStart)
@@ -385,6 +386,7 @@ class ChildFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "rich-child-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChildStart).toAgent(ClerkAgent).toFinish(ChildFinish)],
 })
@@ -412,6 +414,7 @@ class OwnTranscriber extends FileTranscriber {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "rich-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   executionLimits: { maxDepth: 3 },
   flow: [

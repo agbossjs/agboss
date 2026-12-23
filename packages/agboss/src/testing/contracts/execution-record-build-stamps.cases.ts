@@ -83,6 +83,30 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
+    name: "forgetExecutionBuilds removes the build identity of the trees named, and of no other (#1661)",
+    run: async ({ first, second }) => {
+      const build = ref("build-1", "snap-a", 1);
+      for (const rootExecutionId of ["run-1", "run-2"])
+        await first.builds.stampExecution({
+          tenantId: "default",
+          rootExecutionId,
+          application: APP,
+          build,
+        });
+
+      const removed = await second.builds.forgetExecutionBuilds([
+        { tenantId: "default", rootExecutionId: "run-1" },
+        { tenantId: "other-tenant", rootExecutionId: "run-2" },
+        { tenantId: "default", rootExecutionId: "never-stamped" },
+      ]);
+
+      expect(removed).toBe(1);
+      expect(await first.builds.executionBuild("default", "run-1")).toBeUndefined();
+      expect((await first.builds.executionBuild("default", "run-2"))?.latest).toEqual(build);
+      expect(await second.builds.forgetExecutionBuilds([])).toBe(0);
+    },
+  },
+  {
     name: "the resting roots on a snapshot no build alive has, or above the highest live rank, are listed page by page; ended ones are not",
     run: async ({ first, second }) => {
       await rootOf(first, "run-a", ExecutionRecordStatus.Paused);

@@ -5,7 +5,7 @@ import type { Milliseconds } from "../../units/index.js";
 import { ModelCallError, type CircuitBreaker } from "../circuit-breaker.js";
 import { ModelFailure } from "../model-failure.js";
 import { delayBefore, isRetried, longestWaitOf, type RetryPolicy } from "../retry-policy.js";
-import { attemptOnce, type Attempt, type AttemptCarrier } from "./model-call.js";
+import { attemptOnce, UnpreparedAttempt, type Attempt, type AttemptCarrier } from "./model-call.js";
 import type { ProviderGate } from "./provider-gate.js";
 
 /**
@@ -51,14 +51,16 @@ const circuitOpenError = (provider: string): ModelCallError =>
     message: `${provider} is failing; calls are paused`,
   });
 
+/** An attempt that was made and is no refusal of the request itself: answered, or thrown. */
+type Tried<T> = Exclude<Attempt<T>, { readonly kind: "rejected" }>;
+
 /** How long to wait before the next attempt; `undefined` = stop (not retried, or Retry-After too long). */
 function waitBefore<T>(
-  attempt: Attempt<T>,
+  attempt: Tried<T>,
   tries: number,
   options: ResilienceOptions,
 ): number | undefined {
-  const failure = attempt.failure;
-  if (failure === undefined || !isRetried(options.retryPolicy, failure, tries)) return undefined;
+  if (!isRetried(options.retryPolicy, attempt.failure, tries)) return undefined;
   const planned = delayBefore(options.retryPolicy, tries, options.random ?? Math.random);
   const retryAfter = attempt.retryAfter;
   if (retryAfter === undefined) return planned;
@@ -69,7 +71,7 @@ function waitBefore<T>(
 
 /** A 429 pauses the provider's whole queue for `Retry-After`, else the retry policy's next delay. */
 async function slowDownOn429<T>(
-  attempt: Attempt<T>,
+  attempt: Tried<T>,
   tries: number,
   options: ResilienceOptions,
 ): Promise<void> {
@@ -79,17 +81,14 @@ async function slowDownOn429<T>(
   await options.gate.slowDown(waitOf(pause));
 }
 
-/** What an attempt's end means: the answer to give, the error to throw, or a wait and a retry. */
-type AttemptOutcome<T> =
-  | { readonly kind: "answer"; readonly answer: T }
-  | { readonly kind: "failed"; readonly error: unknown }
-  | { readonly kind: "retry"; readonly wait: number };
+/** What an attempt's end means: the answer to give, or a wait and a retry (a failure for good is thrown). */
+type AttemptOutcome<T> = { readonly answer: T } | { readonly wait: number };
 
 /** An attempt that failed for good: the error it threw, or the failed answer as it is. */
-const endedWith = <T>(attempt: Attempt<T>): AttemptOutcome<T> =>
-  attempt.kind === "threw"
-    ? { kind: "failed", error: attempt.error }
-    : { kind: "answer", answer: attempt.answer };
+function endedWith<T>(attempt: Tried<T>): AttemptOutcome<T> {
+  if (attempt.kind === "threw") throw attempt.error;
+  return { answer: attempt.answer };
+}
 
 /**
  * What an answer that is no failure tells the breaker: a success — unless it is an error answer
@@ -112,11 +111,11 @@ async function outcomeOf<T>(
   options: ResilienceOptions,
   carrier: AttemptCarrier<T>,
 ): Promise<AttemptOutcome<T>> {
-  if (attempt.kind === "threw" && attempt.isRejected === true)
-    return { kind: "failed", error: attempt.error };
+  // a request the provider refused itself: thrown as it is, never retried, the breaker not told
+  if (attempt.kind === "rejected") throw attempt.error;
   if (attempt.kind === "answered" && attempt.failure === undefined) {
     await tellBreakerOfAnswer(attempt, options);
-    return { kind: "answer", answer: attempt.answer };
+    return { answer: attempt.answer };
   }
   await slowDownOn429(attempt, tries, options);
   const wait = waitBefore(attempt, tries, options);
@@ -125,7 +124,7 @@ async function outcomeOf<T>(
     return endedWith(attempt);
   }
   if (attempt.kind === "answered") await carrier.drop(attempt.answer);
-  return { kind: "retry", wait };
+  return { wait };
 }
 
 /** One call through its carrier: open breaker → `model.circuit-open`, else attempts until an end. */
@@ -142,12 +141,25 @@ export async function runModelCall<T>(
     clock,
   };
   // open, or half-open with every probe taken: the call is refused
-  if ((await options.breaker?.admit()) === "refused") throw circuitOpenError(options.provider);
+  const admission = await options.breaker?.admit();
+  if (admission === "refused") throw circuitOpenError(options.provider);
+  // the breaker of a half-open probe: the one told when no attempt could be made
+  const probed = admission === "probe" ? options.breaker : undefined;
   for (let tries = 1; ; tries++) {
-    const attempt = await modelCalls.run(true, () => attemptOnce(carrier, limits, caller));
+    const attempt = await modelCalls
+      .run(true, () => attemptOnce(carrier, limits, caller))
+      .catch(async (error: unknown) => {
+        if (!(error instanceof UnpreparedAttempt)) throw error;
+        // No attempt reached the provider. Outside a probe that counts for nothing: the failure is the
+        // credential service's, and the call fails over. A half-open probe is settled as a failure,
+        // which opens the breaker again: a probe that could not be sent cannot show the provider is
+        // back, and giving its slot back would admit more probes than `halfOpenProbes`. A caller that
+        // left while it was readied tells the breaker nothing, as a cancel during the send does.
+        if (!error.isCancelled) await probed?.recordFailure();
+        throw error.cause;
+      });
     const outcome = await outcomeOf(attempt, tries, options, carrier);
-    if (outcome.kind === "answer") return outcome.answer;
-    if (outcome.kind === "failed") throw outcome.error;
+    if (!("wait" in outcome)) return outcome.answer;
     await clock.sleep(waitOf(outcome.wait));
   }
 }

@@ -8,21 +8,22 @@ import { declarationOf } from "../flow/decorators/declaration.js";
 import { containerProvidersOf } from "../models/resolution.js";
 import * as P from "./effective-options.js";
 import { rememberProfileEnv } from "./env-overrides.js";
-import type { Milliseconds } from "../units/index.js";
+import type { Milliseconds, Ttl } from "../units/index.js";
 import { limitFieldsOf } from "./limit-fields.js";
 import { childFieldsOf, type ChildFields } from "./child-fields.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { requireApplication, type ApplicationOptions } from "./application.js";
 import type { BudgetOverlays, OverlaidBudgets } from "../budgets/budget-overlay.js";
 import { applicationRuleViolations, budgetsOfApplication } from "./application-rules.js";
-import { carrierRuleViolations } from "./carrier-rules.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { RuleViolation } from "../graph/rule-error.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
+import type { ExecutionStreamRetention } from "./retention-stream.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
-import { idempotencyKeyViolations, keyFieldsOf } from "./assembled-keys.js";
+import { assembledRuleViolations } from "./assembled-rules.js";
+import { keyFieldsOf } from "./assembled-keys.js";
 import { storageFieldsOf, type StorageFields } from "../storage/storage-fields.js";
 import { crossWorkflowViolations } from "./workflow-rules.js";
 import { throwIfAny } from "./application-errors.js";
@@ -82,6 +83,14 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly idleThreadTtl?: Milliseconds | undefined;
   /** How long an ended execution record keeps its uncompacted payloads (`retention.fullPayloadGraceWindow`, #865); unset = kept. */
   readonly fullPayloadGraceWindow?: Milliseconds | undefined;
+  /** `retention.runTtl` (#1661): the run TTL of a workflow with no `@Memory` that sets none; unset = none given. */
+  readonly runTtl?: Milliseconds | Ttl | undefined;
+  /** `retention.sweepBudgetPerTick` (#1661): how long one look of the retention sweep may keep draining. */
+  readonly sweepBudgetPerTick: Milliseconds;
+  /** How long an ended tree's execution stream stays readable (`retention.executionStream`, #1613); unset = not recorded. */
+  readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
+  /** The ring buffer of a tree's execution stream (`retention.maxStreamEventsPerTree`, #1613). */
+  readonly maxStreamEventsPerTree: number;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */
@@ -218,17 +227,13 @@ export async function applicationOf(
   const all = withChildWorkflows(options.workflows);
   const modules = [applicationModule(options, budgetOverlays), ...workflowModules(all)];
   const workflows = all.filter(isWorkflowClass);
-  const built = await assembleWorkflows(workflows, modules, assembly, { ...applied, application });
-  const { assembled, errors } = built;
+  const { assembled, errors } = await assembleWorkflows(workflows, modules, assembly, {
+    ...applied,
+    application,
+  });
   if (errors.length === 0) P.checkAppliedProfiles(applied, assembled);
-  const keys = idempotencyKeyViolations(
-    options,
-    assembled,
-    assembly.withoutIdempotencyKeys === true,
-  );
-  // its A2A contracts and the files where every instance reads them (#859, #1320), as the profiles leave them
-  const files = carrierRuleViolations(options, applied.componentOptions, assembly);
-  throwIfAny([...own, ...crossWorkflowViolations(assembled), ...keys, ...files], errors);
+  const rules = assembledRuleViolations(options, applied.componentOptions, assembled, assembly);
+  throwIfAny([...own, ...crossWorkflowViolations(assembled), ...rules], errors);
   const result: AssembledApplication = {
     application,
     name: options.name,

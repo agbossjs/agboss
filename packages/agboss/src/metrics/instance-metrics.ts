@@ -13,7 +13,9 @@ import type { ChildExecutionQueueRepository } from "../infrastructure/child-exec
 import type { Clock } from "../infrastructure/clock.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { frameworkPackageJson } from "../package-json.js";
+import { versionOf } from "./framework-version.js";
+import { claimCodecsOf } from "../infrastructure/root-claim.js";
+import { rootGaugesOf, type RootQueueGaugeSources } from "./root-queue-gauges.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "../pause/pause-tally.js";
 import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/build-status.js";
@@ -24,6 +26,12 @@ import { executionMetersOn } from "./execution-figures.js";
 import type { ExpectationRecorderParts } from "../application/expectation-reservoir.js";
 import { HeldLeaseTally } from "./held-lease-tally.js";
 import { heldGaugesOf } from "./held-metrics.js";
+import type { CallMeters } from "./call-meters.js";
+import type { ChannelInboundReport } from "./channel-metrics.js";
+import { channelInboundOn } from "./channel-meters.js";
+import { modelGaugesOf, type BreakerReading } from "./model-gauges.js";
+import { countUsageOfCurrentStep, modelMetersOn } from "./model-metrics.js";
+import { ragMetersOn } from "./rag-metrics.js";
 
 /**
  * An application instance's metrics (#485), on the `Meter` of the `meterProvider` given to
@@ -40,6 +48,10 @@ export const METER_NAME = "@agboss/core";
 export interface MetricSources {
   readonly meterProvider: MeterProvider;
   readonly queue: ChildExecutionQueueRepository;
+  /** The root queue (#1614): its queued roots and the longest wait are gauges. */
+  readonly rootQueue: RootQueueGaugeSources["rootQueue"];
+  /** The instance's payload codec (#1689): the queued roots it passes over for want of a decoder are a gauge. */
+  readonly payloadCodec?: Parameters<typeof claimCodecsOf>[0];
   /** The pause store: its mailboxes are counted at collection (#943). */
   readonly pauses: Pick<PausedExecutionRepository, "countNotices">;
   /** The lease store: the trees the framework holds are counted at collection (#1458). */
@@ -50,6 +62,20 @@ export interface MetricSources {
   readonly stepSlots?: StepCapacity | undefined;
   /** The build the instance runs (#1461); none = an unattested one. */
   readonly build?: StartedBuild | undefined;
+  /** What the provider, RAG and channel metrics are bounded by and read (#1612); absent: none declared. */
+  readonly declared?: DeclaredForMetrics | undefined;
+}
+
+/** What the application declares that the provider and channel metrics are bounded by or read (#1612). */
+export interface DeclaredForMetrics {
+  /** Its models: primary, fallback and those of the active profile; any other string is `other`. */
+  readonly models: ReadonlySet<string>;
+  /** Its `@Channel` names: any other inbound channel is `unknown`. */
+  readonly channels: ReadonlySet<string>;
+  /** Its providers' breakers, read from the shared store at collection. */
+  readonly breakers: readonly BreakerReading[];
+  /** The calls waiting in each provider's queue now. */
+  readonly waiting: () => ReadonlyMap<string, number>;
 }
 
 /** The labels of the build gauge: the build's id, whether it is attested and — when it is not — why. */
@@ -72,15 +98,6 @@ function buildGaugeOf(meter: Meter, sources: MetricSources): Registration {
   return { callback, observables: [gauge] };
 }
 
-const versionOf = (): string => {
-  const parsed = frameworkPackageJson();
-  const version =
-    typeof parsed === "object" && parsed !== null && "version" in parsed
-      ? parsed.version
-      : undefined;
-  return typeof version === "string" ? version : "unknown";
-};
-
 const gaugeOf = (meter: Meter, spec: MetricSpec): ObservableGauge =>
   meter.createObservableGauge(spec.name, { unit: spec.unit, description: spec.description });
 
@@ -94,7 +111,7 @@ interface Registration {
 function clusterGaugesOf(meter: Meter, sources: MetricSources): Registration {
   const queued = gaugeOf(meter, METRICS.childrenQueued);
   const running = gaugeOf(meter, METRICS.childrenRunning);
-  const oldest = gaugeOf(meter, METRICS.oldestQueued);
+  const oldest = gaugeOf(meter, METRICS.childrenOldestQueued);
   let isFailing = false;
   const callback: BatchObservableCallback = async (result) => {
     try {
@@ -181,6 +198,10 @@ export class InstanceMetrics {
   readonly resumeSkippedNewerFormat: Counter;
   /** Where an ended execution's figures and a soft-limit breach are recorded (#1550). */
   readonly executionMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
+  /** What the model, RAG and rerank code reports to (#1612). */
+  readonly callMeters: CallMeters;
+  /** Records an inbound event of a channel (#1612). */
+  readonly channelInbound: (report: ChannelInboundReport) => void;
   /** Where what the hold policy did on its own is counted (#1552). */
   readonly holdPolicyActions: Counter;
   readonly #meter: Meter;
@@ -188,7 +209,15 @@ export class InstanceMetrics {
 
   constructor(sources: MetricSources) {
     this.#meter = sources.meterProvider.getMeter(METER_NAME, versionOf());
-    this.observer = metricsObserverOf(this.#meter);
+    const models = modelMetersOn(this.#meter, sources.log, sources.declared?.models ?? new Set());
+    this.callMeters = { models, rag: ragMetersOn(this.#meter, sources.log), clock: sources.clock };
+    this.channelInbound = channelInboundOn(
+      this.#meter,
+      sources.log,
+      sources.declared?.channels ?? new Set(),
+    );
+    countUsageOfCurrentStep();
+    this.observer = metricsObserverOf(this.#meter, models);
     this.executionMeters = executionMetersOn(this.#meter, sources.log);
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
     this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
@@ -197,10 +226,19 @@ export class InstanceMetrics {
     this.pauses = pauseTallyOn(this.#meter, sources.log);
     this.#registrations = [
       clusterGaugesOf(this.#meter, sources),
+      rootGaugesOf(this.#meter, {
+        ...sources,
+        codecs: () => claimCodecsOf(sources.payloadCodec, sources.clock),
+      }),
       noticeGaugesOf(this.#meter, sources),
       heldGaugesOf(this.#meter, sources),
       buildGaugeOf(this.#meter, sources),
       instanceGaugesOf(this.#meter, sources, this.heldLeases),
+      ...modelGaugesOf(this.#meter, {
+        waiting: sources.declared?.waiting ?? (() => new Map()),
+        breakers: sources.declared?.breakers ?? [],
+        log: sources.log,
+      }),
     ];
     for (const { callback, observables } of this.#registrations)
       this.#meter.addBatchObservableCallback(callback, observables);

@@ -5,10 +5,10 @@ import {
 } from "../../../infrastructure/a2a-task.repository.js";
 import { seconds } from "../../../units/index.js";
 import type { FaultCluster } from "../cluster.js";
-import { HoldPhase } from "../hold-points.js";
-import { OperationPhase } from "../operation-history.js";
+import { HoldPhase } from "../../holds/hold-points.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import type { FaultPod } from "../pod.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import {
   a2aCall,
   a2aCallInFlight,
@@ -21,7 +21,8 @@ import {
 } from "./a2a-kit.js";
 import { FaultStepPoint } from "../fixture/pod-link.js";
 import { eventsOf, expectThat, heldAt, holdStore, release } from "./kit.js";
-import { pauseStateOn } from "./pause-kit.js";
+import { holdAcquires } from "./s18-leases.js";
+import { openedNoticeDelivered, pauseStateOn } from "./pause-kit.js";
 
 /**
  * What scenario 18 (#811 AC4) is written with: a task resting at its order's approval, the race of
@@ -50,7 +51,8 @@ export const movedBy = (
  * a pass announces its rest (`INPUT_REQUIRED`) before it lets go of the tree's lease (#901), so a
  * follow-up sent on that read could be taken by the first pass's drain, not by its own resume
  * (#980: how long the window lasts is the machine's load). The release is held when it comes and
- * let go once the rest is read: the follow-up finds the tree free, on any machine.
+ * let go once the rest is read: the follow-up finds the tree free, on any machine. The pause's
+ * `opened` notice is delivered too (#1688): no read of the pause but the follow-up's is left.
  */
 export async function pausedTask(
   cluster: FaultCluster,
@@ -78,28 +80,9 @@ export async function pausedTask(
     (answer) => answer.state === A2ATaskState.InputRequired,
   );
   await release(a, await heldAt(cluster, a, StoreHoldPoint.LeaseRelease, taskId));
+  // #1688: the delivery of its `opened` notice reads the pause by id, the read 18b holds
+  await openedNoticeDelivered(cluster, a, taskId);
   return taskId;
-}
-
-/** Holds every `lease.acquire` of `key` on `pods`; the returned function disarms and releases only those holds. */
-async function holdAcquires(
-  cluster: FaultCluster,
-  pods: readonly FaultPod[],
-  key: string,
-): Promise<() => Promise<void>> {
-  const arms = await Promise.all(
-    pods.map(async (pod) => ({
-      pod,
-      armId: String(await holdStore(pod, StoreHoldPoint.LeaseAcquire, key, { times: 1000 })),
-    })),
-  );
-  return async () => {
-    for (const { pod, armId } of arms) {
-      await pod.command({ op: "disarm", armId });
-      for (const held of eventsOf(cluster, "held", pod).filter((event) => event.armId === armId))
-        await release(pod, held);
-    }
-  };
 }
 
 /** The race set up: a's follow-up held at `point` (`phase`), the task and the follow-up. */

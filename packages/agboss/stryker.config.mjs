@@ -2,6 +2,7 @@ import process from "node:process";
 import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
+import * as dryRun from "../../scripts/stryker-ranges-dry-run.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
@@ -9,6 +10,7 @@ import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
+import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -74,6 +76,8 @@ export const SHARDS = {
   resume: ranges.resumeShard(),
   // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
   "effect-guard": ranges.effectGuardShard(),
+  // #1620: a dry run answers every write instead of making it; the seam list that fails closed
+  "dry-run": dryRun.dryRunShard(),
   // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
   // hydration), the DTOs, the flow's worst-case bounds
   "scope-runtime": language.scopeRuntimeShard(),
@@ -94,6 +98,37 @@ export const SHARDS = {
   "fence-tree": ranges.fenceTreeShard(),
   "fence-workers": ranges.fenceWorkersShard(),
   "fence-config": ranges.fenceConfigShard(),
+  // #1610: the structured log — the pipeline that stamps, masks and orders an entry, the step logger, the JSON line, the OTel bridge
+  logging: {
+    configFile: "vitest.mutation-logging.config.ts",
+    mutate: [
+      "src/logging/{log-pipeline,call-site,log-payload,step-logger,json-logger,otel-logs}.ts",
+      "src/pii/masked-logger.ts",
+      "src/pii/detector-timeout.ts",
+    ],
+  },
+  // #1611: the W3C trace context across hops — the strict reader, where a pass's trace begins (a caller's, a queued child's, a resume's, a takeover's) and the links it carries
+  tracing: {
+    configFile: "vitest.mutation-tracing.config.ts",
+    mutate: [
+      "src/tracing/{w3c-trace-context,trace-origin,frame-trace-of,pause-links,takeover-link,queued-child-link}.ts",
+      "src/mesh/inbound-trace.ts",
+    ],
+  },
+  // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
+  "execution-stream": {
+    configFile: "vitest.mutation-execution-stream.config.ts",
+    mutate: [
+      "src/infrastructure/{execution-stream.repository,sqlite/sqlite-execution-stream.repository,sqlite/sqlite-execution-stream-rows}.ts",
+      "src/app/{watch-execution,execution-stream-view,stream-recorder,stream-recording,stream-observer}.ts",
+      "src/infrastructure/retention-streams.ts",
+      "src/application/stream-recording-setup.ts",
+      "src/application/retention-stream.ts",
+      "src/application/instance-watch.ts",
+      "src/run/stream/{stream-observability-masker,stream-mask-window}.ts",
+      "src/http/{execution-sse-frames,execution-sse-serve}.ts",
+    ],
+  },
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
   "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),
@@ -125,6 +160,8 @@ export const SHARDS = {
   "assembly-bounds": ranges.assemblyBoundsShard(),
   // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones
   erasure: ranges.erasureShard(),
+  // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
+  "storage-compression": compression.storageCompressionShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
@@ -133,13 +170,68 @@ export const SHARDS = {
   expectations: expectations.expectationsShard(),
   // #1517: the native Anthropic driver: the wire, the stream, the cache planner, the usage it counts
   anthropic: models.anthropicShard(),
+  // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
+  "cloud-auth": models.cloudAuthShard(),
+  "models-bedrock": models.bedrockShard(),
+  "models-azure": models.azureShard(),
+  // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
+  "model-calls": models.modelCallsShard(),
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
   steer: ranges.steerShard(),
+  // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
+  "root-queue": ranges.rootQueueShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {
     configFile: "vitest.mutation-shadow.config.ts",
-    mutate: ["src/eval/shadow/*.ts"],
+    mutate: [
+      "src/eval/shadow/*.ts",
+      // the record of the calls a replay serves: an action visit's and an A2A client's call's (#1586)
+      "src/flow/runtime/runners/action-record.ts",
+      "src/a2a/client/a2a-call-record.ts",
+    ],
+  },
+  // #1612: the provider, RAG and channel metrics — what a call, a retrieval, a rerank and a delivery tell the meters,
+  // the `model` label's bound, the breaker's state set and the call's outcome read from its failure
+  metrics: {
+    configFile: "vitest.mutation-metrics.config.ts",
+    mutate: [
+      "src/metrics/model-metrics.ts",
+      "src/metrics/model-gauges.ts",
+      "src/metrics/rag-metrics.ts",
+      "src/metrics/channel-meters.ts",
+      "src/metrics/channel-metrics.ts",
+      "src/metrics/guarded-metric.ts",
+      "src/models/calls/call-outcome.ts",
+      "src/models/calls/metered-call.ts",
+      "src/models/calls/operation-scope.ts",
+      "src/metrics/delivery-timing.ts",
+      "src/rag/metered-retrieval.ts",
+    ],
+  },
+  // #1703: decision feature sets — what a feature's version is made of, the set's, a pick, the xor of questions and features,
+  // the answers kept with their versions, a workflow's sets checked: a mutant no test kills is a changed feature that keeps
+  // its version (a stale build or recording taken as current) or a version that moves with a group; the cassette's check
+  // of what changed since it was recorded (vcr-feature-check) is in it
+  features: {
+    configFile: "vitest.mutation-features.config.ts",
+    mutate: [
+      "src/llm/features/*.ts",
+      "src/components/feature-sets.ts",
+      "src/testing/vcr-feature-check.ts",
+    ],
+  },
+  // #1623: the $0 path fuzzer — the seeded generator, the DTO values, the regex sampler, the path's orders and drivers,
+  // the edges it reads, the undo checks: a mutant no test kills is a search that passes what it never explored
+  fuzz: {
+    configFile: "vitest.mutation-fuzz.config.ts",
+    mutate: ["src/testing/fuzz/*.ts"],
+  },
+  // #1623: the crash-recovery helper — the seams it intercepts and counts, the gate that holds the primary, the
+  // takeover's choreography and the invariants it checks: a mutant no test kills is a duplicate effect that passes
+  chaos: {
+    configFile: "vitest.mutation-chaos.config.ts",
+    mutate: ["src/testing/chaos/*.ts"],
   },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),

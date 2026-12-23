@@ -63,6 +63,14 @@ export class DeskApplication {}
   the database (table `execution_history` on SQLite); a store of your own `extends
   ExecutionHistoryRepository` ([Several instances → Your own implementation](Several-instances#your-own-implementation)).
 
+## Its size (#1689)
+
+The history record is stored as it is: it is **not compressed** (`@DatabaseStorage({ compression })` compresses checkpoints and the
+payloads of queued roots, not this table) — compressing it would put a read-merge-write loop on the path that anonymises an actor, and
+that is not worth the risk in 0.1.4. Two tools keep it small: `historyTtl` (and `retention.executionRecords`), which says how long a
+record is kept, and `{ observability: "summary" }` on a heavy DTO field, which keeps a summary of it in place of the value, so a megabyte
+series never reaches this table.
+
 ## What a record holds: `ExecutionHistoryRecord`
 
 The execution's `ExecutionRecord` — what `app.execute(…, { record: true })` returns — with who and
@@ -77,19 +85,40 @@ what it was:
 | `status` | `ExecutionHistoryStatus`: `running` (the header), `paused`, `finished`, `failed`, `stopped`, `cancelled` |
 | `feedback` | what people said of it (#1030): `ExecutionFeedbackEntry` — `recordedAt`, `score` (-1 to 1), `kind`, `tags`, `comment?`, `outcome?`; written only by `app.recordFeedback`, and a `save` keeps it |
 | `anomalies` | its anomaly marks (`ExecutionAnomalyMark`: `code`, `markedAt`), written by `markAnomaly` (`agboss eval score-traces --mark-anomalies` is one writer): a payload compaction leaves a marked record whole; a `save` keeps them |
-| `payloadCompacted?` | `true` once a payload compaction stripped it (#865): the header, `path`, `spend`, errors, `finish`, `feedback` and `anomalies` stay; its `input`, `output`, `scope`, `steps`, `toolCalls`, `retrievals`, `children`, `pauses`, `compensations`, `contexts`, `auditLog` and `outboundCalls` are gone |
+| `payloadCompacted?` | `true` once a payload compaction stripped it (#865): the header, `path`, `spend`, errors, `finish`, `feedback` and `anomalies` stay; its `input`, `output`, `scope`, `steps`, `toolCalls`, `retrievals`, `actionCalls`, `a2aCalls`, `fileTranscripts`, `children`, `pauses`, `compensations`, `contexts`, `auditLog` and `outboundCalls` are gone |
 | `startedAt`, `endedAt?` | ISO 8601 on the application's `Clock`; `endedAt` once it ended |
 | `start`, `input` | its start (`ComponentRecord`) and the start's input |
 | `finish?`, `output?` | its finish and output, when it finished |
 | `contexts` | `ExecutionContextRecord`: its `tenant` and `execution` values |
 | `error?` | the `ErrorRecord` that failed or cancelled it |
 | `auditLog?` | its tree's rows of the audit log when it was saved (#501): who took its lease over, which of its steps were handed over ([Several instances → The audit log](Several-instances#the-audit-log-501)); none in a record saved before #501 |
+| `actionCalls?`, `a2aCalls?`, `fileTranscripts?` | what a shadow replay serves (#1586): one `ActionCallRecord` per visit of the root's own actions (the fields it read as `input`, the checked `output` — absent for a void action and a failed visit —, the chosen class as `variant` for a `oneOf` output, `status` `succeeded`, `failed` or `timed-out`, the `error`, the times); one `A2ACallRecord` per `execute`, `send`, `reply`, `getTask`, `cancel` and `agentCard` a step's code made on an `@A2AAgent` (its `agent`, `operation`, `input`, `output`, `status`, `error`) — the settled answer, where `outboundCalls` keeps only the accepted send; and the transcriptions of the files its models were given (`fileTranscripts`, by cache key, only when a file was transcribed). A child's record has the same fields and, besides, its own `scope` and `outdatedValues`. All masked per execution (a child by its own chain, #1150), a `FileDto` inside them reduced to its metadata, never its bytes; none in a record 0.1.3 saved (`agboss eval shadow-replay` then reads the root's actions from its `scope`, by name alone, and a child's or an A2A call is a miss) |
 | `outboundCalls?` | every call its tree made that left the system (#505), in the order recorded — `OutboundCallRecord`, masked when it was written ([Several instances → Calls that leave the system](Several-instances#calls-that-leave-the-system-505)); none in a record saved before #505 |
 | `path`, `scope`, `outdatedValues`, `lastError?`, `spend`, `children`, `pauses`, `compensations`, `toolCalls`, `steps`, `origin?` | its `ExecutionRecord` ([App → The result](App#the-result--executionoutput)): who answered each pause, its tool calls and step records (#395), where a trusted mesh request came from (#398); `compensations` lists every undo action of the root that ran — its automatic undo too, whichever instance or pass ran it (its own failing pass, a cancel seen at rest, a takeover mid-undo), as its `onExecutionError` does (#484, #635); a child's own undo is in that child's record |
 
 **Masked like its traces**: every string through the application's and the workflow's PII policies
 (`<email>`, `<email:7f3a91>`), a context field marked `sensitive` hidden — a record never holds what a
 trace would not show ([Guards → PII](Guards)).
+
+## A heavy field as a summary: `{ observability: "summary" }` (#1689)
+
+A DTO field that is megabytes — a week of minute bars, `@List(CandleDto)` — need not be kept in every record. Mark it, and the record, a span, a log
+line, an observer event and an operator stream show it as its summary in place of the value:
+
+```ts no-check: a fragment of a DTO, not a program
+@List(CandleDto, { prompt: "the bars", observability: "summary" })
+candles!: CandleDto[];
+// the record holds: { "$summary": "list", "itemType": "CandleDto", "count": 10080, "bytes": 1048576, "hmac": "…" }
+```
+
+`bytes` is the UTF-8 size of the value's canonical JSON (keys in order) and `hmac` its HMAC-SHA256, so two runs' fields of one tenant can be told equal
+without keeping either — and nobody without the key can test a guess at a value (a plain hash of an email or a phone number is a dictionary away). The
+key is HKDF-SHA256 (label `agboss-field-summary-v1`) of the application's `@DatabaseStorage({ anonymisationSecret })`, else its `piiSecret`, never the raw secret;
+the digest covers the tenant too, so the same value in another tenant has another `hmac`. With neither secret there is no `hmac`: the summary is its kind,
+`count` and `bytes` only. A span's attribute carries no `hmac` either (the trace's masks hold no key). Only the copy an
+observer keeps changes: the scope a node reads, the checkpoint, the model's input, a stored output, an A2A task and a channel's request keep the field
+whole, so a downstream node reads every bar. A field that is also `sensitive` is masked, never summarised — no `bytes`, no `count`, no `hmac`, for a length leaks too — and a summary of DTOs is made from their masked copy (a `sensitive` field inside is its placeholder), so neither the count, the bytes nor the hash tells of a value a mask hides. It works on
+`@List`, `@Text` and nested fields, at any depth, in a list or beside a `oneOf`.
 
 ## The store: `ExecutionHistoryRepository`
 

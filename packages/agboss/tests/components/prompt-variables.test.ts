@@ -30,6 +30,7 @@ import { onStart, toAgent, toFinish } from "../helpers/flow.js";
 import { NoAnswer, TestAnswer, TestChat } from "../fixtures/test-flow/test.flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 /** #1347c: `promptVariables` cascade (application → workflow → component), `env(…)` values, no secrets. */
 
@@ -85,6 +86,7 @@ function applicationWith(levels: Levels): Class {
   @Workflow({
     name: "variables-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     defaults: testDefaults,
     flow: [

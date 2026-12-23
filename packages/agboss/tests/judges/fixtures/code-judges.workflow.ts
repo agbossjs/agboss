@@ -27,6 +27,7 @@ import { onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { DEFAULTS, Grounded, MODEL_PROVIDERS, RUBRIC } from "./judged.workflow.js";
 import { LocalModelProvider } from "../../models/providers.fixture.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #396 — code judges: `@Judge({ })` decides by its `judge(input)` alone,
@@ -90,7 +91,7 @@ export class PromiseFinish {}
 @Workflow({
   name: "promise-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(PromiseStart)
     .toAgent(PromiseAgent)
     .toFinish(PromiseFinish)],

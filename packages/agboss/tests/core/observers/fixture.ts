@@ -16,6 +16,7 @@ import { Application } from "../../../src/application/application.js";
 import type { Class } from "../../../src/components/injection.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 export class EchoInput {
   @Text() text!: string;
@@ -75,7 +76,7 @@ export function workflowWith(name: string, providers: readonly Provider[] = []):
   @Workflow({
     name,
     version: "1",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     defaults: {
       models: { maxTokens: 1000, temperature: 0, cache: true },
       router: { model: "typesafe/jev-1.13" },

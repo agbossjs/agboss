@@ -17,7 +17,7 @@ import { TEST_BUDGETS } from "./budgets.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** #280 — the credit-limit flow: a code router inside a model router's route. */
 
@@ -171,7 +171,7 @@ export const creditPaths = [
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "credit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: creditPaths,
   providers: [CreditService],
 })
@@ -222,7 +222,7 @@ export const creditByModelPaths = [
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "credit-by-model-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: creditByModelPaths,
 })
 export class CreditByModelWorkflow {}

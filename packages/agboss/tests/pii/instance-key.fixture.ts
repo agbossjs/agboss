@@ -28,7 +28,7 @@ import {
   StampedExecutionRecordRepository,
 } from "../infrastructure/fixtures/recovery.workflow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { usd } from "../../src/units/index.js";
+import { usd, days } from "../../src/units/index.js";
 import { seconds } from "../../src/units/index.js";
 
 /** Who the desk talks to: a token field of the execution's context (the built-in author is masked one-way). */
@@ -167,6 +167,7 @@ export class FollowUpFinish {}
 @Workflow({
   name: "follow-up-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(FollowUpStart).toAgent(FollowUpAgent).toFinish(FollowUpFinish)],
   defaults,
@@ -191,6 +192,7 @@ export class DeskFinish {}
 @Workflow({
   name: "instance-key-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(DeskStart).toAgent(DeskAgent).toWorkflow(FollowUpWorkflow).toFinish(DeskFinish)],
   defaults,

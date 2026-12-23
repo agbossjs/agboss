@@ -9,6 +9,7 @@ import { componentOf, recordComponent } from "../components/metadata.js";
 import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import { resolvedName } from "../flow/names.js";
 import type { Milliseconds, Ttl } from "../units/index.js";
+import type { PayloadCompressor } from "./compression.js";
 import type { ClusterDriver, DatabaseDriver, ObjectDriver, StorageRole } from "./storage-driver.js";
 
 /**
@@ -61,6 +62,26 @@ export interface DatabaseStorageOptions {
    * being probed). With neither, an actor is not anonymised: the request fails closed.
    */
   readonly anonymisationSecret?: SecretRef;
+  /**
+   * Opt-in lossless payload compression (#1661): `Compression.zstd()`, `.gzip()`, `.brotli()`, `.deflate()` or a
+   * `PayloadCompressor` of your own. A checkpoint a run writes and the payload of a queued root (`app.enqueue`, #1689) are
+   * compressed before they are sealed with `piiSecret` (`compress → encrypt`) and the live scope a node reads is never
+   * touched. Left out: nothing is compressed, rows stay plain readable JSON in a database client. Rows written uncompressed,
+   * or with another codec, still read. A profile may replace it (`defineConfig({ databaseStorages: { name: { compression } } })`:
+   * `Compression.none()` for `dev`, `Compression.zstd()` for `prod`).
+   */
+  readonly compression?: PayloadCompressor | undefined;
+  /**
+   * Compressors kept only to read rows written before `compression` was rotated to another codec (#1661): the built-in
+   * ones are always known; a custom codec you stop writing with goes here, or its rows are `StoreError.UnknownCompressionCodec`.
+   */
+  readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
+  /**
+   * How long a queued root whose payload names a compression codec no worker of the application has a decoder for waits before
+   * it fails with `queue.codec-unknown` (#1689): a worker that does not know the codec skips the row (and the later rows of its
+   * thread) and another that does claims it, as in a rolling deployment. Default twenty claim timeouts (ten minutes).
+   */
+  readonly unknownCodecWait?: Milliseconds | undefined;
 }
 
 /** `@ClusterStorage` options. */

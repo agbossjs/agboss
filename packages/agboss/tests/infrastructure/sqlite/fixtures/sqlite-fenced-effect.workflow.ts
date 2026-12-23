@@ -18,7 +18,7 @@ import {
   Ttl,
 } from "../../../../src/index.js";
 import { SqliteCheckpointSaver } from "../../../../src/internal.js";
-import { hours, seconds } from "../../../../src/units/index.js";
+import { hours, seconds, days } from "../../../../src/units/index.js";
 import { SqliteConnection } from "../../../../src/infrastructure/sqlite/sqlite-connection.js";
 import type { SqliteTransactionHandle } from "../../../../src/infrastructure/sqlite/sqlite-transaction.js";
 import { Application } from "../../../../src/application/application.js";
@@ -123,7 +123,7 @@ export class SqliteChargedWorkflowFinish {}
 @Workflow({
   name: "sqlite-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SqliteChargeWorkflowStart)
       .toAction(SqliteChargeOrderAction)

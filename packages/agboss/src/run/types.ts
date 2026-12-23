@@ -1,6 +1,9 @@
+import type { StreamRecording } from "../app/stream-recording.js";
 import type { CompensationEntry } from "../flow/compensation.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
 import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
+import type { ActionCallRecord } from "../flow/runtime/action-calls.js";
+import type { A2ACallRecord } from "../flow/runtime/a2a-calls.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import type { LaunchRecord } from "../flow/runtime/launch/records.js";
 import type { EndedChildRecord, HandledErrorRecord } from "../flow/runtime/child-records.js";
@@ -12,14 +15,18 @@ import type { OutdatedValueRecord, ScopeRecords } from "../flow/runtime/records.
 import type { GraphDeps } from "../graph/deps.js";
 import type { Compacted } from "./compaction.js";
 import type { WaitingPause } from "../pause/index.js";
-import type { TurnRecords } from "../turns/index.js";
+import type { PinnedRun, TurnRecords } from "../turns/index.js";
 import type { ExecutionTracing } from "../tracing/index.js";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import type { ModelProviderType } from "../models/model-provider.decorator.js";
 import type { Class } from "../components/injection.js";
 import type { AssembledReplyInterpreter } from "../channels/discovery.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
+import type { FeatureSet } from "../llm/features/feature-set.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
+import type { TakeoverFacts } from "../tracing/takeover-link.js";
+import type { TraceOrigin } from "../tracing/trace-origin.js";
+export type { TraceCallOptions } from "../tracing/trace-origin.js";
 
 /** Graph dependencies plus the application's budgets and the Turn store. */
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
@@ -29,6 +36,11 @@ export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TNam
    */
   readonly budgets?: ApplicationBudgets | undefined;
   readonly turns: TurnRecords;
+  /**
+   * Whether something besides the Turn still reads a run's outcome from it (an A2A task not settled, #1661): the sliding
+   * window of an active thread keeps that Turn. Absent = nothing does.
+   */
+  readonly isRunPinned?: PinnedRun | undefined;
   /** The application's log: what reports a failed `onStream` listener (#1008); none for a workflow on its own. */
   readonly log?: FrameworkLog | undefined;
   /** Optional tracing (e.g. local Langfuse); runs are identical without it. */
@@ -39,8 +51,12 @@ export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TNam
   readonly ownFileRedactor?: Class | undefined;
   /** Its application's own `FileTranscriber` (#899): part of its `configHash` (#1269). */
   readonly ownFileTranscriber?: Class | undefined;
+  /** What records the run's stream for `app.watchExecution` (#1613): only when the application opted in. */
+  readonly streamRecording?: StreamRecording | undefined;
   /** Its reply interpreters (#267): a model one's rendered instructions are part of its prompt version (#1347c). */
   readonly replyInterpreters?: readonly AssembledReplyInterpreter[] | undefined;
+  /** Its `@Workflow({ features })` sets (#1703): their versions are part of its prompt version. */
+  readonly featureSets?: readonly FeatureSet[] | undefined;
   /** Its model rerankers' prompts, as assembly read them: part of its prompt version (#1347). */
   readonly rerankers?: readonly { readonly name: string; readonly prompt?: string }[] | undefined;
 }
@@ -117,6 +133,11 @@ export type ExecutionStreamEvent =
 export interface AgentExecutionOptions {
   /** The execution's id, made once by the app (its observer events use it too); default: a new one. */
   readonly executionId?: string;
+  /**
+   * The id of the root's record a worker already moved `queued → running` (#1614): the run keeps it instead of appending a
+   * second one — its steps, its end and its failure complete this record.
+   */
+  readonly queuedTurn?: string | undefined;
   /** Id of the Turn this run replays (eval). */
   readonly replayOf?: string;
   /** Aborts the run (graph and in-flight model calls), e.g. when the user presses Esc. */
@@ -133,6 +154,10 @@ export interface AgentExecutionOptions {
   readonly contexts?: ExecutionContextValues | undefined;
   /** Extra LangGraph `configurable` keys for the run's nodes (the framework's own keys win). */
   readonly configurable?: Readonly<Record<string, unknown>> | undefined;
+  /** Where this pass's trace begins (#1611): its remote parent and its span links; none: a trace of its own. */
+  readonly traceOrigin?: TraceOrigin | undefined;
+  /** Why and how this pass took the execution over (#1611): what its `lease-takeover` link says. */
+  readonly takeover?: TakeoverFacts | undefined;
 }
 
 /** What the execution kept of its data when it stopped (the record, #270 AC16). */
@@ -152,6 +177,10 @@ export interface ExecutionData {
   readonly toolCalls?: readonly ToolCallRecord[];
   /** Its agents' searches of knowledge bases (#887). */
   readonly retrievals: readonly RagCallRecord[];
+  /** Its actions' visits, its steps' calls to A2A agents and the files' transcriptions (#1586); absent in a run stored before them. */
+  readonly actionCalls?: readonly ActionCallRecord[];
+  readonly a2aCalls?: readonly A2ACallRecord[];
+  readonly fileTranscripts?: Readonly<Record<string, string>>;
   /** One record per visit (#395 C3); absent in a run stored before them. */
   readonly steps?: readonly ExecutionStepRecord[];
   /** Where its request came from (#398 PR 2): a trusted mesh peer's. */

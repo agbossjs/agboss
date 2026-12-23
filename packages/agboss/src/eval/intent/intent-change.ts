@@ -1,7 +1,6 @@
 import { parse } from "yaml";
 import { z } from "zod";
 import { surfaceOf, SurfaceKind, itemIdOf, type Surface } from "../../trust/surface.js";
-import { ALL_COHORT } from "../suite/cohorts.js";
 
 /**
  * An intent change (#1449): one shift of what the task means, for some cohorts — what changes in plain
@@ -52,8 +51,10 @@ export interface IntentChange {
   readonly scope: {
     /** The cohorts it covers (`<dimension>:<value>`; `*` is the whole suite). */
     readonly cohorts: readonly string[];
-    /** The nodes it covers; none named means every node of the workflow. */
+    /** The nodes it covers; omitted means every node of the workflow. Non-empty when present (#1589). */
     readonly nodes?: readonly string[];
+    /** The exact cases it covers (`<suite>/<case>` or `case:<suite>/<case>`); omitted means every case matching `cohorts` and `nodes`. Non-empty when present (#1589). */
+    readonly cases?: readonly string[];
   };
   readonly evidence?: readonly IntentEvidence[];
   /** The id of the intent change of this workflow this one replaces. */
@@ -61,6 +62,8 @@ export interface IntentChange {
 }
 
 const COHORT = /^(?:\*|[A-Za-z][\w-]*:[^\s]+)$/u;
+/** A case reference of `scope.cases`: `<suite>/<case>`, with `case:` in front or not; a bare case name is refused so no suite is ambiguous (#1589). */
+const CASE_REF = /^(?:case:)?[a-z0-9][a-z0-9-]*\/[^\s/]+$/u;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 
 const MineEvidenceSchema = z.strictObject({
@@ -110,6 +113,7 @@ const IntentSchema = z.strictObject({
   scope: z.strictObject({
     cohorts: z.array(z.string().regex(COHORT)).max(64),
     nodes: z.array(z.string().min(1)).max(64).optional(),
+    cases: z.array(z.string().regex(CASE_REF)).max(500).optional(),
   }),
   evidence: z.array(EvidenceSchema).max(50).optional(),
   supersedes: z.string().regex(SLUG).optional(),
@@ -179,25 +183,4 @@ export function isInvariantCohort(cohort: string): boolean {
   const [dimension, ...rest] = cohort.split(":");
   const named = dimension === "tag" ? rest[0] : dimension;
   return INVARIANT_DIMENSIONS.some((one) => one === named?.toLowerCase());
-}
-
-/** The problems of an intent change's scope that make it unusable: none for a draft that is still being written. */
-export function scopeProblemsOf(intent: IntentChange): readonly string[] {
-  const named = intent.scope.cohorts.filter(isInvariantCohort);
-  return [
-    ...(intent.scope.cohorts.length === 0 ? ["its scope names no cohort"] : []),
-    ...named.map(
-      (one) =>
-        `its scope names ${one}, an invariant: no evaluation outcome relaxes Path Scope, compensation, budgets, tenancy or PII`,
-    ),
-  ];
-}
-
-/**
- * Whether an intent change covers a case whose cohorts were `cohorts`: it names `*`, or one of the case's own
- * cohorts (every case is in `*`, which only an intent change for the whole suite names).
- */
-export function intentCovers(intent: IntentChange, cohorts: readonly string[]): boolean {
-  if (cohorts.some(isInvariantCohort)) return false;
-  return intent.scope.cohorts.some((one) => one === ALL_COHORT || cohorts.includes(one));
 }

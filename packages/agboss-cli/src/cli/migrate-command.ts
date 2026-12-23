@@ -6,9 +6,9 @@ import { APPLICATION, DRY_RUN, flag, PROFILE } from "./options.js";
 export const MIGRATE_COMMAND: CommandSpec = {
   category: "Runtime & Operations",
   summary:
-    "migrate imports (rewrite deprecated entries to @agboss/core's) or the application's database (db)",
+    "migrate imports (rewrite deprecated entries to @agboss/core's); db, the application's database, is agboss db migrate now (deprecated here)",
   description:
-    "imports [<path>…] rewrites the imports of deprecated entries to the current ones in the files given (--dry-run shows what would change). db loads the application and migrates its database to the schema of this version: run it before the new version starts, as a Kubernetes Job; a second run changes nothing.",
+    "imports [<path>…] rewrites the imports of deprecated entries to the current ones in the files given (--dry-run shows what would change). db forwards to agboss db migrate and says so in the envelope's warnings: the schema of the database is agboss db's (status, check, migrate), the source upgrade is this command's. A Kubernetes Job that ran agboss migrate db keeps working.",
   usage:
     "agboss migrate <imports|db> [<path>…] [--dry-run] [--application <path>] [--profile <list>] [--allow-live-leases]",
   positionals:
@@ -29,7 +29,7 @@ export const MIGRATE_COMMAND: CommandSpec = {
     },
     {
       command: "agboss migrate db --json",
-      description: "the database, before the new version starts",
+      description: "the database, as agboss db migrate (deprecated alias)",
     },
   ],
   layer: "operations",

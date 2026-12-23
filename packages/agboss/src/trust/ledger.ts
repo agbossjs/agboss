@@ -57,6 +57,8 @@ export interface ApprovalLedgerEntry {
   readonly isInvariant?: boolean;
   /** A case's cohorts when it was signed (#1449): the base the scope of an intent change is checked against, so moving a case out of a cohort in the same change launders nothing. */
   readonly cohorts?: readonly string[];
+  /** The nodes of a case or a suite policy when it was signed (#1589): the base `scope.nodes` of an intent change is checked against, so re-pointing a suite's target in the same change launders nothing. */
+  readonly nodes?: readonly string[];
   /** A `rename`: the item id the old one became (#1031); the batch holds the new item's record, replacing nothing. */
   readonly renamedTo?: string;
   /** A waiver: the baseline metric before the loosening. */
@@ -150,6 +152,8 @@ export enum LedgerCode {
   IntentChain = "eval.intent-chain",
   /** A signed intent change was signed again with other content: a later meaning is a new intent change that supersedes it. */
   IntentEdited = "eval.intent-edited",
+  /** The cited intent change was signed after (or in the same batch as) the record that rewrites or retires an item under it (#1590). */
+  IntentAfterRecord = "eval.intent-after-record",
 }
 
 /** One thing a check found. */

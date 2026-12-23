@@ -22,7 +22,7 @@ import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 
 /** What the components and the observer saw of their run, in order (reset with `resetSeen`). */
 export const seen = {
@@ -154,7 +154,7 @@ export class Done {}
   name: "job-search-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: {
     models: { maxTokens: 100, temperature: 0 },
     tools: { maxToolCalls: 3 },
@@ -193,7 +193,7 @@ export class Typo {}
   name: "typo-search-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 } },
   memory: Window1Memory,
   flow: [onStart(SearchStart)

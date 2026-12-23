@@ -14,8 +14,7 @@ import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.
 import { SplitWorkflow } from "../../../../../agboss/tests/flow/runtime/fixtures/recursion.workflow.js";
 import { onStart, toWorkflow } from "../../../../../agboss/tests/helpers/flow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
-import { seconds } from "@agboss/core/units";
-
+import { days, seconds } from "@agboss/core/units";
 export class StudioItemDto {
   @Text({ prompt: "the item" })
   name!: string;
@@ -63,7 +62,7 @@ export class ItemCheckedWorkflowFinish {}
 @Workflow({
   name: "studio-item-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StudioItemWorkflowStart)
       .toAction(CheckItemAction)
@@ -107,7 +106,7 @@ export class SummaryWorkflowFinish {}
 @Workflow({
   name: "studio-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StudioItemsWorkflowStart)
       .forEachItem(toWorkflow(StudioItemWorkflow), { takeFirst: 10, maxConcurrency: 2 })
@@ -132,7 +131,7 @@ export class OneCheckedWorkflowFinish {}
 @Workflow({
   name: "studio-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StudioOneWorkflowStart)
       .toWorkflow(StudioItemWorkflow)

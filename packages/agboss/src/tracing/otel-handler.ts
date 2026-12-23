@@ -1,5 +1,5 @@
 import { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
-import { context, SpanKind, trace, type Tracer } from "@opentelemetry/api";
+import { context, SpanKind, trace, type SpanContext, type Tracer } from "@opentelemetry/api";
 import type { AppTrace, OpenSpan } from "./app-trace.js";
 import {
   chainOf,
@@ -11,6 +11,8 @@ import {
   usageOf,
   type RunEnd,
 } from "./span-values.js";
+import type { TraceOrigin } from "./trace-origin.js";
+import { linksOptionOf, onceOf, startContextOf } from "./otel-origin.js";
 import type { TraceContext } from "./types.js";
 
 /**
@@ -25,7 +27,7 @@ import type { TraceContext } from "./types.js";
  * nothing here relies on mutating a finished span. A mask that throws leaves `MASK_FAILED`.
  */
 
-const OPERATION = "agboss.operation";
+export const OPERATION = "agboss.operation";
 /** The workflow the span's step belongs to (a child's own, not its root's). */
 export const WORKFLOW_ATTRIBUTE = "agboss.workflow.name";
 /** The workflows its masks come from: the root's name, every ancestor's and its own, as a JSON array (#1150). */
@@ -47,6 +49,8 @@ interface RunStart {
 
 export class OtelCallbackHandler extends BaseCallbackHandler {
   name = "agboss-otel";
+  /** The pass's origin, given once: to its first span with no parent (the root). */
+  private readonly takeOrigin: () => TraceOrigin | undefined;
 
   constructor(
     private readonly app: AppTrace,
@@ -54,6 +58,7 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
     private readonly run: TraceContext,
   ) {
     super();
+    this.takeOrigin = onceOf(run.origin);
   }
 
   /** Starts the span now (its time and parent are the run's); a tracing failure is never the run's. */
@@ -65,21 +70,28 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
     }
   }
 
+  /** The span context of a run in flight; `undefined` when it has none (it ended, or never started). */
+  spanContextOf(runId: string | undefined): SpanContext | undefined {
+    return this.app.open.get(runId ?? "")?.span.spanContext();
+  }
+
   private start(start: RunStart): void {
     const parent = this.app.open.get(start.parentRunId ?? "")?.span;
+    const origin = parent === undefined ? this.takeOrigin() : undefined;
     const { workflow, chain } = chainOf(start.metadata);
     const masks = this.app.masksOf(chain);
     const span = this.tracer.startSpan(
       start.name,
       {
         kind: SpanKind.INTERNAL,
+        ...linksOptionOf(origin),
         attributes: {
           [OPERATION]: start.operation,
           [WORKFLOW_ATTRIBUTE]: workflow ?? this.run.bundle,
           ...(chain === undefined ? {} : { [WORKFLOW_CHAIN_ATTRIBUTE]: JSON.stringify(chain) }),
         },
       },
-      parent === undefined ? context.active() : trace.setSpan(context.active(), parent),
+      parent === undefined ? startContextOf(origin) : trace.setSpan(context.active(), parent),
     );
     const open: OpenSpan = { span, ready: Promise.resolve(), masks };
     this.app.open.set(start.runId, open);

@@ -1,5 +1,6 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { NOT_JSON, isRecord, parsedJson } from "../calls/event-stream.js";
+import type { EmbeddingAnswer } from "../handler.js";
 
 /**
  * What every embeddings driver reads of an answer (#1519): vectors that are lists of finite numbers, one per
@@ -87,3 +88,74 @@ export const tokenCountOf = (value: unknown): number | undefined =>
 /** One token per three UTF-8 bytes of each text, rounded up: the tokens of an answer that reports none. */
 export const estimatedTokensOf = (texts: readonly string[]): number =>
   texts.reduce((sum, text) => sum + Math.ceil(Buffer.byteLength(text) / 3), 0);
+
+const recordsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
+/** An OpenAI answer: the vectors in the order of `index`, its prompt tokens and its model. */
+export function openAiAnswerOf(
+  answer: unknown,
+  texts: readonly string[],
+  dialect: string,
+): EmbeddingAnswer {
+  const data = recordsOf(isRecord(answer) ? answer.data : undefined);
+  const ordered = orderedByIndex(data, dialect);
+  const vectors = ordered.map((one, at) =>
+    vectorOf(isRecord(one) ? one.embedding : undefined, dialect, at),
+  );
+  const usage = isRecord(answer) ? answer.usage : undefined;
+  const reported = isRecord(usage)
+    ? (tokenCountOf(usage.prompt_tokens) ?? tokenCountOf(usage.total_tokens))
+    : undefined;
+  const version = isRecord(answer) && typeof answer.model === "string" ? answer.model : undefined;
+  return {
+    vectors,
+    inputTokens: reported ?? estimatedTokensOf(texts),
+    ...(version === undefined ? {} : { modelVersion: version }),
+  };
+}
+
+const indexOf = (item: unknown): number | undefined =>
+  isRecord(item) && typeof item.index === "number" ? item.index : undefined;
+
+/**
+ * The items in the order of their `index` — each text's own vector, whatever order the server sent them in;
+ * as sent when none has one. Indexes that are not 0 to n − 1, each once, would pair a text with another's vector.
+ */
+function orderedByIndex(data: readonly unknown[], dialect: string): readonly unknown[] {
+  const indexes = data.map(indexOf);
+  if (indexes.every((index) => index === undefined)) return data;
+  const ordered: unknown[] = [];
+  data.forEach((item, at) => {
+    const index = indexes[at] ?? -1;
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= data.length ||
+      ordered[index] !== undefined
+    )
+      throw malformed(dialect, "vectors whose indexes are not 0 to n - 1, each once");
+    ordered[index] = item;
+  });
+  return ordered;
+}
+
+/** What a refusal of an input too long for the model says (Titan, Cohere, Azure: each in its own words). */
+const TOO_LONG =
+  /too (?:long|many)|exceed|maximum (?:input|context|number of tokens)|max(?:imum)? (?:input )?(?:tokens|length)|truncat/i;
+
+/**
+ * A 400 that says a text is longer than the model takes, as the refusal it is (#1618): the call fails closed,
+ * nothing is cut and nothing is retried — a text searched for what it no longer says would poison the index.
+ * `undefined` for any other error.
+ */
+export function tooLongRefusalOf(
+  error: unknown,
+  dialect: string,
+): ConfigError.ModelProvider | undefined {
+  const { status, message } = error as { readonly status?: unknown; readonly message?: unknown };
+  if (status !== 400 || typeof message !== "string" || !TOO_LONG.test(message)) return undefined;
+  return new ConfigError.ModelProvider({
+    message: `${dialect}: a text is longer than the model takes, and none is cut (${message.slice(0, 200)})`,
+    cause: error,
+  });
+}

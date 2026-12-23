@@ -160,13 +160,16 @@ export interface MaskedReading {
 /** Masks texts for a model read on behalf of an agent; throws `PiiError.Refused` on a block rule. */
 export type ModelReadingMask = (texts: readonly string[]) => Promise<MaskedReading>;
 
+/** The policies each reading masks through (#1713): what an embedding of the same work reads by. */
+const readingSets = new WeakMap<ModelReadingMask, PiiPolicySet>();
+
 /** The reading through `set` (`known`: the execution's tokens so far); none without policies. */
 export function modelReadingMaskOf(
   set: PiiPolicySet | undefined,
   known: PiiTokenMap = {},
 ): ModelReadingMask | undefined {
   if (set === undefined || set.isEmpty) return undefined;
-  return async (texts) => {
+  const mask: ModelReadingMask = async (texts) => {
     const usage: UsageRecord[] = [];
     const masked: string[] = [];
     let tokens: PiiTokenMap = known;
@@ -180,6 +183,8 @@ export function modelReadingMaskOf(
     }
     return { texts: masked, tokens, usage };
   };
+  readingSets.set(mask, set);
+  return mask;
 }
 
 /**
@@ -187,13 +192,30 @@ export function modelReadingMaskOf(
  * model on its behalf — its context-mode retrievals, its tool calls — and read where the call is
  * made (the reranking, loaded lazily), so no signature of a public contract carries it.
  */
-const currentReading = new AsyncLocalStorage<ModelReadingMask | undefined>();
+const currentReading = new AsyncLocalStorage<ModelReadingMask | typeof NO_POLICIES>();
 
-/** Runs `work` with `mask` as the current reading. */
+/** A reading whose policies are none (#1713): an agent that excluded them all — never "no reading". */
+const NO_POLICIES = Symbol("no PII policies");
+
+/** Runs `work` with `mask` as the current reading; `undefined`: read, under no policy. */
 export const withModelReading = <TResult>(
   mask: ModelReadingMask | undefined,
   work: () => Promise<TResult>,
-): Promise<TResult> => currentReading.run(mask, work);
+): Promise<TResult> => currentReading.run(mask ?? NO_POLICIES, work);
 
 /** The reading of the agent whose work runs now; none outside one (a unit runner, a contract). */
-export const modelReadingNow = (): ModelReadingMask | undefined => currentReading.getStore();
+export const modelReadingNow = (): ModelReadingMask | undefined => {
+  const mask = currentReading.getStore();
+  return mask === NO_POLICIES ? undefined : mask;
+};
+
+/**
+ * The policies of the reading of the work that runs now, for an embedding of it (#1713): `null` when
+ * that work reads under no policy (an agent that excluded them all), `undefined` when no reading is set
+ * (the caller takes the application's own policies then, never none).
+ */
+export const readingPoliciesNow = (): PiiPolicySet | null | undefined => {
+  const mask = currentReading.getStore();
+  if (mask === NO_POLICIES) return null;
+  return mask === undefined ? undefined : readingSets.get(mask);
+};

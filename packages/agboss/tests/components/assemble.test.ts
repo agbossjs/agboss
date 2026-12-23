@@ -95,6 +95,7 @@ describe("components — assembly", () => {
 
 import { Reasoning, ReasoningEffort } from "../../src/models/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 describe("components — errors at assembly", () => {
   it("AC3: unknown prompt variables fail at assembly", async () => {
@@ -112,6 +113,7 @@ describe("components — errors at assembly", () => {
       ...baseBundle,
       name: "tester-workflow",
       modelProvider: TestModelProvider,
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: starOf(Tester),
     })
@@ -126,6 +128,7 @@ describe("components — errors at assembly", () => {
     @Workflow({
       ...baseBundle,
       name: "no-providers-workflow",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: starOf(GreeterAgent),
     })
@@ -176,6 +179,7 @@ describe("components — errors at assembly", () => {
       @Workflow({
         ...baseBundle,
         name: "x-workflow",
+        runTtl: days(7),
         historyTtl: Ttl.Forever,
         flow: starOf(agentClass),
       })

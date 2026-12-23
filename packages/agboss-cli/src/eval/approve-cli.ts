@@ -25,6 +25,7 @@ import {
 } from "./approve-analysis.js";
 import { itemsToSign } from "./approve-items.js";
 import { renamePlanOf, type RenamePlan } from "./approve-rename.js";
+import { blastRadiusLines, intentsOfSigning } from "./approve-blast-radius.js";
 
 /**
  * `agboss eval approve` (#1467, #870, #1449): the signature itself. `approved` is derived from the ledger, never written
@@ -69,19 +70,20 @@ function kindOf(context: CommandContext): ChangeKind {
 
 /** The items whose signature changes what is right and the intent change `--intent` names, checked: each needs one, and one needs each. */
 function intentRulesOf(context: CommandContext, found: Analysis, chosen: readonly ItemStatus[]) {
-  const semantic = semanticItemsOf(chosen, found.surfaces, found.cohorts);
+  const semantic = semanticItemsOf(chosen, found.surfaces, found.cohorts, found.nodes);
   const intent = approvedIntentOf(context, found, "eval approve");
   requireIntentFits(chosen, found, semantic, intent !== undefined);
   if (intent !== undefined) requireCovered("eval approve", intent, semantic);
   return { semantic, intent };
 }
 
-/** What a person is shown before the key is touched: each distinct change once with its count, and what changes what is right. */
+/** What a person is shown before the key is touched: each distinct change once with its count, what changes what is right, and the blast radius of every intent change involved (#1589). */
 function announce(
   context: CommandContext,
   found: Analysis,
   chosen: readonly ItemStatus[],
   ruled: ReturnType<typeof intentRulesOf>,
+  radii: ReturnType<typeof intentsOfSigning>,
 ): readonly ChangeGroup[] {
   const groups = groupChanges(waitingOf(chosen, found.surfaces));
   context.say(`you are signing ${String(chosen.length)} items:`);
@@ -91,6 +93,7 @@ function announce(
     context.say(
       `${String(semantic.length)} of them change what is right, under ${intent.itemId}: ${intent.current.intent.statement}`,
     );
+  for (const radius of radii) for (const line of blastRadiusLines(radius)) context.say(line);
   if (found.trust.mode === "ssh-key")
     context.warn(
       "a software key does not protect against an agent that can read it (signing mode ssh-key)",
@@ -129,7 +132,8 @@ export async function evalApproveCommand(context: CommandContext): Promise<Comma
     return { result: { signed: 0 } };
   }
   const ruled = intentRulesOf(context, found, chosen);
-  const groups = announce(context, found, chosen, ruled);
+  const radii = intentsOfSigning(found, chosen, ruled.intent);
+  const groups = announce(context, found, chosen, ruled, radii);
   const items = [
     ...itemsToSign(found, chosen, {
       kind,
@@ -145,7 +149,7 @@ export async function evalApproveCommand(context: CommandContext): Promise<Comma
     `signed ${String(items.length)} items in batch ${batchId} → ${found.trust.paths.ledger}`,
   );
   return {
-    result: { signed: items.length, batchId, groups },
+    result: { signed: items.length, batchId, groups, intentBlastRadius: radii },
     modified: [found.trust.paths.ledger],
   };
 }

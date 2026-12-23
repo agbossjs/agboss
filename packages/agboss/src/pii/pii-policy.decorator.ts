@@ -6,6 +6,10 @@ import { resolvedName } from "../flow/names.js";
 import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import type { AnyPiiAction, MaskingPiiAction } from "./actions.js";
 import type { PiiKind, PiiTarget } from "./kinds.js";
+import { seconds, type Milliseconds } from "../units/index.js";
+
+/** How long a project's own detector may take for one log entry when its `@PiiPolicy` sets no `timeout` (#1610). */
+export const DEFAULT_PII_DETECTOR_TIMEOUT: Milliseconds = seconds(5);
 
 /**
  * `@PiiPolicy` (#120): which personal data its models and tools never see as is, and what happens
@@ -108,6 +112,12 @@ export interface CustomPiiPolicyOptions<D extends readonly Token[] = readonly To
   readonly description?: string;
   /** What happens to every range `findMatches` gives. */
   readonly action: MaskingPiiAction;
+  /**
+   * How long `findMatches` may take for one log entry (#1610) or one walk of an observer event, a trace or a
+   * record (#1685): past it the strings still to mask are `MASK_FAILED`, never raw. At the model boundary past
+   * it the call is refused with `PiiError.DetectionFailed`. `DEFAULT_PII_DETECTOR_TIMEOUT` (5 s) when left out.
+   */
+  readonly timeout?: Milliseconds;
   readonly deps?: D;
   readonly rules?: never;
 }

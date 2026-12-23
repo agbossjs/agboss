@@ -29,6 +29,7 @@ import {
 } from "../../src/flow/runtime/pause.js";
 import { hours, minutes, seconds, type Milliseconds } from "../../src/units/index.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
 import { testFrame } from "../helpers/frame.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { targetOfChannel, type FlatChannel } from "../helpers/pause-target.js";
@@ -70,6 +71,7 @@ function setup(
   const savePauseAnswer = vi.fn(() => Promise.resolve());
   const delivered = vi.fn();
   const opened = vi.fn();
+  const told = vi.fn();
   const onSend = vi.fn(() => Promise.resolve());
   const site = {
     pauses,
@@ -83,10 +85,10 @@ function setup(
     notices: {
       recipientsOf: () => NO_RECIPIENTS,
       delivered,
-      tally: { opened, closed: vi.fn(), answerNotTaken: vi.fn() },
+      tally: { opened, closed: vi.fn(), answerNotTaken: vi.fn(), delivered: told },
     },
   } as never;
-  return { pauses, send, channel, site, delivered, opened, onSend };
+  return { pauses, send, channel, site, delivered, opened, onSend, told };
 }
 
 /** A stored pause of the step's key, in the state given. */
@@ -506,6 +508,34 @@ describe("#1356: the reference a channel gave its pause", () => {
     ).toStrictEqual({ decision: { approved: true } });
   });
 
+  it("#1611: the send is a client span named after the channel, its question held back from the attributes", async () => {
+    const specs: unknown[] = [];
+    const tracing = {
+      span: (_frame: unknown, spec: unknown, work: (handle: unknown) => Promise<unknown>) => {
+        specs.push(spec);
+        return work({});
+      },
+    };
+    const traced = { ...frame, execution: { ...frame.execution, tracing } } as never;
+    const channel = {
+      name: "refund-channel",
+      sender: { send: () => Promise.resolve(ChannelOutcome.awaitReply()) },
+    } as never;
+
+    await runInFrame(traced, () =>
+      sendOnce(channel, { pauseId: "p-1", input: {}, trail: [] } as never, undefined),
+    );
+
+    expect(specs).toStrictEqual([
+      {
+        name: "channel.refund-channel.send",
+        operation: "channel",
+        kind: "client",
+        safeAttributes: { "agboss.channel": "refund-channel" },
+      },
+    ]);
+  });
+
   it("of a pause with no channel asks nobody: it waits for its owner", async () => {
     expect(await sendOnce(undefined, { pauseId: "p-1" } as never, undefined)).toStrictEqual({});
   });
@@ -729,5 +759,39 @@ describe("#1356: a pause that is not this step's target's to send", () => {
     );
 
     expect(marked).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1612: an ask of a channel is a counted delivery", () => {
+  it("a send that waits for a reply is `await-reply`; one that decides at once is `decided`; by the channel's name, kind `ask`", async () => {
+    const waiting = setup();
+    const deciding = setup({
+      send: () => Promise.resolve(ChannelOutcome.decided({ approved: true })),
+    });
+
+    await expect(pauseStep(waiting.site, question)).rejects.toThrow(/without a recorded decision/);
+    await pauseStep(deciding.site, question).catch(() => undefined);
+
+    expect(waiting.told).toHaveBeenCalledExactlyOnceWith({
+      channel: "refund-approval-channel",
+      kind: "ask",
+      outcome: "await-reply",
+      seconds: 0,
+    });
+    expect(deciding.told).toHaveBeenCalledOnce();
+    expect(deciding.told.mock.calls[0]?.[0]).toMatchObject({ kind: "ask", outcome: "decided" });
+  });
+
+  it("a send that fails is `failed`; an owner's pause, which asks nobody, counts nothing", async () => {
+    const failing = setup({ send: () => Promise.reject(new Error("down")) });
+    const owners = setup();
+    await stored(owners.pauses, { channel: undefined });
+
+    await pauseStep(failing.site, question).catch(() => undefined);
+    await pauseStep(owners.site, question).catch(() => undefined);
+
+    expect(failing.told).toHaveBeenCalledOnce();
+    expect(failing.told.mock.calls[0]?.[0]).toMatchObject({ outcome: "failed" });
+    expect(owners.told).not.toHaveBeenCalled();
   });
 });

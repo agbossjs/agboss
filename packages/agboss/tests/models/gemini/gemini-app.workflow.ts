@@ -14,7 +14,7 @@ import { ModelProvider, ModelCost } from "../../../src/models/index.js";
 import { GeminiDriver } from "../../../src/models/model-drivers.js";
 import { PromptCaching } from "../../../src/models/prompt-caching.js";
 import { Reasoning } from "../../../src/models/reasoning.js";
-import { minutes, seconds } from "../../../src/units/index.js";
+import { minutes, seconds, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { ChatStart, Reply } from "../../channels/approval.workflow.js";
@@ -74,7 +74,7 @@ export class GeminiFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "gemini-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(GeminiStart)
       .toAgent(GeminiReaderAgent)
@@ -97,7 +97,7 @@ export class GeminiTalkAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "gemini-talk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatStart)
       .toAgent(GeminiTalkAgent)

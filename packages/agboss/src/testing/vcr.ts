@@ -1,26 +1,23 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DecisionError } from "../core/error-families/decision-errors.js";
-import type { DecisionOutcome } from "../llm/decision-response.js";
+import type { Class } from "../components/injection.js";
 import type { GatewayOverProviders } from "../app/models.js";
 import { providerKindsOf } from "../models/resolution.js";
 import { directoryOf } from "../models/workflow-models.js";
 import { embeddingBatchSizeIn } from "../llm/provider-clients.js";
 import type { ProviderKinds } from "../models/use-purpose.js";
-import {
-  type DecideSpec,
-  type DecisionSpec,
-  type EmbedSpec,
-  type EmbeddingOutcome,
-  type ModelGateway,
-} from "../llm/gateway.js";
+import { type ModelGateway } from "../llm/gateway.js";
 import type { RouteOutcome } from "../routers/index.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { VcrMode } from "./vcr-mode.js";
+import { targetNamesOf, vcrTargetsOf, withTargets } from "./vcr-targets.js";
+
+export { VCR_TARGETS_VARIABLE } from "./vcr-targets.js";
+import { decideOf, decisionRequestOf, embedOf } from "./vcr-calls.js";
 import { CassetteMissingError, StaleCassetteError, TestSetupError } from "./errors.js";
 import { cassetteHashesOf, type CassetteHashes } from "./vcr-hashes.js";
 import { chatKeyOf, routerKeyOf } from "./scripted-gateway.js";
-import { Cassette, requestHashOf } from "./vcr-cassette.js";
+import { Cassette } from "./vcr-cassette.js";
 import { defaultCassetteDir } from "./vcr-location.js";
 import { VcrChatModel } from "./vcr-chat-model.js";
 
@@ -71,6 +68,12 @@ export interface VcrConfig {
   readonly mode?: VcrMode;
   /** Where `<cassetteName>.cassette.json` lives; default `__snapshots__` next to the test file. */
   readonly dir?: string;
+  /**
+   * Record only these components anew (#1622) — a component class, or its kebab-case `name` — and replay all
+   * the others: the same as `AGBOSS_VCR_TARGETS`, whose names add to these. A name the application has no
+   * model component of is `[vcr.unknown-target]`. Like every recording it is refused under `CI`.
+   */
+  readonly targets?: readonly (Class | string)[];
 }
 
 const isCi = (env: NodeJS.ProcessEnv): boolean =>
@@ -82,7 +85,8 @@ const recordsInCi = (env: NodeJS.ProcessEnv): boolean =>
 
 /** Why `mode` would call real models for `file`'s calls — `undefined` when it only replays. */
 function recordingOf(mode: VcrMode, file: string): string | undefined {
-  if (mode === VcrMode.Record || mode === VcrMode.RecordStale) return mode;
+  if (mode === VcrMode.Record || mode === VcrMode.RecordStale || mode === VcrMode.UpdateMissing)
+    return mode;
   if (mode === VcrMode.Auto && !fs.existsSync(file)) return `auto with no cassette at ${file}`;
   return undefined;
 }
@@ -96,7 +100,8 @@ function recordingOf(mode: VcrMode, file: string): string | undefined {
 export function vcrModeOf(config: VcrConfig, env: NodeJS.ProcessEnv): VcrMode {
   const configured = configuredModeOf(config);
   const fromEnv = modeFromEnv(env);
-  const mode = fromEnv ?? configured ?? (isCi(env) ? VcrMode.Replay : VcrMode.Auto);
+  const named = fromEnv ?? configured ?? (isCi(env) ? VcrMode.Replay : VcrMode.Auto);
+  const mode = withTargets(named, fromEnv, targetNamesOf(config, env));
   if (!isCi(env) || recordsInCi(env)) return mode;
   const recording = recordingOf(mode, cassetteFileOf(config));
   if (recording === undefined) return mode;
@@ -146,65 +151,13 @@ function cassetteOf(
   mode: VcrMode,
   hashes: CassetteHashes,
   report: (failure: Error) => Error,
+  targets: ReadonlySet<string>,
 ): Cassette {
-  if (mode === VcrMode.RecordStale) return Cassette.recordingStale(file, hashes, report);
+  if (mode === VcrMode.UpdateMissing)
+    return Cassette.updatingMissing(file, hashes, report, targets);
+  if (mode === VcrMode.RecordStale) return Cassette.recordingStale(file, hashes, report, targets);
   const replay = mode === VcrMode.Replay || (mode === VcrMode.Auto && fs.existsSync(file));
   return replay ? Cassette.replaying(file, hashes, report) : Cassette.recording(file, hashes);
-}
-
-const decisionRequestOf = ({ model, request }: DecisionSpec): string =>
-  requestHashOf({
-    model: model.kind === "jev" ? model.model : model.settings.model,
-    instructions: request.instructions ?? "",
-    input: request.input,
-    options: request.options,
-  });
-
-/** A judge's decision: recorded from `real`, or replayed under `judge:<name>` and its request. */
-async function decideOf(
-  cassette: Cassette,
-  real: () => ModelGateway,
-  spec: DecideSpec,
-): Promise<DecisionOutcome> {
-  const { model, request } = spec;
-  const hash = requestHashOf({ model, state: request.state, questions: request.questions });
-  if (!cassette.records(spec.caller, hash)) return cassette.decide(spec.caller, hash);
-  const decide = real().decide;
-  if (decide === undefined)
-    throw new DecisionError.InvalidRequest({
-      message: `the recording gateway cannot decide (${model})`,
-    });
-  const outcome = await decide(spec);
-  cassette.record({ kind: "decide", key: spec.caller, request: hash, outcome });
-  return outcome;
-}
-
-/**
- * An embeddings batch (#1519): recorded from `real` under its caller and request (the model, its provider,
- * the texts, the dimensions and the task), or replayed with its vectors and its recorded spend — no network.
- */
-async function embedOf(
-  cassette: Cassette,
-  real: () => ModelGateway,
-  spec: EmbedSpec,
-): Promise<EmbeddingOutcome> {
-  const { caller, model, modelProvider, texts, dimensions, taskType } = spec;
-  const hash = requestHashOf({ model, modelProvider, texts, dimensions, taskType });
-  if (!cassette.records(caller, hash)) {
-    const stored = cassette.embed(caller, hash);
-    return {
-      vectors: stored.vectors.map((vector) => Float32Array.from(vector)),
-      usage: stored.usage,
-      ...(stored.modelVersion === undefined ? {} : { modelVersion: stored.modelVersion }),
-    };
-  }
-  const embed = real().embed;
-  if (embed === undefined)
-    throw new TestSetupError({ message: `the recording gateway cannot embed (${model})` });
-  const outcome = await embed(spec);
-  const vectors = outcome.vectors.map((vector) => [...vector]);
-  cassette.record({ kind: "embed", key: caller, request: hash, outcome: { ...outcome, vectors } });
-  return outcome;
 }
 
 /**
@@ -230,14 +183,14 @@ export function vcrGateway(
     ...(batchSize === undefined ? {} : { embeddingBatchSize: batchSize }),
     routeTo: async (spec): Promise<RouteOutcome> => {
       const key = routerKeyOf(spec.router);
-      const request = decisionRequestOf(spec);
+      const { hash: request, summary: requestSummary } = decisionRequestOf(spec);
       if (cassette.records(key, request)) {
         const outcome = await real().routeTo(spec);
-        cassette.record({ kind: "decision", key, request, outcome });
+        cassette.record({ kind: "decision", key, request, requestSummary, outcome });
         return outcome;
       }
       try {
-        return cassette.decision(key, request);
+        return cassette.decision(key, request, requestSummary);
       } catch (error) {
         if (!(error instanceof CassetteMissingError || error instanceof StaleCassetteError))
           throw error;
@@ -261,11 +214,14 @@ export function vcrGatewayOverProviders(
 ): GatewayOverProviders {
   if (workflows.length === 0)
     throw new TestSetupError({ message: "a VCR test needs an application with a workflow" });
+  const hashes = cassetteHashesOf(workflows);
+  const mode = vcrModeOf(config, env);
   const cassette = cassetteOf(
     cassetteFileOf(config),
-    vcrModeOf(config, env),
-    cassetteHashesOf(workflows),
+    mode,
+    hashes,
     report,
+    vcrTargetsOf(config, env, hashes),
   );
   const providers = workflows.flatMap((workflow) => workflow.modelProviders);
   const kinds = providerKindsOf(providers);

@@ -222,13 +222,14 @@ test("an answer that does not fit the agent's DTO is sent back; the third fails 
  * written — another instance on the same file recovers the execution and runs the step again under
  * the next lease token; its fenced effect replays the first receipt, so there is one charge.
  */
-instancesFilePerTest();
 const instances = testWith(FlowPatternsApplication, {
   instances: 2,
   services: [MortalExecutionLeaseRepository, CrashAfterChargeAction, EndsSeenObserver],
 });
 
 describe("#472, #500 AC1: a crash after the charge, before its checkpoint", () => {
+  // the two instances share a file; the tests above stay in memory (#1698)
+  instancesFilePerTest();
   beforeEach(resetCrash);
   afterEach(resetCrash);
 

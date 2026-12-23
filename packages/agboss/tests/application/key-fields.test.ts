@@ -35,7 +35,7 @@ import {
 } from "../../src/index.js";
 import { WorkflowStartTextDto } from "../../src/dto/index.js";
 import { onStart } from "../helpers/flow.js";
-import { hours } from "../../src/units/index.js";
+import { hours, days } from "../../src/units/index.js";
 import type { ApplicationOptions } from "../../src/application/application.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 
@@ -55,6 +55,7 @@ class PlainFinish {}
 @Workflow({
   name: "plain-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(PlainStart).toFinish(PlainFinish)],
 })

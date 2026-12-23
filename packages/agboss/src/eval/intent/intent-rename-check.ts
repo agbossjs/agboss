@@ -34,8 +34,11 @@ function renamedRecordOf(record: VerifiedRecord, to: string): ApprovalLedgerEntr
 
 /** Why a rename that moves what was signed (an invariant, the cohorts, a part that says what is right) is not one; none when it holds. */
 export function renameMovedWhy(
-  live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts">[],
-  renamed: Pick<ApprovalLedgerEntry, "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts">,
+  live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts" | "nodes">[],
+  renamed: Pick<
+    ApprovalLedgerEntry,
+    "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts" | "nodes"
+  >,
 ): string | undefined {
   if (live.some((one) => one.isInvariant === true) && renamed.isInvariant !== true)
     return `${renamed.itemId} must keep the invariant flag the old item had`;
@@ -43,6 +46,9 @@ export function renameMovedWhy(
   // Stryker disable next-line ArrayDeclaration: equivalent: no cohort is named "Stryker was here", so a new item with no cohorts holds none of the old item's either way
   if (!base.every((cohort) => (renamed.cohorts ?? []).includes(cohort)))
     return `${renamed.itemId} must be in every cohort the old item was in`;
+  const kept = new Set(renamed.nodes);
+  if (!live.flatMap((one) => one.nodes ?? []).every((node) => kept.has(node)))
+    return `${renamed.itemId} must run every node the old item did`;
   const moves = live
     .map((one) => semanticMovesOf(renamed.itemKind, one.parts, renamed.parts))
     .some((one) => one === undefined || one.length > 0);

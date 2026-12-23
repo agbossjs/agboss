@@ -436,3 +436,41 @@ describe("#397 PR 2: the one reader on both versions", () => {
     });
   });
 });
+
+describe("#1703: a call that failed is a failure in the trace, not a verdict", () => {
+  it("keeps the marker, and invents no probability", () => {
+    const failed = executionTraceOf({
+      executionId: "e2",
+      status: ExecutionStatus.Finished,
+      record: {
+        ...RECORD,
+        steps: [
+          visitOf(AGENT, {
+            judgeVerdicts: [
+              {
+                judge: component("grounded-judge", ComponentKind.Judge),
+                attempt: 0,
+                passed: false,
+                reason: "the judge's call failed after its media was sent",
+                isCallFailure: true,
+              },
+            ],
+            guardrailDecisions: [
+              {
+                guardrail: component("legal-guardrail", ComponentKind.Guardrail),
+                side: GuardrailSide.Input,
+                isBlocked: true,
+                isCallFailure: true,
+              },
+            ],
+          }),
+        ],
+      },
+      handledErrors: [],
+    });
+
+    expect(failed.steps[0]?.judgeVerdicts[0]).toMatchObject({ isCallFailure: true });
+    expect(failed.steps[0]?.guardrailDecisions[0]).toMatchObject({ isCallFailure: true });
+    expect(failed.steps[0]?.guardrailDecisions[0]).not.toHaveProperty("probability");
+  });
+});

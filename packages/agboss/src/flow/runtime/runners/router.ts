@@ -17,6 +17,7 @@ import { boundaryInputOf } from "./boundary-input.js";
 import { GuardrailSide } from "../../../components/policy-decorators.js";
 import { type GuardrailsPassed, runGuardrails } from "../../../guardrails/runtime.js";
 import type { UsageRecord } from "../../../finops/usage.js";
+import { totalCost } from "../../../finops/cost-report.js";
 import type { PiiPolicySet } from "../../../pii/policy-set.js";
 import type { PiiTokenMap } from "../../../pii/tokens.js";
 import { RecursionDecider } from "../../analyse/recursion.js";
@@ -127,6 +128,14 @@ export const counterOf =
 const spendOf = (usage: UsageRecord | undefined): readonly UsageRecord[] =>
   usage === undefined ? [] : [usage];
 
+/** Tells the observers a router's step ended: its route and what the step spent (#1613). */
+const routerEnded =
+  (deps: GraphDeps<string>, name: string) =>
+  (output: { route: string; reason: string }, usage: readonly UsageRecord[]): Promise<void> =>
+    reportNodeEvent((base) =>
+      deps.observer?.onRouterEnd({ ...base, name, output, costUsd: totalCost(usage) }),
+    );
+
 /**
  * A model router (`DecidedBy.Model`, #272): its model decides on its `input` only — never the whole
  * path scope — through the decision gateway. A failed model call fails the step with
@@ -157,14 +166,15 @@ export function routerRunner(
     const input = masked.text;
     const piiTokens = masked.tokens;
     await reportNodeEvent((base) => deps.observer?.onRouterStart({ ...base, name, input }));
+    const ended = routerEnded(deps, name);
     const step = { nodeId: node.id, visitNumber: visitNumberOf(node, state) };
     const read = readInput(deps.graph, node, state).read;
     if (node.exits.launches.size > 0) {
       const decider = deps.launchDecisionFor?.(router);
       const launch = await modelRouterLaunch({ node, router, step, input, decider, ...{ config } });
       const output = { route: launch.launch.join(", "), reason: launch.reason };
-      await reportNodeEvent((base) => deps.observer?.onRouterEnd({ ...base, name, output }));
       const usage = [...masked.usage, ...guarded, ...counted(launch.usage)];
+      await ended(output, usage);
       return { launch: launch.launch, read, usage, piiTokens, guardrailDecisions };
     }
     const outcome = await engine.route(shownRequest(node, request, deps));
@@ -177,8 +187,8 @@ export function routerRunner(
     }
     const { next, reason } = outcome.decision;
     const output = { route: next, reason };
-    await reportNodeEvent((base) => deps.observer?.onRouterEnd({ ...base, name, output }));
     const usage = [...masked.usage, ...guarded, ...counted(spendOf(outcome.usage))];
+    await ended(output, usage);
     return { route: next, read, usage, piiTokens, guardrailDecisions };
   };
 }

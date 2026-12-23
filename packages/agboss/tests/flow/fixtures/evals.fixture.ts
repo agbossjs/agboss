@@ -28,7 +28,7 @@ import {
   type ModelProviderRequest,
   type ModelProviderResponse,
 } from "../../../src/models/index.js";
-import { minutes, seconds, usd } from "../../../src/units/index.js";
+import { minutes, seconds, usd, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "./budgets.js";
 import { onStart } from "./paths.js";
 import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy.js";
@@ -119,7 +119,7 @@ export class AnswerWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "lookup-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(AskWorkflowStart)
     .toAgent(LookupAgent)
     .toFinish(AnswerWorkflowFinish)],

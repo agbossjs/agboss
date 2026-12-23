@@ -126,10 +126,12 @@ const storedOf = (pause: PauseRecord): string => {
     assignees: pause.assignees,
     reassignedTo: pause.reassignedTo,
     reassignedFrom: pause.reassignedFrom,
+    traceparent: pause.traceparent,
     pollClaimToken: pause.pollClaimToken,
     pollAttempts: pause.pollAttempts,
     pollConsecutiveFailures: pause.pollConsecutiveFailures,
     lastPolledAt: pause.lastPolledAt,
+    refusedCandidateIds: pause.refusedCandidateIds,
   });
 };
 

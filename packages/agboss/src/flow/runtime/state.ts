@@ -18,6 +18,8 @@ import type { EndedChildRecord, ChildIdentityRecord, HandledErrorRecord } from "
 import { mergeCompensations, type CompensationEntry } from "../compensation.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
+import type { ActionCallRecord } from "./action-calls.js";
+import type { A2ACallRecord } from "./a2a-calls.js";
 import type { ExecutionStepRecord } from "./step-records.js";
 import type { SidePathRecord } from "./limits.js";
 
@@ -110,6 +112,10 @@ export const ExecutionState = Annotation.Root({
   toolCalls: Annotation<ToolCallRecord[]>({ reducer: append, default: () => [] }),
   /** Its agents' searches of knowledge bases (#887), in the order their visits ended, each visit's in the order they ran. */
   retrievals: Annotation<RagCallRecord[]>({ reducer: append, default: () => [] }),
+  /** Its actions' visits (#1586), in the order they ended: what each read and gave. */
+  actionCalls: Annotation<ActionCallRecord[]>({ reducer: append, default: () => [] }),
+  /** Its steps' calls to `@A2AAgent`s (#1586), in the order they ended. */
+  a2aCalls: Annotation<A2ACallRecord[]>({ reducer: append, default: () => [] }),
   /** One record per visit of a node (#395 C3), in the order the visits ended (`record.steps`). */
   stepRecords: Annotation<ExecutionStepRecord[]>({ reducer: append, default: () => [] }),
   /**
@@ -132,6 +138,12 @@ export const ExecutionState = Annotation.Root({
    * checkpoint: the instance's).
    */
   piiKey: Annotation<string | null>({ reducer: replace, default: () => null }),
+  /**
+   * The W3C `traceparent` of the last step that ran (#1611): what a pass that takes the execution over
+   * after a crash or a stop links to (`lease-takeover`). Only the validated hex — no `tracestate`.
+   * Empty before a traced step ran (and in a checkpoint written before #1611).
+   */
+  lastPassTraceparent: Annotation<string>({ reducer: replace, default: () => "" }),
   /**
    * A child execution's own identity (#263, ADR-0022): made on its first entry, kept in its own
    * state, so a re-entry after a pause or a crash reads the same id; `null` at the root.

@@ -243,8 +243,7 @@ describe("#1311: a stream settles with result: { usage, cost?, finishReason? }",
 
     await expect(opening).rejects.toMatchObject({
       cause: {
-        kind: "threw",
-        isRejected: true,
+        kind: "rejected",
         error: expect.objectContaining({
           message:
             "p: stream(request) must answer { textStream: AsyncIterable<string>, result: Promise<{ usage: { inputTokens, outputTokens }, cost?, finishReason? }> }",

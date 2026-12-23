@@ -2,7 +2,7 @@ import type { ExecutionBudgetRecord } from "../budgets/execution-budgets.js";
 import type { ExecutionDeadline } from "../budgets/execution-deadline.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { executionGraphOf, type ExecutionGraph } from "../flow/runtime/build.js";
-import { storedStartLine } from "../pii/final-output-mask.js";
+import { turnTaskOf } from "./stateless-task.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { failedOutcome, outcomeError, recordFailure, type TurnBase } from "./execute.js";
 import { continuedExecutionBudgets, recorder } from "./run-budgets.js";
@@ -10,6 +10,7 @@ import { finishRun } from "./finish.js";
 import { streamConfig } from "./stream-config.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
 import { executionVersions } from "./versions.js";
+import { failureBeforePauseOf } from "../flow/runtime/run-failure.js";
 
 /** What continuing an execution needs to know of it: its ids, record, start, budget and spend so far. */
 export interface ContinuedRun {
@@ -62,14 +63,15 @@ export async function continueRun<TName extends string>(
     threadId: run.threadId,
     tenantId: run.tenantId,
     workflow: deps.config.name,
-    task: await storedStartLine(deps, run.start, run.startInput),
+    task: await turnTaskOf(deps, run.start, run.startInput),
     replayOf: null,
     ...executionVersions(deps),
   };
+  let streaming: ReturnType<typeof streamConfig> | undefined;
   try {
     const { threadId, tenantId, runId } = run;
     const identity = { threadId, tenantId, runId, input: run.startInput };
-    const streaming = streamConfig(deps, identity, options);
+    streaming = streamConfig(deps, identity, options);
     const state = await pass(graph, streaming, record);
     const context = {
       deps,
@@ -84,7 +86,11 @@ export async function continueRun<TName extends string>(
     };
     return await finishRun(context, state, run.turnId);
   } catch (error) {
-    const cause = outcomeError(error, options.signal);
+    const cause = outcomeError(
+      error,
+      options.signal,
+      failureBeforePauseOf(streaming, run.runId, error),
+    );
     throw await recordFailure(
       cause,
       (ended) => deps.turns.complete(run.turnId, failedOutcome(ended, [...run.spent, ...spent])),

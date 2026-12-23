@@ -61,6 +61,9 @@ export async function heldUndoOf(site: HeldVisitSite): Promise<HeldUndo> {
     timeout,
     stepEntries: deps.stepEntries,
     reason: CompensationReason.SidePath,
+    // #1713: an undo's DecisionModel / Embeddings read through the workflow's policies
+    pii: deps.pii,
+    run: site.run,
   };
   const { closed, usage } = await unwound({
     tree,

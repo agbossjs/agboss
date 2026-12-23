@@ -1,4 +1,5 @@
 import { channelReassignedOf, listenerReassignedOf } from "./pause-reassigned-events.js";
+import { liveSeam } from "./dry-run-registry.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
 import type { ChannelListenerHandler } from "../pause/channel-listener.js";
 
@@ -12,6 +13,8 @@ import { DEFAULT_TOOL_TIMEOUT } from "../tools/index.js";
 import type { Milliseconds } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { callInFrame } from "./pause-notice-call.js";
+import { pauseTallyOf } from "../pause/pause-tally.js";
+import { timedDelivery } from "../metrics/delivery-timing.js";
 import { ownDepsOf } from "./own-deps.js";
 import { pauseFrameOf, pauseTreeOf, treeStateOf } from "./pause-frame.js";
 import {
@@ -89,6 +92,7 @@ function laterChannelHook(sender: ChannelSender, kind: PauseNoticeKind): Hook | 
 }
 
 function channelHook(sender: ChannelSender, kind: PauseNoticeKind): Hook | undefined {
+  liveSeam("channel.notice");
   if (kind === PauseNoticeKind.Closed && hookOverridden(sender, "onPauseClosed"))
     return async (sources) => {
       const event = await channelClosedOf(sources);
@@ -135,6 +139,7 @@ function laterListenerHook(listener: ListenerReceiver, kind: PauseNoticeKind): H
 }
 
 function listenerHook(listener: ListenerReceiver, kind: PauseNoticeKind): Hook | undefined {
+  liveSeam("channel.notice");
   const { handler, includePauseIds } = listener;
   if (kind === PauseNoticeKind.Opened && handler.onPauseOpened !== undefined)
     return async (sources) => {
@@ -200,8 +205,18 @@ export async function receive(
   const run = await hook({ pause, notice, deliveryId, masked });
   const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));
   const frame = pauseFrameOf(deps, pause, tree);
-  await callInFrame(
-    { frame, timeout, clock: parts.clock, interruption: parts.interruption() },
-    run,
-  );
+  const [type, ...rest] = recipient.split(":");
+  const delivered = (): Promise<void> =>
+    callInFrame({ frame, timeout, clock: parts.clock, interruption: parts.interruption() }, run);
+  // a notice to a channel is counted (#1612); a listener is no channel
+  await (type === "channel"
+    ? timedDelivery(
+        pauseTallyOf(deps.pause),
+        parts.clock,
+        { channel: rest.join(":"), kind: "notice" },
+        delivered,
+        () => "delivered",
+        parts.interruption(),
+      )
+    : delivered());
 }

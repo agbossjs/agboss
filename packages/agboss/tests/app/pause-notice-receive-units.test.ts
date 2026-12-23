@@ -10,6 +10,7 @@ import {
   UnknownReceiverError,
   type ReceiveParts,
 } from "../../src/app/pause-notice-receive.js";
+import { DryRunScope, inDryRun, resolvedDryRun } from "../../src/app/dry-run-scope.js";
 import { PauseNoticeKind, type PauseNotice } from "../../src/infrastructure/pause-notices.js";
 import { PauseKind, type PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -518,5 +519,118 @@ describe("#1310c: a @ChannelListener's hooks are each optional, and a deadline t
     await tell(parts, "channel:refund", PauseNoticeKind.TimeoutChanged);
 
     expect(told.map(({ hook }) => hook)).toEqual(["onPauseTimeoutChanged"]);
+  });
+});
+
+describe("#1612: a notice to a channel is counted, once, by its channel's name", () => {
+  const tallied = () => {
+    const delivered = vi.fn();
+    return { delivered, deps: { pause: { notices: { tally: { delivered } } } } as never };
+  };
+  const tellOn = (
+    deps: never,
+    parts: ReceiveParts,
+    recipient: string,
+    kind = PauseNoticeKind.Closed,
+  ) => receive(parts, deps, { recipient, pause: PAUSE, notice: noticeOf(kind) });
+
+  it("a delivered notice: the channel, the kind `notice`, `delivered`; a name with a colon is kept whole", async () => {
+    seen.own = {
+      channelOf: () => ({ sender: senderWith(["onPauseClosed"]) }),
+      tools: () => ({ timeout: seconds(7) }),
+    };
+    const { delivered, deps } = tallied();
+    const { parts } = partsOf();
+
+    await tellOn(deps, parts, "channel:refund");
+    await tellOn(deps, parts, "channel:team:refund");
+
+    expect(delivered.mock.calls).toEqual([
+      [{ channel: "refund", kind: "notice", outcome: "delivered", seconds: 0 }],
+      [{ channel: "team:refund", kind: "notice", outcome: "delivered", seconds: 0 }],
+    ]);
+  });
+
+  it("a hook that fails is `failed`, and its error is still the notice's", async () => {
+    seen.own = {
+      channelOf: () => ({
+        sender: { onPauseClosed: () => Promise.reject(new Error("down")) },
+      }),
+      tools: () => ({ timeout: seconds(7) }),
+    };
+    const { delivered, deps } = tallied();
+    const { parts } = partsOf();
+
+    await expect(tellOn(deps, parts, "channel:refund")).rejects.toThrow("down");
+
+    expect(delivered).toHaveBeenCalledOnce();
+    expect(delivered.mock.calls[0]?.[0]).toMatchObject({ channel: "refund", outcome: "failed" });
+  });
+
+  it("a hook cut off by the instance's own stop is no delivery outcome", async () => {
+    seen.own = {
+      channelOf: () => ({
+        sender: { onPauseClosed: () => Promise.reject(new Error("stopped")) },
+      }),
+      tools: () => ({ timeout: seconds(7) }),
+    };
+    const { delivered, deps } = tallied();
+    const stopped = new AbortController();
+    stopped.abort();
+    const parts: ReceiveParts = {
+      clock: new VirtualClock(),
+      interruption: () => stopped.signal,
+      listenerOf: () => undefined,
+    };
+
+    await expect(tellOn(deps, parts, "channel:refund")).rejects.toThrow("stopped");
+
+    expect(delivered).not.toHaveBeenCalled();
+  });
+
+  it("a listener is no channel: its notice is not counted", async () => {
+    const { delivered, deps } = tallied();
+    const { parts } = partsOf({
+      refund: { handler: { onPauseClosed: () => undefined }, includePauseIds: false },
+    });
+    seen.own = {};
+
+    await tellOn(deps, parts, "listener:refund");
+
+    expect(delivered).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1620: a notice is never told in a dry run", () => {
+  const scope = () =>
+    new DryRunScope(
+      {},
+      resolvedDryRun(true),
+      undefined,
+      () => new Date("2026-11-20T10:00:00.000Z"),
+    );
+
+  it("a channel's notice is refused naming the seam, and its hook never runs", async () => {
+    seen.own = {
+      channelOf: () => ({ sender: senderWith(Object.keys(HOOKS)) }),
+      tools: () => ({ timeout: seconds(7) }),
+    };
+    const { parts } = partsOf();
+
+    await expect(
+      inDryRun(scope(), () => tell(parts, "channel:refund", PauseNoticeKind.Closed)),
+    ).rejects.toMatchObject({ seam: "channel.notice" });
+    expect(told).toEqual([]);
+  });
+
+  it("a listener's notice is refused naming the seam, and its hook never runs", async () => {
+    const { parts } = partsOf({
+      audit: { handler: { onPauseClosed: hookOf("onPauseClosed") }, includePauseIds: true },
+    });
+
+    await expect(
+      inDryRun(scope(), () => tell(parts, "listener:audit", PauseNoticeKind.Closed)),
+    ).rejects.toMatchObject({ seam: "channel.notice" });
+    expect(told).toEqual([]);
   });
 });

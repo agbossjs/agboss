@@ -1,3 +1,4 @@
+import { bytesWithin } from "../../cloud/bounded-body.js";
 import { ModelCallError } from "../circuit-breaker.js";
 import type { ModelInputKind } from "../content.js";
 
@@ -11,30 +12,34 @@ import type { ModelInputKind } from "../content.js";
 
 const REFUSING_STATUSES = new Set([400, 404, 422]);
 
+/** The kinds an error names; one that names none of them (a PDF, a file, a document) is a file. */
 const NAMES: readonly (readonly [RegExp, ModelInputKind])[] = [
   [/\bimages?\b/i, "image"],
   [/\baudio\b/i, "audio"],
   [/\bvideo\b/i, "video"],
-  [/\b(?:pdf|files?|documents?)\b/i, "file"],
 ];
 
 const SAYS_INPUT =
   /(?:support|accept|take)s?[^."]{0,60}\binput|input[ _-]modalit|modalit[^."]{0,40}(?:not|un)[^."]{0,20}support|unsupported[_ -](?:input|modalit|content)/i;
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+/** The `error` of an error body as it is read: any of its fields may be missing or of another type. */
+interface ErrorBody {
+  readonly error: Readonly<Record<string, unknown>>;
+}
 
-/** What an error body says: its message and its code, as one text. */
+/**
+ * What an error body says: its error's message, code and type, as one text. A body that is no JSON, or whose
+ * `error` is missing, says nothing (its read throws: `null` has no fields to take).
+ */
 function sayingOf(body: string): string {
   try {
-    const parsed: unknown = JSON.parse(body);
-    const error = isRecord(parsed) ? parsed.error : undefined;
-    if (!isRecord(error)) return "";
-    const { message, code, type } = error;
+    const { message, code, type } = (JSON.parse(body) as ErrorBody).error;
     return [message, code, type].filter((part) => typeof part === "string").join(" ");
   } catch {
-    return "";
+    // no JSON, or no error in it
   }
+  // Stryker disable next-line StringLiteral: what is said when nothing is: any text no refusal pattern reads
+  return "";
 }
 
 /** The kind of input an error body says the model cannot take; `undefined` when it says no such thing. */
@@ -63,6 +68,20 @@ export interface RefusedCall {
   readonly provider: string;
   /** The request body as it was sent. */
   readonly body: string | undefined;
+  /** The most of the answer's body that is read (the caller's own bound, #1618); none: all of it. */
+  readonly mostBytes?: number | undefined;
+}
+
+/**
+ * The text of an answer's body, read whole — or, under the caller's bound, up to it: past it, an empty text (the
+ * rest is not read), which says no refusal.
+ */
+export async function bodyTextOf(
+  response: Response,
+  mostBytes: number | undefined,
+): Promise<string> {
+  if (mostBytes === undefined) return await response.text();
+  return new TextDecoder().decode((await bytesWithin(response, mostBytes)) ?? new Uint8Array());
 }
 
 /** The `ModelCallError` of a refused input, from the response of the call that was sent; none for any other response. */
@@ -71,8 +90,9 @@ export async function refusalOfResponse(
   call: RefusedCall,
 ): Promise<ModelCallError | undefined> {
   if (!REFUSING_STATUSES.has(response.status)) return undefined;
-  const kind = refusedKindOf(response.status, await response.clone().text());
+  const kind = refusedKindOf(response.status, await bodyTextOf(response.clone(), call.mostBytes));
   if (kind === undefined) return undefined;
+  // Stryker disable next-line StringLiteral: no request body names no model and no part, whatever text stands for it
   const sent = call.body ?? "";
   const mediaType = mediaTypeSentOf(sent, kind);
   const model = /"model":"([^"]+)"/.exec(sent)?.[1] ?? "";

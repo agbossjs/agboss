@@ -62,6 +62,20 @@ export class ArchiveMemory {}
 export class ArchiveAgent {}
 ```
 
+## An active thread keeps a window of turns (`maxKeptTurns`, #1661)
+
+A thread that never goes idle — a symbol's, one bar a minute — is never reached by the idle sweep (`@Memory({ ttl })`), so its
+finished turns would pile up for ever, compacted or not. `@Memory({ maxKeptTurns })` bounds them: the most finished turns the
+thread keeps, a whole number from 1 (and not below the window readers see in full), or `Ttl.Forever`. Left out it is twice the widest
+window a reader sees (`uncompactedTurns × 2`); a window of `TurnLimit.All` keeps every turn. A turn past it is removed where the next
+run begins, never one that is `running`, `paused` or `queued`, and never one a compaction has not summarised yet. The positions a
+compaction reports in `result.compacted` (`fromTurn`, `toTurn`) count the turns the thread still holds.
+
+What hangs on a removed turn goes with it (#1689): the pause answers of its run (unless another turn of that run stays, or the run is
+pinned by an A2A task), and the thread's status history (`app.getStatusHistory`): every transition from the start of the oldest turn still
+kept on stays, and the one before it, the transition into the state the thread was in then. No number of rows is set: the window is the
+turns'. The last row is never removed, so the next change still continues its `seq` and `fromStatus`.
+
 ## Compaction
 
 | `strategy` | What it keeps |

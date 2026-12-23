@@ -21,7 +21,7 @@ import { Text } from "../../../src/dto/index.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { Application } from "../../../src/application/application.js";
 import { ModelCost, ModelProvider, OpenAiCompatibleDriver } from "../../../src/models/index.js";
-import { seconds, usd, minutes } from "../../../src/units/index.js";
+import { seconds, usd, minutes, days } from "../../../src/units/index.js";
 import { onStart, toAgent, toFinish } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 
@@ -151,7 +151,7 @@ export function componentsApplication(levels: ComponentLevels): Class {
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "lv-workflow",
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [
       onStart(LvStart)
         .toRouter(LvRouter)
@@ -238,7 +238,7 @@ export function arbiterApplication(modelProvider?: Class): Class {
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "arb-workflow",
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [
       onStart(ArbStart)
         .inParallel([toAgent(ArbAgent), toAgent(ArbAgent)])

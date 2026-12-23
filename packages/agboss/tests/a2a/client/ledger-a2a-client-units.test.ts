@@ -86,6 +86,7 @@ function setup(options: { taskId?: string | undefined; isRefused?: boolean } = {
   const clock = { now: vi.fn(() => clocks.shift() ?? LATER), sleep: vi.fn() };
   vi.mocked(currentFrame).mockReturnValue({
     execution: { tenant: { application: "app" } },
+    services: {},
   } as never);
   const seam = { name: "seam" };
   vi.mocked(a2aClientServicesOf).mockReturnValue({ clock, mesh: seam } as never);

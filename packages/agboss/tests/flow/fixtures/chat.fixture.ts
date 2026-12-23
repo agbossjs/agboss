@@ -11,6 +11,7 @@ import { TEST_BUDGETS } from "./budgets.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /** #272 example 1 — chat: a router in a loop. */
 
@@ -104,7 +105,7 @@ export const chatPaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "chat-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: chatPaths,
 })
 export class ChatWorkflow {}

@@ -33,7 +33,7 @@ import {
 import { HoldCheckedWorkflowFinish, HoldCheckWorkflowStart } from "./child-recovery.workflow.js";
 import { RecoverableItemAction, recoveryRuns } from "./launch-recovery.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #333 PR 4 — remote children (`ChildPlacement.AnyWorker`) that pause, yield the parent's root
@@ -79,7 +79,7 @@ export class RemotePrepItemAction {
   placement: ChildPlacement.AnyWorker,
   name: "remote-hold-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HoldCheckWorkflowStart)
       .toAction(RemotePrepItemAction)
@@ -99,7 +99,7 @@ export class RemoteHoldItemsWorkflowStart {}
 @Workflow({
   name: "remote-hold-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteHoldItemsWorkflowStart)
       .forEachItem(toWorkflow(RemoteHoldCheckWorkflow), { takeFirst: 10 })
@@ -122,7 +122,7 @@ export class RemoteReviewOneWorkflowStart {}
 @Workflow({
   name: "remote-review-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteReviewOneWorkflowStart)
       .toWorkflow(ItemReviewWorkflow)
@@ -141,7 +141,7 @@ export class RemoteReviewItemsWorkflowStart {}
 @Workflow({
   name: "remote-review-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteReviewItemsWorkflowStart)
       .forEachItem(toWorkflow(ItemReviewWorkflow), { takeFirst: 10, maxConcurrency: 2 })

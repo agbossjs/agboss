@@ -30,7 +30,7 @@ import {
 import { logged, resetLogged, RecordingLogger } from "../helpers/log.js";
 import { onStart } from "../helpers/flow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 import type { BuildStore } from "../../src/turns/index.js";
 
 /** The record store's calls made before its `onInit`, by method name (the test reads it). */
@@ -116,6 +116,7 @@ class NoteAction {
 @Workflow({
   name: "note-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(NoteWorkflowStart).toAction(NoteAction).toFinish(NoteWorkflowFinish)],
 })

@@ -12,7 +12,7 @@ import {
 } from "../../src/index.js";
 import { Application } from "../../src/application/application.js";
 import type { Class } from "../../src/components/injection.js";
-import { seconds, type Milliseconds } from "../../src/units/index.js";
+import { seconds, type Milliseconds, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toFinish } from "../helpers/flow.js";
 import {
@@ -98,6 +98,7 @@ export function buildQueued(options: QueuedOptions = {}): QueuedBuild {
   @Workflow({
     name: childName,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     placement: ChildPlacement.OtherWorker,
     flow: [onStart(ItemStart).toAction(QueuedAction).toFinish(ItemFinish)],
@@ -117,6 +118,7 @@ export function buildQueued(options: QueuedOptions = {}): QueuedBuild {
   @Workflow({
     name: "queued-root-workflow",
     version: options.version ?? "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(RootStart)

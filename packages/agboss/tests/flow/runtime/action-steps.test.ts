@@ -15,7 +15,7 @@ import { testWith } from "../../../src/testing/index.js";
 import { execute, onAction, onStart, toAction, toFinish } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
 import { WorkflowStartTextDto } from "../fixtures/dtos.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #1278b (D8): an action and an external task count toward `maxSteps`, like an agent and a router.
@@ -100,6 +100,7 @@ const loop = [
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "spin-default-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: loop,
 })
@@ -113,6 +114,7 @@ class SpinDefaultWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "spin-short-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 5 },
   flow: [
@@ -131,6 +133,7 @@ class SpinShortWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "spin-recovering-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 5 },
   flow: [

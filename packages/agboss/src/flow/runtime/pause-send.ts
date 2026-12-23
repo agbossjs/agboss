@@ -1,4 +1,8 @@
+import { withSpan } from "../../tracing/internal-spans.js";
 import { keyTextRuleOf } from "../../core/key-text-rule.js";
+import { currentDryRunScope } from "../../app/dry-run-scope.js";
+import { dryRunSent } from "../../app/dry-run-pause.js";
+import { liveSeam } from "../../app/dry-run-registry.js";
 import type { ChannelSenderSend } from "../../channels/channel-sender.js";
 import { ChannelOutcomeKind, isChannelOutcome } from "../../channels/channel-outcome.js";
 import type { PauseRecord } from "../../infrastructure/pause-record.js";
@@ -31,6 +35,7 @@ export async function sentBy(
   signal: AbortSignal | undefined,
 ): Promise<unknown> {
   const { sender } = channel;
+  liveSeam("channel.send");
   try {
     return await sender.send(ask);
   } catch (error) {
@@ -59,9 +64,22 @@ export async function sendOnce(
   signal: AbortSignal | undefined,
   within?: Omit<NoticeCall, "timeout">,
 ): Promise<Sent> {
+  // #1620: a dry run asks nobody — its pause policy answers (or the pause waits)
+  const dry = currentDryRunScope();
+  if (dry !== undefined) return dryRunSent(dry, channel, pause);
   // an owner's pause with no channel asks nobody: it waits for the owner's resume (#1307c)
   if (channel === undefined) return {};
-  const send = (): Promise<unknown> => sentBy(channel, askOfPause(pause), signal);
+  // a client span of its own (#1611), its masked question beside it; the timeout is the span's too
+  const send = (): Promise<unknown> =>
+    withSpan(
+      {
+        name: `channel.${channel.name}.send`,
+        operation: "channel",
+        kind: "client",
+        safeAttributes: { "agboss.channel": channel.name },
+      },
+      () => sentBy(channel, askOfPause(pause), signal),
+    );
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
   const outcome = await (within === undefined
     ? send()

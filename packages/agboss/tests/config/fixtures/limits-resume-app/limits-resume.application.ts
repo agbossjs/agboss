@@ -12,6 +12,7 @@ import { ConfirmTaskTool } from "../../../flow/runtime/fixtures/tree-checks.work
 import { DigWorkflow } from "../../../flow/runtime/fixtures/recursion-pause.workflow.js";
 import { TaskDto, TaskWorkflow } from "../../../flow/runtime/fixtures/tree-task.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { days } from "../../../../src/units/index.js";
 
 /**
  * #1318c: workflows whose limits a profile LOWERS (the declared ones are looser), to hold that the run
@@ -43,6 +44,7 @@ export class TaskPlannerAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "gated-batch-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   executionLimits: { maxConcurrency: 3 },
   flow: [

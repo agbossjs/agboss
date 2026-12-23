@@ -71,7 +71,7 @@ export interface ReassignPlan extends ReassignDestination {
   readonly limits: ChainLimits;
 }
 
-const incompatible = (pause: PauseRecord, what: string): PauseError.IncompatibleTarget =>
+export const incompatible = (pause: PauseRecord, what: string): PauseError.IncompatibleTarget =>
   new PauseError.IncompatibleTarget({
     message: `pause ${pauseKeyOf(pause.tenantId, pause.pauseId)}: ${what}`,
   });

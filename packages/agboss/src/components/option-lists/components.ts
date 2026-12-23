@@ -72,6 +72,7 @@ export const MEMORY_KEYS = optionKeys<MemoryOptions>()([
   "ttl",
   "uncompactedTurns",
   "turnsBetweenCompactions",
+  "maxKeptTurns",
   "compaction",
   "deps",
 ]);
@@ -113,6 +114,7 @@ export const PII_POLICY_KEYS = optionKeys<DeclarativePiiPolicyOptions | CustomPi
   "previousSecret",
   "deps",
   "action",
+  "timeout",
 ]);
 
 export const FILE_POLICY_KEYS = optionKeys<FilePolicyOptions>()([

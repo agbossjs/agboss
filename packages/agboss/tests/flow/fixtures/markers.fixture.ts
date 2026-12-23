@@ -7,6 +7,7 @@ import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import { oneOf } from "../../../src/flow/dto-wrappers.js";
 import { ShortlistDto } from "./dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #272 S39 — two DTOs of the same shape: one type to TypeScript without their brands, so a
@@ -66,7 +67,7 @@ export const verdictPaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "verdict-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: verdictPaths,
 })
 export class VerdictWorkflow {}

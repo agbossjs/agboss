@@ -19,6 +19,7 @@ import {
   WorkAction,
 } from "../runtime/fixtures/tree-task.workflow.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #264 PR 2 (AC8, AC11) — `@Workflow({ executionLimits: { maxConcurrency } })` at assembly: a whole number of
@@ -56,6 +57,7 @@ function cappedTask(cap: number): Workflowish {
   @Workflow({
     name: `capped-task-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(TaskWorkflowStart).toAction(WorkAction).toFinish(TaskDoneWorkflowFinish)],
     executionLimits: { maxConcurrency: cap },

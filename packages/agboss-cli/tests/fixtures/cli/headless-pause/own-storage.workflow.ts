@@ -104,7 +104,7 @@ export class OwnStorageWorkflowFinish {}
 @Workflow({
   name: "own-storage-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OwnStorageWorkflowStart)
       .toExternalTask(OwnStorageExternalTask)

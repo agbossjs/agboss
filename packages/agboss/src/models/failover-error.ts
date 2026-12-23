@@ -35,7 +35,7 @@ const NETWORK_MESSAGES =
   /fetch failed|socket hang up|connection error|network error|throttl|too many requests|rate limit|service unavailable|timed out/i;
 
 /** The error and its causes, nearest first. */
-function* causesOf(error: unknown): Generator<Error> {
+export function* causesOf(error: unknown): Generator<Error> {
   for (let cause = error, depth = 0; cause instanceof Error && depth < MAX_CAUSES; depth++) {
     yield cause;
     cause = cause.cause;
@@ -43,7 +43,7 @@ function* causesOf(error: unknown): Generator<Error> {
 }
 
 /** The HTTP status an error (or one of its causes) carries, when it carries one. */
-function statusOf(error: unknown): number | undefined {
+export function statusOf(error: unknown): number | undefined {
   for (const cause of causesOf(error)) {
     const status: unknown = Reflect.get(cause, "status");
     if (typeof status === "number") return status;

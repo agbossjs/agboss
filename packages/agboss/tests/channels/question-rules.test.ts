@@ -52,6 +52,7 @@ function askingApplication(name: string, role: Class, providers: readonly Class[
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `${name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(PurchaseWorkflowStart)
@@ -153,6 +154,7 @@ describe("#659 AC1: a question role's name and implementation", () => {
       defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "tool-question-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(PurchaseWorkflowStart).toAgent(LimitAgent).toFinish(PurchaseWorkflowFinish)],
     })

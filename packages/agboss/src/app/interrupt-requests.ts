@@ -38,10 +38,10 @@ export interface InterruptRequest {
 /** The value of a request key: when, by whom, and (a stop's) how and why. */
 export interface RequestValue {
   /** `Stop` for a stop's request; none for a cancel's, whose value is as it was before #1341b. */
-  readonly kind?: InterruptKind;
+  readonly kind?: InterruptKind | undefined;
   readonly requestedAt: string;
   readonly ownerId: string | null;
-  readonly mode?: InterruptMode;
+  readonly mode?: InterruptMode | undefined;
   readonly reason?: string | undefined;
 }
 

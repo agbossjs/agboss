@@ -23,6 +23,18 @@ export enum LogLevel {
   Error = "error",
 }
 
+/** A JSON-safe leaf of a log entry's `attributes` (#1610). */
+export type LogAttributePrimitive = string | number | boolean | null;
+
+/** A JSON-safe value of a log entry's `attributes`: primitives, arrays and plain objects of them. */
+export type LogAttributeValue =
+  | LogAttributePrimitive
+  | readonly LogAttributeValue[]
+  | { readonly [key: string]: LogAttributeValue };
+
+/** The structured attributes of a log entry: deeply PII-masked and file-redacted before any sink sees them. */
+export type LogAttributes = Readonly<Record<string, LogAttributeValue>>;
+
 /** One entry of the log: one event, one line. */
 export interface LogEntry {
   readonly level: LogLevel;
@@ -32,17 +44,54 @@ export interface LogEntry {
   readonly message: string;
   /** When, from the application's `Clock`. */
   readonly time: Date;
-  /** The execution it is about, when it is about one. */
-  readonly executionId?: string;
+  /** The application instance that wrote it (`applicationContext.instanceId`, #1610). */
+  readonly instanceId?: string;
+  /** The attested build manifest hash (`StartedBuild.buildId`); omitted when the build is not attested. */
+  readonly buildId?: string;
   /** The tenant of that execution. */
   readonly tenantId?: string;
+  /** The root of the execution's tree. */
+  readonly rootExecutionId?: string;
+  /** The execution that launched this one, when it is a child. */
+  readonly parentExecutionId?: string;
+  /** The execution it is about, when it is about one. */
+  readonly executionId?: string;
+  readonly threadId?: string;
+  /** The workflow's name. */
+  readonly workflow?: string;
+  /** The node of the step. */
+  readonly nodeId?: string;
+  readonly visitNumber?: number;
+  /** The tool call of the step. */
+  readonly callId?: string;
+  readonly itemIndex?: number;
+  readonly copyNumber?: number;
+  /** The token of the lease the step runs under, while it is held and not yielded. */
+  readonly leaseToken?: number;
+  /** The 32-hex W3C trace id of the active span or frame trace context. */
+  readonly traceId?: string;
+  /** The 16-hex W3C span id of the active span or frame trace context. */
+  readonly spanId?: string;
+  /** The W3C trace flags (`1` sampled, `0` not). */
+  readonly traceFlags?: number;
+  /** Structured attributes, deeply PII-masked. */
+  readonly attributes?: LogAttributes;
 }
+
+/** The fields of an entry that say where in the system it was written: all of them optional. */
+export type LogPlace = Omit<LogEntry, "level" | "code" | "message" | "time" | "attributes">;
 
 /** Where the framework's log entries go: one per application instance. */
 export abstract class Logger {
   /** Writes one entry; it must not throw (a failing log never fails an execution). */
   abstract write(entry: LogEntry): void;
 }
+
+/** `key=json` for each attribute of an entry; none when it has none. */
+const attributesPairsOf = (attributes: LogAttributes | undefined): string[] =>
+  attributes === undefined
+    ? []
+    : Object.entries(attributes).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
 
 /** `15:02:11 INFO  Started job-scout-application 1.0.0 …` (+ `[code] executionId=… tenantId=…`). */
 export function formatLogEntry(entry: LogEntry): string {
@@ -52,6 +101,8 @@ export function formatLogEntry(entry: LogEntry): string {
     ...(entry.level === LogLevel.Info ? [] : [`[${entry.code}]`]),
     ...(entry.executionId === undefined ? [] : [`executionId=${entry.executionId}`]),
     ...(entry.tenantId === undefined ? [] : [`tenantId=${entry.tenantId}`]),
+    ...(entry.traceId === undefined ? [] : [`traceId=${entry.traceId}`]),
+    ...attributesPairsOf(entry.attributes),
   ];
   return [`${time} ${level} ${entry.message}`, ...ids].join(" ");
 }
@@ -76,6 +127,7 @@ export class SilentLogger extends Logger {
 export interface LogSubject {
   readonly executionId?: string | undefined;
   readonly tenantId?: string | undefined;
+  readonly attributes?: LogAttributes | undefined;
 }
 
 /** The framework's side of the log: entries stamped by the application's clock (internal). */
@@ -93,9 +145,10 @@ export const SILENT_LOG: FrameworkLog = {
 };
 
 /** The ids of an entry, only those it has. */
-const idsOf = (subject: LogSubject): Pick<LogEntry, "executionId" | "tenantId"> => ({
+const idsOf = (subject: LogSubject): Pick<LogEntry, "executionId" | "tenantId" | "attributes"> => ({
   ...(subject.executionId === undefined ? {} : { executionId: subject.executionId }),
   ...(subject.tenantId === undefined ? {} : { tenantId: subject.tenantId }),
+  ...(subject.attributes === undefined ? {} : { attributes: subject.attributes }),
 });
 
 /** What a log message goes through before the logger (the PII policies' formats, #120 AC7). */
@@ -107,7 +160,7 @@ const unmaskedLine: LogMask = (message) => message;
 const failedLoggers = new WeakSet<Logger>();
 
 /** Tells the process, once per logger, that it threw: its class and the entry's code, never the line. */
-function warnLoggerFailed(logger: Logger, code: string, error: unknown): void {
+export function warnLoggerFailed(logger: Logger, code: string, error: unknown): void {
   if (failedLoggers.has(logger)) return;
   failedLoggers.add(logger);
   const reason = error instanceof Error ? error.name : typeof error;

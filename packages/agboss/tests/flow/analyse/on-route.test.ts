@@ -14,6 +14,7 @@ import {
 } from "../fixtures/chat.fixture.js";
 import { ProfileDto, ResumeMissingDto } from "../fixtures/dtos.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** #1278a: `.onRoute(subPath)` is the same choice as `.chooseOne(route(…)…)`, so the same graph. */
 
@@ -21,6 +22,7 @@ import { Ttl } from "../../../src/index.js";
   defaults: { models: { maxTokens: 1000 } },
   name: "chat-on-route-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(IntakeWorkflowStart).toRouter(MainRouter),

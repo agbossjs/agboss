@@ -9,6 +9,8 @@ import {
   ChangeKind,
   LedgerCode,
   ledgerFinding,
+  intentSurfaceOf,
+  type IntentChange,
   type LedgerFinding,
   type VerifiedLedger,
 } from "@agboss/core/internal";
@@ -532,6 +534,79 @@ describe("what the intent changes say", () => {
       LedgerCode.IntentEdited,
     ]);
     expect(intentFindingsOf({ ...files, problems: [] }, undefined)).toEqual([]);
+  });
+});
+
+describe("enforces base nodes in gate check --pr (#1589)", () => {
+  const intent: IntentChange = {
+    id: "i",
+    workflow: "w",
+    statement: "s",
+    scope: { cohorts: ["*"], nodes: ["node-a"] },
+  };
+  const hash = intentSurfaceOf(intent).hash;
+  const files = {
+    intents: new Map([["intent-change:w/i", { intent, hash }]]),
+    surfaces: [],
+    files: new Map(),
+    problems: [],
+  };
+  const record = (
+    recordId: string,
+    itemId: string,
+    more: Record<string, unknown>,
+    batchAt: number,
+  ) =>
+    [
+      recordId,
+      {
+        entry: {
+          recordId,
+          itemId,
+          itemKind: itemId.split(":")[0],
+          surfaceHash: "h",
+          previousRecordIds: [],
+          changeKind: ChangeKind.Structural,
+          ...more,
+        },
+        batch: {
+          batchId: `b${String(batchAt)}`,
+          timestamp: new Date(Date.UTC(2026, 11, 14, 15, 0, batchAt)).toISOString(),
+        },
+        signer: { id: "a", status: "active" },
+      },
+    ] as const;
+  /** The intent signed, a case of a suite approved before `0.1.4` (no nodes), the case rewritten under the intent. */
+  const ledger = asFixture<VerifiedLedger>({
+    batches: [{ batchId: "b0" }, { batchId: "b1" }, { batchId: "b2" }],
+    findings: [],
+    records: new Map([
+      record("r0", "intent-change:w/i", { surfaceHash: hash }, 0),
+      record("r1", "case:s/c", { parts: { expected: "e1" }, cohorts: ["*"] }, 1),
+      record(
+        "r2",
+        "case:s/c",
+        {
+          parts: { expected: "e2" },
+          cohorts: ["*"],
+          previousRecordIds: ["r1"],
+          changeKind: ChangeKind.Semantic,
+          intentChangeId: "intent-change:w/i",
+          // what the pull request says now: it is never what is checked
+          nodes: ["node-a"],
+        },
+        2,
+      ),
+    ]),
+  });
+  const scoped = (fallback?: ReadonlyMap<string, readonly string[]>) =>
+    intentFindingsOf(files, ledger, fallback).map((one) => one.code);
+
+  it("reads the nodes of a record signed before 0.1.4 from what the base's source says, and fails closed without it", () => {
+    expect(scoped(new Map([["suite-policy:s", ["node-a"]]]))).toEqual([]);
+    expect(scoped(new Map([["suite-policy:s", ["node-b"]]]))).toEqual([LedgerCode.IntentScope]);
+    expect(scoped(new Map())).toEqual([LedgerCode.IntentScope]);
+    expect(scoped()).toEqual([LedgerCode.IntentScope]);
   });
 });
 

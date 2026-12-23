@@ -56,7 +56,18 @@ function linkBaseTsconfig() {
   if (!isLink(link)) symlinkSync("../../tsconfig.base.json", link, "file");
 }
 
+/**
+ * The tests of the generated operational artifacts (#1612) run the CLI on `examples/flow-patterns` by
+ * `../../../../examples/` from `tests/cli/`: in the sandbox, two folders deeper, that is this package's folder. A link
+ * there (git-ignored, and no part of the sandbox's copy: `ignorePatterns`), else the run exits 2 in the dry run.
+ */
+function linkExamples() {
+  const link = fileURLToPath(new URL("examples", import.meta.url));
+  if (!isLink(link)) symlinkSync("../../examples", link, "dir");
+}
+
 linkBaseTsconfig();
+linkExamples();
 linkCoreBesideSandbox(TEMP_DIR);
 linkCoreBesideSandbox(`${TEMP_DIR}-rerun`);
 
@@ -79,6 +90,6 @@ export default {
   timeoutFactor: 3,
   dryRunTimeoutMinutes: 10,
   // the sandboxes of the other shards, and the links in them, are no part of this one's copy
-  ignorePatterns: [".stryker-tmp-*"],
+  ignorePatterns: [".stryker-tmp-*", "examples"],
   tempDirName: TEMP_DIR,
 };

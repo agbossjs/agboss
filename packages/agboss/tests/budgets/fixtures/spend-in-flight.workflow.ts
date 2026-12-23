@@ -24,7 +24,7 @@ import type { CostCounter } from "../../../src/infrastructure/cost-ledger.reposi
 import type { UsageRecord } from "../../../src/finops/usage.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toWorkflow } from "../../helpers/flow.js";
-import { usd, seconds } from "../../../src/units/index.js";
+import { usd, seconds, days } from "../../../src/units/index.js";
 import {
   ItemDto,
   ItemResultDto,
@@ -198,7 +198,7 @@ function payItemWorkflowOf(name: string, placement: ChildPlacement): Class {
   @Workflow({
     name: `${name}-workflow`,
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     placement,
     flow: [
       onStart(Start)
@@ -235,7 +235,7 @@ export class AnyPayItemsWorkflowStart {}
 @Workflow({
   name: "local-pay-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(LocalPayItemsWorkflowStart)
       .forEachItem(toWorkflow(LocalPayItemWorkflow), { takeFirst: 2 })
@@ -249,7 +249,7 @@ export class LocalPayItemsWorkflow {}
 @Workflow({
   name: "any-pay-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AnyPayItemsWorkflowStart)
       .forEachItem(toWorkflow(AnyPayItemWorkflow), { takeFirst: 2 })
@@ -272,7 +272,7 @@ class ChildPayWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "child-pay-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChildPayWorkflowStart)
       .toAction(ChildOne)
@@ -289,7 +289,7 @@ export class ParentPayWorkflowStart {}
 @Workflow({
   name: "parent-pay-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ParentPayWorkflowStart)
       .toAction(ParentPay)

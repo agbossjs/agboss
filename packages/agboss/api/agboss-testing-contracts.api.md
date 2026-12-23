@@ -149,6 +149,9 @@ export const effectKeyForTesting: (fields: Omit<EffectKeyFields, "expiresAt"> & 
 }, changes?: Partial<EffectKeyFields>) => EffectKey;
 
 // @public
+export function endedTreeMetadataContract(target: ContractTarget<ExecutionLeaseRepository>): void;
+
+// @public
 export function erasureContract(target: ErasureContractTarget): void;
 
 // @public
@@ -174,6 +177,8 @@ export interface ErasureStores {
     // (undocumented)
     readonly executionHistory?: ExecutionHistoryRepository;
     // (undocumented)
+    readonly executionStreams?: ExecutionStreamRepository;
+    // (undocumented)
     readonly executionTrees?: ExecutionTreeRepository;
     // (undocumented)
     readonly fencedEffects?: FencedEffectRepository;
@@ -187,6 +192,8 @@ export interface ErasureStores {
     readonly pausedExecutions?: PausedExecutionRepository;
     // (undocumented)
     readonly records?: ExecutionRecordRepository;
+    // (undocumented)
+    readonly rootQueue?: RootExecutionQueueRepository;
 }
 
 // @public
@@ -211,6 +218,9 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
 
 // @public
 export function executionRecordContract(target: ContractTarget<ExecutionRecordRepository>): void;
+
+// @public
+export function executionStreamContract(target: ContractTarget<ExecutionStreamRepository>): void;
 
 // @public
 export function executionTreeContract(target: ContractTarget<ExecutionTreeRepository>): void;
@@ -313,6 +323,9 @@ export interface RawRow {
     // (undocumented)
     readonly collection: string;
 }
+
+// @public
+export function rootExecutionQueueContract(target: ContractTarget<RootExecutionQueueRepository>): void;
 
 // @public
 export function runConformanceSabotage(options: ConformanceSabotageOptions): Promise<SabotageRun>;
@@ -423,6 +436,8 @@ export interface StoreSet {
     // (undocumented)
     readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
     // (undocumented)
+    readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
+    // (undocumented)
     readonly executionTree?: StoreEntry<ExecutionTreeRepository>;
     // (undocumented)
     readonly fencedEffect?: StoreEntry<FencedEffectTarget>;
@@ -434,7 +449,11 @@ export interface StoreSet {
     readonly pausedExecution?: StoreEntry<PausedExecutionRepository>;
     // (undocumented)
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
+    readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
 }
+
+// @public
+export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
 
 // @public
 export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";
@@ -546,6 +565,8 @@ export interface VirtualClockOptions {
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "a2aDirectMessages".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionHistory".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "childQueue".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "rootQueue".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionStreams".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "fencedEffects".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "outboundCalls".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "collection".
@@ -569,6 +590,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionLease".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionAuditLog".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionRecord".
+// src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionStream".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionTree".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "fencedEffect".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "meshRequest".

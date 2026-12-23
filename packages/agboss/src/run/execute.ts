@@ -53,12 +53,20 @@ const errorMessage = (error: unknown): string =>
 /**
  * A run stopped by its signal reads as cancelled, whatever error the abort surfaced as — or, when
  * its instance lost the tree's lease or stopped, as `ExecutionLeaseLostError` /
- * `ApplicationStoppingError` (not a failure, #265).
+ * `ApplicationStoppingError` (not a failure, #265). `failedBefore`: the failure the run had before an
+ * `Immediate` pause aborted it (#1700, `failureBeforePauseOf`) — what it ends with instead.
  */
-export const outcomeError = (error: unknown, signal: AbortSignal | undefined): unknown => {
+export const outcomeError = (
+  error: unknown,
+  signal: AbortSignal | undefined,
+  failedBefore?: unknown,
+): unknown => {
   // a fenced write behind the error first (#471): the moving call rejects with it, as it is
   const handedOver = handedOverOf(error, signal);
   if (handedOver !== undefined) return handedOver;
+  // #1700: an `Immediate` pause that aborted a run which had already failed (`run-failure.ts`) —
+  // the run ends with its failure, never parked as the pause
+  if (failedBefore !== undefined) return failedBefore;
   return signal?.aborted === true && !isExecutionCancelled(error)
     ? new ExecutionCancelledError({ message: "the run was cancelled" })
     : error;
@@ -80,6 +88,8 @@ export async function recordFailure(
   // written — it stays `running` until the drain parks it, so a lift can continue it from where it was
   if (isHandedOver(error) || isPause(error) || holdReasonOf(error) !== undefined) return error;
   const ended = unwind === undefined ? error : await unwind(error);
+  // #1694: a holder a pause fenced undid nothing and parks — no record written, as for the pause itself
+  if (isPause(ended)) return ended;
   await write(ended);
   return ended;
 }

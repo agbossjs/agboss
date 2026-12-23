@@ -1,6 +1,7 @@
 import { ledgerFinding, LedgerCode, type LedgerFinding } from "../../trust/ledger.js";
 import type { CurrentIntent, IntentCheckContext } from "./intent-check-types.js";
-import { intentItemIdOf, scopeProblemsOf, type IntentChange } from "./intent-change.js";
+import { intentItemIdOf, type IntentChange } from "./intent-change.js";
+import { scopeProblemsOf } from "./intent-scope.js";
 
 /** `supersedes` names an intent change of the same workflow, and the chain does not loop. */
 function chainFindings(

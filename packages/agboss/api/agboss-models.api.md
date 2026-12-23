@@ -29,11 +29,152 @@ export interface AnthropicDriverOptions {
 }
 
 // @public
+export type AwsAuth = ({
+    readonly kind: "iam";
+    readonly roleArn?: TextSetting;
+    readonly externalId?: TextSetting;
+    readonly roleSessionName?: TextSetting;
+} & MetadataTimeoutOption & ExchangeTimeoutOption) | {
+    readonly kind: "credentials";
+    readonly accessKeyId: SecretRef;
+    readonly secretAccessKey: SecretRef;
+    readonly sessionToken?: SecretRef | OptionalSecretRef;
+};
+
+// @public (undocumented)
+export const AwsAuth: {
+    iam: (options?: AwsIamOptions) => AwsAuth;
+    credentials: (options: AwsCredentialsOptions) => AwsAuth;
+};
+
+// @public
+export interface AwsCredentialsOptions {
+    // (undocumented)
+    readonly accessKeyId: SecretRef;
+    // (undocumented)
+    readonly secretAccessKey: SecretRef;
+    // (undocumented)
+    readonly sessionToken?: SecretRef | OptionalSecretRef;
+}
+
+// @public
+export interface AwsIamOptions extends MetadataTimeoutOption, ExchangeTimeoutOption {
+    // (undocumented)
+    readonly externalId?: TextSetting;
+    // (undocumented)
+    readonly roleArn?: TextSetting;
+    // (undocumented)
+    readonly roleSessionName?: TextSetting;
+}
+
+// @public
+export type AzureAuth = {
+    readonly kind: "api-key";
+    readonly apiKey: SecretRef;
+} | ({
+    readonly kind: "entra-id";
+    readonly clientId?: TextSetting;
+    readonly tenantId?: TextSetting;
+    readonly clientSecret?: SecretRef;
+    readonly scope?: TextSetting;
+    readonly authorityHost?: TextSetting;
+} & MetadataTimeoutOption & ExchangeTimeoutOption);
+
+// @public (undocumented)
+export const AzureAuth: {
+    apiKey: (apiKey: SecretRef) => AzureAuth;
+    entraId: (options?: AzureEntraOptions) => AzureAuth;
+};
+
+// @public
+export type AzureEndpointMode = "deployments" | "v1" | "foundry";
+
+// @public
+export interface AzureEntraOptions extends MetadataTimeoutOption, ExchangeTimeoutOption {
+    // (undocumented)
+    readonly authorityHost?: TextSetting;
+    // (undocumented)
+    readonly clientId?: TextSetting;
+    // (undocumented)
+    readonly clientSecret?: SecretRef;
+    // (undocumented)
+    readonly scope?: TextSetting;
+    // (undocumented)
+    readonly tenantId?: TextSetting;
+}
+
+// @public
+export function AzureOpenAIDriver(options: AzureOpenAIDriverOptions): ChatModelDriver;
+
+// @public
+export interface AzureOpenAIDriverOptions {
+    readonly apiVersion?: string;
+    // (undocumented)
+    readonly auth: AzureAuth;
+    readonly deployments?: Readonly<Record<string, TextSetting>>;
+    readonly endpoint: TextSetting;
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    readonly knownModels?: readonly string[];
+    readonly mode?: AzureEndpointMode;
+}
+
+// @public
+export function AzureOpenAIEmbeddingsDriver(options: AzureOpenAIEmbeddingsDriverOptions): EmbeddingsModelDriver;
+
+// @public
+export interface AzureOpenAIEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
+    // (undocumented)
+    readonly apiVersion?: string;
+    // (undocumented)
+    readonly auth: AzureAuth;
+    // (undocumented)
+    readonly deployments?: Readonly<Record<string, TextSetting>>;
+    // (undocumented)
+    readonly endpoint: TextSetting;
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    // (undocumented)
+    readonly mode?: AzureEndpointMode;
+}
+
+// @public
 export enum Backoff {
     // (undocumented)
     Exponential = "exponential",
     // (undocumented)
     Fixed = "fixed"
+}
+
+// @public
+export function BedrockDriver(options: BedrockDriverOptions): ChatModelDriver;
+
+// @public
+export interface BedrockDriverOptions {
+    readonly auth?: AwsAuth;
+    readonly baseUrl?: TextSetting;
+    readonly guardrail?: {
+        readonly guardrailIdentifier: TextSetting;
+        readonly guardrailVersion: TextSetting;
+    };
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    readonly knownModels?: readonly string[];
+    readonly region: TextSetting;
+}
+
+// @public
+export function BedrockEmbeddingsDriver(options: BedrockEmbeddingsDriverOptions): EmbeddingsModelDriver;
+
+// @public
+export interface BedrockEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
+    readonly auth?: AwsAuth;
+    readonly baseUrl?: TextSetting;
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    readonly normalize?: boolean;
+    // (undocumented)
+    readonly region: TextSetting;
 }
 
 // @public
@@ -197,6 +338,11 @@ export type EmbeddingTask = "query" | "document";
 export type ErrorDetails = Readonly<Record<string, unknown>>;
 
 // @public
+export interface ExchangeTimeoutOption {
+    readonly exchangeTimeout?: Milliseconds;
+}
+
+// @public
 export interface ExponentialCircuitBreakerOptions {
     // (undocumented)
     readonly failureThreshold: number;
@@ -250,6 +396,40 @@ export interface FixedRetryOptions {
 }
 
 // @public
+export type GcpAuth = ({
+    readonly kind: "service-account";
+    readonly credentials: SecretRef;
+    readonly tokenUrl?: TextSetting;
+    readonly scopes?: readonly string[];
+} & ExchangeTimeoutOption) | ({
+    readonly kind: "workload-identity";
+    readonly serviceAccountEmail?: TextSetting;
+    readonly scopes?: readonly string[];
+} & MetadataTimeoutOption);
+
+// @public (undocumented)
+export const GcpAuth: {
+    serviceAccount: (credentials: SecretRef, options?: GcpServiceAccountOptions) => GcpAuth;
+    workloadIdentity: (options?: GcpWorkloadIdentityOptions) => GcpAuth;
+};
+
+// @public
+export interface GcpServiceAccountOptions extends ExchangeTimeoutOption {
+    // (undocumented)
+    readonly scopes?: readonly string[];
+    // (undocumented)
+    readonly tokenUrl?: TextSetting;
+}
+
+// @public
+export interface GcpWorkloadIdentityOptions extends MetadataTimeoutOption {
+    // (undocumented)
+    readonly scopes?: readonly string[];
+    // (undocumented)
+    readonly serviceAccountEmail?: TextSetting;
+}
+
+// @public
 export function GeminiDriver(options: GeminiDriverOptions): ChatModelDriver;
 
 // @public
@@ -287,6 +467,11 @@ export type MaxTokens = number;
 export interface MessageErrorOptions extends AGBossErrorOptions {
     // (undocumented)
     readonly message: string;
+}
+
+// @public
+export interface MetadataTimeoutOption {
+    readonly metadataTimeout?: Milliseconds;
 }
 
 // @public
@@ -365,6 +550,7 @@ export const ModelCost: {
 export interface ModelDriver<TKind extends ModelKind = ModelKind> {
     // (undocumented)
     readonly [driverBrand]: true;
+    readonly auth?: string;
     readonly describes: string;
     readonly dialect: string;
     readonly endpointOf?: (parameters: Readonly<Record<string, string>>) => string;
@@ -383,6 +569,7 @@ export interface ModelDriverSettings {
     // (undocumented)
     readonly headers?: DriverHeaders | undefined;
     readonly parameters?: Readonly<Record<string, TextSetting>> | undefined;
+    readonly secrets?: Readonly<Record<string, SecretRef | OptionalSecretRef>> | undefined;
 }
 
 // @public
@@ -1106,6 +1293,24 @@ export interface WireTool {
 
 // Warnings were encountered during analysis:
 //
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "roleArn".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "externalId".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "roleSessionName".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "accessKeyId".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "sessionToken".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "clientId".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "clientSecret".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "scope".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "authorityHost".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "tokenUrl".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "scopes".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "serviceAccountEmail".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "scopes".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "AwsAuth".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "AzureAuth".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "GcpAuth".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "model".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "temperature".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "reasoning".
@@ -1117,6 +1322,17 @@ export interface WireTool {
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/llm/jev-client.ts - (ae-undocumented) Missing documentation for "model".
 // src/llm/jev-client.ts - (ae-undocumented) Missing documentation for "questions".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "auth".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "headers".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "endpoint".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "auth".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "mode".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "apiVersion".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "deployments".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "headers".
+// src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "headers".
+// src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "region".
+// src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "headers".
 // src/models/capabilities.ts - (ae-undocumented) Missing documentation for "supported".
 // src/models/capabilities.ts - (ae-undocumented) Missing documentation for "efforts".
 // src/models/capabilities.ts - (ae-undocumented) Missing documentation for "budget".

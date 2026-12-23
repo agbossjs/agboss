@@ -1,4 +1,5 @@
 import { LimitError } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import {
   onAgent,
   onStart,
@@ -26,7 +27,7 @@ import { OfferWorkflowStart } from "./offer.workflow-start.js";
 @Workflow({
   name: "offer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OfferWorkflowStart)
       .toAgent(DraftAgent)

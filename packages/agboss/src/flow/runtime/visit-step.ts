@@ -4,6 +4,8 @@ import { errorRecordOf, type ErrorRecord } from "../../core/error-record.js";
 import { carriedRecordsOf, carryRecords } from "./carried-records.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
+import type { ActionCallRecord } from "./action-calls.js";
+import type { A2ACallRecord } from "./a2a-calls.js";
 import { extractRunContext } from "../../core/run-context.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { versionOf } from "../../turns/index.js";
@@ -106,6 +108,8 @@ export const succeededStepsOf = (site: VisitSite, outcome: NodeOutcome): Executi
 export interface FailedVisitRecords {
   readonly toolCalls: ToolCallRecord[];
   readonly retrievals: RagCallRecord[];
+  readonly actionCalls: ActionCallRecord[];
+  readonly a2aCalls: A2ACallRecord[];
   readonly stepRecords: ExecutionStepRecord[];
 }
 
@@ -121,12 +125,16 @@ export function failedVisitOf(
     return {
       toolCalls: [...carried.toolCalls],
       retrievals: [...carried.retrievals],
+      actionCalls: [...carried.actionCalls],
+      a2aCalls: [...carried.a2aCalls],
       stepRecords: [],
     };
   const end = { outcome: carried, usage, error: errorRecordOf(error) };
   return {
     toolCalls: [...carried.toolCalls],
     retrievals: [...carried.retrievals],
+    actionCalls: [...carried.actionCalls],
+    a2aCalls: [...carried.a2aCalls],
     stepRecords: visitStepsOf(site, end),
   };
 }

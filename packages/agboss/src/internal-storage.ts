@@ -10,3 +10,6 @@ export {
   type S3Location,
 } from "./infrastructure/s3/s3-client.js";
 export { indexEmbeddingServicesOf } from "./components/index-embeddings.js";
+// the schema a database driver reports and the migration it is gated by (#1624, #1617): `agboss db status | check | migrate`
+export { inspectedDatabaseOf, refusalOfMigration } from "./storage/storage-migrate.js";
+export { MigrationRefusal, MigrationRefusedError } from "./storage/migration-refused.js";

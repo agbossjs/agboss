@@ -21,6 +21,7 @@ import { onStart, toAgent, toFinish } from "../helpers/flow.js";
 import { ContactPiiPolicy, PII_KEY_VARIABLE } from "./pii.fixture.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 /** Who the execution talks to: identity, marked for PII. */
 export class ShopExecutionContext extends ExecutionContext {
@@ -102,6 +103,7 @@ export class DeskRouter {}
 @Workflow({
   name: "sensitive-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskStart)

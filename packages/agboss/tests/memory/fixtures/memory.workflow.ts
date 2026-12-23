@@ -16,7 +16,7 @@ import { LocalModelProvider, TestDecisionsProvider } from "../../models/provider
 import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** What the recaller recalled. */
 export class RecallDto {
@@ -90,7 +90,7 @@ const MODEL_PROVIDERS = [TestDecisionsProvider, LocalModelProvider];
 @Workflow({
   name: "memory-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(Recaller)
     .toAgent(Windowed)
@@ -130,7 +130,7 @@ export class DeskMemory {}
 @Workflow({
   name: "compacting-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(Recaller)
     .toFinish(Recalled)],

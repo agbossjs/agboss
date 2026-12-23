@@ -7,17 +7,19 @@ import { noComponentState, type ComponentStateMessageId } from "./no-component-s
 import { noDirectTime, type DirectTimeMessageId } from "./no-direct-time.js";
 import { noInternalImport, type InternalImportMessageId } from "./no-internal-import.js";
 import { noProcessEnv, type ProcessEnvMessageId } from "./no-process-env.js";
+import { noRawConsole, type RawConsoleMessageId } from "./no-raw-console.js";
 
 export type {
   ComponentStateMessageId,
   DirectTimeMessageId,
   InternalImportMessageId,
   ProcessEnvMessageId,
+  RawConsoleMessageId,
 };
 
 /**
  * The plugin's rules by name: `agboss/no-component-state`, `agboss/no-direct-time`,
- * `agboss/no-internal-import`, `agboss/no-process-env` — a record of rules, as a typed ESLint config (`tseslint.config`) takes a plugin's.
+ * `agboss/no-internal-import`, `agboss/no-process-env`, `agboss/no-raw-console` — a record of rules, as a typed ESLint config (`tseslint.config`) takes a plugin's.
  */
 export interface AGBossRules extends Readonly<Record<string, TSESLint.LooseRuleDefinition>> {
   /** `this.x = …` outside the constructor of a component (#261). */
@@ -28,6 +30,8 @@ export interface AGBossRules extends Readonly<Record<string, TSESLint.LooseRuleD
   readonly "no-internal-import": TSESLint.RuleModule<InternalImportMessageId>;
   /** A raw `process.env` — `defineEnv` instead (#1324). */
   readonly "no-process-env": TSESLint.RuleModule<ProcessEnvMessageId>;
+  /** A raw `console.*` — `StepLogger` instead (#1610). */
+  readonly "no-raw-console": TSESLint.RuleModule<RawConsoleMessageId>;
 }
 
 /** The plugin's identity, as ESLint reports it. */
@@ -51,6 +55,7 @@ const rules: AGBossRules = {
   "no-direct-time": noDirectTime,
   "no-internal-import": noInternalImport,
   "no-process-env": noProcessEnv,
+  "no-raw-console": noRawConsole,
 };
 
 const meta: AGBossPluginMeta = { name: "agboss" };
@@ -74,6 +79,7 @@ export const agbossPlugin: AGBossPlugin = (() => {
         "agboss/no-component-state": "error",
         "agboss/no-direct-time": "error",
         "agboss/no-process-env": "error",
+        "agboss/no-raw-console": "warn",
       },
     },
     {

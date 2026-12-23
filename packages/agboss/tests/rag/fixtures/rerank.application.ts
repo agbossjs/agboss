@@ -1,4 +1,4 @@
-import { usd, Ttl } from "../../../src/units/index.js";
+import { usd, Ttl, days } from "../../../src/units/index.js";
 import { Agent, Tool, Workflow, inline } from "../../../src/index.js";
 import {
   WorkflowFinish,
@@ -207,6 +207,7 @@ function workflowWith(
     name: `${name}-workflow`,
     modelProvider: TestModelProvider,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(Start).toAgent(ReaderAgent).toFinish(Finish)],
     defaults: {

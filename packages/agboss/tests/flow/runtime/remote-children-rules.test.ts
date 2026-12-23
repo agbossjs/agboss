@@ -27,6 +27,7 @@ import {
 } from "./fixtures/remote-children.workflow.js";
 import { RemoteSqliteApplication } from "../../infrastructure/sqlite/fixtures/remote-children.application.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #333 PR 2, PR 4 — the placement of a child at assembly: printed as written, one per child
@@ -42,6 +43,7 @@ function workflowWith(flow: Flow): abstract new () => unknown {
   @Workflow({
     name: `placement-case-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })
@@ -66,6 +68,7 @@ function childWith(placement: ChildPlacement | undefined): Class {
   @Workflow({
     name: `placed-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     ...(placement === undefined ? {} : { placement }),
     flow: [onStart(Start).toFinish(Finish)],

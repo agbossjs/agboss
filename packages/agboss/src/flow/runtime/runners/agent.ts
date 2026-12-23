@@ -1,3 +1,4 @@
+import { totalCost } from "../../../finops/cost-report.js";
 import { lazyLoad } from "../../../infrastructure/clock.js";
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { FileSource } from "../../../files/model-files.js";
@@ -156,10 +157,12 @@ export async function agentVisit(
   // every check of the answer passed: what was held back goes out now (#1006)
   streamed?.release(guarded.text);
   const value: NodeValue = result.answer ?? { value: { text: result.reply } };
-  await reportNodeEvent((base) => deps.observer?.onAgentEnd({ ...base, name, output: value }));
+  const usage = [...result.usage, ...guarded.usage];
+  await reportNodeEvent((base) =>
+    deps.observer?.onAgentEnd({ ...base, name, output: value, costUsd: totalCost(usage) }),
+  );
   const read = readInput(deps.graph, node, state).read;
   const { approvals, piiTokens, toolCalls, retrievals, judgeVerdicts } = result;
-  const usage = [...result.usage, ...guarded.usage];
   const guardrailDecisions = [...result.guardrailDecisions, ...guarded.decisions];
   const records = { toolCalls, retrievals, judgeVerdicts, guardrailDecisions };
   return {

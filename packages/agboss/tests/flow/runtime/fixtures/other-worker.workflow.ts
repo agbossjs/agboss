@@ -10,7 +10,7 @@ import {
   Ttl,
 } from "../../../../src/index.js";
 import { Application } from "../../../../src/application/application.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { onStart, toFinish } from "../../../helpers/flow.js";
 import { ItemDto, ItemResultDto } from "./fan-out.workflow.js";
@@ -59,7 +59,7 @@ export class OtherWorkerItemWorkflowFinish {}
 @Workflow({
   name: "other-worker-item-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   placement: ChildPlacement.OtherWorker,
   flow: [
     onStart(OtherWorkerItemWorkflowStart)
@@ -87,7 +87,7 @@ export class OtherWorkerUnavailableWorkflowFinish {}
 @Workflow({
   name: "other-worker-root-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OtherWorkerRootWorkflowStart)
       .toWorkflow(OtherWorkerItemWorkflow)

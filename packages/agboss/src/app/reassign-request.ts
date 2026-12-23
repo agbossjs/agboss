@@ -49,13 +49,24 @@ export function assigneesOf(given: unknown, allowEmpty = false): readonly string
   return list as readonly string[];
 }
 
-/** What a request names besides the pause: a class, or nothing. */
-function classOf(request: unknown, field: "target" | "channel"): Class | undefined {
+/** What a request names besides the pause: a class, a component name (a key's text, #1624), or nothing. */
+function classOf(request: unknown, field: "target" | "channel"): Class | string | undefined {
   const given: unknown =
     typeof request === "object" && request !== null ? Reflect.get(request, field) : undefined;
   if (given === undefined) return undefined;
+  if (typeof given === "string") {
+    if (given !== "" && keyTextRuleOf(given) === undefined) return given;
+    return reject([
+      {
+        path: `.${field}`,
+        reason: `the ${field} is a class, or its component name as a non-empty key's text`,
+      },
+    ]);
+  }
   if (typeof given !== "function")
-    return reject([{ path: `.${field}`, reason: `the ${field} is a class, as decorated` }]);
+    return reject([
+      { path: `.${field}`, reason: `the ${field} is a class, as decorated, or its component name` },
+    ]);
   return given as Class;
 }
 

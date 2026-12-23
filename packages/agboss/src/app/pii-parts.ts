@@ -1,3 +1,4 @@
+import { summaryKeyOf } from "../pii/key-hierarchy.js";
 import type { AgentsConfigOf, ResolvedModelSettings } from "../config/types.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
@@ -8,6 +9,7 @@ import { resolveSettings } from "../llm/registry.js";
 import { modelDetectionOf } from "../pii/detectors/model.js";
 import { piiRuntimeOf, type PiiRuntime } from "../pii/runtime.js";
 import { newPiiKey } from "../pii/tokens.js";
+import { knowOutsidePolicies } from "../components/embeddings.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
 import type { ApplicationPiiKey } from "../application/application-pii.js";
 
@@ -66,13 +68,15 @@ export function piiFor(
   const key = instance.piiKey ?? { key: newPiiKey(), isInstanceKey: false };
   const log = frameworkLogOf(instance.infrastructure.logger, instance.infrastructure.clock);
   const resolve = bundle.resolve(parts.services);
-  return piiRuntimeOf(bundle.pii, {
+  const runtime = piiRuntimeOf(bundle.pii, {
     resolve,
     processEnv: parts.env,
     contexts: parts.contexts,
     fieldKey: key.key,
     previousFieldKey: key.previousKey,
+    summaryKey: summaryKeyOf(key.summaryRoot),
     isInstanceKey: key.isInstanceKey,
+    clock: instance.infrastructure.clock,
     detectionOf: (policy, model) => {
       const settings = detectionSettingsOf(bundle, config, parts.pricing, { policy, model });
       const user = { kind: "pii-policy", policy } as const;
@@ -83,4 +87,7 @@ export function piiFor(
       );
     },
   });
+  // #1713: the embeddings of these services take the application's policies from now on
+  knowOutsidePolicies(parts.services.embed, runtime.applicationPolicies);
+  return runtime;
 }

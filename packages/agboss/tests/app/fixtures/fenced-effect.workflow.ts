@@ -19,7 +19,7 @@ import { effectKeyOf } from "../../../src/stores/index.js";
 import { effectKeyForTesting } from "../../../src/testing/contracts/effect-key.js";
 import { onEffectCommit } from "../../../src/infrastructure/in-memory-effect-writes.js";
 import { Application } from "../../../src/application/application.js";
-import { usd, type Bytes, type Usd, seconds, hours } from "../../../src/units/index.js";
+import { usd, type Bytes, type Usd, seconds, hours, days } from "../../../src/units/index.js";
 import { TestApplicationDailyBudget, TestTenantDailyBudget } from "../../flow/fixtures/budgets.js";
 import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
@@ -230,7 +230,7 @@ export class NotChargedWorkflowFinish {}
 @Workflow({
   name: "charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChargeWorkflowStart)
       .toAction(ChargeOrderAction)
@@ -252,7 +252,7 @@ export class DoubleChargedWorkflowFinish {}
 @Workflow({
   name: "double-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DoubleChargeWorkflowStart)
       .toAction(DoubleChargeAction)

@@ -9,6 +9,7 @@ import { Graph } from '@langchain/core/runnables/graph';
 import type { IncomingMessage } from 'node:http';
 import { inspect } from 'node:util';
 import { KeyObject } from 'node:crypto';
+import { MessageContent } from '@langchain/core/messages';
 import type { MeterProvider } from '@opentelemetry/api';
 import { Mocked } from 'vitest';
 import { RunnableConfig } from '@langchain/core/runnables';
@@ -236,15 +237,44 @@ export function callToolWithInvalidArguments<TTool extends ToolClass<never>>(too
 export function callToolWithTruncatedArguments<TTool extends ToolClass<never>>(tool: TTool, args: NoInfer<DeepPartial<CalledToolArguments<InstanceType<TTool>>>>): TruncatedToolCallTurn<ToolNameOf<InstanceType<TTool>>>;
 
 // @public
+export type CardRef<TTarget extends Class> = TTarget | SimulatedCard<InstanceType<TTarget>>;
+
+// @public
 export enum CassetteChange {
+    Feature = "feature",
     Prompt = "prompt",
     Removed = "removed",
     Schema = "schema"
 }
 
 // @public
+export interface CassetteDiff {
+    readonly closestMatchIndex?: number;
+    readonly differences: readonly CassetteFieldDiff[];
+    // (undocumented)
+    readonly file: string;
+    readonly key: string;
+    // (undocumented)
+    readonly kind: "chat" | "decision" | "decide" | "embed";
+    readonly recordedForKey: number;
+    readonly staleChanges?: readonly CassetteChange[];
+}
+
+// @public
+export interface CassetteFieldDiff {
+    // (undocumented)
+    readonly actual: unknown;
+    readonly path: string;
+    // (undocumented)
+    readonly recorded: unknown;
+}
+
+// @public
 export class CassetteMissingError extends TestFailure {
-    constructor(options: PlainErrorOptions);
+    constructor(options: PlainErrorOptions & {
+        readonly cassetteDiff?: CassetteDiff;
+    });
+    readonly cassetteDiff?: CassetteDiff;
     // (undocumented)
     static readonly code: "test.cassette-missing";
     // (undocumented)
@@ -252,6 +282,46 @@ export class CassetteMissingError extends TestFailure {
     // (undocumented)
     name: string;
 }
+
+// @public
+export class ChannelSimulator {
+    constructor(clock: VirtualClock);
+    advancePastDeadline<const TTarget extends Class>(target: CardRef<TTarget>): Promise<SimulatedCard<InstanceType<TTarget>>>;
+    advanceToReminder<const TTarget extends Class>(target: CardRef<TTarget>): Promise<SimulatedCard<InstanceType<TTarget>>>;
+    bind(app: () => TestApp): void;
+    get cards(): readonly SimulatedCard[];
+    cardsFor<const TTarget extends Class>(target: TTarget): readonly SimulatedCard<InstanceType<TTarget>>[];
+    decide<const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    decide<TTarget>(card: SimulatedCard<TTarget>, decision: PauseOutputOf<TTarget>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    enqueuePoll<const TTarget extends Class>(target: TTarget, outcome: ChannelPollOutcome<InstanceType<TTarget>>): void;
+    static for(target: Class, options?: ChannelSimulatorForOptions): Class;
+    static isSimulated(cls: unknown): boolean;
+    openCardFor<const TTarget extends Class>(target: TTarget): SimulatedCard<InstanceType<TTarget>>;
+    get openCards(): readonly SimulatedCard[];
+    reassign<const TTarget extends Class>(target: CardRef<TTarget>, request: Omit<ReassignPauseRequest, "pauseId"> & {
+        readonly actor?: PauseActor | undefined;
+    }): Promise<SimulatedCard<InstanceType<TTarget>>>;
+    reply<const TTarget extends Class>(target: CardRef<TTarget>, text: string, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    setTimeout<const TTarget extends Class>(target: CardRef<TTarget>, ttl: Milliseconds | WorkingDuration | null, options?: {
+        readonly actor?: PauseActor | undefined;
+    }): Promise<SimulatedCard<InstanceType<TTarget>>>;
+    simulate(channel: Class): Class;
+}
+
+// @public
+export interface ChannelSimulatorForOptions {
+    // (undocumented)
+    readonly name?: string;
+    // (undocumented)
+    readonly pollInterval?: Milliseconds;
+    // (undocumented)
+    readonly timeout?: Milliseconds;
+    // (undocumented)
+    readonly ttl?: Milliseconds;
+}
+
+// @public
+export const CHAOS_ENV_VARIABLE = "AGBOSS_CHAOS";
 
 // @public
 export interface ChatLine {
@@ -325,6 +395,65 @@ export type ComponentRunner<TInstance> = ServiceRunner<TInstance>;
 export type ConcurrencyMode = "sequential" | "real" | "in-order";
 
 // @public
+export type CrashRecoveryCode =
+/** The clean run reached no `Idempotency` seam: nothing would be verified. */
+"chaos.no-idempotency-seams"
+/** A seam's `execute` / `send`, or a `recordSideEffect` key, ran more often than in the clean run. */
+| "chaos.duplicate-side-effect"
+/** An undo action ended twice for one undone step. */
+| "chaos.undo-twice"
+/** The thawed primary was not refused: it went on past the takeover. */
+| "chaos.zombie-not-fenced"
+/** The other instance never took the tree over, or never ended it. */
+| "chaos.tree-unfinished"
+/** The recovered run ended elsewhere, or with another output, than the clean one. */
+| "chaos.output-mismatch"
+/** The primary never reached the seam the scenario held. */
+| "chaos.seam-not-reached";
+
+// @public
+export interface CrashRecoveryContext {
+    readonly app: TestApp;
+    readonly apps: readonly [TestApp, TestApp];
+    readonly clock: VirtualClock;
+    readonly mockAction: WorkflowFixtures["mockAction"];
+    readonly mockMcp: WorkflowFixtures["mockMcp"];
+    readonly mockModel: WorkflowFixtures["mockModel"];
+    readonly mockService: WorkflowFixtures["mockService"];
+    readonly mockTool: WorkflowFixtures["mockTool"];
+    readonly recordSideEffect: (key: string) => void;
+}
+
+// @public
+export interface CrashRecoveryReport {
+    readonly baselineFinish?: string;
+    readonly baselineStatus: ExecutionStatus;
+    readonly discoveredSeams: readonly DiscoveredSeam[];
+    readonly scenarios: readonly SeamFaultReport[];
+    readonly scenariosRun: number;
+}
+
+// @public
+export interface CrashRecoverySite {
+    readonly faultPhase: SeamFaultPhase;
+    readonly seam: DiscoveredSeam;
+}
+
+// @public
+export class CrashRecoveryViolationError extends Error {
+    constructor(options: {
+        readonly code: CrashRecoveryCode;
+        readonly site?: CrashRecoverySite;
+        readonly detail: string;
+        readonly cause?: unknown;
+    });
+    readonly code: CrashRecoveryCode;
+    readonly detail: string;
+    name: string;
+    readonly site: CrashRecoverySite | undefined;
+}
+
+// @public
 export interface DecideDetails {
     readonly cost?: Usd;
 }
@@ -357,7 +486,33 @@ export type DeepPartial<TValue> = TValue extends readonly (infer TElement)[] ? r
 } : TValue;
 
 // @public
+export const DEFAULT_FUZZ_SEED = 10924117;
+
+// @public
 export function deterministicHashVector(dimensions: number): EmbeddingFunction;
+
+// @public
+export interface DiscoveredSeam {
+    readonly kind: "runOnce" | "sendOnce";
+    readonly name: string;
+    readonly occurrence: number;
+}
+
+// @public
+export class DtoFuzzError extends Error {
+    constructor(options: {
+        readonly dto: string;
+        readonly constraint: string;
+        readonly seed: number;
+        readonly cause?: unknown;
+    });
+    static readonly code: "fuzz.dto-unsatisfiable";
+    readonly code: "fuzz.dto-unsatisfiable";
+    readonly constraint: string;
+    readonly dto: string;
+    name: string;
+    readonly seed: number;
+}
 
 // @public
 export interface DtoTestHarness<TDto extends object> {
@@ -415,6 +570,20 @@ export interface ExpectedRequest {
     readonly options?: readonly string[];
     // (undocumented)
     readonly system?: string;
+}
+
+// @public
+export interface ExploredFuzzPath {
+    readonly compensations: readonly FuzzedCompensation[];
+    readonly errorCode?: string;
+    readonly finish?: string;
+    readonly pathIndex: number;
+    readonly seed: number;
+    readonly start: string;
+    readonly status: ExecutionStatus | "failed";
+    readonly traversedEdges: readonly string[];
+    readonly visitedNodes: readonly string[];
+    readonly workflow: string;
 }
 
 // @public
@@ -548,6 +717,42 @@ type FieldPartial<TField> = TField extends undefined ? undefined : TField extend
 export const FULL_GATEWAY_CAPABILITIES: FakeGatewayCapabilities;
 
 // @public
+export const FUZZ_SEED_ENV_VARIABLE = "AGBOSS_FUZZ_SEED";
+
+// @public
+export interface FuzzDtoOptions {
+    readonly count?: number;
+    readonly dtoExamples?: ReadonlyMap<DtoClass, readonly unknown[]>;
+    readonly includeBoundaries?: boolean;
+    readonly maxValidateAttempts?: number;
+    readonly seed?: number;
+}
+
+// @public
+export interface FuzzedCompensation {
+    readonly action: string;
+    readonly compensator: string;
+    readonly reason: CompensationReason;
+    readonly sequence: number;
+}
+
+// @public
+export function fuzzWorkflowPaths<TApplication extends Class>(application: ApplicationClass<TApplication>, options?: FuzzWorkflowPathsOptions): Promise<GraphFuzzReport>;
+
+// @public
+export interface FuzzWorkflowPathsOptions extends FuzzDtoOptions {
+    readonly execution?: Readonly<Record<string, unknown>>;
+    readonly maxLoopVisits?: number;
+    readonly maxPathsPerWorkflow?: number;
+    readonly realComponents?: readonly Class[];
+    readonly requireFullEdgeCoverage?: boolean;
+    readonly services?: readonly ServiceEntry[];
+    readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
+    readonly throwOnViolation?: boolean;
+    readonly workflows?: readonly Class[];
+}
+
+// @public
 export interface GatewayChecklistClock {
     // (undocumented)
     advance(delay: Milliseconds): Promise<unknown>;
@@ -601,6 +806,42 @@ export enum GatewayRequirement {
     KeyRetention = "G3",
     LookupByKey = "G2"
 }
+
+// @public
+export function generateDtoValues<TDto extends DtoClass>(dto: TDto, options?: FuzzDtoOptions): readonly InstanceType<TDto>[];
+
+// @public
+export class GraphFuzzError extends Error {
+    constructor(options: {
+        readonly violations: readonly GraphFuzzViolation[];
+        readonly report: GraphFuzzReport;
+        readonly cause?: unknown;
+    });
+    readonly code: GraphFuzzViolation["code"];
+    name: string;
+    readonly report: GraphFuzzReport;
+    readonly violations: readonly GraphFuzzViolation[];
+}
+
+// @public
+export interface GraphFuzzReport {
+    readonly seed: number;
+    readonly totalPathsRun: number;
+    readonly violations: readonly GraphFuzzViolation[];
+    readonly workflows: readonly WorkflowFuzzReport[];
+}
+
+// @public
+export interface GraphFuzzViolation {
+    readonly code: GraphFuzzViolationCode;
+    readonly message: string;
+    readonly pathIndex?: number;
+    readonly seed: number;
+    readonly workflow: string;
+}
+
+// @public
+export type GraphFuzzViolationCode = "fuzz.compensation-order-violated" | "fuzz.dangling-compensation" | "fuzz.unexpected-runtime-error" | "fuzz.uncovered-edges";
 
 // @public
 export interface GuardrailCallOptions extends UnitCallOptions {
@@ -938,6 +1179,52 @@ export interface RagUnitOptions<TExecution extends ExecutionContext = ExecutionC
 export type RecordedInputOf<TSelf> = IsKnown<TSelf> extends true ? InputOf<TSelf> : Readonly<Record<string, unknown>>;
 
 // @public
+export interface RecordedMessageSummary {
+    // (undocumented)
+    readonly content: MessageContent;
+    // (undocumented)
+    readonly role: string;
+    // (undocumented)
+    readonly toolCalls?: readonly {
+        readonly name: string;
+        readonly args: unknown;
+    }[];
+}
+
+// @public
+export type RecordedRequestSummary = {
+    readonly kind: "chat";
+    readonly model: string;
+    readonly tools: readonly string[];
+    readonly messages: readonly RecordedMessageSummary[];
+} | {
+    readonly kind: "decision";
+    readonly model: string;
+    readonly instructions: string;
+    readonly input: unknown;
+    readonly options: unknown;
+} | {
+    readonly kind: "decide";
+    readonly model: string;
+    readonly state: unknown;
+    readonly questions: unknown;
+} | {
+    readonly kind: "embed";
+    readonly model: string;
+    readonly count: number;
+    readonly textsPreview: readonly string[];
+    readonly dimensions?: number;
+    readonly taskType?: string;
+};
+
+// @public
+export interface RecoveredOutput {
+    readonly finish: string;
+    readonly output: unknown;
+    readonly status: ExecutionStatus;
+}
+
+// @public
 export interface RenderedPrompt {
     readonly instructions: string;
     readonly message: string;
@@ -1075,6 +1362,28 @@ export type ScriptedAnswer = number | string;
 export type ScriptedTurn = ReplyTurn | AnswerTurn | ToolCallTurn | ToolCallsTurn | InvalidToolCallTurn | TruncatedToolCallTurn | InvalidAnswerTurn | RouteTurn | DecideTurn | FailureTurn | StreamTurn | StreamFailureTurn | WaitTurn;
 
 // @public
+export type SeamFaultPhase =
+/** `runOnce`: its effect committed, the step not yet checkpointed. */
+"after-fenced-write-zombie-takeover"
+/** `sendOnce`: the intent recorded (`OutboundSaveIfAbsent`), `send` not yet run. */
+| "after-intent-before-send-takeover"
+/** `sendOnce`: `send` ran, its completion (`OutboundMarkCompleted`) not yet written. */
+| "after-send-before-complete-takeover";
+
+// @public
+export interface SeamFaultReport {
+    readonly executeCallCount: number;
+    readonly faultPhase: SeamFaultPhase;
+    readonly outputMatchesBaseline: boolean;
+    readonly primaryToken: number;
+    readonly reconcileCallCount: number;
+    readonly seam: DiscoveredSeam;
+    readonly sideEffectCounts: Readonly<Record<string, number>>;
+    readonly takeoverToken: number;
+    readonly zombieFenced: boolean;
+}
+
+// @public
 export class SequentialIdGenerator extends IdGenerator {
     newExecutionId(): string;
     newThreadId(): string;
@@ -1113,6 +1422,51 @@ export interface SignedMeshEnvelopeOptions {
 }
 
 // @public
+export interface SimulatedCard<TTarget = unknown> {
+    // (undocumented)
+    readonly askedAt: Date;
+    // (undocumented)
+    readonly assignees?: readonly string[];
+    readonly buttonsEnabled: boolean;
+    readonly cardId: string;
+    // (undocumented)
+    readonly channel: string;
+    // (undocumented)
+    readonly expiresAt?: Date;
+    readonly externalRef: string;
+    // (undocumented)
+    readonly input: PauseInputOf<TTarget>;
+    // (undocumented)
+    readonly notices: readonly SimulatedNotice[];
+    readonly open: boolean;
+    // (undocumented)
+    readonly pauseId: string;
+    readonly replacesPauseId?: string;
+    readonly status?: string;
+    // (undocumented)
+    readonly target: string;
+    // (undocumented)
+    readonly toolCall?: PauseToolCallSummary;
+    // (undocumented)
+    readonly trail: readonly PauseTrailEntry[];
+}
+
+// @public
+export interface SimulatedNotice {
+    // (undocumented)
+    readonly at: Date;
+    // (undocumented)
+    readonly deliveryId: string;
+    // (undocumented)
+    readonly event: unknown;
+    // (undocumented)
+    readonly kind: SimulatedNoticeKind;
+}
+
+// @public
+export type SimulatedNoticeKind = "closed" | "answerNotTaken" | "timeoutChanged" | "expiring" | "reassigned" | "joinFailed";
+
+// @public
 export class SkewedClock extends Clock {
     constructor(base: Clock, skew: ClockSkew);
     // (undocumented)
@@ -1125,6 +1479,7 @@ export class SkewedClock extends Clock {
 // @public
 export class StaleCassetteError extends TestFailure {
     constructor(options: StaleCassetteErrorOptions);
+    readonly cassetteDiff?: CassetteDiff;
     // (undocumented)
     readonly changes: readonly CassetteChange[];
     // (undocumented)
@@ -1132,6 +1487,7 @@ export class StaleCassetteError extends TestFailure {
     // (undocumented)
     readonly code: typeof StaleCassetteError.code;
     readonly component: string;
+    readonly features?: readonly string[];
     readonly file: string;
     // (undocumented)
     name: string;
@@ -1139,12 +1495,14 @@ export class StaleCassetteError extends TestFailure {
 
 // @public
 export interface StaleCassetteErrorOptions {
+    readonly cassetteDiff?: CassetteDiff;
     // (undocumented)
     readonly cause?: unknown;
     // (undocumented)
     readonly changes: readonly CassetteChange[];
     // (undocumented)
     readonly component: string;
+    readonly features?: readonly string[];
     // (undocumented)
     readonly file: string;
 }
@@ -1207,7 +1565,7 @@ export interface TestAgentOptions extends Omit<TestModuleOptions, "components"> 
 }
 
 // @public
-export interface TestApp extends Pick<AnyTenantApp, "execute" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
+export interface TestApp extends Pick<AnyTenantApp, "execute" | "enqueue" | "enqueueResume" | "role" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
     // (undocumented)
     readonly clock: VirtualClock;
     get<TToken extends Token>(token: TToken): Resolved<TToken>;
@@ -1296,7 +1654,7 @@ export class TestFailure extends Error {
 }
 
 // @public
-export type TestFailureCode = "test.live-call-blocked" | "test.script-exhausted" | "test.not-a-route" | "test.wrong-script" | "test.app-closed" | "test.app-not-ready" | "test.no-open-pause" | "test.cassette-missing" | "vcr.stale-cassette" | "test.no-matching-script" | "test.unused-script" | "test.unreachable-step" | "test.close-timeout" | "test.unsettled-work";
+export type TestFailureCode = "test.live-call-blocked" | "test.script-exhausted" | "test.not-a-route" | "test.wrong-script" | "test.app-closed" | "test.app-not-ready" | "test.no-open-pause" | "test.simulated-card-closed" | "test.channel-simulator-not-enabled" | "test.simulated-notice-timeout" | "test.simulated-no-deadline" | "test.cassette-missing" | "vcr.stale-cassette" | "test.no-matching-script" | "test.unused-script" | "test.unreachable-step" | "test.close-timeout" | "test.unsettled-work";
 
 // @public
 export interface TestFailureOptions {
@@ -1338,6 +1696,7 @@ declare namespace TestingTypes {
 export interface TestInstanceOptions {
     readonly clockSkew?: ClockSkew;
     readonly meterProvider?: MeterProvider;
+    readonly role?: ExecutionRole;
 }
 
 // @public
@@ -1445,6 +1804,7 @@ export interface TestWithOptions extends TestWithSeams {
     readonly profile?: ProfileSelection | undefined;
     readonly real?: readonly Class[];
     readonly services?: readonly ServiceEntry[];
+    readonly simulateChannels?: boolean | readonly Class[];
     readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
     readonly vcr?: VcrConfig;
 }
@@ -1646,10 +2006,14 @@ export interface UnsettledWorkErrorOptions {
 type ValuePartial<TField> = DeepPartial<WithoutTrack<TField>>;
 
 // @public
+export const VCR_TARGETS_VARIABLE = "AGBOSS_VCR_TARGETS";
+
+// @public
 export interface VcrConfig {
     readonly cassetteName: string;
     readonly dir?: string;
     readonly mode?: VcrMode;
+    readonly targets?: readonly (Class | string)[];
 }
 
 // @public
@@ -1657,7 +2021,21 @@ export enum VcrMode {
     Auto = "auto",
     Record = "record",
     RecordStale = "record-stale",
-    Replay = "replay"
+    Replay = "replay",
+    UpdateMissing = "update-missing"
+}
+
+// @public
+export function verifyCrashRecovery<TApplication extends Class>(application: ApplicationClass<TApplication>, options: VerifyCrashRecoveryOptions): Promise<CrashRecoveryReport>;
+
+// @public
+export interface VerifyCrashRecoveryOptions {
+    readonly allowZeroSeams?: boolean;
+    readonly assertRecovered?: (recovered: RecoveredOutput, context: CrashRecoveryContext) => Promise<void> | void;
+    readonly execute: (context: CrashRecoveryContext) => Promise<ExecutionOutput>;
+    readonly seams?: readonly string[];
+    readonly setup?: (context: CrashRecoveryContext) => Promise<void> | void;
+    readonly testOptions?: Omit<TestWithOptions, "instances">;
 }
 
 // @public
@@ -1699,6 +2077,7 @@ export interface WorkflowFixtures {
     readonly answerPause: <const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions) => Promise<ExecutionOutput>;
     readonly app: TestApp;
     readonly apps: readonly TestApp[];
+    readonly channelSimulator: ChannelSimulator;
     readonly clock: VirtualClock;
     readonly leases: TestLeases;
     readonly mcpServer: McpServerFixture;
@@ -1711,6 +2090,16 @@ export interface WorkflowFixtures {
     readonly mockTool: (tool: Class) => ToolScript;
     readonly recoverApp: () => Promise<TestApp>;
     readonly replyToPause: (target: Class, reply: string, options?: EvalPauseOptions) => Promise<ExecutionOutput>;
+}
+
+// @public
+export interface WorkflowFuzzReport {
+    readonly coveredEdges: readonly string[];
+    readonly paths: readonly ExploredFuzzPath[];
+    readonly pathsRun: number;
+    readonly totalEdges: number;
+    readonly uncoveredEdges: readonly string[];
+    readonly workflow: string;
 }
 
 // @public
@@ -1745,6 +2134,24 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "input".
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "reply".
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "replyWith".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "kind".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "deliveryId".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "at".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "event".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "pauseId".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "channel".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "target".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "input".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "toolCall".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "assignees".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "askedAt".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "expiresAt".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "trail".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "notices".
+// src/testing/channel-simulator-class.ts - (ae-undocumented) Missing documentation for "name".
+// src/testing/channel-simulator-class.ts - (ae-undocumented) Missing documentation for "ttl".
+// src/testing/channel-simulator-class.ts - (ae-undocumented) Missing documentation for "timeout".
+// src/testing/channel-simulator-class.ts - (ae-undocumented) Missing documentation for "pollInterval".
 // src/testing/clock-skew.ts - (ae-undocumented) Missing documentation for "now".
 // src/testing/clock-skew.ts - (ae-undocumented) Missing documentation for "monotonicNow".
 // src/testing/compensation-matchers.ts - (ae-undocumented) Missing documentation for "reason".
@@ -1937,6 +2344,13 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "url".
 // src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "metadata".
 // src/testing/units/unit-types.ts - (ae-undocumented) Missing documentation for "output".
+// src/testing/vcr-diff.ts - (ae-undocumented) Missing documentation for "recorded".
+// src/testing/vcr-diff.ts - (ae-undocumented) Missing documentation for "actual".
+// src/testing/vcr-diff.ts - (ae-undocumented) Missing documentation for "file".
+// src/testing/vcr-diff.ts - (ae-undocumented) Missing documentation for "kind".
+// src/testing/vcr-summary.ts - (ae-undocumented) Missing documentation for "role".
+// src/testing/vcr-summary.ts - (ae-undocumented) Missing documentation for "content".
+// src/testing/vcr-summary.ts - (ae-undocumented) Missing documentation for "toolCalls".
 
 // (No @packageDocumentation comment for this package)
 

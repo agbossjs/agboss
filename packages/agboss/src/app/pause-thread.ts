@@ -1,7 +1,7 @@
+import { operatorCallerOf } from "./operator-caller.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { checkedCallerId, checkedTenantId } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
@@ -35,12 +35,16 @@ export async function pauseThread(
 ): Promise<PauseOutput> {
   const { live, leases } = parts;
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
-  await parts.admit({ operation: ExecutionOperation.Pause, ...thread }, () => {
-    checkedTenantId(thread.tenantId);
+  const caller = await parts.admit({ operation: ExecutionOperation.Pause, ...thread }, async () => {
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
-    checkedCallerId("PauseExecutionOptions", "ownerId", options.ownerId);
-    return parts.known({ ...thread, ownerId: options.ownerId });
+    const operator = operatorCallerOf("PauseExecutionOptions", thread.tenantId, options); // #589, #1624
+    await parts.known({
+      ...thread,
+      ownerId: operator.ownerId,
+      ...(operator.anyOwner ? { anyOwner: true as const } : {}),
+    });
+    return operator;
   });
   const mode = options.mode ?? InterruptMode.AfterStep;
   // the reason is kept by the tree (history, lease row): masked by the workflow's PII policy
@@ -48,7 +52,7 @@ export async function pauseThread(
   const request = { mode, ...(reason === undefined ? {} : { reason }) };
   const mark: Mark = async (tree, status) => {
     await assertNotEnding(leases, tree, threadId);
-    const transition = pauseTransitionOf(thread, status, { ownerId: options.ownerId, reason });
+    const transition = pauseTransitionOf(thread, status, { ownerId: caller.audit, reason });
     await leases.requestPause(tree, request, transition);
   };
   // a tree moved here: marked first, then its holder is told at once

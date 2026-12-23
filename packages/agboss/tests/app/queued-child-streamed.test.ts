@@ -24,6 +24,7 @@ import {
 import type { QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { VirtualClock } from "../../src/testing/index.js";
+import { NO_OBSERVABILITY_MASK } from "../../src/pii/observability-mask.js";
 
 /** What the mocked graph builder was asked, and the graphs it hands out in turn. */
 const script = vi.hoisted(() => ({
@@ -396,12 +397,14 @@ async function claimed(options: {
   readonly graphs?: Scripted[];
   readonly signal?: AbortSignal;
   readonly failWith?: Error;
+  readonly tapOf?: (...args: unknown[]) => unknown;
 }) {
   const ledger = new SeenLedger();
   const rootDeps = {
     config: { name: "root-workflow", version: "1" },
     log: { warn: vi.fn() },
     contexts: options.contexts,
+    ...(options.tapOf === undefined ? {} : { streamRecording: { tapOf: options.tapOf } }),
     budgets: {
       budgets: [],
       applicationName: "app",
@@ -462,7 +465,10 @@ async function claimed(options: {
   const lease = { lease: "held" };
   const signal = options.signal ?? new AbortController().signal;
   const pass = await runQueuedChild(
-    { registry: registry as never, serde: "serde" as never },
+    {
+      registry: registry as never,
+      serde: "serde" as never,
+    },
     row,
     lease as never,
     signal,
@@ -617,6 +623,40 @@ describe("#1366: one claimed child's pass on its worker", () => {
       values: "execution-values",
       signal,
     });
+  });
+
+  it("a child of an application that records streams records into its tree's stream: the root's id and workflow, its own thread, its chain's mask", async () => {
+    const tapOf = vi.fn((..._args: unknown[]) => ({ marker: "tap" }));
+
+    const { graphs } = await claimed({ tapOf, pii: { observability: "mask", fieldKey: "key" } });
+    const noPii = vi.fn((..._args: unknown[]) => ({ marker: "tap" }));
+    await claimed({ tapOf: noPii, pii: undefined });
+
+    expect(tapOf.mock.calls.length).toBeGreaterThan(0);
+    for (const call of tapOf.mock.calls)
+      expect(call).toStrictEqual([
+        {
+          tenantId: "default",
+          rootExecutionId: "root-1",
+          threadId: "root-thread",
+          workflow: "root-workflow",
+        },
+        "mask",
+      ]);
+    expect(noPii.mock.calls[0]?.[1]).toBe(NO_OBSERVABILITY_MASK);
+    const config = graphs[1]?.stream.mock.calls[0]?.[1] as {
+      configurable: { run: { stream?: { tap?: unknown } } };
+    };
+    expect(config.configurable.run.stream?.tap).toEqual({ marker: "tap" });
+  });
+
+  it("a child of an application that records nothing has no stream of its own", async () => {
+    const { graphs } = await claimed({});
+
+    const config = graphs[1]?.stream.mock.calls[0]?.[1] as {
+      configurable: { run: Record<string, unknown> };
+    };
+    expect(config.configurable.run).not.toHaveProperty("stream");
   });
 
   it("a child of an application with no contexts takes the contexts outside an execution, and a run with no owner has none", async () => {

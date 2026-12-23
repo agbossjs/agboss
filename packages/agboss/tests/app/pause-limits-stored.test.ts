@@ -175,6 +175,7 @@ class RecordStoredAction {
   defaults: { actions: { timeout: seconds(30) } },
   name: "stored-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(StoredStart)
@@ -189,6 +190,7 @@ class StoredWorkflow {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "stored-plain-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(PlainStart)

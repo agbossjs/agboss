@@ -42,6 +42,7 @@ const REPLACED: readonly (readonly [string, unknown])[] = [
   ["piiKey", null],
   ["child", null],
   ["sidePath", null],
+  ["lastPassTraceparent", ""],
 ];
 
 /** Channels whose update is added after what they hold: `[name]`, a new execution holds `[]`. */
@@ -53,6 +54,8 @@ const APPENDED = [
   "approvals",
   "toolCalls",
   "retrievals",
+  "actionCalls",
+  "a2aCalls",
   "stepRecords",
   "children",
   "handledErrors",

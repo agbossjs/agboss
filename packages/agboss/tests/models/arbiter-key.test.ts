@@ -24,7 +24,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../helpers/flow.js";
 import { providerStub } from "./stub.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 class AnsDto {
   @Text({ prompt: "a" }) a!: string;
@@ -81,6 +81,7 @@ class AnsFinish {}
   name: "ans-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(AnsStart)

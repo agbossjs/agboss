@@ -200,7 +200,7 @@ export class BuyerWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "buyer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(BuyerWorkflowStart)
     .toAgent(BuyerAgent)
     .toFinish(BuyerWorkflowFinish)],
@@ -226,7 +226,7 @@ export class OwnerBuyerWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "owner-buyer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OwnerBuyerWorkflowStart)
       .toAgent(OwnerBuyerAgent)

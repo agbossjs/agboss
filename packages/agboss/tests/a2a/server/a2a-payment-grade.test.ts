@@ -19,6 +19,7 @@ import {
   A2ATaskState,
   type A2ATaskStatus,
 } from "../../../src/infrastructure/a2a-task.repository.js";
+import { ExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";
 import { callTool, replyWith, testWith } from "../../../src/testing/index.js";
 import type { TestApp } from "../../../src/testing/test-app.js";
 import { seconds } from "../../../src/units/index.js";
@@ -455,6 +456,109 @@ describe("#808: reads repair what an update missed", () => {
         result: { statusUpdate: { status: { state: "TASK_STATE_COMPLETED" } } },
       });
       expect(seen.charges).toEqual(["10 USD"]);
+    },
+  );
+
+  /** More turns on the task's thread than the memory keeps (a window of 1 keeps 2): the sliding window prunes the older ones (#1661). */
+  const laterTurns = async (app: TestApp, script: () => void, turns = 6) => {
+    for (let turn = 0; turn < turns; turn += 1) {
+      script();
+      await execute(
+        app,
+        OrderWorkflowStart,
+        { text: `turn ${String(turn)}` },
+        { threadId: "ctx-pruned", ownerId: "dana" },
+      );
+    }
+  };
+  const turnOf = (app: TestApp, taskId: string) =>
+    app.resolve(ExecutionRecordRepository).findByTenantIdAndRunId("default", taskId);
+
+  one(
+    "#1661: a failed task whose update was missed stays FAILED after more than maxKeptTurns later turns, and its turn is kept until the task is settled",
+    async ({ a2aServer, app, clock, mockModel }) => {
+      mockModel(Clerk).thenReturn(callTool(Step, { text: "one" }));
+      const { url } = await a2aServer(listener);
+      await app.ready();
+      const lost = losing(app, [A2ATaskState.Failed]);
+      const task = taskOf(
+        await rpc(url, "SendMessage", {
+          message: userMessage("m-1", [text("go")], { contextId: "ctx-pruned" }),
+          configuration: { returnImmediately: true },
+        }),
+      );
+      await until(() => seen.errors.length === 1, "the execution failed");
+      lost.mockRestore();
+
+      await laterTurns(app, () => {
+        mockModel(Clerk).thenReturn(done);
+      });
+
+      expect(await turnOf(app, task.id)).toBeDefined();
+      await clock.advance(seconds(31));
+      expect(await stateOf(url, task.id)).toBe("TASK_STATE_FAILED");
+      // settled in the task's own row now: the next turns may prune its turn, and the client reads the same
+      await laterTurns(app, () => {
+        mockModel(Clerk).thenReturn(done);
+      });
+      expect(await turnOf(app, task.id)).toBeUndefined();
+      expect(await stateOf(url, task.id)).toBe("TASK_STATE_FAILED");
+    },
+  );
+
+  one(
+    "#1661: a completed task whose update was missed stays COMPLETED, with its output, after more than maxKeptTurns later turns",
+    async ({ a2aServer, app, clock, mockModel }) => {
+      mockModel(Clerk).thenReturn(callTool(Step, { text: "one" }), done);
+      const { url } = await a2aServer(listener);
+      await app.ready();
+      const lost = losing(app, [A2ATaskState.Completed]);
+      const task = taskOf(
+        await rpc(url, "SendMessage", {
+          message: userMessage("m-1", [text("go")], { contextId: "ctx-pruned" }),
+          configuration: { returnImmediately: true },
+        }),
+      );
+      await until(
+        () => lost.mock.calls.some(([, , status]) => status.state === A2ATaskState.Completed),
+        "the completion's write lost",
+      );
+      lost.mockRestore();
+
+      await laterTurns(app, () => {
+        mockModel(Clerk).thenReturn(done);
+      });
+      await clock.advance(seconds(31));
+
+      expect(await turnOf(app, task.id)).toBeDefined();
+      const read = taskOf(await rpc(url, "GetTask", { id: task.id }));
+      expect(read.status.state).toBe("TASK_STATE_COMPLETED");
+      await laterTurns(app, () => {
+        mockModel(Clerk).thenReturn(done);
+      });
+      expect(await stateOf(url, task.id)).toBe("TASK_STATE_COMPLETED");
+    },
+  );
+
+  one(
+    "#1661: a task that completed normally keeps its answer when its turn is pruned",
+    async ({ a2aServer, app, mockModel }) => {
+      mockModel(Clerk).thenReturn(callTool(Step, { text: "one" }), done);
+      const { url } = await a2aServer(listener);
+      const task = taskOf(
+        await rpc(url, "SendMessage", {
+          message: userMessage("m-1", [text("go")], { contextId: "ctx-pruned" }),
+        }),
+      );
+      const before = taskOf(await rpc(url, "GetTask", { id: task.id }));
+
+      await laterTurns(app, () => {
+        mockModel(Clerk).thenReturn(done);
+      });
+
+      expect(await turnOf(app, task.id)).toBeUndefined();
+      expect(taskOf(await rpc(url, "GetTask", { id: task.id }))).toEqual(before);
+      expect(before.status.state).toBe("TASK_STATE_COMPLETED");
     },
   );
 

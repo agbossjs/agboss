@@ -68,6 +68,7 @@ function surrogatedInput(
     traceId: record.executionId,
   });
   const past: ShadowPastTurn[] = pastTurnsOf(record, all).map((turn) => ({
+    ownerId: turn.executionId,
     start: turn.start.name,
     input: surrogates.value(turn.input),
     finish: turn.finish.name,

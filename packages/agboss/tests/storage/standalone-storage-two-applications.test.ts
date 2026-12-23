@@ -77,6 +77,7 @@ class SharedLedgerFinish {}
 @Workflow({
   name: "shared-ledger-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(SharedLedgerStart).toAction(SharedLedgerAction).toFinish(SharedLedgerFinish)],
 })

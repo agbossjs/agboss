@@ -19,7 +19,7 @@ import {
 import { testWith } from "../../../src/testing/index.js";
 import { execute, onStart, toAction } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 class JobDto {
   @Text() name!: string;
@@ -101,6 +101,7 @@ class HandledFinish {}
 @Workflow({
   name: "handled-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(HandledStart)

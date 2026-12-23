@@ -151,14 +151,17 @@ whose `onIncompatibleResume` policy accepts it.
 import {
   ExecutionOperation,
   Observer,
+  StepLogger,
   type ExecutionRejectedEvent,
 } from "@agboss/core";
 
-@Observer()
+@Observer({ deps: [StepLogger] })
 export class Audit {
+  constructor(private readonly log: StepLogger) {}
+
   onExecutionRejected(event: ExecutionRejectedEvent): void {
     const what = event.operation === ExecutionOperation.Execute ? "a new execution" : event.operation;
-    console.warn(`${what} refused for ${event.tenantId}: ${event.code}`);
+    this.log.warn("execution.refused", `${what} refused for ${event.tenantId}: ${event.code}`);
   }
 }
 ```
@@ -511,6 +514,39 @@ The numbers behind autoscaling — queued children, step slots, held leases, and
 takeovers, hand-overs, ended executions and undo actions — are published through an OpenTelemetry
 meter the app is given, by a built-in observer called before yours: [Metrics](Metrics) (#485).
 
+## The execution stream (#1613)
+
+An application can record each execution tree's timeline — the streamed text, tool calls, steps, pauses, lease takeovers,
+the end — in its `ExecutionStreamRepository`, so that **any** instance (and any tool) reads it from any cursor:
+[`app.watchExecution`](App#appwatchexecutionrootexecutionid--tenantid-ownerid-aftersequence-view-follow-signal-1613), the
+server-sent events helpers, `agboss executions watch`, the live inspector.
+
+**It is opt-in.** Recording starts only when the application sets `@Application({ retention: { executionStream } })` — a
+duration for how long an ended tree's stream stays readable, or `StreamRetention.WhenTreeEnds` — or lists an
+`ExecutionStreamRepository` of its own in `providers` (then 30 minutes unless `executionStream` says). Otherwise nothing is
+recorded and the model calls are made exactly as before. **Recording the text means the model is asked to stream**: an
+application that records streams every agent call, whether a caller listens or not. `retention.maxStreamEventsPerTree`
+(100 to 100,000, default 10,000) is the ring buffer of a tree; the oldest events go first and a reader whose cursor they
+passed is told (`cursor-expired`).
+
+**What is stored is masked before it is stored (#1150).** The text is masked by the policies of the workflow chain that
+makes it (the application's, the root's, the ancestors' and the child's), never revealed: the tokens of a model that said
+`ann@example.com` in pieces of two characters are held in a window of 128 characters until no value to mask can lie across
+the cut, so no piece of it is ever written. A project's own detector (`PiiPolicyHandler`) masks a sentence at a time, in
+order, under the one deadline of a walk: a detector that fails or is late leaves `<masked: the PII mask failed>` for that
+sentence, never the text. An agent whose answer waits for a blocking check (an output guardrail, a blocking policy) writes
+nothing until the checks passed, and then the answer once; a retracted attempt leaves a `discarded` event if any of its text
+was written. No actor is ever in a stream row, so an actor's anonymisation never rewrites one. The other events are what an
+observer hears (already masked) — a step's end carries its duration and, when its own usage records say it (an agent, a model router), its spend `costUsd`: absent when it is not known, never `0`, and only in the operator view.
+
+**Erasure reaches it.** `execution_stream_heads` and `execution_stream_events` are in the data map (deleted by tenant,
+owner, thread and root), every write and every read looks at the tree's `erased_at` inside its own transaction, so a late
+writer of an erased tree is refused (`ExecutionError.Erased`) and nothing of it is readable; a reader that is waiting is
+woken and told. See [Erasure](Erasure#the-execution-stream-1613).
+
+The inspector (`agboss dev --inspect`, `agboss hub ui --live`) is a server on 127.0.0.1 only behind a random token, read-only
+and with no CORS header. It follows an execution you name, or one picked from the kept executions of a tenant (`/api/executions`, read like `agboss executions list`: it needs `retention.executionRecords`).
+
 ## Registering an observer
 
 1. A class decorated with `@Injectable()` (its `deps` injected like any component).
@@ -528,6 +564,7 @@ and does not count in its `sendOnce` external write (#1459).
 
 <!-- snippet-context
 import { inline, Agent, Budget, BudgetPeriod, BudgetScope, WorkflowFinish, WorkflowStart, Workflow, onStart, type BudgetHandler, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { usd, type Usd } from "@agboss/core/units";
 @WorkflowStart({ name: "support-workflow-start", description: "A message", input: WorkflowStartTextDto })
@@ -539,7 +576,7 @@ export class ChatWorkflowFinish {}
 @Workflow({
   name: "support-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChatWorkflowStart).toAgent(SupportAgent).toFinish(ChatWorkflowFinish)],
 })
 export class SupportWorkflow {}
@@ -606,8 +643,9 @@ export class SupportApplication {}
 
 The framework writes its own log through the application's `Logger` (#261) — infrastructure like the
 `Clock`: the built-in `ConsoleLogger` writes one line per entry on standard error; your own
-`extends Logger` (`write(entry: LogEntry)`, `LogEntry`: `level`, `code`, `message`, `time`,
-`executionId?`, `tenantId?`) goes in `@Application({ providers })`. It replaces the process warnings
+`extends Logger` (`write(entry: LogEntry)`, `LogEntry`: `level`, `code`, `message`, `time`, and the
+place the entry was written in — see [Structured logs](#structured-logs-1610)) goes in
+`@Application({ providers })`. It replaces the process warnings
 of earlier versions. A logger that throws is ignored.
 
 **At start, once**, only what the decorators say — no project code is called (no `maxSpend()`, so
@@ -652,6 +690,101 @@ there):
 | `application.in-memory-cost-ledger` | tenant or application budgets on the built-in in-memory ledger: each instance counts on its own, the counters reset on restart                                                  |
 | `application.in-memory-pauses`      | a workflow can pause (a tool with a channel) on the built-in in-memory paused executions or checkpoints — the message names the one left in memory (#644)                       |
 | `application.in-memory-child-queue` | a child is launched with `placement: ChildPlacement.AnyWorker` on the built-in in-memory child queue: it runs only on the instances of the process that launched it (#333 PR 2) |
+
+## Structured logs (#1610)
+
+Cloud log aggregators (CloudWatch, Cloud Logging, Datadog, Loki) and OpenTelemetry collectors want a
+record, not a line: one JSON object per entry, with the instance, the build, the execution tree, the
+step, the lease and the trace it belongs to. Three parts, none of them stores a row (a log sink is
+"out of reach" in an [erasure report](Erasure)).
+
+**`LogEntry` carries its place.** Besides `level`, `code`, `message` and `time` (always the
+application's `Clock`, never the wall clock) an entry has, where they are known: `instanceId`,
+`buildId` (an attested build's manifest hash only), `tenantId`, `rootExecutionId`,
+`parentExecutionId`, `executionId`, `threadId`, `workflow`, `nodeId`, `visitNumber`, `callId`,
+`itemIndex`, `copyNumber`, `leaseToken` (while the step holds its lease), `traceId` / `spanId` /
+`traceFlags` (W3C: 32 and 16 hex, only when non-zero) and `attributes`, a JSON-safe record. Every
+entry of the framework and of a component is stamped with the step it is written in — the framework's
+own entries with the instance and build too. `ConsoleLogger` keeps its human line and adds
+`traceId=…` and `key=json` pairs only when the entry has them.
+
+**`JsonLogger`** is a `Logger` for `@Application({ providers })`: one line of JSON on standard error
+per entry — `timestamp` (ISO), `severity` (`DEBUG`, `INFO`, `WARNING`, `ERROR`), `severityNumber`
+(`5`, `9`, `13`, `17`), `level`, `code`, `message`, then the fields the entry has. One image reads in
+every aggregator; `JsonLogger.configure({ dialect: "gcp", gcpProjectId: "acme-prod" })` adds Cloud
+Logging's `logging.googleapis.com/trace`, `…/spanId` and `…/trace_sampled`; `stream` replaces
+standard error.
+
+```ts
+import { Application, JsonLogger } from "@agboss/core";
+
+@Application({
+  name: "orders-application",
+  version: "1.0.0",
+  workflows: [],
+  providers: [JsonLogger.configure({ dialect: "gcp", gcpProjectId: "acme-prod" })],
+})
+export class OrdersApplication {}
+```
+
+**`StepLogger`** is what a component logs with — a core service, injected with no provider listed
+and pure to the [effect check](Tools), so a `@Tool`, an `@Action`, a `@Router`, a `@Judge`, a
+`@Guardrail`, an `@Observer`, a `@Channel` or an `@Injectable({ effect: "pure" })` takes it in `deps`:
+
+```ts
+import { Injectable, StepLogger } from "@agboss/core";
+
+@Injectable({ deps: [StepLogger], effect: "pure" })
+export class OrderNotes {
+  constructor(private readonly log: StepLogger) {}
+
+  checked(orderId: string, contact: string): void {
+    this.log.info("order.checked", `order ${orderId} checked for ${contact}`, { orderId, contact });
+  }
+}
+```
+
+`debug`, `info`, `warn` and `error` take a stable `code`, a message and optional `attributes`. The
+place of the step, its lease and the trace are read at the call, before anything waits. The message
+and every string of `attributes` (nested objects, arrays, an `Error`'s message) go through the
+`@PiiPolicy` policies of the workflow chain — the root's, every ancestor's and the current one's, as
+every other [observability](#pii-in-events-logs-traces-and-the-record) boundary; outside a step, the
+union of every policy of the application and its workflows — before the `Logger` or the OpenTelemetry
+exporter sees them: a policy's own asynchronous `findMatches`, the execution's `sensitive` context
+values and the bytes of a file (shown as its size and `sha256`) included, never a model. Values are
+made JSON-safe first (`Error` → `{ name, message, code? }`, `Date` → ISO text, `bigint` → text, a cycle
+→ `[Circular]`). Entries are written in the order of the calls, whichever policy is slow; a policy
+or a `Logger` that throws never fails the step — the text becomes `<masked: the PII mask failed>`, and
+a `Logger` that throws is told to the process once (`AGBOSS_LOGGER_FAILED`). The `Logger` a component
+injects directly (`deps: [Logger]`) goes through the same pipeline.
+
+A project's own detector (`@PiiPolicy({ action, timeout })`, `seconds(5)` by default, `[pii.timeout-invalid]`
+for anything but a positive duration up to a day) bounds one entry's masking: past it the entry is written
+as `<masked: the PII mask failed>`, never raw, and the queue goes on. `app.close({ timeout })` is never
+held by it: when the stop's end passes, the entries still waiting are written the same way.
+
+`await app.flushLogs()` waits until every entry logged so far is written and the provider flushed;
+`execute`, `resume`, `cancel`, `stop`, `unpause` and `close` do it before they return.
+
+**OpenTelemetry logs.** `createApp(App, { loggerProvider })` takes an OpenTelemetry `LoggerProvider`
+(`@opentelemetry/sdk-logs`) — yours, which `app.close()` only flushes, or a `LoggingAdapter` the
+application owns (`{ loggerProvider, forceFlush?, shutdown? }`: flushed and shut down). Every entry
+beside the `Logger` is a `LogRecord` of the scope `@agboss/core`: `body` the masked message, `severityNumber`,
+`severityText`, `timestamp`, and attributes `agboss.log.code`, `service.instance.id`, `agboss.build.id`,
+`agboss.tenant.id`, `agboss.root_execution.id`, `agboss.parent_execution.id`, `agboss.run.id`,
+`session.id` (the thread), `agboss.workflow.name`, `agboss.step.node_id`, `agboss.step.visit_number`,
+`agboss.step.call_id`, `agboss.step.item_index`, `agboss.step.copy_number`, `agboss.lease.token` and
+your own `attributes`; with a trace its span context, so the SDK fills `LogRecord.spanContext`. The
+interface is structural: `@agboss/core` depends on no `@opentelemetry/api-logs`, and the root import
+loads no OpenTelemetry module. A provider that throws is told to the process once.
+
+**`[log.raw-console]`.** A component that writes to the global `console` writes the value as it is,
+past the policies and off its trace. `agboss check` warns `[log.raw-console]` for a component that
+does — itself, or through a helper module it imports — with the file and line; under `agboss gate`
+with `language: { warnings: error }` it fails the gate. A class that `extends Logger` (it is where the
+line is written) and a class marked `@AllowAmbientEffects({ reason })` are exempt, as is a local
+variable named `console`. `@agboss/core/eslint` has the same rule, `agboss/no-raw-console`, a warning in
+`recommended`.
 
 ## Files in events, traces and records (#899)
 

@@ -25,7 +25,7 @@ import { recordToolCost } from "../../src/finops/usage.js";
 import { systemClock } from "../../src/infrastructure/clock.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { testWith } from "../../src/testing/index.js";
-import { usd, type Usd, seconds } from "../../src/units/index.js";
+import { usd, type Usd, seconds, days } from "../../src/units/index.js";
 import { TEST_BUDGETS, TestTenantDailyBudget } from "../flow/fixtures/budgets.js";
 import { execute, onStart } from "../helpers/flow.js";
 import { ledgerEntryOf } from "../helpers.js";
@@ -141,6 +141,7 @@ class DimesFinish {}
 @Workflow({
   name: "dimes-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(DimesStart).toAction(DimesAction).toFinish(DimesFinish)],
 })

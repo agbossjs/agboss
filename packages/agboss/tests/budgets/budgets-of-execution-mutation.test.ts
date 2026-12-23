@@ -9,7 +9,7 @@ import { Budget, BudgetPeriod, BudgetScope, type BudgetHandler } from "../../src
 import { budgetsOfExecution } from "../../src/budgets/budget-check.js";
 import type { Class } from "../../src/components/injection.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
-import { Ttl, usd, type Usd } from "../../src/units/index.js";
+import { Ttl, usd, type Usd, days } from "../../src/units/index.js";
 
 @Budget({ name: "own-execution-budget", scope: BudgetScope.Execution })
 class OwnExecutionBudget implements BudgetHandler {
@@ -47,6 +47,7 @@ const workflowOf = (name: string, budget?: Class): Class => {
   @Workflow({
     name,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [],
     ...(budget ? { budget } : {}),

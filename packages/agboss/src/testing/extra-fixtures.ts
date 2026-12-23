@@ -48,7 +48,12 @@ export const pauseAndBoundaryFixtures: {
   readonly mockA2A: Fixture<WorkflowFixtures["mockA2A"]>;
   readonly mcpServer: Fixture<WorkflowFixtures["mcpServer"]>;
   readonly a2aServer: Fixture<WorkflowFixtures["a2aServer"]>;
+  readonly channelSimulator: Fixture<WorkflowFixtures["channelSimulator"]>;
 } = {
+  channelSimulator: async ({ app, environment }, use) => {
+    environment.channelSimulator.bind(() => app);
+    await use(environment.channelSimulator);
+  },
   answerPause: async ({ app, environment }, use) => {
     await use((target, decision, options) =>
       answeringOf(app, environment, answerPause(target, decision, options)),

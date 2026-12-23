@@ -11,8 +11,14 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      // #1620: a dry run writes no knowledge base
+      "tests/app/dry-run-seams.test.ts",
       "tests/budgets/ledger-entry-retention.test.ts",
       "tests/infrastructure/recovery-log-repair.test.ts",
+      // #1661: the ended trees' metadata and the adaptive look of the sweep
+      "tests/infrastructure/ended-tree-gc.test.ts",
+      "tests/turns/prune-turns.test.ts",
+      "tests/infrastructure/a2a-task-pin.test.ts",
       "tests/rag/context.test.ts",
       "tests/rag/scope.test.ts",
       "tests/rag/rerank-pii.test.ts",
@@ -20,6 +26,7 @@ export default defineConfig({
       "tests/infrastructure/ledger-retention-units.test.ts",
       "tests/app/audit-sweep-takeover.test.ts",
       "tests/rag/ledger-rag-spend.test.ts",
+      "tests/metrics/rag-and-channel-metrics.test.ts",
       "tests/rag/ledger-rag-meta.test.ts",
       // #1519: a @Rag's embedding settings and its embeddings spend joined once
       "tests/rag/ledger-rag-embeddings.test.ts",

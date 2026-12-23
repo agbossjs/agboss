@@ -22,7 +22,7 @@ import { onAction, onStart, toAgent, toAction } from "../fixtures/paths.js";
 import { OfferWorkflow } from "../fixtures/offer.fixture.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** The data rules of #270 (AC7, AC19, AC22) on the abstract scopes. */
 
@@ -44,6 +44,7 @@ class NeedsUnrelatedAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "missing-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KitWorkflowStart).toAgent(NeedsUnrelatedAgent).toFinish(DraftKitWorkflowFinish)],
 })
@@ -65,6 +66,7 @@ class RedraftKitAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "dead-store-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart)
@@ -95,6 +97,7 @@ class BranchRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "read-on-one-branch-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart)
@@ -160,6 +163,7 @@ class ShortlistKitWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "optional-list-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart)
@@ -175,6 +179,7 @@ class OptionalListWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "no-list-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KitWorkflowStart).toAction(CollectDraftsAction).toFinish(DraftKitWorkflowFinish)],
 })

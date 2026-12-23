@@ -17,6 +17,7 @@ import {
   TripWorkflowStart,
 } from "../flow/fixtures/compensation-parts.js";
 import { onStart, toAction } from "../flow/fixtures/paths.js";
+import { days } from "../../src/units/index.js";
 
 /**
  * #339 AC4 — `agboss describe` prints each action's `compensateWith` / `committedBy`, and
@@ -27,6 +28,7 @@ import { onStart, toAction } from "../flow/fixtures/paths.js";
 @Workflow({
   name: "booking-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(TripWorkflowStart)

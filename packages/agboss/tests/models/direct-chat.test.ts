@@ -87,7 +87,7 @@ const requestOf = (): ChatRequest => ({
   settings,
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
-  connection: { provider: "local", baseUrl, apiKey: undefined, fetch },
+  connection: { provider: "local", baseUrl, apiKey: undefined, fetch, send: fetch },
 });
 
 /** What `chat()` made before the client became lazy: a `ChatOpenAI` over the same wire. */

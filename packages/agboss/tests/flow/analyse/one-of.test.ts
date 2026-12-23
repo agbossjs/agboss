@@ -29,7 +29,7 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { onStart, side, toAction, toAgent, toFinish } from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * `.toOneOf([…branches])` names no DTO: each branch takes the variant its entry consumer reads,
@@ -122,6 +122,7 @@ const check = (flow: ReturnType<typeof reviewed>[], name: string) => {
     defaults: { models: { maxTokens: 1000 } },
     name,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })

@@ -16,7 +16,7 @@ import { MODEL_PROVIDERS } from "../../judges/fixtures/judged.workflow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { LocalModelProvider } from "../../models/providers.fixture.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #700 AC1 — two tenants, each its own folder of documents on one SQLite FTS index: tenant B's
@@ -121,6 +121,7 @@ const PROVIDERS = [TenantDocsRag, SearchTenantDocsTool];
 @Workflow({
   name: "search-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(SearchStart).toAgent(SearchingAgent).toFinish(SearchFinish)],
   defaults: DEFAULTS,
@@ -131,6 +132,7 @@ export class SearchWorkflow {}
 @Workflow({
   name: "read-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ReadStart).toAgent(ReadingAgent).toFinish(ReadFinish)],
   defaults: DEFAULTS,

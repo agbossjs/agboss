@@ -158,6 +158,12 @@ export type EndedRun = (tree: {
   readonly rootExecutionId: string;
 }) => Promise<boolean>;
 
+/** Whether something other than the Turn still reads the outcome of a run from it (`true`): the Turn is then kept. */
+export type PinnedRun = (tree: {
+  readonly tenantId: string;
+  readonly rootExecutionId: string;
+}) => Promise<boolean>;
+
 /** The execution tree a root's Turn is the record of: its tenant and its run (the root's id). */
 export interface TurnTree {
   readonly tenantId: string;
@@ -179,6 +185,16 @@ export interface TurnStore extends MemoryStore, BuildStore {
     threadId: string,
   ) => Promise<{ readonly owner: string | undefined; readonly isSwept?: true } | undefined>;
   readonly append: (turn: NewTurn, context?: StatusContext) => Promise<Turn>;
+  /**
+   * Appends the Turn only while its run (`turn.runId`, in its tenant) has none yet — one atomic step (#1614, ADR-0045): of an
+   * ingress that queued a root and the worker that claimed it, whoever comes second finds the first's record and writes
+   * nothing, so a run has one record and a late write never moves `running` or `answered` back to `queued`.
+   * `isNew: false` and the record that is there when the run had one.
+   */
+  readonly appendIfRunAbsent: (
+    turn: NewTurn,
+    context?: StatusContext,
+  ) => Promise<{ readonly turn: Turn; readonly isNew: boolean }>;
   /** Completes a paused Turn (same id) with its final outcome. */
   readonly complete: (
     turnId: string,
@@ -232,6 +248,20 @@ export interface TurnStore extends MemoryStore, BuildStore {
   readonly deleteIdleThreads: (
     cutoffs: ReadonlyMap<string, Date>,
     isEnded: EndedRun,
+  ) => Promise<number>;
+  /**
+   * Removes the ended Turns (`answered`, `failed`, `cancelled`, `stopped`, `guarded`) older than the newest
+   * `keepLatest` of an active thread (#1661), never one that is `running`, `paused` or `queued`, and never one
+   * a compaction of `compactions` (memory names) has not summarised yet, and never one of a run `isPinned` answers
+   * `true` for (asked before the removal; a Turn that ended is final, so the answer cannot go stale the other way).
+   * The number removed.
+   */
+  readonly pruneThreadTurns: (
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+    isPinned?: PinnedRun,
   ) => Promise<number>;
   /** The thread's status history (#1341d), oldest first: written in the transaction of each status change. */
   readonly statusHistory: (thread: {

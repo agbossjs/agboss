@@ -15,6 +15,7 @@ import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
 import { LocalModelProvider, TestDecisionsProvider } from "../../models/providers.fixture.js";
+import { days } from "../../../src/units/index.js";
 
 /** What plain JavaScript does: calls a member by name, whatever the token shows. */
 function callMember(model: object, member: string, argument: unknown): Promise<unknown> {
@@ -83,7 +84,7 @@ export class DecisionJudged {}
 @Workflow({
   name: "chat-decider-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(ChatJudged)
     .toFinish(Reply)],
@@ -104,7 +105,7 @@ export class ChatDeciderDeskApplication {}
 @Workflow({
   name: "decision-chatter-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(DecisionJudged)
     .toFinish(Reply)],
@@ -168,7 +169,7 @@ export class Triage {}
 @Workflow({
   name: "luna-routed-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskStart)
       .toAgent(Intake)
@@ -259,7 +260,7 @@ function deskOf(
   @Workflow({
     name: `${name}-workflow`,
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [onStart(TaskStart)
       .toAgent(JudgedAgent)
       .toFinish(Reply)],

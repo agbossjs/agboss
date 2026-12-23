@@ -26,6 +26,7 @@ import { onStart } from "../helpers/flow.js";
 import { DEFAULTS, MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js";
 import { FlowJudge } from "./agents.fixture.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
+import { days } from "../../src/units/index.js";
 
 @OutputGuardrail({
   name: "forbidden-word-guardrail",
@@ -115,6 +116,7 @@ class GuardedFinish {}
 @Workflow({
   name: "guarded-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(GuardedStart).toAgent(GuardedAgent).toFinish(GuardedFinish)],
   defaults: DEFAULTS,
@@ -134,6 +136,7 @@ class CardFinish {}
 @Workflow({
   name: "card-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(CardStart).toAgent(CardOnlyAgent).toFinish(CardFinish)],
   defaults: DEFAULTS,
@@ -157,6 +160,7 @@ class GuardrailFinish {}
 @Workflow({
   name: "guardrail-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(GuardrailStart).toAgent(GuardrailOnlyAgent).toFinish(GuardrailFinish)],
   defaults: DEFAULTS,

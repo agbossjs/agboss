@@ -14,7 +14,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
-import { usd, type Usd, seconds, hours } from "../../../src/units/index.js";
+import { usd, type Usd, seconds, hours, days } from "../../../src/units/index.js";
 import { onStart } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
 import { fenceSeenOf, ReceiptDto, type FenceSeen } from "./fence.workflow.js";
@@ -146,7 +146,7 @@ export class FarChildWorkflowFinish {}
 @Workflow({
   name: "near-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(NearChildWorkflowStart)
       .toAction(ScopeNearChildAction)
@@ -159,7 +159,7 @@ export class NearChildWorkflow {}
   placement: ChildPlacement.AnyWorker,
   name: "far-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FarChildWorkflowStart)
       .toAction(ScopeFarChildAction)
@@ -191,7 +191,7 @@ export class FarParentWorkflowFinish {}
 @Workflow({
   name: "near-parent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(NearParentWorkflowStart)
       .toAction(ScopeRootAction)
@@ -204,7 +204,7 @@ export class NearParentWorkflow {}
 @Workflow({
   name: "far-parent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FarParentWorkflowStart)
       .toWorkflow(FarChildWorkflow)

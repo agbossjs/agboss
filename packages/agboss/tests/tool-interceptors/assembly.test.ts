@@ -38,6 +38,7 @@ import {
   StampToolInterceptor,
 } from "./components.fixture.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 const workflowsOf = async (application: object): Promise<readonly AssembledWorkflow[]> =>
   (await applicationOf(application as never)).workflows;
@@ -97,6 +98,7 @@ function appWith(agentClass: object, lists: { app?: object[]; workflow?: object[
     defaults: { models: { maxTokens: 1000 } },
     name: "bad-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(ScoutStart)
@@ -305,6 +307,7 @@ describe("#1295: the hook rules", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "quiet-ping-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(ScoutStart).toAgent(QuietPingAgent).toFinish(ScoutAnswer)],
       excludeToolInterceptors: [AuditToolInterceptor],
@@ -334,6 +337,7 @@ describe("#1295: the hook rules", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "bad-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(ScoutStart).toAgent(BadAgent).toFinish(ScoutAnswer)],
       excludeToolInterceptors: [StampToolInterceptor],

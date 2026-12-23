@@ -92,8 +92,11 @@ npx agboss eval triage --report .agboss/eval/red.run.json --answers .agboss/eval
 - `[eval.triage-stale-plan]` (exit 2) means the run, the cases or the drafts changed since the
   questions were asked: run Step 1 again and re-ask; never edit the hash.
 - `--write-intents` drafts one **unsigned** `eval-suites/intent-changes/<workflow>/<id>.intent.yaml`
-  per (workflow, cohorts, statement): the person's statement, `scope.cohorts`, and their answers as
-  `eval-triage` evidence. A `mine-traces` draft that agrees is completed, its evidence kept.
+  per (workflow, cohorts, statement): the person's statement, `scope.cohorts`, `scope.cases` locked to the
+  answered clusters' cases (and `scope.nodes` for a suite of one node) so the signed intent covers only those
+  cases, and their answers as `eval-triage` evidence. Pass `--cohort-wide` only when the person wants the
+  intent to cover every case of its cohorts: it leaves `scope.cases` out. A `mine-traces` draft that agrees
+  is completed, its evidence kept.
 
 ## Step 4 — Act on the buckets, then hand over
 

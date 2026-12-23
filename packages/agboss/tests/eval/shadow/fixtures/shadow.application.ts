@@ -29,7 +29,7 @@ import {
 import { Rag, RagScope, RagSource } from "../../../../src/rag/index.js";
 import type { RagRetrieval } from "../../../../src/rag/types.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../../src/dto/index.js";
-import { hours, seconds } from "../../../../src/units/index.js";
+import { hours, seconds, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart, toAgent, toFinish } from "../../../helpers/flow.js";
 import { sqliteTestStorage } from "../../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
@@ -200,6 +200,7 @@ export class ShadowTriageRouter {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "shadow-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ShadowDeskWorkflowStart)

@@ -9,7 +9,7 @@ import { applicationOf } from "../../src/application/assemble.js";
 import { buildApplication } from "../../src/application/create-app.js";
 import { Application } from "../../src/application/application.js";
 import { DatabaseStorage, SqliteDriver } from "../../src/storage/index.js";
-import { hours } from "../../src/units/index.js";
+import { hours, days } from "../../src/units/index.js";
 import {
   Agent,
   Injectable,
@@ -69,6 +69,7 @@ const applicationOver = (storage?: typeof SlotsStorage) => {
   @Workflow({
     name: "slots-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     defaults: testDefaults,
     flow: [onStart(Start).toAgent(Answerer).toFinish(Finish)],

@@ -5,11 +5,13 @@ import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-fi
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";
+import { InMemoryExecutionStreamRepository } from "../../../src/infrastructure/execution-stream.repository.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryMeshRequestRepository } from "../../../src/infrastructure/mesh-request.repository.js";
 import { InMemoryA2ATaskRepository } from "../../../src/infrastructure/in-memory-a2a-task.repository.js";
@@ -17,6 +19,7 @@ import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/i
 import { InMemoryRateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { SqliteCostLedgerRepository } from "../../../src/infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 import { SqliteExecutionHistoryRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-history.repository.js";
 import {
@@ -24,6 +27,7 @@ import {
   SqliteExecutionLeaseRepository,
 } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteExecutionRecordRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-record.repository.js";
+import { SqliteExecutionStreamRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-stream.repository.js";
 import { SqliteExecutionTreeRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-tree.repository.js";
 import { SqliteMeshRequestRepository } from "../../../src/infrastructure/sqlite/sqlite-mesh-request.repository.js";
 import { SqliteA2ATaskRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
@@ -58,6 +62,13 @@ export const inMemoryStores = (): StoreSet => ({
     ({ clock, application, database }) =>
       new InMemoryChildExecutionQueueRepository(clock, application, database),
   ),
+  rootExecutionQueue: {
+    ...inMemoryTarget(
+      ({ clock, application, database }) =>
+        new InMemoryRootExecutionQueueRepository(clock, application, database),
+    ),
+    capabilities: [StoreCapability.WatchQueued],
+  },
   costLedger: inMemoryTarget((seam) =>
     sharedInMemory(seam, "ledger", () => new InMemoryCostLedgerRepository()),
   ),
@@ -77,6 +88,9 @@ export const inMemoryStores = (): StoreSet => ({
       "records",
       () => new InMemoryExecutionRecordRepository(seam.clock, randomIdGenerator, seam.database),
     ),
+  ),
+  executionStream: inMemoryTarget(
+    ({ database }) => new InMemoryExecutionStreamRepository(database),
   ),
   executionTree: inMemoryTarget(({ database }) => new InMemoryExecutionTreeRepository(database)),
   fencedEffect: inMemoryTarget(inMemoryFencedEffects(false)),
@@ -110,6 +124,14 @@ export const sqliteStores = (): StoreSet => ({
     ),
     capabilities: [StoreCapability.WatchQueued],
   },
+  // the file's other connections wake it (a poll of `data_version`), so its watch cases run
+  rootExecutionQueue: {
+    ...sqliteTarget(
+      ({ clock, application, connection }) =>
+        new SqliteRootExecutionQueueRepository(connection(), clock, application),
+    ),
+    capabilities: [StoreCapability.WatchQueued],
+  },
   costLedger: sqliteTarget(({ connection }) => new SqliteCostLedgerRepository(connection())),
   executionHistory: sqliteTarget(
     ({ connection }) => new SqliteExecutionHistoryRepository(connection()),
@@ -124,6 +146,9 @@ export const sqliteStores = (): StoreSet => ({
   executionRecord: sqliteTarget(
     ({ clock, connection, application }) =>
       new SqliteExecutionRecordRepository(connection(), clock, application, randomIdGenerator),
+  ),
+  executionStream: sqliteTarget(
+    ({ connection }) => new SqliteExecutionStreamRepository(connection()),
   ),
   executionTree: sqliteTarget(({ connection }) => new SqliteExecutionTreeRepository(connection())),
   fencedEffect: sqliteTarget(sqliteFencedEffects),

@@ -173,6 +173,11 @@ export async function finishRun<TName extends string>(
       compensations: state.compensations,
       toolCalls: state.toolCalls,
       retrievals: state.retrievals,
+      actionCalls: state.actionCalls,
+      a2aCalls: state.a2aCalls,
+      ...(Object.keys(state.fileTranscripts).length === 0
+        ? {}
+        : { fileTranscripts: state.fileTranscripts }),
       steps: state.stepRecords,
       ...originDataOf(state),
     },

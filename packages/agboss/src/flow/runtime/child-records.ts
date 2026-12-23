@@ -2,8 +2,10 @@ import type { ErrorRecord } from "../../core/error-record.js";
 import type { CostReport } from "../../finops/usage.js";
 import type { WorkflowRecord } from "../context/execution-context.js";
 import type { PauseAnswerRecord } from "./execution-record.js";
-import type { ComponentRecord } from "./records.js";
+import type { ComponentRecord, OutdatedValueRecord, ScopeValueRecord } from "./records.js";
 import type { ToolCallRecord } from "./tool-calls.js";
+import type { ActionCallRecord } from "./action-calls.js";
+import type { A2ACallRecord } from "./a2a-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
 import type { ExecutionStepRecord } from "./step-records.js";
 
@@ -86,6 +88,14 @@ export interface EndedChildRecord {
   readonly toolCalls: readonly ToolCallRecord[];
   /** Its own agents' searches of knowledge bases (#887), in the order they ran; its children's are in their records. */
   readonly retrievals: readonly RagCallRecord[];
+  /** The values of its own scope and the ones moved out of it (#1586), as `ExecutionRecord` has them. */
+  readonly scope?: readonly ScopeValueRecord[];
+  readonly outdatedValues?: readonly OutdatedValueRecord[];
+  /** Its own actions' visits and its steps' calls to A2A agents (#1586), in the order they ended. */
+  readonly actionCalls?: readonly ActionCallRecord[];
+  readonly a2aCalls?: readonly A2ACallRecord[];
+  /** The transcriptions of files its model was given (#899), by cache key; absent when none. */
+  readonly fileTranscripts?: Readonly<Record<string, string>>;
   /** One record per visit of its own nodes (#395 S6), as `ExecutionRecord.steps`. */
   readonly steps: readonly ExecutionStepRecord[];
   /** Its own child executions, nested the same way. */

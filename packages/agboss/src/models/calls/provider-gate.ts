@@ -10,6 +10,7 @@ import { concurrencyAt, halvedAt, type ConcurrencyLevel } from "./concurrency-le
 import { heldPass, SLOT_LEASE, type GatePass, type PassRelease } from "./gate-pass.js";
 import { waitInQueue, type GateTicket, type Waiter } from "./gate-waiter.js";
 import { TenantFairQueue } from "./tenant-fair-queue.js";
+import type { ModelMeters } from "../../metrics/call-meters.js";
 
 /**
  * One provider's `rateLimitPolicy` in one application instance (#266): its waiting calls in the
@@ -24,6 +25,8 @@ export interface ProviderGateOptions {
   readonly policy: RateLimitPolicy;
   readonly rateLimits: RateLimitRepository;
   readonly clock: Clock;
+  /** The instance's model meters (#1612), read when a call is let in or a 429 comes; none: nothing is counted. */
+  readonly meters?: () => ModelMeters | undefined;
 }
 
 type Room =
@@ -66,10 +69,20 @@ export class ProviderGate {
   }
 
   /** Waits for room; the ticket's signal ends the wait with its reason (`app.cancel`, a timeout). */
-  enter(ticket: GateTicket): Promise<GatePass> {
-    return waitInQueue(this.#queue, ticket, () => {
+  async enter(ticket: GateTicket): Promise<GatePass> {
+    const { clock, provider, meters } = this.options;
+    const enteredAt = clock.monotonicNow();
+    const pass = await waitInQueue(this.#queue, ticket, () => {
       this.#pump();
     });
+    // a call that was let in: how long it waited (one cancelled or failed in the queue was never admitted)
+    meters?.()?.queueWait(provider, Math.max(0, clock.monotonicNow() - enteredAt) / 1000);
+    return pass;
+  }
+
+  /** The calls waiting in this instance's queue for room now (#1612). */
+  waitingCount(): number {
+    return this.#queue.size;
   }
 
   /**
@@ -79,6 +92,7 @@ export class ProviderGate {
    * only extends it.
    */
   async slowDown(pause: Milliseconds): Promise<void> {
+    this.options.meters?.()?.throttled(this.options.provider);
     const now = this.options.clock.now().getTime();
     await this.options.rateLimits.pauseUntil(this.#keys.cooldown, new Date(now + pause));
     const max = this.options.policy.maxConcurrentCalls;

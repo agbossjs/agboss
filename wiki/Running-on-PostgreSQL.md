@@ -127,6 +127,16 @@ LangGraph's checkpoint tables (`PostgresSaver.setup()`), never created implicitl
   npx agboss-postgres migrate --url "$DATABASE_URL"   # or DATABASE_URL alone
   ```
 
+  **From the application** (#1624): `agboss db status` reads the schema without changing it (the version applied and
+  expected, the steps pending with their `safety` — `online-safe` or `stop-required` —, the live leases and instances, the
+  rollout state); `agboss db check [--online-only]` gates a CI or Helm pre-upgrade hook (exit 0 when ready, 6 for
+  `db.migration-pending`, `db.stop-required`, `db.schema-too-new`, `db.schema-incompatible` or `db.migration-incomplete`);
+  `agboss db migrate [--online-only] [--allow-live-leases] [--dry-run]` applies the pending steps — an `online-safe` one
+  beside the previous build, a `stop-required` one refused under `--online-only` (exit 6) and by live leases or instances
+  (exit 4, `store.live-leases`, `store.live-instances`) unless `--allow-live-leases`. `agboss migrate db` is the old name of
+  `db migrate` and says so in the envelope's warnings; `agboss migrate imports` is the source upgrade, no database.
+
+
   Exit codes: `0` done (a second run prints `nothing to apply`), `1` the run failed, `2` a usage
   error. Exit `1` means either "the migration failed" (stderr: `agboss-postgres: the migration failed
   — <reason>`) or "the migrations are applied, only the index step failed" (stdout lists what was
@@ -386,3 +396,64 @@ agbossjs/postgres's CI runs, on PostgreSQL 16, on every pull request, every push
   changed file fails, and a database too old or too new fails the start.
 
 A store of your own on another database follows the same path: [Your-own-store](Your-own-store).
+
+## Compressing what a checkpoint holds (#1661)
+
+A workload that passes a megabyte of numbers through a graph of five steps writes five megabytes of checkpoint, and as much to the
+write-ahead log. `@DatabaseStorage({ compression })` compresses the stored payloads, losslessly, before they are sealed with
+`piiSecret` (`compress → encrypt`: ciphertext does not compress), and decompresses them after they are opened:
+
+```ts no-check: @agboss/postgres is a package of agbossjs/postgres, not installed in this repository
+import { Compression, DatabaseStorage, secret } from "@agboss/core";
+import { days } from "@agboss/core/units";
+import { PostgresDriver } from "@agboss/postgres";
+
+@DatabaseStorage({
+  driver: PostgresDriver({ url: secret("DATABASE_URL") }),
+  auditLogTtl: days(30),
+  ledgerEntriesTtl: days(1),
+  piiSecret: secret("PII_PSEUDONYM_KEY"),
+  compression: Compression.zstd(), // gzip(), brotli(), deflate() or a PayloadCompressor of your own
+  additionalDecoders: [], // a custom codec you stopped writing with, kept to read what it wrote
+})
+export class AppDatabaseStorage {}
+```
+
+Left out, nothing is compressed and a row stays plain JSON in a database client. A payload under `minBytes` (4 KB) or that does not
+shrink is stored as it is. The compressed text is self-describing (`agboss:cmp:v1:<codec>:<size>:…`), so rows written without
+compression, or with another built-in codec, still read — switching codecs strands nothing; a custom codec you rotate away from goes
+in `additionalDecoders`, else the row is `StoreError.UnknownCompressionCodec`. A payload that would expand past
+`maxDecompressedBytes` (32 MB) is refused (`StoreError.PayloadTooLarge`) without being held whole. The scope a node reads is never
+compressed or summarised: only what the store keeps is smaller.
+
+The same codec compresses the payload of a root queued with `app.enqueue` (`root_execution_queue.payload`: the input and the
+contexts), before it is sealed and expanded after it is opened, so a worker runs exactly the input that was queued. A payload under
+`minBytes` is stored as it was before. An enqueue whose payload is past the compressor's `maxDecompressedBytes` is refused up front (`StoreError.PayloadTooLarge`, nothing
+queued); a row past it that an older build wrote ends its root `failed`, recorded, and is not claimed again.
+
+A row whose codec no worker has a decoder for does not spin a worker. The row keeps the codec id beside the payload, in the clear
+(`root_execution_queue.payload_codec`), and the claim skips a row whose codec the claiming worker does not read — and the later rows of
+its thread, which wait behind it: a thread never runs out of order past an unread row. Every look that passes over such a row logs
+`root-queue.codec-skipped` (its codec, how long it has waited) and the gauge `agboss.instance.roots.codec_skipped` counts them; a worker
+that knows the codec (a newer build in a rolling deployment, or one that lists it in `additionalDecoders`) claims the row. After
+`@DatabaseStorage({ unknownCodecWait })` (default ten minutes: twenty claim timeouts) the row is claimed by any worker and its root
+ends `failed` with `queue.codec-unknown` (`StoreError.QueueCodecUnknown`). A store of your own that keeps no `payloadCodec` is met at
+the claim instead: the worker puts the row back until the same instant, but cannot hold the thread behind it.
+
+A profile may set the codec per environment, in TypeScript (a codec is code; a `.config.yaml` refuses it): `dev` stays plain
+readable JSON, `prod` compresses.
+
+```ts no-check: @agboss/postgres is a package of agbossjs/postgres, not installed in this repository
+import { Compression, defineConfig } from "@agboss/core";
+
+// src/config/prod.config.ts
+export default defineConfig({
+  databaseStorages: {
+    "app-database-storage": {
+      compression: Compression.zstd(),
+      additionalDecoders: [Compression.gzip()], // the codec the declaration used to name, so its rows still read
+    },
+  },
+});
+// src/config/dev.config.ts: `compression: Compression.none()` switches the declared compression off
+```

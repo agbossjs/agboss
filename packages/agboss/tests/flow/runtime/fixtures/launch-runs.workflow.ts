@@ -29,7 +29,7 @@ import {
   SummaryAction,
 } from "./fan-out.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #273 PR 2 — launches over time: one inside a loop (each pass its own launch id and records), a
@@ -111,7 +111,7 @@ export class PlanLoopRouter {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "plan-loop-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PlanLoopWorkflowStart)
       .toAgent(LoopPlannerAgent),
@@ -172,7 +172,7 @@ export class ItemClerkAgent {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "clerk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(ItemsWorkflowStart)
@@ -247,7 +247,7 @@ export class TiredLoopRouter {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "tired-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TiredWorkflowStart)
       .toAgent(TiredPlannerAgent),

@@ -181,7 +181,7 @@ export class ListManagerWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "list-manager-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ListManagerWorkflowStart)
       .toExternalTask(ListManagerExternalTask)
@@ -199,7 +199,7 @@ export class ListOwnerWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "list-owner-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ListOwnerWorkflowStart)
       .toExternalTask(ListOwnerExternalTask)
@@ -220,7 +220,7 @@ export class ListFinanceWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "list-finance-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ListFinanceWorkflowStart)
       .toExternalTask(ListFinanceExternalTask)
@@ -237,7 +237,7 @@ export class ListOpenWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "list-open-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ListOpenWorkflowStart)
       .toExternalTask(ListOpenExternalTask)

@@ -11,7 +11,7 @@ import {
 
 /**
  * The assembly checks of a `@Memory` class (#1303): its name ends with `-memory`; `ttl` is a duration
- * or `Ttl.Forever`; `uncompactedTurns` a whole number from 0 or `TurnLimit.All`; `turnsBetweenCompactions`,
+ * or `Ttl.Forever`; `uncompactedTurns` a whole number from 0 or `TurnLimit.All`; `maxKeptTurns` (#1661) `Ttl.Forever` or a whole number from 1 that holds the window; `turnsBetweenCompactions`,
  * `summaryQueueLength` and `summaryMaxTokens` whole numbers from 1; a summarising model is a chat model; a class has `compaction` or a `compact`
  * method, never both. The decorator's overloads say most of it; these hold for a class the compiler did not check.
  */
@@ -23,6 +23,14 @@ const isCount = (value: unknown): boolean =>
 
 const isTtl = (value: unknown): boolean =>
   value === Ttl.Forever || (typeof value === "number" && Number.isFinite(value) && value > 0);
+
+/** `maxKeptTurns` (#1661): `Ttl.Forever`, or a whole number from 1 that holds the window readers see in full. */
+const isMaxKeptTurns = (meta: MemoryMeta): boolean => {
+  const { maxKeptTurns: kept, uncompactedTurns: window } = meta;
+  if (kept === Ttl.Forever) return true;
+  if (typeof kept !== "number" || !isCount(kept)) return false;
+  return typeof window !== "number" || kept >= window;
+};
 
 /** A broken setting of `meta`: `field value — what it must be`. */
 const badSetting =
@@ -48,6 +56,16 @@ function commonViolations(cls: Class, meta: MemoryMeta): RuleViolation[] {
   if (meta.turnsBetweenCompactions !== undefined && !isCount(meta.turnsBetweenCompactions))
     found.push(
       bad("turnsBetweenCompactions", meta.turnsBetweenCompactions, "a whole number from 1"),
+    );
+  if (meta.maxKeptTurns !== undefined && !isMaxKeptTurns(meta))
+    found.push(
+      bad(
+        "maxKeptTurns",
+        meta.maxKeptTurns,
+        typeof meta.uncompactedTurns === "number"
+          ? `a whole number from ${String(Math.max(1, meta.uncompactedTurns))} (the window it must hold), or Ttl.Forever`
+          : "a whole number from 1, or Ttl.Forever",
+      ),
     );
   return found;
 }

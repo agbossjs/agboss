@@ -114,6 +114,7 @@ class RecordStaleAction {
   defaults: { actions: { timeout: seconds(30) } },
   name: "stale-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(StaleStart).toExternalTask(StaleTask).toAction(RecordStaleAction).toFinish(StaleFinish),

@@ -13,9 +13,15 @@ import {
   type PauseRecord,
 } from "../../infrastructure/pause-record.js";
 import type { PauseChannel, PauseTarget } from "./pause-channel.js";
-import { sendOnce } from "./pause-send.js";
+import { sendOnce, type Sent } from "./pause-send.js";
+import { timedDelivery } from "../../metrics/delivery-timing.js";
 import { PauseExpirySignal } from "./pause-expiry-failure.js";
-import { assertSameQuestion, deciderOf, livePauseAfter } from "./pause-chain.js";
+import {
+  assertSameQuestion,
+  deciderOf,
+  isSpentPauseOfStep,
+  livePauseAfter,
+} from "./pause-chain.js";
 import { noticesWritten, recipientsIn } from "../../pause/index.js";
 import { openedPause, type PauseStepSite } from "./pause-open.js";
 import { markAsked } from "./pause-asked.js";
@@ -45,6 +51,11 @@ export interface PauseQuestion {
   readonly step: string;
   /** What it asks, `sensitive` fields masked: the tool call's arguments, or the role's ask. */
   readonly input: Readonly<Record<string, unknown>>;
+  /**
+   * The keys of `input` a re-entry compares (#1571): the ask's stable identity; the rest of `input` is told only, so a
+   * build that tells it otherwise still finds the pause. Absent: all of `input`.
+   */
+  readonly identity?: readonly string[];
   /** The tool call an approval waits on; none for a question. */
   readonly toolCall?: PauseToolCallSummary;
   /**
@@ -201,11 +212,25 @@ async function sentOnce(site: PauseStepSite, pause: PauseRecord): Promise<StepAn
   // finds that channel; this step's own target does not have it — never mark it sent unasked
   if (pause.channel !== undefined && channelOfPause(target, pause) === undefined) return undefined;
   await site.onSend();
-  const sent = await sendOnce(channelOfPause(target, pause), pause, site.signal, {
-    frame: site.frame,
-    clock: site.clock,
-    interruption: site.signal,
-  });
+  const channel = channelOfPause(target, pause);
+  const asked = (): Promise<Sent> =>
+    sendOnce(channel, pause, site.signal, {
+      frame: site.frame,
+      clock: site.clock,
+      interruption: site.signal,
+    });
+  // an owner's pause with no channel asks nobody: there is no delivery to count (#1612)
+  const sent =
+    channel === undefined
+      ? await asked()
+      : await timedDelivery(
+          pauseTallyOf(site),
+          site.clock,
+          { channel: channel.name, kind: "ask" },
+          asked,
+          (value) => ("decision" in value ? "decided" : "await-reply"),
+          site.signal,
+        );
   if ("decision" in sent) return answeredAtOnce(site, pause, sent.decision);
   const recipients = recipientsIn(site, pause);
   const isPending = await pauses.markSentByTenantIdAndPauseId(
@@ -236,7 +261,12 @@ export async function pauseStep(site: PauseStepSite, question: PauseQuestion): P
     if (answer !== undefined) return answer;
   }
   site.signal?.throwIfAborted();
-  interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
+  let resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
+  // a resume's value names the pause it answers: one that names an earlier pause of this step that is spent — closed,
+  // or its answer taken (#1571: an ask expired before a lift; an approval taken before the move's next) — was that
+  // pause's, so this one waits at the step's next interrupt, under an id of its own; any other value is a bug, loud
+  while (await isSpentPauseOfStep(site.pauses, pause, resumed))
+    resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
   // a resume answers a pause through its record, never through the interrupt's value
   throw new TypeError(`pause ${pause.pauseId} was resumed without a recorded decision`);
 }

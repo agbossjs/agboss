@@ -57,6 +57,7 @@ class PlainFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "plain-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(PlainStart).toAgent(PlainAgent).toFinish(PlainFinish)],
 })

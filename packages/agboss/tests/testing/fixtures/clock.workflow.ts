@@ -16,7 +16,7 @@ import {
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
-import { seconds, type Milliseconds } from "../../../src/units/index.js";
+import { seconds, type Milliseconds, days } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 
 /**
@@ -179,7 +179,7 @@ const defaults = {
 @Workflow({
   name: "clock-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults,
   flow,
   providers: [StampService],
@@ -219,7 +219,7 @@ export class ContextClockApplication {}
 @Workflow({
   name: "clocked-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults,
   flow,
   providers: [StampService, FixedClockProvider],

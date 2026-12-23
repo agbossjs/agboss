@@ -23,6 +23,7 @@ import { Application } from "../../src/application/application.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent, toFinish } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 const JEV = "typesafe/jev-1.13";
 
@@ -142,6 +143,7 @@ export class HelpRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "help-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskStart)
@@ -175,6 +177,7 @@ export class NoteAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "notes-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(DeskStart).toAgent(NoteAgent).toFinish(DeskAnswer)],
   memory: NoteMemory,
@@ -218,6 +221,7 @@ export class WindowRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "window-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskStart)
@@ -266,6 +270,7 @@ export class EagerAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "eager-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(DeskStart).toAgent(EagerAgent).toFinish(DeskAnswer)],
   memory: EagerMemory,

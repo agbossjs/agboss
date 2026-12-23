@@ -17,7 +17,7 @@ import { inline, Ttl } from "../../../src/index.js";
 import { onRouter, onStart, toAgent, toFinish } from "../fixtures/paths.js";
 import { TopicsWorkflow } from "../fixtures/topics.fixture.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** Router rules (#272 AC6, #270, #280): routes as sets, input, model. */
 
@@ -28,6 +28,7 @@ const editAgain = () => toAgent(EditKitAgent).toRouter(KitRouter);
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "reordered-routes-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     entry(),
@@ -40,6 +41,7 @@ class ReorderedRoutesWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "mismatched-routes-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     entry(),
@@ -52,6 +54,7 @@ class MismatchedRoutesWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "duplicate-route-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     entry(),
@@ -83,6 +86,7 @@ const blindPaths = [
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "blind-router-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: blindPaths,
 })
@@ -92,6 +96,7 @@ class BlindRouterWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "choose-after-agent-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart).toAgent(DraftKitAgent).onRoute(toFinish(DraftKitWorkflowFinish)),
@@ -173,6 +178,7 @@ class BlindCodeRouter {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "blind-code-router-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SecondKitWorkflowStart)
@@ -198,6 +204,7 @@ class PromptlessRouter {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "promptless-router-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SecondKitWorkflowStart)
@@ -291,6 +298,7 @@ const routed = (router: abstract new () => unknown, name: string, ...routes: unk
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       (routes as never[]).reduce(

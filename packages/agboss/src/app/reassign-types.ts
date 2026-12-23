@@ -7,15 +7,16 @@ export interface ReassignPauseRequest {
   readonly pauseId: string;
   /**
    * The `@ToolApproval` or `@ExternalTask` the pause waits under from now on: of its workflow, the
-   * same kind and the same DTOs (`PauseError.IncompatibleTarget` otherwise). Absent: its own.
+   * same kind and the same DTOs (`PauseError.IncompatibleTarget` otherwise). The class, or its
+   * kebab-case component name (what `agboss pauses reassign --target` takes). Absent: its own.
    */
-  readonly target?: Class;
+  readonly target?: Class | string;
   /**
    * The `@Channel` that carries it from now on: one of `target`'s channels. Absent: the pause's own
    * channel when the target stays, else the target's one channel, or the one its `@ChannelSelector`
-   * picks (none for an owner's target nobody serves).
+   * picks (none for an owner's target nobody serves). The class, or its kebab-case component name.
    */
-  readonly channel?: Class;
+  readonly channel?: Class | string;
   /**
    * Who the pause is for now, as the channel reads it (a Slack user, an address, the members of a
    * queue): one to 100 key's texts (#589), none twice — the 1-of-N pool its answers come from;

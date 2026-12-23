@@ -1,7 +1,9 @@
+import { PiiError } from "../../core/error-families/guardrail-errors.js";
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { DecisionRequest, DecisionQuestions } from "../../llm/decisions.js";
 import { maskedMessageOf } from "../../pii/message-mask.js";
+import { assertMaskable, isImagePart, isMediaPart } from "../../pii/decision-media-guard.js";
 import type { ModelReadingMask } from "../../pii/model-boundary.js";
 import { mappedStringsAsync } from "../../pii/strings.js";
 import { revealedText, type PiiTokenMap } from "../../pii/tokens.js";
@@ -12,29 +14,12 @@ import { revealedText, type PiiTokenMap } from "../../pii/tokens.js";
  * revealed before the judge's code reads it, so the judge sees real values and its model none.
  */
 
-/** A whole base64 image data URL, as `Decision.image` makes it: nothing else is exempt. */
-const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/u;
-
-/** A decision's image part (`{ type: "image_url", image_url: { url } }`) holding only image data. */
-function isImagePart(value: unknown): boolean {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const part = value as { readonly type?: unknown; readonly image_url?: unknown };
-  if (part.type !== "image_url" || typeof part.image_url !== "object" || part.image_url === null)
-    return false;
-  const { url, ...rest } = part.image_url as { readonly url?: unknown; readonly detail?: unknown };
-  const isOnlyDetail = Object.keys(rest).every((key) => key === "detail");
-  return (
-    typeof url === "string" &&
-    IMAGE_DATA_URL.test(url) &&
-    isOnlyDetail &&
-    Object.keys(value).length === 2
-  );
-}
-
 /** One judge's reading: each text masked as it is sent, the tokens met, what masking cost. */
 export class JudgeReading {
   readonly tokens: Record<string, string> = {};
   readonly usage: UsageRecord[] = [];
+  /** The keys of a request already read and found clean: each distinct key is searched once. */
+  readonly #cleanKeys = new Set<string>();
 
   constructor(private readonly mask: ModelReadingMask) {}
 
@@ -56,17 +41,25 @@ export class JudgeReading {
   /**
    * A decision's request as the model reads it, as plain data (a class instance is read by its
    * fields, never passed through): every string masked but the data of a real image part — an
-   * `image_url` part whose whole url is a base64 image data URL (no prefix exempts a text).
+   * `image_url` part whose whole url is a base64 image data URL (no prefix exempts a text). A key
+   * is never masked — a masked key could merge with another and lose a value, or no longer name
+   * the question its answer comes back under —: one the policies would change refuses the call
+   * (`PiiError.Refused`, #1707).
+   * Any other media part cannot be masked: refused before the call unless its payload is in
+   * `allowed` (the pieces of files a file view let through, #1703).
    */
   async request<Q extends DecisionQuestions>(
     request: DecisionRequest<Q>,
+    allowed: ReadonlySet<string> = new Set(),
   ): Promise<DecisionRequest<Q>> {
     const plain: unknown = JSON.parse(JSON.stringify(request));
+    assertMaskable(plain, allowed);
     return (await this.#read(plain)) as DecisionRequest<Q>;
   }
 
   async #read(value: unknown): Promise<unknown> {
     if (isImagePart(value)) return value;
+    if (isMediaPart(value)) return this.#mediaPart(value);
     if (Array.isArray(value)) {
       const items: unknown[] = [];
       for (const item of value) items.push(await this.#read(item));
@@ -74,10 +67,43 @@ export class JudgeReading {
     }
     if (typeof value === "object" && value !== null) {
       const entries: [string, unknown][] = [];
-      for (const [key, item] of Object.entries(value)) entries.push([key, await this.#read(item)]);
+      for (const [key, item] of Object.entries(value)) {
+        await this.#assertCleanKey(key);
+        entries.push([key, await this.#read(item)]);
+      }
       return Object.fromEntries(entries);
     }
     return mappedStringsAsync(value, this.text);
+  }
+
+  /** Refuses a key the policies would mask: it goes as it is, or the call does not go. */
+  async #assertCleanKey(key: string): Promise<void> {
+    if (this.#cleanKeys.has(key)) return;
+    if ((await this.text(key)) !== key) {
+      // never the key itself: it holds the value; what the search cost is in `usage` already
+      throw new PiiError.Refused({
+        piiKind: "decision-key",
+        refusal:
+          "a key of the decision's request holds a value its PII policies mask; keys are never masked, so the call is refused",
+        usage: [],
+      });
+    }
+    this.#cleanKeys.add(key);
+  }
+
+  /**
+   * A media part that passed `assertMaskable`: its bytes go as they are (PII never reads bytes), a file's
+   * name is masked like any text the model reads — the way a guardrail's file names are (#899 §8).
+   */
+  async #mediaPart(part: unknown): Promise<unknown> {
+    const file = (
+      part as { readonly file?: { readonly file_data: string; readonly filename: string } }
+    ).file;
+    if (file === undefined) return part;
+    return {
+      type: "file",
+      file: { file_data: file.file_data, filename: await this.text(file.filename) },
+    };
   }
 
   /** The model's reply with the tokens it was shown back to their values. */

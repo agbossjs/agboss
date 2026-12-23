@@ -145,6 +145,24 @@ describe("batchPayloadOf", () => {
     }
   });
 
+  it("a case's nodes are in the entry the signature covers, and out of the record id (#1589)", () => {
+    const withNodes = { ...base, cohorts: ["*"], nodes: ["node-a", "node-b"] };
+    const [entry] = batchPayloadOf(GENESIS, "fp", "t", [withNodes], "b").entries;
+    expect(entry).toMatchObject({ cohorts: ["*"], nodes: ["node-a", "node-b"] });
+    expect(textToSign(batchPayloadOf(GENESIS, "fp", "t", [withNodes], "b"))).toContain(
+      '"nodes":["node-a","node-b"]',
+    );
+    // the id of a record that has none is the id it had before nodes were recorded
+    const [bare] = batchPayloadOf(GENESIS, "fp", "t", [base], "b").entries;
+    expect(entry?.recordId).toBe(bare?.recordId);
+    expect(Object.keys(bare ?? {})).not.toContain("nodes");
+    expect(Object.keys(bare ?? {})).not.toContain("cohorts");
+    const { nodes: _gone, ...without } = withNodes;
+    const [partial] = batchPayloadOf(GENESIS, "fp", "t", [without], "b").entries;
+    expect(Object.keys(partial ?? {})).toContain("cohorts");
+    expect(Object.keys(partial ?? {})).not.toContain("nodes");
+  });
+
   it("a rename's new id is in the entry the signature covers (#1031)", () => {
     const payload = batchPayloadOf(
       GENESIS,

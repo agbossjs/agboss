@@ -18,6 +18,7 @@ import { MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js";
 import { starOf } from "../fixtures/test-flow/star.js";
 import { testDefaults } from "../helpers.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 class Empty extends RagSource {
   protected override retrieve(): RagRetrieval {
@@ -71,6 +72,7 @@ function workflowReading(reranker: Class, topK = 3, workflowProvider = true): Cl
     name: "reader-workflow",
     ...(workflowProvider ? { modelProvider: TestModelProvider } : {}),
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     defaults: testDefaults,
     flow: starOf(ReaderAgent),

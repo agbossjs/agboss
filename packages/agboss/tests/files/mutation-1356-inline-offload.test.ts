@@ -17,7 +17,7 @@ import { VirtualClock } from "../../src/testing/clock.js";
 import { FilePolicy } from "../../src/files/file-policy.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
 import type { Class } from "../../src/components/injection.js";
-import { hours, Ttl } from "../../src/units/index.js";
+import { hours, Ttl, days } from "../../src/units/index.js";
 import { fileReviewFlow } from "../a2a/fixtures/files.application.js";
 import { testFrame } from "../helpers/frame.js";
 import { seconds } from "../../src/units/index.js";
@@ -159,6 +159,7 @@ class KeepThree {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "keep-forever-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: fileReviewFlow,
   filePolicy: KeepForever,
@@ -168,6 +169,7 @@ class KeepForeverWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "keep-three-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: fileReviewFlow,
   filePolicy: KeepThree,

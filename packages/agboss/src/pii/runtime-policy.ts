@@ -1,10 +1,14 @@
+import { PiiError } from "../core/error-families/limit-errors.js";
 import type { UsageRecord } from "../finops/usage.js";
+import type { Clock } from "../infrastructure/clock.js";
+import { boundedDetector, policyTimeoutOf, SYSTEM_CLOCK } from "./detector-timeout.js";
 import { PiiAction, type AnyPiiAction, type BlockAction } from "./actions.js";
 import { findFormatRanges } from "./detectors/find.js";
 import { MODEL_ONLY_KINDS, type PiiKind } from "./kinds.js";
 import type { PiiFinding } from "./masking.js";
 import { kindActionsOf } from "./policy-rules.js";
 import {
+  DEFAULT_PII_DETECTOR_TIMEOUT,
   isCustomPolicy,
   type DeclarativePiiPolicyMeta,
   type PiiMatch,
@@ -95,6 +99,8 @@ export interface RuntimePolicyParts {
   readonly detection?: ModelDetection;
   /** What the cascade resolved the detection model to (`PiiDetectorUse`); none without a cascade. */
   readonly detector?: ResolvedDetector | undefined;
+  /** What a project's detector and refusal text are bounded on at the model boundary (#1685); the system's when absent. */
+  readonly clock?: Clock | undefined;
 }
 
 /** A project detector's label: its name without `-pii-policy`. */
@@ -112,12 +118,20 @@ const UNKNOWN_KIND_ACTION = PiiAction.mask();
 const previousOf = (previousKey: string | undefined): { readonly previousKey?: string } =>
   previousKey === undefined ? {} : { previousKey };
 
+/** The refusal of a model call whose project detector (or refusal text) did not answer in time (#1685). */
+const detectorTimedOut = (policy: string): PiiError.DetectionFailed =>
+  new PiiError.DetectionFailed({
+    message: `${policy}: the PII policy did not answer in time`,
+    usage: [],
+  });
+
 const NO_SEARCH: PolicySearch = { findings: [], usage: [] };
 
 function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimePiiPolicy {
   const { meta, key, previousKey } = parts;
   const handler = parts.instance as PiiPolicyHandler;
   const label = labelOfPolicy(meta.name);
+  const clock = parts.clock ?? SYSTEM_CLOCK;
   const findingOf = (match: PiiMatch): PiiFinding => ({
     ...match,
     label,
@@ -134,13 +148,25 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
     previousKey,
     detector: parts.detector,
     actions: new Map(),
-    find: async (text) => ({
-      findings: (await handler.findMatches(text)).map(findingOf),
-      usage: [],
-    }),
+    find: async (text, mode) => {
+      // the model boundary fails closed (#1685): a stuck detector refuses the call, no placeholder reaches a prompt
+      const found =
+        mode === DetectionMode.WithModel
+          ? await boundedDetector(
+              clock,
+              policyTimeoutOf(meta),
+              () => handler.findMatches(text),
+              () => detectorTimedOut(meta.name),
+            )
+          : await handler.findMatches(text);
+      return { findings: found.map(findingOf), usage: [] };
+    },
     findNow: (text) => {
       const found = handler.findMatches(text);
-      return Array.isArray(found) ? found.map(findingOf) : [];
+      if (Array.isArray(found)) return found.map(findingOf);
+      // an answer that comes later is no finding now (`mask` waits for it): its failure is not the caller's, and no one is left to hear it
+      void Promise.resolve(found).catch(() => undefined);
+      return [];
     },
     refusalOf: () => Promise.resolve(""),
   };
@@ -208,7 +234,14 @@ function declarativePolicy(
     },
     refusalOf: async (kind, action) => {
       if (action.refusal !== undefined) return action.refusal;
-      return hasRefusal(instance) && kind !== undefined ? instance.refusal(kind) : "";
+      const refusing = instance;
+      if (!hasRefusal(refusing) || kind === undefined) return "";
+      return boundedDetector(
+        parts.clock ?? SYSTEM_CLOCK,
+        DEFAULT_PII_DETECTOR_TIMEOUT,
+        () => refusing.refusal(kind),
+        () => detectorTimedOut(meta.name),
+      );
     },
   };
 }

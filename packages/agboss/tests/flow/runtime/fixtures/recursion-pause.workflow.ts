@@ -27,7 +27,7 @@ import {
   recursionLog,
 } from "./recursion.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #264 AC3 — depth across a pause and a crash. `dig-workflow` (`maxDepth: 3`): the digger goes one
@@ -78,7 +78,7 @@ export class DiggerAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "dig-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DigWorkflowStart)
       .toAgent(DiggerAgent)
@@ -139,7 +139,7 @@ export class HoldDepthAction {
   defaults: { models: { maxTokens: 1000 } },
   name: "hold-depth-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HoldDepthWorkflowStart)
       .toAction(HoldDepthAction)

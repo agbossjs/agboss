@@ -24,8 +24,7 @@ import {
   minutes,
   type Bytes,
   type Milliseconds,
-  seconds,
-} from "../../../src/units/index.js";
+  seconds, days } from "../../../src/units/index.js";
 import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
 import { isDeclined, PaymentGateway, type ChargeRequest } from "./payment-gateway.js";
@@ -226,7 +225,7 @@ export class NotifiedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChargeWorkflowStart)
       .toAction(ChargeOrderAction)
@@ -242,7 +241,7 @@ export class ChargeWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "charge-and-notify-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChargeAndNotifyWorkflowStart)
       .toAction(ChargeAndNotifyAction)
@@ -268,7 +267,7 @@ export class OutboundCallApplication {}
   defaults: { models: { maxTokens: 1000 } },
   name: "kept-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChargeWorkflowStart)
       .toAction(ChargeOrderAction)

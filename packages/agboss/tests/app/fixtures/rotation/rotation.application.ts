@@ -16,7 +16,7 @@ import {
   Ttl,
 } from "../../../../src/index.js";
 import { SqliteConnection } from "../../../../src/infrastructure/sqlite/sqlite-connection.js";
-import { hours, seconds } from "../../../../src/units/index.js";
+import { hours, seconds, days } from "../../../../src/units/index.js";
 import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
@@ -144,6 +144,7 @@ export class ReceiptFinish {}
 @Workflow({
   name: "book-order-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(BookOrderStart).toAction(BookOrderAction).toFinish(ReceiptFinish)],
 })
@@ -152,6 +153,7 @@ export class BookOrderWorkflow {}
 @Workflow({
   name: "charge-order-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChargeOrderStart).toAction(ChargeOrderAction).toFinish(ReceiptFinish)],
   providers: [PaymentGateway],

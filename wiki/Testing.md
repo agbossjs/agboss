@@ -75,6 +75,7 @@ enters a CI run (`RELEASE_CHECKLIST.md` → Dependency installs).
 <!--
 ```ts file=job-scout.ts
 import { inline, Agent, Application, DecidedBy, Injectable, Tool, ToolApproval, PauseRespondent, Router, onStart, Workflow, WorkflowFinish, WorkflowStart, toAgent, toAction, toRouter, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { List, Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { McpServer, McpServerClient, McpTransport } from "@agboss/core/mcp";
 import { hours } from "@agboss/core/units";
@@ -137,7 +138,7 @@ export class MainRouter {}
 @Workflow({
   name: "job-scout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart)
       .toRouter(MainRouter)
@@ -722,6 +723,37 @@ After an `execute` that paused, `await answerPause(RefundApproval, { approved: t
 the open pause of that target, and `await replyToPause(RefundApproval, "yes, but half")` answers it with a
 free-text reply its interpreter reads — the same two calls an eval case's `pauses` list. A target with no open
 pause is `test.no-open-pause`.
+
+### `channelSimulator` — the application's channels at `$0` (#1622)
+
+An approval or an external task whose `@Channel` posts to Slack, Telegram or GitHub needs the vendor's client to be
+tested end to end. `testWith(App, { simulateChannels: true })` replaces every `@Channel` of the application (a list of
+channel classes or pause targets: only those) with a channel that keeps its cards in memory. It has the real channel's
+decorator metadata — `name`, `target`, `ttl`, `timeout`, `pollInterval` — and none of its `deps`, so the vendor client is
+never built and no request is made; the pause engine, the target's `@WorkingCalendar` and `remindBefore`, the `VirtualClock`
+sweeps, the `@ChannelInterpreter` and `permitAnswer` are the real ones. `true` simulates the channels of the targets a pause may escalate to (`escalatesTo`) too, so no vendor channel is built at start; a list simulates only what it names — an escalation target left out keeps its own channel (list it, or use `true`). Without the option every channel is the application's
+own, and `channelSimulator` says `test.channel-simulator-not-enabled`. `services: [ChannelSimulator.for(RefundApproval, { ttl })]`
+simulates one target alone (`name`, `ttl`, `timeout`, `pollInterval`; the deadline, reminder and calendar are the target's).
+
+```ts no-check: the desk application, its start and its two approval targets are the reader's own
+const test = testWith(DeskApplication, { simulateChannels: true, startAt: "2026-01-09T14:30:00.000Z" }); // Friday evening
+
+test("reminded on Sunday, reassigned, answered in words", async ({ app, channelSimulator }) => {
+  await app.execute(DeskOrderStart, { orderId: "o-1" });
+  const card = channelSimulator.openCardFor(DeskApproval); // cards, openCards, cardsFor(Target)
+
+  await channelSimulator.advanceToReminder(card); // the VirtualClock to the working-time reminder: onPauseExpiring
+  const moved = await channelSimulator.reassign(card, { target: LeadApproval, assignees: ["lead"], actor: { id: "ops" } });
+  expect(channelSimulator.cardsFor(DeskApproval)[0]).toMatchObject({ open: false, buttonsEnabled: false });
+  const done = await channelSimulator.reply(moved, "yes", { actor: { id: "lead" } }); // interpreter, permitAnswer
+});
+```
+
+`decide(card | Target, decision, { actor })` clicks a button and `reply(…, text, { actor })` writes free text (`app.resume`);
+`setTimeout(…, ttl | null)` changes the deadline; `advancePastDeadline(…)` expires the pause; `enqueuePoll(Target, outcome)`
+is what the runtime's next `poll` of that channel gets. A card is a snapshot (`open`, `buttonsEnabled`, `status`, `notices`
+told once per `deliveryId`, `replacesPauseId`); clicking a closed or replaced card is `test.simulated-card-closed`, a target
+with no open card `test.no-open-pause`. A refused actor (`permitAnswer`) or a reply no interpreter reads leaves the card open.
 
 ## Matchers
 
@@ -1396,6 +1428,97 @@ mockModel(MainRouter).respondWith((request) =>
 
 `.reset()` on a `mockModel`, `mockTool`, `mockAction` or `mockMcp` script (as on `mockRag` and `mockA2A`) forgets what was scripted and what was called, so one test can script a second round from nothing.
 
+## The graph at `$0` — `fuzzWorkflowPaths` and `generateDtoValues` (#1623)
+
+A scripted test proves the paths you wrote it for. `fuzzWorkflowPaths(Application, { seed })` explores
+the compiled graph itself, on the real runtime, at `$0`: each path is a fresh in-memory test
+environment (virtual clock, network blocked, no model, no service mock) whose agents, routers and
+actions answer with generated `@Dto` values, steered at every node to an edge no earlier path took —
+a `.toOneOf([…])` branch, a route, an `.onError(E, …)` side path (an `E` is thrown), a join's
+`.onError` (a branch throws, or a `forEachItem` gets `maxItems + 1` items) — until every edge of
+every workflow is covered or `maxPathsPerWorkflow` (default 128) paths ran. Each path's undo
+actions are checked: every wave newest first (`fuzz.compensation-order-violated`), each one
+`Compensated`, nothing left open by a run that ended without a finish
+(`fuzz.dangling-compensation`); a run that rejects is `fuzz.unexpected-runtime-error`; an edge no
+path took is `fuzz.uncovered-edges`, its message the counts the search explored — a search that
+stops at its limit never passes. Any violation throws `GraphFuzzError` (its `report`, each
+violation with the `seed` and `pathIndex` that reproduce it); `throwOnViolation: false` returns
+the report instead. The report is plain JSON (`GraphFuzzReport`).
+
+<!-- snippet-context
+import { expect } from "vitest";
+import { fuzzWorkflowPaths, generateDtoValues } from "@agboss/core/testing";
+import { ChosenJobs, JobScoutApplication } from "./job-scout.js";
+export async function fuzz(): Promise<void> {
+// @snippet
+}
+-->
+
+```ts
+const report = await fuzzWorkflowPaths(JobScoutApplication, { seed: 42 });
+expect(report.workflows.every((workflow) => workflow.uncoveredEdges.length === 0)).toBe(true);
+
+// the values themselves: the nominal one, one per boundary of each field, seeded mixes — each validated
+const shortlists = generateDtoValues(ChosenJobs, { seed: 42, count: 8 });
+expect(shortlists.length).toBeGreaterThan(0);
+```
+
+- **Seeded.** The same `seed` gives the same values, paths and report on every machine (no
+  `Math.random()`, no wall clock). Without one, `AGBOSS_FUZZ_SEED` (`FUZZ_SEED_ENV_VARIABLE`) when it
+  holds a whole number, else `DEFAULT_FUZZ_SEED`.
+- **Values.** `generateDtoValues` reads the DTO's decorators: every `@Enum` value, an optional
+  field absent and present, a number's `min` / `max`, a text's lengths and its anchored `pattern`
+  (a pattern it cannot generate — a look-around, a back-reference — is refused by name), a list at
+  `minItems` and `maxItems`, nested DTOs, the codes, dates, phones and keys of the scalar
+  decorators; every value passes the DTO's `validate()` and its `@Validate` checks, and a DTO none
+  passes after `maxValidateAttempts` is `DtoFuzzError` (`[fuzz.dto-unsatisfiable]`).
+- **Real code.** `realComponents` runs those classes' own code (an action's `execute`, a code
+  router's `route`) on the generated values — `services` replaces what they reach; with any, every
+  path the limit allows runs and edge coverage is not required (`requireFullEdgeCoverage`).
+- **Loops.** A path visits a node of a loop at most `maxLoopVisits` times (default 1) before it is
+  steered to a way out.
+- **Not steered yet (#1736).** Four kinds of edge are covered only when the generated values
+  happen to reach them, else they are reported as `fuzz.uncovered-edges`: a quorum's arbiters
+  (`joinQuorum` / `joinQuorumGroups`), a child workflow's finish and failure (the parent's
+  `.onFinish(F, …)` and its `.onError(…)` after `.toWorkflow(W)`), pauses (external tasks, tool
+  approvals) and a model router in `toRouter(R).chooseMany([…])`. Scope such a run with `workflows`
+  or `requireFullEdgeCoverage: false`; the report lists every uncovered edge either way.
+- **Failures read as a summary.** `GraphFuzzError.message` opens with the count by code and the seed
+  to rerun with, then one line per violation: its code, workflow, path index and what was found
+  (an uncovered edge as `from|to|kind|error|writes|case`).
+
+## Crash and takeover at `$0` — `verifyCrashRecovery` (#1623)
+
+`verifyCrashRecovery(Application, { setup, execute, assertRecovered?, seams?, allowZeroSeams? })`
+holds the primary instance at every `Idempotency.runOnce` and `sendOnce` the execution reaches,
+lets a second instance take the tree over, thaws the primary, and checks that every effect
+happened once and the run ended as the clean one did.
+
+- `setup` and `execute` get a `CrashRecoveryContext`: `app` and `apps`, `clock`, `mockModel`,
+  `mockAction`, `mockTool`, `mockService`, `mockMcp`, and `recordSideEffect(key)` for a fake's own
+  effects.
+- It returns a `CrashRecoveryReport`, or throws `CrashRecoveryViolationError`.
+- The phases, the invariants and what it catches:
+  [Guarantees across processes](Guarantees-across-processes#your-own-workflows-seams--verifycrashrecovery-1623).
+- `AGBOSS_CHAOS` (`CHAOS_ENV_VARIABLE`) is the variable the CLI's chaos run (#1625) sets for the suites that run it.
+
+<!-- snippet-context
+import { expect } from "vitest";
+import { verifyCrashRecovery } from "@agboss/core/testing";
+import { ChatWorkflowStart, JobScoutApplication } from "./job-scout.js";
+export async function chaos(): Promise<void> {
+// @snippet
+}
+-->
+
+```ts
+const report = await verifyCrashRecovery(JobScoutApplication, {
+  execute: ({ app }) => app.execute(ChatWorkflowStart, { text: "save the jobs" }),
+  allowZeroSeams: true, // this example's workflow protects no effect; a real one leaves it out
+});
+expect(report.scenarios.every((scenario) => scenario.zombieFenced)).toBe(true);
+```
+
 ## Blind spots
 
 1. **Child workflows** (#263) run fully: script the child's agents like the parent's —
@@ -1405,6 +1528,16 @@ mockModel(MainRouter).respondWith((request) =>
    call and cannot be replaced with `mockService` — put side effects in `@Injectable` services.
 3. **The graph is tested by running it**: assembly rules are checked when the test starts; the paths
    a run can take are proven by the runs you script (`toFollowPath`).
+
+## `agboss test` — the project's tests as one envelope (#1625)
+
+`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] --json` runs the project's vitest and prints a single `agboss`
+envelope (`jq .schema` is `1`) instead of the runner's output, which goes to stderr. A target is a file or a glob, or the name of a
+component or workflow (`agboss test billing-agent`) resolved, from the source, to the tests that cover it; a component with no test
+is exit 7 (`test.missing`), an unknown name exit 2. `--vcr replay|record|auto|record-stale|update-missing` sets
+`AGBOSS_VCR_MODE` for the run and `--vcr-node <name>` sets `AGBOSS_VCR_TARGETS` (#1622); each failure carries the file, the test, the
+message and, for a cassette that no longer matches, the lines of its `cassetteDiff`. Exit 0 when everything passes, 7
+(`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` and `--chaos` come with #1623.
 
 ## VCR — recorded runs
 
@@ -1451,7 +1584,8 @@ Modes: `VcrMode.Auto` (default outside CI) records a missing cassette and replay
 `VcrMode.Record` always calls the models and rewrites the file; `VcrMode.Replay` (default under `CI`)
 only replays and fails without a cassette; `VcrMode.RecordStale` replays and records anew only the
 stale components (below). The process variable `AGBOSS_VCR_MODE` — a member's value — overrides
-every test's own `mode` for one run: `AGBOSS_VCR_MODE=record-stale npm test`.
+every test's own `mode` for one run: `AGBOSS_VCR_MODE=record-stale npm test`;
+`VcrMode.UpdateMissing` (`update-missing`) and `vcr.targets` are below (#1622).
 
 Under `CI` no test records against real models (#839, fail closed): a mode that would — `Record`,
 `RecordStale`, or `Auto` with no cassette, whether `vcr.mode` or `AGBOSS_VCR_MODE` set it — fails
@@ -1459,6 +1593,49 @@ the test app's start with `[vcr.record-in-ci]` (a `TestSetupError` naming where 
 `CI` and the remedy), before any model is asked. Record without `CI` and commit the cassette; a CI
 job that records on purpose sets `AGBOSS_VCR_RECORD_IN_CI=1` (or `true` — any other value is no
 opt-in).
+
+### Selective updates — `UpdateMissing` and `targets` (#1622)
+
+`RecordStale` rewrites the file from what one run visited, so `vitest -t "one test"` would drop the
+recordings of the other tests that share the cassette. Two ways re-record less:
+
+- **`VcrMode.UpdateMissing`** (`AGBOSS_VCR_MODE=update-missing`): every recording of a component that
+  did not change is replayed at `$0`, every recording the run does not visit stays in the file, and
+  the real model is called only for a request the cassette has none for. A component that changed since it
+  was recorded is a `StaleCassetteError` — never recorded over its other recordings, so a cassette
+  `agboss gate check --cassettes` reads never mixes two prompts — unless it is a target (below). No cassette
+  yet: everything is recorded.
+- **`vcr: { cassetteName, targets: [RefundAgent] }`** or `AGBOSS_VCR_TARGETS=refund-agent,triage-router`
+  (the component classes or their kebab-case names; the two add up): only these components' calls are recorded
+  anew — their old recordings are replaced, their hashes changed or not — and every other component replays at
+  `$0`. Targets turn a mode that only replays (`Replay`, `Auto`) into `RecordStale`; `AGBOSS_VCR_MODE=replay` with
+  targets contradicts itself (`[vcr.targets-with-replay]`); a name the application has no model component of is
+  `[vcr.unknown-target]`, listing the known ones.
+
+Both record against real models, so under `CI` they are refused like every recording (`[vcr.record-in-ci]`) unless
+`AGBOSS_VCR_RECORD_IN_CI=1`.
+
+### Parallel branches and readable misses (#1622)
+
+A cassette is written in a canonical order — by component key, kind and request — never in the order calls arrived
+in, so `.inParallel(…)` and `.forEachItem(…)` branches that finish in another order change no byte of the file
+(equal requests keep their order: the n-th recording of a request is the n-th call's), and replay matches by request,
+whichever branch asks first (`TestConcurrency.Sequential`, `Real` or `inOrder(…)`).
+
+Beside its opaque request hash an interaction keeps `requestSummary` (optional: a version 2 cassette recorded
+before it replays unchanged): the model, the bound tools' names, every message's role and text — a file part as
+`{ type: "agboss_part", kind, mediaType, sha256 }`, never its bytes —, a router's instructions and input, a
+judge's questions, an embeddings batch's texts cut to 160 characters. It is never matched on. When a replay misses,
+`CassetteMissingError` (and `StaleCassetteError`) carries `cassetteDiff` — JSON-serializable: the cassette `file`, the
+`key`, the `kind`, how many interactions it holds for that key, the `closestMatchIndex` and the `differences`
+(`{ path, recorded, actual }`: `model`, `tools`, `messages[1].content`) — and its message prints the closest recording
+and up to 12 differences, each value cut to 400 characters:
+
+```text
+cassette.json has no recording of this agent:refund-agent request (1 recorded for agent:refund-agent: a prompt, tool or input changed) — …
+  closest recording: interactions[0] of agent:refund-agent
+  messages[1].content: recorded "Refund order 42" → now "Refund order 43"
+```
 
 ### Stale cassettes (#395)
 

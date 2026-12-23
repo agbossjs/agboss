@@ -31,7 +31,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { MODEL_PROVIDERS } from "../../judges/fixtures/judged.workflow.js";
 import { PromptInjectionGuardrail } from "../../fixtures/guardrails.js";
 import { LocalModelProvider } from "../../models/providers.fixture.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 
 /**
  * #395 — tool-call trajectories: a clerk that looks orders up (a tool that fails for "lost"), a
@@ -131,7 +131,7 @@ const DEFAULTS = {
 @Workflow({
   name: "clerk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ClerkStart)
     .toAgent(ClerkAgent)
     .toFinish(ClerkFinish)],
@@ -165,7 +165,7 @@ export class HandOverFinish {}
 @Workflow({
   name: "front-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FrontDeskStart)
       .toWorkflow(ClerkWorkflow)
@@ -198,7 +198,7 @@ export class StrictClerkStart {}
 @Workflow({
   name: "strict-clerk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StrictClerkStart)
       .toAgent(StrictClerkAgent)

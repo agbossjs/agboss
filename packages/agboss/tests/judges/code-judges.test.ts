@@ -21,7 +21,7 @@ import {
   Ttl,
 } from "../../src/index.js";
 import { replyWith, testUnit, testWith } from "../../src/testing/index.js";
-import { usd } from "../../src/units/index.js";
+import { usd, days } from "../../src/units/index.js";
 import { offline } from "../components/fixture/deps-contract.workflow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute, onStart } from "../helpers/flow.js";
@@ -104,6 +104,7 @@ function gatedBy(judge: typeof NamedModelJudge, name: string) {
   @Workflow({
     name: `${name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(PromiseStart).toAgent(GatedAgent).toFinish(PromiseFinish)],
     defaults: DEFAULTS,

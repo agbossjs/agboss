@@ -125,6 +125,7 @@ const flowOf = (name: string, start: new () => object, target: new () => object)
     defaults: { actions: { timeout: seconds(30) } },
     name,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.None,
     flow: [
       onStart(start).toExternalTask(target).toAction(RecordGuardedAction).toFinish(GuardedFinish),

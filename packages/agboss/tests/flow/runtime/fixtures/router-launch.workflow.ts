@@ -12,7 +12,7 @@ import {
 } from "../../../../src/index.js";
 import { WorkflowStartTextDto } from "../../fixtures/dtos.js";
 import { Application } from "../../../../src/application/application.js";
-import { usd, type Usd, seconds } from "../../../../src/units/index.js";
+import { usd, type Usd, seconds, days } from "../../../../src/units/index.js";
 import {
   TEST_BUDGETS,
   TestApplicationDailyBudget,
@@ -85,7 +85,7 @@ export class PickyWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "picky-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PickyWorkflowStart)
       .inParallel([
@@ -142,7 +142,7 @@ export class StrictRouter {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "strict-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StrictWorkflowStart)
       .inParallel([
@@ -195,7 +195,7 @@ export class BudgetAnswerAgent {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "budget-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(BudgetDeskWorkflowStart)
       .inParallel(

@@ -15,7 +15,7 @@ import { onStart, toWorkflow } from "../helpers/flow.js";
 import { MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js";
 import { ChildWriter } from "./agents.fixture.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 @WorkflowStart({
   name: "child-writer-workflow-start",
@@ -35,6 +35,7 @@ class ChildFinish {}
 @Workflow({
   name: "child-writer-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChildStart).toAgent(ChildWriter).toFinish(ChildFinish)],
   defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
@@ -56,6 +57,7 @@ class OnceFinish {}
   defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
   name: "once-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(OnceStart).toWorkflow(ChildWriterWorkflow).toFinish(OnceFinish)],
 })
@@ -96,6 +98,7 @@ class FanFinish {}
   defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
   name: "fan-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(FanStart)

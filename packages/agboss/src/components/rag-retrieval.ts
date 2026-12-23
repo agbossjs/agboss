@@ -19,6 +19,7 @@ import { retrievalTraceOf, retrievalWiringOf, type RetrievalWiring } from "./rag
 import type { WorkflowServices } from "../workflow.js";
 import type { Class } from "./injection.js";
 import type { RagMeta } from "./rag.js";
+import { meteredRetrieval } from "../rag/metered-retrieval.js";
 import { boundRerankerOf } from "./rag-reranker.js";
 import { scopeKeyOfRetrieval } from "./rag-scope.js";
 
@@ -68,7 +69,11 @@ export function knowledgeRetrieveOf(
   wiring?: RetrievalWiring,
 ): RagRuntime["retrieve"] {
   const plain: RagFetch = fetchOver ?? ((query, options) => retrieveOf(source, query, options));
-  const read: RagFetch = withEmbeddingSpend(policyRead(source, plain, fetchOver, wiring));
+  const counted = withEmbeddingSpend(policyRead(source, plain, fetchOver, wiring));
+  const mode = wiring?.policy.mode ?? "lexical";
+  // every read of the source is a counted retrieval (#1612)
+  const read: RagFetch = (query, options) =>
+    meteredRetrieval({ rag: meta.name, mode }, () => counted(query, options));
   const filtered =
     wiring?.capabilities.metadataFilter ?? capabilitiesOf(source.constructor).metadataFilter;
   const fetchOf =

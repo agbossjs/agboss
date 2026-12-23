@@ -211,7 +211,7 @@ export class YieldCheckedWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "yield-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(YieldCheckWorkflowStart)
       .toAction(GatedItemAction)
@@ -239,7 +239,7 @@ export class YieldReviewedWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "yield-review-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(YieldReviewWorkflowStart)
       .toAgent(YieldReviewerAgent)
@@ -267,7 +267,7 @@ export class YieldOneWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "yield-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(YieldOneWorkflowStart)
       .toWorkflow(YieldCheckWorkflow)
@@ -287,7 +287,7 @@ export class YieldReviewsWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "yield-reviews-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(YieldReviewsWorkflowStart)
       .forEachItem(toWorkflow(YieldReviewWorkflow), { takeFirst: 5, maxConcurrency: 2 })

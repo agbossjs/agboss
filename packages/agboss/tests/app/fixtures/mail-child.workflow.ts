@@ -22,7 +22,7 @@ import {
 } from "../../helpers/shared-infrastructure.js";
 import { asked, MailLog, SendEmail } from "./mail.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 
 /**
  * #336 AC2 — a rolling deploy of a child workflow: the parent `mail-parent-workflow` stays 1.0.0,
@@ -123,7 +123,7 @@ const child = {
 @Workflow({
   ...child,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(MailChildStart)
     .toAgent(ChildMailerV1)
     .toFinish(MailChildFinish)],
@@ -134,7 +134,7 @@ export class MailChildV1 {}
   ...child,
   modelProvider: TestModelProvider,
   version: "2.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(MailChildStart)
     .toAgent(ChildMailerV2)
     .toFinish(MailChildFinish)],
@@ -145,7 +145,7 @@ export class MailChildV2 {}
 @Workflow({
   name: "mail-parent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(MailParentStart)
     .toWorkflow(MailChildV1)
     .toFinish(MailParentFinish)],
@@ -156,7 +156,7 @@ export class MailParentV1 {}
 @Workflow({
   name: "mail-parent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(MailParentStart)
     .toWorkflow(MailChildV2)
     .toFinish(MailParentFinish)],
@@ -167,7 +167,7 @@ export class MailParentV2 {}
 @Workflow({
   name: "mail-parent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(MailParentStart)
     .toWorkflow(MailChildV2)
     .toFinish(MailParentFinish)],

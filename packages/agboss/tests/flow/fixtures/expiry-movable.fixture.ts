@@ -50,7 +50,7 @@ export class MovableWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "movable-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(MovableWorkflowStart)
       .toExternalTask(MovableExternalTask)

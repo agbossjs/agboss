@@ -21,6 +21,7 @@ import { CardPiiPolicy, ContactPiiPolicy, PII_KEY_VARIABLE } from "../../pii/pii
 import { ShopExecutionContext } from "../../pii/sensitive.fixture.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { LocalModelProvider } from "../../models/providers.fixture.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #708 — a knowledge base whose candidates hold PII, reranked by the core's LLM reranker, read by
@@ -141,6 +142,7 @@ function workflowWith(
     name: `${name}-workflow`,
     modelProvider: TestModelProvider,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(Start).toAgent(ReaderAgent).toFinish(Finish)],
     defaults: {

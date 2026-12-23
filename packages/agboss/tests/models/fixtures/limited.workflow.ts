@@ -12,7 +12,7 @@ import {
   Reasoning,
   RetryPolicy,
 } from "../../../src/models/index.js";
-import { minutes, seconds, usd } from "../../../src/units/index.js";
+import { minutes, seconds, usd, days } from "../../../src/units/index.js";
 import { ChatStart, Reply } from "../../channels/approval.workflow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
@@ -63,7 +63,7 @@ export class LimitedAgent {}
 @Workflow({
   name: "limited-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart)
     .toAgent(LimitedAgent)
     .toFinish(Reply)],

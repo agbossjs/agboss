@@ -15,7 +15,7 @@ import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { OrderDto, ReceiptDto } from "./rotation.application.js";
-import { seconds, hours } from "../../../../src/units/index.js";
+import { seconds, hours, days } from "../../../../src/units/index.js";
 
 /**
  * #825 AC1 — two fenced effects under one business key (`order:<id>`, effect `book`) that do other
@@ -199,6 +199,7 @@ function bookingWorkflow(kind: string, action: (typeof ACTIONS)[number][1]) {
   @Workflow({
     name: `book-${kind}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(BookStart).toAction(action).toFinish(BookedFinish)],
   })

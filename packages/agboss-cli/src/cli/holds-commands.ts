@@ -2,6 +2,7 @@
 import type { CommandSpec, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { HoldReason } from "@agboss/core";
+import { ACTOR, ORG } from "./operator-options.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
 
 /** Every hold reason, from the enum: a new reason is a choice here without a list to edit. */
@@ -31,6 +32,8 @@ const CHANGE: readonly OptionSpec[] = [
   ),
   text("limit", "N", "the most executions one call changes (1 to 1000)", { default: "100" }),
   text("note", "<text>", "why, as the thread's status history keeps it"),
+  ACTOR,
+  ORG,
   APPLICATION,
   ...PROFILE_OPTIONS,
 ];
@@ -92,7 +95,7 @@ export const HOLDS_COMMAND: CommandSpec = {
       summary:
         "lift the hold of the selected executions after the cause is fixed: each continues from the step it was held at, and the time held is not counted against its pauses' deadlines",
       usage:
-        "agboss holds lift [--execution <id> | --thread <id>] [--reason <r>] [--build <id>] [--tenant <id> | --all-tenants] (--dry-run | --yes) [--limit N] [--note <text>] [--profile <list>] [--application <path>]",
+        "agboss holds lift [--execution <id> | --thread <id>] [--reason <r>] [--build <id>] [--tenant <id> | --all-tenants] (--dry-run | --yes) [--limit N] [--note <text>] [--actor <id> [--org <orgId>]] [--profile <list>] [--application <path>]",
       options: CHANGE,
       description:
         "Lifts the hold of the executions the selection matches: each continues from the step it was held at. Changes executions, so it needs --dry-run or --yes (usage.confirmation-required otherwise).",
@@ -116,7 +119,7 @@ export const HOLDS_COMMAND: CommandSpec = {
       summary:
         "cancel the selected held executions: each runs its undo now; one whose undo is blocked (an unsealable checkpoint) fails closed and stays held — stop it with app.stop instead",
       usage:
-        "agboss holds cancel [--execution <id> | --thread <id>] [--reason <r>] [--build <id>] [--tenant <id> | --all-tenants] (--dry-run | --yes) [--limit N] [--note <text>] [--profile <list>] [--application <path>]",
+        "agboss holds cancel [--execution <id> | --thread <id>] [--reason <r>] [--build <id>] [--tenant <id> | --all-tenants] (--dry-run | --yes) [--limit N] [--note <text>] [--actor <id> [--org <orgId>]] [--profile <list>] [--application <path>]",
       options: CHANGE,
       description:
         "Cancels the executions the selection matches: each runs its undo now. One whose undo is blocked fails closed and stays held. Changes executions, so it needs --dry-run or --yes (usage.confirmation-required otherwise).",

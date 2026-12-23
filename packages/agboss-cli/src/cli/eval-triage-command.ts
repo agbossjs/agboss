@@ -9,7 +9,7 @@ export const EVAL_TRIAGE_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
     summary:
       "the failed approved cases of a saved run sorted at $0 into regression, intent-change-candidate, structural and undecided: harness problems and invariants without a question, the rest as a few closed questions per cluster; answers draft unsigned intent changes and print the approve commands — never signs",
     usage:
-      "agboss eval triage --report <run.json> [--answers <answers.json>] [--write-intents] [--per-case] [--show-text] [--application <path>] [--project <dir>] [--json]",
+      "agboss eval triage --report <run.json> [--answers <answers.json>] [--write-intents [--cohort-wide]] [--per-case] [--show-text] [--application <path>] [--project <dir>] [--json]",
     options: [
       text(
         "report",
@@ -27,6 +27,10 @@ export const EVAL_TRIAGE_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
       flag(
         "write-intents",
         "with --answers: write the unsigned eval-suites/intent-changes/<workflow>/<id>.intent.yaml drafts (never eval/approvals.jsonl)",
+      ),
+      flag(
+        "cohort-wide",
+        "with --write-intents: omit scope.cases so the drafted intent covers every case matching scope.cohorts and scope.nodes (default: lock scope.cases to the answered clusters' caseIds)",
       ),
       flag("per-case", "ask one case at a time instead of one set of questions per cluster"),
       flag(

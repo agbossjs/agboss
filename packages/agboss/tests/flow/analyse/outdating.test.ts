@@ -35,7 +35,7 @@ import {
 } from "../fixtures/review.fixture.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** #271 PR 1: outdating in the analyser (S10) and `[input.outdated-on-path]` (rule 6). */
 
@@ -110,6 +110,7 @@ class ReviseStoryAction {
   defaults: { models: { maxTokens: 1000 } },
   name: "hub-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(StoryWorkflowStart).toRouter(EditorRouter),
@@ -183,6 +184,7 @@ class PickWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "stale-scores-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(JobsWorkflowStart)
@@ -199,6 +201,7 @@ class StaleScoresWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "fresh-scores-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(JobsWorkflowStart)
@@ -226,6 +229,7 @@ class JobsRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "stale-router-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(JobsWorkflowStart)
@@ -389,6 +393,7 @@ const gateWorkflow = (name: string, publisher: object): object => {
     defaults: { models: { maxTokens: 1000 } },
     name: `${name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(StoryWorkflowStart).toAgent(GateWriterAgent),
@@ -472,6 +477,7 @@ const pickLoop = (name: string, picker: object): object => {
     defaults: { models: { maxTokens: 1000 } },
     name: `${name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(ThreadWorkflowStart).toAgent(picker as never),
@@ -522,6 +528,7 @@ class LoopReviewerAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "broken-review-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(StoryWorkflowStart).toAgent(GateWriterAgent),
@@ -624,6 +631,7 @@ class ReplanRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "one-writer-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(StoryWorkflowStart).toAgent(OuterPlannerAgent),
@@ -644,6 +652,7 @@ class OneWriterWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "two-writers-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(StoryWorkflowStart).toAgent(OuterPlannerAgent),

@@ -64,11 +64,12 @@ describe("AC1 (#204): VCR — record once, replay in CI without a model", () => 
     };
 
     expect(interactions.map(({ kind, key }) => `${kind} ${key}`)).toEqual([
+      // in the file's canonical order (#1622): by key, kind and request, never by arrival
+      "chat agent:support-agent",
+      "chat agent:support-agent",
+      "decide guardrail:prompt-injection-guardrail",
       "decide guardrail:prompt-injection-guardrail",
       "decision router:main-router",
-      "decide guardrail:prompt-injection-guardrail",
-      "chat agent:support-agent",
-      "chat agent:support-agent",
     ]);
   });
 
@@ -200,7 +201,7 @@ describe("AC1 (#204): VCR — record once, replay in CI without a model", () => 
     for (const mode of ["REPLAY", "PLAYBACK", "", 1, null])
       for (const env of [{}, { CI: "true" }, { AGBOSS_VCR_MODE: "REPLAY" }])
         expect(() => vcrModeOf({ cassetteName: "x", mode: untypedMode(mode) }, env)).toThrow(
-          /^\[vcr\.unknown-mode\] vcr\.mode is .*: one of record, replay, auto, record-stale$/u,
+          /^\[vcr\.unknown-mode\] vcr\.mode is .*: one of record, replay, auto, record-stale, update-missing$/u,
         );
   });
 
@@ -228,6 +229,7 @@ describe("AC1 (#204): VCR — record once, replay in CI without a model", () => 
       ["Replay", "replay"],
       ["Auto", "auto"],
       ["RecordStale", "record-stale"],
+      ["UpdateMissing", "update-missing"],
     ]);
   });
 });

@@ -35,7 +35,7 @@ import { nameRules } from "../../../src/flow/analyse/rules/names.js";
 import { routeSetViolations } from "../../../src/flow/analyse/rules/routers.js";
 import { judgeOutputRules, textAgentRules } from "../../../src/flow/analyse/rules/text-agents.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { hours, seconds, workHours } from "../../../src/units/index.js";
+import { hours, seconds, workHours, days } from "../../../src/units/index.js";
 import { LengthJudge } from "../../judges/fixtures/judge-family.workflow.js";
 import { named as nameOf, node as nodeOf } from "./graph-fixture.js";
 import { onStart } from "../fixtures/paths.js";
@@ -585,6 +585,7 @@ describe("#1457 the answer tool of a class, and what a finished analysis says", 
   @Workflow({
     name: "shape-1-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(ShapeStart).toFinish(ShapeFinish)],
   })
@@ -592,6 +593,7 @@ describe("#1457 the answer tool of a class, and what a finished analysis says", 
   @Workflow({
     name: "shape-2-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(ShapeStart)

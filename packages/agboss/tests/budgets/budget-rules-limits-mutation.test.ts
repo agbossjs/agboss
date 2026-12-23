@@ -14,7 +14,7 @@ import {
 import { BudgetOverlays } from "../../src/budgets/budget-overlay.js";
 import type { Class } from "../../src/components/injection.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
-import { Ttl, usd } from "../../src/units/index.js";
+import { Ttl, usd, days } from "../../src/units/index.js";
 
 @Budget({
   name: "tenant-budget",
@@ -63,6 +63,7 @@ const workflowOf = (name: string, budget?: Class): Class => {
   @Workflow({
     name,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [],
     ...(budget ? { budget } : {}),

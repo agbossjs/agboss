@@ -26,6 +26,7 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { onAgent, onStart, toAgent, toAction } from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 @Agent({
   name: "null-bound-edit-agent",
@@ -52,6 +53,7 @@ class NullBoundReviewAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "null-bound-loop-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart).toAgent(DraftKitAgent).toAgent(NullBoundReviewAgent),

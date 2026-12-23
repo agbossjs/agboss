@@ -12,6 +12,7 @@ import {
   type Schema,
 } from "./openapi-dto.js";
 import { comment } from "./openapi-format.js";
+import { operationSecurity } from "./openapi-security.js";
 
 const METHODS = ["get", "put", "post", "delete", "patch", "head", "options", "trace"] as const;
 
@@ -40,6 +41,11 @@ export interface OperationModel {
   readonly output: OutputModel;
   /** The header that carries the operation's idempotency key, when the document declares one. */
   readonly idempotencyHeader: string | undefined;
+  /**
+   * The security schemes this operation names when they differ from the document's own: `[]` for a public
+   * operation (`security: []`), the schemes of its first requirement otherwise; undefined: the document's.
+   */
+  readonly security: readonly string[] | undefined;
 }
 
 /** The headers that key a request by default. */
@@ -185,6 +191,7 @@ function operationOf(
   op: OpenAPIV3.OperationObject,
   shared: readonly unknown[] | undefined,
   keyHeader: string | undefined,
+  documentSecurity: readonly Record<string, unknown>[] | undefined,
 ): OperationModel {
   const names = namesOf(op.operationId ?? `${method} ${path}`);
   const summary = comment(op.summary ?? op.description ?? names.title);
@@ -211,6 +218,7 @@ function operationOf(
     idempotencyHeader:
       keyHeaderOf(keyHeader, shared, op.parameters) ??
       (["post", "patch"].includes(method) ? keyHeader : undefined),
+    security: operationSecurity(op.security, documentSecurity),
   };
 }
 
@@ -219,7 +227,9 @@ export function operationsOf(document: OpenAPIV3.Document, keyHeader?: string): 
   return Object.entries(document.paths).flatMap(([path, item]) =>
     METHODS.flatMap((method) => {
       const op = item?.[method];
-      return op === undefined ? [] : [operationOf(path, method, op, item?.parameters, keyHeader)];
+      return op === undefined
+        ? []
+        : [operationOf(path, method, op, item?.parameters, keyHeader, document.security)];
     }),
   );
 }

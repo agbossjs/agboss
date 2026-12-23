@@ -18,6 +18,7 @@ import { WorkflowFinish } from "../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../src/flow/decorators/workflow-start.js";
 import { Ttl } from "../../src/index.js";
 import { PauseError, PauseResolution, PauseStatus } from "../../src/index.js";
+import { ValidationError } from "../../src/core/error-families/effect-errors.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
@@ -27,8 +28,7 @@ import type {
 } from "../../src/pause/notice-events.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { hours, minutes, seconds } from "../../src/units/index.js";
-import { days } from "../../src/units/index.js";
+import { hours, minutes, seconds, days } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { until } from "../channels/fixtures/pause-scripts.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -212,6 +212,7 @@ class RecordTierAction {
   defaults: { actions: { timeout: seconds(30) } },
   name: "tiers-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(TiersStart)
@@ -226,6 +227,7 @@ class TiersWorkflow {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "outside-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(OutsideStart)
@@ -507,6 +509,69 @@ describe("a reassignment to another target is a new pause", () => {
 
     expect(refused).toBeInstanceOf(PauseError.IncompatibleTarget);
     expect(await pausesOf(app, rootId)).toHaveLength(1);
+  });
+});
+
+describe("#1624 AC1: a target and a channel by their component names", () => {
+  test("AC1: the names of the destination target and channel move the pause as the classes do", async ({
+    app,
+  }) => {
+    const { pauseId, rootId } = await opened(app);
+
+    const moved = await app.reassignPause(
+      {
+        pauseId,
+        target: "tier-two-external-task",
+        channel: "tier-two-sap-channel",
+        assignees: ["tier-two-lead"],
+      },
+      operator,
+    );
+
+    expect(moved).toMatchObject({
+      target: "tier-two-external-task",
+      channel: "tier-two-sap-channel",
+    });
+    const all = await pausesOf(app, rootId);
+    expect(all.find((one) => one.reassignedFrom === pauseId)).toMatchObject({
+      target: "tier-two-external-task",
+      status: PauseStatus.Pending,
+    });
+  });
+
+  test("AC1: an unknown target or channel name is PauseError.IncompatibleTarget naming it; nothing changes", async ({
+    app,
+  }) => {
+    const { pauseId, rootId } = await opened(app);
+
+    const target = await app
+      .reassignPause({ pauseId, target: "no-such-task" }, operator)
+      .catch((error: unknown) => error);
+    const channel = await app
+      .reassignPause(
+        { pauseId, target: "tier-two-external-task", channel: "no-such-channel" },
+        operator,
+      )
+      .catch((error: unknown) => error);
+
+    expect(target).toBeInstanceOf(PauseError.IncompatibleTarget);
+    expect((target as Error).message).toContain("no-such-task");
+    expect(channel).toBeInstanceOf(PauseError.IncompatibleTarget);
+    expect((channel as Error).message).toContain("no-such-channel");
+    expect(await pausesOf(app, rootId)).toHaveLength(1);
+  });
+
+  test("AC1: a name that is no key's text, or an empty one, is a refused request", async ({
+    app,
+  }) => {
+    const { pauseId } = await opened(app);
+
+    for (const given of ["", "two words\nsplit"]) {
+      const refused = await app
+        .reassignPause({ pauseId, target: given }, operator)
+        .catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(ValidationError.DtoInvalid);
+    }
   });
 });
 

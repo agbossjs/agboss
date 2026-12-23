@@ -1,4 +1,5 @@
 import { causeOptionOf, type PlainErrorOptions } from "../core/errors.js";
+import { diffLinesOf, type CassetteDiff } from "./vcr-diff.js";
 
 /** Codes of the testing toolkit's failures — stable, so a test can expect them. */
 export type TestFailureCode =
@@ -9,6 +10,10 @@ export type TestFailureCode =
   | "test.app-closed"
   | "test.app-not-ready"
   | "test.no-open-pause"
+  | "test.simulated-card-closed"
+  | "test.channel-simulator-not-enabled"
+  | "test.simulated-notice-timeout"
+  | "test.simulated-no-deadline"
   | "test.cassette-missing"
   | "vcr.stale-cassette"
   | "test.no-matching-script"
@@ -54,9 +59,13 @@ export class CassetteMissingError extends TestFailure {
   static readonly code = "test.cassette-missing" as const;
   declare readonly code: typeof CassetteMissingError.code;
   override name = "CassetteMissingError";
+  /** What differs from the closest recording of the request (#1622), as data; absent when the cassette holds none to compare. */
+  readonly cassetteDiff?: CassetteDiff;
 
-  constructor(options: PlainErrorOptions) {
-    super({ ...options, code: CassetteMissingError.code });
+  constructor(options: PlainErrorOptions & { readonly cassetteDiff?: CassetteDiff }) {
+    const { cassetteDiff, ...plain } = options;
+    super({ ...plain, code: CassetteMissingError.code });
+    if (cassetteDiff !== undefined) this.cassetteDiff = cassetteDiff;
   }
 }
 
@@ -68,11 +77,21 @@ export enum CassetteChange {
   Schema = "schema",
   /** The application no longer has it. */
   Removed = "removed",
+  /** A feature the decision asked changed since (#1703): its version is not the recorded one. */
+  Feature = "feature",
 }
 
 /** How a stale cassette is brought up to date: its stale interactions re-recorded, then the evals. */
 export const RE_RECORD_STALE =
   "re-record its stale interactions with AGBOSS_VCR_MODE=record-stale npm test (never edit a cassette by hand), then run the evals";
+
+/** The diff's lines under a message: a newline before each, none for no diff. */
+const linesOf = (diff: CassetteDiff | undefined): string =>
+  diff === undefined
+    ? ""
+    : diffLinesOf(diff)
+        .map((line) => `\n${line}`)
+        .join("");
 
 /** What a stale cassette takes (#906): the file, the component and what changed in it. */
 export interface StaleCassetteErrorOptions {
@@ -80,6 +99,10 @@ export interface StaleCassetteErrorOptions {
   readonly component: string;
   readonly changes: readonly CassetteChange[];
   readonly cause?: unknown;
+  /** The request against the component's closest recording (#1622). */
+  readonly cassetteDiff?: CassetteDiff;
+  /** The decision features (#1703) whose versions changed since the recording: `CassetteChange.Feature`. */
+  readonly features?: readonly string[];
 }
 
 /**
@@ -97,14 +120,21 @@ export class StaleCassetteError extends TestFailure {
   /** The component whose recordings are stale (its `name`). */
   readonly component: string;
   readonly changes: readonly CassetteChange[];
+  /** What differs from the component's closest recording (#1622), as data; absent when there is none to compare. */
+  readonly cassetteDiff?: CassetteDiff;
+  /** The features of a decision that changed since it was recorded (#1703); absent for any other change. */
+  readonly features?: readonly string[];
 
   constructor(options: StaleCassetteErrorOptions) {
-    const { file, component, changes, cause } = options;
+    const { file, component, changes, cause, cassetteDiff, features } = options;
+    const named = features === undefined ? "" : `: ${features.join(", ")}`;
     super({
       code: StaleCassetteError.code,
-      message: `${file}: ${component} changed since it was recorded (${changes.join(", ")}) — ${RE_RECORD_STALE}`,
+      message: `${file}: ${component} changed since it was recorded (${changes.join(", ")}${named}) — ${RE_RECORD_STALE}${linesOf(cassetteDiff)}`,
       cause,
     });
+    if (cassetteDiff !== undefined) this.cassetteDiff = cassetteDiff;
+    if (features !== undefined) this.features = features;
     this.file = file;
     this.component = component;
     this.changes = changes;

@@ -7,6 +7,7 @@ import {
 } from "./offer.fixture.js";
 import { onStart } from "./paths.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * A workflow whose broken-agent reads what no path gives (`[input.missing-on-path]`): its generated
@@ -17,7 +18,7 @@ import { Ttl } from "../../../src/index.js";
   defaults: { models: { maxTokens: 1000 } },
   name: "broken-offer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OfferWorkflowStart)
       .toAgent(DraftAgent)

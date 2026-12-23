@@ -322,7 +322,7 @@ export class RecordEscalatedAction implements ActionHandler<RecordEscalatedActio
   defaults: { actions: { timeout: seconds(30) } },
   name: "expiry-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ExpiryWorkflowStart)
       .toExternalTask(ManagerExternalTask)
@@ -350,7 +350,7 @@ export class ShortExpiryWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "short-expiry-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ShortExpiryWorkflowStart)
       .toExternalTask(ShortManagerExternalTask)
@@ -393,7 +393,7 @@ export class SlowExpiryWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "slow-expiry-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SlowExpiryWorkflowStart)
       .toExternalTask(SlowManagerExternalTask)
@@ -416,7 +416,7 @@ export class ReviewerWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "reviewer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ReviewerWorkflowStart)
       .toExternalTask(ReviewerExternalTask)
@@ -464,7 +464,7 @@ export class OwnerWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "owner-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OwnerWorkflowStart)
       .toExternalTask(OwnerExternalTask)
@@ -490,7 +490,7 @@ export class PlainWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "plain-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PlainWorkflowStart)
       .toExternalTask(DirectorExternalTask)

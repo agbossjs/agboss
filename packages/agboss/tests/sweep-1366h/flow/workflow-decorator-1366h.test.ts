@@ -14,7 +14,7 @@ import { onStart } from "../../flow/fixtures/paths.js";
 import { OrderWorkflowStart } from "../../flow/fixtures/order.fixture.js";
 import { NotifyRecruiterAction } from "../../flow/fixtures/offer.fixture.js";
 import { Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 class Undeclared {
   readonly undeclared = true;
@@ -24,6 +24,7 @@ class Undeclared {
   defaults: { actions: { timeout: seconds(30) } },
   name: "capped-1366h-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(OrderWorkflowStart)],
   executionLimits: { maxConcurrency: 4 },
@@ -34,6 +35,7 @@ class Capped {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "uncapped-1366h-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(OrderWorkflowStart)],
 })

@@ -3,6 +3,13 @@ import type { CliCode } from "./cli-codes.js";
 /** The codes of the `eval` stage of `gate run` (#1464, #864, decision 127) that no other command ends with. */
 export const GATE_EVAL_CODES: readonly CliCode[] = [
   {
+    code: "eval.intent-after-record",
+    kind: "usage",
+    means:
+      "the intent change a record cites was signed after the record (or in the same batch, or at a later signed time): an intent change is signed before an expectation is rewritten or retired under it, and the order is read from the ledger's batches and their signed times, never from git. At signing time: this machine's clock is behind the time the intent change was signed",
+    fix: "sign the intent change first (agboss eval approve --item intent-change:<workflow>/<id>) and the change under it in a later batch; sync the system clock; a ledger whose batches were reordered is restored to the order they were signed in",
+  },
+  {
     code: "eval.holdout-unavailable",
     kind: "eval-blocked",
     means:

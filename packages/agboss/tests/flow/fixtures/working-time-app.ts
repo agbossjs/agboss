@@ -151,7 +151,7 @@ export function workingParts(name: string, config: WorkingAppConfig): WorkingPar
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `${name}-workflow`,
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [
       onStart(SomeStart)
         .toExternalTask(SomeQuestionExternalTask)
@@ -250,7 +250,7 @@ export function workingToolApp(
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `${name}-workflow`,
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [onStart(SomeStart)
       .toAgent(SomeAgent)
       .toFinish(SomeFinish)],

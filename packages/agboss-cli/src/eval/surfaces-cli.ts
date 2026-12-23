@@ -59,6 +59,8 @@ export interface CollectedSurfaces {
   readonly suiteFiles: ReadonlyMap<string, string>;
   /** The cohorts of each case by its item id (`tag:refund`, `region:eu`, `*`): `eval deprecate --tag` selects by them. */
   readonly cohorts: ReadonlyMap<string, readonly string[]>;
+  /** The nodes each case and suite policy runs, by item id (#1589). */
+  readonly nodes: ReadonlyMap<string, readonly string[]>;
   /** The hash of the project's policy surface, whether or not the selection lists it: a baseline records it (#863). */
   readonly projectPolicy: string;
   /** The identity of the application a workflow suite runs on, read on demand (#863); none when the analyzer holds no such class. */
@@ -82,6 +84,7 @@ export async function collectSurfaces(
   const list: Surface[] = [];
   let suiteFiles: ReadonlyMap<string, string> = new Map();
   let cohorts: ReadonlyMap<string, readonly string[]> = new Map();
+  let nodes: ReadonlyMap<string, readonly string[]> = new Map();
   let projectPolicy: string;
   let sourceProblems: readonly SourceProblem[] = [];
   const intentFiles = readIntentFiles(root);
@@ -95,6 +98,7 @@ export async function collectSurfaces(
       list.push(...suites.surfaces);
       suiteFiles = suites.files;
       cohorts = suites.cohorts;
+      nodes = suites.nodes;
       if (selection.withIntents === true) list.push(...intentFiles.surfaces);
     }
   } catch (error) {
@@ -107,6 +111,7 @@ export async function collectSurfaces(
     root,
     suiteFiles,
     cohorts,
+    nodes,
     projectPolicy,
     intentFiles,
     sourceProblems,

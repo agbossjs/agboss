@@ -173,6 +173,10 @@ export interface TriageIntentDraft {
   readonly path: string;
   readonly statement: string;
   readonly cohorts: readonly string[];
+  /** The nodes the draft covers (#1589); none means every node. */
+  readonly nodes?: readonly string[];
+  /** The exact cases the draft covers (#1589); none means every case of its cohorts (`--cohort-wide`). */
+  readonly cases?: readonly string[];
   readonly caseIds: readonly string[];
   readonly clusterIds: readonly string[];
   /** A draft of `mine-traces` this completes, else none. */

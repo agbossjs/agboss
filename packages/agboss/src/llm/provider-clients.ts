@@ -17,7 +17,7 @@ import type * as ProviderChat from "./provider-chat.js";
 import type { TransportResolver } from "../models/transport/transport-resolver.js";
 import type { ModelFactory } from "./registry.js";
 import type { ModelClients } from "./gateway.js";
-import type { ProviderConnection } from "../models/handler.js";
+import type { EmbeddingAnswer, ProviderConnection } from "../models/handler.js";
 import { decideDownChain, decideThrough } from "./decisions-failover.js";
 import { withFallback } from "./provider-fallback.js";
 import { chatOfProviders, connectionsOf, registeredIn } from "./provider-chat-of.js";
@@ -25,7 +25,10 @@ import { loadChatOpenAI } from "../langchain-adapter/openai.js";
 import { withFallbacks } from "../models/resolution.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { modelPricingOf } from "../models/workflow-models.js";
+import type { CallMeters } from "../metrics/call-meters.js";
 import type { ModelPricing } from "../models/model-pricing.js";
+import { measuredCall } from "../models/calls/metered-call.js";
+import { meteredChatOf, meteredDecideOn } from "./metered-clients.js";
 
 /**
  * What the production clients need: the process environment (the `env(…)` / `secret(…)` references
@@ -84,11 +87,14 @@ export function providerClients(
   const connectionFor = connectionsOf(options);
   const registeredFor = registeredIn(directory);
   (options.connectAtStart ?? directory.providers).forEach(connectionFor);
-  const chatOf = chatOfProviders({
+  const rawChatOf = chatOfProviders({
     options,
     connectionFor,
     ...(extensions === undefined ? {} : { extensions }),
   });
+  const meters = (): CallMeters | undefined => options.calls?.meters;
+  const chatOf = meteredChatOf(rawChatOf, meters);
+  const decideOn = meteredDecideOn(decideThrough(connectionFor), meters);
   const providerFor = providerIn(directory);
   const chatModel = (settings: ResolvedModelSettings): BaseChatModel => {
     const provider = providerFor(settings.model, ModelKind.Chat, settings.modelProvider);
@@ -106,14 +112,14 @@ export function providerClients(
   const jevClient: JevClient = (decision, modelProvider) =>
     decideDownChain(providerFor(decision.model, ModelKind.Decisions, modelProvider), decision, {
       registeredFor,
-      decideOn: decideThrough(connectionFor),
+      decideOn,
     });
   return {
     chatModel,
     jevClient,
     kindOf: kindOfIn(directory),
     pricing: modelPricingOf(directory),
-    ...embeddingClientsOf(directory, connectionFor),
+    ...embeddingClientsOf(directory, connectionFor, meters),
   };
 }
 
@@ -141,6 +147,7 @@ const embeddingsProviderIn = (directory: ModelProviderDirectory) => {
 function embeddingClientsOf(
   directory: ModelProviderDirectory,
   connectionFor: (provider: RegisteredModelProvider) => ProviderConnection,
+  meters: () => CallMeters | undefined,
 ): Required<Pick<ModelClients, "embedClient" | "embeddingBatchSize">> {
   const providerOf = embeddingsProviderIn(directory);
   return {
@@ -149,7 +156,18 @@ function embeddingClientsOf(
       const { handler } = provider;
       if (handler?.embed === undefined)
         throw new ConfigError.ModelProvider(`${provider.options.name} does not embed`);
-      return handler.embed({ ...request, connection: connectionFor(provider) });
+      const embed = handler.embed.bind(handler);
+      const embedded = (): Promise<EmbeddingAnswer> =>
+        embed({ ...request, connection: connectionFor(provider) });
+      const live = meters();
+      return live === undefined
+        ? embedded()
+        : measuredCall(
+            live,
+            { provider: provider.options.name, model: request.model, operation: "embeddings" },
+            embedded,
+            request.signal,
+          );
     },
     embeddingBatchSize: embeddingBatchSizeIn(directory),
   };
@@ -158,24 +176,18 @@ function embeddingClientsOf(
 /** The batch size of the provider an embedding model resolves to (#1519), read off its driver: no connection. */
 export const embeddingBatchSizeIn = (directory: ModelProviderDirectory) => {
   const providerOf = embeddingsProviderIn(directory);
-  return (modelProvider: string | undefined, model: string): number =>
-    embeddingBatchOf(providerOf(modelProvider, model), model);
+  return (modelProvider: string | undefined, model: string): number | undefined =>
+    embeddingBatchOf(providerOf(modelProvider, model));
 };
 
-/** The texts one embeddings request carries when the driver names no `maxBatchSize` (#1519). */
-const DEFAULT_EMBEDDING_BATCH = 100;
-
 /**
- * The most texts of one request to an embeddings provider: its driver's `maxBatchSize`, else 100 — on Vertex
- * AI 1 for a `gemini-embedding-*` model (one text a request), else 250.
+ * The most texts of one request to an embeddings provider: its driver's `maxBatchSize`, else none (#1732): the
+ * texts go in one request, no model name or default lowers it, and what the provider refuses is its typed error.
  */
-function embeddingBatchOf(provider: RegisteredModelProvider, model: string): number {
+function embeddingBatchOf(provider: RegisteredModelProvider): number | undefined {
   const driver = isDriverOptions(provider.options) ? provider.options.driver : undefined;
   const given = driver?.requestFields.maxBatchSize;
-  if (typeof given === "number") return given;
-  if (driver?.dialect === "vertex-gemini-embeddings")
-    return /(^|\/)gemini-embedding/.test(model) ? 1 : 250;
-  return DEFAULT_EMBEDDING_BATCH;
+  return typeof given === "number" ? given : undefined;
 }
 
 /**

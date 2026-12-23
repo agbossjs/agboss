@@ -1,4 +1,5 @@
-import { HoldReason, type HeldExecution } from "@agboss/core";
+import { HoldReason, type HeldChangeOutput, type HeldExecution } from "@agboss/core";
+import type { CommandContext } from "./cli/context.js";
 
 /**
  * `agboss holds list` groups (#1552): the held executions of a page, one group per `(reason, heldByBuildId)`, each with
@@ -110,3 +111,22 @@ export function groupLines(group: HeldGroup): readonly string[] {
     `  run: ${group.recommendedCommand}`,
   ];
 }
+
+/** One held execution as a line of `holds list`. */
+export const heldLine = (held: HeldExecution): string =>
+  `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}`;
+
+/** What a bulk change did, as lines. */
+export const changeLines = (
+  context: CommandContext,
+  verb: string,
+  output: HeldChangeOutput,
+): void => {
+  context.say(
+    `${output.dryRun ? "would " : ""}${verb}: ${String(output.changed)} of ${String(output.matched)} held${output.hasMore ? " (more match: call again)" : ""}`,
+  );
+  for (const item of output.items)
+    context.say(
+      `  ${item.executionId}  ${item.threadId ?? "-"}  ${item.outcome}${item.code === undefined ? "" : `  ${item.code}`}`,
+    );
+};

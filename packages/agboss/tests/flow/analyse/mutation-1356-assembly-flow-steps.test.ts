@@ -11,6 +11,7 @@ import { boundedStepsFrom } from "../../../src/flow/analyse/strongly-connected.j
 import { historyTtlRules } from "../../../src/flow/analyse/rules/history-ttl.js";
 import type { AnalysisContext } from "../../../src/flow/analyse/rules/context.js";
 import { branch, contextOf, edge, graphOf, join, named, node } from "./graph-fixture.js";
+import { days } from "../../../src/units/index.js";
 
 const start = (name: string) => node(name, ComponentKind.WorkflowStart);
 const router = (name: string) => node(name, ComponentKind.Router);

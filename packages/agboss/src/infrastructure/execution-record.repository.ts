@@ -35,6 +35,7 @@ import {
   type TurnTree,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
+import type { PinnedRun } from "../turns/index.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
@@ -97,6 +98,12 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   append(turn: NewTurn, context?: StatusContext): Promise<Turn> {
     return this.store.append(turn, context);
   }
+  appendIfRunAbsent(
+    turn: NewTurn,
+    context?: StatusContext,
+  ): Promise<{ readonly turn: Turn; readonly isNew: boolean }> {
+    return this.store.appendIfRunAbsent(turn, context);
+  }
   complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
     return this.store.complete(turnId, outcome, context);
   }
@@ -130,6 +137,15 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   }
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
     return this.store.deleteIdleThreads(cutoffs, isEnded);
+  }
+  pruneThreadTurns(
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+    isPinned?: PinnedRun,
+  ): Promise<number> {
+    return this.store.pruneThreadTurns(tenantId, threadId, keepLatest, compactions, isPinned);
   }
   get builds(): BuildStore {
     return this.store;

@@ -20,7 +20,7 @@ import {
   SummaryWorkflowFinish,
   SummaryAction,
 } from "./fan-out.workflow.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #273 S20 (#265): a launch interrupted by its instance's stop — the item "hold" waits until its
@@ -67,7 +67,7 @@ export class RecoverableItemAction {
 @Workflow({
   name: "launch-recovery-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(ItemsWorkflowStart)

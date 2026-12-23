@@ -1,4 +1,4 @@
-import { hours, Ttl, seconds } from "../../../src/units/index.js";
+import { hours, Ttl, seconds, days } from "../../../src/units/index.js";
 import { Window1Memory } from "../../helpers/window-memory.js";
 import { OwnerToolApproval } from "../../flow/fixtures/owner-approval.fixture.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
@@ -196,7 +196,7 @@ const defaults = {
 @Workflow({
   name: "checkout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults,
   memory: Window1Memory,
   providers: [Pay],
@@ -239,7 +239,7 @@ export class CheckoutEmailPiiPolicy {}
 @Workflow({
   name: "masked-checkout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults,
   memory: Window1Memory,
   providers: [Pay],

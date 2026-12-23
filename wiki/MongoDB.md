@@ -180,6 +180,9 @@ with no `channel` its channel from its record before it reads:
 | 4 | `execution-cancel-mark` | the cancel's mark as the field `cancelRequestedAt` of the tree's lease document (#909, #1117); no collection, no index — it makes an older build refuse the database |
 
 A database stays at the version of the build that migrated it: run the command of the build you deploy.
+`agboss db status | check | migrate` (#1624) is the same migration from the application's own CLI: the steps pending with their
+`online-safe` or `stop-required` safety, a gate for a pre-upgrade hook (`db check --online-only`, exit 6 when a step needs
+the instances stopped), and `agboss migrate db` as its deprecated old name ([CLI](CLI)).
 
 **`latest_by_step`** (#962). `MongoCheckpointSaver.latestByStep` reads a marked thread's newest
 checkpoint by LangGraph's step ([Your own store](Your-own-store#the-checkpoint-savers-optional-latestbystep-962))

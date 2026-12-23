@@ -1,16 +1,17 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { NO_PROVIDER } from "./no-provider.js";
 import { isFiniteNumber } from "../graph/count-limit.js";
-import { checkedPrice } from "../models/cost.js";
+import { checkedPrice, type ModelPrice } from "../models/cost.js";
 import type { ResolvedModelSettings } from "../config/types.js";
-import type { ModelPrice } from "../models/cost.js";
 import { usd, type Usd } from "../units/index.js";
 import { fallbackMarkOf } from "./fallback-mark.js";
 import { assertHourPrice, oneHourWritesOf } from "./one-hour-writes.js";
 import type { CostCategory } from "./cost-category.js";
 import { CostSource } from "./cost-source.js";
 import { servedByOf } from "./served-by.js";
+import { tellUsage } from "./usage-listener.js";
 import type { LedgerKey, LedgerMark } from "./ledger-mark.js";
+import type { Decided } from "./feature-answer.js";
 
 /** Anything a chat model returns that may carry token usage (AIMessage, AIMessageChunk). */
 export interface UsageCarrier {
@@ -41,7 +42,7 @@ export interface TokenUsage {
 }
 
 /** One model call: who made it, on which model, what it cost. */
-export interface UsageRecord extends TokenUsage {
+export interface UsageRecord extends TokenUsage, Decided {
   readonly caller: string;
   readonly model: string;
   readonly costUsd: Usd;
@@ -165,7 +166,10 @@ function fallbackRecordOf(
  * has no `cost` at all (#1313): that call is `unpriced`, 0 USD with its tokens, which a token budget
  * still counts.
  */
-export function recordUsage(
+export const recordUsage: typeof recordedUsage = (caller, settings, message) =>
+  tellUsage(recordedUsage(caller, settings, message));
+
+function recordedUsage(
   caller: string,
   settings: Pick<ResolvedModelSettings, "model" | "price" | "modelProvider" | "unpriced">,
   message: UsageCarrier,
@@ -207,7 +211,7 @@ export function unpricedUsageOf(
   const usage = extractTokenUsage(message);
   const servedBy = servedByOf(message.response_metadata);
   const fallback = fallbackMarkOf(message.response_metadata);
-  return {
+  return tellUsage({
     caller,
     model: fallback?.model ?? settings.model,
     ...usage,
@@ -215,7 +219,7 @@ export function unpricedUsageOf(
     provider: (fallback === undefined ? settings.modelProvider : fallback.provider) ?? NO_PROVIDER,
     costUsd: usd(0),
     costSource: CostSource.Unpriced,
-  };
+  });
 }
 
 /** The cost of a call's tokens at the model's price: no amount (NaN) is never accounted (#817). */

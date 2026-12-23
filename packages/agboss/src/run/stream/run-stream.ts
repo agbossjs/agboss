@@ -1,5 +1,6 @@
 import type { FrameworkLog, LogSubject } from "../../infrastructure/logger.js";
 import type { ExecutionStreamEvent } from "../types.js";
+import type { StreamTap } from "./stream-tap.js";
 
 /**
  * The run's stream sink (#1004): what the caller's `onStream` is wrapped as and what lives in the
@@ -15,6 +16,8 @@ export class RunStream {
     private readonly listener: (event: ExecutionStreamEvent) => void,
     private readonly log?: FrameworkLog,
     private readonly subject: LogSubject = {},
+    /** What records the run's stream for `app.watchExecution` (#1613); none unless the application records. */
+    readonly tap?: StreamTap,
   ) {}
 
   /**

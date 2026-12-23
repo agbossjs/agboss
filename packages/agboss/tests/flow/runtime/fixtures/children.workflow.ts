@@ -25,7 +25,7 @@ import {
 import { Injectable } from "../../../../src/components/decorators.js";
 import { Metadata } from "../../../../src/flow/metadata.js";
 import { Application } from "../../../../src/application/application.js";
-import { usd, type Usd, seconds } from "../../../../src/units/index.js";
+import { usd, type Usd, seconds, days } from "../../../../src/units/index.js";
 import { Budget, BudgetScope, type BudgetHandler } from "../../../../src/budgets/budget.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import {
@@ -194,7 +194,7 @@ export class ItemCheckedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "item-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ItemCheckWorkflowStart)
       .toAction(CheckItemAction)
@@ -266,7 +266,7 @@ export class ChecksFailedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "check-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CheckItemsWorkflowStart)
       .forEachItem(toWorkflow(ItemCheckWorkflow), { takeFirst: 10, maxConcurrency: 2 })
@@ -319,7 +319,7 @@ export class OneFailedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "check-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CheckOneWorkflowStart)
       .toWorkflow(ItemCheckWorkflow)
@@ -342,7 +342,7 @@ export class CheckBareWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "check-bare-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CheckBareWorkflowStart)
       .toWorkflow(ItemCheckWorkflow)
@@ -371,7 +371,7 @@ export class ItemDeepCheckedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "item-deep-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ItemDeepCheckWorkflowStart)
       .toWorkflow(ItemCheckWorkflow)
@@ -391,7 +391,7 @@ export class DeepCheckItemsWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "deep-check-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DeepCheckItemsWorkflowStart)
       .forEachItem(toWorkflow(ItemDeepCheckWorkflow), { takeFirst: 10 })
@@ -436,7 +436,7 @@ export class FallbackCheckedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "fallback-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FallbackCheckWorkflowStart)
       .toAction(FallbackCheckAction)
@@ -464,7 +464,7 @@ export class RecheckedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "check-or-fallback-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CheckOrFallbackWorkflowStart)
       .toAction(CheckItemAction)
@@ -526,7 +526,7 @@ export class ItemReviewedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "item-review-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 2 },
   flow: [
     onStart(ItemReviewWorkflowStart)
@@ -595,7 +595,7 @@ export class ReviewsSummaryWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "review-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 4 },
   flow: [
     onStart(ReviewItemsWorkflowStart)
@@ -646,7 +646,7 @@ export class ReviewStoppedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "review-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ReviewOneWorkflowStart)
       .toWorkflow(ItemReviewWorkflow)

@@ -22,7 +22,7 @@ import { runInFrame } from "../../src/flow/context/frame.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
-import { kilobytes, hours, minutes, Ttl } from "../../src/units/index.js";
+import { kilobytes, hours, minutes, Ttl, days } from "../../src/units/index.js";
 import {
   FileReviewWorkflow,
   FileReviewWorkflowStart,
@@ -134,6 +134,7 @@ describe("#1316b: the assembly rules", () => {
       defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "no-policy-file-review-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: fileReviewFlow,
     })
@@ -155,6 +156,7 @@ describe("#1316b: the assembly rules", () => {
       defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "plain-policy-file-review-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: fileReviewFlow,
       filePolicy: Plain,
@@ -217,6 +219,7 @@ describe("#1316b: a step's Files read the policy of its workflow", () => {
       defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: `policy-${policy.name.toLowerCase()}-workflow`,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: fileReviewFlow,
       filePolicy: policy,

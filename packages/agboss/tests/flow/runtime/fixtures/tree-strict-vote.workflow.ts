@@ -11,7 +11,7 @@ import {
   Action,
   Ttl,
 } from "../../../../src/index.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 import { onStart, toWorkflow, toAgent } from "../../../helpers/flow.js";
 import {
   GroupDoneDto,
@@ -42,7 +42,7 @@ export class StrictVoteWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "strict-vote-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StrictVoteWorkflowStart)
       .inParallel([toAgent(FirstVoterAgent), toAgent(SecondVoterAgent)])
@@ -74,7 +74,7 @@ export class StrictMixedWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "strict-mixed-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StrictMixedWorkflowStart)
       .toRouter(StrictTaskKindRouter)
@@ -121,7 +121,7 @@ export class StrictVotingDoneWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "strict-voting-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StrictVotingWorkflowStart)
       .forEachItem(toWorkflow(StrictMixedWorkflow), { takeFirst: 5, maxConcurrency: 5 })

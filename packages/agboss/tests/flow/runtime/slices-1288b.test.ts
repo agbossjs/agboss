@@ -18,7 +18,7 @@ import { checkWorkflow } from "../../../src/flow/analyse/analyse.js";
 import { testWith } from "../../../src/testing/index.js";
 import { execute, onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 class RunDto {
   @Text() kinds!: string;
@@ -80,6 +80,7 @@ class SlicesFinish {}
 @Workflow({
   name: "slices-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(SlicesStart).toAction(CheckAction).toAction(CountAction).toFinish(SlicesFinish)],
 })
@@ -143,6 +144,7 @@ const flowOf = (name: string, reader: Class) => {
   @Workflow({
     name,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(SlicesStart).toAction(CheckAction).toAction(reader).toFinish(SlicesFinish)],
   })

@@ -190,7 +190,7 @@ export class PtPayoutWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "pt-payout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(PtPayoutWorkflowStart)
     .toAgent(PtPayerAgent)
     .toFinish(PtPayoutWorkflowFinish)],
@@ -207,7 +207,7 @@ export class PtLimitWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "pt-limit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PtLimitWorkflowStart)
       .toExternalTask(PtLimitExternalTask)

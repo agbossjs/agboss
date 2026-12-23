@@ -1,10 +1,10 @@
-import { HoldPhase } from "../hold-points.js";
+import { HoldPhase } from "../../holds/hold-points.js";
 import { commitBytesOf, protocolErrorBytesOf, tcpTargetOf } from "../cluster-options.js";
 import type { FaultCluster } from "../cluster.js";
 import type { FaultPod } from "../pod.js";
 import { FaultStoreSabotage } from "../pod-protocol.js";
 import { FaultScenarioSkippedError, type RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { endedOn, eventsOf, expectThat, holdStore, startOrder, takenOverBy } from "./kit.js";
 import { chargesOf, statusesOf } from "./s22-kit.js";
 

@@ -30,6 +30,8 @@ export interface TriageApplyInput {
   readonly existing: ReadonlyMap<string, ExistingIntent>;
   /** The node a suite of one node ran: an intent change then names it. */
   readonly scopeNodes: readonly string[];
+  /** `--cohort-wide` (#1589): no `scope.cases`. */
+  readonly cohortWide?: boolean;
 }
 
 /** A file the answers write. */
@@ -132,6 +134,8 @@ function draftsOf(
       path,
       statement: intent.statement,
       cohorts: candidate.cohorts,
+      ...(intent.scope.nodes === undefined ? {} : { nodes: intent.scope.nodes }),
+      ...(intent.scope.cases === undefined ? {} : { cases: intent.scope.cases }),
       caseIds: sortedIds(candidate.clusters.flatMap((one) => one.caseIds)),
       clusterIds: sortedIds(candidate.clusters.map((one) => one.clusterId)),
       ...(completes === undefined ? {} : { completes }),

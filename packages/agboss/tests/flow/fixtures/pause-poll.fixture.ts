@@ -123,7 +123,7 @@ export class PollWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "poll-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PollWorkflowStart)
       .toExternalTask(PollCiExternalTask)

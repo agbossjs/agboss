@@ -6,6 +6,7 @@ import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import { ArticleDto, ArticleRequestDto, ReviewDto } from "./dtos.js";
 import { reviewerAgentOptions } from "./reviewer-agent.options.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** #272 example 2b — the same work at two stages = two classes sharing one options const. */
 
@@ -75,7 +76,7 @@ export const articlePaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "article-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: articlePaths,
 })
 export class ArticleWorkflow {}

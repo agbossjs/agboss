@@ -17,7 +17,7 @@ import { Workflow } from "../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../src/flow/decorators/workflow-start.js";
 import { inline } from "../../src/index.js";
-import { Ttl, seconds } from "../../src/units/index.js";
+import { Ttl, seconds, days } from "../../src/units/index.js";
 import { onStart } from "../helpers/flow.js";
 
 @WorkflowFinish({
@@ -41,6 +41,7 @@ function workflowOf(nodes: readonly { readonly node: Class; readonly agent?: boo
     defaults: { models: { maxTokens: 1000 } },
     name: `${id}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [path.toFinish(EffectFinish)],
   })
@@ -417,5 +418,48 @@ describe("#1459: [effect.*] — a tool or an action against its own statement an
 
   it("a read-only action with compensateWith is [effect.read-only-with-undo]", () => {
     expect(codesOf([{ node: ReadWithUndoAction }])).toEqual(["effect.read-only-with-undo"]);
+  });
+
+  it("#1620 AC3: a read-only action or tool that declares simulate() is [effect.simulate-on-read-only]", () => {
+    @Action({
+      timeout: seconds(30),
+      name: "read-simulate-action",
+      description: "A read-only step with a simulate",
+      effect: "read-only",
+      input: { message: WorkflowStartTextDto },
+      output: WorkflowFinishTextDto,
+    })
+    class ReadSimulateAction {
+      execute(): { text: string } {
+        return { text: "a" };
+      }
+
+      simulate(): { text: string } {
+        return { text: "b" };
+      }
+    }
+    @Action({
+      timeout: seconds(30),
+      name: "idem-simulate-action",
+      description: "A write step with a simulate",
+      effect: "at-least-once",
+      reason: "a repeat is harmless",
+      input: { message: WorkflowStartTextDto },
+      output: WorkflowFinishTextDto,
+    })
+    class WriteSimulateAction {
+      execute(): { text: string } {
+        return { text: "a" };
+      }
+
+      simulate(): { text: string } {
+        return { text: "b" };
+      }
+    }
+
+    expect(problemsOf([{ node: ReadSimulateAction }])).toEqual([
+      "[effect.simulate-on-read-only] read-simulate-action is read-only and declares simulate() — read-only steps run live in dryRun; remove simulate() or declare idempotent / at-least-once",
+    ]);
+    expect(codesOf([{ node: WriteSimulateAction }])).toEqual([]);
   });
 });

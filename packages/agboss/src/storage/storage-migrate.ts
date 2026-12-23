@@ -1,15 +1,120 @@
 import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
+import type { AGBossError } from "../core/errors.js";
+import { MigrationRefusal, MigrationRefusedError } from "./migration-refused.js";
 import { driverOf, resolvedStorageOf, type AssembledStorage } from "./storage-assembly.js";
 import {
+  MigrationSafety,
   StorageRole,
+  type StorageDriver,
+  type StorageMigrate,
   type StorageMigration,
   type StorageMigrationOptions,
+  type StorageSchemaReport,
 } from "./storage-driver.js";
+import type { ResolvedSettings } from "./settings.js";
 
-/** What `agboss migrate db` found and did: the driver's backend and its migration's outcome. */
+/** What `agboss db migrate` found and did: the driver's backend, its migration's outcome and the schema it left. */
 export interface DatabaseMigrationRun extends StorageMigration {
   /** The driver's `backend` (`"postgres"`, `"mongodb"`). */
   readonly backend: string;
+  /** What the driver said of the schema before the run; `undefined` for a driver that cannot inspect it. */
+  readonly report?: StorageSchemaReport | undefined;
+  /** Nothing was applied: the run only reported what it would (`--dry-run`). */
+  readonly dryRun: boolean;
+}
+
+/** The database the application's `@DatabaseStorage` resolved, with the driver that serves it. */
+function databaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv) {
+  const driver = driverOf(storage?.database?.meta, StorageRole.Database);
+  if (driver === undefined) return undefined;
+  const settings: ResolvedSettings | undefined = resolvedStorageOf(storage, processEnv).database;
+  return { driver, settings };
+}
+
+const noSettings = (): StoreError =>
+  StoreError.of(StoreErrorKind.SettingsInvalid, {
+    message: "the application's database storage has no settings to migrate",
+  });
+
+/**
+ * What the application's database driver says of its schema (#1624), read without changing it: `undefined` for an
+ * application with no database storage or a driver that cannot inspect (`inspectSchema` absent).
+ */
+export async function inspectedDatabaseOf(
+  storage: AssembledStorage | undefined,
+  processEnv: NodeJS.ProcessEnv,
+): Promise<StorageSchemaReport | undefined> {
+  const found = databaseOf(storage, processEnv);
+  if (found?.driver.inspectSchema === undefined) return undefined;
+  if (found.settings === undefined) throw noSettings();
+  return found.driver.inspectSchema(found.settings);
+}
+
+/** The refusal of a schema this build cannot go on with, whatever is live: newer, unknown or half migrated. */
+function unmigratable(report: StorageSchemaReport, where: string): AGBossError | undefined {
+  const { rollout } = report;
+  if (rollout === "too-new")
+    return StoreError.of(StoreErrorKind.SchemaTooNew, {
+      message: `the ${where} is at schema version ${String(report.appliedVersion)}, newer than this build's ${String(report.expectedVersion)}: deploy the newer build, a migration is not rolled back`,
+      applied: report.appliedVersion,
+      expected: report.expectedVersion,
+      store: report.backend,
+    });
+  if (rollout === "incompatible")
+    return new MigrationRefusedError({
+      reason: MigrationRefusal.SchemaIncompatible,
+      message: `the ${where} is at schema version ${String(report.appliedVersion)}: this build cannot migrate it (it predates the baseline of ${String(report.expectedVersion)}); recreate or restore it`,
+    });
+  if (rollout === "incomplete")
+    return new MigrationRefusedError({
+      reason: MigrationRefusal.MigrationIncomplete,
+      message: `a migration of the ${where} stopped half way: run agboss db migrate to finish it where the driver can, else repair it by hand`,
+    });
+  return undefined;
+}
+
+/** The refusal of a step that stops the readers: `onlineOnly`, or what is live while it is applied. */
+function stopping(
+  report: StorageSchemaReport,
+  options: Pick<StorageMigrationOptions, "allowLiveLeases" | "onlineOnly">,
+  where: string,
+): AGBossError | undefined {
+  if (options.onlineOnly === true) {
+    const names = report.pending
+      .filter((step) => step.safety !== MigrationSafety.OnlineSafe)
+      .map((step) => step.name);
+    return new MigrationRefusedError({
+      reason: MigrationRefusal.StopRequired,
+      message: `the ${where} has a pending step that needs the instances stopped (${names.join(", ")}): roll it out without --online-only, after the instances stop`,
+    });
+  }
+  if (options.allowLiveLeases) return undefined;
+  if (report.liveLeases > 0)
+    return StoreError.of(StoreErrorKind.LiveLeases, {
+      message: `the ${where} holds ${String(report.liveLeases)} live execution leases: stop the instances, or pass --allow-live-leases`,
+    });
+  if (report.liveInstances > 0)
+    return new MigrationRefusedError({
+      reason: MigrationRefusal.LiveInstances,
+      message: `the ${where} has ${String(report.liveInstances)} live instances: stop them, or pass --allow-live-leases`,
+    });
+  return undefined;
+}
+
+/**
+ * The refusal a report makes of a migration (#1617, #1624), or `undefined` when it may go on: a schema newer than
+ * this build's, one it cannot migrate, a stop-required step under `onlineOnly` on an initialised database, live
+ * leases or instances before a stop-required step unless `allowLiveLeases`. An `online-safe` step and a new
+ * database are never refused for what is live: nobody reads an old schema there.
+ */
+export function refusalOfMigration(
+  report: StorageSchemaReport,
+  options: Pick<StorageMigrationOptions, "allowLiveLeases" | "onlineOnly">,
+): AGBossError | undefined {
+  const where = `${report.backend} database ${report.target}`;
+  const refused = unmigratable(report, where);
+  if (refused !== undefined || report.rollout !== "stop-required") return refused;
+  return stopping(report, options, where);
 }
 
 /**
@@ -17,20 +122,36 @@ export interface DatabaseMigrationRun extends StorageMigration {
  * (#1321f): the settings are read from `processEnv` here, once, with the profile's config already
  * loaded by the caller. `undefined` when the application has no database storage or its driver
  * migrates nothing (SQLite makes its schema at open); the driver's own refusal
- * (`StoreError.LiveLeases`) passes as it is.
+ * (`StoreError.LiveLeases`) passes as it is. A driver that can inspect its schema (#1624) is read first and
+ * refused by `refusalOfMigration` before any step is applied; `dryRun` applies nothing.
  */
 export async function migratedDatabaseOf(
   storage: AssembledStorage | undefined,
   processEnv: NodeJS.ProcessEnv,
   options: StorageMigrationOptions,
 ): Promise<DatabaseMigrationRun | undefined> {
-  const driver = driverOf(storage?.database?.meta, StorageRole.Database);
-  if (driver?.migrate === undefined) return undefined;
-  const settings = resolvedStorageOf(storage, processEnv).database;
-  if (settings === undefined)
-    throw StoreError.of(StoreErrorKind.SettingsInvalid, {
-      message: "the application's database storage has no settings to migrate",
-    });
-  const { applied } = await driver.migrate(settings, options);
-  return { backend: driver.backend, applied };
+  const found = databaseOf(storage, processEnv);
+  if (found?.driver.migrate === undefined) return undefined;
+  if (found.settings === undefined) throw noSettings();
+  return migratedOn({ ...found, migrate: found.driver.migrate, settings: found.settings }, options);
+}
+
+/** The gated migration of one database: its schema read and judged first, then applied (or only listed, on a dry run). */
+async function migratedOn(
+  database: {
+    readonly driver: StorageDriver;
+    readonly migrate: StorageMigrate;
+    readonly settings: ResolvedSettings;
+  },
+  options: StorageMigrationOptions,
+): Promise<DatabaseMigrationRun> {
+  const { driver, migrate, settings } = database;
+  const report = await driver.inspectSchema?.(settings);
+  const refusal = report === undefined ? undefined : refusalOfMigration(report, options);
+  if (refusal !== undefined) throw refusal;
+  const dryRun = options.dryRun === true;
+  const applied = dryRun
+    ? (report?.pending ?? []).map((step) => step.name)
+    : (await migrate(settings, options)).applied;
+  return { backend: driver.backend, applied, ...(report === undefined ? {} : { report }), dryRun };
 }

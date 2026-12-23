@@ -158,6 +158,7 @@ export const WORKFLOW_KEYS = optionKeys<WorkflowOptions>()(
     "version",
     "flow",
     "historyTtl",
+    "runTtl",
     "executionLimits",
     "defaults",
     "placement",
@@ -175,6 +176,7 @@ export const WORKFLOW_KEYS = optionKeys<WorkflowOptions>()(
     "promptVariables",
     "softLimits",
     "holdPolicy",
+    "features",
   ],
   {
     softLimits: SOFT_LIMIT_KEYS,

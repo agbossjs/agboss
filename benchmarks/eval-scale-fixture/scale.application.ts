@@ -24,6 +24,7 @@ import {
   type JudgeHandler,
   type JudgeInput,
 } from "@agboss/core";
+import { days, seconds, type Usd, usd } from "@agboss/core/units";
 import { Text } from "@agboss/core/dto";
 import {
   ModelCost,
@@ -33,7 +34,6 @@ import {
   type ModelProviderRequest,
   type ModelProviderResponse,
 } from "@agboss/core/models";
-import { seconds, usd, type Usd } from "@agboss/core/units";
 import { createHash } from "node:crypto";
 
 export class AskDto {
@@ -213,6 +213,7 @@ export class ScaleWorkflowFinish {}
 @Workflow({
   name: "scale-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ScaleWorkflowStart)

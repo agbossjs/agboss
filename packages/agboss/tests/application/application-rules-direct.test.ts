@@ -13,7 +13,7 @@ import { Budget, BudgetPeriod, BudgetScope } from "../../src/budgets/budget.js";
 import { Injectable, Ttl } from "../../src/index.js";
 import { ModelCost, ModelProvider, RetryPolicy } from "../../src/models/index.js";
 import type { TransportModelProviderOptions } from "../../src/models/model-provider.decorator.js";
-import { minutes, seconds, usd, type Usd } from "../../src/units/index.js";
+import { minutes, seconds, usd, type Usd, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { RuleRefundApprovalChannel } from "../flow/fixtures/refunds.fixture.js";
 import { answer } from "../models/transport/bedrock-provider.fixture.js";
@@ -99,6 +99,7 @@ class PlainService {
 @Workflow({
   name: "infra-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: [onStart(OrdersWorkflowStart).toAgent(OrdersAgent).toFinish(OrdersWorkflowFinish)],
@@ -246,6 +247,7 @@ describe("#1366: applicationRuleViolations", () => {
     @Workflow({
       name: "plain-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       defaults: testDefaults,
       flow: [onStart(OrdersWorkflowStart).toAgent(OrdersAgent).toFinish(OrdersWorkflowFinish)],
@@ -257,6 +259,7 @@ describe("#1366: applicationRuleViolations", () => {
     @Workflow({
       name: "bare-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       defaults: testDefaults,
       flow: [onStart(OrdersWorkflowStart).toAgent(OrdersAgent).toFinish(OrdersWorkflowFinish)],

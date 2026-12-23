@@ -444,6 +444,7 @@ describe("the storage's secrets", () => {
     expect(applicationPiiKeyOf(assembled, { env: { STORAGE_TEST_PII: "pii" } })).toEqual({
       key: "pii",
       isInstanceKey: false,
+      summaryRoot: "pii",
     });
   });
 });

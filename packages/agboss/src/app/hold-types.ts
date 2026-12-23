@@ -1,3 +1,4 @@
+import type { PauseActor } from "../channels/pause-contexts.js";
 import type { HoldReason } from "../infrastructure/execution-hold.js";
 import type { Page, PageQuery } from "./page.js";
 import type { TenantListArgs } from "./tenant-args.js";
@@ -45,6 +46,8 @@ export interface HeldCommand extends HeldSelection {
   readonly dryRun?: boolean | undefined;
   /** The operator, as the thread's status history names them. */
   readonly ownerId?: string | undefined;
+  /** The audited operator (#1624): named in the status history instead of `ownerId`, under #1471's actor guard; a cancel of a held thread then reaches it whatever its owner. */
+  readonly actor?: PauseActor | undefined;
   /** Why, as the status history keeps it (free text, masked by the workflow's PII policy where a thread is touched). */
   readonly operatorReason?: string | undefined;
   /** The most executions one call changes (1 to 1000, default 100): call again for the rest. */

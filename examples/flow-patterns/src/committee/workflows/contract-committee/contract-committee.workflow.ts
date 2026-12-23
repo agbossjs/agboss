@@ -1,4 +1,5 @@
 import { StepError } from "@agboss/core";
+import { days, hours } from "@agboss/core/units";
 import {
   onStart,
   toExternalTask,
@@ -6,7 +7,6 @@ import {
   Workflow,
   Ttl,
 } from "@agboss/core";
-import { hours } from "@agboss/core/units";
 import { SignContractAction } from "../../actions/sign-contract.action.js";
 import { SignOffArbiter } from "../../arbiters/sign-off/sign-off.arbiter.js";
 import { FinanceDirectorSignOffExternalTask } from "../../external-tasks/finance-director-sign-off.external-task.js";
@@ -26,7 +26,7 @@ import { ContractSignedWorkflowFinish } from "./contract-signed.workflow-finish.
 @Workflow({
   name: "contract-committee-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ContractCommitteeWorkflowStart)
       .inParallel([

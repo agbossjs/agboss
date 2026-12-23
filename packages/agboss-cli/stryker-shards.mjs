@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import * as expectations from "../../scripts/stryker-ranges-cli-expectations.mjs";
 import * as evalShards from "../../scripts/stryker-ranges-cli-eval.mjs";
+import * as checkShards from "../../scripts/stryker-ranges-cli-checks.mjs";
+import * as digestShards from "../../scripts/stryker-ranges-cli-source-digest.mjs";
+import * as operatorShards from "../../scripts/stryker-ranges-cli-operator.mjs";
+import * as day2Shards from "../../scripts/stryker-ranges-cli-day2.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -22,6 +26,7 @@ function functionOf(file, firstLine) {
 }
 
 export const SHARDS = {
+  observability: evalShards.observabilityShard(),
   // `agboss run`'s stream path (#1048): the stream listener that prints, the text it keeps (a retracted step is gone),
   // the answer printed from the result when the kept text is not it, and the resumed runs that stream to the same
   // terminal (#1123)
@@ -35,28 +40,28 @@ export const SHARDS = {
       "src/cli/run-context.ts",
       "src/cli/run-pause.ts",
       "src/cli/run-pause-flags.ts",
+      "src/cli/run-enqueue.ts",
+      "src/cli/execution-role-option.ts",
+      "src/cli/dev-instance.ts",
+      // #1620: the flags of a dry run and the summary line it prints
+      "src/cli/run-dry-run.ts",
       "src/cli/shell-quote.ts",
       functionOf("src/cli/approve.ts", "export function unstreamedAnswer("),
       functionOf("src/cli.ts", "function streamTo("),
     ],
   },
-  // #1485: what decides that an `@agboss/*` package is the framework's own build — the lockfile readers, the claims a
-  // statement must make, the Sigstore glue, the stage and its signed exceptions. A claim that is not checked is a
-  // compromised package that passes the gate. `network-ports.ts` only declares the two ports the stage's network
-  // calls go through and is reviewed in `tests/docs/non-sharded-src.ts`
-  "supply-chain": {
-    configFile: "vitest.mutation-supply-chain.config.ts",
-    mutate: ["src/supply-chain/*.ts", "!src/supply-chain/network-ports.ts"],
-  },
+  // #1613: `agboss executions watch` and the live timeline inspector (`dev --inspect`, `hub ui --live`): what is printed of an
+  // execution's stream, what a refusal is called, and a server that answers nothing without its token
+  "executions-watch": operatorShards.executionsWatchShard(),
+  "supply-chain": checkShards.supplyChainShard(),
   // #1467, ADR-0038, Decision 125: the positive grammar of the static source digest — what a case's, suite's or judge's
   // code may say and still be digested (kinds, names, declarations, expressions, the framework's and the bare names):
   // a mutant no test kills widens the subset, and code outside it is run by a pull request's gate instead of deferred
-  "source-digest-grammar": {
-    configFile: "vitest.mutation-source-digest.config.ts",
-    mutate: [
-      "src/eval/source-digest/{grammar,grammar-*,bare-names,framework-names,opaque,unvouched,sourced,types}.ts",
-    ],
-  },
+  "source-digest-grammar": digestShards.grammarShard(),
+  "raw-console": checkShards.rawConsoleShard(),
+  // #1703: the feature sets read as data (`agboss features diff`, `[feature-set.not-literal]`): a mutant no test kills is
+  // a feature that changed and kept its version, or a call that reads the environment and passes
+  features: checkShards.featuresShard(),
   // #1467, ADR-0038: the closure walk the digest stands on and the resolution under it: a mutant no test kills is a
   // way to change what a case reaches and keep its digest
   "source-digest-closure": {
@@ -75,12 +80,7 @@ export const SHARDS = {
   },
   // #1467, ADR-0038: the digests of cases, suites, datasets and judges — the analyzer that holds an approval to its
   // source with none of the pull request's code run
-  "source-digest": {
-    configFile: "vitest.mutation-source-digest.config.ts",
-    mutate: [
-      "src/eval/source-digest/{static-digests,suite-*,dataset-digests,judge-digests,data-files}.ts",
-    ],
-  },
+  "source-digest": digestShards.digestsShard(),
 
   // #1467, #1485: the CLI's part of the baselines (what a run's baseline keeps, merges, ratchets, waives and reads
   // back) and of `eval run --affected` (which suites a change can have touched): a baseline wrongly read or a suite
@@ -89,7 +89,7 @@ export const SHARDS = {
     configFile: "vitest.mutation-trust-baseline.config.ts",
     mutate: [
       "src/eval/affected-baseline.ts",
-      "src/eval/affected-cli.ts",
+      "src/eval/{affected-cli,suite-selection}.ts",
       "src/eval/affected.ts",
       "src/eval/baseline-advisory.ts",
       "src/eval/baseline-compact.ts",
@@ -144,17 +144,21 @@ export const SHARDS = {
     mutate: [
       "src/eval/application-identity.ts",
       "src/eval/approve-analysis.ts",
+      "src/eval/approve-blast-radius.ts",
       "src/eval/approve-cli.ts",
       "src/eval/approve-intent.ts",
       "src/eval/approve-items.ts",
       "src/eval/approve-waiver.ts",
+      "src/eval/base-suite-nodes.ts",
       "src/eval/calibrate-cli.ts",
       "src/eval/calibrate-files.ts",
       "src/eval/calibrate-live.ts",
       "src/eval/deprecate-cli.ts",
       "src/eval/find-provenance-cli.ts",
       "src/eval/intent-attribution.ts",
+      "src/eval/intent-clock.ts",
       "src/eval/intent-files.ts",
+      "src/eval/intent-scope-facts.ts",
       "src/eval/judge-fixtures-cli.ts",
       "src/eval/migrate-cases-files.ts",
       "src/eval/migrate-cases-holdout-files.ts",
@@ -178,6 +182,7 @@ export const SHARDS = {
     mutate: [
       "src/cli/base-project.ts",
       "src/cli/check-approvals-source.ts",
+      "src/cli/check-approvals-moved.ts",
       "src/cli/check-approvals.ts",
       "src/cli/check-retention.ts",
       "src/cli/gate-build.ts",
@@ -233,15 +238,11 @@ export const SHARDS = {
   // #1477: `agboss eval shadow-replay` — the cap it refuses to run without, the report (the breakdown, the groups, the totals)
   // and its budget failure, the lines a person reads: a mutant no test kills is a replay that runs uncapped, a cut replay
   // that exits 0, or a report that miscounts a divergence (the engine's frozen world is the core's shard `shadow`)
-  "eval-shadow": {
-    configFile: "vitest.mutation-eval-shadow.config.ts",
-    mutate: [
-      "src/eval/shadow-judges.ts",
-      "src/eval/shadow-lines.ts",
-      "src/eval/shadow-options.ts",
-      "src/eval/shadow-report.ts",
-    ],
-  },
+  "eval-shadow": evalShards.evalShadowShard(),
+  // #1624: the operator commands — scripts/stryker-ranges-cli-operator.mjs
+  operator: operatorShards.operatorShard(),
+  // #1625: the MCP server, rename / remove, `agboss test` and `generate openapi --sync` — scripts/stryker-ranges-cli-day2.mjs
+  day2: day2Shards.day2Shard(),
   // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs
   "eval-gates": evalShards.evalGatesShard(),
   "eval-triage": evalShards.evalTriageShard(),

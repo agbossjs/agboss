@@ -7,7 +7,7 @@
  * of no listed workflow; every violation placed on the application.
  */
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
-import { hours, minutes, Ttl } from "../../../src/units/index.js";
+import { hours, minutes, Ttl, days } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
 import { A2AAgent, A2AClient } from "../../../src/a2a/index.js";
 import { A2AEndpoint, A2AReply } from "../../../src/a2a/a2a-endpoint.decorator.js";
@@ -85,6 +85,7 @@ function skillOf(nodes: readonly Class[]): { readonly start: Class; readonly wor
     defaults: { models: { maxTokens: 1000 } },
     name: `${id}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [path.toFinish(UnitRuleFinish)],
   })
@@ -332,6 +333,7 @@ describe("#1319: the classes an application can bind to a port", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "reach-bound-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(ReachBoundStart).toFinish(UnitRuleFinish)],
       providers: [ReachHarmless],

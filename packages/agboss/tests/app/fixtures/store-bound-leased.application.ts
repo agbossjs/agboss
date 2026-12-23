@@ -12,7 +12,7 @@ import {
   type Tracked,
   Ttl,
 } from "../../../src/index.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 import { Application } from "../../../src/application/application.js";
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryRateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
@@ -83,6 +83,7 @@ export class SlotWorkflowFinish {}
 @Workflow({
   name: "slot-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(SlotWorkflowStart).toAction(TakeSlotAction).toFinish(SlotWorkflowFinish)],
 })

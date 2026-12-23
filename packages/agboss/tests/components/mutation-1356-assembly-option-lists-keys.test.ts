@@ -7,6 +7,8 @@
 import { describe, expect, it } from "vitest";
 import type { OptionKeys } from "../../src/components/option-keys.js";
 import * as application from "../../src/components/option-lists/application.js";
+import * as azure from "../../src/components/option-lists/azure.js";
+import * as bedrock from "../../src/components/option-lists/bedrock.js";
 import * as components from "../../src/components/option-lists/components.js";
 import * as flow from "../../src/components/option-lists/flow.js";
 import * as embeddings from "../../src/components/option-lists/embeddings.js";
@@ -156,6 +158,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "version",
       "flow",
       "historyTtl",
+      "runTtl",
       "executionLimits",
       "defaults",
       "placement",
@@ -173,6 +176,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "promptVariables",
       "softLimits",
       "holdPolicy",
+      "features",
     ],
     nested: {
       softLimits: {
@@ -285,6 +289,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "ttl",
       "uncompactedTurns",
       "turnsBetweenCompactions",
+      "maxKeptTurns",
       "compaction",
       "deps",
     ],
@@ -301,6 +306,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "previousSecret",
       "deps",
       "action",
+      "timeout",
     ],
   },
   RAG_KEYS: {
@@ -491,6 +497,9 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "piiSecret",
       "previousPiiSecret",
       "anonymisationSecret",
+      "compression",
+      "additionalDecoders",
+      "unknownCodecWait",
     ],
   },
   DECISIONS_DRIVER_KEYS: {
@@ -701,9 +710,40 @@ const PAUSES: Readonly<Record<string, Shape>> = {
   },
 };
 
+/** The Bedrock driver factories' keys (#1618). */
+const BEDROCK: Readonly<Record<string, Shape>> = {
+  BEDROCK_DRIVER_KEYS: {
+    keys: ["region", "auth", "baseUrl", "headers", "guardrail", "knownModels"],
+  },
+  BEDROCK_EMBEDDINGS_DRIVER_KEYS: {
+    keys: ["region", "auth", "baseUrl", "headers", "normalize", "maxBatchSize", "knownModels"],
+  },
+};
+
+/** The Azure OpenAI driver factories' keys (#1618). */
+const AZURE: Readonly<Record<string, Shape>> = {
+  AZURE_OPENAI_DRIVER_KEYS: {
+    keys: ["endpoint", "auth", "mode", "apiVersion", "deployments", "headers", "knownModels"],
+  },
+  AZURE_OPENAI_EMBEDDINGS_DRIVER_KEYS: {
+    keys: [
+      "endpoint",
+      "auth",
+      "mode",
+      "apiVersion",
+      "deployments",
+      "headers",
+      "maxBatchSize",
+      "knownModels",
+    ],
+  },
+};
+
 describe("#1356: the key lists of the decorators' options", () => {
   it.each([
     ["application", application, APPLICATION],
+    ["azure", azure, AZURE],
+    ["bedrock", bedrock, BEDROCK],
     ["components", components, COMPONENTS],
     ["flow", flow, FLOW],
     ["embeddings", embeddings, EMBEDDINGS],

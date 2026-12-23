@@ -21,6 +21,7 @@ import {
   SeenPausedExecutionRepository,
 } from "../../channels/fixtures/pauses.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #313 — a project's own ids: `IdGenerator` replaced by listing a subclass in
@@ -137,7 +138,7 @@ export class EchoWorkflowFinish {}
 @Workflow({
   name: "echo-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(EchoWorkflowStart)
     .toFinish(EchoWorkflowFinish)],
   providers: [PrefixedIdGenerator],

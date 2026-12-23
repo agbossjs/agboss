@@ -1,4 +1,5 @@
 import { recordOptionKeys } from "./option-keys.js";
+import { declaringFile } from "./call-site.js";
 import {
   CHANNEL_KEYS,
   INJECTABLE_KEYS,
@@ -30,6 +31,12 @@ import type { ToolRefusal } from "../tools/index.js";
  */
 export interface ToolHandler<TInput, TOutput> {
   execute: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
+  /**
+   * What a dry run (#1620, ADR-0046) answers instead of `execute` for a tool that is not read-only:
+   * it may query live `"reads"` services and writes nothing (`[effect.simulate-writes]`, and the
+   * runtime refuses a write in it). Its result is checked against `output`.
+   */
+  simulate?: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
 }
 
 /**
@@ -175,12 +182,14 @@ export function Injectable<
   const D extends readonly Token[] = [],
   const TPorts extends InjectAs = readonly [],
 >(options: InjectableOptions<D, TPorts> = {}) {
+  const source = declaringFile();
   return <C extends new (...args: ResolvedAll<D>) => PortInstances<TPorts>>(value: C): C => {
     recordOptionKeys(value, "Injectable", options, INJECTABLE_KEYS);
     recordComponent(value, {
       kind: "injectable",
       meta: {
         deps: options.deps ?? [],
+        ...(source === undefined ? {} : { source }),
         ...(options.effect === undefined ? {} : { effect: options.effect }),
         ...(options.reason === undefined ? {} : { reason: options.reason }),
       },

@@ -48,6 +48,15 @@ const Seq = z.object({ seq: z.number() });
 const seqOf = (db: DatabaseSync, turnId: string): number =>
   Seq.parse(db.prepare("SELECT rowid AS seq FROM terns WHERE id = ?").get(turnId)).seq;
 
+/**
+ * The position of a turn that may be gone (#1661): a single summary keeps the turn it began at, which the window of an active
+ * thread may have pruned since; 0 then, as before the thread's first turn.
+ */
+const seqOrZero = (db: DatabaseSync, turnId: string): number => {
+  const row = db.prepare("SELECT rowid AS seq FROM terns WHERE id = ?").get(turnId);
+  return row === undefined ? 0 : Seq.parse(row).seq;
+};
+
 /** A thread as the queries name it: its tenant and its id (#261 S72). */
 const OF_THREAD = "tenant_id = ? AND thread_id = ?";
 
@@ -118,7 +127,7 @@ function summaryMethods(
         stored.workflow,
         stored.fromTurnId,
         stored.toTurnId,
-        seqOf(db, stored.fromTurnId),
+        seqOrZero(db, stored.fromTurnId),
         seqOf(db, stored.toTurnId),
         stored.turns,
         storedTextOf(stored.text),

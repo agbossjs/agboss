@@ -15,9 +15,9 @@ import {
   WorkflowFinish,
   WorkflowStart,
 } from "@agboss/core";
+import { days, seconds } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { McpServer, McpServerClient, McpTransport } from "@agboss/core/mcp";
-import { seconds } from "@agboss/core/units";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
 import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js";
 import { onStart } from "../../../../agboss/tests/flow/fixtures/paths.js";
@@ -111,6 +111,7 @@ export class D146WorkflowFinish {}
 @Workflow({
   name: "d146-effects-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(D146WorkflowStart)

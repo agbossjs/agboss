@@ -240,7 +240,7 @@ export class EscalateRefundAction implements ActionHandler<EscalateRefundAction>
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-expiry-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AgentExpiryWorkflowStart)
       .toAgent(ExpiryRefundAgent)
@@ -266,7 +266,7 @@ export class AgentBareWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-bare-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AgentBareWorkflowStart)
       .toAgent(ExpiryRefundAgent)
@@ -328,7 +328,7 @@ export class AgentBatchWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-batch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(AgentBatchWorkflowStart)
@@ -407,7 +407,7 @@ export class AgentGatedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-gated-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AgentGatedWorkflowStart)
       .inParallel([toAgent(ExpiryRefundAgent), toAgent(ExpiryHoldAgent)])

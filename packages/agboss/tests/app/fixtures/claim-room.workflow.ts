@@ -17,7 +17,7 @@ import {
   ItemResultDto,
   SummaryDto,
 } from "../../flow/runtime/fixtures/fan-out.workflow.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 
 /**
  * #767 — a worker's room to claim children on any instance: `claim-room-batch-workflow` launches
@@ -108,7 +108,7 @@ export class ClaimRoomItemWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "claim-room-item-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ClaimRoomItemWorkflowStart)
       .toAction(ClaimRoomHoldAction)
@@ -154,7 +154,7 @@ export class ClaimRoomBatchWorkflowFinish {}
 @Workflow({
   name: "claim-room-batch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxConcurrency: 30 },
   flow: [
     onStart(ClaimRoomBatchWorkflowStart)

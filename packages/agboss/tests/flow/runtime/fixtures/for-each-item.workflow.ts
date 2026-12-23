@@ -14,6 +14,7 @@ import {
   SummaryAction,
   SummaryWorkflowFinish,
 } from "./fan-out.workflow.js";
+import { days } from "../../../../src/units/index.js";
 
 /** #1280 — `.forEachItem(step, { maxItems | takeFirst, maxConcurrency })` over the fan-out's items. */
 
@@ -21,7 +22,7 @@ import {
 @Workflow({
   name: "take-first-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ItemsWorkflowStart)
       .forEachItem(toAction(ProcessItemAction)
@@ -49,7 +50,7 @@ export class TakeFirstApplication {}
 @Workflow({
   name: "max-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ItemsWorkflowStart)
       .forEachItem(toAction(ProcessItemAction), { maxItems: 3 })

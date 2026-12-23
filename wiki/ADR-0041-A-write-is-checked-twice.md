@@ -79,3 +79,5 @@ call makes — had one statement for both.
   and production have it from this change.
 - The guard is proved by tests that move a write out of its callback, call an external service inside `runOnce`
   or twice in one `send`, and by a sabotage that switches the guard off and must fail them (#1457).
+- A dry run (#1620, [ADR-0046](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams)) is the runtime consumer
+  of the effect algebra: it answers, instead of making, every write the algebra names, and fails closed on any it cannot.

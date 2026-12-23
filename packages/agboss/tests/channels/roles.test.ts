@@ -8,7 +8,7 @@ import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { describe, expect, it } from "vitest";
 import { Application } from "../../src/application/application.js";
 import { ExternalTask, pauseTargetOf, ToolApproval } from "../../src/channels/pause-targets.js";
-import { hours, Ttl, seconds } from "../../src/units/index.js";
+import { hours, Ttl, seconds, days } from "../../src/units/index.js";
 import { declarationOf } from "../../src/flow/decorators/declaration.js";
 import { Tool } from "../../src/components/decorators.js";
 import { Text } from "../../src/dto/index.js";
@@ -75,6 +75,7 @@ function applicationWith(name: string, tools: readonly (typeof ChargeTool)[]) {
     name: `${name}-workflow`,
     modelProvider: TestModelProvider,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(RefundWorkflowStart).toAgent(ToolAgent).toFinish(RefundWorkflowFinish)],
     defaults: {

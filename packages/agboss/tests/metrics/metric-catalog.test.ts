@@ -22,6 +22,7 @@ import {
 } from "../../src/index.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
+import { ExecutionRole } from "../../src/app/execution-role.js";
 import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { buildLabelsOf } from "../../src/metrics/instance-metrics.js";
@@ -46,6 +47,9 @@ const DOCUMENTED = {
   "agboss.cluster.children.queued": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.children.running": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.children.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
+  "agboss.cluster.roots.queued": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.roots.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
+  "agboss.instance.roots.codec_skipped": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.instance.step_slots.limit": [MetricKind.ObservableGauge, "{slot}", []],
   "agboss.instance.step_slots.busy": [MetricKind.ObservableGauge, "{slot}", []],
   "agboss.instance.step_slots.free": [MetricKind.ObservableGauge, "{slot}", []],
@@ -125,6 +129,70 @@ const DOCUMENTED = {
     ["workflow", "reason", "action", "outcome"],
   ],
   "agboss.instance.resume.skipped_newer_format": [MetricKind.Counter, "{execution}", []],
+  "agboss.instance.models.calls": [
+    MetricKind.Counter,
+    "{call}",
+    ["provider", "model", "operation", "workflow", "outcome"],
+  ],
+  "agboss.instance.models.call.duration": [
+    MetricKind.Histogram,
+    "s",
+    ["provider", "model", "operation"],
+  ],
+  "agboss.instance.models.ttft": [MetricKind.Histogram, "s", ["provider", "model"]],
+  "agboss.instance.models.tokens": [
+    MetricKind.Counter,
+    "{token}",
+    ["provider", "model", "workflow", "kind"],
+  ],
+  "agboss.instance.models.spend": [MetricKind.Counter, "USD", ["provider", "model", "workflow"]],
+  "agboss.instance.models.queue.waiting": [MetricKind.ObservableGauge, "{call}", ["provider"]],
+  "agboss.instance.models.queue.wait": [MetricKind.Histogram, "s", ["provider"]],
+  "agboss.instance.models.rate_limit.throttles": [MetricKind.Counter, "{throttle}", ["provider"]],
+  "agboss.cluster.models.circuit.state": [
+    MetricKind.ObservableGauge,
+    "{state}",
+    ["provider", "state"],
+  ],
+  "agboss.instance.models.circuit.transitions": [
+    MetricKind.Counter,
+    "{transition}",
+    ["provider", "from", "to"],
+  ],
+  "agboss.instance.models.fallbacks": [
+    MetricKind.Counter,
+    "{fallback}",
+    ["from_provider", "to_provider", "from_model", "to_model", "reason"],
+  ],
+  "agboss.instance.rag.retrievals": [
+    MetricKind.Counter,
+    "{retrieval}",
+    ["rag", "workflow", "mode", "outcome"],
+  ],
+  "agboss.instance.rag.retrieval.duration": [MetricKind.Histogram, "s", ["rag", "mode"]],
+  "agboss.instance.rag.retrieval.results": [MetricKind.Histogram, "{document}", ["rag", "mode"]],
+  "agboss.instance.rag.reranks": [
+    MetricKind.Counter,
+    "{rerank}",
+    ["rag", "reranker", "workflow", "outcome"],
+  ],
+  "agboss.instance.rag.rerank.duration": [MetricKind.Histogram, "s", ["rag", "reranker"]],
+  "agboss.instance.channels.deliveries": [
+    MetricKind.Counter,
+    "{delivery}",
+    ["channel", "kind", "outcome"],
+  ],
+  "agboss.instance.channels.delivery.duration": [MetricKind.Histogram, "s", ["channel", "kind"]],
+  "agboss.instance.channels.inbound": [
+    MetricKind.Counter,
+    "{event}",
+    ["channel", "transport", "outcome"],
+  ],
+  "agboss.instance.channels.inbound.duration": [
+    MetricKind.Histogram,
+    "s",
+    ["channel", "transport"],
+  ],
 } as const;
 
 const KIND_OF_TYPE: Readonly<Record<string, MetricKind>> = {
@@ -153,9 +221,12 @@ const BOUNDED: Readonly<Record<string, readonly (string | boolean)[]>> = {
 
 const meter = instanceMeter();
 const metered = testWith(MetricsApplication, { instances: [{ meterProvider: meter.provider }] });
-const unmetered = testWith(MetricsApplication);
+// an Api instance runs no background claimer: a read of the child queue is the metrics' (the root claimer of an All one reads it too, #1614)
+const unmetered = testWith(MetricsApplication, { instances: [{ role: ExecutionRole.Api }] });
 const closing = instanceMeter();
-const closed = testWith(MetricsApplication, { instances: [{ meterProvider: closing.provider }] });
+const closed = testWith(MetricsApplication, {
+  instances: [{ meterProvider: closing.provider, role: ExecutionRole.Api }],
+});
 
 beforeEach(resetRemoteLog);
 afterEach(() => {

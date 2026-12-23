@@ -14,7 +14,7 @@ import {
 } from "../../src/index.js";
 import { OwnerToolApproval } from "../flow/fixtures/owner-approval.fixture.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
-import { usd, type Usd } from "../../src/units/index.js";
+import { usd, type Usd, days } from "../../src/units/index.js";
 import { onStart, toFinish } from "../helpers/flow.js";
 import { Application } from "../../src/application/application.js";
 import { TestApplicationDailyBudget, TestTenantDailyBudget } from "../flow/fixtures/budgets.js";
@@ -111,7 +111,7 @@ const SHOP_BUDGETS = [TestApplicationDailyBudget, TestTenantDailyBudget, ShopExe
 @Workflow({
   name: "shop-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(Order)
       .toAgent(Buyer)
@@ -137,7 +137,7 @@ export class ShopApplication {}
 @Workflow({
   name: "shop-limits-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(Order)
       .toAgent(Buyer)
@@ -163,7 +163,7 @@ export class ShopCatchingLimitsApplication {}
 @Workflow({
   name: "shop-uncaught-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(Order)
     .toAgent(Buyer)
     .toAgent(Checker)

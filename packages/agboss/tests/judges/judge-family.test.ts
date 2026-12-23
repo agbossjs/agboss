@@ -26,12 +26,14 @@ import {
   RetryAgent,
   ZeroRetryAgent,
 } from "./fixtures/judge-family.workflow.js";
+import { days } from "../../src/units/index.js";
 
 /** A workflow of one agent, to read what the rules say of it. */
 function workflowOf(agent: Class) {
   @Workflow({
     name: "one-agent-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(FamilyTaskStart).toAgent(agent).toFinish(FamilyReply)],
     defaults: { models: { maxTokens: 1000 }, router: { model: "typesafe/jev-1.13" } },

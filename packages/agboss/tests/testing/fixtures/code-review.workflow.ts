@@ -18,7 +18,7 @@ import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, days } from "../../../src/units/index.js";
 
 /** The coder's change. */
 export class CodeDto {
@@ -91,7 +91,7 @@ export class Unused {}
   name: "code-review-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskStart)
       .toAgent(Coder),

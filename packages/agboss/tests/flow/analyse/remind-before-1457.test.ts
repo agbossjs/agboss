@@ -12,7 +12,7 @@ import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { hours, seconds } from "../../../src/units/index.js";
+import { hours, seconds, days } from "../../../src/units/index.js";
 import { onStart } from "../fixtures/paths.js";
 
 /**
@@ -132,6 +132,7 @@ function warningsOf(remindBefore: number, how: "tool" | "step" | "two-tools"): r
     defaults: { models: { maxTokens: 1000 } },
     name: `remind-${n}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })

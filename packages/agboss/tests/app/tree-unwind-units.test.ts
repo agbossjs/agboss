@@ -1,10 +1,18 @@
 /** #1341b, #1356 (WP6, unwind shard): a stop's end undoes nothing; any other failure's end is what the root's unwind says. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
+import {
+  ExecutionPausedError,
+  ExecutionStoppedError,
+  isPause,
+} from "../../src/app/lease-stopped.js";
 import { undoneTreeEnd, unwindingDeps } from "../../src/app/tree-unwind.js";
+import { deferredCauseOf } from "../../src/app/deferred-end.js";
 
-const mocks = vi.hoisted(() => ({ unwoundTree: vi.fn() }));
-vi.mock("../../src/app/compensation/root-unwind.js", () => ({ unwoundTree: mocks.unwoundTree }));
+const mocks = vi.hoisted(() => ({ unwoundTree: vi.fn(), markDeferredEnd: vi.fn() }));
+vi.mock("../../src/app/compensation/root-unwind.js", () => ({
+  unwoundTree: mocks.unwoundTree,
+  markDeferredEnd: mocks.markDeferredEnd,
+}));
 
 const deps = { tag: "deps" } as never;
 const state = { tag: "state" } as never;
@@ -13,6 +21,8 @@ const lease = { tag: "lease" } as never;
 
 beforeEach(() => {
   mocks.unwoundTree.mockReset();
+  mocks.markDeferredEnd.mockReset();
+  mocks.markDeferredEnd.mockResolvedValue(undefined);
 });
 
 describe("undoneTreeEnd", () => {
@@ -84,5 +94,68 @@ describe("unwindingDeps", () => {
     expect(compensation.interrupted).toBe(interrupted);
     expect(await compensation.rootUnwind(failure)).toBe(failure);
     expect(mocks.unwoundTree).toHaveBeenCalledWith(own, state, { cause: failure, signal, lease });
+  });
+});
+
+describe("#1694: the root unwind of a holder a pause or a hold fenced", () => {
+  const own = { compensation: { timeout: 5 } } as never;
+  const rootUnwindOf = (isFenced?: () => Promise<boolean>) => {
+    const fenced = isFenced === undefined ? {} : { isFenced };
+    const at = { signal, lease, undo: {}, ...fenced };
+    const unwind = unwindingDeps(own, { threadId: "thread-1" } as never, at).compensation
+      ?.rootUnwind;
+    if (unwind === undefined) throw new Error("no root unwind");
+    return unwind;
+  };
+
+  it("#1694 undoes nothing under the fenced token: it marks the undo under way, then ends with the pause its rest defers to", async () => {
+    const failure = new Error("declined");
+    const order: string[] = [];
+    mocks.markDeferredEnd.mockImplementation(() => {
+      order.push("marked");
+      return Promise.resolve();
+    });
+
+    const end = await rootUnwindOf(() => {
+      order.push("asked");
+      return Promise.resolve(true);
+    })(failure);
+
+    expect(end).toBeInstanceOf(ExecutionPausedError);
+    expect(isPause(end)).toBe(true);
+    expect(end).toMatchObject({ message: 'thread "thread-1" was paused', cause: failure });
+    expect(deferredCauseOf(end)).toBe(failure);
+    expect(order).toEqual(["asked", "marked"]);
+    expect(mocks.markDeferredEnd).toHaveBeenCalledExactlyOnceWith(
+      own,
+      { threadId: "thread-1" },
+      failure,
+    );
+    expect(mocks.unwoundTree).not.toHaveBeenCalled();
+  });
+
+  it("#1694 a mark that cannot be written fails the unwind: nothing is deferred without its durable trace", async () => {
+    const down = new Error("store down");
+    mocks.markDeferredEnd.mockRejectedValue(down);
+
+    await expect(rootUnwindOf(() => Promise.resolve(true))(new Error("declined"))).rejects.toBe(
+      down,
+    );
+    expect(mocks.unwoundTree).not.toHaveBeenCalled();
+  });
+
+  it("#1694 a holder above the fence, or one never asked, undoes as before; a stop is not asked at all", async () => {
+    const failure = new Error("the pass failed");
+    mocks.unwoundTree.mockResolvedValue({ compensations: [], error: failure });
+
+    expect(await rootUnwindOf(() => Promise.resolve(false))(failure)).toBe(failure);
+    expect(await rootUnwindOf()(failure)).toBe(failure);
+    expect(mocks.unwoundTree).toHaveBeenCalledTimes(2);
+
+    const isFenced = vi.fn(() => Promise.resolve(true));
+    const stop = new ExecutionStoppedError({ mode: "immediate" } as never);
+    expect(await rootUnwindOf(isFenced)(stop)).toBe(stop);
+    expect(isFenced).not.toHaveBeenCalled();
+    expect(mocks.markDeferredEnd).not.toHaveBeenCalled();
   });
 });

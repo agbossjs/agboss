@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Budget, BudgetPeriod, BudgetScope, type BudgetHandler } from "../../src/budgets/budget.js";
-import { usd, type Usd } from "../../src/units/index.js";
+import { usd, type Usd, days } from "../../src/units/index.js";
 import { Application } from "../../src/application/application.js";
 import { applicationOf, type AssembledApplication } from "../../src/application/assemble.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
@@ -48,6 +48,7 @@ class HelpedFinish {}
   name: "help-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: { models: { temperature: 0, maxTokens: 4096 } },
   flow: [onStart(HelpStart).toAgent(SupportAgent).toFinish(HelpedFinish)],

@@ -26,3 +26,5 @@ packages/agboss/tests/errors/fixtures.ts
 packages/agboss/tests/flow/types/fixture-workflows.ts
 # the Wiki pages carried by a PR (#1026) keep the Wiki's own format
 wiki
+# byte-exact generated artifacts compared by tests/cli/observability-golden.test.ts (#1612)
+packages/agboss-cli/tests/cli/__file_snapshots__

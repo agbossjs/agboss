@@ -17,6 +17,7 @@ import { onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { DEFAULTS, MODEL_PROVIDERS } from "./judged.workflow.js";
 import { LocalModelProvider } from "../../models/providers.fixture.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #1290 — declarative model judges: empty classes with a `prompt` (a file next to this one, or
@@ -87,7 +88,7 @@ export class DeclaredFinish {}
 @Workflow({
   name: "declared-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(DeclaredStart)
     .toAgent(DeclaredWriter)
     .toFinish(DeclaredFinish)],
@@ -98,7 +99,7 @@ export class DeclaredDesk {}
 @Workflow({
   name: "two-judges-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(DeclaredStart)
     .toAgent(TwoJudgesWriter)
     .toFinish(DeclaredFinish)],

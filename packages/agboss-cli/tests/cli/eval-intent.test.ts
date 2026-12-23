@@ -235,6 +235,96 @@ describe.skipIf(!hasOpenSsh)(
       expect([outside.code, codeOf(outside)]).toEqual([2, "eval.intent-scope"]);
     }, 240_000);
 
+    it("#1589 AC1 AC2 AC5: an intent change covers only the nodes and the cases it names; its blast radius is returned", async () => {
+      const { dir, key, writeIntent, entriesOf, run } = project();
+      const alice = key("alice");
+      expect((await agboss(["signers", "init", "--key", alice, "--id", "alice"], dir)).code).toBe(
+        0,
+      );
+      expect((await run("v1", "eval", "approve", "--key", alice, "--reason", "first")).code).toBe(
+        0,
+      );
+      // the nodes of a workflow suite are the executable ones its start reaches, recorded on a case and on the suite's policy
+      const first = entriesOf();
+      expect(first.find((one) => one.itemId === LOOKS)).toMatchObject({ nodes: ["lookup-agent"] });
+      expect(first.find((one) => one.itemId === `suite-policy:${SUITE}`)).toMatchObject({
+        nodes: ["lookup-agent"],
+      });
+      const intentOf = (id: string, scope: string): string =>
+        `id: ${id}\nworkflow: lookup-workflow\nstatement: orders moved\nscope:\n  cohorts: [region:eu]\n${scope}`;
+      const file = (id: string): string =>
+        join(dir, "eval-suites", "intent-changes", "lookup-workflow", `${id}.intent.yaml`);
+      const sign = async (id: string, scope: string) => {
+        mkdirSync(join(dir, "eval-suites", "intent-changes", "lookup-workflow"), {
+          recursive: true,
+        });
+        writeFileSync(file(id), intentOf(id, scope));
+        return run(
+          "v2",
+          "eval",
+          "approve",
+          "--key",
+          alice,
+          "--item",
+          `intent-change:lookup-workflow/${id}`,
+        );
+      };
+      const rewrite = (id: string) =>
+        run(
+          "v2",
+          "eval",
+          "approve",
+          "--key",
+          alice,
+          "--item",
+          LOOKS,
+          "--intent",
+          `lookup-workflow/${id}`,
+          "--reason",
+          "r",
+        );
+      const messageOf = (call: AgbossCall): string =>
+        String((envelope(call).error as { message?: string } | undefined)?.message);
+
+      // another node: signed, but it covers the case of this node in no way
+      const node = await sign("other-node", "  nodes: [shipping-agent]\n");
+      expect(node.code).toBe(0);
+      const refusedNode = await rewrite("other-node");
+      expect([refusedNode.code, codeOf(refusedNode)]).toEqual([2, "eval.intent-scope"]);
+      expect(messageOf(refusedNode)).toContain("shipping-agent");
+      expect(messageOf(refusedNode)).toContain("lookup-agent");
+
+      // another case of the suite: the neighbour of the case it names
+      const neighbour = await sign("one-case", `  cases: [${SUITE}/guard-neighbour]\n`);
+      expect(neighbour.code).toBe(0);
+      const refusedCase = await rewrite("one-case");
+      expect([refusedCase.code, codeOf(refusedCase)]).toEqual([2, "eval.intent-scope"]);
+      expect(messageOf(refusedCase)).toContain(`case:${SUITE}/looks-up`);
+
+      // the node and the case it names: its blast radius is said before the key is touched and returned
+      const good = await sign(
+        "good",
+        `  nodes: [lookup-agent]\n  cases: [case:${SUITE}/looks-up]\n`,
+      );
+      expect(good.code).toBe(0);
+      expect(
+        (envelope(good).result as { intentBlastRadius: Record<string, unknown>[] })
+          .intentBlastRadius,
+      ).toEqual([
+        {
+          itemId: "intent-change:lookup-workflow/good",
+          workflow: "lookup-workflow",
+          cohorts: ["region:eu"],
+          nodes: ["lookup-agent"],
+          cases: [LOOKS],
+          matchedCaseIds: [LOOKS],
+        },
+      ]);
+      const signed = await rewrite("good");
+      expect(signed.code).toBe(0);
+      expect(entriesOf().at(-1)).toMatchObject({ itemId: LOOKS, changeKind: "semantic" });
+    }, 240_000);
+
     it("a signed intent change that covers the case signs the rewrite as semantic and records the cohorts; the invariant case is refused; the gate holds a hand-made structural line", async () => {
       const { dir, key, writeIntent, entriesOf, run } = project();
       const alice = key("alice");

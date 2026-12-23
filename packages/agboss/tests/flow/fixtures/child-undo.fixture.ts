@@ -27,7 +27,7 @@ import {
   TripSeatDto,
   TripSummaryDto,
 } from "./trip-undo-parts.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 export * from "./trip-undo-parts.js";
 
@@ -131,7 +131,7 @@ export class TripChildWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "trip-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TripChildWorkflowStart)
       .toAction(BookSeatAction)
@@ -155,7 +155,7 @@ export class RemoteTripWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "remote-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteTripWorkflowStart)
       .toAction(BookSeatAction)
@@ -178,7 +178,7 @@ export class MiddleTripWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "middle-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(MiddleTripWorkflowStart)
       .toWorkflow(TripChildWorkflow)
@@ -263,7 +263,7 @@ export class QuorumTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumTripWorkflowStart)
       .inParallel([toWorkflow(TripChildWorkflow), toAction(ReserveCarAction)])
@@ -283,7 +283,7 @@ export class RefusedTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "refused-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefusedTripWorkflowStart)
       .inParallel([toWorkflow(TripChildWorkflow), toAction(ReserveCarAction)])
@@ -303,7 +303,7 @@ export class CommitTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "commit-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CommitTripWorkflowStart)
       .toWorkflow(TripChildWorkflow)
@@ -319,7 +319,7 @@ export class ChargedTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "charged-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChargedTripWorkflowStart)
       .toWorkflow(TripChildWorkflow)
@@ -338,7 +338,7 @@ export class DeclinedTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "declined-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DeclinedTripWorkflowStart)
       .toWorkflow(TripChildWorkflow)
@@ -357,7 +357,7 @@ export class NestedQuorumTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "nested-quorum-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(NestedQuorumTripWorkflowStart)
       .inParallel([toWorkflow(MiddleTripWorkflow), toAction(ReserveCarAction)])
@@ -377,7 +377,7 @@ export class NestedChargedTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "nested-charged-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(NestedChargedTripWorkflowStart)
       .toWorkflow(MiddleTripWorkflow)
@@ -395,7 +395,7 @@ export class RemoteQuorumTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "remote-quorum-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteQuorumTripWorkflowStart)
       .inParallel([toWorkflow(RemoteTripWorkflow), toAction(ReserveCarAction)])
@@ -415,7 +415,7 @@ export class RemoteChargedTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "remote-charged-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteChargedTripWorkflowStart)
       .toWorkflow(RemoteTripWorkflow)

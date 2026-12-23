@@ -22,7 +22,7 @@ import { McpTransport } from "../../src/config/mcp-server-config.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { Application } from "../../src/application/application.js";
 import { testWith } from "../../src/testing/index.js";
-import { hours } from "../../src/units/index.js";
+import { hours, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { seconds } from "../../src/units/index.js";
@@ -189,6 +189,7 @@ class GuardedFinish {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "guarded-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(GuardedStart).toAction(GuardedWriteAction).toFinish(GuardedFinish),

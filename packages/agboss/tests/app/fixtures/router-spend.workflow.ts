@@ -11,7 +11,7 @@ import {
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import { DecidedBy, Router } from "../../../src/flow/decorators/router.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, days } from "../../../src/units/index.js";
 import { onStart, toAction, toFinish } from "../../flow/fixtures/paths.js";
 import { RecordingLogger } from "../../helpers/log.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
@@ -64,7 +64,7 @@ export class OrderRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "routed-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RoutedChargeWorkflowStart)
       .toRouter(OrderRouter)

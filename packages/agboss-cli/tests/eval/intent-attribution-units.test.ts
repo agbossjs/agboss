@@ -393,6 +393,7 @@ describe("the attribution of each failed approved case", () => {
         statuses.map((one) => [one.itemId, { itemId: one.itemId, hash: "h", parts: {} }]),
       ),
       cohorts: new Map(Object.entries(cohorts)),
+      nodes: new Map(),
       intentFiles: { intents: new Map() },
       root: "/p",
       projectPolicy: "p",
@@ -416,6 +417,7 @@ describe("the attribution of each failed approved case", () => {
       drift: "drift-kind",
       expectation: ExpectationChange.Unchanged,
       cohorts: ["region:eu"],
+      itemId: "case:s/a",
       drafts: [],
     });
     expect(mocks.driftOfFailed).toHaveBeenCalledWith(expect.anything(), "a", true, [
@@ -549,6 +551,7 @@ describe("the run with each failed approved case's attribution", () => {
       ],
       surfaces: new Map([["case:s/a", { parts: {} }]]),
       cohorts: new Map(),
+      nodes: new Map(),
       intentFiles: { intents: new Map() },
       trust: { paths: { ledger: "/p/l" } },
       root: "/p",

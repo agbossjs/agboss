@@ -5,6 +5,7 @@ import {
 } from "../flow/runtime/model-component-keys.js";
 import type { ComponentRecord } from "../flow/runtime/records.js";
 import { CassetteChange } from "./errors.js";
+import type { FeatureSource } from "./vcr-feature-check.js";
 import type { Interaction } from "./vcr-file.js";
 
 /**
@@ -27,6 +28,8 @@ export interface CassetteHashes {
   of(key: string): ComponentHashes;
   /** Whether the application has the component (agents and model routers only are known). */
   knows(component: string): boolean;
+  /** The components the application has, by name. */
+  names(): readonly string[];
 }
 
 /** The component of a script key: what follows its kind (`agent:support-agent` → `support-agent`). */
@@ -36,7 +39,7 @@ export const componentOfKey = (key: string): string => {
 };
 
 /** What a cassette's hashes are read from: one workflow's nodes and its other model components. */
-export type CassetteHashSource = JoinKeySource & ModelComponentSource;
+export type CassetteHashSource = JoinKeySource & ModelComponentSource & FeatureSource;
 
 /** Every record of a workflow that has a hash: its nodes', then its other model components'. */
 const recordsOf = (workflow: CassetteHashSource): [string, ComponentRecord][] => [
@@ -63,6 +66,7 @@ export function cassetteHashesOf(workflows: readonly CassetteHashSource[]): Cass
   return {
     of: (key) => known.get(componentOfKey(key)) ?? { component: componentOfKey(key) },
     knows: (component) => known.has(component),
+    names: () => [...known.keys()].sort(),
   };
 }
 
@@ -70,6 +74,7 @@ export function cassetteHashesOf(workflows: readonly CassetteHashSource[]): Cass
 export const NO_HASHES: CassetteHashes = {
   of: (key) => ({ component: componentOfKey(key) }),
   knows: () => false,
+  names: () => [],
 };
 
 /**

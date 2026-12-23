@@ -30,6 +30,7 @@ import { LocalModelProvider } from "../../models/providers.fixture.js";
 import { onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { DEFAULTS, MODEL_PROVIDERS } from "./judged.workflow.js";
+import { days } from "../../../src/units/index.js";
 
 /** The refund policy, its passages told apart by `id`. */
 @Rag({ name: "policies", description: "The refund policy", scope: RagScope.Tenant, topK: 2 })
@@ -112,7 +113,7 @@ export class RefundFinish {}
 @Workflow({
   name: "refund-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundStart)
       .toAgent(RefundAgent)

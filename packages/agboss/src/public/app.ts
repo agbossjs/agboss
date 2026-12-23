@@ -5,7 +5,7 @@
  */
 export type { CreateAppOptions } from "../app/create-app-options.js";
 export type { TraceLinkContext, TracingAdapter } from "../tracing/types.js";
-export { StreamDiscardReason, StreamEventKind } from "../run/types.js";
+export { StreamDiscardReason, StreamEventKind, type AgentExecutionOutput } from "../run/types.js";
 export { Application, type ApplicationOptions } from "../application/application.js";
 export { createApp } from "../application/create-app.js";
 export type { ApplicationClass, WorkflowIsNotAnApplication } from "../application/types.js";
@@ -104,18 +104,10 @@ export {
   type IncompatibleResumePolicy,
   type ResumeVersions,
 } from "../run/resume-guard.js";
-export { agbossTenantContext } from "../app/tenant-args.js";
-export type {
-  HasTenantContext,
-  TenantContextBranded,
-  TenantIdOption,
-  TenantListArgs,
-  TenantListScope,
-  TenantPointArgs,
-  TenantRequestArgs,
-} from "../app/tenant-args.js";
+export * from "../app/tenant-args.js";
 export type { Page, PageQuery } from "../app/page.js";
 export type * from "../app/execution-output.js";
+export type * from "../app/simulate-types.js";
 export {
   ExecutionStatus,
   type App,
@@ -146,6 +138,7 @@ export {
   type OwnerResumeOptions,
 } from "../app/types.js";
 export type { ExecutionId } from "../core/run-context.js";
+export type { OperatorCommands, WatchCommands, WatchExecutionOptions } from "../app/watch-types.js";
 export {
   ExecutionContext,
   type ComponentDescriptor,
@@ -164,8 +157,8 @@ export type {
   TenantValues,
 } from "../flow/context/context-values.js";
 export { loadWorkflowClass } from "../loader/load-workflow.js";
-export type { AgentExecutionOutput } from "../run/types.js";
 export type { UsageRecord } from "../finops/usage.js";
+export type { Decided, DecisionRecord, FeatureAnswerRecord } from "../finops/feature-answer.js";
 
 export type { AgentsConfig, AgentsConfigOf, CompactionSettings } from "../config/types.js";
 export {
@@ -196,8 +189,11 @@ export {
   type TypedToolCall,
   type UncheckedToolCall,
 } from "../flow/runtime/tool-calls.js";
+export { ActionCallStatus, type ActionCallRecord } from "../flow/runtime/action-calls.js";
+export { A2ACallOperation, A2ACallStatus, type A2ACallRecord } from "../flow/runtime/a2a-calls.js";
 export type {
   ExecutionStepRecord,
   GuardrailDecisionRecord,
   JudgeVerdictRecord,
+  MediaSentRecord,
 } from "../flow/runtime/step-records.js";

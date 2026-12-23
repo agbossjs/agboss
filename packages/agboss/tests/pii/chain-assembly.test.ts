@@ -32,6 +32,7 @@ import { onStart, toWorkflow } from "../helpers/flow.js";
 import { ChainApplication, ChildSecretPiiPolicy, RootSecretPiiPolicy } from "./chain.fixture.js";
 import { ContactPiiPolicy, GovernmentPiiPolicy } from "./pii.fixture.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 @PiiPolicy({
   name: "email-kind-chain-pii-policy",
@@ -131,6 +132,7 @@ class ConflictAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "cc-child-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ConflictChildStart).toAgent(ConflictAgent).toFinish(ConflictChildFinish)],
   piiPolicies: [EmailKindPiiPolicy],
@@ -159,6 +161,7 @@ class ConflictSummaryAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "cc-root-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ConflictRootStart)

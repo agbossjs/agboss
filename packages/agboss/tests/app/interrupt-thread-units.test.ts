@@ -68,6 +68,11 @@ function partsOf(options: Options = {}) {
     abort: vi.fn(() => options.running ?? false),
   };
   const known = vi.fn(() => Promise.resolve());
+  // the durable root queue (#1614) holds nothing here: no root waits to be withdrawn
+  const rootQueue = {
+    withdrawQueuedByThread: vi.fn(() => Promise.resolve([])),
+    findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
+  };
   const paused = { drop: vi.fn(() => Promise.resolve()) };
   const mask = vi.fn((text: unknown) => Promise.resolve(`<${String(text)}>`));
   const deps = {
@@ -95,9 +100,10 @@ function partsOf(options: Options = {}) {
     clock: { now: () => new Date("2026-11-20T10:00:00.000Z") },
     admit: vi.fn(async (request: unknown, checks: () => Promise<unknown>) => {
       requests.push(request);
-      await checks();
+      return checks();
     }),
     known,
+    rootQueue,
   } as never;
   return { parts, requests, leases, trees, turns, live, known, deps, moves, mask, paused };
 }

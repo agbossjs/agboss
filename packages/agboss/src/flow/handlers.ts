@@ -19,6 +19,8 @@ export type ActionResult<TOutput> = [TOutput] extends [NoOutput]
  */
 export interface ActionHandler<TSelf> {
   readonly execute: (input: InputOf<TSelf>) => ActionResult<OutputOf<TSelf>>;
+  /** What a dry run (#1620) answers instead of `execute`: reads only, the output of the action. */
+  readonly simulate?: (input: InputOf<TSelf>) => ActionResult<OutputOf<TSelf>>;
 }
 
 /**

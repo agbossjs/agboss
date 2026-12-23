@@ -10,6 +10,7 @@ import type { ComponentRecord } from "../flow/runtime/records.js";
 import type { PendingPause } from "../pause/index.js";
 import type { Compacted } from "../run/compaction.js";
 import type { ExecutionStatus } from "./types.js";
+import type { SimulationReport } from "./simulate-types.js";
 
 /** What every outcome of an execution carries, whatever its status. */
 export interface ExecutionOutputBase {
@@ -65,6 +66,8 @@ export interface ExecutionOutputBase {
   readonly traceUrl?: string;
   /** The full execution record, with `app.execute(…, { includeRecord: true })`. */
   readonly record?: ExecutionRecord;
+  /** What a dry run intercepted instead of writing (#1620): only with `dryRun` / `app.simulate`. */
+  readonly simulation?: SimulationReport;
 }
 
 /** The execution reached a workflow finish: `output` is the finish's output DTO, the business result only. */

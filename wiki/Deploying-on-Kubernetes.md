@@ -149,6 +149,18 @@ One recorded run (2026-11-04, the node capped at 3 CPU / 4 GB, `@agboss/core` `0
 The node stayed under 16 % of its CPU and 1.5 GiB with four workers. The blueprint's README has
 the run step by step.
 
+## Monitoring: generated rules and dashboard (#1612)
+
+`agboss observability generate --out-dir ops/observability` writes an OpenTelemetry Collector configuration (OTLP in,
+the AGBoss metrics only, a Prometheus endpoint out), Prometheus recording and alerting rules and a Grafana dashboard,
+tailored to the application's workflows, providers, knowledge bases and channels. Commit them and run
+`agboss observability check --dir ops/observability` in CI: it fails when a workflow, a provider or a metric changed
+without regenerating, and when a rule sums an `agboss_cluster_*` gauge — those are read from the shared store and are
+the same on every replica, so `sum` multiplies them by the replica count (use `max`). The alerts cover an
+unattested build, a held execution older than 15 minutes, dead pause notices, an open circuit breaker, store call
+timeouts, unknown model costs, failing workflows, soft-limit breaches, failing channel polls and the model spend rate.
+See [Metrics](Metrics) and [CLI](CLI#observability-1612).
+
 ## Recommended production settings
 
 | Setting | Value | Why |
@@ -166,6 +178,24 @@ the run step by step.
 | `retention.auditLog` | 24 h (the default) | the audit log an operator and a verification read |
 | `retention.executionRecords` | set, when anyone reads the history | `agboss executions export` |
 | Scale-in | stabilization 300 s, one pod per minute | a lull does not kill pods about to get work |
+
+### An ingress and a worker Deployment (#1614)
+
+One build can run as two Deployments by the instance's **execution role** ([Several instances](Several-instances#roles-and-the-root-queue-1614),
+[ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)): the same image, `createApp(App, { role })` read from an environment variable.
+
+| Deployment | Role | Scales on | Does |
+| --- | --- | --- | --- |
+| `ingress` (or a request-billed service) | `ExecutionRole.Ingress` | requests (HPA on CPU, or to zero) | `app.enqueue` / `app.enqueueResume` answer in milliseconds; no lease, no loop, no liveness row |
+| `api` (optional) | `ExecutionRole.Api` | requests | foreground `app.execute` / `app.resume`; no background claim, sweep or timer |
+| `worker` | `ExecutionRole.Worker` | `max(agboss_cluster_roots_queued)` + [the demand](Autoscaling) | claims queued children, then queued roots; the sweep; the pause timers |
+
+All of them share the same `@DatabaseStorage` (the queue, the leases and the records are in it: PostgreSQL, not a file). An ingress that is
+frozen between requests loses nothing: the root is in the database before the request is answered. Probe the ingress with
+`app.checkLiveness()` as any pod: it reports `Healthy` without `recovery-loop` and `pause-timers`. The worker's liveness window stays above a
+takeover (R4). The same shape works on Cloud Run (the ingress as a request-billed service, the worker as an instance-billed one with a
+minimum of one instance, or scaled on the queue gauges) and for a Lambda or Cloud Run function that is only a thin front calling
+`app.enqueue`: see [below](#not-the-runtime-aws-lambda-cloud-functions).
 
 ## Kubernetes-like platforms
 
@@ -283,8 +313,9 @@ environment is frozen") and its invocation is bounded (Lambda: at most 900 s; Cl
 [Lambda timeout](https://docs.aws.amazon.com/lambda/latest/dg/configuration-timeout.html),
 [Cloud Run functions quotas](https://docs.cloud.google.com/functions/quotas)). Nothing renews a
 lease between invocations, nothing sweeps, nothing claims queued children (R1): a tree started there
-is a frozen pod by design. A function works only as a thin front: it starts an execution on a
-worker's API (or writes a request the workers read) and returns. P1–P5 then hold on the workers;
+is a frozen pod by design. A function works only as a thin front: an `ExecutionRole.Ingress` instance
+calls `app.enqueue` (#1614), which writes the root into the database and returns, or it starts an
+execution on a worker's API and returns. P1–P5 then hold on the workers;
 none of them is a property of the function.
 
 ## Known limitations
@@ -342,6 +373,10 @@ kubectl apply -f deployment.yaml   # the new image, replicas: N
 
 With Helm, run the Job as a release of its own (or a pipeline step) between a scale-to-zero and the
 chart's upgrade; with Argo CD, a sync wave that sets the replicas to zero before the migration Job.
+`agboss db check --online-only` (#1624) is the hook's gate: it exits 0 when every pending step is `online-safe` — the previous
+build can run beside the migration — and 6 (`db.stop-required`) when one needs the instances stopped, so the pipeline picks
+stop → migrate → deploy or a rolling upgrade from the schema itself; `agboss db status --json` lists the steps and their safety,
+and `agboss db migrate` is the Job's command (`agboss migrate db` still works, with a deprecation warning).
 A `pre-upgrade` / `PreSync` hook stays right for an upgrade that changes no schema: `migrate` prints
 `nothing to apply` and exits 0. What `migrate` can check is the leases of running executions (it refuses with
 `StoreError.LiveLeases` — thrown by the store package as `PostgresLiveLeasesError` / `MongoLiveLeasesError`; `--allow-live-leases` overrides); an idle

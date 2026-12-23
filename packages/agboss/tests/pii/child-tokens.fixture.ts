@@ -23,7 +23,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent, toWorkflow } from "../helpers/flow.js";
 import { ContactPiiPolicy, Outbox, SendEmail } from "./pii.fixture.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { usd, seconds } from "../../src/units/index.js";
+import { usd, seconds, days } from "../../src/units/index.js";
 
 const defaults = {
   actions: { timeout: seconds(30) },
@@ -163,6 +163,7 @@ export class NotifyFinish {}
 @Workflow({
   name: "notify-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(NotifyStart).toAgent(NotifierAgent).toFinish(NotifyFinish)],
   defaults,
@@ -186,6 +187,7 @@ export class FailingNotifyFinish {}
 @Workflow({
   name: "failing-notify-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(FailingNotifyStart)
@@ -215,6 +217,7 @@ export class HandoverFinish {}
 @Workflow({
   name: "handover-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(HandoverStart)
@@ -253,6 +256,7 @@ export class FailedHandoverRecoveredFinish {}
 @Workflow({
   name: "failed-handover-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(FailedHandoverStart)
@@ -289,6 +293,7 @@ export class FailedListRecoveredFinish {}
 @Workflow({
   name: "failed-list-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(FailedListStart)

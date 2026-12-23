@@ -1,3 +1,5 @@
+import { PayloadCodec } from "../storage/payload-codec.js";
+import { CompressingCheckpointSaver } from "../app/compressing-checkpointer.js";
 import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ApplicationPiiKey } from "./application-pii.js";
@@ -14,15 +16,27 @@ export function sealedInfrastructureOf(
   piiKey: ApplicationPiiKey,
   assembled: AssembledApplication,
 ): Infrastructure {
-  return piiKey.isInstanceKey || assembled.storage?.database?.meta.piiSecret === undefined
-    ? infrastructure
-    : {
-        ...infrastructure,
-        checkpointer: new SealingCheckpointSaver(infrastructure.checkpointer, {
-          key: piiKey.key,
-          previousKey: piiKey.previousKey,
-        }),
-        // an operator's directive on the fence row is sealed with the same keys (#1529)
-        steerSeal: { key: piiKey.key, previousKey: piiKey.previousKey },
-      };
+  const meta = assembled.storage?.database?.meta;
+  const { compression, additionalDecoders, unknownCodecWait } = meta ?? {};
+  const codec = new PayloadCodec(compression, additionalDecoders, unknownCodecWait);
+  if (piiKey.isInstanceKey || meta?.piiSecret === undefined)
+    // no seal: a value is compressed by a wrapper of its own (#1661), which reads every built-in codec even when
+    // nothing is compressed any more, so compression turned off strands no checkpoint an earlier configuration compressed
+    return {
+      ...infrastructure,
+      checkpointer: new CompressingCheckpointSaver(infrastructure.checkpointer, codec),
+      payloadCodec: codec,
+    };
+  return {
+    ...infrastructure,
+    checkpointer: new SealingCheckpointSaver(
+      infrastructure.checkpointer,
+      { key: piiKey.key, previousKey: piiKey.previousKey },
+      codec,
+    ),
+    // an operator's directive on the fence row is sealed with the same keys (#1529)
+    steerSeal: { key: piiKey.key, previousKey: piiKey.previousKey },
+    // the root queue's payloads are compressed before they are sealed, and read with every decoder (#1689)
+    payloadCodec: codec,
+  };
 }

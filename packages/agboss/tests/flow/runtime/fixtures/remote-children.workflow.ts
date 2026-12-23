@@ -15,7 +15,7 @@ import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { onStart, toFinish, toAction, toWorkflow } from "../../../helpers/flow.js";
 import { ItemDto, ItemFailedError, ItemResultDto, SummaryDto } from "./fan-out.workflow.js";
-import { hours } from "../../../../src/units/index.js";
+import { hours, days } from "../../../../src/units/index.js";
 
 /**
  * #333 PR 2 — children on any instance (`placement: ChildPlacement.AnyWorker`): a code child
@@ -144,7 +144,7 @@ export class RemoteItemCheckedWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "remote-item-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteItemWorkflowStart)
       .toAction(RemoteCheckAction)
@@ -211,7 +211,7 @@ export class RemoteChecksFailedWorkflowFinish {}
 @Workflow({
   name: "remote-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteItemsWorkflowStart)
       .forEachItem(toWorkflow(RemoteItemWorkflow), { takeFirst: 10, maxConcurrency: 6 })
@@ -245,7 +245,7 @@ export class RemoteOneCheckedWorkflowFinish {}
 @Workflow({
   name: "remote-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteOneWorkflowStart)
       .toWorkflow(RemoteItemWorkflow)

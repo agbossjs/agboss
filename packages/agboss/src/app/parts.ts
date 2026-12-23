@@ -35,7 +35,7 @@ import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { ReplyReaderParts } from "../channels/reply-reader.js";
 import type { Class } from "../components/injection.js";
 import { decisionServiceOf } from "../components/decision-target.js";
-import { embeddingServicesOf } from "../components/embeddings.js";
+import { embeddingServicesOf, heldOutsidePolicies } from "../components/embeddings.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 
 /** The lookup's miss: only this is "no such tool" — any other `ConfigError.Component` is a real failure (#1413 M4). */
@@ -85,7 +85,8 @@ export const servicesFor = (
   ...(clock === undefined ? {} : { clock }),
   router: (name) => defaultRouterOf(name, bundle.config, gateway),
   decide: decisionServiceOf(bundle, gateway),
-  ...embeddingServicesOf(bundle.modelProviders, gateway, pricing),
+  // #1713: an embedding with no reading takes the application's policies, which `piiFor` gives later
+  ...embeddingServicesOf(bundle.modelProviders, gateway, pricing, heldOutsidePolicies(bundle.pii)),
   contexts,
   container,
   rerankModel: rerankerBindingOf(bundle.config, gateway, pricing),
@@ -111,13 +112,13 @@ export const judgesFor = (
   return judges === undefined ? {} : { judges };
 };
 
-/** The pause seam (#267 S35): the app's checkpointer, its record of every pause and its notices. */
+/** The pause seam (#267 S35): the app's checkpointer, its record of every pause, its notices, its history (#1571). */
 export const pauseFor = (
   checkpointer: BaseCheckpointSaver,
   pauses: PausedExecutionRepository,
-  answers: PauseAnswerLog,
+  answers: PauseAnswerLog & NonNullable<PauseSeam["history"]>,
   notices?: PauseNotices,
-): PauseSeam => ({ checkpointer, pauses, answers, ...(notices === undefined ? {} : { notices }) });
+): PauseSeam => ({ checkpointer, pauses, answers, history: answers, ...(notices && { notices }) });
 
 /**
  * The workflow's guardrails (#120): each on its own model or `defaults.guardrail.model` (resolved at
@@ -193,6 +194,7 @@ export const flowFor = (
   | "arbiters"
   | "branchErrors"
   | "branchScheduler"
+  | "askMissingInput"
 > => {
   const routerDeps = {
     gateway,
@@ -201,6 +203,7 @@ export const flowFor = (
   };
   return {
     graph: bundle.graph,
+    askMissingInput: bundle.askMissingInput,
     maxSteps: bundle.maxSteps,
     executionLimitsOf: (bundle.componentOptions ?? ComponentOptions.none).executionLimitsOf,
     routers: bundle.routers,

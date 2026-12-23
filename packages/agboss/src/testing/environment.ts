@@ -1,4 +1,5 @@
 import type { TenantValues } from "../flow/context/context-values.js";
+import { hooked, type EnvironmentHooks } from "./environment-hooks.js";
 import type { ExecutionLeaseGate } from "../application/lease-gate.js";
 import type { BuildOptions } from "../app/app-deps.js";
 import type { ExecutionOutput } from "../app/types.js";
@@ -15,12 +16,12 @@ import type { NetworkPolicy } from "./network-guard.js";
 import { SkewedClock } from "./clock-skew.js";
 import { onlyWorkflows } from "./only-workflows.js";
 import { branchSchedulerOf } from "./branch-scheduler.js";
-import { testInstancesOf, type TestInstanceOptions } from "./instances.js";
+import { runtimeOptionsOf, testInstancesOf, type TestInstanceOptions } from "./instances.js";
 import { StoreClock, StoreTimeSource, type Clock } from "../infrastructure/clock.js";
 import type { Milliseconds } from "../units/index.js";
 import { SequentialIdGenerator } from "./id-generator.js";
 import { TestSetupError } from "./errors.js";
-import { McpStubs, stubbedMcpConnect, type McpStub } from "./mcp-stubs.js";
+import { McpStubs, realServers, stubbedMcpConnect, type McpStub } from "./mcp-stubs.js";
 import { ScriptBook, type ModelScript } from "./script-book.js";
 import type { ModelTarget } from "./scripted-gateway.js";
 import { ModelTargets, scriptKeyOf } from "./model-targets.js";
@@ -32,7 +33,8 @@ import { gatewaySeamOf } from "./gateway-seam.js";
 import type { VcrConfig } from "./vcr.js";
 import { networkPolicyOf, vcrEnvOf } from "./vcr-recording.js";
 import { testKeyedProcessEnvOf, testPiiKeyOf } from "./pii-parts.js";
-import { bindingsOf } from "./services.js";
+import { ChannelSimulator } from "./channel-simulator.js";
+import { channelBindingsOf } from "./channel-simulator-wiring.js";
 import type { TestConcurrency } from "./concurrency/test-concurrency.js";
 import type { ProfileSelection } from "../config/profile-names.js";
 import { TEST_IDEMPOTENCY_KEYS } from "../application/idempotency-key.js";
@@ -90,6 +92,13 @@ export interface TestWithOptions extends TestWithSeams {
    */
   readonly services?: readonly ServiceEntry[];
   /**
+   * The application's `@Channel` classes run in memory at `$0` (#1622): `true` simulates every one, a list only the
+   * channel classes (or pause targets) in it. Each keeps its `@Channel` metadata and loses its `deps`, so a vendor
+   * client is never built; the pause engine, calendars, interpreters and `permitAnswer` stay real. Read the cards and
+   * drive them with the `channelSimulator` fixture. Left out: every channel is the application's own.
+   */
+  readonly simulateChannels?: boolean | readonly Class[];
+  /**
    * The workflows the test runs (#996, #1328): `only: [CreditWorkflow]` assembles the application with
    * these workflows and the child workflows they launch — a large application's siblings stay out of
    * the test (their models, tools and stores are never built). A class that is not a workflow of the
@@ -108,21 +117,6 @@ export interface TestWithOptions extends TestWithSeams {
 /** The process env as the tests see it: a copy, so no test writes through to the process. (Tests never export traces: tracing is on only with a `tracerProvider`.) */
 const testEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
 
-/** The names of the MCP servers kept real; anything else in `real` is a setup error. */
-function realServers(servers: ReadonlyMap<Class, string>, real: readonly Class[]): Set<string> {
-  return new Set(
-    real.map((cls) => {
-      const name = servers.get(cls);
-      if (name === undefined) {
-        throw new TestSetupError({
-          message: `real: [${cls.name}] — not an MCP server of this application`,
-        });
-      }
-      return name;
-    }),
-  );
-}
-
 /**
  * Everything one test owns: scripts, mocks, MCP stubs, a controllable clock and deterministic ids —
  * and the application's infrastructure (the implementations it lists, else the in-memory
@@ -139,6 +133,8 @@ export class TestEnvironment {
   readonly database = new InMemoryDatabase();
   /** `mockService`, `mockTool`, `mockAction`: what the test replaces or watches. */
   readonly mocks: TestMocks;
+  /** The channel simulator of the test (#1622): what `channelSimulator` hands out. */
+  readonly channelSimulator: ChannelSimulator;
   /** The tenant of the test (`testWith(App, { tenant })`), when it names one. */
   readonly tenant: TenantValues | undefined;
   /** The execution values of the test (`testWith(App, { execution })`), when it names them. */
@@ -166,6 +162,7 @@ export class TestEnvironment {
     readonly assembled: AssembledApplication,
     options: TestWithOptions,
     processEnv: NodeJS.ProcessEnv,
+    private readonly hooks: EnvironmentHooks = {},
   ) {
     this.tenant = options.tenant;
     this.execution = options.execution;
@@ -175,7 +172,8 @@ export class TestEnvironment {
     this.#nodes = workflows.flatMap((workflow) => [...workflow.graph.nodes.values()]);
     this.#used = usedComponentsOf(assembled);
     this.#targets = new ModelTargets(assembled, this.#nodes);
-    const bindings = bindingsOf(options.services);
+    this.channelSimulator = new ChannelSimulator(this.clock);
+    const bindings = channelBindingsOf(options, assembled, this.channelSimulator);
     this.mocks = new TestMocks(this.book, this.#nodes, this.#used, bindings.values);
     for (const node of this.#nodes) {
       const key = scriptKeyOf(node);
@@ -192,7 +190,7 @@ export class TestEnvironment {
       ...gatewaySeamOf(workflows, options.vcr, this, processEnv),
       ...tracingOf(options),
       connectMcp: stubbedMcpConnect(this.mcp, labels, real),
-      container: { ...this.mocks.container, replacements: bindings.replacements },
+      container: { ...hooked(this.mocks.container, hooks), replacements: bindings.replacements },
       ...branchSchedulerOf(options.concurrency, this.book),
     };
   }
@@ -202,12 +200,16 @@ export class TestEnvironment {
    * every assembly error fails the test before it runs — a PII key's missing variable excepted,
    * which gets the test key (#778).
    */
-  static async of(application: Class, options: TestWithOptions = {}): Promise<TestEnvironment> {
+  static async of(
+    application: Class,
+    options: TestWithOptions = {},
+    hooks: EnvironmentHooks = {},
+  ): Promise<TestEnvironment> {
     const assembled = await applicationOf(application, assemblyOf(options), "testWith");
     const restricted =
       options.only === undefined ? assembled : onlyWorkflows(assembled, options.only);
     const env = vcrEnvOf(options.vcr, testEnv());
-    return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, env));
+    return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, env), hooks);
   }
 
   /**
@@ -232,7 +234,7 @@ export class TestEnvironment {
           : { piiTestKey: this.#piiTestKey }),
         // #825: a key field with no value in the test's environment gets the test's keys
         idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS,
-        observers: [this.mocks.actions],
+        observers: [this.mocks.actions, ...(this.hooks.observers ?? [])],
         ...(leaseGate === undefined ? {} : { leaseGate }),
       };
       const built = await buildApplication(this.assembled, this.#optionsOf(index), seams);
@@ -244,10 +246,9 @@ export class TestEnvironment {
     return building;
   }
 
-  /** The build options of the instance built `index`-th: its meter provider (#485), if any. */
+  /** The build options of the instance built `index`-th: its meter provider (#485) and role (#1614), if any. */
   #optionsOf(index: number): BuildOptions {
-    const meterProvider = this.#instances[index]?.meterProvider;
-    return meterProvider === undefined ? this.#options : { ...this.#options, meterProvider };
+    return { ...this.#options, ...runtimeOptionsOf(this.#instances[index]) };
   }
 
   /** The clock of the instance built `index`-th: the test's, skewed as its `clockSkew` says (#533). */

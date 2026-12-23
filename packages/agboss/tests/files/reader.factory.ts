@@ -1,4 +1,4 @@
-import { hours, Ttl } from "../../src/units/index.js";
+import { hours, Ttl, days } from "../../src/units/index.js";
 import { Window5Memory } from "../helpers/window-memory.js";
 /**
  * #899: a reader application on demand — an agent with the files setting a test gives it, a tool that
@@ -111,6 +111,8 @@ export interface ReaderOptions {
   readonly executionContext?: ExecutionContextClass;
   /** The agent answers in this DTO (and the workflow finishes with it). */
   readonly output?: DtoClass;
+  /** The application's `@DatabaseStorage` class (its secrets, its driver). */
+  readonly storage?: Class;
 }
 
 /** A reader application with its start and its agent. */
@@ -177,6 +179,7 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
     name: `reader-${suffix}-workflow`,
     modelProvider: TestModelProvider,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     memory: Window5Memory,
     filePolicy: ReaderFilePolicy,
@@ -200,6 +203,7 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
       ? {}
       : { executionContext: options.executionContext }),
     budgets: TEST_BUDGETS,
+    ...(options.storage === undefined ? {} : { storage: options.storage }),
   })
   class ReaderApplication {}
 

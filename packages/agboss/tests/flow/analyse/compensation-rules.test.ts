@@ -14,7 +14,7 @@ import {
 import { onStart } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #339 AC1 — `@Action({ timeout: 30000, compensateWith, committedBy })` name `@Action` classes; an action does not
@@ -110,6 +110,7 @@ class CommitOnlyAction extends UndecoratedUndo {}
 @Workflow({
   name: "broken-undo-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(TripWorkflowStart)

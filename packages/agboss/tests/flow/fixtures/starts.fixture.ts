@@ -9,6 +9,7 @@ import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "./budgets.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /** #270 AC20 / AC21 — a start's input as a map of fields and as a list. */
 
@@ -74,7 +75,7 @@ export const startsPaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "company-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: startsPaths,
 })
 export class CompanyCheckWorkflow {}

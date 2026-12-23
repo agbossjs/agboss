@@ -14,6 +14,27 @@ token map is kept in the execution's checkpoint). A `block` rule fails the execu
 with `PiiError.Refused` (`kind`, `refusal`) when the value comes in or is in an answer, and rejects
 only the call when it is in tool arguments or a tool result.
 
+A model the framework calls on an agent's behalf reads through that agent's policies too (#708):
+its knowledge base's reranker, its judges' and its arbiters' models, and a `DecisionModel` a tool
+of the agent asks (#1707). A tool's decision is read as a judge's: the request serialised, every
+string of its state and its questions masked (a png, jpeg or webp image as it is, any other media
+refused, #1703), and exactly that copy sent; a detector that fails or times out refuses the call
+(`PiiError.DetectionFailed`), never sends it unmasked. Keys are never masked: a key the policies
+would change (at any depth, a question id or a choice's option too) refuses the call
+(`PiiError.Refused`), and an image's `detail` other than `auto`, `low` or `high` is refused as an
+unknown shape.
+
+What `Embeddings.embed` sends reads through the same policies (#1713): those of the agent whose tool embeds,
+or, for an `@Action`, its undo, or a service either calls, the workflow's with the application's (an
+action belongs to no agent). Every value is its kind's placeholder (`<email>`), never a run's token, so the
+same text masks to the same input in every run and on every instance: what one run indexes, a later run's
+query finds. A detector that fails or times out refuses the call, a block rule refuses it with
+`PiiError.Refused`; nothing is embedded unmasked. An agent opts out with `excludePiiPolicies` only. An
+action's `DecisionModel` reads as a tool's does, through the workflow's and the application's policies. An
+undo the recovery sweep finishes on another instance reads through the workflow its tree's record names, as
+loaded there. Outside any execution (a `@Rag` indexed or searched from `onInit`, a schedule,
+`agboss rag index`), the application's own policies apply.
+
 <!-- snippet-context
 import {
   Injectable,
@@ -93,6 +114,6 @@ nothing tokenizes by a key of the instance (the built-in `WorkflowStartTextDto.a
 Rotating a key: name the old one as `previousSecret` / `previousPiiSecret`, and a value a thread has
 already tokenized under it keeps its token, so a resumed execution shows the model one token per
 value; the token map is in the checkpoint, so every old token still reveals. The `Logger` a
-component injects is masked as the framework's own log is. Under `testWith` an unset key gets a
+component injects is masked as the framework's own log is. A project's own detector may take `timeout` (default five seconds, `[pii.timeout-invalid]` for a value that is not a positive duration up to a day) for one log entry: past it, or past the end of `app.close({ timeout })`, the entry is written as `<masked: the PII mask failed>` (its attributes as `{ maskedError }`), never raw, and the entries behind it go on. The same `timeout` bounds every other place the mask runs without a model (observer events, trace data, `result.record`, the stored start and finish lines, an operator's reason, stream masking): one deadline per value, so once it passes — or the detector throws — every string still to mask is `<masked: the PII mask failed>` at once (never `N` times the timeout), the event or record keeps its shape and a late answer is swallowed. At the model boundary the same `timeout` (a `PiiRefusal` text gets the default) fails closed: a detector that does not answer refuses the model call with `PiiError.DetectionFailed`, the placeholder is never put in a prompt, and the step ends with its lease released. Under `testWith` an unset key gets a
 fixed test key, and `mockModel(CustomerPiiPolicy)` scripts its model detection (`pii:<policy>` in
 the spend). Wiki → Guards (PII).

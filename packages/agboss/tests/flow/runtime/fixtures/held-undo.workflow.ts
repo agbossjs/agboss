@@ -39,7 +39,7 @@ import {
   TripSeatDto,
   TripSummaryDto,
 } from "../../fixtures/child-undo.fixture.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #1281 — what a launch's failure leaves undone, nowhere:
@@ -222,7 +222,7 @@ export class ArbiterThrowsWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "arbiter-throws-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ArbiterThrowsWorkflowStart)
       .inParallel([toAction(BookSeatAction), toAction(BookRoomAction)])
@@ -242,7 +242,7 @@ export class ArbiterThrowsChildWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "arbiter-throws-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ArbiterThrowsChildWorkflowStart)
       .inParallel([toWorkflow(TripChildWorkflow), toAction(ReserveCarAction)])
@@ -262,7 +262,7 @@ export class ArbiterOutOfBudgetWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "arbiter-out-of-budget-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ArbiterOutOfBudgetWorkflowStart)
       .inParallel([toAction(BookSeatAction), toAction(BookRoomAction)])
@@ -283,7 +283,7 @@ export class JoinDeclinedTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "join-declined-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(JoinDeclinedTripWorkflowStart)
       .toWorkflow(TripChildWorkflow)
@@ -304,7 +304,7 @@ export class QuorumMissedTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-missed-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumMissedTripWorkflowStart)
       .toWorkflow(TripChildWorkflow)
@@ -325,7 +325,7 @@ export class TooManyCarsTripWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "too-many-cars-trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TooManyCarsTripWorkflowStart)
       .toWorkflow(TripChildWorkflow)

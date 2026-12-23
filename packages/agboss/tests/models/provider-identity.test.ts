@@ -32,7 +32,7 @@ import {
   OpenRouterDriver,
 } from "../../src/models/index.js";
 import { ModelProviderDirectory } from "../../src/models/resolve.js";
-import { seconds, minutes } from "../../src/units/index.js";
+import { seconds, minutes, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { appWithKeys } from "./gateway.js";
@@ -86,6 +86,7 @@ function applicationOn(provider: Class, listed: readonly Class[]): Class {
     defaults: { models: { maxTokens: 1000 } },
     name: "named-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(NamedStart).toAgent(NamedAgent).toFinish(NamedFinish)],
   })

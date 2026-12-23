@@ -10,7 +10,7 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { onStart, toAction } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** `[flow.path-too-deep]` (#272 AC10): a warning past 4 levels, an error where `gates.yaml` promotes warnings. */
 
@@ -93,6 +93,7 @@ const workflowNesting = (
     defaults: { models: { maxTokens: 1000 } },
     name: "nesting-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
 
     // every action counts as a step (#1278): the default would warn of its worst case

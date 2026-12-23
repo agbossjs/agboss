@@ -1,11 +1,12 @@
 import { EXECUTION_LEASE } from "../../../app/lease-fence.js";
 import { systemClock, waitOf } from "../../../infrastructure/clock.js";
-import { HoldPhase } from "../hold-points.js";
+import { HoldPhase } from "../../holds/hold-points.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { a2aCall, a2aCallInFlight, a2aPod, approval, FaultSkill, orderMessage } from "./a2a-kit.js";
 import { FaultStepPoint } from "../fixture/pod-link.js";
 import { expectThat, heldAt, heldStep, holdStep, holdStore, release } from "./kit.js";
+import { cancelOnB } from "./s18-leases.js";
 import {
   canceledOnBoth,
   isAccepted,
@@ -98,7 +99,7 @@ export const s18bCancelFirst: RunnableFaultScenario = {
       StoreHoldPoint.PauseFind,
       HoldPhase.Before,
     );
-    const cancel = await a2aCall(cluster, b, "CancelTask", { id: taskId });
+    const cancel = await cancelOnB(cluster, { a, b }, taskId);
     expectThat(cluster, isCanceled(cancel), `b's cancel answered ${JSON.stringify(cancel)}`);
     const resume = await resumed();
     expectThat(

@@ -22,6 +22,7 @@ import {
   SpinStart,
   SpinWorkflow,
 } from "../graph/agent-loop/fixtures/loop-policy.fixture.js";
+import { days } from "../../src/units/index.js";
 
 const spin = await workflowOf(SpinWorkflow);
 const lenient = await workflowOf(LenientWorkflow);
@@ -85,6 +86,7 @@ describe("#1525: the policy in the config and describe", () => {
     @Workflow({
       name: "spin-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(SpinStart).toAgent(OtherSpinAgent).toFinish(SpinAnswer)],
       defaults: { models: { maxTokens: 1000 } },
@@ -118,6 +120,7 @@ describe("#1525: [limits.loop-policy-invalid] at assembly", () => {
     @Workflow({
       name: "bad-spin-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(SpinStart).toAgent(BadSpinAgent).toFinish(SpinAnswer)],
       defaults: { models: { maxTokens: 1000 } },

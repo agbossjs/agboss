@@ -35,6 +35,7 @@ import {
   RefundOrderAction,
 } from "./fixtures/paid-steps.actions.js";
 import { OrderDeclinedError, paidSteps, resetPaidSteps } from "./fixtures/paid-steps.dto.js";
+import { days } from "../../src/units/index.js";
 
 const test = testWith(HeldBranchApplication);
 
@@ -106,6 +107,7 @@ function brokenRules(flow: WorkflowOptions["flow"]): readonly string[] {
   @Workflow({
     name: `held-case-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })

@@ -200,6 +200,7 @@ export class OwnerFinish {}
 @Workflow({
   name: "gated-refund-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(GatedStart).toAgent(GatedClerkAgent).toFinish(GatedFinish)],
   defaults: {
@@ -214,6 +215,7 @@ export class GatedRefundWorkflow {}
 @Workflow({
   name: "owner-refund-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(OwnerStart).toAgent(OwnerClerkAgent).toFinish(OwnerFinish)],
   defaults: {
@@ -229,6 +231,7 @@ export class OwnerRefundWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "silent-purchase-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(PurchaseWorkflowStart)

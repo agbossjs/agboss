@@ -21,7 +21,7 @@ import {
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { DatabaseStorage } from "../../src/storage/index.js";
 import { defineStorageDriver, StorageRole } from "../../src/stores/index.js";
-import { hours } from "../../src/units/index.js";
+import { hours, days } from "../../src/units/index.js";
 import { Application } from "../../src/application/application.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
@@ -183,6 +183,7 @@ const defaults = {
 @Workflow({
   name: "pii-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(PiiStart).toAgent(SupportAgent).toFinish(PiiFinish)],
   defaults,
@@ -195,6 +196,7 @@ export class PiiWorkflow {}
   name: "open-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(OpenStart).toAgent(OpenAgent).toFinish(OpenFinish)],
   defaults,

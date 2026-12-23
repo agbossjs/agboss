@@ -54,6 +54,9 @@ export class ModelCallError extends AGBossError {
   }
 }
 
+/** No listener: a transition told to nobody. */
+const ignored = (): void => undefined;
+
 /** Where a breaker keeps its state and reads the time: the application's (#265 S52, #262 S75 d). */
 export interface CircuitBreakerStore {
   readonly rateLimits: RateLimitRepository;
@@ -142,7 +145,8 @@ export class CircuitBreaker {
   /** A change of state, told to the store's listener — which never fails the call that made it. */
   #told(transition: CircuitTransition): CircuitTransition {
     try {
-      this.store.onTransition?.(transition);
+      // called on its store, as a method: a listener of a class reads its own fields
+      (this.store.onTransition ?? ignored).call(this.store, transition);
     } catch {
       // a listener that throws is its own: the breaker's state is already written
     }

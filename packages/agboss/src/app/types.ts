@@ -17,7 +17,7 @@ import type { TenantValues } from "../flow/context/context-values.js";
 import type { PauseActor, PauseToolCallSummary } from "../channels/pause-contexts.js";
 import type { PendingPauseBase } from "../pause/index.js";
 import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructure/pause-record.js";
-import type { ExecutionStreamEvent } from "../run/types.js";
+import type { ExecutionStreamEvent, TraceCallOptions } from "../run/types.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionOutput } from "./execution-output.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
@@ -25,10 +25,6 @@ import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.j
 import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ExecutionsQuery } from "./executions-query.js";
-import type { BuildCommands } from "./build-types.js";
-import type { HoldCommands } from "./hold-types.js";
-import type { SteerCommands } from "./steer-types.js";
-import type { EraseCommands } from "./erase-types.js";
 import type {
   TenantContextBranded,
   TenantListArgs,
@@ -38,6 +34,7 @@ import type {
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
+import type { DryRunOptions } from "./simulate-types.js";
 export type * from "./reassign-types.js";
 export type * from "./timeout-types.js";
 import type { HealthReport } from "../health/health-check.js";
@@ -52,6 +49,9 @@ import type {
  * `result.finish`), paused (`result.pending`), stopped (kept as it stood, nothing undone) or
  * cancelled (what it had left undoable was undone). A failure is never a status — the call rejects.
  */
+import type { ExecutionRole } from "./execution-role.js";
+import type { AppCommands } from "./app-commands.js";
+
 export enum ExecutionStatus {
   Finished = "finished",
   Paused = "paused",
@@ -60,7 +60,7 @@ export enum ExecutionStatus {
 }
 
 /** What every leg of an execution takes, `execute` and `resume` alike. */
-export interface CallOptions {
+export interface CallOptions extends TraceCallOptions {
   /** Stops the run, like `app.cancel(threadId)`. */
   readonly signal?: AbortSignal | undefined;
   /**
@@ -110,6 +110,13 @@ export interface ExecutionOptions extends CallOptions {
    * caller's remaining time sets it too — the smaller wins. Omitted → none. At most 24 days (#1141).
    */
   readonly deadline?: Milliseconds;
+  /**
+   * Runs the execution as a dry run (#1620, ADR-0046): live reads, no write. Every `@Tool`, `@Action`,
+   * `Idempotency` call, MCP server and A2A agent that would write is answered instead (by `mocks`,
+   * the component's `simulate(input)`, or a value of its output DTO), the stores are overlays dropped
+   * with the run and every `@Channel` is silent. The result carries `simulation`. `true` takes the defaults.
+   */
+  readonly dryRun?: boolean | DryRunOptions | undefined;
 }
 
 /**
@@ -195,6 +202,10 @@ export interface CancelOptions {
   readonly tenantId?: string | undefined;
   /** The caller's owner: a key's text (#589). */
   readonly ownerId?: string | undefined;
+  /** The audited operator (#1624): who the status history names, under #1471's actor guard. */
+  readonly actor?: PauseActor | undefined;
+  /** The operator's override of the owner check: needs `actor`, excludes `ownerId` (`validation.dto-invalid` otherwise). */
+  readonly anyOwner?: boolean | undefined;
   /**
    * Why the thread was cancelled (#1341): kept in its status history (`getStatusHistory`) and
    * reported by the cancelled output and `onExecutionCancel`'s event. Free text, never a key.
@@ -221,8 +232,7 @@ export interface CancelOutput {
  * `onStart` hooks. `execute` starts at a workflow start, `resume` continues a paused thread,
  * `close` runs `onStop` hooks and closes MCP connections.
  */
-export interface App<TApp = unknown>
-  extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp> {
+export interface App<TApp = unknown> extends AppCommands<TApp> {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */
@@ -231,6 +241,8 @@ export interface App<TApp = unknown>
   readonly models: readonly string[];
   /** The workflow start a plain text goes to (input `WorkflowStartTextDto`), if the graph has one. */
   readonly textStart: Class | undefined;
+  /** Which execution duties this instance runs (#1614, `CreateAppOptions.role`). */
+  readonly role: ExecutionRole;
   /**
    * Runs the workflow from a `@WorkflowStart` class; `input` is typed by the generated
    * `.agboss/types.d.ts` (`agboss check`) and checked against the start's `input` at run time.
@@ -346,6 +358,13 @@ export interface App<TApp = unknown>
    */
   close(options?: CloseOptions): Promise<void>;
   /**
+   * Resolves when every entry logged so far is written (#1610): the `StepLogger` and `Logger` entries
+   * of the steps — masked in the order of the calls, a project's asynchronous `@PiiPolicy` detector
+   * included — handed to the `Logger` and the `loggerProvider`, which is flushed too. A call that
+   * runs steps (`execute`, `resume`, `cancel`, `stop`, `unpause`) and `close()` do it before they return.
+   */
+  flushLogs(): Promise<void>;
+  /**
    * The liveness probe (#300): no network, no database — the instance (`Unhealthy`, `stopping`,
    * from `close()` on) and its recovery loop (`Unhealthy` when its last sweep is older than three
    * sweep intervals). Never rejects.
@@ -399,6 +418,7 @@ export interface App<TApp = unknown>
    * there. Its `ask` is masked by its workflow's observability policies. An application that
    * declares a `tenantContext` needs `{ tenantId }` or `{ allTenants: true }`, else it rejects with
    * `ValidationError.TenantRequired`; another tenant's pauses are never listed without `allTenants`.
+   * Without a `tenantContext`, `{ allTenants: true }` lists every tenant's too (#1690), never together with a `tenantId`.
    * An invalid query is a `ValidationError.DtoInvalid` (`PausesQuery`).
    */
   listPauses(...query: TenantListArgs<TApp, PausesQuery>): Promise<Page<ListedPause>>;

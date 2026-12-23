@@ -14,9 +14,8 @@ import { WorkflowStartTextDto } from "./dtos.js";
 import { onStart } from "./paths.js";
 import { inline, ToolApproval, Ttl } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
-import { days } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #267 PR 1 — a card refund approved through a channel role: the tool names the role, the role
@@ -139,7 +138,7 @@ export class RefundWorkflowFinish {}
 @Workflow({
   name: "card-refunds-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(RefundWorkflowStart)
     .toAgent(RefundClerkAgent)
     .toFinish(RefundWorkflowFinish)],

@@ -1,5 +1,6 @@
 import { ResumeReason } from "../core/observability.js";
-import { recordEndedOf, recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
+import { recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
+import { recoveryTakeOf } from "./recovery-take.js";
 import type {
   PlannedPass,
   TreeCall,
@@ -52,10 +53,15 @@ class TreeMover implements TreeMoves {
 
   constructor(private readonly parts: TreeMoveParts) {}
 
-  async first(state: TreeState, call: TreeCall, pass: TreePass): Promise<ExecutionOutput> {
+  async first(
+    state: TreeState,
+    call: TreeCall,
+    pass: TreePass,
+    held?: HeldExecutionLease,
+  ): Promise<ExecutionOutput> {
     // #860: a run no recovery continues says so before its first pass, in its tree's keys
     await markedIfWithoutRecovery(call, this.parts.trees, treeOf(state));
-    const lease = await this.parts.leases.hold(treeOf(state));
+    const lease = held ?? (await this.parts.leases.hold(treeOf(state)));
     // #1030: the history's header row, before the first step — feedback finds the execution from now on
     await keepRunningHeader(this.parts.deps, state);
     return startedOrSaid(lease, this.drained(state, call, lease, { pass }));
@@ -115,23 +121,20 @@ class TreeMover implements TreeMoves {
     if (this.#isBusy(interrupted)) return undefined;
     const { runId, threadId, tenantId, startedVersion } = interrupted;
     const state = { runId, threadId, tenantId, startedVersion };
-    const { Recovered } = LeaseTakeoverReason;
-    const take = {
-      ...rootTakeOf(this.parts.deps.pause, state, Recovered, true),
-      isOver: recordEndedOf(this.parts.deps.turns, interrupted.turnId),
-    };
+    const { take, taken } = recoveryTakeOf(this.parts, interrupted, state);
     const lease = await this.parts.leases.tryHold(treeOf(state), take);
     if (lease === undefined) return undefined;
     if ((await this.endedAtTake(state, lease)) !== undefined) return undefined;
     let held: ExecutionOutput | undefined;
-    const recovery = await recoveryPassOf(this.parts, interrupted, call).catch(
-      async (error: unknown) => {
-        held = await heldAtPlan(this.parts, state, lease, error);
-        if (held !== undefined) return undefined;
-        await lease.release();
-        throw error;
-      },
-    );
+    const recovery = await recoveryPassOf(this.parts, interrupted, call, {
+      reason: LeaseTakeoverReason.Recovered,
+      ...taken.at,
+    }).catch(async (error: unknown) => {
+      held = await heldAtPlan(this.parts, state, lease, error);
+      if (held !== undefined) return undefined;
+      await lease.release();
+      throw error;
+    });
     if (held !== undefined) return held;
     if (recovery === undefined) {
       await lease.release();

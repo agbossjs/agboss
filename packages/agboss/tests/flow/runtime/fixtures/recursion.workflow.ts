@@ -29,7 +29,7 @@ import {
 } from "../../../helpers/flow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #264 — recursion at run time. `topic-research-workflow` (the issue's example, `maxDepth: 3`): a
@@ -175,7 +175,7 @@ export class TopicFailedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "topic-research-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TopicResearchWorkflowStart)
       .toAgent(ResearcherAgent)
@@ -280,7 +280,7 @@ const countdownPath = (from: typeof CountdownWorkflowStart, self: () => Class) =
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "countdown-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [countdownPath(CountdownWorkflowStart, () => CountdownWorkflow)],
   executionLimits: { maxDepth: 3 },
 })
@@ -294,7 +294,7 @@ export class ShallowWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "shallow-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [countdownPath(ShallowWorkflowStart, () => ShallowWorkflow)],
   executionLimits: { maxDepth: 1 },
 })
@@ -356,7 +356,7 @@ export class SumAction {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "split-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SplitWorkflowStart)
       .toAction(SplitAction)
@@ -420,7 +420,7 @@ export class ChainDoneWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "chain-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChainWorkflowStart)
       .toRouter(LinkRouter)
@@ -455,7 +455,7 @@ export class DeeperRouter {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "code-chain-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CodeChainWorkflowStart)
       .toRouter(DeeperRouter)

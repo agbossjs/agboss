@@ -33,6 +33,7 @@ import {
   PickedOfferWorkflowStart,
 } from "../fixtures/children.fixture.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** Where a node is continued (#272 AC3, AC4): inline from one place, own path from two or more. */
 
@@ -46,6 +47,7 @@ const reviewSwitch = () =>
   defaults: { models: { maxTokens: 1000 } },
   name: "inline-shared-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart)
@@ -60,6 +62,7 @@ class InlineSharedWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "own-path-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart).toAgent(DraftKitAgent).toAgent(ReviewKitAgent),
@@ -72,6 +75,7 @@ class OwnPathWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "single-entry-own-path-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart).toAgent(DraftKitAgent),
@@ -84,6 +88,7 @@ class SingleEntryOwnPathWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "continued-twice-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart).toAgent(DraftKitAgent).toFinish(DraftKitWorkflowFinish),
@@ -152,6 +157,7 @@ describe("#263 AC4: child inline / own path", () => {
     defaults: { models: { maxTokens: 1000 } },
     name: "child-single-own-path-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       picked().toWorkflow(CompanyReviewWorkflow),
@@ -164,6 +170,7 @@ describe("#263 AC4: child inline / own path", () => {
     defaults: { models: { maxTokens: 1000 } },
     name: "child-shared-inline-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       picked().toWorkflow(CompanyReviewWorkflow).toOneOf(reviewCases()),

@@ -17,7 +17,7 @@ import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database
 import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
 import { removeExpired } from "../../../src/infrastructure/retention-sweep.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
-import { bytes as byteSize, hours, minutes, Ttl } from "../../../src/units/index.js";
+import { bytes as byteSize, hours, minutes, Ttl, days } from "../../../src/units/index.js";
 import { FileReviewWorkflow, fileReviewFlow } from "../fixtures/files.application.js";
 import { PDF } from "./support.js";
 import { testFrame } from "../../helpers/frame.js";
@@ -201,6 +201,7 @@ describe("#1316b: Files.save({ ttl })", () => {
     @Workflow({
       name: `ttl-${String(ttl)}-workflow`,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: fileReviewFlow,
       filePolicy: Policy,
@@ -261,6 +262,7 @@ describe("#1316b: the ttl rules", () => {
       @Workflow({
         name: `rule-${filePolicy.name}-workflow`,
         version: "1.0.0",
+        runTtl: days(7),
         historyTtl: Ttl.Forever,
         flow: fileReviewFlow,
         filePolicy,

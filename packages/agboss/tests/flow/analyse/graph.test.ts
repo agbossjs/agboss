@@ -20,6 +20,7 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { onAgent, onStart, toAgent, toAction } from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** The graph rules that stay (#272 AC11, AC14): all at once, before any model call. */
 
@@ -38,6 +39,7 @@ const reviewPaths = (editor: typeof EditKitAgent | typeof PolishKitAgent) => [
   defaults: { models: { maxTokens: 1000 } },
   name: "bounded-loop-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: reviewPaths(EditKitAgent),
 })
@@ -47,6 +49,7 @@ class BoundedLoopWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "unbounded-loop-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: reviewPaths(PolishKitAgent),
 })
@@ -56,6 +59,7 @@ class UnboundedLoopWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "two-entry-cycle-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart).toAgent(DraftKitAgent).toAgent(ReviewKitAgent),
@@ -73,6 +77,7 @@ class TwoEntryCycleWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "broken-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart).toAgent(DraftKitAgent).toAgent(ReviewKitAgent),
@@ -89,6 +94,7 @@ class BrokenWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "startless-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onAgent(DraftKitAgent).toFinish(DraftKitWorkflowFinish)],
 })
@@ -102,6 +108,7 @@ class UndecoratedAgent {
   defaults: { models: { maxTokens: 1000 } },
   name: "wrong-kinds-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart).toAgent(KitRouter),
@@ -126,6 +133,7 @@ class SameNameAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "same-name-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KitWorkflowStart).toAgent(DraftKitAgent).toAgent(SameNameAgent)],
 })

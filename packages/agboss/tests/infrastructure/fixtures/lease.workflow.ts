@@ -32,6 +32,7 @@ import {
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #265 PR 1 — a clerk that charges (each charge waits for an approval), holds (the first hold
@@ -270,7 +271,7 @@ export class ReceiptWorkflowFinish {}
 @Workflow({
   name: "lease-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: {
     models: { maxTokens: 100, temperature: 0 },
     tools: { maxToolCalls: 8 },

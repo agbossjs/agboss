@@ -55,6 +55,9 @@ const stateOf = (changes: Record<string, unknown> = {}) =>
     handledErrors: [{ h: 1 }],
     compensations: [{ k: 1 }],
     toolCalls: [{ t: 1 }],
+    actionCalls: [{ a: 1 }],
+    a2aCalls: [{ p: 1 }],
+    fileTranscripts: { "k:m:1:p": "text" },
     stepRecords: [{ r: 1 }],
     contexts: {},
     ...changes,
@@ -142,6 +145,9 @@ describe("#1366: a finished run's turn", () => {
         handledErrors: [{ h: 1 }],
         compensations: [{ k: 1 }],
         toolCalls: [{ t: 1 }],
+        actionCalls: [{ a: 1 }],
+        a2aCalls: [{ p: 1 }],
+        fileTranscripts: { "k:m:1:p": "text" },
         steps: [{ r: 1 }],
       },
       finish: "done",
@@ -150,6 +156,15 @@ describe("#1366: a finished run's turn", () => {
     });
     expect(Object.keys(out)).not.toContain("compacted");
     expect(Object.keys(out)).not.toContain("traceUrl");
+  });
+
+  it("#1586: the data holds no transcriptions when the run made none: the key is absent, as in a run stored before them", async () => {
+    const { ctx } = setup();
+
+    const out = await finishRun(ctx, stateOf({ fileTranscripts: {} }));
+
+    expect(out.data).toMatchObject({ actionCalls: [{ a: 1 }], a2aCalls: [{ p: 1 }] });
+    expect("fileTranscripts" in out.data).toBe(false);
   });
 
   it("is completed, not appended, when it had a record while it ran", async () => {

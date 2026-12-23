@@ -81,6 +81,8 @@ export async function observeLeg(
   ) => Promise.resolve(pending),
   /** What the end event shows of the output: its finish DTO's sensitive fields masked (#1301). */
   shownOutput: (result: ExecutionOutput) => unknown = (result) => result.output,
+  /** Whether the result is announced here: a fenced holder's deferred end is not (#1694). */
+  isAnnounced: (result: ExecutionOutput) => boolean = () => true,
 ): Promise<ExecutionOutput> {
   let result: ExecutionOutput;
   try {
@@ -92,7 +94,8 @@ export async function observeLeg(
     }
     throw error;
   }
-  await announcedResult(observer, event, result, { pending: shownPending, output: shownOutput });
+  if (isAnnounced(result))
+    await announcedResult(observer, event, result, { pending: shownPending, output: shownOutput });
   return result;
 }
 
@@ -101,6 +104,20 @@ interface ShownResult {
   readonly pending: (pending: ExecutionOutput["pending"]) => Promise<ExecutionOutput["pending"]>;
   readonly output: (result: ExecutionOutput) => unknown;
 }
+
+/**
+ * A result announced as it is, its pending pauses as they are (#1694): the rest a fenced holder's
+ * deferred end parks at (a held tree), told only once it rests.
+ */
+export const announcedRest = (
+  observer: ExecutionObserverManager,
+  event: ExecutionEvent,
+  result: ExecutionOutput,
+): Promise<void> =>
+  announcedResult(observer, event, result, {
+    pending: (pending) => Promise.resolve(pending),
+    output: (shown) => shown.output,
+  });
 
 /** What a paused result says of the framework's hold (#1458): `isHeld` and why, none for a tree that is not held. */
 const heldPartsOf = (result: PausedExecutionOutput) => ({

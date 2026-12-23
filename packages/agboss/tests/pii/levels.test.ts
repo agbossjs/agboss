@@ -21,6 +21,7 @@ import { effectivePiiPolicies } from "../../src/pii/effective-policies.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { CardPiiPolicy, ContactPiiPolicy, GovernmentPiiPolicy } from "./pii.fixture.js";
+import { days } from "../../src/units/index.js";
 
 const KEY = secret("PII_UNIT_KEY");
 
@@ -203,6 +204,7 @@ class LevelAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "lv-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(LevelStart).toAgent(LevelAgent).toFinish(LevelFinish)],
   piiPolicies: [EmailKindPiiPolicy],

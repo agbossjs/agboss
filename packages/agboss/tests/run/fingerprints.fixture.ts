@@ -28,7 +28,7 @@ import type { Class } from "../../src/components/injection.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 /** What one variant changes; nothing set = the base desk. */
 export interface DeskVariant {
@@ -155,6 +155,7 @@ export function deskApplicationOf(variant: DeskVariant = {}): Class {
     name: "desk-workflow",
     modelProvider: TestModelProvider,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(DeskStart).toRouter(HelpRouter).onRoute(toAgent(AnswerAgent).toFinish(DeskAnswer)),

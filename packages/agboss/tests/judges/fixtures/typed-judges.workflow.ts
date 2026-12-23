@@ -18,6 +18,7 @@ import { onStart, toFinish, toAgent } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { DEFAULTS, MODEL_PROVIDERS, Reply, TaskStart } from "./judged.workflow.js";
 import { LocalModelProvider } from "../../models/providers.fixture.js";
+import { days } from "../../../src/units/index.js";
 
 /** One job of a report. */
 export class JobDto {
@@ -97,7 +98,7 @@ export class ReportWorkflowFinish {}
 @Workflow({
   name: "typed-judge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(ScoutAgent)
     .toFinish(ReportWorkflowFinish)],
@@ -180,7 +181,7 @@ export class RefusalWorkflowFinish {}
 @Workflow({
   name: "variant-judge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskStart)
       .toAgent(ScreenerAgent)
@@ -274,7 +275,7 @@ export class ListJudgedScoutAgent {}
 @Workflow({
   name: "wrong-reply-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskStart)
       .toAgent(OfferJudgedScreenerAgent)
@@ -290,7 +291,7 @@ export class WrongReplyWorkflow {}
 @Workflow({
   name: "wrong-report-reply-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(TextJudgedScoutAgent)
     .toFinish(ReportWorkflowFinish)],
@@ -312,7 +313,7 @@ export class JobsSummaryAgent {}
 @Workflow({
   name: "wrong-list-reply-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskStart)
       .toAgent(ListJudgedScoutAgent)
@@ -372,7 +373,7 @@ export class JobsScoutAgent {}
 @Workflow({
   name: "list-judge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(JobsScoutAgent)
     .toAgent(JobsSummaryAgent)
@@ -443,7 +444,7 @@ export class DecisionsSummaryAgent {}
 @Workflow({
   name: "variant-list-judge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskStart)
       .toAgent(PanelScreenerAgent)
@@ -479,7 +480,7 @@ export class ListJudgedReporterAgent {}
 @Workflow({
   name: "wrong-value-reply-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(ListJudgedReporterAgent)
     .toFinish(ReportWorkflowFinish)],

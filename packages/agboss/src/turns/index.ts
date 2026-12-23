@@ -44,6 +44,7 @@ export {
   type TurnStatus,
   type TurnStep,
   type EndedRun,
+  type PinnedRun,
   type MemoryStore,
   type NewSummary,
   type NewThread,

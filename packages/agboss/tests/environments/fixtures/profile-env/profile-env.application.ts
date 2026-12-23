@@ -14,6 +14,7 @@ import { TestModelProvider } from "../../../../src/testing/test-model-provider.j
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { otherEnv, profileEnv } from "./app.env.js";
+import { days } from "../../../../src/units/index.js";
 
 /** Every `upstream` a tool of this application was built with, in order (a test reads and clears it). */
 export const built: string[] = [];
@@ -79,6 +80,7 @@ class PingFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "ping-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(PingStart).toAgent(PingAgent).toFinish(PingFinish)],
 })

@@ -21,7 +21,7 @@ import {
   Reasoning,
   RetryPolicy,
 } from "../../../src/models/index.js";
-import { minutes, seconds, usd } from "../../../src/units/index.js";
+import { minutes, seconds, usd, days } from "../../../src/units/index.js";
 import { ChatStart, Reply } from "../../channels/approval.workflow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
@@ -121,6 +121,7 @@ export function workflowsOn(model: string, prefix: string): BedrockDesk {
   @Workflow({
     name: `${prefix}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(ChatStart).toAgent(TextAgent).toFinish(Reply)],
     defaults: { models: { temperature: 0, maxTokens: 1000 } },
@@ -130,6 +131,7 @@ export function workflowsOn(model: string, prefix: string): BedrockDesk {
   @Workflow({
     name: `${prefix}-verdict-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(VerdictStart).toAgent(VerdictAgent).toFinish(VerdictFinish)],
     defaults: { models: { temperature: 0, maxTokens: 1000 } },
@@ -139,6 +141,7 @@ export function workflowsOn(model: string, prefix: string): BedrockDesk {
   @Workflow({
     name: `${prefix}-lookup-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(LookupStart).toAgent(LookupAgent).toFinish(Reply)],
     defaults: { models: { temperature: 0, maxTokens: 1000 } },

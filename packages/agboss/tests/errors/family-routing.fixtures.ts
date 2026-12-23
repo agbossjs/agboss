@@ -1,5 +1,5 @@
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
-import { usd, hours, minutes, Ttl, seconds } from "../../src/units/index.js";
+import { usd, hours, minutes, Ttl, seconds, days } from "../../src/units/index.js";
 import {
   Action,
   AGBossError,
@@ -126,6 +126,7 @@ export class OwnCaughtFinish {}
 @Workflow({
   name: "family-route-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(FamilyRouteStart)
@@ -164,6 +165,7 @@ export class NarrowOwnCaughtFinish {}
 @Workflow({
   name: "narrow-route-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(NarrowRouteStart)
@@ -195,6 +197,7 @@ export class CancelOkFinish {}
 @Workflow({
   name: "cancel-route-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(CancelRouteStart)

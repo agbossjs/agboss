@@ -14,7 +14,7 @@ import { Workflow, type WorkflowOptions } from "../../../src/flow/decorators/wor
 import { historyOf, optional } from "../../../src/flow/dto-wrappers.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 import {
   BookingDto,
   BookTripAction,
@@ -175,6 +175,7 @@ function inputViolations(flow: Flow) {
     defaults: { models: { maxTokens: 1000 } },
     name: `undo-input-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })
@@ -319,6 +320,7 @@ describe("#1457 the path rules name every action and every finding", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: `path-findings-${String(count)}-workflow`,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow,
     })

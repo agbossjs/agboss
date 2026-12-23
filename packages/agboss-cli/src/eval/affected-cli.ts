@@ -18,7 +18,8 @@ import {
 } from "./affected.js";
 import { affectedTriggerOf } from "./judge-gate-trust.js";
 import { usageError } from "../cli/errors.js";
-import { baselineSourceOf, type BaselineSource } from "./affected-baseline.js";
+import { baselineSourceOf } from "./affected-baseline.js";
+import { suiteSelectionOf, type SuiteSelection } from "./suite-selection.js";
 import { policySurfaceOf } from "./project-policy.js";
 import { applicationIdentityOf } from "./application-identity.js";
 import { targetIdentityOfFound } from "./target-identity.js";
@@ -34,13 +35,7 @@ import { surfacesOfFound, type SurfaceWork } from "./suite-surfaces-cli.js";
  * and no model is called.
  */
 
-/** What `--affected` decided of one suite. */
-export interface SuiteSelection {
-  readonly suite: string;
-  readonly isAffected: boolean;
-  readonly reasons: readonly AffectedReason[];
-  readonly baseline: BaselineSource;
-}
+export type { SuiteSelection } from "./suite-selection.js";
 
 /** `--affected [<base-ref>]`: the ref it names, the empty text for none (the baselines on disk); `undefined` without the option. */
 export const affectedOptionOf = (context: CommandContext): string | undefined =>
@@ -227,6 +222,6 @@ export async function selectionOf(
               ? [{ code: "baseline-modified" } as const]
               : []),
           ];
-    return { suite: found.name, isAffected: isWhole || reasons.length > 0, reasons, baseline };
+    return suiteSelectionOf(found.name, { isWhole, reasons, baseline, now });
   });
 }

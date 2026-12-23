@@ -6,7 +6,7 @@
  * built with such a contract refuses to call.
  */
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
-import { hours, minutes, Ttl, usd } from "../../../src/units/index.js";
+import { hours, minutes, Ttl, usd, days } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
 import { A2AAgent } from "../../../src/a2a/a2a-decorator.js";
 import { A2AEndpoint } from "../../../src/a2a/a2a-endpoint.decorator.js";
@@ -67,6 +67,7 @@ function servedWith(
   @Workflow({
     name: "nested-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(NestedStart).toFinish(NestedFinish)],
   })
@@ -108,6 +109,7 @@ function servedWithListOutput(item: ListWrapper) {
   @Workflow({
     name: "listed-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(ListedStart).toFinish(ListedFinish)],
   })

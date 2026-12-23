@@ -12,6 +12,7 @@ import type { ModelPrice } from "../models/cost.js";
 import type { EmbeddingTask } from "../models/handler.js";
 import type { Usd } from "../units/index.js";
 import type { Class } from "./injection.js";
+import type { PiiPolicySet } from "../pii/policy-set.js";
 
 /**
  * The injectable `Embeddings` (#1519): `deps: [Embeddings]` in a `@Rag`, a `@Tool`, an `@Action` or a service
@@ -111,10 +112,23 @@ export interface EmbeddingTarget {
 export interface EmbeddingService {
   /** The provider of `model` (`[model.unserved-embedding-model]` when none, or several, serve it). */
   readonly target: (model: string, modelProvider?: Class) => EmbeddingTarget;
-  readonly batchSize: (target: EmbeddingTarget) => number;
+  /** The driver's `maxBatchSize`; none: the texts go in one request and the provider says what it refuses. */
+  readonly batchSize: (target: EmbeddingTarget) => number | undefined;
   /** Its price per million input tokens; none for an unpriced provider (0 USD, tokens counted). */
   readonly priceOf: (target: EmbeddingTarget) => ModelPrice | undefined;
   readonly call: (spec: EmbedSpec) => Promise<EmbeddingOutcome>;
+  /**
+   * The application's own PII policies (#1713): what texts embedded outside any execution read
+   * through (a `@Rag` indexed or searched from `onInit`, a schedule, `agboss rag index`); none known yet: none.
+   */
+  readonly outsidePolicies?: () => PiiPolicySet | undefined;
+  /**
+   * Whether the application declares PII policies of its own (#1713): an embedding with no reading
+   * whose `outsidePolicies` cannot be resolved then refuses instead of sending its texts unmasked.
+   */
+  readonly declaresPolicies?: boolean;
+  /** How a service built with a holder of the application's policies is told them (#1713); none without a holder. */
+  readonly knowsPolicies?: ((policies: PiiPolicySet | undefined) => void) | undefined;
 }
 
 /**
@@ -125,11 +139,12 @@ export function embeddingServiceOf(
   providers: readonly ModelProviderType[],
   gateway: ModelGateway,
   pricing: ModelPricing,
+  outside?: OutsidePolicies,
 ): EmbeddingService | undefined {
   const { embed, embeddingBatchSize } = gateway;
   if (embed === undefined) return undefined;
   const directory = directoryOf(providers);
-  return {
+  const service: EmbeddingService = {
     target: (model, modelProvider) => {
       const named = modelProvider === undefined ? undefined : modelProviderOf(modelProvider).name;
       const query = {
@@ -143,13 +158,53 @@ export function embeddingServiceOf(
         throw new ConfigError.ModelSettings({ problems: [resolution.problem] });
       return { model, modelProvider: resolution.provider.options.name };
     },
-    batchSize: ({ model, modelProvider }) => embeddingBatchSize?.(modelProvider, model) ?? 100,
+    batchSize: ({ model, modelProvider }) => embeddingBatchSize?.(modelProvider, model),
     priceOf: ({ model, modelProvider }) => {
       const use: PricedUse = { model, modelProvider };
       return pricing(use).price;
     },
     call: embed,
+    ...(outside === undefined
+      ? {}
+      : { outsidePolicies: outside.policies, declaresPolicies: outside.isDeclared }),
+    knowsPolicies: outside?.know,
   };
+  return service;
+}
+
+/**
+ * A holder of the application's own policies, filled once its PII runtime is built — which the services come
+ * before (#1713): `servicesFor` makes it, `piiFor` fills it (`knowOutsidePolicies`).
+ */
+export function heldOutsidePolicies(
+  pii: { readonly application?: readonly unknown[] } | undefined,
+): OutsidePolicies {
+  const known: { policies?: PiiPolicySet | undefined } = {};
+  return {
+    policies: () => known.policies,
+    isDeclared: (pii?.application?.length ?? 0) > 0,
+    know: (policies) => {
+      known.policies = policies;
+    },
+  };
+}
+
+/** Tells an embedding service the application's policies (#1713); nothing for one with no holder. */
+export function knowOutsidePolicies(
+  service: EmbeddingService | undefined,
+  policies: PiiPolicySet | undefined,
+): void {
+  service?.knowsPolicies?.(policies);
+}
+
+/** The application's own PII policies, as an embedding with no reading takes them (#1713). */
+export interface OutsidePolicies {
+  /** The set, once it is known (`undefined` before). */
+  readonly policies: () => PiiPolicySet | undefined;
+  /** Whether the application lists any: one that does never embeds unmasked. */
+  readonly isDeclared: boolean;
+  /** Fills the holder (`heldOutsidePolicies`); absent: the set is known from the start. */
+  readonly know?: (policies: PiiPolicySet | undefined) => void;
 }
 
 /** The `embed` of a workflow's services (#1519): the application's `EmbeddingService`, when its gateway embeds. */
@@ -157,8 +212,9 @@ export function embeddingServicesOf(
   providers: readonly ModelProviderType[],
   gateway: ModelGateway,
   pricing: ModelPricing,
+  outside?: OutsidePolicies,
 ): { readonly embed?: EmbeddingService } {
-  const embed = embeddingServiceOf(providers, gateway, pricing);
+  const embed = embeddingServiceOf(providers, gateway, pricing, outside);
   return embed === undefined ? {} : { embed };
 }
 

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { env } from "../environments/env-readers.js";
 import type { EnvRef, SecretRef } from "../environments/env-ref.js";
 import { secret } from "../environments/secret.js";
+import { inspectedSqliteSchema } from "./sqlite-schema-report.js";
 import { InMemoryFileRepository } from "../infrastructure/in-memory-file.repository.js";
 import { LocalDiskFileRepository } from "../infrastructure/local-disk-file.repository.js";
 import { S3FileRepository } from "../infrastructure/s3/s3-file.repository.js";
@@ -11,11 +12,13 @@ import { SqliteA2ADirectMessageRepository } from "../infrastructure/sqlite/sqlit
 import { SqliteA2ATaskRepository } from "../infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import { SqliteCheckpointSaver } from "../infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { SqliteChildExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { SqliteCostLedgerRepository } from "../infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 import {
   SqliteExecutionAuditLogRepository,
   SqliteExecutionLeaseRepository,
 } from "../infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { SqliteExecutionStreamRepository } from "../infrastructure/sqlite/sqlite-execution-stream.repository.js";
 import { SqliteExecutionHistoryRepository } from "../infrastructure/sqlite/sqlite-execution-history.repository.js";
 import { SqliteExecutionRecordRepository } from "../infrastructure/sqlite/sqlite-execution-record.repository.js";
 import { SqliteExecutionTreeRepository } from "../infrastructure/sqlite/sqlite-execution-tree.repository.js";
@@ -57,9 +60,11 @@ export const SQLITE_STORES = [
   SqliteA2ADirectMessageRepository,
   SqliteExecutionHistoryRepository,
   SqliteChildExecutionQueueRepository,
+  SqliteRootExecutionQueueRepository,
   SqliteFencedEffectRepository,
   SqliteExecutionAuditLogRepository,
   SqliteOutboundCallRepository,
+  SqliteExecutionStreamRepository,
 ] as const;
 
 const sqlite = (
@@ -78,6 +83,7 @@ const sqlite = (
     backend: "sqlite",
     describes,
     settings: settings as { readonly kind: string },
+    inspectSchema: (resolved) => inspectedSqliteSchema(resolved.path),
     providers: SQLITE_STORES,
     leaseStore: SqliteExecutionLeaseRepository,
     coordinationStores: [

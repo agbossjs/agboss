@@ -321,18 +321,74 @@ describe("the frozen boundaries", () => {
       miss: { boundary: ShadowBoundary.Tool, name: "shadow-lookup-tool" },
     });
     await expect(billing.send?.({})).rejects.toMatchObject({
-      miss: { boundary: ShadowBoundary.A2A, name: "peer-billing" },
+      miss: { boundary: ShadowBoundary.A2A, name: "peer-billing.send" },
     });
     const scope = scopeOf([]);
     await inShadowScope(scope, async () => {
-      for (const method of ["execute", "send", "reply", "getTask", "cancel", "agentCard"])
+      for (const method of [
+        "execute",
+        "send",
+        "reply",
+        "getTask",
+        "cancel",
+        "agentCard",
+        "downloadFile",
+      ])
         await expect(billing[method]?.()).rejects.toThrow(ShadowBoundaryError);
       await expect(handbook.index?.()).rejects.toMatchObject({
         miss: { boundary: ShadowBoundary.Rag, name: "shadow-handbook-rag" },
       });
     });
-    expect(scope.tripwire.first).toEqual({ boundary: ShadowBoundary.A2A, name: "peer-billing" });
+    // an A2A call is answered from the cassette by `<agent>.<operation>` (#1586): the first one it has no answer for is the miss
+    expect(scope.tripwire.first).toEqual({
+      boundary: ShadowBoundary.A2A,
+      name: "peer-billing.execute",
+    });
     expect(handbook.deleteScope).toBeUndefined();
+  });
+
+  it("answer each call of an A2A agent from the cassette by `<agent>.<operation>` and its arguments (#1586)", async () => {
+    const billing = instanceOf(PeerBillingAgent);
+    freezeBoundaries(billing);
+    const a2a = (operation: string, input: unknown, value: string) =>
+      kept(ShadowBoundary.A2A, `peer-billing.${operation}`, input, { kind: "returns", value });
+    const scope = scopeOf([
+      a2a("execute", { q: 1 }, "executed"),
+      a2a("send", { text: "hi" }, "sent"),
+      a2a("reply", { taskId: "t-1", answer: { text: "yes" } }, "replied"),
+      a2a("getTask", { taskId: "t-2" }, "task"),
+      a2a("cancel", { taskId: "t-3" }, "cancelled"),
+      a2a("agentCard", {}, "card"),
+    ]);
+
+    await inShadowScope(scope, async () => {
+      await expect(billing.execute?.({ q: 1 })).resolves.toBe("executed");
+      await expect(billing.send?.({ text: "hi" })).resolves.toBe("sent");
+      await expect(billing.reply?.("t-1", { text: "yes" })).resolves.toBe("replied");
+      await expect(billing.getTask?.("t-2")).resolves.toBe("task");
+      await expect(billing.cancel?.("t-3")).resolves.toBe("cancelled");
+      await expect(billing.agentCard?.()).resolves.toBe("card");
+    });
+    expect(scope.cassette.served).toBe(6);
+    expect(scope.tripwire.first).toBeUndefined();
+  });
+
+  it("never serve an A2A agent's file download: outside a replay a miss, inside one a leak, each named by the agent (#1586)", async () => {
+    const billing = instanceOf(PeerBillingAgent);
+    freezeBoundaries(billing);
+
+    await expect(billing.downloadFile?.()).rejects.toMatchObject({
+      code: "eval.cassette-miss",
+      miss: { boundary: ShadowBoundary.A2A, name: "peer-billing.downloadFile" },
+    });
+    const scope = scopeOf([]);
+    await inShadowScope(scope, async () => {
+      await expect(billing.downloadFile?.()).rejects.toThrow(ShadowBoundaryError);
+    });
+    expect(scope.tripwire.first).toEqual({
+      boundary: ShadowBoundary.A2A,
+      name: "peer-billing.downloadFile",
+    });
   });
 
   it("keep a channel from delivering: it awaits a reply, polls to nothing, hears no notice", async () => {

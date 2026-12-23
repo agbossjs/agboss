@@ -11,7 +11,7 @@ import {
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../../src/dto/index.js";
 import { Application } from "../../../../src/application/application.js";
 import { ModelProvider, OpenAiCompatibleDriver } from "../../../../src/models/index.js";
-import { seconds, minutes } from "../../../../src/units/index.js";
+import { seconds, minutes, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { appEnv } from "./app.env.js";
@@ -60,6 +60,7 @@ class TsFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "ts-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(TsStart).toAgent(TsAgent).toFinish(TsFinish)],
 })

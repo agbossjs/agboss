@@ -17,7 +17,7 @@ import {
   TestOpenRouterProvider,
   TestDecisionsProvider,
 } from "../providers.fixture.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** #266 AC8: `agboss check --models` on one workflow checks every model of its application. */
 
@@ -52,7 +52,7 @@ export class DraftingStart {}
 @Workflow({
   name: "drafting-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(DraftingStart)
     .toAgent(DraftingAgent)
     .toFinish(NotesFinish)],
@@ -80,7 +80,7 @@ export class PolishingStart {}
 @Workflow({
   name: "polishing-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(PolishingStart)
     .toAgent(PolishingAgent)
     .toFinish(NotesFinish)],

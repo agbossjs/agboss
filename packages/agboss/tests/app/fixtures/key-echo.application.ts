@@ -16,7 +16,7 @@ import {
   Observer,
   Ttl,
 } from "../../../src/index.js";
-import { hours, seconds } from "../../../src/units/index.js";
+import { hours, seconds, days } from "../../../src/units/index.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
@@ -148,6 +148,7 @@ export class HandKeyedFinish {}
 @Workflow({
   name: "keyed-effect-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KeyedEffectStart).toAction(KeyedEffectAction).toFinish(KeyedFinish)],
 })
@@ -156,6 +157,7 @@ export class KeyedEffectWorkflow {}
 @Workflow({
   name: "hand-keyed-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(HandKeyedStart).toAction(HandKeyedSendAction).toFinish(HandKeyedFinish)],
 })

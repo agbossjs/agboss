@@ -1,4 +1,4 @@
-import { hours, minutes, Ttl, seconds } from "../../../src/units/index.js";
+import { hours, minutes, Ttl, seconds, days } from "../../../src/units/index.js";
 // #860 — an application with a direct-reply skill: a quote agent (one read-only tool) that answers
 // with a direct A2A `Message`, beside an ordinary task skill (an action). The quote skill is the
 // expose's `defaultSkill`. Stores: the in-memory defaults (DirectApplication), the SQLite files of
@@ -73,6 +73,7 @@ export class QuoteWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "quote-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(QuoteWorkflowStart).toAgent(QuoteAgent).toFinish(QuoteWorkflowFinish)],
 })
@@ -123,6 +124,7 @@ export class QuoteFilePolicy {}
   defaults: { models: { maxTokens: 1000 } },
   name: "quote-file-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   filePolicy: QuoteFilePolicy,
   flow: [
@@ -166,6 +168,7 @@ export class AckWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "ack-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(AckWorkflowStart).toAction(AckAction).toFinish(AckWorkflowFinish)],
 })

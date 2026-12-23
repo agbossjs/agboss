@@ -12,6 +12,7 @@ import type {
   TurnOutcome,
 } from "../turns/index.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
+import type { PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
 
@@ -51,6 +52,16 @@ export abstract class ExecutionRecordRepository {
    * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one.
    */
   abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+  /**
+   * `append` only while the record's run — `turn.runId` in its tenant — has no record yet, as one atomic step (#1614,
+   * ADR-0045): the ingress that queued a root and the worker that claimed it both ensure the run's `queued` record, and
+   * the second finds the first's and writes nothing — a run never has two, and a late write never moves a `running` or
+   * `answered` record back to `queued`. `isNew: false` with the record that was there when the run had one.
+   */
+  abstract appendIfRunAbsent(
+    turn: NewTurn,
+    context?: StatusContext,
+  ): Promise<{ readonly turn: Turn; readonly isNew: boolean }>;
   /**
    * Completes a paused record (same id) with its final outcome; its status change is written to
    * the thread's history in the same transaction (#1341d).
@@ -118,6 +129,19 @@ export abstract class ExecutionRecordRepository {
   abstract deleteIdleThreads(
     cutoffs: ReadonlyMap<string, Date>,
     isEnded: EndedTree,
+  ): Promise<number>;
+  /**
+   * The sliding window of an active thread (#1661): removes the ended records (`answered`, `failed`, `cancelled`,
+   * `stopped`, `guarded`) older than the newest `keepLatest` of the thread — whether or not it ever goes idle —,
+   * never a `running`, `paused` or `queued` one, and never one a compaction in `compactions` (memory names) has not
+   * summarised yet. How many went.
+   */
+  abstract pruneThreadTurns(
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+    isPinned?: PinnedRun,
   ): Promise<number>;
   /**
    * The build store (#1465, ADR-0043): a build saves its resume snapshot once under its hash and takes a monotonic rank

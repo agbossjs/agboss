@@ -15,6 +15,7 @@ import type { FlowPath } from "../ast.js";
 import type { ChildPlacement } from "../child-placement.js";
 import { declarationOf, declared, recordDeclaration } from "./declaration.js";
 import type { SoftLimitOptions } from "../../application/soft-limits.js";
+import type { FeatureSet } from "../../llm/features/feature-set.js";
 
 /** Defaults of every chat model (agents, model routers): no `thinking` strings (#269). */
 export interface ModelDefaults {
@@ -145,6 +146,15 @@ export interface WorkflowOptions<
    * (`workflows.<name>.historyTtl`); every reader asks the assembly's `ComponentOptions`.
    */
   readonly historyTtl: Milliseconds | Ttl;
+  /**
+   * How long a finished run of this workflow, and the rows of its tree no other setting keeps, stay in
+   * the `@DatabaseStorage` (#1661): a duration, `Ttl.None` (the run's Turn goes with its tree's end, the
+   * tree's metadata after the lease's safety grace) or an explicit `Ttl.Forever`. Required of a workflow
+   * with no `@Memory` — its own, else `@Application({ retention: { runTtl } })`, else
+   * `[limits.run-ttl-required]`; a workflow with a `@Memory` is kept for its `ttl` and may not be `Ttl.None`
+   * (`[limits.run-ttl-conflicts-with-memory]`).
+   */
+  readonly runTtl?: Milliseconds | Ttl;
   /** The caps of one execution of this workflow and of its tree (#261, #263, #264, #1278, #1318). */
   readonly executionLimits?: WorkflowExecutionLimits;
   readonly defaults?: WorkflowDefaults;
@@ -224,6 +234,12 @@ export interface WorkflowOptions<
    * a payload compaction — and never failed or stopped. Over `@Application({ defaults: { softLimits } })`, field by field.
    */
   readonly softLimits?: SoftLimitOptions;
+  /**
+   * The `defineFeatures` sets its components ask with `model.decide({ state, features })` (#1703):
+   * assembly checks them (no id in two of them) and their versions are part of its prompt version, so
+   * a changed feature is a changed build. One catalog split across files is listed whole.
+   */
+  readonly features?: readonly FeatureSet[];
   /** What the framework does on its own about this workflow's held trees (#1552), over its application's `holdPolicy`, field by field. */
   readonly holdPolicy?: HoldPolicy;
 }
@@ -265,6 +281,12 @@ export const declaredExecutionLimitsOf: ExecutionLimitsOf = (workflow) => {
 export function declaredHistoryTtlOf(workflow: Class): Milliseconds | Ttl | undefined {
   const declaration = declarationOf(workflow);
   return declaration?.kind === ComponentKind.Workflow ? declaration.options.historyTtl : undefined;
+}
+
+/** `@Workflow({ runTtl })` as the workflow declares it; `undefined` when unset (#1661). */
+export function declaredRunTtlOf(workflow: Class): Milliseconds | Ttl | undefined {
+  const declaration = declarationOf(workflow);
+  return declaration?.kind === ComponentKind.Workflow ? declaration.options.runTtl : undefined;
 }
 
 /** A tree's concurrency cap under `limits`: the workflow's own, else the default 10. */

@@ -91,6 +91,7 @@ class LimAction {
   defaults: { actions: { timeout: seconds(30) } },
   name: "hunt-lim-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [onStart(LimStart).toExternalTask(LimitedTask).toAction(LimAction).toFinish(LimFinish)],
 })

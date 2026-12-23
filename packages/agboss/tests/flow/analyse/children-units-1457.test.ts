@@ -24,6 +24,7 @@ import {
 import { Ttl } from "../../../src/index.js";
 import { StepKind } from "../../../src/flow/ast.js";
 import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #1457 (shard `flow-launch`): where a parent enters its children — the value an edge brings, the starts it fits, the fields
@@ -76,6 +77,7 @@ const workflowOf = (...starts: readonly (abstract new () => unknown)[]) => {
   @Workflow({
     name: `units-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: starts.map((start) => ({
       source: { kind: ComponentKind.WorkflowStart, node: start },

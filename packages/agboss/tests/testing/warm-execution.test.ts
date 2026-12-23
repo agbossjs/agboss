@@ -17,10 +17,10 @@ function sourcesIn(folder: string): string[] {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-/** The modules some file loads with `lazyLoad(import("…"))`, as paths under src/. */
-function lazyTargets(): Set<string> {
+/** The modules the given files (every source by default) load with `lazyLoad(import("…"))`, as paths under src/. */
+function lazyTargets(files: readonly string[] = sourcesIn(src)): Set<string> {
   const found = new Set<string>();
-  for (const file of sourcesIn(src)) {
+  for (const file of files) {
     const text = readFileSync(file, "utf8");
     for (const match of text.matchAll(/lazyLoad\(\s*import\("([^"]+)"\)/g))
       found.add(relative(src, normalize(join(dirname(file), match[1] ?? ""))));
@@ -34,6 +34,19 @@ const warmList = (): string[] => {
     (m[1] ?? "").replace(/\.js$/, ".ts"),
   );
 };
+
+/**
+ * #1698: the files whose lazy loads every test application pays on its start or its first execution
+ * (measured: the first test of a file loaded these after the setup file had warmed the rest).
+ */
+const STARTUP_LAZY_SITES = [
+  "app/cancel-parts.ts",
+  "application/root-worker-start.ts",
+  "application/stream-recording-setup.ts",
+  "infrastructure/sqlite/sqlite-child-execution-queue.repository.ts",
+  "infrastructure/sqlite/sqlite-erasure-leases.ts",
+  "infrastructure/sqlite/sqlite-root-execution-queue.repository.ts",
+];
 
 describe("#1650: the warm-up of the first execution", () => {
   it("AC1: loads every module it names and leaves no load in flight", async () => {
@@ -52,5 +65,15 @@ describe("#1650: the warm-up of the first execution", () => {
     expect(named.length).toBeGreaterThan(10);
     expect(new Set(named).size).toBe(named.length);
     expect(named.filter((path) => !lazy.has(path))).toEqual([]);
+  });
+
+  it("#1698: warms every module that a test application's start loads lazily", () => {
+    const named = new Set(warmList());
+    const startup = [...lazyTargets(STARTUP_LAZY_SITES.map((site) => join(src, site)))].map(
+      (target) => target.replace(/\.js$/, ".ts"),
+    );
+
+    expect(startup.length).toBeGreaterThanOrEqual(6);
+    expect(startup.filter((path) => !named.has(path))).toEqual([]);
   });
 });

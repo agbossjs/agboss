@@ -23,7 +23,7 @@ import {
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { onStart, toAgent } from "../helpers/flow.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 type Loose = Record<string, unknown>;
 
@@ -420,6 +420,7 @@ describe("what a workflow's analysis reads: the arbiters of its launches", () =>
       name: "o-ans-workflow",
       modelProvider: LocalModelProvider,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [
         onStart(AnsStart)

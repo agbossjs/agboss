@@ -17,3 +17,5 @@ export {
 export type { ApplicationStorage, ApplicationStorageOptions } from "./storage-assembly.js";
 export type { ClusterDriver, DatabaseDriver, ObjectDriver } from "./storage-driver.js";
 export type { StorageRuleCode } from "../graph/extra-rule-codes.js";
+export { Compression } from "./zlib-codecs.js";
+export type { BrotliCodecOptions, PayloadCompressor, ZlibCodecOptions } from "./compression.js";

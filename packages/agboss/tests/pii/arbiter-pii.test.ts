@@ -28,7 +28,7 @@ import { requestText, tokensIn } from "./boundary.helpers.js";
 import { ContactPiiPolicy, PII_KEY_VARIABLE } from "./pii.fixture.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 const EMAIL = "alice@example.com";
 
@@ -95,6 +95,7 @@ class OwnersFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "owners-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(OwnersStart)

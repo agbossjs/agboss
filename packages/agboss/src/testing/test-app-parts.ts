@@ -215,7 +215,7 @@ export const runsOf = (
  * The call's options with the test's tenant and execution values (`testWith(App, { tenant, execution })`)
  * where the call names none.
  */
-function withSuiteTenant<TOptions extends readonly unknown[]>(
+export function withSuiteTenant<TOptions extends readonly unknown[]>(
   environment: TestEnvironment,
   options: TOptions,
 ): TOptions {

@@ -264,6 +264,11 @@ const stateOf = (usage: readonly unknown[] = []) =>
     path: ["a"],
     toolCalls: [],
     retrievals: [],
+    scope: {},
+    outdatedValues: [],
+    actionCalls: [],
+    a2aCalls: [],
+    fileTranscripts: {},
     stepRecords: [],
     children: [],
     piiTokens: { t: 1 },
@@ -607,7 +612,7 @@ describe("#1366: failedChild of a child that has nothing to hand its parent", ()
     ).rejects.toBe(undoFailed);
   });
 
-  it("an undo that runs gets the child's graph, workflow, run, ids, the frame, the checkpointer, the budgets, the entries it holds and the error", async () => {
+  it("an undo that runs gets the child's graph, workflow, run, ids, the frame, the checkpointer, the budgets, the entries it holds, its state and the error", async () => {
     mocks.hasUndoableActions.mockReturnValue(true);
     mocks.unwoundChild.mockResolvedValue({ thrown: new Error("undone"), closed: [] });
     const { frame, services } = frameOf({ assertHeld: vi.fn() });
@@ -635,6 +640,7 @@ describe("#1366: failedChild of a child that has nothing to hand its parent", ()
         checkpointer,
         budgets,
         last: entries,
+        state: last,
         error,
       },
       expect.any(StepError.Child),

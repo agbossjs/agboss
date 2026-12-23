@@ -11,7 +11,7 @@ import {
   Ttl,
 } from "../../src/index.js";
 import { Text } from "../../src/dto/index.js";
-import { usd, type Usd } from "../../src/units/index.js";
+import { usd, type Usd, days } from "../../src/units/index.js";
 import {
   ApprovalDesk,
   ChatAppChannel,
@@ -91,7 +91,7 @@ const defaults = {
 @Workflow({
   name: "payments-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart)
     .toAgent(Cashier)
     .toFinish(Reply)],
@@ -157,7 +157,7 @@ export class Editor {}
 @Workflow({
   name: "capped-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart)
     .toAgent(Drafter)
     .toAgent(Editor)

@@ -5,6 +5,7 @@ import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js"
 import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import { onStart } from "./paths.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** #272 S2 — a component and a DTO the generated types need but no module exports. */
 
@@ -35,7 +36,7 @@ export class HiddenWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "hidden-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(HiddenWorkflowStart)
     .toAgent(HiddenAgent)
     .toFinish(HiddenWorkflowFinish)],

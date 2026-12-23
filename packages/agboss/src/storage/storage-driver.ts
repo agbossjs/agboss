@@ -58,7 +58,57 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
    * not migrated.
    */
   readonly migrate?: StorageMigrate | undefined;
+  /**
+   * What the schema of the driver's database is, read without changing it (#1624, #1617): `agboss db status`
+   * and `agboss db check`. A driver with none cannot say, and its migration is not gated by what it would apply.
+   */
+  readonly inspectSchema?: StorageInspectSchema | undefined;
 }
+
+/** Whether a migration step lets the previous build (N-1) go on reading and writing while it is applied (#1617, ADR-0034). */
+export enum MigrationSafety {
+  /** Expand: additive, the N-1 build keeps working while it is applied. */
+  OnlineSafe = "online-safe",
+  /** Contract, or not annotated (fail-closed): the instances stop before it is applied. */
+  StopRequired = "stop-required",
+}
+
+/** One step of a driver's migration, applied or pending. */
+export interface MigrationStepInfo {
+  readonly version: number;
+  readonly name: string;
+  readonly safety: MigrationSafety;
+  /** The least schema version an N-1 reader build must expect to coexist while this step is applied. */
+  readonly minReaderVersion: number;
+}
+
+/** Where a database stands against this build's schema. */
+export type SchemaRolloutState =
+  | "current"
+  | "uninitialized"
+  | "online-safe"
+  | "stop-required"
+  | "too-new"
+  | "incompatible"
+  | "incomplete";
+
+/** What a driver says of its database's schema: never a secret, never a connection password. */
+export interface StorageSchemaReport {
+  readonly backend: string;
+  /** A non-secret label of the target: `"postgres (schema public)"`, `"mongodb (database agboss)"`, `"sqlite (.agboss/app.sqlite)"`. */
+  readonly target: string;
+  readonly baseline?: string | undefined;
+  readonly appliedVersion: number;
+  readonly expectedVersion: number;
+  readonly applied: readonly MigrationStepInfo[];
+  readonly pending: readonly MigrationStepInfo[];
+  readonly liveLeases: number;
+  readonly liveInstances: number;
+  readonly rollout: SchemaRolloutState;
+}
+
+/** A database driver's schema read: its settings as resolved, the report of what the database is at. */
+export type StorageInspectSchema = (settings: ResolvedSettings) => Promise<StorageSchemaReport>;
 
 /** What `agboss migrate db` gives a database driver's migration (#1321f). */
 export interface StorageMigrationOptions {
@@ -67,6 +117,10 @@ export interface StorageMigrationOptions {
    * setting of the driver or the environment, which a running application reads.
    */
   readonly allowLiveLeases: boolean;
+  /** Apply only what the previous build survives (`--online-only`): a `stop-required` step is refused before any is applied. */
+  readonly onlineOnly?: boolean | undefined;
+  /** Report what would be applied and apply nothing (`--dry-run`). */
+  readonly dryRun?: boolean | undefined;
 }
 
 /** What a database driver's migration did: the names of the steps it applied, none when it was current. */

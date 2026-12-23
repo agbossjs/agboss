@@ -45,6 +45,7 @@ import {
 } from "../helpers/shared-infrastructure.js";
 import { SendEmail, sent } from "../app/fixtures/mail.workflow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 const none = (): readonly PiiMatch[] => [];
 
@@ -109,6 +110,7 @@ function deployment({ application = [], root = [], own = [] }: Policies): {
     defaults: { models: { maxTokens: 1000 } },
     name: "cr-child-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(CrChildStart).toAgent(CrMailer).toFinish(CrChildFinish)],
     piiPolicies: own,
@@ -119,6 +121,7 @@ function deployment({ application = [], root = [], own = [] }: Policies): {
     defaults: { models: { maxTokens: 1000 } },
     name: "cr-root-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(CrRootStart).toWorkflow(CrChild).toFinish(CrRootFinish)],
     piiPolicies: root,
@@ -155,6 +158,7 @@ function nested(middle: readonly Class[]): Class {
     defaults: { models: { maxTokens: 1000 } },
     name: "cr-leaf-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(CrChildStart).toAgent(CrMailer).toFinish(CrChildFinish)],
   })
@@ -178,6 +182,7 @@ function nested(middle: readonly Class[]): Class {
     defaults: { models: { maxTokens: 1000 } },
     name: "cr-middle-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(CrMiddleStart).toWorkflow(CrLeaf).toFinish(CrMiddleFinish)],
     piiPolicies: middle,
@@ -188,6 +193,7 @@ function nested(middle: readonly Class[]): Class {
     defaults: { models: { maxTokens: 1000 } },
     name: "cr-root-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(CrRootStart).toWorkflow(CrMiddle).toFinish(CrRootFinish)],
   })

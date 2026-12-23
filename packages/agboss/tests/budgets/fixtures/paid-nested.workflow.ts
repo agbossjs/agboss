@@ -8,6 +8,7 @@ import {
 } from "./paid-steps.actions.js";
 import { OrderDeclinedError, OrderDto, OrderNoteDto } from "./paid-steps.dto.js";
 import { PaidActionWorkflow } from "./paid-steps.workflow.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #634 — the overspend inside a child: the child books (undoable), pays past the root's budgets,
@@ -24,7 +25,7 @@ export class PaidNestedWorkflowFinish {}
 @Workflow({
   name: "paid-nested-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidNestedWorkflowStart)
       .toWorkflow(PaidActionWorkflow)
@@ -46,7 +47,7 @@ export class PaidRefundWorkflowFinish {}
 @Workflow({
   name: "paid-refund-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidRefundWorkflowStart)
       .toAction(BookOrderAction)

@@ -74,6 +74,7 @@ const bundleOf = (app: AssembledApplication, workflow: abstract new () => unknow
 @Workflow({
   name: "limits-spin-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 40 },
   flow: [

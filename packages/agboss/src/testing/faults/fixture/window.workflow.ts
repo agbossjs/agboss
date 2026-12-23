@@ -60,7 +60,7 @@ export class FaultChildPauseWorkflowFinish {}
   defaults: { actions: { timeout: seconds(3600) } },
   name: "fault-child-pause-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FaultChildPauseWorkflowStart)
       .toWorkflow(FaultPauseWorkflow)
@@ -140,7 +140,7 @@ export class FaultTwicePauseWorkflowFinish {}
   defaults: { actions: { timeout: seconds(3600) } },
   name: "fault-twice-pause-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FaultTwicePauseWorkflowStart)
       .toAction(FaultReserveAction)

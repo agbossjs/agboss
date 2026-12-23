@@ -25,7 +25,7 @@ import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../../src/testing/test-model-provider.js";
-import { usd } from "../../../../src/units/index.js";
+import { usd, days } from "../../../../src/units/index.js";
 import { seconds } from "../../../../src/units/index.js";
 
 /** What the components read of their execution, in order (reset by `resetSeen`). */
@@ -141,7 +141,7 @@ export class WriterAgent {}
 export class JudgedWriterAgent {}
 
 /** Another workflow: `executionOf(Other)` inside `context-workflow` is `undefined`. */
-@Workflow({ defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } }, name: "other-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
+@Workflow({ defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } }, name: "other-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: [] })
 export class OtherWorkflow {}
 
 /** Reads its step and the execution tree; the workflow it runs in is found with `executionOf`. */
@@ -205,7 +205,7 @@ export class ReviewRouter {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "context-workflow",
   version: "2.1.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   providers: [PublishAction],
   flow: [
     onStart(ContextStart)
@@ -232,7 +232,7 @@ export class ContextApplication {}
 @Workflow({
   name: "judged-context-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) }, router: { model: "typesafe/jev-1.13" } },
   flow: [onStart(ContextStart)
     .toAgent(JudgedWriterAgent)
@@ -280,7 +280,7 @@ export class QuickWriterAgent {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   providers: [LazyAuditService],
   flow: [onStart(ContextStart)
     .toAgent(QuickWriterAgent)
@@ -302,7 +302,7 @@ export class AuditApplication {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "eager-audit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   providers: [EagerAuditService],
   flow: [onStart(ContextStart)
     .toAgent(QuickWriterAgent)

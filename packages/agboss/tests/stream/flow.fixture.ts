@@ -7,7 +7,7 @@ import { onStart, toAgent } from "../helpers/flow.js";
 import { MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js";
 import { Closer, Editor, LaunchColor, LaunchShape, ShapeDto, Shaper } from "./agents.fixture.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 @WorkflowStart({ name: "chain-workflow-start", description: "A task", input: WorkflowStartTextDto })
 export class ChainStart {}
@@ -23,6 +23,7 @@ class ChainFinish {}
 @Workflow({
   name: "chain-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChainStart).toAgent(Shaper).toAgent(Editor).toFinish(ChainFinish)],
   defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
@@ -38,6 +39,7 @@ class ShapeFinish {}
 @Workflow({
   name: "shape-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ShapeStart).toAgent(Shaper).toFinish(ShapeFinish)],
   defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
@@ -62,6 +64,7 @@ class LaunchFinish {}
 @Workflow({
   name: "launch-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(LaunchStart)

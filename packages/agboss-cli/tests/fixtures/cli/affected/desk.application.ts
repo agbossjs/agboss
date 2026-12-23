@@ -12,6 +12,7 @@ import {
   WorkflowFinish,
   WorkflowStart,
 } from "@agboss/core";
+import { days, seconds, usd } from "@agboss/core/units";
 import { fromSource } from "@agboss/core/internal";
 import { Text, WorkflowFinishTextDto } from "@agboss/core/dto";
 import {
@@ -22,7 +23,6 @@ import {
   type ModelProviderRequest,
   type ModelProviderResponse,
 } from "@agboss/core/models";
-import { seconds, usd } from "@agboss/core/units";
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
 
 export class AskDto {
@@ -99,6 +99,7 @@ export class AnswerWorkflowFinish {}
 @Workflow({
   name: "lookup-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     fromSource({ kind: ComponentKind.WorkflowStart, node: AskWorkflowStart })

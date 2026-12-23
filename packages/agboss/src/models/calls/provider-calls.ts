@@ -4,6 +4,7 @@ import { CircuitBreaker, type CircuitTransition } from "../circuit-breaker.js";
 import type { CircuitBreakerPolicy } from "../circuit-breaker-policy.js";
 import type { RateLimitPolicy } from "../policies/rate-limit-policy.js";
 import { ProviderGate } from "./provider-gate.js";
+import type { CallMeters } from "../../metrics/call-meters.js";
 
 /**
  * What the model calls of one application instance share (#266): its `RateLimitRepository` and
@@ -13,11 +14,27 @@ import { ProviderGate } from "./provider-gate.js";
 export class ProviderCalls {
   readonly #gates = new Map<string, ProviderGate>();
   readonly #listeners = new Set<(provider: string, transition: CircuitTransition) => void>();
+  #meters: CallMeters | undefined;
 
   constructor(
     readonly rateLimits: RateLimitRepository,
     readonly clock: Clock,
   ) {}
+
+  /** The instance's meters (#1612); none without a `meterProvider`: no call is counted. */
+  get meters(): CallMeters | undefined {
+    return this.#meters;
+  }
+
+  /** Counts the calls and the waits of this instance on `meters` (a gate already made reads them as they are set). */
+  attachMeters(meters: CallMeters): void {
+    this.#meters = meters;
+  }
+
+  /** The calls waiting for room in each provider's queue now, by provider (#1612). */
+  waitingByProvider(): ReadonlyMap<string, number> {
+    return new Map([...this.#gates].map(([provider, gate]) => [provider, gate.waitingCount()]));
+  }
 
   /** The provider's gate; none without `rateLimitPolicy` (no limit). */
   gateOf(provider: string, policy: RateLimitPolicy | undefined): ProviderGate | undefined {
@@ -29,6 +46,7 @@ export class ProviderCalls {
       policy,
       rateLimits: this.rateLimits,
       clock: this.clock,
+      meters: () => this.#meters?.models,
     });
     this.#gates.set(provider, gate);
     return gate;

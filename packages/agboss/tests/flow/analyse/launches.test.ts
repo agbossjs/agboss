@@ -54,7 +54,7 @@ import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { onAgent, onStart, skip, toAction, toAgent, toRouter } from "../fixtures/paths.js";
 import { CritiqueDto, PlanDto, ResearchDto } from "../fixtures/review-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** #273 PR 1 — launches in the analyser: scopes, joins, policies, widths, steps. */
 
@@ -71,6 +71,7 @@ function workflowWith(
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `launch-case-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
     ...options,

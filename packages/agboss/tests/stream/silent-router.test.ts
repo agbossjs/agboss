@@ -23,7 +23,7 @@ import {
 } from "../models/transport/bedrock-provider.fixture.js";
 import { transportApp } from "../models/transport/transport-app.js";
 import { deltas } from "./writer.fixture.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 @Agent({
   name: "routed-audit-agent",
@@ -57,6 +57,7 @@ class AuditChatRouter {}
 @Workflow({
   name: "routed-audit-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatStart)

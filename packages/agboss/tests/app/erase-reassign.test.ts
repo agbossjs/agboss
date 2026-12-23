@@ -108,6 +108,7 @@ class RecordAction {
   defaults: { actions: { timeout: seconds(30) } },
   name: "reassign-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(OrderStart).toExternalTask(GuardedTask).toAction(RecordAction).toFinish(OrderFinish),
@@ -119,6 +120,7 @@ class OrderFlow {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "reassign-owner-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(OwnerStart).toExternalTask(OwnerTask).toAction(RecordAction).toFinish(OrderFinish),

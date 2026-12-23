@@ -85,10 +85,13 @@ describe("eval deprecate", () => {
   const analysisOf = (
     records: ReturnType<typeof record>[] = [],
     cohorts: Record<string, string[]> = {},
+    statuses: unknown[] = [],
   ) =>
     asFixture({
       surfaces,
       cohorts: new Map(Object.entries(cohorts)),
+      nodes: new Map(),
+      statuses,
       trust: {
         paths: { ledger: LEDGER },
         ledger: { records: new Map(records.map((one) => [one.entry.recordId, one])) },
@@ -255,7 +258,17 @@ describe("eval deprecate", () => {
 
     it("is retired under the intent change --intent names, whose scope must cover each; the judges beside them are retired under none", async () => {
       mocks.approvedIntentOf.mockReturnValue({ itemId: "intent-change:w/i", current: {} });
-      mocks.analyse.mockResolvedValue(analysisOf([record("case:s/a", { cohorts: ["region:eu"] })]));
+      // the suite's policy is retired with the suite's active cases beside it: those of suite s, signed and not retired
+      const live = { entry: { changeKind: ChangeKind.Structural } };
+      const closed = { entry: { changeKind: ChangeKind.Retire } };
+      mocks.analyse.mockResolvedValue(
+        analysisOf([record("case:s/a", { cohorts: ["region:eu"] })], {}, [
+          { itemId: "case:s/b", heads: [live] },
+          { itemId: "case:s/a", heads: [live] },
+          { itemId: "case:s/gone", heads: [closed] },
+          { itemId: "case:other/c", heads: [live] },
+        ]),
+      );
 
       await run(["case:s/a", "judge:j", "suite-policy:s"], { intent: "w/i" });
 
@@ -270,7 +283,13 @@ describe("eval deprecate", () => {
             baseCohorts: ["region:eu"],
             invariant: false,
           },
-          { itemId: "suite-policy:s", moves: ["retirement"], baseCohorts: [], invariant: false },
+          {
+            itemId: "suite-policy:s",
+            moves: ["retirement"],
+            baseCohorts: [],
+            suiteCaseIds: ["case:s/a", "case:s/b"],
+            invariant: false,
+          },
         ],
       );
       expect(

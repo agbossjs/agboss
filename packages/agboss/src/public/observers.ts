@@ -37,3 +37,9 @@ export type {
   OutboundCallEvent,
   StepHandedOverEvent,
 } from "../flow/observers/audit-log.js";
+export {
+  reportChannelInbound,
+  type ChannelInboundOutcome,
+  type ChannelInboundReport,
+  type ChannelInboundTransport,
+} from "../metrics/channel-metrics.js";

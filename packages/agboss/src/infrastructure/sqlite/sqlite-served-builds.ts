@@ -31,5 +31,6 @@ export function servedBuildStore(store: BuildStore, connection: SqliteConnection
     strandedRoots: on(store.strandedRoots),
     restingCounts: on(store.restingCounts),
     sweepSnapshots: on(store.sweepSnapshots),
+    forgetExecutionBuilds: on(store.forgetExecutionBuilds),
   };
 }

@@ -1,6 +1,20 @@
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
-import type { CancelFencedFacts, HeldVariant, HoldUndoBlockedVariant } from "./run-error-facts.js";
-import type { KeyTextRule } from "../key-text-rule.js";
+import type {
+  AlreadyTerminalVariant,
+  CancelFencedFacts,
+  ContextUnavailableVariant,
+  ExternallyPausedVariant,
+  FencedVariant,
+  HeldVariant,
+  HoldUndoBlockedVariant,
+  IncompatibleResumeVariant,
+  InvalidMintedIdVariant,
+  InvalidThreadIdVariant,
+  RoleForbiddenVariant,
+  ThreadOwnerMismatchVariant,
+  UnknownExecutionVariant,
+  UnknownThreadVariant,
+} from "./run-error-facts.js";
 import {
   cancelFencedMessageOf,
   compensationFailedMessageOf,
@@ -9,10 +23,10 @@ import {
   incompatibleResumeMessageOf,
   invalidMintedIdMessageOf,
   invalidThreadIdMessageOf,
+  roleForbiddenMessageOf,
   threadIdsExhaustedMessageOf,
 } from "./run-error-messages.js";
 import type { CompensationRecord } from "../../flow/compensation.js";
-import type { ResumeVersions } from "../../run/resume-guard.js";
 
 /** The kinds of `ExecutionError`: `switch (error.kind)` is exhaustive. */
 export enum ExecutionErrorKind {
@@ -25,6 +39,7 @@ export enum ExecutionErrorKind {
   AlreadyTerminal = "already-terminal",
   IncompatibleResume = "incompatible-resume",
   UnknownThread = "unknown-thread",
+  UnknownExecution = "unknown-execution",
   InvalidThreadId = "invalid-thread-id",
   InvalidMintedId = "invalid-minted-id",
   ThreadIdsExhausted = "thread-ids-exhausted",
@@ -36,6 +51,7 @@ export enum ExecutionErrorKind {
   OutputInvalid = "output-invalid",
   NothingToRecover = "nothing-to-recover",
   RemoteChildLost = "remote-child-lost",
+  RoleForbidden = "role-forbidden",
 }
 
 /** An execution or a thread could not be started, continued or settled. `Fenced` is a hand-over (as are `ExecutionLeaseLostError` and `ApplicationStoppingError`, standalone classes); `CancelFenced` is a cancel: both reach no `.onError`. */
@@ -49,6 +65,7 @@ export type ExecutionError =
   | ExecutionError.AlreadyTerminal
   | ExecutionError.IncompatibleResume
   | ExecutionError.UnknownThread
+  | ExecutionError.UnknownExecution
   | ExecutionError.InvalidThreadId
   | ExecutionError.InvalidMintedId
   | ExecutionError.ThreadIdsExhausted
@@ -59,7 +76,8 @@ export type ExecutionError =
   | ExecutionError.CompensationFailed
   | ExecutionError.OutputInvalid
   | ExecutionError.NothingToRecover
-  | ExecutionError.RemoteChildLost;
+  | ExecutionError.RemoteChildLost
+  | ExecutionError.RoleForbidden;
 
 /** The variants of `ExecutionError`, each with the facts it carries. */
 export declare namespace ExecutionError {
@@ -73,18 +91,9 @@ export declare namespace ExecutionError {
   export type Erased = ErrorVariant<ExecutionErrorKind.Erased, "execution.erased"> &
     CancelFencedFacts;
   /** An external system refused a write of this execution. */
-  export type Fenced = ErrorVariant<ExecutionErrorKind.Fenced, "execution.lease-lost.fenced"> & {
-    readonly scopeKey: string;
-    readonly token: number;
-    readonly observedToken?: number | undefined;
-    readonly tenantId: string;
-    readonly leaseExecutionId: string;
-  };
+  export type Fenced = FencedVariant;
   /** The execution is paused from outside. */
-  export type ExternallyPaused = ErrorVariant<
-    ExecutionErrorKind.ExternallyPaused,
-    "execution.externally-paused"
-  >;
+  export type ExternallyPaused = ExternallyPausedVariant;
   /** The framework holds the execution (#1458): `app.resume` of its pause is refused until an operator lifts the hold (`app.liftHold`). */
   export type Held = HeldVariant;
   /**
@@ -94,63 +103,31 @@ export declare namespace ExecutionError {
    */
   export type HoldUndoBlocked = HoldUndoBlockedVariant;
   /** The execution already ended. */
-  export type AlreadyTerminal = ErrorVariant<
-    ExecutionErrorKind.AlreadyTerminal,
-    "execution.already-terminal"
-  >;
+  export type AlreadyTerminal = AlreadyTerminalVariant;
   /** The execution cannot be resumed by this version. */
-  export type IncompatibleResume = ErrorVariant<
-    ExecutionErrorKind.IncompatibleResume,
-    "execution.incompatible-resume"
-  > & {
-    readonly threadId: string;
-    readonly executionId: string;
-    /** What the paused run was made under. */
-    readonly paused: ResumeVersions;
-    /** What this application runs. */
-    readonly current: ResumeVersions;
-    /** Why the relation between the two builds' snapshots refuses it (#1465): `[resume.…]` lines by node and field, never a value. */
-    readonly problems?: readonly string[];
-  };
+  export type IncompatibleResume = IncompatibleResumeVariant;
   /** No such thread. */
-  export type UnknownThread = ErrorVariant<
-    ExecutionErrorKind.UnknownThread,
-    "execution.unknown-thread"
-  >;
+  export type UnknownThread = UnknownThreadVariant;
+  /** No such execution: no stream and no root execution id of the tenant (#1613). */
+  export type UnknownExecution = UnknownExecutionVariant;
   /** The thread id is not a key. */
-  export type InvalidThreadId = ErrorVariant<
-    ExecutionErrorKind.InvalidThreadId,
-    "execution.invalid-thread-id"
-  > & { readonly rule: KeyTextRule };
+  export type InvalidThreadId = InvalidThreadIdVariant;
   /** An id the IdGenerator minted is not a key. */
-  export type InvalidMintedId = ErrorVariant<
-    ExecutionErrorKind.InvalidMintedId,
-    "execution.invalid-minted-id"
-  > & {
-    readonly generator: string;
-    readonly method: "newThreadId" | "newExecutionId";
-    readonly rule: KeyTextRule;
-  };
+  export type InvalidMintedId = InvalidMintedIdVariant;
   /** The IdGenerator minted only ids the tenant already has. */
   export type ThreadIdsExhausted = ErrorVariant<
     ExecutionErrorKind.ThreadIdsExhausted,
     "execution.thread-ids-exhausted"
   > & { readonly generator: string; readonly tries: number };
   /** The thread belongs to another owner. */
-  export type ThreadOwnerMismatch = ErrorVariant<
-    ExecutionErrorKind.ThreadOwnerMismatch,
-    "execution.thread-owner-mismatch"
-  >;
+  export type ThreadOwnerMismatch = ThreadOwnerMismatchVariant;
   /** The IdGenerator minted an execution id another execution already has. */
   export type DuplicateExecutionId = ErrorVariant<
     ExecutionErrorKind.DuplicateExecutionId,
     "execution.duplicate-execution-id"
   > & { readonly generator: string };
   /** There is no execution to read here. */
-  export type ContextUnavailable = ErrorVariant<
-    ExecutionErrorKind.ContextUnavailable,
-    "execution.context-unavailable"
-  >;
+  export type ContextUnavailable = ContextUnavailableVariant;
   /** Spend was recorded outside a step. */
   export type SpendOutsideStep = ErrorVariant<
     ExecutionErrorKind.SpendOutsideStep,
@@ -179,6 +156,8 @@ export declare namespace ExecutionError {
     ExecutionErrorKind.RemoteChildLost,
     "execution.remote-child-lost"
   >;
+  /** The instance's role (#1614) does not run this call: an ingress front runs no execution in its process. */
+  export type RoleForbidden = RoleForbiddenVariant;
 }
 
 /** `ExecutionError`: the family's constructor and its variants'. */
@@ -194,6 +173,7 @@ export const ExecutionError: FamilyConstructor<
     AlreadyTerminal: ExecutionError.AlreadyTerminal;
     IncompatibleResume: ExecutionError.IncompatibleResume;
     UnknownThread: ExecutionError.UnknownThread;
+    UnknownExecution: ExecutionError.UnknownExecution;
     InvalidThreadId: ExecutionError.InvalidThreadId;
     InvalidMintedId: ExecutionError.InvalidMintedId;
     ThreadIdsExhausted: ExecutionError.ThreadIdsExhausted;
@@ -205,6 +185,7 @@ export const ExecutionError: FamilyConstructor<
     OutputInvalid: ExecutionError.OutputInvalid;
     NothingToRecover: ExecutionError.NothingToRecover;
     RemoteChildLost: ExecutionError.RemoteChildLost;
+    RoleForbidden: ExecutionError.RoleForbidden;
   }
 > = defineFamily({
   name: "ExecutionError",
@@ -220,6 +201,7 @@ export const ExecutionError: FamilyConstructor<
     AlreadyTerminal: ["the execution already ended"],
     IncompatibleResume: [incompatibleResumeMessageOf],
     UnknownThread: ["no such thread"],
+    UnknownExecution: ["no such execution"],
     InvalidThreadId: [invalidThreadIdMessageOf],
     InvalidMintedId: [invalidMintedIdMessageOf],
     ThreadIdsExhausted: [threadIdsExhaustedMessageOf],
@@ -231,5 +213,6 @@ export const ExecutionError: FamilyConstructor<
     OutputInvalid: ["the execution's output is not what its finish declares"],
     NothingToRecover: ["the run stored nothing to continue"],
     RemoteChildLost: ["a remote child run was lost"],
+    RoleForbidden: [roleForbiddenMessageOf],
   },
 });

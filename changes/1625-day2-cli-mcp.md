@@ -1,0 +1,19 @@
+---
+section: Added
+issue: 1625
+---
+
+**Day-2 commands for a coding agent: `agboss inspect`, `rename`, `remove`, `test` and `mcp-cli`** (#1625).
+
+- `agboss inspect <target>`: one workflow or component as a compact slice (placements with their flow edges and Path scope
+  slots, hashes, shapes, effect, bounds, covering tests, eval suites and intents, VCR cassettes), by name, class name or file;
+  an unknown target is exit 2 (`inspect.not-found`) with the closest name.
+- `agboss rename <old> <new>` and `agboss remove <target>` need `--dry-run` or `--yes` (exit 2 otherwise). The edit is made in
+  memory, `agboss check` runs on the result in a throw-away copy (exit 3, `refactor.breaks-graph`, nothing written, when it
+  fails) and the files are then written all or nothing. `eval/approvals.jsonl` and signed intent files are never edited; the
+  stale approvals are listed with their `nextCommand`.
+- `agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>]`: the project's tests as one envelope; exit 7 on failure
+  (`tests.failed`, `test.missing`). `--fuzz`, `--chaos` and `--seed` come with #1623.
+- `agboss mcp-cli [--cwd <dir>] [--read-only]`: every headless command as an MCP tool on stdio, built from `COMMANDS`, no
+  dependency. Its `cwd`, path options and positionals are confined to the server's folder, every call gets a fresh copy of the
+  environment, and `agboss_test` runs replay only with `--read-only`.

@@ -11,6 +11,6 @@ export default defineConfig({
     hookTimeout: 60_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: ["tests/eval/shadow/*.test.ts"],
+    include: ["tests/eval/shadow/*.test.ts", "tests/a2a/client/a2a-call-record.test.ts"],
   },
 });

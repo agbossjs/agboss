@@ -172,6 +172,9 @@ export const DATABASE_STORAGE_KEYS = optionKeys<DatabaseStorageOptions>()([
   "piiSecret",
   "previousPiiSecret",
   "anonymisationSecret",
+  "compression",
+  "additionalDecoders",
+  "unknownCodecWait",
 ]);
 
 export const CLUSTER_STORAGE_KEYS = optionKeys<ClusterStorageOptions>()([

@@ -27,6 +27,7 @@ export const PURE_FRAMEWORK: ReadonlySet<string> = new Set([
   "TenantContext",
   "ApplicationContext",
   "Metrics",
+  "StepLogger",
 ]);
 
 /** The ambient names that are I/O. */
@@ -113,6 +114,7 @@ export interface EffectFinding {
     | "effect.ambient-io"
     | "effect.read-only-kind"
     | "effect.read-only-reaches-write"
+    | "effect.simulate-writes"
     | "effect.unprotected-write";
   readonly component: SourceComponent;
   readonly file: string;

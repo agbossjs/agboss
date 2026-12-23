@@ -325,7 +325,7 @@ export class ExtendManagerWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "extend-manager-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ExtendManagerWorkflowStart)
       .toExternalTask(ExtendManagerExternalTask)
@@ -347,7 +347,7 @@ export class ExtendOwnerWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "extend-owner-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ExtendOwnerWorkflowStart)
       .toExternalTask(ExtendOwnerExternalTask)
@@ -369,7 +369,7 @@ export class ExtendOpenWorkflowStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "extend-open-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ExtendOpenWorkflowStart)
       .toExternalTask(ExtendOpenExternalTask)

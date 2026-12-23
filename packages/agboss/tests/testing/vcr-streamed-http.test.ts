@@ -30,7 +30,7 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()));
 });
 
-const hashes = { of: (key: string) => ({ component: key }), knows: () => true };
+const hashes = { of: (key: string) => ({ component: key }), knows: () => true, names: () => [] };
 const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: 0.0421 };
 
 /** One recorded call of the real client on a local server, streamed or plain. */

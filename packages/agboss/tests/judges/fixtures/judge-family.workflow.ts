@@ -13,7 +13,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { ModelProvider, OpenAiCompatibleDriver } from "../../../src/models/index.js";
-import { seconds, minutes } from "../../../src/units/index.js";
+import { seconds, minutes, days } from "../../../src/units/index.js";
 import {
   PlainTextDto,
   WorkflowFinishTextDto,
@@ -79,7 +79,7 @@ export class FamilyReply {}
 @Workflow({
   name: "judge-family-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(FamilyTaskStart)
     .toAgent(FamilyWriter)
     .toFinish(FamilyReply)],

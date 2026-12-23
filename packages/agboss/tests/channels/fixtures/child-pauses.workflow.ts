@@ -25,7 +25,7 @@ import {
   SeenPausedExecutionRepository,
 } from "./pauses.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #267 × #263 — pauses inside child workflows: a child whose agent waits on a channel role, alone
@@ -65,7 +65,7 @@ export class ChildRefundAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "refund-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundOneWorkflowStart)
       .toAgent(ChildRefundAgent)
@@ -93,7 +93,7 @@ export class SingleChildWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "single-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SingleChildWorkflowStart)
       .toWorkflow(RefundOneWorkflow)
@@ -140,7 +140,7 @@ export class ChildBatchWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "child-batch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChildBatchWorkflowStart)
       .forEachItem(toWorkflow(RefundOneWorkflow), { takeFirst: 5, maxConcurrency: 3 })

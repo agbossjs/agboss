@@ -47,3 +47,31 @@ export function evalTriageShard() {
     ],
   };
 }
+
+/**
+ * The CLI's observability shard (#1612, `cli-observability`; kept here, not in `stryker-shards.mjs`, for that file's line limit): the builders of
+ * the OpenTelemetry Collector config, the Prometheus rules and the Grafana dashboard of an application's metrics, and the offline check that fails a summed
+ * cluster gauge, a missing file and a drift. The tests that kill its mutants are `vitest.mutation-observability.config.ts`'s.
+ */
+export function observabilityShard() {
+  return {
+    configFile: "vitest.mutation-observability.config.ts",
+    mutate: ["src/observability/*.ts", "src/observability.ts"],
+  };
+}
+
+/**
+ * The `eval-shadow` shard (#1477): the cap `agboss eval shadow-replay` refuses to run without, the report and its budget
+ * failure, the lines a person reads.
+ */
+export function evalShadowShard() {
+  return {
+    configFile: "vitest.mutation-eval-shadow.config.ts",
+    mutate: [
+      "src/eval/shadow-judges.ts",
+      "src/eval/shadow-lines.ts",
+      "src/eval/shadow-options.ts",
+      "src/eval/shadow-report.ts",
+    ],
+  };
+}

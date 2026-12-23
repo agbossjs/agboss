@@ -1,5 +1,11 @@
 import type { ContextFields } from "../flow/context/context-values.js";
-import type { GivenContextValues } from "../flow/context/runtime-contexts.js";
+import {
+  callContextsOf,
+  type GivenContextValues,
+  type RuntimeContexts,
+} from "../flow/context/runtime-contexts.js";
+import { workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
+import type { AppDeps } from "./app-deps.js";
 import type { TenantContext } from "../flow/context/tenant-context.js";
 import type { WorkflowIdentity } from "../flow/runtime/step-frame.js";
 import type { WorkflowApp } from "./workflow-app.js";
@@ -28,3 +34,15 @@ export const rememberAppWorkflow = (app: WorkflowApp, workflow: AppWorkflow): vo
 
 /** The app's workflow; an app not built by `createApp` (a test double) has none. */
 export const appWorkflowOf = (app: WorkflowApp): AppWorkflow | undefined => workflows.get(app);
+
+/** `rememberAppWorkflow` for the workflow of `deps`, its contexts built from the application's `contexts`. */
+export const rememberedWorkflowOf = (
+  app: WorkflowApp,
+  deps: AppDeps,
+  contexts: RuntimeContexts,
+): void => {
+  rememberAppWorkflow(app, {
+    workflow: workflowIdentityOf(deps),
+    contextsOf: callContextsOf(contexts),
+  });
+};

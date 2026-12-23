@@ -119,3 +119,26 @@ describe("per-case failure attribution", () => {
     ).toEqual({ kind: FailureAttribution.RegressionDetected });
   });
 });
+
+describe("a draft speaks only for the nodes and the cases it names (#1589)", () => {
+  const scoped = (scope: Partial<IntentChange["scope"]>): { id: string; intent: IntentChange } => {
+    const base = draft(["*"]);
+    return { ...base, intent: { ...base.intent, scope: { cohorts: ["*"], ...scope } } };
+  };
+  const suspected = (more: Partial<FailureFacts>): readonly string[] =>
+    attributeFailure(facts(more)).intentDriftSuspected?.intentChangeIds ?? [];
+
+  it("excludes a draft whose nodes do not include the case's, or whose nodes cannot be known", () => {
+    const node = scoped({ nodes: ["node-a"] });
+    expect(suspected({ drafts: [node], nodes: ["node-a"], itemId: "case:s/c" })).toHaveLength(1);
+    expect(suspected({ drafts: [node], nodes: ["node-b"], itemId: "case:s/c" })).toEqual([]);
+    expect(suspected({ drafts: [node], itemId: "case:s/c" })).toEqual([]);
+  });
+
+  it("excludes a draft whose cases do not name the case", () => {
+    const named = scoped({ cases: ["s/c"] });
+    expect(suspected({ drafts: [named], itemId: "case:s/c" })).toHaveLength(1);
+    expect(suspected({ drafts: [named], itemId: "case:s/other" })).toEqual([]);
+    expect(suspected({ drafts: [named] })).toEqual([]);
+  });
+});

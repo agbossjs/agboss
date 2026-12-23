@@ -4,6 +4,7 @@ export type PiiRuleCode =
   | "pii.exclude-not-inherited"
   | "pii.conflicting-rules"
   | "pii.duplicate-target"
+  | "pii.timeout-invalid"
   | "pii.missing-refusal"
   | "pii.unused-refusal"
   | "pii.kind-needs-model"

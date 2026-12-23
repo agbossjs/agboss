@@ -19,7 +19,7 @@ import {
   RecoveryLog,
   StampedExecutionRecordRepository,
 } from "../../infrastructure/fixtures/recovery.workflow.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 import { onStart, toAction, toAgent } from "../../helpers/flow.js";
 import {
   BatchSummaryDto,
@@ -141,7 +141,7 @@ export class RefundEscalatedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "refund-panel-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundPanelWorkflowStart)
       .inParallel([toAgent(PolicyAgent), toAgent(RiskAgent), toAgent(FraudAgent)])
@@ -163,7 +163,7 @@ export class RefundGroupsWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "refund-groups-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundGroupsWorkflowStart)
       .inParallel([toAgent(PolicyAgent), toAgent(RiskAgent)])
@@ -206,7 +206,7 @@ export class RefundRecoveryWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "refund-recovery-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundRecoveryWorkflowStart)
       .inParallel([toAgent(PolicyAgent), toAgent(RiskAgent), toAgent(FraudAgent)])

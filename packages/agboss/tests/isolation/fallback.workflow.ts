@@ -9,7 +9,7 @@ import {
   Reasoning,
   RetryPolicy,
 } from "../../src/models/index.js";
-import { minutes, seconds, usd } from "../../src/units/index.js";
+import { minutes, seconds, usd, days } from "../../src/units/index.js";
 import { ChatStart, Reply } from "../channels/approval.workflow.js";
 import { onStart } from "../helpers/flow.js";
 import { Application } from "../../src/application/application.js";
@@ -86,7 +86,7 @@ const defaults = {
 @Workflow({
   name: "fallback-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart)
     .toAgent(Answerer)
     .toFinish(Reply)],
@@ -108,7 +108,7 @@ export class WithFallbackApplication {}
 @Workflow({
   name: "unmapped-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart)
     .toAgent(Answerer)
     .toFinish(Reply)],

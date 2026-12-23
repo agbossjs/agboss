@@ -16,7 +16,7 @@ import { TEST_BUDGETS } from "./budgets.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #271 — the review loop (`caseOf(…)` after the reviewer, #299) and a polish
@@ -105,7 +105,7 @@ export const storyPaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "story-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: storyPaths,
 })
 export class StoryWorkflow {}
@@ -178,7 +178,7 @@ export class CritiqueRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "polish-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StoryWorkflowStart)
       .toAgent(PolishAgent),

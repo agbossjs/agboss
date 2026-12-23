@@ -18,6 +18,7 @@ import {
   RefundOrderAction,
 } from "./paid-steps.actions.js";
 import { OrderDeclinedError, OrderDto, OrderNoteDto } from "./paid-steps.dto.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #656 — where the budget's two exemptions end: a side path that took the budget's limit and then
@@ -49,7 +50,7 @@ export class LimitLaunchWorkflowStart {}
 @Workflow({
   name: "limit-launch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(LimitLaunchWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -67,7 +68,7 @@ export class JoinLimitWorkflowStart {}
 @Workflow({
   name: "join-limit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(JoinLimitWorkflowStart)
       .inParallel([toAction(ChargeOrderAction), toAction(NoteOrderAction)])
@@ -85,7 +86,7 @@ export class HeldLimitWorkflowStart {}
 @Workflow({
   name: "held-limit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HeldLimitWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -108,7 +109,7 @@ export class HeldLaunchWorkflowStart {}
 @Workflow({
   name: "held-launch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HeldLaunchWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -138,7 +139,7 @@ export class RefundStepWorkflowFinish {}
 @Workflow({
   name: "refund-step-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundStepWorkflowStart)
       .toAction(BookOrderAction)
@@ -161,7 +162,7 @@ export class RebookWorkflowStart {}
 @Workflow({
   name: "rebook-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RebookWorkflowStart)
       .toAction(RejectOrderAction)
@@ -186,7 +187,7 @@ export class NestedLimitWorkflowFinish {}
 @Workflow({
   name: "nested-limit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(NestedLimitWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -216,7 +217,7 @@ export class RefundToldWorkflowFinish {}
 @Workflow({
   name: "refund-handled-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundHandledWorkflowStart)
       .toAction(BookOrderAction)

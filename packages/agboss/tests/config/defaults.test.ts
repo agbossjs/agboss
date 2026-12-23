@@ -37,7 +37,7 @@ import { onStart, toAgent } from "../helpers/flow.js";
 import { modelGuardrailsOf } from "../../src/guardrails/loaded.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 @WorkflowStart({
   name: "ask-workflow-start",
@@ -120,6 +120,7 @@ const guardrails = [PromptInjectionGuardrail, PersonalDataGuardrail];
 @Workflow({
   name: "ask-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: flowThrough(AskRouter),
   defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0.3 } },
@@ -149,6 +150,7 @@ class AskApplication {}
 @Workflow({
   name: "own-defaults-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: flowThrough(OwnRouter),
   defaults: {
@@ -174,6 +176,7 @@ class OwnDefaultsApplication {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "bare-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: flowThrough(AskRouter),
   guardrails: [PromptInjectionGuardrail],
@@ -202,6 +205,7 @@ class BareApplication {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "bare-router-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: flowThrough(AskRouter),
 })

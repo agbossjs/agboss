@@ -18,6 +18,7 @@ import {
   JobScoresDto,
 } from "../../flow/fixtures/review-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** #1325c: spans of decorator calls and flow builder steps, and a broken rule drawn over them. */
 
@@ -80,6 +81,7 @@ const searchStep = onStart(SpanStart).toAgent(SpanSearchAgent);
   defaults: { models: { maxTokens: 1000 } },
   name: "span-stale-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SpanStart)

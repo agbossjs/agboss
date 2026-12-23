@@ -35,7 +35,7 @@ export type Attempt<TAnswer> =
       readonly kind: "answered";
       readonly answer: TAnswer;
       readonly failure?: ModelFailure;
-      readonly retryAfter?: number;
+      readonly retryAfter?: number | undefined;
       /**
        * A streamed answer whose end is told to the breaker by its own body (#1005): a stream that
        * is cut after its text is no success, so the headers do not count as one.
@@ -47,19 +47,21 @@ export type Attempt<TAnswer> =
        * as a failure of the breaker, `request` — the request was wrong (a 400, a 422) — tells it
        * nothing. Neither is a success: a breaker never closes on an error answer.
        */
-      readonly refusal?: "provider" | "request";
+      readonly refusal?: "provider" | "request" | undefined;
     }
   | {
       readonly kind: "threw";
       readonly error: unknown;
-      /**
-       * The provider refused the request itself — a part it cannot take (#899): `error` is thrown as
-       * it is, not retried, and the breaker is not told: a client's input error is no failure of the
-       * provider.
-       */
-      readonly isRejected?: true;
       readonly failure?: ModelFailure;
       readonly retryAfter?: number;
+    }
+  | {
+      /**
+       * The provider refused the request itself — a part it cannot take (#899): `error` is thrown as it is, not
+       * retried, and the breaker is not told: a client's input error is no failure of the provider.
+       */
+      readonly kind: "rejected";
+      readonly error: unknown;
     };
 
 /** What carries a call's attempts: `fetch` for an HTTP provider, `complete()` for a transport. */
@@ -74,6 +76,26 @@ export interface AttemptCarrier<TAnswer> {
   readonly hold: (answer: TAnswer, release: (tokens: number) => Promise<void>) => TAnswer;
   /** An answer dropped for a retry (an HTTP body is cancelled). */
   readonly drop: (answer: TAnswer) => Promise<void>;
+  /**
+   * Readies the next attempt (#1618: a SigV4 request is signed again), once its room in the rate limit is taken and
+   * before it is timed: under the caller's own signal only, never the attempt's timeout. A failure ends the call
+   * with that error as it is — no attempt was made, so nothing is retried (the runner settles a half-open probe).
+   */
+  readonly prepare?: ((signal: AbortSignal) => Promise<void>) | undefined;
+}
+
+/**
+ * A call that ended before an attempt was made: its carrier could not ready one (`cause`, thrown as it is), or the
+ * caller left while it was readied (`isCancelled`: its own signal or the execution's aborted).
+ */
+export class UnpreparedAttempt extends Error {
+  // never shown: the runner throws its `cause`
+  constructor(
+    override readonly cause: unknown,
+    readonly isCancelled: boolean,
+  ) {
+    super();
+  }
 }
 
 /** What one attempt runs under: the provider's gate (none = no limit), its timeout, the clock. */
@@ -109,15 +131,21 @@ export function ticketOf(
   tenantWeight?: RateLimitPolicy["tenantWeight"],
 ): GateTicket {
   const execution = currentFrame()?.execution;
-  const signals = [signal ?? undefined, execution?.signal].filter(
-    (each): each is AbortSignal => each !== undefined,
-  );
   return {
     tenantId: execution?.tenant.tenantId ?? DEFAULT_TENANT_ID,
     weight:
       execution === undefined ? DEFAULT_TENANT_WEIGHT : weightOf(execution.tenant, tenantWeight),
-    signal: signals.length === 0 ? undefined : AbortSignal.any(signals),
+    signal: callerSignalOf(signal),
   };
+}
+
+/** The call's own signal and the current execution's (`app.cancel`), as one (with neither, one that never aborts). */
+function callerSignalOf(signal: AbortSignal | null | undefined): AbortSignal {
+  return AbortSignal.any(
+    [signal ?? undefined, currentFrame()?.execution.signal].filter(
+      (each): each is AbortSignal => each !== undefined,
+    ),
+  );
 }
 
 /** The attempt under its timeout on the clock (and the caller's own signal). */
@@ -148,6 +176,13 @@ export async function attemptOnce<TAnswer>(
     limits.gate === undefined
       ? FREE_PASS
       : await limits.gate.enter(ticketOf(caller, limits.gate.tenantWeight));
+  const callerSignal = callerSignalOf(caller);
+  try {
+    await carrier.prepare?.(callerSignal);
+  } catch (error) {
+    await pass.release(0);
+    throw new UnpreparedAttempt(error, callerSignal.aborted);
+  }
   let attempt: Attempt<TAnswer>;
   try {
     attempt = await sendTimed(carrier, limits, caller);

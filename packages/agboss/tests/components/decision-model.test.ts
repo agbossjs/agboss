@@ -9,6 +9,8 @@ import { usageRecord } from "../helpers.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { inRunOnce } from "../../src/app/idempotency-scope.js";
 import { LimitError } from "../../src/core/error-families/limit-errors.js";
+import { DecisionError } from "../../src/core/error-families/decision-errors.js";
+import { withModelReading, type ModelReadingMask } from "../../src/pii/model-boundary.js";
 import { withModelCalls } from "../../src/components/model-call-bound.js";
 
 const request = {
@@ -208,5 +210,59 @@ describe("DecisionModel (#1313)", () => {
     ).rejects.toBe(failure);
 
     expect(reportUsage).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1703: a tool's decision under the agent's PII reading", () => {
+  const reading: ModelReadingMask = (texts) => Promise.resolve({ texts, tokens: {}, usage: [] });
+  const audio = Decision.audio("data:audio/wav;base64,QUJD");
+  const askWith = (service: DecisionService, state: unknown, using?: ModelReadingMask) =>
+    withModelReading(using, () =>
+      runInFrame(frameOf(), () =>
+        inToolCallFrame("call_1", { reportUsage: vi.fn() }, () =>
+          new LiveDecisionModel("tool:x", service).decide({
+            state: state as never,
+            questions: request.questions,
+          }),
+        ),
+      ),
+    );
+
+  it("a media part is refused before the service is asked", async () => {
+    const service = vi.fn(answering);
+
+    await expect(askWith(service, ["t", audio], reading)).rejects.toBeInstanceOf(
+      DecisionError.InvalidRequest,
+    );
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it("what is checked is what is sent: the serialised copy, a toJSON read once", async () => {
+    const service = vi.fn(answering);
+    let reads = 0;
+    const state = { toJSON: () => ({ n: (reads += 1) }) };
+
+    await askWith(service, state, reading);
+
+    expect(service.mock.calls[0]?.[0].request.state).toEqual({ n: 1 });
+    expect(reads).toBe(1);
+  });
+
+  it("a toJSON that turns into media is refused", async () => {
+    const service = vi.fn(answering);
+
+    await expect(
+      askWith(service, { toJSON: () => ({ smuggled: audio }) }, reading),
+    ).rejects.toBeInstanceOf(DecisionError.InvalidRequest);
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it("with no reading nothing is checked or copied: the request goes as it was given", async () => {
+    const service = vi.fn(answering);
+    const state = ["t", audio];
+
+    await askWith(service, state, undefined);
+
+    expect(service.mock.calls[0]?.[0].request.state).toBe(state);
   });
 });

@@ -27,7 +27,7 @@ import {
   SeenPausedExecutionRepository,
 } from "./pauses.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #267 AC10 with `.onError(…)`: a payout confirms the order with the customer (a pause) while
@@ -124,7 +124,7 @@ const providers = [
   defaults: { models: { maxTokens: 1000 } },
   name: "payout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PayoutWorkflowStart)
       .inParallel([toAgent(PayoutConfirmAgent), toAgent(PayoutRefundAgent)])
@@ -156,7 +156,7 @@ export class PayoutsApplication {}
   defaults: { models: { maxTokens: 1000 } },
   name: "payout-steps-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PayoutWorkflowStart)
       .inParallel([toAgent(PayoutConfirmAgent), toAgent(PayoutRefundAgent)])
@@ -185,7 +185,7 @@ export class PayoutStepsApplication {}
   defaults: { models: { maxTokens: 1000 } },
   name: "payout-unhandled-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PayoutWorkflowStart)
       .inParallel([toAgent(PayoutConfirmAgent), toAgent(PayoutRefundAgent)])

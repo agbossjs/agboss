@@ -29,6 +29,7 @@ import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 const none = (): readonly PiiMatch[] => [];
 
@@ -80,6 +81,7 @@ class FhChildFinish {}
   name: "fh-child-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(FhChildStart).toAgent(FhChildAgent).toFinish(FhChildFinish)],
   piiPolicies: [OwnMaskPiiPolicy],
@@ -100,6 +102,7 @@ const rootOf = (name: string, piiPolicies: readonly (new () => object)[]) => {
     defaults: { models: { maxTokens: 1000 } },
     name,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(RootStart).toWorkflow(FhChildWorkflow).toFinish(FhRootFinish)],
     piiPolicies,

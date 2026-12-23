@@ -27,7 +27,7 @@ import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 
 /**
  * #471 — a release that stages an artifact in an external ledger, fenced by the step's lease: the
@@ -419,7 +419,7 @@ export class NotReleasedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "booked-release-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(BookedReleaseWorkflowStart)
       .toAction(BookAction)
@@ -457,7 +457,7 @@ export class AgentReleaseWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "release-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ReleaseWorkflowStart)
       .toAction(ReleaseAction)
@@ -472,7 +472,7 @@ export class ReleaseWorkflow {}
 @Workflow({
   name: "agent-release-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 } },
   flow: [
     onStart(AgentReleaseWorkflowStart)

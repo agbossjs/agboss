@@ -40,6 +40,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { describeServices, describeWorkflow } from "../../src/describe/describe-workflow.js";
 import { workflowDataOf } from "../../src/describe/describe-data.js";
+import { days } from "../../src/units/index.js";
 
 /** One input DTO shared by two tools: neither may change the other's words. */
 class PathDto {
@@ -109,6 +110,7 @@ function applicationWith(tools: readonly AgentToolClass[]): object {
   @Workflow({
     name: "files-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(FilesStart).toAgent(FilesAgent).toFinish(FilesAnswer)],
     defaults: { models: { maxTokens: 100 } },

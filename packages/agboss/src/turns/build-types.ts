@@ -60,6 +60,11 @@ export interface BuildBeat {
   readonly snapshotHash: string;
   /** The `Clock`'s ms. */
   readonly at: number;
+  /**
+   * Whether the instance runs the background duties (#1614): `false` for an `Api` instance, whose row keeps its
+   * build's snapshot alive but is no live worker — `liveBuilds` counts only workers. Default `true`.
+   */
+  readonly isWorker?: boolean | undefined;
 }
 
 /** A build with an instance alive. */
@@ -139,7 +144,7 @@ export interface BuildStore {
   readonly heartbeatBuild: (beat: BuildBeat) => Promise<number>;
   /** An instance that stops removes its liveness row: the build of a deployment's old instances is dead at once, not after the TTL. */
   readonly retireInstance: (application: string, instanceId: string) => Promise<void>;
-  /** The builds with an instance whose last beat is at or after `since` (ms). */
+  /** The builds with a worker instance (#1614: `isWorker`, not an `Api` one) whose last beat is at or after `since` (ms). */
   readonly liveBuilds: (application: string, since: number) => Promise<readonly LiveBuild[]>;
   /** Every build the application registered, by rank from the lowest, with when it registered: what an operator reads to name the build a rollback activates. */
   readonly listBuilds: (application: string) => Promise<readonly ListedBuild[]>;
@@ -166,4 +171,11 @@ export interface BuildStore {
    * serialised against a start. The number removed.
    */
   readonly sweepSnapshots: (application: string, since: number) => Promise<number>;
+  /**
+   * Removes the build identity each of the ended trees rested under (#1661, `agboss_execution_builds`): the caller
+   * (the retention sweep) has decided the trees are over and past their horizon. The number of rows removed.
+   */
+  readonly forgetExecutionBuilds: (
+    trees: readonly { readonly tenantId: string; readonly rootExecutionId: string }[],
+  ) => Promise<number>;
 }

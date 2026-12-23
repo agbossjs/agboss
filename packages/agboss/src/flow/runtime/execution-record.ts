@@ -8,6 +8,8 @@ import type { PauseResolution } from "../../infrastructure/pause-record.js";
 import type { StepRecord } from "../context/execution-context.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
+import type { ActionCallRecord } from "./action-calls.js";
+import type { A2ACallRecord } from "./a2a-calls.js";
 import type { ExecutionStepRecord } from "./step-records.js";
 import type { ExecutionOrigin } from "../../mesh/mesh-envelope.js";
 import { type PauseRespondent } from "../../pause/respondent.js";
@@ -39,6 +41,18 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
   readonly toolCalls: readonly ToolCallRecord[];
   /** Its own agents' searches of knowledge bases (#887), in the order they ran; a child's are in its `ChildExecutionRecord`. */
   readonly retrievals: readonly RagCallRecord[];
+  /**
+   * Its own actions' visits (#1586), in the order they ended: what each read and gave, with how it
+   * ended (a void action too). Absent in a record 0.1.3 kept; a child's are in its `ChildExecutionRecord`.
+   */
+  readonly actionCalls?: readonly ActionCallRecord[];
+  /** Its steps' calls to `@A2AAgent`s (#1586): the answer each gave, not only the accepted send. */
+  readonly a2aCalls?: readonly A2ACallRecord[];
+  /**
+   * The transcriptions of the files its models were given (#899), by cache key, masked like the rest
+   * (#1586): what a replay serves a file's transcription from. Absent when no file was transcribed.
+   */
+  readonly fileTranscripts?: Readonly<Record<string, string>>;
   /**
    * One record per visit of its own nodes (#395 C3), in the order the visits ended: the step, a
    * hash of its input, what it decided (#401: a route, a variant's class or a hash of its answer —

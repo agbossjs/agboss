@@ -31,6 +31,7 @@ import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { days } from "../../../../src/units/index.js";
 
 /**
  * #271 PR 2 — workflows that outdate at run time: the review loop of the issue (the reviewer's
@@ -131,7 +132,7 @@ export class LoopWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "loop-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   memory: Window5Memory,
   executionLimits: { maxSteps: 30 },
   flow: [
@@ -250,7 +251,7 @@ export class JobsRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "jobs-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   memory: Window5Memory,
   executionLimits: { maxSteps: 20 },
   flow: [

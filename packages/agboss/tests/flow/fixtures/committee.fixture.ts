@@ -309,7 +309,7 @@ export class ContractRejectedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "contract-committee-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(ContractCommitteeWorkflowStart)
@@ -351,7 +351,7 @@ export class LoadBudgetOwnersAction {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "budget-approval-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 30 },
   flow: [
     onStart(BudgetApprovalWorkflowStart)
@@ -372,7 +372,7 @@ export class BudgetApprovalWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "contract-groups-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 30 },
   flow: [
     onStart(ContractGroupsWorkflowStart)
@@ -428,7 +428,7 @@ export class CommitteeChildWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "committee-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(CommitteeChildWorkflowStart)
     .toFinish(CommitteeChildWorkflowFinish)],
 })
@@ -472,7 +472,7 @@ export class CommitteeNotesWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "committee-notes-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 30 },
   flow: [
     onStart(CommitteeNotesWorkflowStart)

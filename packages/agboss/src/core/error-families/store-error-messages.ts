@@ -74,3 +74,15 @@ export const ledgerEntryExpiredMessageOf = (
   facts.ledgerIds === undefined || facts.prunedBefore === undefined
     ? "the ledger entry is past its retention"
     : `the ledger may have pruned the entries ${facts.ledgerIds.join(", ")}: made before its pruning mark ${facts.prunedBefore.toISOString()} and not held, counting them again could count them twice — the save added nothing; keep entries longer with @Application({ retention: { costLedgerEntries } })`;
+
+/** What `StoreError.PayloadTooLarge` says: the codec and the bound — never the payload. */
+export const payloadTooLargeMessageOf = (
+  facts: Partial<{ readonly codec: string; readonly maxDecompressedBytes: number }>,
+): string =>
+  `a compressed payload would expand past ${String(facts.maxDecompressedBytes ?? "its limit of")} bytes (codec ${facts.codec ?? "unknown"}): refused`;
+
+/** What `StoreError.UnknownCompressionCodec` says: the codec id, and where to list a decoder for it. */
+export const unknownCompressionCodecMessageOf = (
+  facts: Partial<{ readonly codec: string }>,
+): string =>
+  `a stored payload names the compression codec "${facts.codec ?? "?"}", which this application has no decoder for — list it in @DatabaseStorage({ additionalDecoders })`;

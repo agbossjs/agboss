@@ -12,6 +12,7 @@ import {
 import { onStart, toWorkflow } from "../../../helpers/flow.js";
 import { BatchDoneWorkflowFinish, BatchDoneAction } from "./tree-batch.workflow.js";
 import { TaskDoneDto, TaskDoneWorkflowFinish, TaskDto } from "./tree-task.workflow.js";
+import { days } from "../../../../src/units/index.js";
 
 /** #264 PR 2 — a paused child holds no slot: checks of tasks, one asking for a confirmation. */
 
@@ -52,7 +53,7 @@ export class TaskCheckWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "task-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskCheckWorkflowStart)
       .toAgent(TaskCheckerAgent)
@@ -72,7 +73,7 @@ export class ChecksWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "checks-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChecksWorkflowStart)
       .forEachItem(toWorkflow(TaskCheckWorkflow), { takeFirst: 10, maxConcurrency: 5 })

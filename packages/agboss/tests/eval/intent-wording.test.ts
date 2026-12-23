@@ -60,7 +60,10 @@ function sign(
   entry: Partial<ApprovalLedgerEntry> & { readonly itemId: string },
   more: { signer?: "active" | "revoked"; batch?: boolean } = {},
 ): VerifiedRecord {
-  const batch = asFixture<LedgerBatch>({ batchId: `b-${recordId}`, timestamp: "T" });
+  const batch = asFixture<LedgerBatch>({
+    batchId: `b-${recordId}`,
+    timestamp: new Date(Date.UTC(2026, 11, 14, 15, 0, made.records.length)).toISOString(),
+  });
   const record = asFixture<VerifiedRecord>({
     entry: {
       recordId,
