@@ -1,3 +1,4 @@
+import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import { type BindToolsInput, convertToOpenAITool } from "../../langchain-adapter/models.js";
 import { CacheRetention, type PromptCaching } from "../prompt-caching.js";
@@ -38,27 +39,40 @@ function toolChoiceOf(choice: unknown): unknown {
   return choice;
 }
 
-/** `prompt_cache_key` and the day's retention, which Azure takes as OpenAI does; none when caching is off. */
+/**
+ * `prompt_cache_key` and the day's retention, which Azure takes as OpenAI does; none when caching is off. Azure keeps
+ * a cache five minutes or a day: another retention is refused here, never sent as the nearest (review 0.1.4 I-6).
+ */
 function cachingFieldsOf(caching: PromptCaching): Readonly<Record<string, unknown>> {
   // caching that is off has neither: read as none, with no branch on the kind
   const { key, retention } = { key: undefined, retention: undefined, ...caching };
+  if (retention === CacheRetention.OneHour)
+    throw new ConfigError.PromptCaching({ message: "Azure OpenAI caches for 5m or 24h, not 1h" });
   return {
     ...(key === undefined ? {} : { prompt_cache_key: key }),
     ...(retention === CacheRetention.OneDay ? { prompt_cache_retention: "24h" } : {}),
   };
 }
 
-/** A reasoning model is asked its effort and bounded by `max_completion_tokens`; any other by `max_tokens` and `temperature`. */
+/**
+ * The sampling and reasoning fields. Reasoning on is asked of any model as the use set it (review 0.1.4 I-6: the
+ * provider decides whether the model takes it, its refusal a typed error): its effort as `reasoning_effort`, the
+ * answer bounded by `max_completion_tokens`, no `temperature`; a budget is refused here — Azure takes an effort,
+ * and a budget is never dropped unsaid. Reasoning off: an OpenAI reasoning model by its name is bounded by
+ * `max_completion_tokens` with no `temperature`, any other by `max_tokens` and `temperature`.
+ */
 function samplingFieldsOf(input: ChatWireInput): Readonly<Record<string, unknown>> {
-  if (!isReasoningModel(input.model)) {
-    return { max_tokens: input.maxTokens, temperature: input.temperature };
+  if (input.reasoning.kind === "on") {
+    const { effort, budget } = input.reasoning;
+    if (budget !== undefined || effort === undefined)
+      throw new ConfigError.Reasoning({
+        message: "an Azure OpenAI model takes a reasoning effort (and no budget)",
+      });
+    return { max_completion_tokens: input.maxTokens, reasoning_effort: effort };
   }
-  // reasoning that is off has no effort: read as none, with no branch on the kind
-  const { effort } = { effort: undefined, ...input.reasoning };
-  return {
-    max_completion_tokens: input.maxTokens,
-    ...(effort === undefined ? {} : { reasoning_effort: effort }),
-  };
+  return isReasoningModel(input.model)
+    ? { max_completion_tokens: input.maxTokens }
+    : { max_tokens: input.maxTokens, temperature: input.temperature };
 }
 
 /**

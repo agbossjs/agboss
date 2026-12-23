@@ -375,14 +375,14 @@ error's body is read up to 1 MiB. The role needs
 `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
 `ListFoundationModels`.
 
-- **Capabilities, offline.** What a model supports is told from its id with no network call, so `agboss check`
-  and `agboss gate check --models` decide the same everywhere. A cross-region inference profile (`us.`, `eu.`,
-  `apac.`, `amer.`, `global.`) is its model's family. An application inference profile or a custom model — an
+- **Capabilities, offline.** No network call and no table of model families (review 0.1.4 I-6): every model id is
+  served with Converse's `temperature` and `maxTokens`, and what it takes beyond — inputs, reasoning, caching — is
+  the provider's to say, its refusal a `BedrockError` of status 400. A model of a new generation is never refused at
+  `agboss check` for a list that has not heard of it. An application inference profile or a custom model — an
   ARN — is served when `knownModels` lists it, with the baseline of a text model; an unlisted one is
-  `[model.unknown-model]`. Claude 3.7 and 4 take `Reasoning.on({ budget })`; Claude 3.5 Haiku and Sonnet v2, 3.7,
-  4 and Nova (Micro, Lite, Pro, Premier) cache at `CacheRetention.FiveMinutes`; Nova Premier and Nova 2 take
-  `Reasoning.on({ effort })` of low, medium or high; Llama, Mistral, DeepSeek and Cohere Command have no caching
-  to set. An hour of caching, an effort on Claude or a budget on Nova is refused at start.
+  `[model.unknown-model]`. What the wire has no word for is refused where the request is made: an hour of caching
+  (Bedrock keeps five minutes), an effort on Claude (it takes a budget), a budget on Nova (it takes an effort), a
+  reasoning setting on a family with no reasoning field.
 - **Prompt caching.** At most four `cachePoint` blocks, the API's ceiling: after the last tool, the last
   system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
   text or a `reasoningContent`.
@@ -417,7 +417,7 @@ import { minutes, seconds, usd } from "@agboss/core/units";
   driver: AzureOpenAIDriver({
     endpoint: env("AZURE_OPENAI_ENDPOINT"),
     auth: AzureAuth.entraId(),
-    // canonical model names keep the checks; the resource names its deployments as it likes
+    // a canonical model name; the resource names its deployments as it likes
     deployments: { "gpt-4.1": env("AZURE_DEPLOYMENT") },
   }),
   model: "gpt-4.1",
@@ -437,16 +437,17 @@ model is addressed: `"deployments"` (default) `POST {endpoint}/openai/deployment
 deployment as the body's `model`, `"foundry"` `POST {endpoint}/models/chat/completions?api-version=…`. `apiVersion`
 defaults to `2025-04-01-preview` in `deployments` mode and to `2024-05-01-preview` in `foundry` mode — the one version
 the Azure AI Model Inference API's specification defines (the `v1` API takes none). `deployments` maps a canonical model name to a
-deployment name (a text or an `env(…)`), so `agboss check` knows `o4-mini` is `o4-mini` behind `corp-o4`.
+deployment name (a text or an `env(…)`): the request body is shaped by the canonical name, `o4-mini` behind `corp-o4`.
 
-- **Capabilities, by the canonical name.** `gpt-4.1`, `gpt-4o`: `temperature`, `max_tokens`, images and files,
-  caching of five minutes or a day. `o1`, `o3`, `o4-mini`, `gpt-5`: `max_completion_tokens` and `Reasoning.on({
-  effort })` (low, medium, high; gpt-5 also minimal), no `temperature` — a use that sets one is
-  `model.unsupported-setting`. A catalog model (Llama, Phi, DeepSeek) is served in `foundry` mode or when
-  `knownModels` lists it.
+- **Capabilities.** No table of model families (review 0.1.4 I-6): every model is served in every mode, nothing is
+  declared, so nothing is refused at `agboss check` — a setting the model does not take is Azure's to refuse, an
+  `AzureError` of status 400. `knownModels` is kept as part of the provider's identity.
 - **Caching and reasoning.** `PromptCaching.on({ key })` sends `prompt_cache_key`, a day's retention
-  `prompt_cache_retention: "24h"`; the reported `cached_tokens` are the cache reads, exact. A reasoning model's
-  effort is `reasoning_effort`, its answer bounded by `max_completion_tokens`.
+  `prompt_cache_retention: "24h"`; an hour is refused where the request is made. The reported `cached_tokens` are
+  the cache reads, exact. `Reasoning.on({ effort })` is sent to any model as `reasoning_effort`, its answer bounded by
+  `max_completion_tokens`, with no `temperature`; a budget is refused (Azure takes an effort). With reasoning off, an
+  OpenAI reasoning model by its canonical name (`o1`, `o3`, `o4`, `gpt-5`…) is bounded by `max_completion_tokens`
+  with no `temperature`, any other by `max_tokens` and `temperature`.
 - **Streams.** `stream_options: { include_usage: true }`; the first chunk Azure sends can carry no choice, only the
   prompt's content-filter annotation (`prompt_filter_results`), and is skipped. A `content_filter` finish reason is
   kept as `FinishReason.ContentFilter`. An `error` event is the status its code means — `rate_limit_exceeded` a

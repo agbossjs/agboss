@@ -44,83 +44,28 @@ import { encodeAwsFrame } from "../../cloud/aws-event-stream-encoder.js";
 const CLAUDE = "anthropic.claude-sonnet-4-20250514-v1:0";
 const budget = (tokens: number) => Reasoning.on({ budget: { tokens } });
 
-describe("#1618 AC4: the capabilities of a model by its id", () => {
+describe("#1618 AC4: the capabilities of a model by its id (review 0.1.4 I-6: no table of families)", () => {
   it.each([
-    ["us.anthropic.claude-sonnet-4-20250514-v1:0", ["text", "image", "file"], true, true],
-    ["eu.anthropic.claude-3-7-sonnet-20250219-v1:0", ["text", "image", "file"], true, true],
-    ["global.anthropic.claude-haiku-4-5-20251001-v1:0", ["text", "image", "file"], true, true],
-    ["anthropic.claude-3-5-haiku-20241022-v1:0", ["text", "image", "file"], false, true],
-    ["anthropic.claude-3-5-sonnet-20241022-v2:0", ["text", "image", "file"], false, true],
-    ["anthropic.claude-3-haiku-20240307-v1:0", ["text", "image", "file"], false, false],
-    ["amazon.nova-micro-v1:0", ["text"], false, true],
-    ["amazon.nova-lite-v1:0", ["text", "image", "file", "video"], false, true],
-    ["apac.amazon.nova-pro-v1:0", ["text", "image", "file", "video"], false, true],
-    ["amazon.nova-premier-v1:0", ["text", "image", "file", "video"], false, true],
-    ["deepseek.r1-v1:0", ["text"], false, false],
-    ["meta.llama3-1-8b-instruct-v1:0", ["text"], false, false],
-    ["meta.llama3-2-90b-instruct-v1:0", ["text", "image"], false, false],
-    ["meta.llama4-scout-17b-instruct-v1:0", ["text", "image"], false, false],
-    ["mistral.mistral-large-2407-v1:0", ["text"], false, false],
-    ["mistral.pixtral-large-2502-v1:0", ["text", "image"], false, false],
-    ["cohere.command-r-plus-v1:0", ["text"], false, false],
-  ])("%s: inputs %j, budget %s, caches %s", (model, inputs, thinks, caches) => {
-    const capabilities = bedrockCapabilitiesOf(model, undefined);
+    "us.anthropic.claude-sonnet-4-20250514-v1:0",
+    "anthropic.claude-3-haiku-20240307-v1:0",
+    "amazon.nova-micro-v1:0",
+    "deepseek.r1-v1:0",
+    "meta.llama4-scout-17b-instruct-v1:0",
+    "amazon.titan-embed-text-v2:0",
+    "somebody.model-1",
+  ])(
+    "%s: served with the Converse parameters, its inputs, reasoning and caching the provider's",
+    (model) => {
+      expect(bedrockCapabilitiesOf(model, undefined)).toEqual({
+        model,
+        parameters: ["temperature", "max_tokens"],
+      });
+    },
+  );
 
-    expect(capabilities?.inputs).toEqual(inputs);
-    expect(capabilities?.parameters).toEqual(["temperature", "max_tokens"]);
-    expect(capabilities?.reasoning?.budget).toBe(thinks);
-    expect(capabilities?.promptCaching?.supported).toBe(caches);
-    expect(capabilities?.model).toBe(model);
-  });
-
-  it("caching is five minutes of the system prompt, the tools and the history, where it is; none where it is not", () => {
-    expect(bedrockCapabilitiesOf(CLAUDE, undefined)?.promptCaching).toEqual({
-      supported: true,
-      retentions: [CacheRetention.FiveMinutes],
-      cachedParts: [CachedPart.SystemPrompt, CachedPart.Tools, CachedPart.History],
-    });
-    expect(
-      bedrockCapabilitiesOf("meta.llama3-1-8b-instruct-v1:0", undefined)?.promptCaching,
-    ).toEqual({
-      supported: false,
-      retentions: [],
-      cachedParts: [],
-    });
-  });
-
-  it("reasoning: a budget on Claude 3.7 and 4, an effort of three on Nova Premier and Nova 2, none set on DeepSeek, none elsewhere", () => {
-    const reasoning = (model: string) => bedrockCapabilitiesOf(model, undefined)?.reasoning;
-
-    expect(reasoning(CLAUDE)).toEqual({
-      supported: true,
-      efforts: [],
-      budget: true,
-      effortWithBudget: false,
-      canTurnOff: true,
-    });
-    expect(reasoning("amazon.nova-2-lite-v1:0")).toEqual({
-      supported: true,
-      efforts: [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
-      budget: false,
-      effortWithBudget: false,
-      canTurnOff: true,
-    });
-    expect(reasoning("deepseek.r1-v1:0")).toEqual({
-      supported: true,
-      efforts: [],
-      budget: false,
-      effortWithBudget: false,
-      canTurnOff: true,
-    });
-    expect(reasoning("amazon.nova-pro-v1:0")?.supported).toBe(false);
-    expect(reasoning("anthropic.claude-3-5-sonnet-20240620-v1:0")?.supported).toBe(false);
-  });
-
-  it("serves a model of no family, an embedding among them, and an ARN only when it is listed", () => {
+  it("serves an ARN only when it is listed", () => {
     const arn = "arn:aws:bedrock:us-east-1:123456789012:custom-model/abc";
 
-    expect(bedrockCapabilitiesOf("amazon.titan-embed-text-v2:0", undefined)).toBeUndefined();
-    expect(bedrockCapabilitiesOf("somebody.model-1", undefined)).toBeUndefined();
     expect(bedrockCapabilitiesOf(arn, undefined)).toBeUndefined();
     expect(bedrockCapabilitiesOf(arn, ["other"])).toBeUndefined();
     expect(bedrockCapabilitiesOf(arn, [arn])).toEqual({
