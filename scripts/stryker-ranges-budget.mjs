@@ -79,7 +79,7 @@ export function budgetReplyShard() {
 
 /**
  * The `channel-answers` shard (#1520, #1571): what a channel's message is matched to and what a person's reply to it is
- * read as — the lookup that gives a pause's reference unmasked (never without a pause, a message or a channel named), its
+ * read as — what is acknowledged and what is delivered again, the lookup that gives a pause's reference unmasked (never without a pause, a message or a channel named), its
  * page bound to its query, and the reply to the ask for missing inputs taken literally or not at all. A reply misread is
  * a wrong answer recorded; a lookup that matches too much answers another person's pause.
  */
@@ -87,9 +87,11 @@ export function channelAnswersShard() {
   return {
     configFile: "vitest.mutation-channel-answers.config.ts",
     mutate: [
+      "src/app/channel-answers.ts",
       "src/app/channel-pauses.ts",
       "src/app/channel-seam.ts",
       "src/app/pause-page.ts",
+      "src/application/channel-parts.ts",
       "src/channels/ask-interpreters.ts",
       "src/channels/missing-input-dto.ts",
       "src/channels/missing-input-format.ts",

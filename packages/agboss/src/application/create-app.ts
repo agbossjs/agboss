@@ -22,7 +22,7 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import { observersOf } from "./observers.js";
 import { attachedBudgetsOf, budgetsOfApplication } from "../budgets/budget-rules.js";
 import type { BudgetListing } from "../app/app-deps.js";
-import { attachChannels } from "../app/channel-seam.js";
+import { attachChannels } from "./channel-parts.js";
 import { withExecutionControl as byId } from "../app/tree-control.js";
 import type { ApplicationClass } from "./types.js";
 import { instancePiiOf } from "./instance-pii.js";
@@ -209,8 +209,8 @@ async function builtOn(
   const surface = surfaceOf(common, { observer, log, contexts, logs, dryRun }, seams);
   const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
-  const { pausedExecutions: pauses } = app.infrastructure;
-  attachChannels(app.app, { pauses }, observed.onChannelInbound);
+  const { onChannelInbound: onInbound } = observed;
+  attachChannels(app, assembled, { role: options.role, seams, onInbound });
   return { ...app, assembled, workflows, rebuild };
 }
 

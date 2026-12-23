@@ -4,6 +4,7 @@
  * fails the case that names it.
  */
 import { describe, expect, it } from "vitest";
+import { findChannelPauses } from "../../../src/channel-transport.js";
 import { Clock } from "../../../src/infrastructure/clock.js";
 import { Logger, LogLevel } from "../../../src/infrastructure/logger.js";
 import { RateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
@@ -17,6 +18,7 @@ import {
   TRANSPORT_PAUSE,
   TransportUser,
   type ChannelTransportApp,
+  type ChannelTransportContext,
 } from "../../../src/testing/contracts/index.js";
 import type { App } from "../../../src/app/types.js";
 import type { TenantContextBranded } from "../../../src/app/tenant-args.js";
@@ -28,7 +30,7 @@ import {
 } from "./support/reference-transport.js";
 
 channelTransportContract({
-  name: "reference, resumes itself",
+  name: "reference, answers itself",
   replayWindow: REPLAY_WINDOW,
   harness: ({ app, clock }) => referenceHarness(app, clock),
 });
@@ -68,7 +70,8 @@ async function passes(
     name: "sabotaged",
     ...(hasWindow ? { replayWindow: REPLAY_WINDOW } : {}),
     ...(secretHeader === undefined ? {} : { secretHeader }),
-    harness: () => harness,
+    harness: (context: ChannelTransportContext) =>
+      referenceHarness(context.app, context.clock, flaws),
   };
   return found.run({ harness, app, clock, target }).then(
     () => true,
@@ -84,6 +87,15 @@ describe("the channel transport contract bites", () => {
     ["a valid webhook answer", { forgetsActor: true }],
     ["a valid webhook answer", { skipsDeliveryDedupe: true, skipsWindow: true }],
     ["an answer of a person the target refuses", { failsOnRefusal: true }],
+    ["an answer to a closed pause", { failsOnRefusal: true }],
+    ["an answer to a pause that is gone", { failsOnRefusal: true }],
+    ["an answer to a pause no lookup finds", { refusesUnknownPause: true }],
+    ["a value the pause does not take", { failsOnRefusal: true }],
+    ["a reply nobody can read", { failsOnRefusal: true }],
+    ["an answer while an operator holds", { failsOnRefusal: true }],
+    ["an answer the application could not record", { swallowsFailure: true }],
+    ["an answer the application could not record", { remembersFailedDelivery: true }],
+    ["a listener does not start", { skipsStartCheck: true }],
     ["NAT-free: an answer read", { forgetsActor: true }],
     ["a send that replaces", { keepsReplaced: true }],
     ["onPauseClosed delivered twice", { skipsNoticeDedupe: true }],
@@ -145,12 +157,22 @@ describe("the channel transport contract bites", () => {
     expect(missing?.skipWhen?.(bySignature)).toContain("signature");
   });
 
-  it("the fake application lists the pause with the recorded externalRef, and none before one is recorded", async () => {
+  it("the fake application gives its pause with the recorded externalRef, by id or message, and none before one is recorded", async () => {
     const app = new FakeTransportApp();
-    const query = { allTenants: true, pauseId: TRANSPORT_PAUSE } as const;
-    expect((await app.listPauses(query)).items[0]).not.toHaveProperty("externalRef");
+    const byId = async () =>
+      (await findChannelPauses(app, { pauseId: TRANSPORT_PAUSE })).items[0]?.externalRef;
+    const byRef = async (externalRef: string) =>
+      (await findChannelPauses(app, { externalRef })).items.length;
+    expect(await byId()).toBeUndefined();
+    expect(await byRef("card-9")).toBe(0);
     app.recordExternalRef("card-9");
-    expect((await app.listPauses(query)).items[0]?.externalRef).toBe("card-9");
+    expect(await byId()).toBe("card-9");
+    expect([await byRef("card-9"), await byRef("card-8")]).toEqual([1, 0]);
+    expect((await findChannelPauses(app, { channel: "any-channel" })).items).toHaveLength(1);
+    expect(
+      (await findChannelPauses(app, { tenantId: "other", pauseId: TRANSPORT_PAUSE })).items,
+    ).toEqual([]);
+    expect(app.lookups).toHaveLength(7);
   });
 
   it("the fake application resolves the Clock it was given, a Logger that keeps its entries and a RateLimitRepository, and nothing else", async () => {
@@ -174,7 +196,7 @@ describe("the channel transport contract bites", () => {
   it("the fake application refuses every answer until the refused person is named (fail closed)", async () => {
     const app = new FakeTransportApp();
     await expect(
-      app.resume(
+      app.enqueueResume(
         { pauseId: "0123456789abcdef0123456789abcdef", decision: {} },
         {
           tenantId: "tenant-7",

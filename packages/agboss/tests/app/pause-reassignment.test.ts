@@ -74,6 +74,8 @@ const twoDesks = testWith(PausesApplication, { instances: 2 });
 const priced = testWith(PricedPausesApplication);
 const extension = testWith(ExtensionApplication, { instances: 3 });
 const manager = { actor: { id: "manager-17" } };
+/** Who a reassigned pause is for: only an assignee answers it. */
+const deputy = { actor: { id: "deputy-3" } };
 const approve = { approved: true };
 const REFUND = { text: "refund order 7" };
 const THREAD = { threadId: "reassign-thread" };
@@ -153,7 +155,7 @@ describe("#946 AC1: an operator reassigns an approval", () => {
       expect(refused).toBeInstanceOf(PauseError.Closed);
       expect(refused).toMatchObject({ reason: PauseClosedReason.Reassigned });
 
-      const done = await app.resume({ pauseId: sent.pauseId, decision: approve }, manager);
+      const done = await app.resume({ pauseId: sent.pauseId, decision: approve }, deputy);
 
       expect(done.status).toBe(ExecutionStatus.Finished);
       // the agent's loop went on from its paused state: its model was asked once more, not twice
@@ -280,7 +282,7 @@ describe("#946 AC1: an operator reassigns an approval", () => {
       expect(state?.status).toBe(DurableExecutionStatus.Paused);
       expect(state?.status === DurableExecutionStatus.Paused ? state.pending : []).toHaveLength(2);
 
-      await app.resume({ pauseId: newB, decision: approve }, manager);
+      await app.resume({ pauseId: newB, decision: approve }, deputy);
       const done = await app.resume({ pauseId: idOf("C"), decision: approve }, manager);
       expect(done.status).toBe(ExecutionStatus.Finished);
       expect(seen.refunds.sort()).toEqual(["A", "B", "C"]);
@@ -316,7 +318,7 @@ describe("#946 AC1: an operator reassigns an approval", () => {
       expect(afterB.spend.byCaller["tool:price-order-tool"]).toBeCloseTo(2 * LOOKUP_COST);
       const done = await app.resume(
         { pauseId: replacementOf("A").pauseId, decision: approve },
-        manager,
+        deputy,
       );
       expect(done.status).toBe(ExecutionStatus.Finished);
       expect(done.spend.byCaller["tool:price-order-tool"]).toBeCloseTo(2 * LOOKUP_COST);
@@ -354,7 +356,7 @@ describe("#946 AC1: an operator reassigns an approval", () => {
       ).toContainEqual(expect.stringContaining(newId));
       const done = await app.resume(
         { pauseId: newId, decision: approve },
-        { ...manager, includeRecord: true },
+        { ...deputy, includeRecord: true },
       );
       expect(JSON.stringify(done)).not.toContain(newId);
       // the audit trail shows the step once, under its own key, never a replacement's `~r1`
@@ -404,7 +406,7 @@ describe("#946 AC2: the instance dies, or the channel fails, between the reassig
       const asked = seen.asks.length;
       await clock.advance(seconds(120));
       expect(seen.asks).toHaveLength(asked);
-      const done = await app.resume({ pauseId: attempted.pauseId, decision: approve }, manager);
+      const done = await app.resume({ pauseId: attempted.pauseId, decision: approve }, deputy);
       expect(done.status).toBe(ExecutionStatus.Finished);
     },
   );
@@ -736,7 +738,12 @@ describe("#946 AC3: the deadline, and the races", () => {
         if (reassignedOk) {
           const newId = told.sent.find((ask) => ask.replaces !== undefined)?.pauseId ?? "";
           expect(
-            (await instance(apps, 1).resume({ pauseId: newId, decision: approve }, manager)).status,
+            (
+              await instance(apps, 1).resume(
+                { pauseId: newId, decision: approve },
+                { actor: { id: "deputy-1" } },
+              )
+            ).status,
           ).toBe(ExecutionStatus.Finished);
         } else expect(told.sent).toHaveLength(1);
       }
@@ -821,7 +828,12 @@ describe("#946 AC3: the deadline, and the races", () => {
       expect(keys).toEqual([base, `${base}~r1`, `${base}~r2`]);
       // the old ids answer nothing; the last one does
       await expectReassigned(app, [first, second]);
-      const done = await app.resume({ pauseId: third?.pauseId ?? "", decision: approve }, manager);
+      const done = await app.resume(
+        { pauseId: third?.pauseId ?? "", decision: approve },
+        {
+          actor: { id: "deputy-2" },
+        },
+      );
       expect(done.status).toBe(ExecutionStatus.Finished);
     },
   );

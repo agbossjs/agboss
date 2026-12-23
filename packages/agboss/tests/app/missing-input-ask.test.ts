@@ -44,7 +44,7 @@ beforeEach(resetAsked);
 const ORDER = { orderId: "o-1", amount: 7 };
 const NOTE = { note: "asked of the desk" };
 const ANSWER = { order: ORDER, note: NOTE };
-const BY_DESK = { actor: { id: "desk-lead" } };
+const BY_DESK = { actor: { id: "desk" } };
 /** The history row a framework hold writes with it (`framework-hold.ts`). */
 const HELD = {
   tenantId: "default",

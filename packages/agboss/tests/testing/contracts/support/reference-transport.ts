@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { ChannelOutcome } from "../../../../src/channels/channel-outcome.js";
-import { PauseError } from "../../../../src/core/error-families/pause-errors.js";
+import {
+  assertTakesChannelAnswers,
+  channelRefusalOf,
+  findChannelPauses,
+} from "../../../../src/channel-transport.js";
 import type { VirtualClock } from "../../../../src/testing/clock.js";
 import {
   TRANSPORT_PAUSE,
@@ -16,8 +20,8 @@ import { minutes } from "../../../../src/units/index.js";
 
 /**
  * A transport the channel transport contract (#1520) must pass: a vendor that signs `<timestamp>.<body>` with an HMAC,
- * a webhook that checks the signature, the window and the delivery id, looks the pause's tenant up by its id and resumes it
- * as the vendor's user, a channel whose notices are deduplicated by `deliveryId`. Each flaw a sabotage turns on is one rule
+ * a webhook that checks the signature, the window and the delivery id, looks the pause's tenant up by its id and records its
+ * answer as the vendor's user, a channel whose notices are deduplicated by `deliveryId`. Each flaw a sabotage turns on is one rule
  * a real transport could break.
  */
 
@@ -33,12 +37,20 @@ export interface Flaws {
   readonly skipsTenantLookup?: boolean;
   readonly forgetsActor?: boolean;
   readonly failsOnRefusal?: boolean;
+  /** Every failure is acknowledged, a store that is down too: the answer is lost. */
+  readonly swallowsFailure?: boolean;
+  /** A delivery whose answer could not be recorded is remembered as done: its redelivery is dropped. */
+  readonly remembersFailedDelivery?: boolean;
+  /** A pause no lookup finds is a 404 the vendor delivers again. */
+  readonly refusesUnknownPause?: boolean;
+  /** The listener starts wherever it is built. */
+  readonly skipsStartCheck?: boolean;
   readonly keepsReplaced?: boolean;
   /** A notice finds its card by a map this pod filled when it sent, not by the event's `externalRef` (a second pod finds nothing). */
   readonly ignoresExternalRef?: boolean;
   /** A notice with no `externalRef` edits the pause's card anyway: the channel guesses it. */
   readonly guessesCard?: boolean;
-  /** An answer is resumed from whatever card it arrives on (no binding check). */
+  /** An answer is taken from whatever card it arrives on (no binding check). */
   readonly skipsBinding?: boolean;
   /** A shared-secret header instead of a signature (Telegram's). */
   readonly usesSecretHeader?: boolean;
@@ -46,7 +58,7 @@ export interface Flaws {
   readonly readsBodyFirst?: boolean;
   /** The secret header is not compared at all. */
   readonly skipsSecret?: boolean;
-  /** NAT-free mode through the channel's `poll()` instead of calling `app.resume` itself. */
+  /** NAT-free mode through the channel's `poll()` instead of calling `app.enqueueResume` itself. */
   readonly pollsThroughChannel?: boolean;
 }
 
@@ -87,6 +99,7 @@ export function referenceHarness(
   clock: VirtualClock,
   flaws: Flaws = {},
 ): ChannelTransportHarness {
+  if (!flaws.skipsStartCheck) assertTakesChannelAnswers(app);
   // the vendor: the messages it holds and how often each was edited, shared by every pod of the channel
   const edits = new Map<string, number>();
   const deliveries = new Set<string>();
@@ -124,32 +137,28 @@ export function referenceHarness(
   };
   const channel = podChannel();
   void channel.send({ pauseId: TRANSPORT_PAUSE, input: {}, trail: [] });
-  /** The status an answer's resume ends in: the core's refusals as the vendor's statuses. */
-  const resumed = async (answer: Delivered, tenantId: string): Promise<number> => {
+  /** The status an answer ends in: recorded or refused for good is acknowledged, anything else is delivered again. */
+  const recorded = async (answer: Delivered, tenantId: string): Promise<number> => {
     try {
-      await app.resume(
+      await app.enqueueResume(
         { pauseId: answer.pauseId, decision: decisionOf(answer.approve) },
         { tenantId, actor: flaws.forgetsActor ? { id: "vendor" } : actorOf(answer.user) },
       );
       return 200;
     } catch (error) {
-      if (error instanceof PauseError.PermissionDenied) return flaws.failsOnRefusal ? 500 : 403;
-      if (error instanceof PauseError.Closed) return 200;
-      throw error;
+      // a real transport tells the person why, in its vendor's words
+      if (channelRefusalOf(error) !== undefined) return flaws.failsOnRefusal ? 500 : 200;
+      return flaws.swallowsFailure ? 200 : 503;
     }
   };
   const answered = async (answer: Delivered): Promise<number> => {
-    const listed = await app.listPauses({
-      allTenants: true,
-      pauseId: answer.pauseId,
-      includePauseIds: true,
-    });
-    const pause = listed.items[0];
+    const found = await findChannelPauses(app, { pauseId: answer.pauseId });
+    const pause = found.items[0];
     const tenantId = flaws.skipsTenantLookup ? "default" : pause?.tenantId;
-    if (tenantId === undefined) return 404;
+    if (tenantId === undefined) return flaws.refusesUnknownPause ? 404 : 200;
     // the binding: the answer arrives on the card the channel recorded for the pause, and no other
     const isBound = pause?.externalRef !== undefined && pause.externalRef === answer.card;
-    return flaws.skipsBinding || isBound ? resumed(answer, tenantId) : 404;
+    return flaws.skipsBinding || isBound ? recorded(answer, tenantId) : 404;
   };
   const deliveredOf = (answer: TransportAnswer): Delivered => ({
     ...answer,
@@ -194,8 +203,9 @@ export function referenceHarness(
       if (!isAuthentic(request)) return 401;
       const delivery = request.headers["x-delivery"] ?? "";
       if (!flaws.skipsDeliveryDedupe && deliveries.has(delivery)) return 200;
-      deliveries.add(delivery);
-      return answered(JSON.parse(request.body) as Delivered);
+      const status = await answered(JSON.parse(request.body) as Delivered);
+      if (status < 500 || flaws.remembersFailedDelivery) deliveries.add(delivery);
+      return status;
     },
     natFree: async (answer) => {
       const delivered = deliveredOf(answer);

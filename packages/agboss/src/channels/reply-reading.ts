@@ -5,7 +5,7 @@
  */
 import { withSpan } from "../tracing/internal-spans.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
-import { replyAskOf } from "../infrastructure/pause-record.js";
+import { pauseKeyOf, replyAskOf } from "../infrastructure/pause-record.js";
 import { runInFrame } from "../flow/context/frame.js";
 import { resolveSettings } from "../llm/registry.js";
 import { ModelKind } from "../models/model-kind.js";
@@ -58,7 +58,7 @@ async function byModel(
 export interface InterpreterCall extends Omit<ReplyCall, "pause"> {
   /** What the reply answers: the pause's question. */
   readonly ask: unknown;
-  /** Who it answers, for the error's message: `pause <id>`. */
+  /** Who it answers, for the error's message: `pause <key>`. */
   readonly label: string;
 }
 
@@ -119,10 +119,10 @@ async function readOnce(
 }
 
 /** An ask nobody can read this reply to: the person is told what it waits for. */
-function unreadAsk(pauseId: string, missing: readonly MissingInputField[]): ReplyReading {
+function unreadAsk(pause: string, missing: readonly MissingInputField[]): ReplyReading {
   const expected = expectedReplyOf(missing);
   const error = new PauseError.UninterpretableReply({
-    message: `pause ${pauseId}: the reply is not what the ask waits for — ${expected}`,
+    message: `${pause}: the reply is not what the ask waits for — ${expected}`,
     reason: "the reply is not what the ask waits for",
     expected,
   });
@@ -143,22 +143,20 @@ function readingAsk(
 export function replyReaderOf(parts: ReplyReaderParts): ReplyReader {
   return async (call) => {
     const { pause, ...rest } = call;
+    // by its key: a message reaches logs and chats, and the id is the right to answer the pause
+    const label = `pause ${pauseKeyOf(pause.tenantId, pause.pauseId)}`;
     const named = parts.interpreters.find(
       ({ target, workflow }) =>
         target === pause.target && (workflow === undefined || workflow === pause.workflow),
     );
     const interpreter = call.missing === undefined ? named : readingAsk(named, call.missing);
     if (interpreter === undefined && call.missing !== undefined)
-      return unreadAsk(pause.pauseId, call.missing);
+      return unreadAsk(label, call.missing);
     if (interpreter === undefined) {
       throw new PauseError.ChannelInterpreterMissing({
-        message: `pause ${pause.pauseId}: pause target ${pause.target} has no channelInterpreter — answer it with a decision, or name one on its @ToolApproval or @ExternalTask`,
+        message: `${label}: pause target ${pause.target} has no channelInterpreter — answer it with a decision, or name one on its @ToolApproval or @ExternalTask`,
       });
     }
-    return readReplyBy(
-      interpreter,
-      { ...rest, ask: replyAskOf(pause), label: `pause ${pause.pauseId}` },
-      parts,
-    );
+    return readReplyBy(interpreter, { ...rest, ask: replyAskOf(pause), label }, parts);
   };
 }

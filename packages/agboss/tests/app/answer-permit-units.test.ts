@@ -15,8 +15,10 @@ import {
   reassignPermitsOf,
   targetOfPause,
 } from "../../src/app/answer-permit.js";
+import { assertAssigned } from "../../src/app/answer-assignee.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { pauseKeyOf, type PauseRecord } from "../../src/infrastructure/pause-record.js";
+import { PauseRespondent } from "../../src/pause/respondent.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { seconds } from "../../src/units/index.js";
 
@@ -419,5 +421,53 @@ describe("#1307: a timeout change's permission", () => {
     expect(deniedOf(gone).message).toBe(
       `pause ${KEY}: its target cannot be resolved, the timeout change is refused`,
     );
+  });
+});
+
+describe("a pause that names assignees: who may answer it", () => {
+  const refusalOf = (
+    pause: PauseRecord,
+    actor?: { readonly id: string },
+    permits?: () => (() => Promise<boolean>) | undefined,
+  ) =>
+    thrownBy(() => {
+      assertAssigned(permits === undefined ? {} : { permits }, pause, actor);
+    });
+
+  it("one of them, by the exact id; anyone else and nobody is refused, no assignee named", async () => {
+    const two = { ...PAUSE, assignees: ["ann", "eve"] };
+
+    expect(await refusalOf(two, { id: "ann" })).toBeUndefined();
+    expect(await refusalOf(two, { id: "eve" })).toBeUndefined();
+    for (const actor of [{ id: "Ann" }, { id: "ann " }, { id: "bob" }, undefined])
+      expect(deniedOf(await refusalOf(two, actor))).toEqual(
+        denied(`pause ${KEY} is assigned to someone else: only an assignee may answer it`),
+      );
+  });
+
+  it("no assignee, an empty list and an owner's pause leave it to the other checks", async () => {
+    const bob = { id: "bob" };
+
+    expect(await refusalOf({ ...PAUSE, assignees: undefined }, bob)).toBeUndefined();
+    expect(await refusalOf({ ...PAUSE, assignees: [] }, bob)).toBeUndefined();
+    expect(
+      await refusalOf({ ...PAUSE, respondent: PauseRespondent.Owner }, { id: "owner-1" }),
+    ).toBeUndefined();
+  });
+
+  it("a target's permitAnswer alone decides; one that cannot be resolved refuses", async () => {
+    const cause = new Error("container closed");
+
+    expect(
+      await refusalOf(PAUSE, { id: "bob" }, () => () => Promise.resolve(true)),
+    ).toBeUndefined();
+    expect(deniedOf(await refusalOf(PAUSE, { id: "bob" }, () => undefined)).isDenied).toBe(true);
+    expect(
+      deniedOf(
+        await refusalOf(PAUSE, { id: "ann" }, () => {
+          throw cause;
+        }),
+      ),
+    ).toEqual(denied(`pause ${KEY}: its target cannot be resolved, the answer is refused`, cause));
   });
 });

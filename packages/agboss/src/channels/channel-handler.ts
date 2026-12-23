@@ -26,7 +26,8 @@ export interface ChannelAsk<TTarget> {
   /**
    * Who the question is for, as the channel reads it (a Slack user, an address, the members of a
    * queue): from the target's `assign`, or the `assignees` of `app.reassignPause` (#946); absent:
-   * nobody in particular. Never empty.
+   * nobody in particular. Never empty. Only one of them may answer, by the exact `actor.id` the channel
+   * verified, unless the target's `permitAnswer` decides otherwise.
    */
   readonly assignees?: readonly string[];
   /** The pause's chain of custody so far: `opened`, then every reassignment; never empty. */

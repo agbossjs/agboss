@@ -157,7 +157,7 @@ export class OpsAskChannel {
 
 export const holdPolicy: HoldPolicy = {
   [HoldReason.RequiredInputMissing]: {
-    ask: { channel: OpsAskChannel, assignees: ["desk-leads"], timeout: minutes(30) },
+    ask: { channel: OpsAskChannel, assignees: ["U04DESKLEAD"], timeout: minutes(30) },
   },
 };
 ```
@@ -169,10 +169,11 @@ export const holdPolicy: HoldPolicy = {
   `[ask.channel-ignored]` (an error under `language: { warnings: error }`). A `channel` is required
   (`[hold-policy.invalid-channel]`): a listed `@Channel({ target: HoldMissingInputTask })`. `timeout` is at least
   `seconds(1)` (`[hold-policy.invalid-duration]`); default `hours(24)`. Off by default. `agboss describe` prints the
-  resolved ask of each workflow that has one (`hold ask: on via ops-ask-channel · assignees desk-leads · timeout 30 min`,
+  resolved ask of each workflow that has one (`hold ask: on via ops-ask-channel · assignees U04DESKLEAD · timeout 30 min`,
   or `hold ask: off …`), and `describe --json` carries it as each workflow's `holdAsk`. `channelInterpreter` is the
   `@ChannelInterpreter` that reads a reply in a person's own words (below); a class that is none is
-  `[channel-interpreter.not-an-interpreter]`.
+  `[channel-interpreter.not-an-interpreter]`. Only one of the `assignees` may answer, by the id the channel verifies
+  ([Pauses](Pauses#who-may-answer-a-pause-that-names-assignees-1520)); leave them out to let anyone on the channel answer.
 - **The pause** — before the step runs, so no model was called and no effect happened, **one** durable pause of
   `HoldMissingInputTask` for the visit that names every missing field, in the node's declaration order, recorded under
   the visit's ask key `<step key>:missing-input` before the channel is asked. A takeover, a resume or a lift finds the

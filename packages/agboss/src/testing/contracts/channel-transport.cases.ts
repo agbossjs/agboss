@@ -6,6 +6,7 @@ import {
   type ChannelTransportCase,
   type TransportCase,
 } from "./channel-transport-case.js";
+import { ANSWER_CASES } from "./channel-transport-answer.cases.js";
 import { NOTICE_CASES } from "./channel-transport-notice.cases.js";
 import {
   TRANSPORT_PAUSE,
@@ -24,19 +25,17 @@ export type { ChannelTransportCase, TransportCase } from "./channel-transport-ca
  * a replacing send that takes the old message's buttons off.
  */
 
-/** What a resume the application recorded must carry: the pause, its tenant, the verified actor. */
+/** What an answer the application recorded must carry: the pause, its tenant, the verified actor. */
 function expectAnsweredBy(one: TransportCase, user: TransportUser): void {
   const [recorded, ...more] = one.app.seen;
-  expect(more, "the transport resumed the pause more than once").toStrictEqual([]);
-  expect(recorded?.isRecorded, "the resume was refused").toBe(true);
+  expect(more, "the transport answered the pause more than once").toStrictEqual([]);
+  expect(recorded?.isRecorded, "the answer was refused").toBe(true);
   expect(recorded?.request.pauseId).toBe(TRANSPORT_PAUSE);
   expect(recorded?.options).toMatchObject({
     tenantId: TRANSPORT_TENANT,
     actor: one.harness.actorOf(user),
   });
 }
-
-const isClientError = (status: number): boolean => status >= 400 && status < 500;
 
 /** The request with the secret header taken off (`undefined`) or set to `value`; its other headers and its body kept. */
 function withSecretHeader(
@@ -113,7 +112,7 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
     },
   },
   {
-    name: "a valid webhook answer finds the pause's tenant by its id and resumes it once, as the verified actor",
+    name: "a valid webhook answer finds the pause's tenant and records it once, as the verified actor",
     run: async (one: TransportCase): Promise<void> => {
       const signed = await one.harness.webhookRequest(answerBy(TransportUser.Authorized));
       const status = await one.harness.handle(signed);
@@ -121,18 +120,10 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
       expect(status).toBeGreaterThanOrEqual(200);
       expect(status).toBeLessThan(300);
       expectAnsweredBy(one, TransportUser.Authorized);
-      expect(one.app.queries.some((query) => query?.pauseId === TRANSPORT_PAUSE)).toBe(true);
+      expect(one.app.lookups, "the pause was never looked up").not.toHaveLength(0);
     },
   },
-  {
-    name: "an answer of a person the target refuses is refused (a 4xx, never a 5xx) and nothing is recorded",
-    run: async ({ harness, app }: TransportCase): Promise<void> => {
-      const signed = await harness.webhookRequest(answerBy(TransportUser.Unauthorized));
-      const status = await harness.handle(signed);
-      expect(isClientError(status), `status ${String(status)}`).toBe(true);
-      expect(app.recorded).toStrictEqual([]);
-    },
-  },
+  ...ANSWER_CASES,
   {
     name: "an answer delivered off the pause's card (its delivery ref is not the pause's externalRef) is refused and nothing is resumed",
     run: async ({ harness, app }: TransportCase): Promise<void> => {

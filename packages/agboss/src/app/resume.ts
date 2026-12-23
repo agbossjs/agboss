@@ -29,6 +29,7 @@ import { pauseClosed } from "./pause-closed.js";
 import { recordedOnStore } from "./answer-write.js";
 import { actorOf } from "./pause-respondent.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
+import { assertAssigned } from "./answer-assignee.js";
 import { assertAnswerPermitted, isPersonsAnswer } from "./answer-permit.js";
 import type { InlineFiles } from "../files/inline-offload.js";
 import type { PermitAnswer } from "../channels/pause-contexts.js";
@@ -216,11 +217,13 @@ export async function recordedAnswer(
   const isDue = isDeadlineDue(pause.expiresAt, parts.clock.now());
   if (pause.status !== PauseStatus.Pending || isDue)
     throw await pauseClosed(parts.pauses, pause, parts.clock.now());
+  const isPersons = isPersonsAnswer(source, actor);
+  // who may answer an assigned pause, before the answer is read: a stranger's text reaches no interpreter (#1520)
+  if (isPersons) assertAssigned(parts, pause, actor);
   const { read, run } = await decisionOf(parts, pause, answerGivenBy(request));
   // a person's answer is permitted by its target before anything is marked or recorded (#1307c) — a
   // poll's answer too when it names who gave it (#1520); a channel's own decision is the application's
-  if (isPersonsAnswer(source, actor))
-    await assertAnswerPermitted(parts, pause, actor, read.decision);
+  if (isPersons) await assertAnswerPermitted(parts, pause, actor, read.decision);
   await offloadedAnswer(parts, pause, read.decision);
   const answer = answerOf(read, actor, source);
   // the tree has work again before its answer is recorded (#850, paused-runs.ts)

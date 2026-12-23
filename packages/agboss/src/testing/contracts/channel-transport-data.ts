@@ -4,10 +4,10 @@ import type {
   RepliedOutcome,
 } from "../../channels/channel-outcome.js";
 import type { PauseActor, PauseTrailEntry } from "../../channels/pause-contexts.js";
+import type { PauseFilter } from "../../infrastructure/pause-notices.js";
 import type { PauseClosedReason } from "../../infrastructure/pause-record.js";
-import type { Page } from "../../app/page.js";
 import type { Class } from "../../components/injection.js";
-import type { ListedPause, PausesQuery, ResumeOptions, ResumeRequest } from "../../app/types.js";
+import type { ResumeOptions, ResumeRequest } from "../../app/types.js";
 import type { Milliseconds } from "../../units/index.js";
 import type { VirtualClock } from "../clock.js";
 
@@ -18,21 +18,19 @@ import type { VirtualClock } from "../clock.js";
  * all an `TransportAnswer` the harness turns into its own request or update.
  */
 
-/** A listing's scope as a transport names it: one tenant (or the default one), or every tenant (`allTenants: true`). */
-export type ChannelTransportScope =
-  | { readonly tenantId?: string; readonly allTenants?: never }
-  | { readonly allTenants: true; readonly tenantId?: never };
-
 /**
  * What a transport's listener and poller call on the application — an application of `createApp` is one, tenanted or
- * not (`AnyTenantApp` too): a transport takes this type, so the contract's fake application fits it as well. On a tenanted
- * application it learns a pause's tenant with `listPauses({ allTenants: true, pauseId, includePauseIds: true })` (#1520).
+ * not (`AnyTenantApp` too): a transport takes this type, so the contract's fake application fits it as well. The pause a button
+ * or a comment names, its tenant and its message are looked up with `findChannelPauses(app, …)`, and the start of a listener is
+ * checked with `assertTakesChannelAnswers(app)`, both of `@agboss/core/channel-transport` (#1520).
  */
 export interface ChannelTransportApp {
-  /** Answers the pause as the person the vendor verified (`options.actor`), in its tenant (`options.tenantId`). */
-  resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
-  /** Lists pauses: with `pauseId` the one a button or a comment names, its `tenantId` and its `externalRef`. */
-  listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+  /**
+   * Records the answer as the person the vendor verified (`options.actor`), in the pause's tenant (`options.tenantId`), and
+   * runs nothing: the transport acknowledges at once. There is no `resume` here: it would hold the vendor's request for as
+   * long as the execution runs.
+   */
+  enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
   /**
    * The application's runtime services a listener or a poller needs: its `Clock` (the replay window and the delivery
    * ledger are read on it — the business clock, `RUNTIME_CLOCK` is the stores'), its `Logger`, its `RateLimitRepository`.
@@ -168,18 +166,21 @@ export interface ChannelTransportHarness {
    * was not sent from. A notice delivered to it must find the card by `event.externalRef` alone.
    */
   anotherPod(): TransportChannel | Promise<TransportChannel>;
-  /** The actor the transport resolves `user` to: what reaches `app.resume` and `ChannelOutcome.decided(…, { actor })`. */
+  /** The actor the transport resolves `user` to: what reaches `app.enqueueResume` and `ChannelOutcome.decided(…, { actor })`. */
   actorOf(user: TransportUser): PauseActor;
   /** The webhook request the vendor sends for `answer`, signed and stamped at the clock's now. */
   webhookRequest(
     answer: TransportAnswer,
   ): TransportWebhookRequest | Promise<TransportWebhookRequest>;
-  /** The webhook listener's handling of one request: the HTTP status it answers with. */
+  /**
+   * The webhook listener's handling of one request: the HTTP status it answers with, once the answer is recorded or refused and
+   * never after the execution it continues. A 5xx asks the vendor for a redelivery: only what may succeed later is one.
+   */
   handle(request: TransportWebhookRequest): Promise<number>;
   /**
    * NAT-free mode, one round: `answer` is put at the vendor and the transport reads it the way it does with no inbound port
    * (`start*Polling`, `start*SocketMode`, or its channel's `poll`). A transport that polls through `poll()` returns its
-   * outcome for `ask`; one that calls `app.resume` itself returns `undefined`.
+   * outcome for `ask`; one that calls `app.enqueueResume` itself returns `undefined`.
    */
   natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
   /** How many edits of its message for `pauseId` the transport made at the vendor (button removal, a status line). */
@@ -211,18 +212,24 @@ export interface ChannelTransportTarget {
   ): ChannelTransportHarness | Promise<ChannelTransportHarness>;
 }
 
-/** The tenant of the contract's pause: a tenanted application, so a transport must look it up (`listPauses({ pauseId })`). */
+/** The tenant of the contract's pause: a tenanted application, so a transport must look it up (`findChannelPauses`). */
 export const TRANSPORT_TENANT = "tenant-7";
 
 /** The contract's pause id: 32 hex characters, as the core makes them. */
 export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";
 
-/** One call of `app.resume` the fake application saw. */
+/** One call of `app.enqueueResume` the fake application saw. */
 export interface SeenResume {
-  /** The pause and the answer the transport resumed. */
+  /** The pause and the answer the transport gave. */
   readonly request: ResumeRequest;
   /** The tenant and the verified actor it resumed as. */
   readonly options: ResumeOptions | undefined;
   /** Whether the fake application recorded it (a refused one is seen, not recorded). */
   readonly isRecorded: boolean;
+}
+
+/** One lookup of the pause the fake application saw (`findChannelPauses`): the tenant, when it named one, and its filter. */
+export interface SeenLookup {
+  readonly tenantId?: string;
+  readonly filter: PauseFilter;
 }

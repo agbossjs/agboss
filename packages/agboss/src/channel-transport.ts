@@ -7,6 +7,12 @@
  * a project. No semver promise before 1.0: a package pins the `@agboss/core` it was tested with.
  */
 export {
+  assertTakesChannelAnswers,
+  channelRefusalOf,
+  ChannelRefusalReason,
+  type ChannelRefusal,
+} from "./app/channel-answers.js";
+export {
   findChannelPauses,
   type ChannelPause,
   type ChannelPauseQuery,

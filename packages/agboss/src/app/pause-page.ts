@@ -4,6 +4,12 @@ import type { PauseRecord } from "../infrastructure/pause-record.js";
 import { checked, QUERY_DTO } from "./pause-listing-query.js";
 import { openedCursor, queryHashOf, sealedCursor } from "./query-cursor.js";
 
+/** The two paged reads of the paused-execution store: one tenant's pauses, or every tenant's. */
+export type PausePages = Pick<
+  PausedExecutionRepository,
+  "findPageByTenantId" | "findPageOfAllTenants"
+>;
+
 /** One page of stored pauses, before anything is masked or left out. */
 export interface PauseRecordPage {
   readonly pauses: readonly PauseRecord[];
@@ -13,10 +19,7 @@ export interface PauseRecordPage {
 }
 
 /** The page of `pauses` a query selects, the query checked and its cursor bound to what it selects. */
-export async function pausePageIn(
-  pauses: PausedExecutionRepository,
-  query: unknown,
-): Promise<PauseRecordPage> {
+export async function pausePageIn(pauses: PausePages, query: unknown): Promise<PauseRecordPage> {
   const { tenantId, filter, limit, cursor: given, includePauseIds } = checked(query);
   // the cursor is bound to what this query selects (L2): another tenant or filter refuses it
   const hash = queryHashOf({ tenantId, filter });

@@ -94,6 +94,16 @@ console.log(result.threadId, result.executionId, result.pending.length);
 - `app.cancel(threadId)` stays by thread — a conversation is cancelled, not a pause: its pauses are
   withdrawn.
 
+## Who may answer a pause that names assignees (#1520)
+
+A pause with `assignees` (its target's `assign()`, a reassignment, the hold policy's ask) is answered by one of them only,
+whichever way the answer comes: `app.resume`, `app.enqueueResume`, a channel's button or thread, a `poll` that names an actor.
+`actor.id` is compared with `assignees` as it is, so assign the ids your channel verifies (a Slack user id, a GitHub login), never a
+group's name. Anybody else is `PauseError.PermissionDenied`, refused before the answer is read, and the pause stays pending. A
+target with `permitAnswer` decides alone: it is told `assignees` and may let others answer too (a group it looks up), or fewer. A
+pause with no assignee is answered by anyone the channel verified; a thread owner's pause by the owner; an answer a `poll` found with
+no actor (a CI run) is the application's own.
+
 ## Answering with free text: `app.resume({ pauseId, reply }, options)`
 
 A webhook that only has the person's words — a Slack thread reply, a mail — passes them as they
@@ -1598,7 +1608,7 @@ export class GithubCiChannel {
   a person's free-text reply to the target's `@ChannelInterpreter`, read exactly as `app.resume({ reply })` reads one (its model
   call counted the same way, the spend carried to the step). The actor is checked before anything reads or writes it —
   `{ id, orgId? }` of key texts (a zero-width space, a control character, a text not in NFC is refused), on a pause a
-  delegate answers (an owner's pause is answered by `ownerId`, never through a poll), and the target's `permitAnswer` asked
+  delegate answers (an owner's pause is answered by `ownerId`, never through a poll), one of the pause's assignees, or the target's `permitAnswer` asked
   with it, fail closed. A refusal — the actor, `permitAnswer`, or a reply no interpreter could read
   (`PauseError.UninterpretableReply`) — leaves the pause **pending**: nothing is marked or recorded, the log says
   `pause.poll-rejected` (the error's names only, never the actor or the reply), no failure is counted, and the next poll
@@ -1646,12 +1656,13 @@ export class GithubCiChannel {
 inbound port (`startTelegramPolling(app, options)`, `startSlackSocketMode(app, options)`, or the channel's own `poll`). Each
 proves itself with `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` from
 `@agboss/core/testing/contracts`: over its own fake of the vendor and a fake tenanted application the contract gives it
-(`ChannelTransportApp` — what a listener takes; an application of `createApp` is one), a tampered request is `401`, one older
+(`ChannelTransportApp` — what a listener takes; an application of `createApp` is one: it has `enqueueResume` and no `resume`), a tampered request is `401`, one older
 than `replayWindow` on the application's clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id),
-a valid answer resumes the pause once as the verified actor with its tenant found by `listPauses({ pauseId })`, a person the
-target refuses gets a `4xx` and nothing is recorded, an answer that arrives off the pause's card (its delivery ref is not the
+a valid answer is recorded once as the verified actor with its tenant looked up, an answer refused for good (another person's, one to
+a closed or unknown pause, an invalid or unreadable value, a held execution) gets a `2xx` and nothing is recorded, one the
+application could not record gets a `5xx` and its redelivery is recorded once, a listener does not start where nobody continues an answer, an answer that arrives off the pause's card (its delivery ref is not the
 pause's `externalRef`) is not resumed, the NAT-free mode does the same with no inbound port (`decided`/`replied` with the actor,
-or `app.resume`), each of `onPauseClosed`, `onPauseTimeoutChanged`, `onPauseExpiring` and `onPauseReassigned` delivered twice
+or `app.enqueueResume`), each of `onPauseClosed`, `onPauseTimeoutChanged`, `onPauseExpiring` and `onPauseReassigned` delivered twice
 with one `deliveryId` edits the vendor's message once — on a second pod too — and a send with `ask.replaces` takes the old
 message's buttons off. Their releases are in the CLI's provenance table, so `agboss gate run protected` verifies them like the
 stores.
@@ -1673,6 +1684,19 @@ stores.
   a chat id looks like a phone number, and a masked one never matches. By `pauseId` it gives the pause in any status, else the
   pending ones; a query that names no `pauseId`, `externalRef` or `channel` is `ValidationError.DtoInvalid`. `app` is the
   instance `createApp` or `testWith` gave, not a wrapper of it. Never log a reference, show it to an operator or hand it to the application.
+- **Record the answer, then acknowledge** (#1614). Give every answer to `app.enqueueResume({ pauseId, decision | reply }, { tenantId,
+  actor })`: it is validated and written before the call resolves, and a worker continues the execution. Never wait for `app.resume` in
+  a webhook, nor fall back to it: a vendor gives a few seconds and delivers again. An answer is recorded once however often it is
+  delivered, on whichever pod; report `accepted` to `reportChannelInbound` once it is.
+- **Tell a refusal from a failure** with `channelRefusalOf(error)` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
+  expected? }` for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
+  `unknown-pause`, `wrong-person`, `invalid-value`, `not-understood` (tell the person `expected`), `on-hold`, `limit-reached` — answer
+  a `2xx` and tell the person why. `undefined` is a failure that may pass (a store that is down, a pod that stops): answer a `5xx` and
+  forget the delivery id, so the redelivery is taken.
+- **Check the instance when the listener starts**: `assertTakesChannelAnswers(app)` throws `ConfigError.Option`
+  (`[channel.answers-not-continued]`) where a recorded answer would never be continued — an instance that only reads its stores, an
+  `Ingress` or `Api` one whose pauses are in its own memory. It passes on `ExecutionRole.All` and on an `Ingress` with a shared
+  storage, and does not ask whether a worker is alive at this moment.
 - **Bind every inbound answer to the card.** The pause's `externalRef` is on `findChannelPauses(app, { pauseId })`. An answer
   (a click, a comment, a slash command) whose own message is not the one the ref names is not resumed, however well it is
   signed; a pause with no recorded ref answers nothing. The contract's `TransportDelivery.OffCard` answer proves it, by webhook
@@ -1687,8 +1711,9 @@ stores.
   header or carrying another value is `401` before its body is read — an unreadable body with the wrong secret is still `401`,
   never `400` — and that nothing is resumed. The request your harness's `webhookRequest` returns must carry the header.
 - **The fixtures are public.** `FakeTransportApp`, `TRANSPORT_PAUSE` and `TRANSPORT_TENANT` are exported from
-  `@agboss/core/testing/contracts` for the package's own tests: `new FakeTransportApp(clock)` is an application that lists the
-  contract's pause (`recordExternalRef(ref)` gives it the card), answers `resume` as the core does, and `resolve`s the three
+  `@agboss/core/testing/contracts` for the package's own tests: `new FakeTransportApp(clock)` is an application whose
+  pause `findChannelPauses` finds (`recordExternalRef(ref)` gives it the card), answers `enqueueResume` as the core does (`failWith(error)`
+  makes the next one fail), and `resolve`s the three
   services a listener or a poller needs: `Clock`, `Logger` (its entries are `app.logged`) and `RateLimitRepository` (in memory).
 - **Which clock.** Inject `Clock` (`deps: [Clock]`, `app.resolve(Clock)`): the application's business clock, which is the
   runtime's in production and under `testWith`. `RUNTIME_CLOCK` is the stores' token (`@agboss/core/stores`), for what leases

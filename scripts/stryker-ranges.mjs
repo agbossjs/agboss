@@ -235,7 +235,7 @@ export function pausesShard() {
       // #1307: a refused decision at once marks the pause sent, so its listeners and channel are told
       "src/flow/runtime/pause-asked.ts",
       // #1307c: an answer is recorded only once its target's permitAnswer said true; fails closed
-      "src/app/{answer-permit,answer-parts,answer-write,pause-expiry-reassign}.ts",
+      "src/app/{answer-assignee,answer-permit,answer-parts,answer-write,pause-expiry-reassign}.ts",
       // #1307, Q-D: where the limits are first written (the opening's deadline, cap and counts), read back (the expiry's context) and fail closed (the strict stored record)
       "src/flow/runtime/pause-record-made.ts:182-270",
       "src/flow/runtime/pause-open.ts",

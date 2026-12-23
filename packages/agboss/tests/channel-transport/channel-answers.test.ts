@@ -1,0 +1,318 @@
+/**
+ * What a channel transport acknowledges an answer by (#1614): every way `app.enqueueResume` refuses it and whether a redelivery
+ * may succeed, the start on an instance whose answers nobody continues, and one answer applied once — two fronts, two workers and a
+ * crash in between — on the in-memory and the SQLite store.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { unansweredWhyOf } from "../../src/application/channel-parts.js";
+import {
+  assertTakesChannelAnswers,
+  channelRefusalOf,
+  ChannelRefusalReason,
+} from "../../src/channel-transport.js";
+import { invalidDto } from "../../src/dto/errors.js";
+import { attachChannelSeam } from "../../src/app/channel-seam.js";
+import {
+  createApp,
+  ConfigError,
+  ExecutionError,
+  ExecutionRole,
+  ExecutionStatus,
+  LimitError,
+  PauseClosedReason,
+  PauseError,
+  PauseStatus,
+} from "../../src/index.js";
+import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
+import { testWith } from "../../src/testing/index.js";
+import type { TestApp } from "../../src/testing/test-app.js";
+import { hours, seconds } from "../../src/units/index.js";
+import { until } from "../channels/fixtures/pause-scripts.js";
+import { execute } from "../helpers/flow.js";
+import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
+import {
+  resetWorld,
+  ReviewMemoryApplication,
+  ReviewStart,
+  STORES,
+  world,
+} from "./fixtures/channel-answers.fixture.js";
+
+sqliteFilePerTest();
+beforeEach(resetWorld);
+
+const ANN = { actor: { id: "U-ANN" } };
+const BOB = { actor: { id: "U-BOB" } };
+const APPROVED = { approved: true };
+const THREAD = { threadId: "review-1" };
+
+/** The refusal `call` ends in as a transport reads it; fails the test when it is recorded. */
+const refusalOf = (call: Promise<unknown>) =>
+  call.then(
+    () => {
+      throw new Error("the answer was recorded");
+    },
+    (error: unknown) => channelRefusalOf(error),
+  );
+
+/** Opens the review on the instance that runs executions; the id its channel was sent. */
+async function reviewedOn(app: TestApp, assignees?: readonly string[]): Promise<string> {
+  world.assignees = assignees;
+  const paused = await execute(app, ReviewStart, { orderId: "o-1" }, THREAD);
+  expect(paused.status).toBe(ExecutionStatus.Paused);
+  return world.sent[0]?.pauseId ?? "";
+}
+
+function instanceOf(apps: readonly TestApp[], index: number): TestApp {
+  const app = apps[index];
+  if (app === undefined) throw new Error(`no instance ${String(index)}`);
+  return app;
+}
+
+describe.each(STORES)("an answer refused on the $store store", ({ application }) => {
+  const test = testWith(application);
+
+  test("each reason is told apart, and the pause waits on until the one that fits", async ({
+    app,
+    clock,
+  }) => {
+    const pauseId = await reviewedOn(app, ["U-ANN"]);
+    const click = (decision: unknown, by = ANN) => app.enqueueResume({ pauseId, decision }, by);
+
+    expect(await refusalOf(click(APPROVED, BOB))).toEqual({ reason: "wrong-person" });
+    expect(await refusalOf(click({ approved: "maybe" }))).toEqual({ reason: "invalid-value" });
+    expect(await refusalOf(app.enqueueResume({ pauseId, reply: "ship it" }, ANN))).toEqual({
+      reason: "not-understood",
+    });
+    expect(
+      await refusalOf(app.enqueueResume({ pauseId: "f".repeat(32), decision: APPROVED }, ANN)),
+    ).toEqual({ reason: "unknown-pause" });
+    await app.pause(THREAD.threadId);
+    expect(await refusalOf(click(APPROVED))).toEqual({ reason: "on-hold" });
+    await app.unpause(THREAD.threadId);
+
+    await click(APPROVED);
+
+    // the same click delivered again, and somebody else's: the pause has its answer
+    expect(await refusalOf(click(APPROVED))).toEqual({
+      reason: "closed",
+      closedAs: PauseClosedReason.Answered,
+    });
+    await clock.advance(seconds(31));
+    await until(() => world.shipped.length === 1);
+  });
+
+  test("a click after the deadline: closed as expired", async ({ app, clock }) => {
+    const pauseId = await reviewedOn(app);
+    await clock.advance(hours(25));
+
+    expect(await refusalOf(app.enqueueResume({ pauseId, decision: APPROVED }, ANN))).toEqual({
+      reason: "closed",
+      closedAs: PauseClosedReason.Expired,
+    });
+  });
+});
+
+describe.each(STORES)(
+  "one answer, delivered many times, on the $store store",
+  ({ application }) => {
+    const test = testWith(application, {
+      instances: [
+        { role: ExecutionRole.Api },
+        { role: ExecutionRole.Ingress },
+        { role: ExecutionRole.Ingress },
+        { role: ExecutionRole.Worker },
+        { role: ExecutionRole.Worker },
+      ],
+    });
+
+    test("two fronts get it at once: one records it, two workers continue it once", async ({
+      apps,
+      clock,
+    }) => {
+      const pauseId = await reviewedOn(instanceOf(apps, 0));
+      await Promise.all([instanceOf(apps, 3).ready(), instanceOf(apps, 4).ready()]);
+      const click = (index: number) =>
+        instanceOf(apps, index).enqueueResume({ pauseId, decision: APPROVED }, ANN);
+
+      const deliveries = await Promise.allSettled([click(1), click(2), click(1), click(2)]);
+
+      expect(deliveries.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+      for (const delivery of deliveries)
+        if (delivery.status === "rejected")
+          expect(channelRefusalOf(delivery.reason)?.reason).toBe(ChannelRefusalReason.Closed);
+      expect(world.shipped).toEqual([]);
+      await clock.advance(seconds(31));
+      await until(() => world.shipped.length > 0);
+      await clock.advance(seconds(62));
+      expect(world.shipped).toEqual(["o-1"]);
+    });
+
+    test("the front dies before the answer is written: not a refusal, the pause waits, the redelivery is recorded", async ({
+      apps,
+      clock,
+    }) => {
+      const pauseId = await reviewedOn(instanceOf(apps, 0));
+      await instanceOf(apps, 3).ready();
+      const front = instanceOf(apps, 1);
+      await front.ready();
+      vi.spyOn(
+        front.resolve(PausedExecutionRepository),
+        "resolveByTenantIdAndPauseId",
+      ).mockRejectedValueOnce(new Error("connection reset"));
+      const click = (app: TestApp) => app.enqueueResume({ pauseId, decision: APPROVED }, ANN);
+
+      expect(await refusalOf(click(front))).toBeUndefined();
+      const pauses = front.resolve(PausedExecutionRepository);
+      expect(await pauses.findByTenantIdAndPauseId("default", pauseId)).toMatchObject({
+        status: PauseStatus.Pending,
+      });
+
+      await click(instanceOf(apps, 2));
+      await clock.advance(seconds(31));
+      await until(() => world.shipped.length === 1);
+    });
+
+    test("the front dies after the answer is written: the redelivery learns it is answered, a worker continues it once", async ({
+      apps,
+      clock,
+    }) => {
+      const pauseId = await reviewedOn(instanceOf(apps, 0));
+      await Promise.all([instanceOf(apps, 3).ready(), instanceOf(apps, 4).ready()]);
+      const front = instanceOf(apps, 1);
+      await front.ready();
+      const store = front.resolve(PausedExecutionRepository);
+      const write = store.resolveByTenantIdAndPauseId.bind(store);
+      vi.spyOn(store, "resolveByTenantIdAndPauseId").mockImplementationOnce(async (...call) => {
+        await write(...call);
+        throw new Error("connection reset after the commit");
+      });
+      const click = (app: TestApp) => app.enqueueResume({ pauseId, decision: APPROVED }, ANN);
+
+      expect(await refusalOf(click(front))).toBeUndefined();
+      expect(await refusalOf(click(instanceOf(apps, 2)))).toEqual({
+        reason: "closed",
+        closedAs: PauseClosedReason.Answered,
+      });
+
+      await clock.advance(seconds(31));
+      await until(() => world.shipped.length > 0);
+      await clock.advance(seconds(62));
+      expect(world.shipped).toEqual(["o-1"]);
+    });
+
+    test("a reassignment between the check and the write: not recorded for the old assignee", async ({
+      apps,
+    }) => {
+      const pauseId = await reviewedOn(instanceOf(apps, 0), ["U-ANN"]);
+      const front = instanceOf(apps, 1);
+      await front.ready();
+      const store = front.resolve(PausedExecutionRepository);
+      const write = store.resolveByTenantIdAndPauseId.bind(store);
+      vi.spyOn(store, "resolveByTenantIdAndPauseId").mockImplementationOnce(async (...call) => {
+        await instanceOf(apps, 0).reassignPause({ pauseId, assignees: ["U-BOB"] }, ANN);
+        return write(...call);
+      });
+      const click = () => front.enqueueResume({ pauseId, decision: APPROVED }, ANN);
+
+      // changed meanwhile: delivered again, it is asked over the pause as it is now
+      expect(await refusalOf(click())).toBeUndefined();
+      expect(await refusalOf(click())).toEqual({ reason: "wrong-person" });
+      expect(await store.findByTenantIdAndPauseId("default", pauseId)).toMatchObject({
+        status: PauseStatus.Pending,
+        assignees: ["U-BOB"],
+      });
+    });
+  },
+);
+
+describe("what a failure of app.enqueueResume means to a transport", () => {
+  it.each([
+    [new PauseError.WrongRespondent({}), { reason: "wrong-person" }],
+    [new ExecutionError.ThreadOwnerMismatch({}), { reason: "wrong-person" }],
+    [new PauseError.PermissionDenied({ message: "no" }), { reason: "wrong-person" }],
+    [new PauseError.ChannelInterpreterMissing({}), { reason: "not-understood" }],
+    [new PauseError.UninterpretableReply({}), { reason: "not-understood" }],
+    [
+      new PauseError.UninterpretableReply({ expected: "a plain value: <text>" }),
+      { reason: "not-understood", expected: "a plain value: <text>" },
+    ],
+    [invalidDto({ dto: "D", issues: [] }), { reason: "invalid-value" }],
+    [new ExecutionError.Held({}), { reason: "on-hold" }],
+    [new ExecutionError.ExternallyPaused({}), { reason: "on-hold" }],
+    [new LimitError.Budget({ message: "spent" } as never), { reason: "limit-reached" }],
+  ])("%s is final", (error, refusal) => {
+    expect(channelRefusalOf(error)).toEqual(refusal);
+  });
+
+  it.each([
+    [new Error("ECONNRESET")],
+    [new PauseError.UpdateContended({})],
+    // the hook threw: nobody said no
+    [new PauseError.PermissionDenied({ message: "hook failed", cause: new Error("db down") })],
+    [new ExecutionError.IncompatibleResume({ message: "older build" } as never)],
+    ["a text"],
+    [undefined],
+  ])("%s may succeed later", (error) => {
+    expect(channelRefusalOf(error)).toBeUndefined();
+  });
+});
+
+describe("the start of a listener", () => {
+  const { All, Api, Ingress, Worker } = ExecutionRole;
+
+  it("answers are continued unless the instance only reads, or its role runs nothing over its own memory", () => {
+    const whyOf = (role: ExecutionRole | undefined, isAlone: boolean, continuesNothing = false) =>
+      unansweredWhyOf({ role, isAlone, continuesNothing });
+
+    for (const role of [undefined, All, Worker]) expect(whyOf(role, true)).toBeUndefined();
+    for (const role of [undefined, All, Worker, Api, Ingress])
+      expect(whyOf(role, false)).toBeUndefined();
+    for (const role of [Api, Ingress])
+      expect(whyOf(role, true)).toBe(
+        `the instance has the role "${role}", which continues no execution, and its pauses are in the memory of this process, where no worker finds them: list a storage the workers share, or run it with ExecutionRole.All`,
+      );
+    expect(whyOf(All, false, true)).toBe(
+      "the instance only reads its stores and continues no execution",
+    );
+  });
+
+  it("the error names the reason and has a type; an application that takes answers passes", () => {
+    const refusing = {};
+    const taking = {};
+    const pauses = {} as never;
+    attachChannelSeam(refusing, () => ({ pauses, unansweredWhy: "it only reads" }));
+    attachChannelSeam(taking, () => ({ pauses }));
+
+    expect(() => {
+      assertTakesChannelAnswers(refusing);
+    }).toThrow(
+      new ConfigError.Option({
+        message:
+          "[channel.answers-not-continued] the channel cannot take answers on this instance: it only reads",
+      }),
+    );
+    expect(() => {
+      assertTakesChannelAnswers(taking);
+    }).not.toThrow();
+    expect(() => {
+      assertTakesChannelAnswers({});
+    }).toThrow(TypeError);
+  });
+
+  it("an ingress of createApp over the memory of its own process is refused; one that runs executions is not", async () => {
+    const options = { handleSignals: false };
+    const ingress = await createApp(ReviewMemoryApplication, { ...options, role: Ingress });
+    const all = await createApp(ReviewMemoryApplication, options);
+    try {
+      expect(() => {
+        assertTakesChannelAnswers(ingress);
+      }).toThrow(/^\[channel\.answers-not-continued\].*the role "ingress"/u);
+      expect(() => {
+        assertTakesChannelAnswers(all);
+      }).not.toThrow();
+    } finally {
+      await Promise.all([ingress.close(), all.close()]);
+    }
+  });
+});

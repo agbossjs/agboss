@@ -1,0 +1,13 @@
+---
+section: Breaking
+issue: 1614
+---
+
+**A channel transport records an answer and acknowledges at once** (#1614): `channelTransportContract` now asks a transport to use
+`app.enqueueResume` (`ChannelTransportApp` has no `resume` and no `listPauses`), to acknowledge with a 2xx what is refused for
+good — a refused person was a 4xx — and to answer a 5xx only for a failure a redelivery may outlive, whose redelivery is then
+recorded once. New in `@agboss/core/channel-transport`: `channelRefusalOf(error)` tells the two apart with a typed reason, and
+`assertTakesChannelAnswers(app)` refuses to start a listener on an instance whose recorded answers nobody continues.
+`FakeTransportApp` has `enqueueResume`, `failWith`, `forgetPause` and `lookups`. A wake-up of the workers that fails after an
+answer was recorded no longer fails `app.enqueueResume` (`resume.wake-failed` in the log). An error that names a pause whose reply
+could not be read names it by its key, never its id. Migration: only for a package that implements a channel transport.

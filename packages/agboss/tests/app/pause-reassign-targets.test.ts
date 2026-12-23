@@ -346,7 +346,12 @@ describe("a reassignment that keeps the target and the channel changes the pause
       reason: "on leave",
     });
     // the pause still answers under its own id
-    const done = await app.resume({ pauseId, decision: { approved: true } }, operator);
+    const done = await app.resume(
+      { pauseId, decision: { approved: true } },
+      {
+        actor: { id: "deputy-2" },
+      },
+    );
     expect(done.status).toBe("finished");
   });
 
@@ -493,7 +498,7 @@ describe("a reassignment to another target is a new pause", () => {
     ).toBeInstanceOf(Error);
     const done = await app.resume(
       { pauseId: next?.pauseId ?? "", decision: { approved: true } },
-      operator,
+      { actor: { id: "tier-two-lead" } },
     );
     expect(done.status).toBe("finished");
   });
