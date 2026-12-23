@@ -1,4 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
+import { AGBossError } from "../core/errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
 import type { Ttl } from "../units/index.js";
@@ -14,8 +15,10 @@ import { groupsOf, type Cell, type Group } from "./secret-groups.js";
  * bound secret once, fail-closed, and hands back a live `Secret` per binding: `reveal()` stays synchronous and gives
  * the value of the moment. Behind it each store fetch is one *group* — one `(provider, secretId, version)`, however many
  * JSON keys read it — renewed on the application's clock, fail-open: a store that is down leaves the value in hand in
- * place, warns and is asked again after a backoff. A caller the server refused says so with `secretInvalidate`: one
- * fetch follows, however many say it at once, and while that fetch fails the refused value is no longer served.
+ * place, warns and is asked again after a backoff. A caller the server refused says so with `secretInvalidate`, naming
+ * the value it was refused: one fetch follows (a fetch already in flight is not joined, it may hold the refused value),
+ * a refusal of a value that has moved on is ignored, and refusals are rate-limited, so a 401 that is not the key's fault
+ * is no storm of calls to the store. While a refused value cannot be replaced it is no longer served.
  */
 
 /** What a store gives for a secret: its text, and how long the store says it holds, when it says. */
@@ -28,7 +31,10 @@ export interface SecretValueLease {
 /** What a store is asked for: the whole payload of a secret (a JSON key is read out of it here, once per fetch). */
 export interface SecretTarget {
   readonly secretId: string;
+  /** A name or number the store resolves (an AWS version stage, a Google or Vault version). */
   readonly version?: string | undefined;
+  /** An exact, immutable version id (AWS `VersionId`). */
+  readonly versionId?: string | undefined;
 }
 
 /** A secret store: a cloud's, or an enterprise's own. */
@@ -38,6 +44,11 @@ export interface SecretSourceProvider {
   readonly describes: string;
   /** The key a binding that names none reads of a payload that is an object (Vault's `value`); none: the whole text. */
   readonly defaultJsonKey?: string | undefined;
+  /**
+   * Whether `version` names content that never changes (a numeric Google or Vault version): the one pin a key stored data is
+   * sealed under accepts. A store that does not say has none: its `version` moves.
+   */
+  isImmutableVersion?(version: string): boolean;
   resolve(
     target: SecretTarget,
     context: { readonly fetch: typeof fetch; readonly clock: Clock; readonly signal: AbortSignal },
@@ -52,7 +63,8 @@ export interface SecretBinding {
   readonly secretId: string;
   readonly jsonKey?: string | undefined;
   readonly version?: string | undefined;
-  /** How often to ask the store; `Ttl.Forever` never; a lease's own ttl may ask sooner. */
+  readonly versionId?: string | undefined;
+  /** How often to ask the store; `Ttl.Forever` never; a lease's own ttl may ask sooner (not for `Ttl.Forever`). */
   readonly refreshInterval?: Milliseconds | Ttl.Forever | undefined;
 }
 
@@ -64,6 +76,20 @@ export interface SecretRotationOptions {
   readonly random?: (() => number) | undefined;
 }
 
+/**
+ * A rotating secret the store could not renew, and the value held was refused: read while a request is made, it is told as
+ * the provider's failure there (`ModelProviderFailureError`); the start's failure is `[environment.secret-fetch-failed]`.
+ * Names the key and the store, never a value.
+ */
+export class SecretUnavailableError extends AGBossError {
+  static override readonly code = "environment.secret-unavailable" as const;
+  declare readonly code: typeof SecretUnavailableError.code;
+
+  constructor(options: { readonly message: string }) {
+    super(options.message, {});
+  }
+}
+
 /** The first retry after a failed refresh waits this long, doubling to the most. */
 const FIRST_BACKOFF = seconds(1);
 const MOST_BACKOFF = seconds(30);
@@ -72,11 +98,14 @@ const TTL_SHARE = 0.8;
 /** The wait is shortened by up to this share, so a fleet does not ask a store at one instant. */
 const JITTER = 0.1;
 
-const registry = new WeakMap<Secret, { readonly refresh: () => void }>();
+const registry = new WeakMap<Secret, { readonly refresh: (refused: string | undefined) => void }>();
 
-/** The server refused `secret`: it is fetched again at once (once for any number of callers). A secret that is not rotating is not touched. */
-export function secretInvalidate(secret: Secret): void {
-  registry.get(secret)?.refresh();
+/**
+ * The server refused `secret`: it is fetched again (once for any number of callers). Say the value that was refused
+ * (`refused`): a refusal of a value the secret has moved on from is ignored. A secret that is not rotating is not touched.
+ */
+export function secretInvalidate(secret: Secret, refused?: string): void {
+  registry.get(secret)?.refresh(refused);
 }
 
 export class SecretRotationManager {
@@ -114,28 +143,45 @@ export class SecretRotationManager {
 
   #secretOf(group: Group, cell: Cell): Secret {
     const secret = liveSecret(cell.binding.key, () => {
-      if (group.isRejected && group.isFailing)
-        throw secretFetchFailedError(
-          `${failureText(group.bindings, undefined)}, and the secret it holds was refused`,
-        );
+      if (cell.refused === cell.value && group.isFailing)
+        throw new SecretUnavailableError({
+          message: `${failureText(group.bindings, undefined)}, and the secret it holds was refused`,
+        });
       return cell.value;
     });
-    registry.set(secret, { refresh: () => this.#invalidate(group) });
+    registry.set(secret, { refresh: (refused) => this.#invalidate(group, cell, refused) });
     return secret;
   }
 
-  #invalidate(group: Group): void {
-    group.isRejected = true;
-    void this.#refresh(group);
+  /** `cell`'s value was refused: fetch again, unless it has moved on, or a refusal fetched a moment ago. */
+  #invalidate(group: Group, cell: Cell, refused: string | undefined): void {
+    if (this.#stop.signal.aborted) return;
+    if (refused !== undefined && cell.value !== refused) return;
+    cell.refused = cell.value;
+    const now = this.#options.clock.monotonicNow();
+    if (
+      group.lastInvalidatedAt !== undefined &&
+      now - group.lastInvalidatedAt < group.invalidateGap
+    )
+      return;
+    group.lastInvalidatedAt = now;
+    // a fetch in flight may hold the refused value: another follows it, never one joined
+    if (group.flight === undefined) void this.#refresh(group);
+    else group.isAgain = true;
   }
 
   /** One fetch for any number of callers, its outcome kept in the group; the next one armed. */
   #refresh(group: Group): Promise<void> {
+    if (this.#stop.signal.aborted) return Promise.resolve();
     group.flight ??= this.#fetch(group, false)
       .then(() => {
         group.backoff = 0;
         group.isFailing = false;
-        group.isRejected = false;
+        // the store still gives a refused value: ask it less and less often
+        const isSame = group.cells.some((cell) => cell.refused === cell.value);
+        group.invalidateGap = isSame
+          ? Math.min(group.invalidateGap * 2, MOST_BACKOFF)
+          : FIRST_BACKOFF;
       })
       .catch((error: unknown) => {
         if (this.#stop.signal.aborted) return;
@@ -150,7 +196,10 @@ export class SecretRotationManager {
       })
       .finally(() => {
         group.flight = undefined;
-        this.#arm(group);
+        if (group.isAgain) {
+          group.isAgain = false;
+          void this.#refresh(group);
+        } else this.#arm(group);
       });
     return group.flight;
   }
@@ -167,7 +216,7 @@ export class SecretRotationManager {
     let lease: SecretValueLease;
     try {
       lease = await first.provider.resolve(
-        { secretId: first.secretId, version: first.version },
+        { secretId: first.secretId, version: first.version, versionId: first.versionId },
         { fetch, clock, signal: this.#stop.signal },
       );
     } catch (error) {
@@ -183,7 +232,11 @@ export class SecretRotationManager {
     group.cells.forEach((cell, index) => {
       cell.value = values[index] as string;
     });
-    group.ttl = lease.ttl;
+    // a ttl that is no positive number is no lease at all
+    group.ttl =
+      lease.ttl !== undefined && Number.isFinite(lease.ttl) && lease.ttl > 0
+        ? lease.ttl
+        : undefined;
   }
 
   /** The next refresh: the interval, or 80 % of the lease's ttl when that is sooner, less its jitter; after a failure, the backoff. */
@@ -195,13 +248,15 @@ export class SecretRotationManager {
     const timer = new AbortController();
     group.timer = timer;
     const signal = AbortSignal.any([timer.signal, this.#stop.signal]);
-    const wait = Math.min(planned, MAX_TIMER_DELAY) as Milliseconds;
+    const wait = Math.min(Math.max(planned, FIRST_BACKOFF), MAX_TIMER_DELAY) as Milliseconds;
     void this.#options.clock.sleep(wait, signal).then(() => {
       if (!signal.aborted) void this.#refresh(group);
     });
   }
 
   #scheduled(group: Group): number {
+    // a pinned secret is asked once: no lease's ttl asks again
+    if (group.isPinned) return Number.POSITIVE_INFINITY;
     const random = (this.#options.random ?? Math.random)();
     const due = Math.min(group.interval, (group.ttl ?? Number.POSITIVE_INFINITY) * TTL_SHARE);
     return due * (1 - JITTER + JITTER * random);

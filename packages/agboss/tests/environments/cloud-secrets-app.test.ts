@@ -6,13 +6,16 @@ import { describe, expect, it } from "vitest";
 import { builtApplicationOf } from "../../src/application/create-app.js";
 import { TEST_IDEMPOTENCY_KEYS } from "../../src/application/idempotency-key.js";
 import { TEST_PSEUDONYM_KEY } from "../../src/pii/application-key.js";
+import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { minutes, seconds } from "../../src/units/index.js";
 import {
   CloudSecretsApplication,
   KeyHolder,
+  clockLife,
   OwnClockApplication,
   ownClock,
+  seen,
   store,
 } from "./fixtures/cloud/cloud.application.js";
 
@@ -80,5 +83,101 @@ describe("#1619: the refresh follows the application's own Clock", () => {
     await app.close();
     await ownClock.advance(minutes(10));
     expect(store.asked).toBe(2);
+  });
+});
+
+describe("#1619: a profile's bindings are no test's", () => {
+  const reset = (): void => {
+    store.held = { "prod/api-key": "from-store" };
+    store.asked = 0;
+    store.isDown = false;
+  };
+  const processEnv = {
+    AGBOSS_IDEMPOTENCY_SECRET: "test-idempotency-secret",
+    CLOUD_APP_KEY: "from-process",
+  };
+
+  it("a test app reads the process and asks the store nothing, unless it opts in", async () => {
+    reset();
+    const offline = await createTestAppWith(CloudSecretsApplication, {
+      processEnv,
+      handleSignals: false,
+    });
+    expect(offline.resolve(KeyHolder).key.reveal()).toBe("from-process");
+    expect(store.asked).toBe(0);
+    await offline.close();
+
+    const online = await createTestAppWith(CloudSecretsApplication, {
+      processEnv,
+      handleSignals: false,
+      cloudSecrets: true,
+    });
+    expect(online.resolve(KeyHolder).key.reveal()).toBe("from-store");
+    expect(store.asked).toBe(1);
+    await online.close();
+  });
+
+  it("a build that is not a test's binds, whatever the process holds", async () => {
+    reset();
+    const { app } = await builtApplicationOf(
+      CloudSecretsApplication,
+      { ...built, processEnv },
+      seams,
+    );
+    expect(app.resolve(KeyHolder).key.reveal()).toBe("from-store");
+    await app.close();
+  });
+});
+
+describe("#1619: the stores have a transport of their own", () => {
+  it("is secretsFetch, never the model providers' providerFetch", async () => {
+    store.held = { "prod/api-key": "v1" };
+    store.isDown = false;
+    const model: typeof fetch = () =>
+      Promise.reject(new Error("a model's stub saw credential traffic"));
+    const secrets: typeof fetch = () => Promise.reject(new Error("the stores' own"));
+
+    const own = await builtApplicationOf(
+      CloudSecretsApplication,
+      { ...built, providerFetch: model, secretsFetch: secrets },
+      seams,
+    );
+    expect(seen.fetch).toBe(secrets);
+    await own.app.close();
+
+    const plain = await builtApplicationOf(
+      CloudSecretsApplication,
+      { ...built, providerFetch: model },
+      seams,
+    );
+    expect(seen.fetch).not.toBe(model);
+    await plain.app.close();
+  });
+});
+
+describe("#1619: the Clock made before the instance belongs to it", () => {
+  it("is not destroyed by the close of a rebuilt instance", async () => {
+    store.held = { "prod/api-key": "v1" };
+    store.isDown = false;
+    clockLife.destroyed = 0;
+    const base = await builtApplicationOf(OwnClockApplication, built, seams);
+
+    const again = await base.rebuild();
+    await again.app.close();
+    expect(clockLife.destroyed).toBe(0);
+
+    await base.app.close();
+    expect(clockLife.destroyed).toBe(1);
+  });
+
+  it("is destroyed when the secrets cannot be fetched", async () => {
+    store.held = {};
+    clockLife.destroyed = 0;
+
+    await expect(builtApplicationOf(OwnClockApplication, built, seams)).rejects.toThrow(
+      "secret-fetch-failed",
+    );
+
+    expect(clockLife.destroyed).toBe(1);
   });
 });

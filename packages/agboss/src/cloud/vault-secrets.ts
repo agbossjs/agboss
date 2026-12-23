@@ -1,3 +1,4 @@
+import { ConfigError } from "../core/error-families/config-errors.js";
 import type { SecretSourceProvider, SecretValueLease } from "../environments/secret-runtime.js";
 import type { SecretRef, OptionalSecretRef } from "../environments/env-ref.js";
 import { isRecord } from "../models/calls/event-stream.js";
@@ -92,7 +93,12 @@ function loginFields(auth: VaultAuth): {
   };
 }
 
-function loginOf(auth: VaultAuth, resolved: Resolved, context: SecretDriverContext): VaultLogin {
+function loginOf(
+  auth: VaultAuth,
+  resolved: Resolved,
+  context: SecretDriverContext,
+  address: URL,
+): VaultLogin {
   if (auth.kind === "token") return { kind: "token", token: required(resolved, "vault.token") };
   const role = required(resolved, "vault.role");
   if (auth.kind === "kubernetes") {
@@ -105,6 +111,11 @@ function loginOf(auth: VaultAuth, resolved: Resolved, context: SecretDriverConte
       jwt: () => read(path, "VaultSecretProvider jwtPath"),
     };
   }
+  if (resolved["vault.headerValue"] === undefined && address.protocol !== "http:")
+    throw new ConfigError.Option({
+      message:
+        "VaultSecretProvider: an AWS IAM login to a Vault that is not on this machine needs headerValue (X-Vault-AWS-IAM-Server-ID): without it the signed request can be replayed against the real Vault by whoever receives it",
+    });
   const keys = new AwsCredentialSource({
     auth: resolvedAwsOf(auth.awsAuth ?? AwsAuth.iam(), resolved),
     region: "us-east-1",
@@ -152,16 +163,21 @@ function storeOf(
   context: SecretDriverContext,
 ): SecretSourceProvider {
   const timeout = options.timeout ?? seconds(10);
-  const address = secureEndpointOf(required(resolved, "address"), "VaultSecretProvider address");
+  const address = secureEndpointOf(
+    required(resolved, "address"),
+    "VaultSecretProvider address",
+    "option",
+  );
   const mount = options.engine?.mount ?? "secret";
   const kvVersion = options.engine?.kvVersion ?? 2;
   const client = new VaultClient({
     address,
     namespace: resolved.namespace,
-    login: loginOf(options.auth, resolved, context),
+    login: loginOf(options.auth, resolved, context, address),
     fetch: context.fetch,
     clock: context.clock,
     timeout,
+    signal: context.signal,
   });
   return {
     kind: "vault",
@@ -169,7 +185,11 @@ function storeOf(
     defaultJsonKey: "value",
     async resolve(target, call) {
       const headers = await client.headers();
-      const id = target.secretId.split("/").map(encodeURIComponent).join("/");
+      const segments = target.secretId.split("/");
+      // a path segment of nothing, `.` or `..` would take the token to another path of Vault
+      if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
+        throw new SecretStoreError({ message: WHAT + " secret id has an empty, . or .. segment" });
+      const id = segments.map(encodeURIComponent).join("/");
       const query =
         kvVersion === 2 && target.version !== undefined
           ? `?version=${encodeURIComponent(target.version)}`
@@ -199,6 +219,8 @@ export function VaultSecretProvider(options: VaultSecretOptions): SecretDriver {
     kind: "vault",
     describes: `vault (${fields.label})`,
     refreshInterval: options.refreshInterval ?? DEFAULT_REFRESH_INTERVAL,
+    isImmutableVersion: (version) =>
+      (options.engine?.kvVersion ?? 2) === 2 && /^[1-9]\d*$/.test(version),
     parameters: Object.freeze({
       address: options.address,
       ...(options.namespace === undefined ? {} : { namespace: options.namespace }),

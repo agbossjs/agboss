@@ -6,6 +6,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { AwsAuth } from "../../src/cloud/auth-descriptors.js";
 import { SecretStoreError } from "../../src/cloud/secret-request.js";
+import { AwsSecretsManagerProvider } from "../../src/cloud/aws-secrets-manager.js";
 import { VaultSecretProvider } from "../../src/cloud/vault-secrets.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { secret } from "../../src/environments/secret.js";
@@ -129,7 +130,7 @@ describe("#1619: VaultSecretProvider", () => {
         { ...tokenResolved, address: "http://vault.example.com" },
         [],
       ),
-    ).toThrow(ConfigError.ModelProvider);
+    ).toThrow(ConfigError.Option);
   });
 
   it.each([400, 403, 404, 500, 503])(
@@ -392,19 +393,18 @@ describe("#1619: Vault's AWS IAM login", () => {
     expect(stub.asked[1]?.headers["x-vault-token"]).toBe("s.aws");
   });
 
-  it("leaves the server id out when it is not set, and logs in at the mount it is given", async () => {
+  it("leaves the server id out when it is not set (a Vault on this machine), and logs in at the mount it is given", async () => {
+    const LOCAL = "http://localhost:8200";
+    const awsAuth = options.auth.kind === "aws-iam" ? options.auth.awsAuth : undefined;
     const { call, stub } = open(
-      {
-        address: ADDRESS,
-        auth: {
-          kind: "aws-iam",
-          role: "r",
-          mount: "aws-prod",
-          awsAuth: options.auth.kind === "aws-iam" ? options.auth.awsAuth : undefined,
-        },
-      },
-      { address: ADDRESS, "vault.role": "r", ...KEYS },
-      [login("aws-prod", "s.aws"), read("secret/data/s", () => kv2({ a: "b" }))],
+      { address: LOCAL, auth: { kind: "aws-iam", role: "r", mount: "aws-prod", awsAuth } },
+      { address: LOCAL, "vault.role": "r", ...KEYS },
+      [
+        on("POST", LOCAL + "/v1/auth/aws-prod/login", () =>
+          Response.json({ auth: { client_token: "s.aws", lease_duration: 3600, renewable: true } }),
+        ),
+        on("GET", LOCAL + "/v1/secret/data/s", () => kv2({ a: "b" })),
+      ],
     );
     await call({ secretId: "s" });
     const body = JSON.parse(stub.asked[0]?.body ?? "") as Record<string, string>;
@@ -412,7 +412,7 @@ describe("#1619: Vault's AWS IAM login", () => {
       Buffer.from(body.iam_request_headers ?? "", "base64").toString(),
     ) as Record<string, string[]>;
     expect(headers["X-Vault-AWS-IAM-Server-ID"]).toBeUndefined();
-    expect(stub.asked[0]?.url).toBe(`${ADDRESS}/v1/auth/aws-prod/login`);
+    expect(stub.asked[0]?.url).toBe(LOCAL + "/v1/auth/aws-prod/login");
   });
 
   it("describes the temporary keys' session token when the keys have one", async () => {
@@ -443,5 +443,98 @@ describe("#1619: Vault's static token", () => {
     expect(() => open({ address: ADDRESS, auth: tokenAuth }, { address: ADDRESS }, [])).toThrow(
       ConfigError.Option,
     );
+  });
+});
+
+describe("#1619: which Vault versions never change", () => {
+  it("KV v2 pins a numeric version; KV v1 pins nothing", () => {
+    const v2 = VaultSecretProvider({ address: ADDRESS, auth: tokenAuth });
+    expect(v2.isImmutableVersion?.("7")).toBe(true);
+    expect(v2.isImmutableVersion?.("latest")).toBe(false);
+    expect(v2.isImmutableVersion?.("7a")).toBe(false);
+    expect(v2.supportsVersionId).not.toBe(true);
+    const v1 = VaultSecretProvider({ address: ADDRESS, auth: tokenAuth, engine: { kvVersion: 1 } });
+    expect(v1.isImmutableVersion?.("7")).toBe(false);
+  });
+
+  it.each(["a/../b", "..", ".", "a//b", "/a", "a/"])(
+    "refuses the secret id %j: a segment that is empty, . or ..",
+    async (secretId) => {
+      const { call, stub } = open({ address: ADDRESS, auth: tokenAuth }, tokenResolved, [
+        read("secret/data/x", () => kv2({ a: "b" })),
+      ]);
+      await expect(call({ secretId })).rejects.toBeInstanceOf(SecretStoreError);
+      expect(stub.asked).toHaveLength(0);
+    },
+  );
+
+  it("refuses an AWS IAM login with no server id to a Vault that is not on this machine, and accepts it on loopback", () => {
+    const aws = { kind: "aws-iam", role: "r" } as const;
+    expect(() =>
+      open({ address: ADDRESS, auth: aws }, { address: ADDRESS, "vault.role": "r", ...KEYS }, []),
+    ).toThrow(ConfigError.Option);
+    expect(() =>
+      open(
+        { address: "http://localhost:8200", auth: aws },
+        { address: "http://localhost:8200", "vault.role": "r", ...KEYS },
+        [],
+      ),
+    ).not.toThrow();
+  });
+});
+
+describe("#1619: closing the application stops a store's requests", () => {
+  const hanging: typeof fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        reject(new Error("aborted"));
+      });
+    });
+
+  it("a Vault login in flight ends when the context's signal aborts, not at its timeout", async () => {
+    const stop = new AbortController();
+    const clock = newClock();
+    const provider = VaultSecretProvider({
+      address: ADDRESS,
+      auth: { kind: "kubernetes", role: "agboss" },
+    }).create(
+      { address: ADDRESS, "vault.role": "agboss" },
+      {
+        clock,
+        fetch: hanging,
+        environment: {},
+        signal: stop.signal,
+        readFile: files({ "/var/run/secrets/kubernetes.io/serviceaccount/token": "jwt" }),
+      },
+    );
+    const pending = provider
+      .resolve({ secretId: "s" }, { fetch: hanging, clock, signal: new AbortController().signal })
+      .catch((error: unknown) => error);
+
+    stop.abort();
+
+    expect(await pending).toBeInstanceOf(Error);
+  });
+
+  it("an AWS credential fetch in flight does not hold a request after the caller's signal aborts", async () => {
+    const stop = new AbortController();
+    const clock = newClock();
+    const pod = "http://169.254.170.23/v1/credentials";
+    const provider = AwsSecretsManagerProvider({ region: "eu-west-1" }).create(
+      { region: "eu-west-1" },
+      {
+        clock,
+        fetch: hanging,
+        environment: { AWS_CONTAINER_CREDENTIALS_FULL_URI: pod },
+        signal: stop.signal,
+      },
+    );
+    const pending = provider
+      .resolve({ secretId: "s" }, { fetch: hanging, clock, signal: stop.signal })
+      .catch((error: unknown) => error);
+
+    stop.abort();
+
+    expect(await pending).toBeInstanceOf(Error);
   });
 });

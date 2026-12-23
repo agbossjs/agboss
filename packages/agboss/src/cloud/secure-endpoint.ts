@@ -9,14 +9,22 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 const LOOPBACK: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** `text` as the endpoint `setting` names, or a refusal that names the setting and never the URL. */
-export function secureEndpointOf(text: string, setting: string): URL {
+export function secureEndpointOf(
+  text: string,
+  setting: string,
+  family: "model-provider" | "option" = "model-provider",
+): URL {
   const url = URL.canParse(text) ? new URL(text) : undefined;
   if (
     url === undefined ||
     !(url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname)))
   )
-    throw new ConfigError.ModelProvider({
-      message: `${setting} must be an https URL (http only to localhost, 127.0.0.1 or [::1])`,
-    });
+    throw family === "option"
+      ? new ConfigError.Option({
+          message: `${setting} must be an https URL (http only to localhost, 127.0.0.1 or [::1])`,
+        })
+      : new ConfigError.ModelProvider({
+          message: `${setting} must be an https URL (http only to localhost, 127.0.0.1 or [::1])`,
+        });
   return url;
 }

@@ -1,3 +1,4 @@
+import { untilAborted } from "../models/calls/per-attempt.js";
 import { GcpAuth } from "./auth-descriptors.js";
 import { gcpSettingsOf } from "./auth-settings.js";
 import { crc32c } from "./crc32c.js";
@@ -9,7 +10,7 @@ import {
   type SecretDriver,
   type SecretDriverContext,
 } from "./secret-driver.js";
-import { secretRequest, SecretStoreError } from "./secret-request.js";
+import { secretRequest, SecretStoreError, withCredential } from "./secret-request.js";
 import { secureEndpointOf } from "./secure-endpoint.js";
 import { seconds, type Milliseconds, type Ttl } from "../units/index.js";
 import type { TextSetting } from "../models/model-driver.js";
@@ -68,6 +69,7 @@ function storeOf(
   const endpoint = secureEndpointOf(
     resolved.endpoint ?? DEFAULT_ENDPOINT,
     "GcpSecretManagerProvider endpoint",
+    "option",
   );
   const tokens = new GcpTokenSource({
     auth: resolvedGcpOf(auth, resolved, CLOUD_PLATFORM_SCOPE),
@@ -78,7 +80,7 @@ function storeOf(
     kind: "gcp-secret-manager",
     describes: WHAT,
     async resolve(target, call) {
-      const token = await tokens.token();
+      const token = await withCredential(WHAT, call.signal, () => tokens.token());
       const path = `/v1/projects/${project}/secrets/${encodeURIComponent(target.secretId)}/versions/${encodeURIComponent(target.version ?? "latest")}:access`;
       const text = await secretRequest({
         fetch: call.fetch,
@@ -106,6 +108,7 @@ export function GcpSecretManagerProvider(options: GcpSecretManagerOptions): Secr
     kind: "gcp-secret-manager",
     describes: `gcp-secret-manager (${settings.label})`,
     refreshInterval: options.refreshInterval ?? DEFAULT_REFRESH_INTERVAL,
+    isImmutableVersion: (version) => /^[1-9]\d*$/.test(version),
     parameters: Object.freeze({
       project: options.project,
       ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),

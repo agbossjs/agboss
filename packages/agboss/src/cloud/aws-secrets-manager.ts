@@ -1,3 +1,4 @@
+import { untilAborted } from "../models/calls/per-attempt.js";
 import { AwsAuth } from "./auth-descriptors.js";
 import { awsSettingsOf } from "./auth-settings.js";
 import { AwsCredentialSource } from "./aws-credentials.js";
@@ -9,7 +10,7 @@ import {
   type SecretDriver,
   type SecretDriverContext,
 } from "./secret-driver.js";
-import { secretRequest, SecretStoreError } from "./secret-request.js";
+import { secretRequest, SecretStoreError, withCredential } from "./secret-request.js";
 import { seconds, type Milliseconds, type Ttl } from "../units/index.js";
 import type { TextSetting } from "../models/model-driver.js";
 import { isRecord } from "../models/calls/event-stream.js";
@@ -72,6 +73,7 @@ function storeOf(
   const endpoint = secureEndpointOf(
     resolved.endpoint ?? defaultEndpointOf(region),
     "AwsSecretsManagerProvider endpoint",
+    "option",
   );
   const keys = new AwsCredentialSource({
     auth: resolvedAwsOf(auth, resolved),
@@ -86,6 +88,7 @@ function storeOf(
     async resolve(target, call) {
       const body = JSON.stringify({
         SecretId: target.secretId,
+        ...(target.versionId === undefined ? {} : { VersionId: target.versionId }),
         ...(target.version === undefined ? {} : { VersionStage: target.version }),
       });
       const headers = {
@@ -103,7 +106,7 @@ function storeOf(
           region,
           now: call.clock.now(),
         },
-        await keys.credentials(),
+        await withCredential(WHAT, call.signal, () => keys.credentials()),
       );
       const text = await secretRequest({
         fetch: call.fetch,
@@ -127,6 +130,7 @@ export function AwsSecretsManagerProvider(options: AwsSecretsManagerOptions): Se
     kind: "aws-secrets-manager",
     describes: `aws-secrets-manager (${settings.label})`,
     refreshInterval: options.refreshInterval ?? DEFAULT_REFRESH_INTERVAL,
+    supportsVersionId: true,
     parameters: Object.freeze({
       region: options.region,
       ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),

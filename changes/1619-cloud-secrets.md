@@ -13,3 +13,10 @@ refreshes the secret once. `app.close()` stops every timer. A key the storage or
 `refreshInterval: Ttl.Forever` or a `version` (`[storage.rotating-encryption-secret]`). A variable a store holds is one secret for every
 reader: one bound twice to different secrets, or also read from the process, refuses the start. A failed cloud login of a database is
 `StoreError.DatabaseAuthFailed` (`store.database-auth-failed`).
+
+A key a storage or a PII policy seals under must be pinned by an immutable version — an exact `versionId` on AWS, a numeric version on Google and
+Vault KV v2; a stage, `latest` and `Ttl.Forever` alone are no pin, because a pod started after a rotation reads the new value — and no other key
+of the application may sit in the same place of the same store (`[storage.secret-shared]`). A test reads the process unless it passes
+`cloudSecrets: true`; a profile takes a key back from the application's binding with `configureSecrets(appEnv, fromProcess, { key: "-" })`; the
+stores have their own transport (`secretsFetch`), never the model providers'. A 401 refreshes every secret the request carried (the key, the
+driver's secrets, its header secrets), naming the value it was refused and at most once a second; a key that cannot be renewed is the provider's failure.

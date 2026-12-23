@@ -7,12 +7,14 @@ import { describe, expect, it } from "vitest";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import {
   SecretRotationManager,
+  SecretUnavailableError,
   secretInvalidate,
   type SecretBinding,
   type SecretSourceProvider,
   type SecretValueLease,
 } from "../../src/environments/secret-runtime.js";
 import { Ttl, minutes, seconds } from "../../src/units/index.js";
+import { SecretStoreError } from "../../src/cloud/secret-request.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 
 const settled = async (): Promise<void> => {
@@ -86,7 +88,13 @@ describe("#1619: the start fetch is fail-closed", () => {
 
   it("fails naming the key, the store and the secret id and the status — never what the store said", async () => {
     const { manager } = managerOf();
-    const { provider } = storeOf(new RefusedError(503, "BODY-WITH-SECRET-TEXT"));
+    const { provider } = storeOf(
+      new SecretStoreError({
+        message: "store answered 503",
+        status: 503,
+        cause: new Error("BODY-WITH-SECRET-TEXT"),
+      }),
+    );
 
     const failure = await manager.start([bindingOf(provider)]).catch((error: unknown) => error);
 
@@ -284,7 +292,11 @@ describe("#1619: the background refresh is fail-open", () => {
 
   it("keeps the still-valid value through a 503, warns without the body, backs off 1 s, 2 s, then recovers", async () => {
     const { manager, clock, warnings } = managerOf();
-    const down = new RefusedError(503, "BODY-WITH-SECRET-TEXT");
+    const down = new SecretStoreError({
+      message: "store answered 503",
+      status: 503,
+      cause: new Error("BODY-WITH-SECRET-TEXT"),
+    });
     const { provider, asked } = storeOf("v1", down, down, "v2");
     const secret = first(
       await manager.start([bindingOf(provider, { refreshInterval: seconds(5) })]),
@@ -360,9 +372,9 @@ describe("#1619: secretInvalidate", () => {
         return error;
       }
     })();
-    expect(failure).toBeInstanceOf(ConfigError.Environment);
+    expect(failure).toBeInstanceOf(SecretUnavailableError);
     expect((failure as Error).message).toBe(
-      "[environment.secret-fetch-failed] apiKey: fake store answered an error for prod/llm, and the secret it holds was refused",
+      "apiKey: fake store answered an error for prod/llm, and the secret it holds was refused",
     );
     // the backoff runs the retries: one after 1 s, not a loop
     expect(asked).toHaveLength(2);
@@ -457,5 +469,198 @@ describe("#1619: close", () => {
     await closed;
 
     expect(secret.reveal()).toBe("v1");
+  });
+});
+
+describe("#1619: a refusal names the value it was refused", () => {
+  it("is ignored when the secret has moved on: a stale 401 poisons nothing and asks nothing", async () => {
+    const { manager, clock } = managerOf();
+    const { provider, asked } = storeOf("v1", "v2", new Error("down"));
+    const secret = first(
+      await manager.start([bindingOf(provider, { refreshInterval: seconds(5) })]),
+    );
+    await clock.advance(seconds(5));
+    expect(secret.reveal()).toBe("v2");
+
+    secretInvalidate(secret, "v1");
+    await settled();
+
+    expect(asked).toHaveLength(2);
+    expect(secret.reveal()).toBe("v2");
+    await manager.close();
+  });
+
+  it("does not join a fetch in flight, which may hold the refused value: another follows it", async () => {
+    const { manager, clock } = managerOf();
+    const waiting: ((lease: SecretValueLease) => void)[] = [];
+    let calls = 0;
+    const provider: SecretSourceProvider = {
+      kind: "slow",
+      describes: "slow store",
+      resolve: () => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve({ value: "v1" });
+        return new Promise((resolve) => waiting.push(resolve));
+      },
+    };
+    const secret = first(
+      await manager.start([bindingOf(provider, { refreshInterval: seconds(5) })]),
+    );
+    await clock.advance(seconds(5));
+    expect(calls).toBe(2);
+
+    secretInvalidate(secret, "v1");
+    waiting[0]?.({ value: "v1" });
+    await settled();
+    expect(calls).toBe(3);
+    waiting[1]?.({ value: "v2" });
+    await settled();
+
+    expect(secret.reveal()).toBe("v2");
+    await manager.close();
+  });
+
+  it("asks the store at most once a second for refusals, and less often while it gives the refused value", async () => {
+    const { manager, clock } = managerOf();
+    const { provider, asked } = storeOf("v1");
+    const secret = first(
+      await manager.start([bindingOf(provider, { refreshInterval: minutes(15) })]),
+    );
+
+    for (let call = 0; call < 50; call += 1) {
+      secretInvalidate(secret, "v1");
+      await settled();
+    }
+    expect(asked).toHaveLength(2);
+
+    // the store gave the refused value again: the gap doubled, 1 s to 2 s to 4 s
+    const steps: [number, number][] = [
+      [1, 2],
+      [1, 3],
+      [2, 3],
+      [2, 4],
+    ];
+    for (const [wait, total] of steps) {
+      await clock.advance(seconds(wait));
+      secretInvalidate(secret, "v1");
+      await settled();
+      expect(asked).toHaveLength(total);
+    }
+    await manager.close();
+  });
+
+  it("does nothing after close", async () => {
+    const { manager } = managerOf();
+    const { provider, asked } = storeOf("v1");
+    const secret = first(await manager.start([bindingOf(provider)]));
+    await manager.close();
+
+    secretInvalidate(secret, "v1");
+    await settled();
+
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe("#1619: what a pinned secret is", () => {
+  it("is asked once even when its lease names a ttl", async () => {
+    const { manager, clock } = managerOf();
+    const { provider, asked } = storeOf({ value: "v1", ttl: seconds(10) });
+    await manager.start([bindingOf(provider, { refreshInterval: Ttl.Forever })]);
+
+    await clock.advance(minutes(10));
+
+    expect(asked).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("never shares a fetch with a key of the same secret that rotates: the pinned one keeps its value", async () => {
+    const { manager, clock } = managerOf();
+    let version = 0;
+    const provider: SecretSourceProvider = {
+      kind: "fake",
+      describes: "fake store",
+      resolve: () => {
+        version += 1;
+        return Promise.resolve({
+          value: JSON.stringify({ seal: `s${String(version)}`, api: `a${String(version)}` }),
+        });
+      },
+    };
+    const held = await manager.start([
+      bindingOf(provider, { key: "seal", jsonKey: "seal", refreshInterval: Ttl.Forever }),
+      bindingOf(provider, { key: "api", jsonKey: "api", refreshInterval: seconds(5) }),
+    ]);
+    const [seal, api] = [...held.values()];
+
+    await clock.advance(seconds(5));
+
+    expect(seal?.reveal()).toBe("s1");
+    expect(api?.reveal()).toBe("a3");
+    await manager.close();
+  });
+
+  it("a lease ttl that is zero, negative or not a number asks for no refresh and no hot loop", async () => {
+    for (const ttl of [0, -5, Number.NaN]) {
+      const { manager, clock } = managerOf();
+      const { provider, asked } = storeOf({ value: "v1", ttl: ttl as never });
+      await manager.start([bindingOf(provider, { refreshInterval: seconds(10) })]);
+
+      await clock.advance(seconds(9));
+      expect(asked).toHaveLength(1);
+      await clock.advance(seconds(1));
+      expect(asked).toHaveLength(2);
+      await manager.close();
+    }
+  });
+
+  it("a tiny ttl is never asked sooner than a second", async () => {
+    const { manager, clock } = managerOf();
+    const { provider, asked } = storeOf({ value: "v1", ttl: seconds(0.001) });
+    await manager.start([bindingOf(provider, { refreshInterval: minutes(1) })]);
+
+    await clock.advance(seconds(0.9));
+    expect(asked).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("is told the exact version id the binding names", async () => {
+    const { manager } = managerOf();
+    const seen: (string | undefined)[] = [];
+    const provider: SecretSourceProvider = {
+      kind: "fake",
+      describes: "fake store",
+      resolve: (target) => {
+        seen.push(target.versionId, target.version);
+        return Promise.resolve({ value: "v" });
+      },
+    };
+    await manager.start([bindingOf(provider, { versionId: "abc-123" })]);
+    expect(seen).toEqual(["abc-123", undefined]);
+    await manager.close();
+  });
+});
+
+describe("#1619: what a failed start says", () => {
+  it("adds the reason of a store that never answered: its own message, which holds no value", async () => {
+    const { manager } = managerOf();
+    const { provider } = storeOf(
+      new SecretStoreError({ message: "Vault did not answer within 10000 ms" }),
+    );
+    const failure = await manager.start([bindingOf(provider)]).catch((error: unknown) => error);
+    expect((failure as Error).message).toBe(
+      "[environment.secret-fetch-failed] apiKey: fake store answered an error for prod/llm (Vault did not answer within 10000 ms)",
+    );
+  });
+
+  it("says the status of one that answered, and nothing of a custom store's own error", async () => {
+    const { manager } = managerOf();
+    const { provider } = storeOf(
+      new SecretStoreError({ message: "Vault answered 503", status: 503 }),
+    );
+    const failure = await manager.start([bindingOf(provider)]).catch((error: unknown) => error);
+    expect((failure as Error).message).toBe(
+      "[environment.secret-fetch-failed] apiKey: fake store answered an error for prod/llm (status 503)",
+    );
   });
 });

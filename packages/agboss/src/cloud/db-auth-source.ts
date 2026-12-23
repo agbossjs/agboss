@@ -32,6 +32,8 @@ export interface DatabaseAuthSource {
   warm(): Promise<string>;
   /** The server refused `token` (`28P01`, `1045`, `WRONGPASS`): the next connect mints a new one. */
   rejected(token: string): void;
+  /** How long the held token still lives, as the cloud gave it: what an OIDC callback reports and a pool's lifetime derives from; none while no token is held. */
+  remainingMs(): number | undefined;
   /** How long until the held token is due for renewal (a live re-AUTH timer); none while no token is held. */
   nextRefreshInMs(): number | undefined;
 }
@@ -75,6 +77,7 @@ export function databaseAuthSourceOf(
       cell.rejected(rejectedToken);
       if (last === rejectedToken) last = undefined;
     },
+    remainingMs: () => cell.remainingMs(),
     nextRefreshInMs() {
       const left = cell.remainingMs();
       return left === undefined ? undefined : Math.max(0, left - REFRESH_AHEAD_MS);

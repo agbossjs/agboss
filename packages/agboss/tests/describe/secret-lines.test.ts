@@ -80,3 +80,16 @@ describe("#1619 AC5: describe's secrets section", () => {
     expect(lines.join("\n")).not.toMatch(/\*\*\*/u);
   });
 });
+
+describe("#1619: describe's exact versions", () => {
+  it("says a versionId, which is the one pin of an AWS secret", async () => {
+    const lines = await describedWith([
+      configureSecrets(appEnv, AwsSecretsManagerProvider({ region: "eu-west-1" }), {
+        apiKey: { secretId: "prod/key", versionId: "abc-123" },
+      }),
+    ]);
+    expect(lines).toContain(
+      "  apiKey → aws-secrets-manager (aws-iam) prod/key (versionId abc-123)",
+    );
+  });
+});

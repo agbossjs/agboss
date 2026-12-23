@@ -85,3 +85,20 @@ export async function secretRequest(request: SecretRequest): Promise<string> {
     timer.release();
   }
 }
+
+/**
+ * A credential the store is signed or authorised with, awaited until `signal` aborts: a failure of the chain (a metadata
+ * service, STS, Google's token endpoint, an expired lease) is the store's failure, naming it; the failure is the cause.
+ */
+export async function withCredential<T>(
+  what: string,
+  signal: AbortSignal,
+  get: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await untilAborted(get(), signal);
+  } catch (cause) {
+    if (cause instanceof SecretStoreError) throw cause;
+    throw new SecretStoreError({ message: what + " credentials could not be had", cause });
+  }
+}

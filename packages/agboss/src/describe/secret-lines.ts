@@ -16,7 +16,8 @@ function placeOf({ target }: SecretKeyBinding): string {
     typeof id === "string" ? id : isVariableReference(id) ? "$" + id.variable : "$(setting)";
   const key = selector?.jsonKey === undefined ? "" : "#" + selector.jsonKey;
   const version = selector?.version === undefined ? "" : " (version " + selector.version + ")";
-  return text + key + version;
+  const exact = selector?.versionId === undefined ? "" : " (versionId " + selector.versionId + ")";
+  return text + key + version + exact;
 }
 
 /** Whether the store is asked once and never again. */

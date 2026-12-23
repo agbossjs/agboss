@@ -135,7 +135,7 @@ export default defineConfig({
   profile the test names and that has no file fails, listing the ones that exist — a test never
   reaches dev's addresses by accident.
 - A test may set a few variables itself: `testWith(AuditApplication, { env: configureEnv(auditEnv, {
-  auditUrl: "http://audit.test" }) })`. The option takes only `configureEnv(...)` overrides, one or a
+auditUrl: "http://audit.test" }) })`. The option takes only `configureEnv(...)` overrides, one or a
   list (one per `defineEnv`, so two dictionaries never collide on a key); `testModule` and the unit
   runners (`testUnit`) take the same. They win over the profile's and the process's values. The
   process-variable map itself is `processEnv`.
@@ -160,7 +160,7 @@ export default defineConfig({
   for this — the same code runs locally (`.env`), in CI, Cloud Run and Kubernetes.
 - **Model provider keys are secrets of the driver, not keys of the application's `defineEnv`** (#1313): a
   `@ModelProvider`'s driver reads its key and base URL as references — `OpenRouterDriver({ apiKey:
-  secret("OPENROUTER_API_KEY"), baseUrl: env("OPENROUTER_BASE_URL", { default: "…" }) })` — from the
+secret("OPENROUTER_API_KEY"), baseUrl: env("OPENROUTER_BASE_URL", { default: "…" }) })` — from the
   process when the application starts. A missing key fails the start of an app that calls the provider,
   naming the variable ([Model providers](Model-providers#drivers)); tests script or replay models and need
   none. There is no second way: `env()` / `secret()` (and `defineEnv`) are the only readers of process
@@ -181,8 +181,8 @@ unchanged (`secret("API_KEY")`); `dev` and `testWith` still read the process and
 (or `@Application({ secrets })`, which a profile's binding wins over per key):
 
 - `configureSecrets(appEnv, store, { apiKey: "prod/api-key" })`; a binding is a secret id, or `{ secretId, jsonKey?, version? }`
-  (`jsonKey` reads one property of a JSON secret; `version` is an AWS version stage, a Google version or a Vault KV v2 version).
-  A fourth argument `{ refreshInterval }` sets how often a custom store is asked again. Every `refreshInterval` is a duration, `Ttl.Forever`, or an `env.duration("…")` / `env.ttl("…")` read once at the start (a variable that is unset fails the start; the pinning rule below counts only a literal `Ttl.Forever` or a `version`).
+  (`jsonKey` reads one property of a JSON secret; `version` is an AWS version stage, a Google version or a Vault KV v2 version; `versionId` is an AWS `VersionId`).
+  A fourth argument `{ refreshInterval }` sets how often a custom store is asked again. Every `refreshInterval` is a duration, `Ttl.Forever`, or an `env.duration("…")` / `env.ttl("…")` read once at the start (a variable that is unset fails the start; the pinning rule below counts neither: only an immutable version pins a key that seals data).
 - The stores, from `@agboss/core/cloud`, with no SDK: `AwsSecretsManagerProvider({ region, auth?, endpoint?, refreshInterval?, timeout? })`,
   `GcpSecretManagerProvider({ project, auth?, … })`, `VaultSecretProvider({ address, namespace?, auth, engine?, … })` (KV v1 and v2; a
   static token, the Kubernetes service account's JWT or an AWS IAM login, renewed before its lease ends), or your own `SecretSourceProvider`
@@ -196,9 +196,18 @@ unchanged (`secret("API_KEY")`); `dev` and `testWith` still read the process and
   (`environment.secret-refresh-failed`) and is asked again after 1 s, 2 s … up to 30 s. A 401 from a model provider refreshes the key
   once, however many calls were refused; `secretInvalidate(secret)` says the same by hand. `app.close()` stops every timer.
 - A key a `@DatabaseStorage` seals data under (`piiSecret`, `idempotencySecret`, their previous ones, `anonymisationSecret`) and a PII
-  policy's key must be pinned with `refreshInterval: Ttl.Forever` or a `version` (`[storage.rotating-encryption-secret]`), and rotated by a
-  rollout through `previous…Secret`. One variable is one secret: bound twice to different secrets, or bound and also read from the
-  process by another reference, it refuses the start.
+  policy's key must be pinned by an **immutable version** (`[storage.rotating-encryption-secret]`): an exact `versionId` on AWS, a numeric
+  `version` on Google and Vault KV v2. A stage (`AWSCURRENT`), `latest`, an alias and `Ttl.Forever` alone are no pin — `Ttl.Forever` stops the polling
+  of one instance, but every pod that starts after a rotation reads the new value. Such a key is rotated by a rollout through `previous…Secret`.
+  One variable is one secret: bound twice to different secrets, or bound and also read from the process by another reference (`secret(…)` or a
+  plain `env(…)`), it refuses the start; and a storage key may not sit in the same place of the same store (store, secret id, JSON key, version) as
+  another key of the application (`[storage.secret-shared]`).
+- What a driver holds of a store rotates as the key does: its further secrets and the secrets of its headers are read at every call, and a 401
+  refreshes every secret the request carried, naming the value it was refused (a refusal of a value the secret has moved on from is ignored; at most
+  one fetch a second). A key that cannot be renewed is the provider's failure (`ModelProviderFailureError`), not a configuration error.
+- A test reads the process and calls no cloud: `testWith` and `createTestAppWith` ignore the bindings unless they pass `cloudSecrets: true`. A profile
+  takes a key back from the application's binding with `configureSecrets(appEnv, fromProcess, { key: "-" })`. The stores have a transport of their
+  own (`secretsFetch`), never the model providers' `providerFetch`.
 - `agboss describe` prints the store and the secret ids (never a value). See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).
 
 ## The PII key
@@ -232,11 +241,11 @@ See [Guards → PII policies](Guards#pii-policies) and [Upgrading to 0.1.1](Upgr
 
 Each loads the application of `package.json` (`"agboss": { "application" }`, or `--application <path>`, [CLI](CLI#the-application-and-its-starts-268)) and takes the selection of profiles as `--profile <list>`.
 
-| Command                      | What it does with the variables                                                                       |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `agboss check`               | creates what every workflow's start creates, on placeholders, and lists the process variables the application needs: names only, `value` / `secret`, never a value and never whether the process sets it (it reads no process variable) |
-| `agboss gate check <trigger>` | creates the same components on the process's variables and fails (exit 7) on a required one that is unset, naming it, never a value (a secret's only with `--models`) |
-| `agboss describe`            | shows the application; a secret is masked as `***`, no keys                                           |
+| Command                       | What it does with the variables                                                                                                                                                                                                         |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agboss check`                | creates what every workflow's start creates, on placeholders, and lists the process variables the application needs: names only, `value` / `secret`, never a value and never whether the process sets it (it reads no process variable) |
+| `agboss gate check <trigger>` | creates the same components on the process's variables and fails (exit 7) on a required one that is unset, naming it, never a value (a secret's only with `--models`)                                                                   |
+| `agboss describe`             | shows the application; a secret is masked as `***`, no keys                                                                                                                                                                             |
 
 ```
 the application needs 4 process variables:

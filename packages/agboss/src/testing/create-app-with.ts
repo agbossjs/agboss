@@ -14,7 +14,7 @@ export async function createTestAppWith(
   application: Class,
   options: BuildApplicationOptions = {},
 ): Promise<AnyTenantApp> {
-  const withTestKeys = { withoutIdempotencyKeys: true as const, ...options };
+  const withTestKeys = { withoutIdempotencyKeys: true as const, cloudSecrets: false, ...options };
   const seams = { idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS, piiTestKey: TEST_PSEUDONYM_KEY };
   return (await builtApplicationOf(application, withTestKeys, seams)).app;
 }

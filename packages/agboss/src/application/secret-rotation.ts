@@ -1,11 +1,12 @@
 import type { Clock } from "../infrastructure/clock.js";
 import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
-import { resolveReferences, isVariableReference } from "../environments/define-env.js";
+import { resolveReferences } from "../environments/define-env.js";
 import { invalidValueError } from "../environments/environment-rules.js";
 import type { SecretRef } from "../environments/env-ref.js";
 import { variableOfSecretRef } from "../environments/secret.js";
 import { VariableReference } from "../environments/variables.js";
 import type { AssembledApplication } from "./assemble.js";
+import { coordinateOf, selectorOf } from "./secret-coordinates.js";
 import { referencesOf } from "./referenced-variables.js";
 import type { SecretKeyBinding } from "../environments/overrides.js";
 import { Secret } from "../environments/secret.js";
@@ -35,15 +36,19 @@ export interface SecretRotationOptions {
   readonly clock: Clock;
   /** The variables the stores' settings are read from. */
   readonly processEnv: NodeJS.ProcessEnv;
+  /** The stores' own transport: never a model provider's (a test's stub of those sees no credential traffic). */
   readonly fetch: typeof fetch;
 }
+
+/** What the stores are made with besides the options: the signal that stops their requests when the application closes. */
+type StoreSignal = { readonly signal: AbortSignal };
 
 const isDriver = (source: SecretKeyBinding["source"]): source is SecretDriver => "create" in source;
 
 /** A store as the manager asks it, and how often; a driver's settings are read from the process first. */
 function storeOf(
   source: SecretKeyBinding["source"],
-  options: SecretRotationOptions,
+  options: SecretRotationOptions & StoreSignal,
 ): { provider: SecretSourceProvider; interval: RefreshInterval | undefined } {
   if (!isDriver(source)) return { provider: source, interval: undefined };
   const settings = resolveReferences(
@@ -59,7 +64,12 @@ function storeOf(
   );
   const { clock, fetch, processEnv } = options;
   return {
-    provider: source.create(resolved, { clock, fetch, environment: processEnv }),
+    provider: source.create(resolved, {
+      clock,
+      fetch,
+      environment: processEnv,
+      signal: options.signal,
+    }),
     interval: source.refreshInterval,
   };
 }
@@ -85,7 +95,18 @@ function bindingOf(
   options: SecretRotationOptions,
 ): SecretBinding {
   const { key, target } = keyed;
-  const selector = typeof target === "object" && "secretId" in target ? target : undefined;
+  const selector = selectorOf(target);
+  if (
+    selector?.versionId !== undefined &&
+    "create" in keyed.source &&
+    keyed.source.supportsVersionId !== true
+  )
+    throw invalidValueError(
+      key +
+        ": " +
+        keyed.source.describes +
+        " takes no versionId (only AWS Secrets Manager does): a version it does not read would pin nothing",
+    );
   const settings = resolveReferences(
     { secretId: selector === undefined ? target : selector.secretId },
     options.processEnv,
@@ -97,6 +118,7 @@ function bindingOf(
     secretId: settings.secretId as string,
     jsonKey: selector?.jsonKey,
     version: selector?.version,
+    versionId: selector?.versionId,
     refreshInterval: intervalOf(keyed.refreshInterval ?? store.interval, options),
   };
 }
@@ -111,6 +133,7 @@ export async function startSecretRotation(
 ): Promise<SecretRotation | undefined> {
   if (keys.length === 0) return undefined;
   let sink: FrameworkLog = SILENT_LOG;
+  const stop = new AbortController();
   const manager = new SecretRotationManager({
     clock: options.clock,
     fetch: options.fetch,
@@ -120,11 +143,12 @@ export async function startSecretRotation(
       error: (code, message, subject) => sink.error(code, message, subject),
     },
   });
+  const withSignal = { ...options, signal: stop.signal };
   const stores = new Map<SecretKeyBinding["source"], ReturnType<typeof storeOf>>();
   const bindings = new Map<SecretBinding, SecretKeyBinding>();
   try {
     for (const keyed of keys) {
-      const store = stores.get(keyed.source) ?? storeOf(keyed.source, options);
+      const store = stores.get(keyed.source) ?? storeOf(keyed.source, withSignal);
       stores.set(keyed.source, store);
       bindings.set(bindingOf(keyed, store, options), keyed);
     }
@@ -139,24 +163,17 @@ export async function startSecretRotation(
       attach: (log) => {
         sink = log;
       },
-      close: () => manager.close(),
+      close: () => {
+        stop.abort();
+        return manager.close();
+      },
     };
   } catch (error) {
+    stop.abort();
     await manager.close();
     throw error;
   }
 }
-
-/** The one coordinate a binding stands for: its store, its secret's id as written, key and version. */
-const coordinateOf = (keyed: SecretKeyBinding, ids: Map<unknown, number>): string => {
-  if (!ids.has(keyed.source)) ids.set(keyed.source, ids.size);
-  const { target } = keyed;
-  const selector = typeof target === "object" && "secretId" in target ? target : undefined;
-  const id = selector === undefined ? target : selector.secretId;
-  const text =
-    typeof id === "string" ? id : "variable:" + (isVariableReference(id) ? id.variable : "?");
-  return [ids.get(keyed.source), text, selector?.jsonKey, selector?.version].join("|");
-};
 
 /**
  * A variable a store holds is one secret for every reader (#1619): the framework reads some keys by the variable's name
@@ -166,7 +183,6 @@ const coordinateOf = (keyed: SecretKeyBinding, ids: Map<unknown, number>): strin
  */
 export function assertBindingsUnambiguous(assembled: AssembledApplication): void {
   const bound = assembled.secretBindings;
-  const ids = new Map<unknown, number>();
   const byVariable = new Map<string, SecretKeyBinding[]>();
   for (const keyed of bound) {
     const variable = variableOfSecretRef(Reflect.get(keyed.contract, keyed.key) as SecretRef);
@@ -176,15 +192,16 @@ export function assertBindingsUnambiguous(assembled: AssembledApplication): void
   const others = referencesOf(assembled);
   for (const [variable, keyed] of byVariable) {
     const keys = keyed.map((one) => one.key).join(", ");
-    if (new Set(keyed.map((one) => coordinateOf(one, ids))).size > 1)
+    if (new Set(keyed.map((one) => coordinateOf(one))).size > 1)
       throw invalidValueError(
         variable + " is bound to two different secrets (" + keys + "): one variable is one secret",
       );
     const stray = others.find(
       (found) =>
         !refs.has(found.reference) &&
-        !(found.reference instanceof VariableReference) &&
-        variableOfSecretRef(found.reference as SecretRef) === variable,
+        (found.reference instanceof VariableReference
+          ? found.reference.variable
+          : variableOfSecretRef(found.reference as SecretRef)) === variable,
     );
     if (stray !== undefined)
       throw invalidValueError(

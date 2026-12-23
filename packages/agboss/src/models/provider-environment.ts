@@ -40,21 +40,6 @@ const driverBaseUrlOf = (
   return typeof value === "string" ? value : "";
 };
 
-/** A driver's key as its `Secret`: the one a cloud store may rotate; `undefined` for a driver without one. */
-function driverKeySecretOf(
-  options: KeptModelProviderOptions & {
-    readonly driver: { readonly settings: { readonly apiKey?: unknown } };
-  },
-  source: ProviderSettingSource,
-): Secret | undefined {
-  try {
-    const value = driverSettingOf(options, "apiKey", options.driver.settings.apiKey, source);
-    return value instanceof Secret ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** A driver's key: read when `required`; a missing one then fails naming the variable. */
 function driverKeyOf(
   options: KeptModelProviderOptions & {
@@ -170,12 +155,37 @@ export function providerKeyOf(
   return isDriverOptions(options) ? driverKeyOf(options, source, required) : undefined;
 }
 
-/** The provider's key as its `Secret`, which a cloud store may rotate (#1619); none for a provider without one. */
-export function providerSecretOf(
+/**
+ * Every `Secret` of the provider's driver — its key, its further secrets and the secrets in its headers — which a cloud store
+ * may rotate (#1619); none for a provider without a driver. One that is unset is left out.
+ */
+export function providerLiveSecretsOf(
   options: KeptModelProviderOptions,
   source: ProviderSettingSource,
-): Secret | undefined {
-  return isDriverOptions(options) ? driverKeySecretOf(options, source) : undefined;
+): readonly Secret[] {
+  if (!isDriverOptions(options)) return [];
+  const settings = options.driver.settings as {
+    readonly apiKey?: unknown;
+    readonly secrets?: Readonly<Record<string, unknown>>;
+    readonly headers?: Readonly<Record<string, unknown>>;
+  };
+  const named: (readonly [string, unknown])[] = [
+    ["apiKey", settings.apiKey],
+    ...Object.entries(settings.secrets ?? {}).map(
+      ([name, ref]) => ["secrets." + name, ref] as const,
+    ),
+    ...Object.entries(settings.headers ?? {}).map(
+      ([name, ref]) => ["headers." + name, ref] as const,
+    ),
+  ];
+  return named.flatMap(([setting, reference]) => {
+    try {
+      const value = driverSettingOf(options, setting, reference, source);
+      return value instanceof Secret ? [value] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** The provider's base URL: its driver's; a transport provider (#385) has none. */

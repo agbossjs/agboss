@@ -17,6 +17,9 @@ import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { BookOrderWorkflow } from "../../../app/fixtures/rotation/rotation.application.js";
 
 /** A secret store the test controls: what it holds, and how often it was asked. */
+/** The fetch a store was made with: what a test of the seam reads. */
+export const seen: { fetch: typeof fetch | undefined } = { fetch: undefined };
+
 export const store = {
   held: { "prod/api-key": "v1" } as Record<string, string>,
   asked: 0,
@@ -41,7 +44,10 @@ const driver: SecretDriver = {
   refreshInterval: seconds(5),
   parameters: {},
   secrets: {},
-  create: () => provider,
+  create: (_resolved, context) => {
+    seen.fetch = context.fetch;
+    return provider;
+  },
 };
 
 export const cloudEnv = defineEnv({ apiKey: secret("CLOUD_APP_KEY") });
@@ -78,8 +84,15 @@ export class CloudSecretsApplication {}
 /** The application's own clock (`@Application({ providers })`): a test moves it, never the system's. */
 export const ownClock = new VirtualClock();
 
+/** How many times the application's own Clock was destroyed. */
+export const clockLife = { destroyed: 0 };
+
 @Injectable({ effect: "pure" })
 export class OwnClock extends Clock {
+  onDestroy(): void {
+    clockLife.destroyed += 1;
+  }
+
   now(): Date {
     return ownClock.now();
   }

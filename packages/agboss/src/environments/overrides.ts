@@ -121,7 +121,10 @@ export interface SecretFieldSelector {
   readonly secretId: TextSetting;
   /** The property of a JSON object payload the secret is (`{ "password": "…" }`). */
   readonly jsonKey?: string;
+  /** A name or number the store resolves: an AWS version stage, a Google or Vault version. Only a number a store pins is immutable. */
   readonly version?: string;
+  /** An exact, immutable version (AWS `VersionId`): the pin a key that seals stored data takes. */
+  readonly versionId?: string;
 }
 
 /** A secret's place: its id, or a selector. */
@@ -181,6 +184,17 @@ export interface SecretKeyBinding {
   readonly refreshInterval?: RefreshInterval | undefined;
 }
 
+/**
+ * A store that holds nothing: `configureSecrets(appEnv, fromProcess, { apiKey: "-" })` in a profile takes `apiKey` out of
+ * the bindings of the layers before it (the application's), so it is read from its process variable again — a `dev` that
+ * works offline under an application that binds.
+ */
+export const fromProcess: SecretSourceProvider = Object.freeze({
+  kind: "process",
+  describes: "the process environment",
+  resolve: () => Promise.reject(new Error("fromProcess holds no secret: it is asked for none")),
+});
+
 /** What `defineConfig({ secrets })` and `@Application({ secrets })` take: one `configureSecrets(…)` or a list. */
 export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
 
@@ -199,5 +213,7 @@ export function mergedSecrets(layers: readonly (SecretsOption | undefined)[]): S
         keys.set(key, { contract, key, source, target, refreshInterval });
       byKey.set(contract, keys);
     }
-  return [...byKey.values()].flatMap((keys) => [...keys.values()]);
+  return [...byKey.values()].flatMap((keys) =>
+    [...keys.values()].filter((keyed) => keyed.source !== fromProcess),
+  );
 }

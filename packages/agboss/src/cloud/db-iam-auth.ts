@@ -93,6 +93,8 @@ export type RedisIamOptions =
       /** The ElastiCache replication group or serverless cache the token is for. */
       readonly clusterName: TextSetting;
       readonly userId: TextSetting;
+      /** An ElastiCache Serverless cache: AWS signs `ResourceType=ServerlessCache` for it, and refuses a token without. */
+      readonly serverless?: boolean;
       readonly auth?: AwsAuth;
     }
   | { readonly cloud: "gcp"; readonly auth?: GcpAuth };
@@ -127,7 +129,11 @@ export function RedisIamAuth(options: RedisIamOptions): DatabaseAuthProvider {
         provider: "redis-iam",
         protocol: "http:",
         host: required(resolved, "clusterName"),
-        query: { Action: "connect", User: required(resolved, "userId") },
+        query: {
+          Action: "connect",
+          ...(options.serverless === true ? { ResourceType: "ServerlessCache" } : {}),
+          User: required(resolved, "userId"),
+        },
         service: "elasticache",
         region: required(resolved, "region"),
       }),

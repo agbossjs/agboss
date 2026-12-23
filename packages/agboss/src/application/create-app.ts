@@ -1,3 +1,4 @@
+import { stopComponents } from "../components/container/lifecycle.js";
 import type { BuildOptions } from "../app/app-deps.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { CreateAppOptions } from "../app/create-app-options.js";
@@ -104,12 +105,13 @@ export const buildApplication = async (
   seams: InstanceSeams = {},
 ): Promise<BuiltApplication> => {
   // #1619: the secrets a cloud store holds, fetched before anything starts: a failure here has nothing to close
+  const bindings = options.cloudSecrets === false ? [] : assembled.secretBindings;
   assertBindingsUnambiguous(assembled);
   // the refresh runs on the application's own Clock, so it is made now (once: the instance is built on it)
   const early: unknown[] = [];
   const clock =
     seams.clock ??
-    (assembled.secretBindings.length === 0
+    (bindings.length === 0
       ? undefined
       : clockOf(assembled.modules, {
           ...options.container,
@@ -118,10 +120,16 @@ export const buildApplication = async (
             options.container?.onCreate?.(instance);
           },
         }));
-  const rotation = await startSecretRotation(assembled.secretBindings, {
+  // #1461: a build that is not the attested one is refused before any secret is fetched
+  const build = seams.build ?? (await buildOf(assembled, options, seams));
+  const rotation = await startSecretRotation(bindings, {
     clock: clock ?? systemClock,
     processEnv: overriddenProcessEnv(options, assembled.envOverrides),
-    fetch: options.providerFetch ?? globalThis.fetch,
+    fetch: options.secretsFetch ?? globalThis.fetch,
+  }).catch(async (error: unknown) => {
+    // what the container made for the Clock is destroyed: nothing else holds it
+    await stopComponents(early).catch(() => undefined);
+    throw error;
   });
   try {
     // the profiles' `configureEnv` values stand in for the process's, per defineEnv key
@@ -132,8 +140,7 @@ export const buildApplication = async (
         ...seams,
         ...(clock === undefined ? {} : { clock, earlyCreated: early }),
         rotation,
-        // #1461: before anything starts — a build that is not the attested one fails closed here, with nothing to close
-        build: seams.build ?? (await buildOf(assembled, options, seams)),
+        build,
       },
     );
   } catch (error) {
@@ -148,6 +155,8 @@ const rebuilderOf =
   async (change: BuiltApplicationChange = {}): Promise<BuiltApplication> =>
     builtOn(change.assembled ?? assembled, options, {
       ...seams,
+      // the Clock the first instance's secrets run on is that instance's to destroy
+      earlyCreated: undefined,
       // the rebuilt instance reads the same live secrets; their refresh is the first instance's to stop
       rotation: undefined,
       build:

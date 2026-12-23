@@ -16,6 +16,8 @@ import {
   type KeptModelProviderOptions,
 } from "../../src/models/model-provider.decorator.js";
 import { seconds } from "../../src/units/index.js";
+import { ModelFailure } from "../../src/models/model-failure.js";
+import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { StudioProvider } from "./gemini/gemini.fixture.js";
 
@@ -109,5 +111,106 @@ describe("#1619: a provider's key is live", () => {
 
   it("a key that is not set still fails the start when keys are required, naming the variable", () => {
     expect(() => connectionOf(kept, { env: {}, requireKeys: true })).toThrow("ROTATING_LLM_KEY");
+  });
+});
+
+describe("#1619: everything a driver holds of a store is live", () => {
+  const teamKey = secret("ROTATING_TEAM_KEY");
+  const withHeader = OpenAiCompatibleDriver({
+    baseUrl: "http://llm.internal/v1",
+    apiKey: key,
+    headers: { "x-team-key": teamKey },
+  });
+  const keptWithHeader = {
+    ...modelProviderOf(StudioProvider),
+    driver: withHeader,
+  } as KeptModelProviderOptions;
+
+  async function overBoth(status: () => number) {
+    const clock = new VirtualClock();
+    const manager = new SecretRotationManager({ clock, fetch, random: () => 1 });
+    const key1 = storeOf("k1");
+    const team = storeOf("t1");
+    const held = await manager.start([
+      { key: "apiKey", provider: key1.provider, secretId: "llm", refreshInterval: seconds(5) },
+      { key: "team", provider: team.provider, secretId: "team", refreshInterval: seconds(5) },
+    ]);
+    const [liveKey, liveTeam] = [...held.values()];
+    const connection = connectionOf(keptWithHeader, {
+      env: processEnvWith(
+        {},
+        [],
+        new Map([
+          [key, liveKey],
+          [teamKey, liveTeam],
+        ]),
+      ),
+      requireKeys: true,
+      send: () => Promise.resolve(new Response("{}", { status: status() })),
+    });
+    return { clock, manager, connection, key1, team };
+  }
+
+  it("a header secret rotates too: the next call sends the new one", async () => {
+    const { clock, manager, connection, team } = await overBoth(() => 200);
+    expect(connection.headers?.["x-team-key"]).toBe("t1");
+
+    team.state.value = "t2";
+    await clock.advance(seconds(5));
+
+    expect(connection.headers?.["x-team-key"]).toBe("t2");
+    await manager.close();
+  });
+
+  it("a 401 tells every secret the request carried: each is fetched again", async () => {
+    const { manager, connection, key1, team } = await overBoth(() => 401);
+    key1.state.value = "k2";
+    team.state.value = "t2";
+
+    await connection.fetch("http://llm.internal/v1/chat", { method: "POST" });
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+
+    expect(key1.state.asked).toBe(2);
+    expect(team.state.asked).toBe(2);
+    expect(connection.apiKey).toBe("k2");
+    expect(connection.headers?.["x-team-key"]).toBe("t2");
+    await manager.close();
+  });
+});
+
+describe("#1619: a rotating key that cannot be renewed is the provider's failure", () => {
+  it("reading a refused key the store cannot replace throws ModelProviderFailureError, the cause value-free", async () => {
+    const clock = new VirtualClock();
+    const manager = new SecretRotationManager({ clock, fetch, random: () => 1 });
+    let isDown = false;
+    const provider: SecretSourceProvider = {
+      kind: "fake",
+      describes: "fake store",
+      resolve: () =>
+        isDown ? Promise.reject(new Error("down")) : Promise.resolve({ value: "k1" }),
+    };
+    const held = await manager.start([{ key: "apiKey", provider, secretId: "llm" }]);
+    const live = [...held.values()][0];
+    const connection = connectionOf(kept, {
+      env: processEnvWith({}, [], new Map([[key, live]])),
+      requireKeys: true,
+      send: () => Promise.resolve(new Response("{}", { status: 401 })),
+    });
+    isDown = true;
+
+    await connection.fetch("http://llm.internal/v1/chat", { method: "POST" });
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+
+    const failure = (() => {
+      try {
+        return connection.apiKey;
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(failure).toBeInstanceOf(ModelProviderFailureError);
+    expect((failure as ModelProviderFailureError).failure).toBe(ModelFailure.NetworkError);
+    expect(JSON.stringify((failure as Error).cause)).not.toContain("k1");
+    await manager.close();
   });
 });

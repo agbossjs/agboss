@@ -68,6 +68,11 @@ export class PayloadCodec {
     this.#compression = compression;
   }
 
+  /** Whether `encode` may compress at all: a codec with no compressor (compression turned off) only reads. */
+  get isCompressing(): boolean {
+    return this.#compression !== undefined;
+  }
+
   /** The ids of every codec this one reads: the built-ins, the rotated-out ones and its own. */
   get knownIds(): readonly string[] {
     return [...this.#decoders.keys()];

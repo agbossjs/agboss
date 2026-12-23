@@ -3,6 +3,7 @@ import { variableOfSecretRef } from "../environments/secret.js";
 import type { AssembledApplication } from "./assemble.js";
 import { referencesOf, type Reference } from "./referenced-variables.js";
 import type { SecretRef } from "../environments/env-ref.js";
+import { coordinateOf, placeTextOf } from "./secret-coordinates.js";
 import { VariableReference } from "../environments/variables.js";
 
 /**
@@ -14,6 +15,10 @@ import { VariableReference } from "../environments/variables.js";
  * compared with each other by the storage's rules.
  */
 export function sharedStorageSecretViolations(assembled: AssembledApplication): RuleViolation[] {
+  return [...sharedVariableViolations(assembled), ...sharedPlaceViolations(assembled)];
+}
+
+function sharedVariableViolations(assembled: AssembledApplication): RuleViolation[] {
   const meta = assembled.storage?.database?.meta;
   if (meta === undefined) return [];
   const own = assembled.storage?.database?.cls.name;
@@ -46,3 +51,48 @@ const variableOf = (reference: Reference): string =>
   reference instanceof VariableReference
     ? reference.variable
     : variableOfSecretRef(reference as SecretRef);
+
+/**
+ * The same, for what a store holds (#1619): a storage key and any other key bound to one place of one store — the same
+ * store, secret id, JSON key and version — are one secret under two variable names, which `[storage.secret-shared]` refuses as
+ * it refuses one variable: a model vendor would receive the key a checkpoint is sealed under.
+ */
+function sharedPlaceViolations(assembled: AssembledApplication): RuleViolation[] {
+  const meta = assembled.storage?.database?.meta;
+  if (meta === undefined || assembled.secretBindings.length === 0) return [];
+  const keys = [
+    ["piiSecret", meta.piiSecret],
+    ["previousPiiSecret", meta.previousPiiSecret],
+    ["idempotencySecret", meta.idempotencySecret],
+    ["previousIdempotencySecret", meta.previousIdempotencySecret],
+    ["anonymisationSecret", meta.anonymisationSecret],
+  ] as const;
+  const bound = assembled.secretBindings.map((keyed) => ({
+    keyed,
+    variable: variableOfSecretRef(Reflect.get(keyed.contract, keyed.key) as SecretRef),
+  }));
+  return keys.flatMap(([option, ref]) => {
+    if (ref === undefined) return [];
+    const variable = variableOfSecretRef(ref as SecretRef);
+    const own = new Set(
+      bound.filter((one) => one.variable === variable).map((one) => coordinateOf(one.keyed)),
+    );
+    const other = bound.find(
+      (one) => one.variable !== variable && own.has(coordinateOf(one.keyed)),
+    );
+    if (other === undefined) return [];
+    return [
+      violation(
+        "storage.secret-shared",
+        "the storage's " +
+          option +
+          " is held where " +
+          other.keyed.key +
+          " is: " +
+          placeTextOf(other.keyed) +
+          " — give the key a secret of its own: rotating it would change every stored value made with it, and the other reader's with it",
+        [assembled.name],
+      ),
+    ];
+  });
+}

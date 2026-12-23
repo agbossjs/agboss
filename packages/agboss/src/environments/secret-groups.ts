@@ -6,16 +6,24 @@ import type { SecretBinding, SecretSourceProvider } from "./secret-runtime.js";
 export interface Cell {
   readonly binding: SecretBinding;
   value: string;
+  /** The value the server refused, until the store gives another. */
+  refused: string | undefined;
 }
 
 export interface Group {
   readonly bindings: SecretBinding[];
   readonly cells: Cell[];
   interval: number;
+  /** Asked once, `Ttl.Forever`: no lease's ttl asks again. */
+  isPinned: boolean;
   ttl: number | undefined;
   backoff: number;
-  isRejected: boolean;
   isFailing: boolean;
+  /** A refusal came while a fetch was in flight: another follows it. */
+  isAgain: boolean;
+  /** When the last refusal fetched, on the clock's monotonic time; the next waits `invalidateGap`. */
+  lastInvalidatedAt: number | undefined;
+  invalidateGap: number;
   flight: Promise<void> | undefined;
   timer: AbortController | undefined;
 }
@@ -26,13 +34,24 @@ export function groupsOf(bindings: readonly SecretBinding[]): Group[] {
   const ids = new Map<SecretSourceProvider, number>();
   for (const binding of bindings) {
     if (!ids.has(binding.provider)) ids.set(binding.provider, ids.size);
-    const id = `${String(ids.get(binding.provider))}\0${binding.secretId}\0${binding.version ?? ""}`;
+    // a pinned binding is asked once, so it never shares a fetch with one that is renewed
+    const pinned = binding.refreshInterval === Ttl.Forever;
+    const id = [
+      ids.get(binding.provider),
+      binding.secretId,
+      binding.version ?? "",
+      binding.versionId ?? "",
+      pinned,
+    ].join("\0");
     const group = groups.get(id) ?? newGroup();
     group.bindings.push(binding);
-    group.cells.push({ binding, value: "" });
+    group.cells.push({ binding, value: "", refused: undefined });
     groups.set(id, group);
   }
-  for (const group of groups.values()) group.interval = intervalOf(group.bindings);
+  for (const group of groups.values()) {
+    group.interval = intervalOf(group.bindings);
+    group.isPinned = group.bindings.every((one) => one.refreshInterval === Ttl.Forever);
+  }
   return [...groups.values()];
 }
 
@@ -40,10 +59,13 @@ const newGroup = (): Group => ({
   bindings: [],
   cells: [],
   interval: Number.POSITIVE_INFINITY,
+  isPinned: false,
   ttl: undefined,
   backoff: 0,
-  isRejected: false,
   isFailing: false,
+  isAgain: false,
+  lastInvalidatedAt: undefined,
+  invalidateGap: 1000,
   flight: undefined,
   timer: undefined,
 });

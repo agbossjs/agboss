@@ -8,7 +8,7 @@ import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import type { SecretDriver } from "../../src/cloud/secret-driver.js";
 import type { SecretSourceProvider } from "../../src/environments/secret-runtime.js";
 import { startSecretRotation } from "../../src/application/secret-rotation.js";
-import { mergedSecrets } from "../../src/environments/overrides.js";
+import { fromProcess, mergedSecrets } from "../../src/environments/overrides.js";
 import { processEnvWith, resolveEnv } from "../../src/environments/define-env.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { minutes, seconds } from "../../src/units/index.js";
@@ -358,5 +358,16 @@ describe("#1619: a refresh interval an environment variable names", () => {
 
     expect(store.asked).toHaveLength(2);
     await rotation?.close();
+  });
+});
+
+describe("#1619: a profile can unbind", () => {
+  it("fromProcess takes a key out of the bindings of the layers before it", async () => {
+    const store = storeOf({ id: "v1" });
+    const keys = mergedSecrets([
+      [configureSecrets(appEnv, store.provider, { apiKey: "id", dbUrl: "id" })],
+      [configureSecrets(appEnv, fromProcess, { apiKey: "unused" })],
+    ]);
+    expect(keys.map((one) => one.key)).toEqual(["dbUrl"]);
   });
 });

@@ -25,12 +25,15 @@ never be.
 4. **The stores speak HTTP and sign with `AwsAuth` / `GcpAuth`; no SDK.** Descriptors are frozen and load nothing; settings are
    resolved once at start, so `agboss check` finds every variable.
 5. **Keys sealed under stored data do not rotate live.** A `@DatabaseStorage` key (`piiSecret`, `idempotencySecret`, their
-   previous ones, `anonymisationSecret`) and a PII policy's key must be pinned by `Ttl.Forever` or a `version`
-   (`[storage.rotating-encryption-secret]`); the framework reads these by variable name, so a bound variable carries the value it
-   had at the start there. One variable is one secret for every reader.
+   previous ones, `anonymisationSecret`) and a PII policy's key must be pinned by an **immutable version**
+   (`[storage.rotating-encryption-secret]`): an exact `versionId` (AWS), a numeric version (Google, Vault KV v2). A stage, `latest` and
+   `Ttl.Forever` alone are no pin: `Ttl.Forever` stops the polling of one instance, and every pod started after a rotation reads the new
+   value. The framework reads these keys by variable name, so a bound variable carries the value it had at the start there. One
+   variable is one secret for every reader, and no other key of the application sits in the same place of the same store
+   (`[storage.secret-shared]`).
 6. **A database login is a source, not a password.** `RdsIamAuth`, `RedisIamAuth`, `CloudSqlIamAuth` and `MongoIamAuth` give a
    `DatabaseAuthSource` whose token every new connection reads: renewed five minutes before it ends, one exchange for all callers,
-   a refused token never reused, a failed exchange backed off and told as `StoreError.DatabaseAuthFailed`. Open pools are never
+   a refused token dropped from the cache (a mint in the same second may sign the same bytes), a failed exchange backed off and told as `StoreError.DatabaseAuthFailed`. Open pools are never
    torn down; a pool recycles connections by a lifetime derived from the token's, so new connections use new tokens and a
    transaction in flight finishes on the credential it began with.
 

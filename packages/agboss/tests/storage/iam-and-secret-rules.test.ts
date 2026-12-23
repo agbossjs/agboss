@@ -14,6 +14,7 @@ import {
   configureSecrets,
   DatabaseStorage,
   defineEnv,
+  env,
   secret,
   SqliteDriver,
 } from "../../src/index.js";
@@ -105,42 +106,72 @@ const violationsOf = async (options: Parameters<typeof assembled>[0]): Promise<s
   }
 };
 
+const numericDriver: SecretDriver = {
+  ...driverOf(minutes(15)),
+  isImmutableVersion: (version) => /^[1-9]\d*$/.test(version),
+};
+const idDriver: SecretDriver = { ...driverOf(minutes(15)), supportsVersionId: true };
+const idStore: SecretSourceProvider = { ...custom, isImmutableVersion: (v) => v === "frozen" };
+
 describe("#1619: [storage.rotating-encryption-secret]", () => {
   it("refuses an idempotencySecret a store rotates every few minutes, naming the option and never a value", async () => {
     const found = await violationsOf({
       secrets: [configureSecrets(keys, driverOf(minutes(15)), { idem: "prod/idem" })],
     });
     expect(found).toEqual([
-      "[storage.rotating-encryption-secret] the storage's idempotencySecret is held by fake driver and rotates while the application runs: pin it with refreshInterval: Ttl.Forever or a version, and move to previousIdempotencySecret on a rollout",
+      "[storage.rotating-encryption-secret] the storage's idempotencySecret is held by fake driver and can change under a running application: pin it with an immutable version (an exact versionId on AWS, a numeric version on Google and Vault KV v2 — never a stage, latest or Ttl.Forever alone: a pod started after a rotation reads the new value), and move to previousIdempotencySecret on a rollout",
     ]);
   });
 
   it.each([
     [
-      "a driver whose interval is Ttl.Forever",
-      () => configureSecrets(keys, driverOf(Ttl.Forever), { idem: "p" }),
+      "a numeric version of a store that pins them",
+      () => configureSecrets(keys, numericDriver, { idem: { secretId: "p", version: "3" } }),
     ],
     [
-      "a version",
-      () =>
-        configureSecrets(keys, driverOf(minutes(15)), { idem: { secretId: "p", version: "3" } }),
+      "an exact versionId of a store that takes one",
+      () => configureSecrets(keys, idDriver, { idem: { secretId: "p", versionId: "abc" } }),
     ],
     [
-      "an interval of Ttl.Forever of its own",
-      () => configureSecrets(keys, custom, { idem: "p" }, { refreshInterval: Ttl.Forever }),
+      "a version the custom store calls immutable",
+      () => configureSecrets(keys, idStore, { idem: { secretId: "p", version: "frozen" } }),
     ],
   ])("accepts a key pinned by %s", async (_what, bind) => {
     expect(await violationsOf({ secrets: [bind()] })).toEqual([]);
   });
 
-  it("refuses a custom store's key that is neither pinned by a version nor by Ttl.Forever", async () => {
-    const found = await violationsOf({
-      secrets: [configureSecrets(keys, custom, { idem: "p" })],
-    });
-    expect(found.join()).toMatch(/idempotencySecret is held by fake store/u);
+  it.each([
+    [
+      "Ttl.Forever alone, of the driver",
+      () => configureSecrets(keys, driverOf(Ttl.Forever), { idem: "p" }),
+    ],
+    [
+      "Ttl.Forever alone, of configureSecrets",
+      () => configureSecrets(keys, custom, { idem: "p" }, { refreshInterval: Ttl.Forever }),
+    ],
+    [
+      "an AWS-like stage",
+      () => configureSecrets(keys, idDriver, { idem: { secretId: "p", version: "AWSCURRENT" } }),
+    ],
+    [
+      "latest on a store that pins numbers",
+      () => configureSecrets(keys, numericDriver, { idem: { secretId: "p", version: "latest" } }),
+    ],
+    [
+      "a number on a store that pins none",
+      () =>
+        configureSecrets(keys, driverOf(minutes(15)), { idem: { secretId: "p", version: "3" } }),
+    ],
+    [
+      "a custom alias",
+      () => configureSecrets(keys, idStore, { idem: { secretId: "p", version: "stable" } }),
+    ],
+    ["no version at all", () => configureSecrets(keys, custom, { idem: "p" })],
+  ])("refuses a key pinned by %s", async (_what, bind) => {
+    expect(await violationsOf({ secrets: [bind()] })).toHaveLength(1);
   });
 
-  it("an interval of its own over a driver's Ttl.Forever is a rotation again", async () => {
+  it("an interval of its own over a driver's Ttl.Forever is no more a pin than Forever was", async () => {
     const found = await violationsOf({
       secrets: [
         configureSecrets(
@@ -232,5 +263,110 @@ describe("#1619: a variable bound to a store is one secret for every reader", ()
     expect(() => {
       assertBindingsUnambiguous(app);
     }).not.toThrow();
+  });
+});
+
+describe("#1619 AC5: [storage.secret-shared] by the secret's place in the store", () => {
+  const place = (extra: Record<string, unknown> = {}) => ({
+    secretId: "prod/app",
+    jsonKey: "key",
+    ...extra,
+  });
+  const awsOf = (region: string) => ({
+    ...driverOf(Ttl.Forever),
+    kind: "aws-secrets-manager" as const,
+    parameters: { region },
+  });
+
+  it("refuses a storage key and a provider's key that are one secret of the store under two variable names", async () => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [configureSecrets(keys, awsOf("eu-west-1"), { pii: place(), llm: place() })],
+    });
+    expect(found.join("\n")).toMatch(
+      /\[storage\.secret-shared\] the storage's piiSecret is held where llm is: prod\/app#key/u,
+    );
+    expect(found.join()).not.toContain("RULES_");
+  });
+
+  it("compares the place, not the driver object: two identical descriptors are one store", async () => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [
+        configureSecrets(keys, awsOf("eu-west-1"), { pii: place() }),
+        configureSecrets(keys, awsOf("eu-west-1"), { llm: place() }),
+      ],
+    });
+    expect(found.join()).toContain("storage.secret-shared");
+  });
+
+  it.each([
+    ["another JSON key", { llm: place({ jsonKey: "other" }) }, "eu-west-1"],
+    ["another secret id", { llm: place({ secretId: "prod/other" }) }, "eu-west-1"],
+    ["another version", { llm: place({ version: "7" }) }, "eu-west-1"],
+  ])("accepts %s", async (_what, llm, region) => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [configureSecrets(keys, awsOf(region), { pii: place(), ...llm })],
+    });
+    expect(found.join()).not.toContain("storage.secret-shared");
+  });
+
+  it("accepts the same id in another region: it is another store", async () => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [
+        configureSecrets(keys, awsOf("eu-west-1"), { pii: place() }),
+        configureSecrets(keys, awsOf("us-east-1"), { llm: place() }),
+      ],
+    });
+    expect(found.join()).not.toContain("storage.secret-shared");
+  });
+
+  it("names a secret id written as an env(…) by its variable, so two ids that are one variable are one secret", async () => {
+    const found = await violationsOf({
+      storage: storage({ piiSecret: keys.pii }),
+      providers: [provider(keys.llm)],
+      secrets: [
+        configureSecrets(keys, awsOf("eu-west-1"), {
+          pii: { secretId: env("RULES_SECRET_ID") },
+          llm: { secretId: env("RULES_SECRET_ID") },
+        }),
+      ],
+    });
+    expect(found.join()).toContain("storage.secret-shared");
+  });
+});
+
+describe("#1619: a plain env(…) reader of a bound variable", () => {
+  it("is refused: it would read the store's secret as an unmasked string", async () => {
+    @ModelProvider({
+      name: "header-model-provider",
+      description: "A server",
+      driver: OpenAiCompatibleDriver({
+        baseUrl: "http://server.test/v1",
+        headers: { "x-from-env": env("RULES_LLM_KEY") },
+      }),
+      timeout: seconds(5),
+      maxStreamDuration: minutes(5),
+      cost: ModelCost.fromResponse(),
+      reasoning: Reasoning.off(),
+      promptCaching: PromptCaching.off(),
+    })
+    class HeaderProvider {}
+    const app = await assembled({
+      providers: [HeaderProvider],
+      secrets: [configureSecrets(keys, driverOf(minutes(15)), { llm: "prod/llm" })],
+    });
+
+    expect(() => {
+      assertBindingsUnambiguous(app);
+    }).toThrow(
+      /RULES_LLM_KEY is bound to a secrets store \(llm\) and also read from the process by HeaderProvider/u,
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { SecretStoreError } from "../cloud/secret-request.js";
 import type { SecretBinding } from "./secret-runtime.js";
 
 /**
@@ -34,9 +35,12 @@ export function valueOfPayload(
 }
 
 const statusOf = (error: unknown): string => {
-  const status =
-    typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined;
-  return typeof status === "number" ? ` (status ${String(status)})` : "";
+  // the framework's own stores say why in a message made of their name and a status or a limit, never of an answer;
+  // any other store's error says nothing: its message may quote what it was answered
+  if (!(error instanceof SecretStoreError)) return "";
+  return error.status === undefined
+    ? " (" + error.message + ")"
+    : " (status " + String(error.status) + ")";
 };
 
 /** What a failure of the group of `bindings` says. */
