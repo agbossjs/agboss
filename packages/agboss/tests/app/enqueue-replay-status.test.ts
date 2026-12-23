@@ -1,5 +1,5 @@
 /**
- * Review 0.1.4 A5 (and PR review F1's keyed refusal): a replayed `app.enqueue` answers the first root's status as it is now — its record's — never the end of its
+ * Review 0.1.4 A5 (and PR review R1's keyed refusal): a replayed `app.enqueue` answers the first root's status as it is now — its record's — never the end of its
  * first pass the queue row keeps: a root that rested `paused` and was answered since replays `answered`. In-memory and SQLite.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, vi } from "vitest";
@@ -80,7 +80,7 @@ for (const storage of ["memory", "sqlite"] as const)
       },
     );
     test()(
-      "F1: a keyed root refused past the commit (its thread failed) leaves no tombstone: a retry under the key queues it anew",
+      "R1: a keyed root refused past the commit (its thread failed) keeps its root: a retry under the key replays it, never a second root",
       async ({ apps }) => {
         const [ingress] = apps;
         if (ingress === undefined) throw new Error("an ingress instance");
@@ -94,7 +94,7 @@ for (const storage of ["memory", "sqlite"] as const)
         );
         const again = await ingress.enqueue(SearchStart, INPUT as never, options);
 
-        expect(again).toMatchObject({ deduplicated: false, status: "queued" });
+        expect(again).toMatchObject({ deduplicated: true, status: "queued" });
         const queue = ingress.resolve(RootExecutionQueueRepository);
         expect(await queue.countByStatus()).toMatchObject({ queued: 1, running: 0 });
         expect(

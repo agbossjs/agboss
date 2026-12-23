@@ -37,16 +37,20 @@ export async function queuedTurnOf(
   };
 }
 
+/** What names a root's thread: its tree, its owner. */
+type RootThread = Pick<
+  Parameters<typeof queuedTurnOf>[1],
+  "executionId" | "threadId" | "tenantId"
+> & {
+  readonly ownerId?: string | undefined;
+};
+
 /**
- * The thread and the `queued` record of a root the queue holds (#1614), as the ingress and the worker that claimed its row both
- * ensure them: the thread created for the root's tree, never adopted from another owner (`ExecutionError.ThreadOwnerMismatch`),
- * then the record once by `(tenantId, runId)`. Both writes refuse a tree an erasure finished (`ExecutionError.Erased`, checked
- * in each write's own transaction): a late writer never brings back the thread or the record of an erased root.
+ * The thread of a queued root, there and its owner's: created for the root's tree, or the one that exists — never adopted from
+ * another owner (`ExecutionError.ThreadOwnerMismatch`), never brought back for a tree an erasure finished
+ * (`ExecutionError.Erased`, checked in the write's own transaction).
  */
-export async function ensuredQueuedRecord(
-  deps: AppDeps,
-  root: Parameters<typeof queuedTurnOf>[1] & { readonly ownerId: string | undefined },
-): Promise<Turn> {
+export async function ensuredThread(deps: AppDeps, root: RootThread): Promise<void> {
   const { tenantId, threadId, ownerId, executionId } = root;
   const workflow = deps.config.name;
   await deps.turns.createThread({
@@ -57,5 +61,16 @@ export async function ensuredQueuedRecord(
     rootExecutionId: executionId,
   });
   await checkThreadOwner(deps.turns, workflow, { tenantId, threadId, ownerId });
+}
+
+/**
+ * The thread and the `queued` record of a root the queue holds (#1614), as the worker that claimed its row ensures them: the
+ * thread (`ensuredThread`), then the record once by `(tenantId, runId)`, refused for an erased tree as the thread is.
+ */
+export async function ensuredQueuedRecord(
+  deps: AppDeps,
+  root: Parameters<typeof queuedTurnOf>[1] & { readonly ownerId: string | undefined },
+): Promise<Turn> {
+  await ensuredThread(deps, root);
   return (await deps.turns.appendIfRunAbsent(await queuedTurnOf(deps, root))).turn;
 }

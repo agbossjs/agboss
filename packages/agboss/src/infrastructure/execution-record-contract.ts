@@ -35,11 +35,13 @@ export abstract class ExecutionRecordRepository {
    * only that owner may continue it; with a `threadId`, the caller's own id (#262 Q4) — one the tenant has already is kept as
    * it is — else one is made, never an id the tenant has a thread of (#550: an `IdGenerator` may repeat one — mint the next).
    * Its id. Every read by thread below names the thread by both, `(tenantId, threadId, …)`. With `rootExecutionId` (#1609) it
-   * throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once that tree's fence row has `erased_at`: the check
-   * takes the ADR-0037 lock on the tree's fence row for the length of the write's transaction — `SELECT erased_at … FOR SHARE`
-   * on a SQL database, a write that touches the fence document on MongoDB (a concurrent erasure then raises a `WriteConflict`)
-   * —, so `markErased` waits for the write or the write sees its mark: a plain read followed by the insert under READ COMMITTED
-   * is not enough (the erasure can mark the tree and delete its rows between the two).
+   * throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once that tree's fence row has `erased_at`. The
+   * check is the first thing the write's transaction does, before any other lock (a run's, a thread's): seed the tree's fence
+   * row when it is absent (with the owner and thread the write knows), lock it by its key alone — `SELECT erased_at … WHERE
+   * tenant_id = ? AND root_execution_id = ? FOR SHARE` (ADR-0037) —, then test `erased_at` in the row returned. So
+   * `markErased` waits for the write or the write sees its mark. A lock that finds no row locks nothing: never skip the seed,
+   * never put `erased_at` in the `WHERE` of the locking read. MongoDB: an upsert that touches the fence document, the
+   * transaction run again on a `WriteConflict` (the ingress and the worker of one tree conflict too, not only an erasure).
    */
   abstract createThread(thread: NewThread): Promise<string>;
   /** Whether the tenant has the thread: another tenant's thread does not exist for it. */
@@ -62,10 +64,7 @@ export abstract class ExecutionRecordRepository {
    * second finds the first's and writes nothing — a run never has two, and a late write never moves a `running` or `answered`
    * record back to `queued`. `isNew: false` with the record that was there when the run had one. It throws
    * `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(turn.tenantId, turn.runId)` has `erased_at`
-   * (#1609): the check takes the ADR-0037 lock on the tree's fence row for the length of the write's transaction — `SELECT
-   * erased_at … FOR SHARE` on a SQL database, a write that touches the fence document on MongoDB (a concurrent erasure then
-   * raises a `WriteConflict`) —, so `markErased` waits for the write or the write sees its mark: a plain read followed by the
-   * insert under READ COMMITTED is not enough (the erasure can mark the tree and delete its rows between the two).
+   * (#1609): the fence row seeded, locked by its key alone, then tested, first in the transaction, as `createThread` says.
    */
   abstract appendIfRunAbsent(
     turn: NewTurn,

@@ -8,6 +8,7 @@ import { markedOnly } from "../../src/app/cancel-marked.js";
 import { interruptedQueued, withdrawnRoot } from "../../src/app/cancel-queued.js";
 import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-requests.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { erasedWriteOf } from "../../src/infrastructure/erasure-write.js";
@@ -15,6 +16,17 @@ import { erasedWriteOf } from "../../src/infrastructure/erasure-write.js";
 vi.mock("../../src/app/ended-tree.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/app/ended-tree.js")>();
   return { ...original, assertUndoReadable: vi.fn(() => Promise.resolve()) };
+});
+
+// the record's own text is not these cases': only which root it is of
+vi.mock("../../src/app/queued-record.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/app/queued-record.js")>();
+  return {
+    ...original,
+    queuedTurnOf: vi.fn((_deps: unknown, root: { executionId: string }) =>
+      Promise.resolve({ runId: root.executionId }),
+    ),
+  };
 });
 
 beforeEach(() => {
@@ -58,6 +70,10 @@ function rig(
     records?: ReturnType<typeof recordOf>[];
     after?: Record<string, string>;
     withdraws?: boolean;
+    /** The refusal of a cancelled record's thread; an erased tree's when absent. */
+    refusal?: Error;
+    /** The record the append finds written by another (its status), instead of a refused thread. */
+    found?: string;
   } = {},
 ) {
   const byRun = new Map((over.records ?? []).map((record) => [record.runId, record]));
@@ -69,12 +85,19 @@ function rig(
     completeIfStatus: vi.fn((..._call: unknown[]) => Promise.resolve(true)),
     // an erasure's phase 2 marked the tree erased: the thread of its cancelled record is refused
     createThread: vi.fn((thread: { tenantId: string; rootExecutionId?: string }) =>
-      Promise.reject(
-        erasedWriteOf(
-          { tenantId: thread.tenantId, rootExecutionId: thread.rootExecutionId ?? "" },
-          "createThread",
-        ),
-      ),
+      over.found === undefined
+        ? Promise.reject(
+            over.refusal ??
+              erasedWriteOf(
+                { tenantId: thread.tenantId, rootExecutionId: thread.rootExecutionId ?? "" },
+                "createThread",
+              ),
+          )
+        : Promise.resolve("th-1"),
+    ),
+    threadOwner: vi.fn(() => Promise.resolve({ owner: undefined })),
+    appendIfRunAbsent: vi.fn((turn: { runId: string }) =>
+      Promise.resolve({ turn: recordOf(turn.runId, over.found ?? "queued"), isNew: false }),
     ),
     byIds: vi.fn((ids: string[]) => {
       const found = (over.records ?? []).find((record) => record.id === ids[0]);
@@ -182,6 +205,40 @@ describe("#1614 AC4: one queued root withdrawn (an erasure's first phase)", () =
   });
 });
 
+describe("PR review R7: a queued record whose row another withdrew and died", () => {
+  const tree = { tenantId: "default", rootExecutionId: "r-1" };
+
+  it.each([
+    ["gone", undefined],
+    ["a cancelled tombstone", ExecutionRecordStatus.Cancelled],
+  ])(
+    "R7: its row %s: the record is ended here, true, nothing asked of the queue",
+    async (_what, status) => {
+      const made = rig({
+        queue: status === undefined ? {} : { "r-1": rowOf("r-1", { status, payload: null }) },
+        records: [recordOf("r-1", "queued")],
+      });
+
+      expect(await withdrawnRoot(made.parts, tree, { ownerId: "o-1" })).toBe(true);
+
+      expect(made.rootQueue.withdrawQueuedByExecutionId).not.toHaveBeenCalled();
+      expect(made.turns.completeIfStatus).toHaveBeenCalledWith(
+        "turn-r-1",
+        ExecutionRecordStatus.Queued,
+        expect.objectContaining({ status: "cancelled" }) as unknown,
+        { actor: "o-1" },
+      );
+    },
+  );
+
+  it("R7: a record that is not queued any more is not the withdrawal's: false, untouched", async () => {
+    const made = rig({ queue: {}, records: [recordOf("r-1", "running")] });
+
+    expect(await withdrawnRoot(made.parts, tree, {})).toBe(false);
+    expect(made.turns.completeIfStatus).not.toHaveBeenCalled();
+  });
+});
+
 describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => {
   it("AC4: a withdrawn row's record is ended once and counted; a queued record with no row is ended and counted; records of another workflow or with no run are left", async () => {
     const made = rig({
@@ -247,6 +304,38 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
     expect(settled).toEqual({ withdrawn: 2, requested: 0 });
     expect(made.turns.createThread).toHaveBeenCalledTimes(1);
     expect(made.turns.completeIfStatus.mock.calls.map(([id]) => id)).toEqual(["turn-r-2"]);
+  });
+
+  it("R8: a withdrawn root whose thread is another owner's is ended by it too: the cancel goes on with the others", async () => {
+    const made = rig({
+      rows: [rowOf("r-1"), rowOf("r-2")],
+      records: [recordOf("r-2", "queued")],
+      refusal: new ExecutionError.ThreadOwnerMismatch({
+        message: "x",
+        details: { thread: "th-1" },
+      }),
+    });
+
+    expect(await interruptedQueued(made.parts, thread, {})).toEqual({ withdrawn: 2, requested: 0 });
+    expect(made.turns.completeIfStatus.mock.calls.map(([id]) => id)).toEqual(["turn-r-2"]);
+  });
+
+  it("R4: a stalled claimer that wrote the queued record between the look and the append: that record is ended", async () => {
+    const made = rig({ rows: [rowOf("r-1")], found: "queued" });
+
+    expect(await interruptedQueued(made.parts, thread, {})).toEqual({ withdrawn: 1, requested: 0 });
+    expect(made.turns.completeIfStatus).toHaveBeenCalledWith(
+      "turn-r-1",
+      ExecutionRecordStatus.Queued,
+      expect.objectContaining({ status: "cancelled" }) as unknown,
+      {},
+    );
+  });
+
+  it("R8: any other failure of a withdrawn root's record is the cancel's: it rejects, to be asked again", async () => {
+    const made = rig({ rows: [rowOf("r-1")], refusal: new Error("the store blinked") });
+
+    await expect(interruptedQueued(made.parts, thread, {})).rejects.toThrow("the store blinked");
   });
 
   it("A4: a row that reads queued again and is claimed before the withdrawal is asked, as a claimed one: the worker reads the request", async () => {

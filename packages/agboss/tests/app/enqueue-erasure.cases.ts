@@ -39,6 +39,30 @@ const SCOPES = [
   { name: "thread", selection: (thread: string) => ({ threadId: thread }) },
 ] as const;
 
+/** The next thread written waits for `gate` first. */
+function frozenThread(prototype: ExecutionRecordRepository, gate: () => Promise<void>): void {
+  const original = Reflect.get(prototype, "createThread");
+  vi.spyOn(prototype, "createThread").mockImplementationOnce(async function (
+    this: ExecutionRecordRepository,
+    ...args
+  ) {
+    await gate();
+    return original.apply(this, args);
+  });
+}
+
+/** The next queued record written waits for `gate` first. */
+function frozenRecord(prototype: ExecutionRecordRepository, gate: () => Promise<void>): void {
+  const original = Reflect.get(prototype, "appendIfRunAbsent");
+  vi.spyOn(prototype, "appendIfRunAbsent").mockImplementationOnce(async function (
+    this: ExecutionRecordRepository,
+    ...args
+  ) {
+    await gate();
+    return original.apply(this, args);
+  });
+}
+
 export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): void {
   for (const scope of SCOPES)
     makeTest()(
@@ -181,54 +205,55 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
       expect(await records.findByTenantIdAndRunId("default", root.executionId)).toBeUndefined();
     },
   );
-  makeTest()(
-    "I-3: an ingress frozen after the queue's commit while the owner's erasure completes: it brings back no thread, record or build stamp, and its enqueue is refused as erased",
-    async ({ apps, clock }) => {
-      const { ingress, api, worker } = instancesOf({ apps });
-      await Promise.all([ingress.ready(), api.ready()]);
-      const records = ingress.resolve(ExecutionRecordRepository);
-      const prototype = Object.getPrototypeOf(records) as ExecutionRecordRepository;
-      const original = Reflect.get(prototype, "createThread");
-      let release: () => void = () => undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let frozen = false;
-      // the ingress's first write after the commit waits at the gate: the erasure's own writes pass
-      vi.spyOn(prototype, "createThread").mockImplementationOnce(async function (
-        this: ExecutionRecordRepository,
-        ...args
-      ) {
-        frozen = true;
-        await gate;
-        return original.apply(this, args);
-      });
-      const enqueued = ingress
-        .enqueue(SearchStart, INPUT as never, { ownerId: "owner-gone", threadId: "t-late" })
-        .then(
-          () => undefined,
-          (error: unknown) => error,
-        );
-      await poll(() => frozen).toBe(true);
+  for (const [when, freeze] of [
+    ["before the queue's commit", frozenThread],
+    ["after the queue's commit", frozenRecord],
+  ] as const)
+    makeTest()(
+      `I-3: an ingress frozen ${when} while the owner's erasure completes: it brings back no thread, record or build stamp, and its enqueue is refused as erased`,
+      async ({ apps, clock }) => {
+        const { ingress, api, worker } = instancesOf({ apps });
+        await Promise.all([ingress.ready(), api.ready()]);
+        const records = ingress.resolve(ExecutionRecordRepository);
+        const prototype = Object.getPrototypeOf(records) as ExecutionRecordRepository;
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let frozen = false;
+        // the ingress's write waits at the gate: the erasure's own writes pass
+        freeze(prototype, () => {
+          frozen = true;
+          return gate;
+        });
+        const enqueued = ingress
+          .enqueue(SearchStart, INPUT as never, { ownerId: "owner-gone", threadId: "t-late" })
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+        await poll(() => frozen).toBe(true);
 
-      const report = await api.eraseData({ ownerId: "owner-gone" });
-      expect(report.status).toBe("completed");
-      release();
+        const report = await api.eraseData({ ownerId: "owner-gone" });
+        expect(report.status).toBe("completed");
+        release();
 
-      const refusal = await enqueued;
-      expect(refusal).toBeInstanceOf(ExecutionError.Erased);
-      expect(await records.threadOwner("job-search-workflow", "default", "t-late")).toBeUndefined();
-      expect(await records.lastTurns("default", "t-late", 10)).toEqual([]);
-      const executionId = (refusal as ExecutionError.Erased).rootExecutionId;
-      expect(executionId).toEqual(expect.any(String));
-      expect(await records.builds.executionBuild("default", String(executionId))).toBeUndefined();
-      // a worker that looks finds nothing to run of the erased root
-      await worker.ready();
-      await clock.advance(seconds(31));
-      await clock.advance(seconds(31));
-      expect(seen.actions).toHaveLength(0);
-    },
-  );
+        const refusal = await enqueued;
+        expect(refusal).toBeInstanceOf(ExecutionError.Erased);
+        expect(
+          await records.threadOwner("job-search-workflow", "default", "t-late"),
+        ).toBeUndefined();
+        expect(await records.lastTurns("default", "t-late", 10)).toEqual([]);
+        const executionId = (refusal as ExecutionError.Erased).rootExecutionId;
+        expect(executionId).toEqual(expect.any(String));
+        expect(await records.builds.executionBuild("default", String(executionId))).toBeUndefined();
+        // a worker that looks finds nothing to run of the erased root
+        await worker.ready();
+        await clock.advance(seconds(31));
+        await clock.advance(seconds(31));
+        expect(seen.actions).toHaveLength(0);
+      },
+    );
 
   makeTest()(
     "I-3: a worker frozen right after its claim, before the thread, when the erasure completes: it brings back neither the thread nor the record",

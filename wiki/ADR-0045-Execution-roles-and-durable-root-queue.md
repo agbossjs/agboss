@@ -48,16 +48,28 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    30 s sweep claims whatever a lost wake-up left. The same sweep removes an ended row once the pause records' retention (24 h by default) passed, and a keyed
    one the retention after its business key ran out (`deleteExpiredBefore`).
 5. **The order of `app.enqueue` is the order of its guarantees.** Validate and claim the execution id (an erasure block on the
-   tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → `rootQueue.enqueue`
-   (the commit point and the deduplication) → the thread and the root's `queued` record, written by `(tenantId, runId)` at most once
-   (`appendIfRunAbsent`: whoever of the ingress and a fast worker comes first writes it, nobody moves `running` back to `queued`) →
-   wake the workers. A crash anywhere leaves a row a worker repairs: it creates the thread and the record itself. A failure of
-   the thread or the record past the commit withdraws the root first — atomically against a claim, its business key forgotten
-   (`withdrawQueuedByExecutionId(…, { forgetKey: true })`) — and refuses the call, so nobody is answered a root no cancel can reach
-   for want of its thread (review 0.1.4 B1 and PR review F1); only a root a worker claimed first is answered and left to it. A
-   failure of the stamp or the wake-up is logged. The thread (`createThread` with `rootExecutionId`), the record and the build
-   stamp each refuse a tree whose fence is erased, under the fence row's lock for their transaction (`FOR SHARE`, ADR-0037),
-   whoever writes them (review 0.1.4 I-3): nothing of an erased root comes back.
+   tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → without a
+   business key, the thread → `rootQueue.enqueue` (the commit point and the deduplication) → with a key, the thread → the root's
+   `queued` record, written by `(tenantId, runId)` at most once (`appendIfRunAbsent`: whoever of the ingress and a fast worker comes
+   first writes it, nobody moves `running` back to `queued`) → the build stamp → wake the workers. A crash anywhere past the commit
+   leaves a row a worker repairs: it creates the thread and the record itself. Two rules cover every failure (#1609): *nobody is
+   answered a root whose thread does not exist* (no cancel could reach it, another owner could take its thread id), and *a committed
+   row is never withdrawn by the `enqueue` that wrote it* (a replay may have been answered it, a worker may have claimed it).
+
+   | What happens | Without a key | With a key |
+   | --- | --- | --- |
+   | The thread fails | before the row: refused, nothing queued, a retry queues the one root | after the row: refused, the row stays; a retry or a replay writes the thread and answers that row, or is refused as this one |
+   | The save is refused by the store | refused, files deleted | the same |
+   | The save's answer is lost | the same row saved again: `replayed` under its own id is this root, answered as accepted | the same |
+   | The answer is lost twice | refused with the unknown outcome, files kept, the tree marked cancelled: a worker that finds the row ends it before its first step | refused, files kept, no mark (a replay may hold the root): a retry under the key replays it or queues it |
+   | The record, the stamp or the wake-up fails | answered, logged; the worker writes the record | the same |
+   | A worker claimed the row meanwhile | answered; both write the record by `appendIfRunAbsent` | the same |
+   | A replay comes meanwhile | cannot | answered the same root, its thread written first when there is no record |
+   | The tree was erased before the row | refused: `ExecutionError.Erased` | the same |
+   | The tree was erased after the row | refused; the erasure removed the row and what was written | the same; a replay is refused as erased |
+
+   The thread (`createThread` with `rootExecutionId`), the record and the build stamp each refuse a tree whose fence is erased, under
+   the fence row's lock for their transaction (ADR-0037), whoever writes them: nothing of an erased root comes back.
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array
    `[tenantId, executionId, ownerId, threadId, workflow, start]`: a row moved to another owner, thread or workflow does not open. With
@@ -91,8 +103,9 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 
 - Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
   (#1628); `createThread` with `NewThread.rootExecutionId`, `appendIfRunAbsent` and `BuildStore.stampExecution` refuse an erased tree
-  (`ExecutionError.Erased`) holding the fence row's lock (`FOR SHARE` in SQL, a fence-document write on MongoDB) for the write's
-  transaction — three late writers of the erasure contract —, and `withdrawQueuedByExecutionId` takes `{ forgetKey }`.
+  (`ExecutionError.Erased`), as `RootExecutionQueueRepository.enqueue` does: first in the transaction, the fence row seeded when
+  absent, locked by its key alone (`FOR SHARE` in SQL, an upsert of the fence document on MongoDB), then its `erased_at` tested. A
+  root saved again under its own id is `replayed` with its row.
 - SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are online-safe
   for an `N-1` instance (ADR-0044).
 - A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.
@@ -101,6 +114,10 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 
 ## Rejected
 
+- *Withdrawing the row when the thread or the record fails* (#1609): a replay may have been answered it, and a withdrawal whose own
+  answer is lost says neither that the root is gone nor that it runs.
+- *The thread before the row for a keyed call too*: every replay, conflict and refusal as erased would leave an empty thread that
+  names the owner.
 - *The queue in `@ClusterStorage`*: a restart of the cluster store would lose acknowledged roots.
 - *`Ingress` takes a short lease to run `cancel` or `unpause` itself*: it would run an undo or a step in a process that has no CPU outside a
   request.

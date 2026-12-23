@@ -15,6 +15,7 @@ import { Compression } from "../../src/storage/zlib-codecs.js";
 import { bytes, kilobytes } from "../../src/units/index.js";
 
 vi.mock("../../src/app/queued-record.js", () => ({
+  ensuredThread: vi.fn(() => Promise.resolve()),
   queuedTurnOf: vi.fn((_deps: unknown, root: { input: unknown }) =>
     Promise.resolve({ runId: "r-1", task: JSON.stringify(root.input) }),
   ),
@@ -39,8 +40,7 @@ const rowOf = (payload: string | null): QueuedRootExecution => ({
 const depsOf = (codec: PayloadCodec | undefined) => {
   const turns = {
     findByTenantIdAndRunId: vi.fn(() => Promise.resolve(undefined)),
-    createThread: vi.fn(() => Promise.resolve("th-1")),
-    appendIfRunAbsent: vi.fn((..._call: unknown[]) => Promise.resolve(undefined)),
+    appendIfRunAbsent: vi.fn((..._call: unknown[]) => Promise.resolve({ isNew: true })),
   };
   return { turns, deps: { turns, config: { name: "wf" }, steering: { seal: undefined, codec } } };
 };

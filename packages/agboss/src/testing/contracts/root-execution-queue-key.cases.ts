@@ -5,7 +5,7 @@ import { ErasureKind, type ErasureTarget } from "../../infrastructure/execution-
 import { hours, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { queuedRoot as root } from "./queued-root.js";
-import { rootQueueForgetCases } from "./root-execution-queue-forget.cases.js";
+import { rootQueueResendCases } from "./root-execution-queue-resend.cases.js";
 
 /** A root under business key digest `key` with fingerprint `print`, living until `until`. */
 const keyed = (id: string, key: string, print: string, until: Date | null) =>
@@ -213,8 +213,8 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
   },
 ];
 
-/** The key cases, and a key forgotten by a withdrawal (#1609). */
+/** The key cases, and a root saved again under its own id (#1609). */
 export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
   ...ROOT_QUEUE_KEY_CASES,
-  ...rootQueueForgetCases(),
+  ...rootQueueResendCases(),
 ];

@@ -159,10 +159,9 @@ export interface BuildStore {
   /**
    * A build takes an execution: written on the first stamp as started and latest, then as latest while the rank is not lower.
    * It throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(tenantId, rootExecutionId)` has
-   * `erased_at` (#1609): the check takes the ADR-0037 lock on the tree's fence row for the length of the write's transaction —
-   * `SELECT erased_at … FOR SHARE` on a SQL database, a write that touches the fence document on MongoDB (a concurrent erasure
-   * then raises a `WriteConflict`) —, so `markErased` waits for the write or the write sees its mark: a plain read followed by
-   * the insert under READ COMMITTED is not enough (the erasure can mark the tree and delete its rows between the two).
+   * `erased_at` (#1609): the first thing its transaction does is seed the tree's fence row when it is absent, lock it by its
+   * key alone (`FOR SHARE`; on MongoDB an upsert that touches it, run again on a `WriteConflict`), then test `erased_at` in the
+   * row returned, as `ExecutionRecordRepository.createThread` says.
    */
   readonly stampExecution: (stamp: BuildStamp) => Promise<StampOutcome>;
   readonly executionBuild: (

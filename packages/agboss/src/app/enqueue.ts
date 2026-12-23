@@ -1,12 +1,14 @@
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import type { NewTurn } from "../turns/index.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
 import { erasedFencedOf } from "./cancel-fenced.js";
 import { checkedRequest, requestOf } from "./enqueue-checks.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
-import { droppedBlobs, recordedRoot } from "./enqueue-recorded.js";
+import { droppedBlobs, isKeyed, recordedRoot, savedRow } from "./enqueue-recorded.js";
 import { openedRoot, type OpenedRoot } from "./enqueue-row.js";
 import type { EnqueuedExecution, EnqueueOptions } from "./enqueue-types.js";
+import { ensuredThread, queuedTurnOf } from "./queued-record.js";
 import type { WorkflowApp } from "./workflow-app.js";
 
 /**
@@ -16,18 +18,19 @@ import type { WorkflowApp } from "./workflow-app.js";
  *      tenant, owner or thread refuses it here (`ErasureInProgressError`), before anything is written;
  *   2. offload the inline files over the cap under `fileOwnerId = executionId`: the queue row holds only compact refs, and a
  *      worker that claims it a millisecond later finds the bytes;
- *   3. `rootQueue.enqueue` — the commit and deduplication point: a replay answers the first root (`deduplicated: true`), a
+ *   3. without a business key, the thread: a failure refuses the call with nothing queued, so the caller's retry queues the
+ *      one root;
+ *   4. `rootQueue.enqueue` — the commit and deduplication point: a replay answers the first root (`deduplicated: true`), a
  *      business key with other input is `IdempotencyError.KeyConflict`, an erased tree is refused; the blobs of a root that
- *      was not queued are deleted (best effort);
- *   4. the thread and the root's `queued` record, idempotently by `(tenantId, runId = executionId)` — a worker that claimed the
- *      row first wrote it already, and a late ingress never writes a second one or moves `running` / `answered` back; each
- *      write refuses a tree an erasure finished meanwhile (`ExecutionError.Erased`: the root never runs, and nothing of it
- *      comes back);
- *   5. wake the workers.
- * Past step 3 the root runs unless it is withdrawn: a failure of the thread or the record withdraws it (atomically against a
- * claim, its key forgotten) and refuses the call — nobody is answered a root whose thread is not there to cancel it by —; only a
- * root a worker claimed first (or whose withdrawal failed too) is answered, its worker writing the thread and the record. A
- * failure of the stamp or the wake-up is logged (`enqueue-recorded.ts`).
+ *      was not queued are deleted (best effort); a lost answer is asked again (`savedRow`);
+ *   5. with a business key, the thread, by whoever is about to be answered the root, the first call or a replay (a refused call
+ *      leaves no thread behind): a failure rejects and the root stays — a retry under the key replays it, never a second one;
+ *   6. the root's `queued` record, idempotently by `(tenantId, runId = executionId)` — a worker that claimed the row first wrote
+ *      it already, and a late ingress never writes a second one or moves `running` / `answered` back —, the build stamp, the
+ *      wake-up of the workers: a failure is logged, the worker writes what is missing.
+ * So nobody is answered a root whose thread is not there to cancel it by, and past step 4 the root is never withdrawn by its own
+ * enqueue. Each write refuses a tree an erasure finished meanwhile (`ExecutionError.Erased`): the root never runs, and nothing
+ * of it comes back.
  */
 
 /** The root `enqueue` answers for a row the queue holds. */
@@ -47,23 +50,26 @@ const answerOf = (
 });
 
 /**
- * A replayed root's status as it is now: its record's — the row keeps the end of the first pass only (a root that rested
- * `paused` and was answered since is `answered`) —, else the row's while no record was written yet.
+ * A replayed root answered with its status as it is now: its record's — the row keeps the end of the first pass only (a root
+ * that rested `paused` and was answered since is `answered`) —, else the row's while no record was written yet. A root still to
+ * run with no record may have no thread either (its first call failed, or died, before it): written here, before the answer.
  */
-async function statusNowOf(
+async function replayedAnswer(
   parts: EnqueueParts,
   row: OpenedRoot["row"],
-): Promise<ExecutionRecordStatus> {
+): Promise<EnqueuedExecution> {
+  const { Queued, Running } = ExecutionRecordStatus;
   const record = await parts.deps.turns.findByTenantIdAndRunId(row.tenantId, row.executionId);
-  return (
-    Object.values(ExecutionRecordStatus).find((known) => known === record?.status) ?? row.status
-  );
+  if (record === undefined && (row.status === Queued || row.status === Running))
+    await ensuredThread(parts.deps, row);
+  const status = Object.values(ExecutionRecordStatus).find((known) => known === record?.status);
+  return answerOf(row, true, status);
 }
 
 /** What a queue that did not take the root answers: the first root of a replayed key, or the refusal. */
 async function refusedAnswer(
   parts: EnqueueParts,
-  outcome: Exclude<EnqueueRootOutcome, { readonly kind: "enqueued" }>,
+  outcome: EnqueueRootOutcome,
   root: OpenedRoot,
   call: EnqueueOptions,
 ): Promise<EnqueuedExecution> {
@@ -74,7 +80,7 @@ async function refusedAnswer(
       row.ownerId === root.ownerId &&
       (call.threadId === undefined || row.threadId === call.threadId);
     if (!isSameAsker) throw businessKeyConflict({ effect: "app.enqueue" });
-    return answerOf(row, true, await statusNowOf(parts, row));
+    return replayedAnswer(parts, row);
   }
   if (outcome.kind === "conflict") throw businessKeyConflict({ effect: "app.enqueue" });
   throw erasedFencedOf({
@@ -87,6 +93,25 @@ async function refusedAnswer(
   });
 }
 
+/** The root's `queued` record as it will be written and, without a business key, its thread; a failure leaves no blob. */
+async function readied(parts: EnqueueParts, root: OpenedRoot): Promise<NewTurn> {
+  try {
+    const record = await queuedTurnOf(parts.deps, root);
+    if (!isKeyed(root)) await ensuredThread(parts.deps, root);
+    return record;
+  } catch (error) {
+    await droppedBlobs(parts, root);
+    throw error;
+  }
+}
+
+/** The row the queue holds for this very root: saved now, or by a save of it whose answer was lost. */
+const ownRowOf = (outcome: EnqueueRootOutcome, root: OpenedRoot): OpenedRoot["row"] | undefined => {
+  if (outcome.kind === "enqueued") return outcome.row;
+  if (outcome.kind !== "replayed") return undefined;
+  return outcome.row.executionId === root.executionId ? outcome.row : undefined;
+};
+
 /** `app.enqueue` of one workflow. */
 export const enqueueOf =
   (parts: EnqueueParts): WorkflowApp["enqueue"] =>
@@ -95,14 +120,14 @@ export const enqueueOf =
     const requested = requestOf(call);
     const checked = await parts.admit(requested, () => checkedRequest(parts, start, input, call));
     const root = await openedRoot(parts, call, checked, requested);
-    const outcome = await parts.rootQueue.enqueue(root.row).catch(async (error: unknown) => {
-      await droppedBlobs(parts, root);
-      throw error;
-    });
-    if (outcome.kind !== "enqueued") {
+    const record = await readied(parts, root);
+    const outcome = await savedRow(parts, root);
+    const row = ownRowOf(outcome, root);
+    if (row === undefined) {
       await droppedBlobs(parts, root);
       return refusedAnswer(parts, outcome, root, call);
     }
-    await recordedRoot(parts, root);
-    return answerOf(outcome.row, false);
+    if (isKeyed(root)) await ensuredThread(parts.deps, root);
+    await recordedRoot(parts, root, record);
+    return answerOf(row, false);
   };

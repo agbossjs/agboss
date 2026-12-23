@@ -122,8 +122,8 @@ describe("#1614 AC3: A2A task intake on an Ingress instance", () => {
   );
 
   roles(
-    "review B1, F1: a thread write failing after the root was queued withdraws it: the task is FAILED and nothing ever runs it",
-    // no model is scripted: a turn of the withdrawn root would fail the test
+    "review B1, F1: a thread write that fails queues no root: the task is FAILED and nothing ever runs it",
+    // no model is scripted: a turn of a root queued anyway would fail the test
     async ({ apps, clock }) => {
       const { ingress, worker } = instancesOf(apps);
       const url = await serverOf(ingress);
