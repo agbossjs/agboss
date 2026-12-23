@@ -48,9 +48,13 @@ const IDENTITY_TRIES = 3;
 /** Of the events waiting for a recorder, how many are kept: more are dropped, not held for ever. */
 export const BUFFER_LIMIT = 2000;
 
+const keyOf = (tree: RecordedTree): string => `${tree.tenantId}\u0000${tree.rootExecutionId}`;
+
 export class StreamRecording {
   readonly #recorders = new Map<string, Promise<StreamRecorder>>();
   readonly #isReported = new Set<string>();
+  /** The executions of a tree that run on this instance now (#1613): its recorder is let go when the last of them leaves. */
+  readonly #active = new Map<string, Set<string>>();
 
   constructor(private readonly parts: StreamRecordingParts) {}
 
@@ -64,7 +68,7 @@ export class StreamRecording {
    * events are not written (the recorder is asked for again with the next one), and it is told once per tree (`stream.persist-failed`).
    */
   recorderOf(tree: RecordedTree): Promise<StreamRecorder> {
-    const key = `${tree.tenantId}\u0000${tree.rootExecutionId}`;
+    const key = keyOf(tree);
     const found = this.#recorders.get(key);
     if (found !== undefined) return found;
     const made = this.#made(tree).catch((error: unknown) => {
@@ -119,9 +123,28 @@ export class StreamRecording {
     );
   }
 
+  /** An execution of the tree runs on this instance: until it leaves, another one's leaving does not let the recorder go. */
+  began(tree: RecordedTree, executionId: string): void {
+    const key = keyOf(tree);
+    const active = this.#active.get(key) ?? new Set<string>();
+    active.add(executionId);
+    this.#active.set(key, active);
+  }
+
+  /**
+   * An execution of the tree stopped on this instance (paused, ended, failed, handed over): the recorder is let go with the
+   * tree's root, or with the last of its executions here — a child on a worker, whose root ends elsewhere, never leaves one behind.
+   */
+  async left(tree: RecordedTree, executionId: string, isRoot: boolean): Promise<void> {
+    const active = this.#active.get(keyOf(tree));
+    active?.delete(executionId);
+    if (isRoot || active === undefined || active.size === 0) await this.closed(tree);
+  }
+
   /** The tree's events written and the recorder let go: a paused or ended tree keeps no recorder in memory. */
   async closed(tree: RecordedTree): Promise<void> {
-    const key = `${tree.tenantId}\u0000${tree.rootExecutionId}`;
+    const key = keyOf(tree);
+    this.#active.delete(key);
     const recorder = await this.#recorders.get(key)?.catch(() => undefined);
     this.#recorders.delete(key);
     await recorder?.flush();
