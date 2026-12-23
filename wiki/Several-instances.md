@@ -729,6 +729,13 @@ same on every attempt, replay and holder.
   `lookup.idempotencyKey`, which is not personal data. A step with no mask while the application
   lists PII policies is refused before anything is stored (`OutboundCallError.Unmasked`,
   `outbound-call.unmasked`); a failure's text is stored `[redacted]` there.
+- **Sealed at rest** (#1763). A policy masks by pattern; a DTO's `sensitive` field — an A2A peer's contract's among them — may
+  hold what no pattern finds. With `@DatabaseStorage({ piiSecret })` the stored `request` and `result` are sealed whole
+  (AES-256-GCM, bound to the call's tenant, tree and name; the text columns stay as they are, no migration). The framework
+  opens them for a replay and a `reconcile`; a kept record, `app.outboundCallsOf` and `app.pendingOutboundCallsOf` show
+  the workflow's and its peers' sensitive fields as placeholders, then mask by the workflow's policies. A call recorded in
+  plain JSON by an earlier version is read as it is. A sealed call that neither `piiSecret` nor `previousPiiSecret` opens is
+  refused (`checkpoint.unseal-failed`), never sent again or replayed: restore the key.
 - **Limits:** the call's `maxPayloadSize` (default `kilobytes(64)`), `timeout` (required, at most 24 hours: one attempt, from its start) and `ttl` (required) — a stored request or
   result above `maxPayloadSize` is `OutboundCallError.PayloadTooLarge`
   (`outbound-call.payload-too-large`): a request is neither recorded nor sent; a result leaves the

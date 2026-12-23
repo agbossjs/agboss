@@ -7,6 +7,7 @@ import { piiRuntimeOf, type PiiRuntime } from "../pii/runtime.js";
 import type { ModelDetection } from "../pii/runtime-policy.js";
 import { resolveListed } from "./application-container.js";
 import { applicationPseudonymKeysOf, type ApplicationKeySource } from "../pii/application-key.js";
+import { recordDtosOf } from "../pii/record-dtos.js";
 import { policiesTokenizing, tokenizeFieldsOf } from "../pii/tokenize-use.js";
 import type { DtoClass } from "../dto/types.js";
 import { toolDtosOf } from "./start-log.js";
@@ -32,12 +33,12 @@ export interface ApplicationPiiKey {
   readonly summaryRoot?: string;
 }
 
-/** The DTOs that may carry a `sensitive` field: the contexts, the workflows' paths and the tools'. */
+/** The DTOs that may carry a `sensitive` field: the contexts, the workflows' paths and their A2A peers' contracts (#1763), the tools'. */
 export const piiDtosOf = (assembled: AssembledApplication): readonly DtoClass[] => [
   assembled.tenantContext,
   assembled.executionContext,
   ...assembled.workflows.flatMap((workflow) => [
-    ...workflow.graph.dtos.values(),
+    ...recordDtosOf(workflow.graph).values(),
     ...toolDtosOf(workflow),
   ]),
 ];

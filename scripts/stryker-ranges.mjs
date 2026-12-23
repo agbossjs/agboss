@@ -18,7 +18,8 @@ export function filesPiiShard() {
       "src/pii/{final-output-mask,observed-value}.ts",
       "src/app/history-finish.ts",
       // #1401: a checkpoint sealed at rest under the piiSecret, and its infrastructure (the rule `pii-secret-rule.ts` is reviewed as not sharded)
-      "src/{app/sealed-checkpointer,application/sealed-infrastructure}.ts",
+      // #1763: an outbound call's request and result sealed at rest, and what a record and an operator's read show of them
+      "src/{app/{sealed-checkpointer,sealed-outbound-calls,outbound-call-masks},application/sealed-infrastructure}.ts",
     ],
   };
 }

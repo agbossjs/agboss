@@ -43,15 +43,12 @@ function childNamed(parent: TreeDeps, name: string): TreeDeps | undefined {
   return undefined;
 }
 
-/** Every workflow's mask of the tree below `deps`, each once. */
-function treeMasksOf(deps: TreeDeps): readonly ObservabilityMask[] {
-  const masks: ObservabilityMask[] = [];
+/** Every workflow's deps of the tree below `deps`, itself first, each way once. */
+export function treeDepsOf(deps: TreeDeps): readonly TreeDeps[] {
   const seen = new Set<TreeDeps>();
   const visit = (at: TreeDeps): void => {
     if (seen.has(at)) return;
     seen.add(at);
-    // no policies: still no file bytes (#899 §0)
-    masks.push(at.pii?.observability ?? NO_OBSERVABILITY_MASK);
     for (const node of at.graph.nodes.values()) {
       if (node.kind !== ComponentKind.Workflow || node.component === at.graph.type) continue;
       const child = at.childDepsOf?.(node.component);
@@ -59,8 +56,12 @@ function treeMasksOf(deps: TreeDeps): readonly ObservabilityMask[] {
     }
   };
   visit(deps);
-  return masks;
+  return [...seen];
 }
+
+/** Every workflow's mask of the tree below `deps`, each once; no policies: still no file bytes (#899 §0). */
+const treeMasksOf = (deps: TreeDeps): readonly ObservabilityMask[] =>
+  treeDepsOf(deps).map((at) => at.pii?.observability ?? NO_OBSERVABILITY_MASK);
 
 /** Masks applied one after another: the union of what each masks (fail closed). */
 const allOf = (masks: readonly ObservabilityMask[]): ObservabilityMask => ({
@@ -174,22 +175,8 @@ export async function maskedTreeRecordOf<T extends TreeRecord>(
 }
 
 /** Every workflow's deps of the tree below `deps` with a node `nodeId`, each way once. */
-function withNode(deps: TreeDeps, nodeId: string): readonly TreeDeps[] {
-  const found: TreeDeps[] = [];
-  const seen = new Set<TreeDeps>();
-  const visit = (at: TreeDeps): void => {
-    if (seen.has(at)) return;
-    seen.add(at);
-    if (at.graph.nodes.has(nodeId)) found.push(at);
-    for (const node of at.graph.nodes.values()) {
-      if (node.kind !== ComponentKind.Workflow || node.component === at.graph.type) continue;
-      const child = at.childDepsOf?.(node.component);
-      if (child !== undefined) visit(child);
-    }
-  };
-  visit(deps);
-  return found;
-}
+const withNode = (deps: TreeDeps, nodeId: string): readonly TreeDeps[] =>
+  treeDepsOf(deps).filter((at) => at.graph.nodes.has(nodeId));
 
 /**
  * The pending pauses as the root's pause event shows them: a child's (its `childExecutionId`) also

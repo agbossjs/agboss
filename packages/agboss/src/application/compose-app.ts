@@ -182,7 +182,7 @@ export function composeApp(
     ...threadCallsOf(ofThread, settled),
     close: async (options) => stop.close(options),
     flushLogs: async () => surface.logs?.flush(),
-    ...instanceReadsOf(surface),
+    ...instanceReadsOf(surface, workflows),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
     ...feedbackCallOf({ history: surface.executionHistory, workflows }),
     ...operatorCallsOf(surface, ofThread, ofPause, () => app),

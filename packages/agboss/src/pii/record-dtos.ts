@@ -41,6 +41,15 @@ const SIDES: Readonly<Record<CallSide, (peer: PeerContract) => readonly (DtoClas
 const sidesOf = (peer: PeerContract, side: CallSide): readonly DtoClass[] =>
   SIDES[side](peer).filter((dto) => dto !== undefined);
 
+/** The DTOs of `agent`'s own contracts for one side of a call, that side's first (#1763); none for an agent no contract names. */
+export const ownDtosOf = (graph: Graph, agent: string, side: CallSide): readonly DtoClass[] => [
+  ...new Set(
+    (peers.get(graph) ?? [])
+      .filter((peer) => peer.agent === agent)
+      .flatMap((peer) => sidesOf(peer, side)),
+  ),
+];
+
 /** The DTOs a record of `graph`'s runs is masked by: its paths' first, then every peer contract's — each class once, by identity. */
 export function recordDtosOf(graph: Graph): ReadonlyMap<string, DtoClass> {
   const known = merged.get(graph);

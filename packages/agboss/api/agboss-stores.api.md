@@ -2984,6 +2984,7 @@ export enum PiiKeyPurpose {
     FileCache = "agboss/files/cache-key/v2",
     KeyId = "agboss/pii/key-id/v2",
     MaskCache = "agboss/pii/mask-cache/v2",
+    OutboundCallSeal = "agboss/pii/outbound-call-seal/v1",
     PolicyHash = "agboss/pii/policy-hash/v2",
     Pseudonym = "agboss/pii/pseudonym/v2",
     RootQueueSeal = "agboss/pii/root-queue-seal/v1",
