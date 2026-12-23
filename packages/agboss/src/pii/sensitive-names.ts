@@ -90,31 +90,64 @@ const MAX_NESTED_TEXTS = 8;
 /** Whether `text` is written as JSON of an object, a list or a text. */
 const isDataLike = (text: string): boolean => /^\s*["[{]/u.test(text);
 
-/** `text` with its `\u0063` escapes, however many backslashes each has, as the letters they are: one pass. */
-const unescaped = (text: string): string =>
-  // a match starts a run of backslashes: a long run is read once
-  text.replace(/(?<!\\)\\+u([\da-f]{4})/giu, (_, code: string) =>
-    String.fromCharCode(parseInt(code, 16)),
-  );
-
-/** An escape that one pass leaves: an escaped escape, or one JSON does not have. */
-const ESCAPE_LEFT = /\\(?:u\{|u[\da-f]{4}|x[\da-f]{2})/iu;
-
-/** Whether nothing can be told of `text`: too long, too deep, or with escapes left. No name is looked for in it. */
-const isUntold = (text: string, depth: number): boolean =>
-  text.length > MAX_TEXT_LENGTH ||
-  (depth >= MAX_NESTED_TEXTS && isDataLike(text)) ||
-  ESCAPE_LEFT.test(unescaped(text));
-
-/** Whether one of `names` occurs in `text`: as a key, in a sentence or inside another word. */
-function namesOne(names: SensitiveNames, text: string): boolean {
-  const plain = nameKeyOf(unescaped(text));
-  return [...names.keys()].some((name) => plain.includes(name));
-}
-
 /** The object, list or text that `text` is the JSON of, as a whole. */
 const dataIn = (text: string): { readonly value: unknown } | undefined =>
   isDataLike(text) ? parsedJson(text) : undefined;
+
+/** How many keys `value` has, at every depth. */
+function keysIn(value: unknown): number {
+  if (typeof value !== "object" || value === null) return 0;
+  const items: readonly unknown[] = Object.values(value);
+  const own = Array.isArray(value) ? 0 : items.length;
+  return items.reduce<number>((sum, item) => sum + keysIn(item), own);
+}
+
+/** Whether parsing the JSON `text` to `value` dropped a key given twice, whose first value no walk over `value` sees. */
+function hasDroppedKey(text: string, value: unknown): boolean {
+  // each text of the JSON in turn, a key with the colon after it
+  const texts = text.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"(\s*:)?/gu);
+  return [...texts].filter(([, colon]) => colon !== undefined).length !== keysIn(value);
+}
+
+/**
+ * What a text that is no JSON is not read with, judged as it is written: an escape whose backslash is escaped, the
+ * escapes of other languages (`\u{63}`, `\U00000063`), and one that writes a character an escape or a common name is made of.
+ */
+const isEscapedTwice = (text: string): boolean =>
+  /\\\\(?:u[\da-f]{4}|x[\da-f]{2})|\\u\{|\\U[\dA-F]{8}/iu.test(text);
+const ESCAPE = /\\(?:u([\da-f]{4})|x([\da-f]{2}))/giu;
+const charOf = (long: string | undefined, short: string | undefined): string =>
+  String.fromCharCode(parseInt(long ?? short ?? "", 16));
+
+/**
+ * Whether a text that is no JSON may have one of `names` in it: as a key, in a sentence or inside another word.
+ *
+ * One pass of decoding is enough: an escape is a backslash, `u` or `x`, hexadecimal digits and, in some languages, a brace. A
+ * text where an escape writes any of these, or has an escaped backslash, is given up before anything is decoded, so what
+ * the pass decodes is no part of another escape and leaves none.
+ */
+function mayName(names: SensitiveNames, text: string): boolean {
+  if (isEscapedTwice(text)) return true;
+  const written = [...text.matchAll(ESCAPE)].map(([, long, short]) => charOf(long, short));
+  if (written.some((char) => /[\w\\{}-]/u.test(char))) return true;
+  const plain = nameKeyOf(
+    text.replace(ESCAPE, (_, long?: string, short?: string) => charOf(long, short)),
+  );
+  return [...names.keys()].some((name) => plain.includes(name));
+}
+
+/** What a text is: data, read; `true` when it may hold a sensitive field and is not read; `false` when it holds none. */
+function readText(
+  names: SensitiveNames,
+  text: string,
+  depth: number,
+): { readonly value: unknown } | boolean {
+  if (text.length > MAX_TEXT_LENGTH || (depth >= MAX_NESTED_TEXTS && isDataLike(text))) return true;
+  return dataIn(text) ?? mayName(names, text);
+}
+
+/** Whether a key is itself written in escapes once its text is read: it may be any name. */
+const isEscapedKey = (key: string): boolean => /\\[ux]/iu.test(key);
 
 /** A field that is no `sensitive` one but is kept as its summary (#1689), given its value with the sensitive fields below hidden. */
 export type SummaryOf = (name: string) => ((shown: unknown) => unknown) | undefined;
@@ -138,6 +171,7 @@ function hiddenField(walk: NamesWalk, name: string, item: unknown): unknown {
       fieldLabelOf(name),
       typeof item === "string" ? item : JSON.stringify(item),
     );
+  if (isEscapedKey(name)) return HIDDEN_TEXT;
   const summary = walk.summaryOf(nameKeyOf(name));
   // a summary tells nothing of a value a mask hides: it is made of what the display mask leaves
   return summary === undefined
@@ -146,13 +180,12 @@ function hiddenField(walk: NamesWalk, name: string, item: unknown): unknown {
 }
 
 function hiddenText(walk: NamesWalk, text: string): string {
-  if (isUntold(text, walk.depth)) return walk.names.size === 0 ? text : HIDDEN_TEXT;
-  const isNamed = namesOne(walk.names, text);
-  const data = dataIn(text);
-  if (data === undefined) return isNamed ? HIDDEN_TEXT : text;
-  const shown = JSON.stringify(hiddenIn({ ...walk, depth: walk.depth + 1 }, data.value));
-  // written again when a name is in it: of a key given twice parsing keeps the last, and the text holds both
-  return isNamed || shown !== JSON.stringify(data.value) ? shown : text;
+  const read = readText(walk.names, text, walk.depth);
+  if (typeof read === "boolean") return read ? HIDDEN_TEXT : text;
+  const shown = JSON.stringify(hiddenIn({ ...walk, depth: walk.depth + 1 }, read.value));
+  // a text the walk changes nothing in keeps its own spelling, but not a value that parsing dropped
+  const isWhole = shown === JSON.stringify(read.value) && !hasDroppedKey(text, read.value);
+  return isWhole ? text : shown;
 }
 
 function hiddenIn(walk: NamesWalk, value: unknown): unknown {
@@ -178,12 +211,15 @@ export const hiddenByName = (
   value: unknown,
   mask: FieldMask,
   summaryOf: SummaryOf = NO_SUMMARY,
-): unknown => hiddenIn({ names, mask, summaryOf, depth: 0 }, value);
+): unknown =>
+  names.size === 0 && summaryOf === NO_SUMMARY
+    ? value
+    : hiddenIn({ names, mask, summaryOf, depth: 0 }, value);
 
 function textHoldsNamed(names: SensitiveNames, text: string, depth: number): boolean {
-  if (isUntold(text, depth) || namesOne(names, text)) return true;
-  const data = dataIn(text);
-  return data !== undefined && isNamedIn(names, data.value, depth + 1);
+  const read = readText(names, text, depth);
+  if (typeof read === "boolean") return read;
+  return hasDroppedKey(text, read.value) || isNamedIn(names, read.value, depth + 1);
 }
 
 function isNamedIn(names: SensitiveNames, value: unknown, depth: number): boolean {
@@ -194,7 +230,7 @@ function isNamedIn(names: SensitiveNames, value: unknown, depth: number): boolea
     ([name, item]: [string, unknown]) =>
       item !== null &&
       item !== undefined &&
-      (names.has(nameKeyOf(name)) || isNamedIn(names, item, depth)),
+      (names.has(nameKeyOf(name)) || isEscapedKey(name) || isNamedIn(names, item, depth)),
   );
 }
 

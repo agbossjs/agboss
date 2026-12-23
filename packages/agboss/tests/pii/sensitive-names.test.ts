@@ -2,6 +2,7 @@
  * #1763 — the walk by names against texts written to get past it: a key given twice, a name in another Unicode form, and
  * a text made to be slow to read.
  */
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Text } from "../../src/dto/index.js";
 import { displayMask } from "../../src/dto/redact.js";
@@ -11,6 +12,7 @@ import {
   hiddenByName,
   holdsNamed,
   sensitiveNamesOf,
+  type SensitiveNames,
 } from "../../src/pii/sensitive-names.js";
 
 const CARD = "4111-1111-1111-1111";
@@ -47,44 +49,110 @@ describe("#1763: a JSON text with a key given twice", () => {
   });
 });
 
-describe("#1763: a key whose escapes are escaped", () => {
-  /** `card` as a key with its first letter escaped, the escape's own backslash escaped `times` times over. */
-  const keyOf = (times: number): string => `\\u005c${"u005c".repeat(times - 1)}u0063ard`;
-  /** `text` as the JSON text of a JSON text, `times` times. */
-  const wrapped = (text: string, times: number): string => {
-    let shown = text;
-    for (let time = 0; time < times; time += 1) shown = JSON.stringify(shown);
-    return shown;
-  };
+/** `text` as the JSON text of a JSON text, `times` times. */
+const wrapped = (text: string, times: number): string => {
+  let shown = text;
+  for (let time = 0; time < times; time += 1) shown = JSON.stringify(shown);
+  return shown;
+};
 
-  it.each([1, 2, 3])("%i times: hidden nested, in a duplicate key, cut and in prose", (times) => {
-    const key = keyOf(times);
-    for (const levels of [0, 1, 2, 3])
-      for (const text of [
-        `{"${key}":"${CARD}"}`,
-        `{"a":"{\\"${key}\\":\\"${CARD}\\"}"}`,
-        `{"a":"{\\"${key}\\":\\"${CARD}\\"}","a":null}`,
-        `{"${key}":"${CARD}","${key}":null}`,
-        `{"${key}":"${CARD}`,
-        `Result: {"${key}":"${CARD}"}`,
-      ]) {
-        const value = wrapped(text, levels);
-        expect(hidden(value)).not.toContain(CARD);
-        expect(hidden({ payload: value })).not.toContain(CARD);
-        expect(holdsNamed(names, value)).toBe(true);
-      }
+/** The texts in which `key`, as it is written, names the card's number. */
+function textsWith(key: string): readonly string[] {
+  const own = `{"${key}":"${CARD}"}`;
+  const inner = JSON.stringify(own);
+  return [
+    own,
+    `{"a":${inner}}`,
+    `{"a":${inner},"a":null}`,
+    `{"${key}":"${CARD}","${key}":null}`,
+    own.slice(0, -2),
+    `Result: ${own}`,
+    `Result: ${inner}`,
+    `Result: {"${key}":"${CARD}","${key}":null}`,
+  ];
+}
+
+/** `key` put into the text of a JSON text as it is written: its escapes are read one level further out. */
+const spliced = (key: string): readonly string[] => [
+  `{"a":"{\\"${key}\\":\\"${CARD}\\"}"}`,
+  `{"a":"{\\"${key}\\":\\"${CARD}\\"}","a":null}`,
+];
+
+const expectNowhere = (texts: readonly string[], of: SensitiveNames = names): void => {
+  for (const levels of [0, 1, 2, 3])
+    for (const text of texts) {
+      const value = wrapped(text, levels);
+      expect(hidden(value, of)).not.toContain(CARD);
+      expect(hidden({ payload: value }, of)).not.toContain(CARD);
+      expect(holdsNamed(of, value)).toBe(true);
+    }
+};
+
+const codeOf = (letter: string): string => letter.charCodeAt(0).toString(16).padStart(4, "0");
+
+/** Any spelling of `name`: each round writes some of the characters it is given as escapes, the last round's among them. */
+const spelledArb = (name: string): fc.Arbitrary<string> =>
+  fc
+    .array(fc.array(fc.integer({ min: 0, max: 5 }), { minLength: 40, maxLength: 40 }), {
+      maxLength: 4,
+    })
+    .map((rounds) =>
+      rounds.reduce(
+        (shown, picks) =>
+          Array.from(shown)
+            .map((letter, at) => (picks[at % 40] === 0 ? `\\u${codeOf(letter)}` : letter))
+            .join(""),
+        name,
+      ),
+    );
+
+describe("#1763: a key written in escapes", () => {
+  it.each([
+    ["an escaped backslash", String.raw`\u005cu0063ard`],
+    ["it escaped again", String.raw`\u005cu005cu0063ard`],
+    ["and again", String.raw`\u005cu005cu005cu0063ard`],
+    ["a letter that is a part of the next escape", String.raw`\\\u00750063ard`],
+    ["the same with one backslash", String.raw`\u005c\u00750063ard`],
+    ["a digit that is a part of the next escape", String.raw`\\u\u0030063ard`],
+    ["JavaScript's", String.raw`\\u{63}ard`],
+    ["a byte", String.raw`\\x63ard`],
+    ["Python's", String.raw`\\U00000063ard`],
+  ])("%s: hidden nested, in a duplicate key, cut and in prose", (_, key) => {
+    expectNowhere([...textsWith(key), ...spliced(key)]);
   });
 
-  it.each(["\\x63ard", "\\u{63}ard"])("written %s: hidden", (key) => {
-    expect(hidden(`${key}: ${CARD}`)).not.toContain(CARD);
-  });
+  it.each([String.raw`\x63ard`, String.raw`\u{63}ard`, String.raw`\U00000063ard`])(
+    "%s in prose: hidden",
+    (key) => {
+      expect(hidden(`${key}: ${CARD}`)).not.toContain(CARD);
+    },
+  );
+
+  it.each(["card", "card-no", "card_2", "номер", "$card"])(
+    "%s in any nesting of escapes: hidden nested, in a duplicate key, cut and in prose",
+    (name) => {
+      const of: SensitiveNames = new Map([[name, PiiAction.mask()]]);
+      fc.assert(
+        fc.property(spelledArb(name), (key) => {
+          expectNowhere(textsWith(key), of);
+        }),
+        { numRuns: 300 },
+      );
+    },
+  );
 
   it.each([
-    ["non-ASCII text escaped once", String.raw`{"note":"\u043f\u0440\u0438\u0432\u0435\u0442"}`],
+    ["non-ASCII text escaped once", String.raw`{"note":"\u043f\u0440\u0438"}`],
     ["the same inside a JSON text", String.raw`"{\"note\":\"\\u043f\\u0440\"}"`],
-    ["a path with \\u and \\x", String.raw`C:\users\xampp`],
-  ])("%s stays as it is written", (_, text) => {
+    ["the same twice inside", wrapped(String.raw`{"note":"\u05d0"}`, 2)],
+    ["quotes escaped for HTML", String.raw`{"note":"it\u0027s \u0022ok\u0022 \u003c"}`],
+    ["the same after a prefix", String.raw`Result: {"note":"it\u0027s \u043f"}`],
+    ["a number past what is exact", '{ "order": 12345678901234567890, "m": 1.0 }'],
+    ["a path with a backslash before u and x", String.raw`C:\users\xampp and C:\\users`],
+    ["a repeated key at two places", '{"a":{"note":1},"b":[{"note":2}]}'],
+  ])("%s stays as it is written, and holds nothing", (_, text) => {
     expect(hiddenByName(names, text, displayMask)).toBe(text);
+    expect(holdsNamed(names, text)).toBe(false);
   });
 });
 
@@ -116,6 +184,8 @@ describe("#1763: a text made to be slow", () => {
     ["runs of backslashes before what is no escape", "\\\\\\u00".repeat(LENGTH / 6)],
     ["white space before no JSON", `${" ".repeat(LENGTH)}x`],
     ["open brackets", "[".repeat(LENGTH)],
+    ["escaped quotes in a JSON text", JSON.stringify('\\"'.repeat(LENGTH / 4))],
+    ["spaces between keys", `{"a"${" ".repeat(LENGTH)}:1}`],
     ["quotes", '"'.repeat(LENGTH)],
   ])("%s: read in linear time", (_, text) => {
     const from = performance.now();
