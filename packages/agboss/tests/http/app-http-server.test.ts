@@ -3,7 +3,7 @@
  * connections stay open for `preStopDrainDelay`, then no new connection and the idle ones closed, the requests in flight and
  * every `settled()` awaited — at most the timeout, then the rest cut —, and last `app.close(options)`.
  */
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { serveAppHttp } from "../../src/http/app-http-server.js";
 import type { RunningAppHttpServer, ServeAppHttpOptions } from "../../src/http/app-http-types.js";
@@ -234,4 +234,29 @@ describe("#1617 AC1: SIGTERM and SIGINT", () => {
 
     expect([listenersOf("SIGTERM"), listenersOf("SIGINT")]).toEqual(before);
   });
+
+  it.each([
+    ["a target with a second slash first", "//livez", 400],
+    ["a target that is no path", "livez", 400],
+    ["a dot segment the URL parser would resolve", "/a/../livez", 400],
+    ["an encoded dot segment", "/%2e%2e/livez", 400],
+    ["a path with a query", "/livez?next=/admin", 200],
+    ["a path whose query holds a path", "/nowhere?/livez", 404],
+  ])(
+    "%s: the route is the literal path before the query (%s is %i)",
+    async (_name, target, status) => {
+      const { server } = await serve();
+
+      const answered = await new Promise<number>((resolve, reject) => {
+        request({ host: "127.0.0.1", port: server.port, path: target }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        })
+          .on("error", reject)
+          .end();
+      });
+
+      expect(answered).toBe(status);
+    },
+  );
 });

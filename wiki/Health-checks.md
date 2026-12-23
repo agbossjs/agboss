@@ -118,7 +118,9 @@ In Kubernetes and the platforms like it — the periods, the thresholds and why 
 frozen pod's takeover: [Deploying on Kubernetes](Deploying-on-Kubernetes).
 
 `@agboss/core/http` serves them with no dependency beyond `node:http` (#1617): `/livez` and
-`/health/live`, `/readyz` and `/health/ready`, the body the report as JSON. Liveness is `503` once the instance
+`/health/live`, `/readyz` and `/health/ready`, the body the verdict as JSON — `status`, `isAlive`, `isBusy`, `isReady`, never a component, a reason or a
+name of a store (a probe may be reached by anyone). `detailedHealthPath: "/internal/health"` serves the whole report, `503` while not ready, on a
+path the host names and keeps to its own network. Liveness is `503` once the instance
 is `Unhealthy`; readiness is `503` when it is not `isReady` — `Unhealthy`, **or busy**: while every step slot
 of `@Application({ maxConcurrentSteps })` is taken `/readyz` answers `503` with `"isBusy": true`, so the load
 balancer sends the next request to another instance (`readyWhenBusy: true` keeps a busy instance in rotation).

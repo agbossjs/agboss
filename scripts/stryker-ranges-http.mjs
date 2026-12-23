@@ -9,6 +9,7 @@ export function httpAdapterShard() {
   return {
     configFile: "vitest.mutation-http-adapter.config.ts",
     mutate: [
+      "src/http/app-fetch-sink.ts",
       "src/http/app-http-{endpoints,fetch-bridge,fetch-handler,handler,paths,probes,routes,server,webhook}.ts",
     ],
   };

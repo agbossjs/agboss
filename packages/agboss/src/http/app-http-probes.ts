@@ -7,13 +7,21 @@ export interface JsonAnswer {
   readonly body: unknown;
 }
 
+/** What a probe tells a caller who may be anyone: the verdict, never a component, a reason or a name. */
+const aggregateOf = (report: HealthReport) => ({
+  status: report.status,
+  isAlive: report.isAlive,
+  isBusy: report.isBusy,
+  isReady: report.isReady,
+});
+
 const OK = 200;
 const UNAVAILABLE = 503;
 
 /** What `/livez` answers: `200` while the instance lives (`status` is not `Unhealthy`), else `503`, with the report. */
 export async function livenessOf<TApp>(app: App<TApp>): Promise<JsonAnswer> {
   const report: HealthReport = await app.checkLiveness();
-  return { status: report.isAlive ? OK : UNAVAILABLE, body: report };
+  return { status: report.isAlive ? OK : UNAVAILABLE, body: aggregateOf(report) };
 }
 
 /**
@@ -38,5 +46,11 @@ export async function readinessOf<TApp>(
     };
   const report = await app.checkReadiness();
   const isReady = options.readyWhenBusy ? report.isAlive : report.isReady;
-  return { status: isReady ? OK : UNAVAILABLE, body: report };
+  return { status: isReady ? OK : UNAVAILABLE, body: aggregateOf(report) };
+}
+
+/** The host's own path (`detailedHealthPath`): ready as `/readyz` is, with the whole report — components and reasons. */
+export async function detailOf<TApp>(app: App<TApp>): Promise<JsonAnswer> {
+  const report = await app.checkReadiness();
+  return { status: report.isReady ? OK : UNAVAILABLE, body: report };
 }

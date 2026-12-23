@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { App } from "../app/types.js";
-import { livenessOf, readinessOf, type JsonAnswer } from "./app-http-probes.js";
+import { detailOf, livenessOf, readinessOf, type JsonAnswer } from "./app-http-probes.js";
 import type { RouteTable } from "./app-http-routes.js";
 import type { AppHttpOptions } from "./app-http-types.js";
 import { serveRawWebhook } from "./app-http-webhook.js";
 
+const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
 const METHOD_NOT_ALLOWED = 405;
 const PROBE_METHODS = new Set(["GET", "HEAD"]);
@@ -23,6 +24,20 @@ function writeJson(res: ServerResponse, answer: JsonAnswer): void {
   res.end(JSON.stringify(answer.body));
 }
 
+/**
+ * The literal path of a request target (before `?`), or `undefined` when it is no path of ours: it does not start with a
+ * single `/`, or the URL parser would resolve it to another one (`/a/../b`, `/%2e%2e/b`, `//host/b`) — a route is matched
+ * on what was sent, never on what a parser makes of it.
+ */
+function literalPathOf(target: string | undefined): string | undefined {
+  const url = target ?? "/";
+  const query = url.indexOf("?");
+  const path = query === -1 ? url : url.slice(0, query);
+  if (!path.startsWith("/") || path.startsWith("//")) return undefined;
+  const hash = path.includes("#");
+  return !hash && new URL(path, "http://adapter").pathname === path ? path : undefined;
+}
+
 /** The request is over: its response closed, finished or destroyed. */
 const answered = (res: ServerResponse): Promise<void> =>
   res.writableFinished || res.destroyed
@@ -32,32 +47,51 @@ const answered = (res: ServerResponse): Promise<void> =>
         res.once("finish", resolve);
       });
 
+/** Serves a probe: `GET` and `HEAD` only, the answer of the probe the path names. */
+async function serveProbe(
+  serving: Serving,
+  kind: "liveness" | "readiness" | "detail",
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const { app, options } = serving;
+  if (!PROBE_METHODS.has(req.method ?? "GET")) {
+    res.writeHead(METHOD_NOT_ALLOWED, { allow: "GET, HEAD" }).end();
+    return;
+  }
+  const readiness = {
+    readyWhenBusy: options.readyWhenBusy ?? false,
+    isDraining: serving.isDraining(),
+  };
+  writeJson(
+    res,
+    kind === "liveness"
+      ? await livenessOf(app)
+      : kind === "detail"
+        ? await detailOf(app)
+        : await readinessOf(app, readiness),
+  );
+}
+
 /** Serves one request: the probe, the webhook or the node handler its path names, or `404`; resolves when it is answered. */
 export async function serveRequest(
   serving: Serving,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const { app, routes, options } = serving;
-  const target = routes.find(new URL(req.url ?? "/", "http://adapter").pathname);
+  const { routes } = serving;
+  const path = literalPathOf(req.url);
+  if (path === undefined) {
+    res.writeHead(BAD_REQUEST).end();
+    return;
+  }
+  const target = routes.find(path);
   if (target === undefined) {
     res.writeHead(NOT_FOUND).end();
     return;
   }
-  if (target.kind === "liveness" || target.kind === "readiness") {
-    if (!PROBE_METHODS.has(req.method ?? "GET")) {
-      res.writeHead(METHOD_NOT_ALLOWED, { allow: "GET, HEAD" }).end();
-      return;
-    }
-    writeJson(
-      res,
-      target.kind === "liveness"
-        ? await livenessOf(app)
-        : await readinessOf(app, {
-            readyWhenBusy: options.readyWhenBusy ?? false,
-            isDraining: serving.isDraining(),
-          }),
-    );
+  if (target.kind === "liveness" || target.kind === "readiness" || target.kind === "detail") {
+    await serveProbe(serving, target.kind, req, res);
     return;
   }
   if (target.kind === "raw")

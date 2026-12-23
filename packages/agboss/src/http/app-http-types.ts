@@ -83,6 +83,11 @@ export interface AppHttpOptions {
   readonly readinessPaths?: readonly string[];
   /** Default `false`: `/readyz` is `503` while the instance is busy (every step slot taken), for the load balancer's backpressure. */
   readonly readyWhenBusy?: boolean;
+  /**
+   * A path that answers (`GET`, `HEAD`) with the whole health report — components, reasons — where the probes answer the verdict
+   * alone (`status`, `isAlive`, `isBusy`, `isReady`). Absent = none: the details are the host's to expose, on a path only it can reach.
+   */
+  readonly detailedHealthPath?: string;
   readonly endpoints?: readonly HttpEndpointMount[];
   readonly webhooks?: readonly HttpWebhookMount[];
   readonly routes?: readonly HttpRouteMount[];

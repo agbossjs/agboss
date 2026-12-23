@@ -32,6 +32,60 @@ describe("#1617 AC1: the probes", () => {
     }
   });
 
+  it("the probes answer the aggregate only: no component, no reason, no name of a build or a store", async () => {
+    const { fake, handler } = adapter();
+    const detailed = {
+      ...reportOf(HealthStatus.Degraded),
+      components: [
+        {
+          name: "PostgresStore",
+          kind: "store",
+          status: HealthStatus.Degraded,
+          reason: "connect ECONNREFUSED 10.0.0.7:5432",
+        },
+      ],
+    };
+    fake.health = { liveness: detailed as never, readiness: detailed as never };
+
+    for (const path of ["/livez", "/health/live", "/readyz", "/health/ready"]) {
+      const text = await (await handler.fetch(get(path))).text();
+      expect(Object.keys(JSON.parse(text) as object).sort()).toEqual([
+        "isAlive",
+        "isBusy",
+        "isReady",
+        "status",
+      ]);
+      expect(text).not.toContain("PostgresStore");
+      expect(text).not.toContain("ECONNREFUSED");
+    }
+  });
+
+  it("the full report is served only on the path the host names, and is not a probe's", async () => {
+    const detailed = {
+      ...reportOf(HealthStatus.Healthy),
+      components: [{ name: "PostgresStore", kind: "store", status: HealthStatus.Healthy }],
+    };
+    const { fake, handler } = adapter({ detailedHealthPath: "/internal/health" });
+    fake.health = { liveness: detailed as never, readiness: detailed as never };
+    const plain = adapter();
+
+    const answer = await handler.fetch(get("/internal/health"));
+    const post = await handler.fetch(get("/internal/health", { method: "POST", body: "x" }));
+
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toMatchObject({ components: [{ name: "PostgresStore" }] });
+    expect(post.status).toBe(405);
+    expect((await plain.handler.fetch(get("/internal/health"))).status).toBe(404);
+  });
+
+  it("the detailed path is 503 while the instance is not ready, and may not take another mount's path", async () => {
+    const { fake, handler } = adapter({ detailedHealthPath: "/internal/health" });
+    fake.health = { ...fake.health, readiness: reportOf(HealthStatus.Unhealthy) };
+
+    expect((await handler.fetch(get("/internal/health"))).status).toBe(503);
+    expect(() => adapter({ detailedHealthPath: "/livez" })).toThrow(ConfigError.Option);
+  });
+
   it("/livez is 503 once the instance is unhealthy (stopping)", async () => {
     const { fake, handler } = adapter();
     fake.health = { ...fake.health, liveness: reportOf(HealthStatus.Unhealthy) };

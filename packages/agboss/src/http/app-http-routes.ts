@@ -17,6 +17,7 @@ export const CONTROL_PLANE_BASE = "/control/v1";
 export type Target =
   | { readonly kind: "liveness" }
   | { readonly kind: "readiness" }
+  | { readonly kind: "detail" }
   | { readonly kind: "node"; readonly handler: NodeHttpHandler }
   | {
       readonly kind: "raw";
@@ -48,6 +49,18 @@ function webhookTargetOf(listener: HttpWebhookListener): Target {
   return { kind: "node", handler: handler as NodeHttpHandler };
 }
 
+const detailEntries = (options: AppHttpOptions): Entry[] =>
+  options.detailedHealthPath === undefined
+    ? []
+    : [
+        {
+          kind: PathKind.Exact,
+          path: options.detailedHealthPath,
+          label: "detailedHealthPath",
+          target: { kind: "detail" },
+        },
+      ];
+
 function entriesOf<TApp>(app: App<TApp>, options: AppHttpOptions): Entry[] {
   const probe = (kind: "liveness" | "readiness", paths: readonly string[], name: string): Entry[] =>
     paths.map((path, at) => ({
@@ -60,6 +73,7 @@ function entriesOf<TApp>(app: App<TApp>, options: AppHttpOptions): Entry[] {
   return [
     ...probe("liveness", options.livenessPaths ?? LIVENESS, "livenessPaths"),
     ...probe("readiness", options.readinessPaths ?? READINESS, "readinessPaths"),
+    ...detailEntries(options),
     ...(options.endpoints ?? []).map((mount, at) => ({
       kind: PathKind.Prefix,
       path: mount.base,

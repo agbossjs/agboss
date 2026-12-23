@@ -187,4 +187,119 @@ describe("#1617 AC1: fetch through a node listener", () => {
 
     expect(reply?.destroyed).toBe(true);
   });
+
+  it("the request's body is pulled as the listener reads it: a listener that reads none pulls a bounded part", async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const source = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulls += 1;
+          controller.enqueue(new Uint8Array(65_536));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const answer = await fetchedThrough(
+      (_req, res) => res.writeHead(200).end("done"),
+      new Request("http://bridge.test/", {
+        method: "POST",
+        body: source,
+        duplex: "half",
+      }),
+    );
+    for (let tick = 0; tick < 20; tick += 1)
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    const pulled = pulls;
+    await answer.body?.cancel();
+    for (let tick = 0; tick < 20; tick += 1)
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(pulled).toBeLessThanOrEqual(3);
+    expect(cancelled).toBe(true);
+  });
+
+  it("a listener that reads the body gets all of it, a pull at a time", async () => {
+    let sent = 0;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        if (sent > 5) controller.close();
+        else controller.enqueue(new Uint8Array(1_000));
+      },
+    });
+    const seen: number[] = [];
+    await fetchedThrough(
+      (req, res) => {
+        void bodyOf(req).then((body) => {
+          seen.push(body.length);
+          res.end("ok");
+        });
+      },
+      new Request("http://bridge.test/", {
+        method: "POST",
+        body: source,
+        duplex: "half",
+      }),
+    );
+
+    expect(seen).toEqual([5_000]);
+  });
+
+  it("a response the caller does not read holds the listener's writes back, and reading releases them", async () => {
+    const chunk = Buffer.alloc(65_536);
+    let writes = 0;
+    let held = false;
+    let finish: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const answer = await fetchedThrough((_req, res) => {
+      res.writeHead(200);
+      const more = (): void => {
+        while (writes < 1_000) {
+          writes += 1;
+          if (!res.write(chunk)) {
+            held = true;
+            res.once("drain", more);
+            return;
+          }
+        }
+        res.end();
+        finish();
+      };
+      more();
+    }, request("/"));
+    for (let tick = 0; tick < 20; tick += 1)
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    const whileUnread = writes;
+
+    const reader = answer.body?.getReader();
+    let total = 0;
+    for (let part = await reader?.read(); part?.done === false; part = await reader?.read())
+      total += (part.value as Uint8Array).length;
+    await ended;
+
+    expect(held).toBe(true);
+    expect(whileUnread).toBeLessThan(20);
+    expect(writes).toBe(1_000);
+    expect(total).toBe(1_000 * 65_536);
+  });
+
+  it("a stream the caller cancels releases a write that was held", async () => {
+    let reply: ServerResponse | undefined;
+    const answer = await fetchedThrough((_req, res) => {
+      reply = res;
+      res.writeHead(200);
+      while (res.write(Buffer.alloc(65_536))) continue;
+    }, request("/"));
+
+    await answer.body?.cancel();
+
+    expect(reply?.destroyed).toBe(true);
+    expect(reply?.writableLength).toBe(0);
+  });
 });

@@ -10,3 +10,5 @@ webhooks of `@Channel`s in both shapes (a node `(req, res)` handler or a raw-bod
 `controlPlane` mount (`/control/v1`) of the remote control plane. Two mounts that take one path are a `ConfigError.Option` before anything
 listens. `close()` and `SIGTERM` flip `/readyz` to `503` at once, wait `preStopDrainDelay`, close the idle connections, await the requests in
 flight and every `settled()`, then `app.close()` with its own shutdown timeout.
+
+The probes answer the verdict alone (`status`, `isAlive`, `isBusy`, `isReady`); `detailedHealthPath` serves the whole report on a path the host chooses. A request is routed on the literal path of its target (before `?`): a target that is no path, or that the URL parser would resolve to another (`/a/../livez`, `//host/x`), is `400`. A fetch `Request`'s body is pulled as the listener reads it, and a response the caller does not read holds the listener's writes back.

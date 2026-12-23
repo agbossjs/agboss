@@ -21,6 +21,7 @@ export interface AppHttpHandler {
 export interface AppHttpOptions {
     // (undocumented)
     readonly controlPlane?: ControlPlaneHttpMount;
+    readonly detailedHealthPath?: string;
     // (undocumented)
     readonly endpoints?: readonly HttpEndpointMount[];
     readonly livenessPaths?: readonly string[];

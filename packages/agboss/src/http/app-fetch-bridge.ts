@@ -1,29 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
-import { Socket } from "node:net";
+import type { Socket } from "node:net";
+import { Sink, holdingWhile } from "./app-fetch-sink.js";
 import type { NodeHttpHandler } from "./app-http-types.js";
-
-/** A socket nobody connects: what a response writes is handed to `onBytes`, as the bytes of an HTTP message. */
-class Sink extends Socket {
-  constructor(private readonly onBytes: (chunk: Buffer) => void) {
-    super();
-  }
-  override _write(
-    chunk: Buffer | string,
-    encoding: BufferEncoding,
-    done: (error?: Error | null) => void,
-  ): void {
-    this.onBytes(typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk);
-    done();
-  }
-  override _writev(
-    chunks: readonly { readonly chunk: Buffer | string; readonly encoding: BufferEncoding }[],
-    done: (error?: Error | null) => void,
-  ): void {
-    for (const { chunk, encoding } of chunks)
-      this.onBytes(typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk);
-    done();
-  }
-}
 
 const HEAD_END = Buffer.from("\r\n\r\n");
 const NO_BODY = new Set([101, 204, 205, 304]);
@@ -42,8 +20,15 @@ function headOf(text: string): { readonly status: number; readonly headers: Head
   return { status: Number(/^HTTP\/1\.\d (\d{3})/u.exec(statusLine)?.[1] ?? 502), headers };
 }
 
-/** The request as a node one: its method, path, headers and body, which a listener reads as it does a socket's. */
-function incomingOf(request: Request, socket: Socket): IncomingMessage {
+/**
+ * The request as a node one: its method, path, headers and body, which a listener reads as it does a socket's. The body is
+ * pulled from the `Request` as the listener reads it (one `read()` for each `_read`, none while the stream holds enough),
+ * and `cancelBody` lets go of what was not read.
+ */
+function incomingOf(
+  request: Request,
+  socket: Socket,
+): { readonly req: IncomingMessage; readonly cancelBody: () => void } {
   const url = new URL(request.url);
   const req = new IncomingMessage(socket);
   req.method = request.method;
@@ -54,15 +39,57 @@ function incomingOf(request: Request, socket: Socket): IncomingMessage {
   if (request.body === null) {
     req.complete = true; // read to its end: the message is not an aborted one when its stream is destroyed
     req.push(null);
-  } else
-    void (async () => {
-      const reader = request.body?.getReader();
-      for (let part = await reader?.read(); part?.done === false; part = await reader?.read())
-        req.push(Buffer.from(part.value));
-      req.complete = true;
-      req.push(null);
-    })().catch((error: unknown) => req.destroy(error instanceof Error ? error : new Error("body")));
-  return req;
+    return { req, cancelBody: () => undefined };
+  }
+  const reader = request.body.getReader();
+  let isPulling = false;
+  // one `read()` for each `_read`; after a part that the stream took, the next, until `push` says it holds enough
+  const pull = (): void => {
+    if (isPulling) return;
+    isPulling = true;
+    reader.read().then(
+      (part) => {
+        isPulling = false;
+        if (part.done) {
+          req.complete = true;
+          req.push(null);
+        } else if (req.push(Buffer.from(part.value))) pull();
+      },
+      (error: unknown) => req.destroy(error instanceof Error ? error : new Error("body")),
+    );
+  };
+  req._read = pull;
+  return {
+    req,
+    cancelBody: () => {
+      reader.cancel().catch(() => undefined);
+    },
+  };
+}
+
+/** What the listener may write before the caller reads: a part of it, so that a small answer never waits for a reader. */
+const BODY_QUEUE_BYTES = 65_536;
+
+/** The body of a response as a stream: `rest` first, `release` at each pull — the caller is reading again — and on cancel. */
+function bodyStream(
+  rest: Buffer,
+  hooks: { readonly release: () => void; readonly cancel: () => void },
+  opened: (controller: ReadableStreamDefaultController<Uint8Array>) => void,
+): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        opened(controller);
+        if (rest.length > 0) controller.enqueue(new Uint8Array(rest));
+      },
+      pull: hooks.release,
+      cancel() {
+        hooks.release();
+        hooks.cancel();
+      },
+    },
+    new ByteLengthQueuingStrategy({ highWaterMark: BODY_QUEUE_BYTES }),
+  );
 }
 
 /**
@@ -73,10 +100,19 @@ function responseReader(
   request: Request,
   answer: (response: Response) => void,
   cancel: () => void,
-): { readonly read: (chunk: Buffer) => void; readonly end: () => void; readonly fail: () => void } {
+): {
+  readonly read: (chunk: Buffer) => void;
+  readonly hold: (done: () => void) => void;
+  readonly release: () => void;
+  readonly end: () => void;
+  readonly fail: () => void;
+} {
   let head = Buffer.alloc(0);
   let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const { release, hold } = holdingWhile(() => (body?.desiredSize ?? 1) <= 0);
   return {
+    release,
+    hold,
     read(chunk) {
       if (chunk.length === 0) return; // a flush, not a part of the body
       if (body !== undefined) {
@@ -92,16 +128,13 @@ function responseReader(
         answer(new Response(null, { status, headers }));
         return;
       }
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          body = controller;
-          if (rest.length > 0) controller.enqueue(new Uint8Array(rest));
-        },
-        cancel,
+      const stream = bodyStream(rest, { release, cancel }, (controller) => {
+        body = controller;
       });
       answer(new Response(stream, { status, headers }));
     },
     end() {
+      release();
       try {
         body?.close();
       } catch {
@@ -109,6 +142,7 @@ function responseReader(
       }
     },
     fail() {
+      release();
       body?.error(new Error("the response was destroyed"));
     },
   };
@@ -124,19 +158,25 @@ export function fetchedThrough(listener: NodeHttpHandler, request: Request): Pro
     const reader = responseReader(request, resolve, () => {
       res.destroy();
     });
-    const sink = new Sink(reader.read);
-    const req = incomingOf(request, sink);
+    const sink = new Sink(reader.read, reader.hold);
+    const { req, cancelBody } = incomingOf(request, sink);
     const res = new ServerResponse(req);
     res.useChunkedEncodingByDefault = false;
     res.shouldKeepAlive = false;
     res.sendDate = false;
     res.assignSocket(sink);
     res.once("finish", reader.end);
+    // node's server does this for the sockets it owns: a listener waiting on `drain` is told when the socket takes more
+    sink.on("drain", () => res.emit("drain"));
+    res.once("finish", cancelBody);
     res.once("close", () => {
+      cancelBody();
+      reader.release();
       if (res.writableFinished) return;
       reader.fail();
       reject(new Error("the listener ended without a response"));
     });
+    req.once("close", cancelBody);
     request.signal.addEventListener("abort", () => {
       req.destroy();
       res.destroy();
