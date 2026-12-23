@@ -124,19 +124,27 @@ export const mcpServerClassesOf = (
 
 /**
  * The A2A peers (`@A2AAgent`) among `classes` and the classes they reach — those a module binds to a token too
- * (`provide(TOKEN, PeerAgent)`) —, each with its contract DTOs (`input`, `output`; review-014 B2).
+ * (`provide(TOKEN, PeerAgent)`), and the class of a peer instance it binds (`provide(TOKEN, new PeerAgent())`) —, each
+ * with its contract DTOs (review-014 B2).
  */
 export function a2aContractsOf(
   classes: readonly Class[],
   modules: readonly ProviderModule[],
 ): readonly PeerContract[] {
-  const bound = createdClassesOf(modules.flatMap((module) => module.providers));
-  return reachedClassesOf([...classes, ...bound], []).flatMap((cls) => {
-    const meta = componentOf(cls);
-    if (meta?.kind !== "a2a-agent") return [];
-    const { name, input, output } = meta.meta;
-    return [{ agent: name, dtos: [input, output].filter((dto) => dto !== undefined) }];
+  const providers = modules.flatMap((module) => module.providers);
+  const instances = providers.flatMap((provider): readonly Class[] => {
+    const value: unknown =
+      typeof provider === "object" && "useValue" in provider ? provider.useValue : undefined;
+    return typeof value === "object" && value !== null ? [value.constructor as Class] : [];
   });
+  return reachedClassesOf([...classes, ...createdClassesOf(providers), ...instances], []).flatMap(
+    (cls) => {
+      const meta = componentOf(cls);
+      if (meta?.kind !== "a2a-agent") return [];
+      const { name, input, output } = meta.meta;
+      return [{ agent: name, input, output }];
+    },
+  );
 }
 
 /** The workflow's MCP servers, their facades and instances. */

@@ -10,7 +10,7 @@ import {
 import type { EndedChild } from "./child-exit.js";
 import type { DtoClass } from "../../dto/types.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
-import { callDtosOf, recordDtosOf } from "../../pii/record-dtos.js";
+import { callDtosOf, recordDtosOf, type CallSide } from "../../pii/record-dtos.js";
 
 /**
  * The records a child that ended keeps of its own run (#263, #395, #1586): from its state and from what its
@@ -67,6 +67,9 @@ export const ownRecordsOf = (
   };
 };
 
+/** What a kept A2A call holds in place of its data when no remembered contract names its agent (review-014 B2). */
+export const HIDDEN_PEER_DATA = "<hidden: no contract of this A2A agent>";
+
 /** What an execution's own data outlives it as (#1586): its DTOs' `sensitive` fields masked, as its `input` and `output` are. */
 type Own = Partial<ReturnType<typeof ownRecordsOf>>;
 
@@ -96,17 +99,18 @@ export function maskedOwnRecords<T extends Own>(
     value: hide(record.value),
   });
   const fieldsOf =
-    (by: (call: object) => (value: unknown) => unknown) =>
+    (by: (call: object, side: CallSide) => (value: unknown) => unknown) =>
     <V extends { readonly input: unknown; readonly output?: unknown }>(call: V): V => ({
       ...call,
-      input: by(call)(call.input),
-      ...("output" in call ? { output: by(call)(call.output) } : {}),
+      input: by(call, "input")(call.input),
+      ...("output" in call ? { output: by(call, "output")(call.output) } : {}),
     });
-  // an A2A call is masked by its own agent's contract first (review-014 B2)
-  const ofAgent = (call: object): ((value: unknown) => unknown) =>
-    "agent" in call && typeof call.agent === "string"
-      ? hideBy(callDtosOf(deps.graph, call.agent))
-      : hide;
+  // an A2A call is masked by its own agent's contract, side by side; an agent of no known contract is hidden whole (review-014 B2)
+  const ofAgent = (call: object, side: CallSide): ((value: unknown) => unknown) => {
+    if (!("agent" in call) || typeof call.agent !== "string") return hide;
+    const dtos = callDtosOf(deps.graph, call.agent, side);
+    return dtos === undefined ? () => HIDDEN_PEER_DATA : hideBy(dtos);
+  };
   return {
     ...own,
     ...(own.scope === undefined ? {} : { scope: own.scope.map(valueOf) }),
