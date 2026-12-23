@@ -3,7 +3,7 @@ import { patternOf, UnsupportedPatternError } from "../../../src/testing/fuzz/dt
 import { samplesOfPattern, type LengthBounds } from "../../../src/testing/fuzz/dto-regex.js";
 import { FuzzRng } from "../../../src/testing/fuzz/fuzz-rng.js";
 import {
-  CLASS_ESCAPES,
+  classEscapesOf,
   complementOf,
   PRINTABLE,
 } from "../../../src/testing/fuzz/dto-regex-chars.js";
@@ -126,6 +126,11 @@ const REFUSED: readonly (readonly [string, string])[] = [
   ["\\k<n>", "its pattern cannot be generated: \\k"],
   ["\\cA", "its pattern cannot be generated: \\c"],
   ["\\B", "its pattern cannot be generated: \\B"],
+  // a source the engine accepted never ends inside a construct: reading past its end fails closed, never loops
+  ["[ab", "its pattern cannot be generated: unexpected end of the pattern"],
+  ["[a-", "its pattern cannot be generated: unexpected end of the pattern"],
+  ["(", "its pattern cannot be generated: unexpected end of the pattern"],
+  ["a\\", "its pattern cannot be generated: unexpected end of the pattern"],
 ];
 
 describe("patternOf", () => {
@@ -189,8 +194,12 @@ describe("the character classes", () => {
     ]);
   });
 
+  it("builds the class escapes once, on first use", () => {
+    expect(classEscapesOf()).toBe(classEscapesOf());
+  });
+
   it("names the class escapes", () => {
-    expect(Object.fromEntries(CLASS_ESCAPES)).toEqual({
+    expect(Object.fromEntries(classEscapesOf())).toEqual({
       d: [[0x30, 0x39]],
       w: [
         [0x30, 0x39],
