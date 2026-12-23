@@ -39,10 +39,11 @@ export function markedCancelRequested(
 ): boolean {
   // an erased tree takes no mark and no history row (#1604): before every other check, in the caller's transaction
   refusedIfErased(database, tree, "requestCancel");
-  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
-  if (isFenceCollected(database, tree)) return true;
   const { now, transition, options } = request;
   const expected = options?.expectedHoldEpoch;
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again (and nobody holds it, so
+  // a cancel bound to a hold is refused)
+  if (isFenceCollected(database, tree)) return expected === undefined;
   if (expected !== undefined && !isHeldAt(database, tree, expected)) return false;
   const wasMarked =
     database

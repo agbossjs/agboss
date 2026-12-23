@@ -162,12 +162,17 @@ export const isTakeRefused = (
     ? isLeaseEnded(database, lease)
     : stored.released === RETIRED || (stored.released === 0 && stored.expires_at > now);
 
-/** Whether the lease of this key was removed by the sweep: a take of it is refused for good. */
+/**
+ * Whether the sweep removed the lease of this key, or the fence row of the tree it belongs to: a take of it is refused for
+ * good. The second is a child's: one that never had a lease left no token of its own, and its tree's marks are gone.
+ */
 export const isLeaseEnded = (database: DatabaseSync, lease: LeaseKey): boolean =>
   database
     .prepare(
-      `SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ?
-       AND ended_token IS NOT NULL`,
+      `SELECT 1 AS found FROM execution_ids e WHERE e.execution_id = ? AND e.tenant_id = ?
+       AND (e.ended_token IS NOT NULL OR (NOT (${NOT_COLLECTED}) AND NOT EXISTS (
+         SELECT 1 FROM agboss_tree_fences f
+         WHERE f.tenant_id = e.tenant_id AND f.root_execution_id = e.root_execution_id)))`,
     )
     .get(lease.rootExecutionId, lease.tenantId) !== undefined;
 
@@ -224,6 +229,6 @@ export const isFenceCollected = (database: DatabaseSync, tree: LeaseKey): boolea
     )
     .get(tree.tenantId, tree.rootExecutionId) === undefined;
 
-/** `e` an `execution_ids` row of a root: its tree's fence row was not collected (what a listing of unkeyed trees keeps). */
+/** `e` an `execution_ids` row (a root's or a child's): its tree's fence row was not collected (what a listing of unkeyed trees keeps). */
 export const NOT_COLLECTED = `NOT EXISTS (SELECT 1 FROM execution_ids c WHERE c.execution_id = e.root_execution_id
   AND c.tenant_id = e.tenant_id AND c.fence_collected IS NOT NULL)`;

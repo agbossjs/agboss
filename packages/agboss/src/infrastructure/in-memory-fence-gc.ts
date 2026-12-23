@@ -1,9 +1,15 @@
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { isStartBlockedInMemory } from "./in-memory-erasure.js";
-import { treeOfKey, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
+import {
+  treeKeyOf,
+  treeOfKey,
+  type InMemoryDatabase,
+  type TreeFenceRow,
+} from "./in-memory-database.js";
 import type { HoldsData, ProbedTree } from "./tree-data-probe.js";
 import { randomInt } from "node:crypto";
 import {
+  inMemoryTreeOfLease,
   isInMemoryMarkedBy,
   markInMemoryFenceCollected,
   unmarkInMemoryFenceCollected,
@@ -18,6 +24,18 @@ import { compareText } from "./in-memory-erase.js";
  */
 
 /**
+ * The trees (by key) an execution of which has a lease row that is not retired: a child on another instance leases by its own
+ * id, and its writes read the marks of its root's fence row.
+ */
+const leasedTreesOf = (database: InMemoryDatabase): ReadonlySet<string> =>
+  new Set(
+    [...database.executionLeases.values()].flatMap(({ lease, isRetired }) => {
+      const tree = isRetired === true ? undefined : inMemoryTreeOfLease(database, lease);
+      return tree === undefined ? [] : [treeKeyOf(tree.tenantId, tree.rootExecutionId)];
+    }),
+  );
+
+/**
  * The row of `key` when it may go at `cutoff` (ms), else `undefined`: the look's test and the removal's. Its lease row is
  * gone — the lease sweep stamps `leaseEndedAt` as it removes it, and a take of the tree is refused from then on.
  */
@@ -25,12 +43,14 @@ function collectableRow(
   database: InMemoryDatabase,
   key: string,
   cutoff: number,
+  leased = leasedTreesOf(database),
 ): TreeFenceRow | undefined {
   const fence = database.treeFences.get(key);
   if (fence?.leaseEndedAt === undefined || fence.leaseEndedAt >= cutoff) return undefined;
   if (fence.erasedAt !== undefined || fence.hold !== undefined) return undefined;
   // its lease row gone, as SQLite's candidates (a lease store that forgot the tree's end could have one back)
   if (database.executionLeases.has(key)) return undefined;
+  if (leased.has(key)) return undefined;
   const { tenantId } = treeOfKey(key);
   const keys = { tenantId, ownerId: fence.ownerId, threadId: fence.threadId };
   return isStartBlockedInMemory(database, keys) ? undefined : fence;
@@ -139,9 +159,10 @@ export async function deleteInMemoryCollectableFences(
 ): Promise<readonly ExecutionTree[]> {
   const cutoff = look.cutoff.getTime();
   const size = Math.min(look.limit, CANDIDATES_PER_ASK);
+  const leased = leasedTreesOf(database);
   const page = [...database.treeFences]
     .filter((entry) => isAfter(entry, look.cursor.position))
-    .filter(([key]) => collectableRow(database, key, cutoff) !== undefined)
+    .filter(([key]) => collectableRow(database, key, cutoff, leased) !== undefined)
     .sort(
       ([keyA, a], [keyB, b]) =>
         (a.leaseEndedAt ?? 0) - (b.leaseEndedAt ?? 0) || compareText(keyA, keyB),

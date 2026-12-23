@@ -14,7 +14,14 @@ import {
   type LatestByStepCheckpointSaver,
 } from "./latest-by-step.js";
 import { erasedWriteOf } from "./erasure-write.js";
-import { ROOT_EXECUTION_ID_KEY, rootExecutionIdOf, tenantAndRootOf } from "./checkpoint-threads.js";
+import {
+  ROOT_EXECUTION_ID_KEY,
+  rootExecutionIdOf,
+  tenantAndRootOf,
+  tenantIdOf,
+} from "./checkpoint-threads.js";
+import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { newestFirstByCodePoint } from "./in-memory-checkpoint-order.js";
 
 /** The steps of a thread's namespace by checkpoint id, and the newest by `(step, id)` of them. */
@@ -50,7 +57,7 @@ const place = (config: RunnableConfig): [string, string] => [
 ];
 
 /** The default checkpointer: LangGraph's `MemorySaver` — a pause is lost on restart. */
-@Injectable()
+@Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStepCheckpointSaver {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
@@ -62,9 +69,37 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
   /** The threads and trees an erasure took (#1471): a write that comes later for one of them is refused. */
   readonly #erased = new Map<string, string>();
 
+  /**
+   * `database` is the application instance's: a write of a tree whose fence row is being or was collected (#1689), or was
+   * erased, is refused by the marks it keeps. A saver built by hand without one refuses what its own erasure took.
+   */
+  constructor(
+    private readonly database?: InMemoryDatabase,
+    serde?: ConstructorParameters<typeof MemorySaver>[0],
+  ) {
+    super(serde);
+  }
+
+  /** The write's admission, in one synchronous step: refused when its tree is gone, else its thread noted as the tree's. */
+  #admit(config: RunnableConfig, writer: string): void {
+    this.#refuseErased(config, writer);
+    if (this.database !== undefined) {
+      const tenantId = tenantIdOf(config.configurable) ?? "default";
+      const tree = { tenantId, rootExecutionId: this.#rootOf(config) };
+      refusedIfGoneInMemory(this.database, tree, writer);
+    }
+    // #1689: noted before `super` awaits, so a GC that marks the tree while the write is under way finds it held
+    this.#noteRoot(config);
+  }
+
+  #rootOf(config: RunnableConfig): string {
+    const [thread] = place(config);
+    return rootExecutionIdOf(config.configurable) ?? this.#roots.get(thread) ?? thread;
+  }
+
   #refuseErased(config: RunnableConfig, writer: string): void {
     const [thread] = place(config);
-    const root = rootExecutionIdOf(config.configurable) ?? this.#roots.get(thread) ?? thread;
+    const root = this.#rootOf(config);
     const tenantId = this.#erased.get(thread) ?? this.#erased.get(root);
     if (tenantId !== undefined) throw erasedWriteOf({ tenantId, rootExecutionId: root }, writer);
   }
@@ -74,7 +109,7 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
    * took, or lands after it. Either way the write is refused, and what landed is taken back.
    */
   async #bracketed<T>(config: RunnableConfig, writer: string, write: () => Promise<T>): Promise<T> {
-    this.#refuseErased(config, writer);
+    this.#admit(config, writer);
     let written: T;
     try {
       written = await write();
@@ -107,7 +142,6 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
   ): Promise<void> {
     tenantAndRootOf(config.configurable); // a tenant that is present and invalid fails closed
     await this.#bracketed(config, "putCheckpointWrites", () => super.putWrites(config, ...rest));
-    this.#noteRoot(config);
   }
 
   override async put(
@@ -117,7 +151,6 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
     const stored = await this.#bracketed(config, "putCheckpoint", () =>
       super.put(config, checkpoint, metadata),
     );
-    this.#noteRoot(config);
     const [thread, namespace] = place(config);
     const namespaces = this.#threads.get(thread) ?? new Map<string, StepIndex>();
     this.#threads.set(thread, namespaces);

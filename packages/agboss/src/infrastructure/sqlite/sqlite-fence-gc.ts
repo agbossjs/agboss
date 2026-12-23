@@ -11,12 +11,15 @@ import { isMarkedBy, markFenceCollected, unmarkFenceCollected } from "./sqlite-e
  * removing it changes nothing an erasure finds:
  *
  * - its lease ended before the cutoff (`lease_ended_at`, stamped by the sweep that removed the lease row) and no lease row is
- *   back — so no holder or takeover is live, and a late write of the tree meets no lease and is refused;
+ *   back — so no holder or takeover is live, and a late write of the tree meets no lease and is refused; nor has any other
+ *   execution of the tree a lease row that is not retired (3): a child on another instance leases by its own id, and its
+ *   writes read the marks of this row;
  * - it is neither erased nor held (P9: those stay for good), and no unfinished erasure blocks its keys;
  * - no store holds data of the tree (its root, any of its executions), and — when it carries an owner and a thread — either
  *   another row of the same tenant, owner and thread is left after it goes, or no store holds data of the thread.
  *
- * The execution ids are never removed. The stores are asked outside the transaction; the removal checks again inside it that
+ * The execution ids are never removed. The tree is marked, and the question put together, in one transaction — an execution
+ * claimed later is refused its payload writes by the mark. The stores are asked outside it; the removal checks again inside it that
  * the row is still what was looked at (the same `lease_ended_at`, no lease row, not erased, not held, not blocked) and, when
  * the look relied on another row of the thread, that the other row is still there.
  */
@@ -39,6 +42,9 @@ const COLLECTABLE = `f.lease_ended_at IS NOT NULL AND f.lease_ended_at < ?
   AND f.erased_at IS NULL AND f.hold_reason IS NULL
   AND NOT EXISTS (SELECT 1 FROM execution_leases l
     WHERE l.tenant_id = f.tenant_id AND l.root_execution_id = f.root_execution_id)
+  AND NOT EXISTS (SELECT 1 FROM execution_ids i JOIN execution_leases c
+    ON c.tenant_id = i.tenant_id AND c.root_execution_id = i.execution_id AND c.released <> 3
+    WHERE i.tenant_id = f.tenant_id AND i.root_execution_id = f.root_execution_id)
   AND NOT EXISTS (SELECT 1 FROM agboss_erasure_blocks b WHERE b.tenant_id = f.tenant_id
     AND (b.kind = 'tenant' OR (b.kind = 'owner' AND b.owner_id = f.owner_id)
       OR (b.kind = 'thread' AND b.thread_id = f.thread_id)))`;
@@ -83,10 +89,13 @@ function candidatesOf(
 }
 
 /** The question for the stores, and whether the look relied on another row of the thread (the thread not asked). */
-function questionOf(
-  connection: SqliteConnection,
-  row: CandidateRow,
-): { readonly tree: ProbedTree; readonly reliesOnSibling: boolean } {
+interface Question {
+  readonly tree: ProbedTree;
+  readonly reliesOnSibling: boolean;
+}
+
+/** The question about the row's tree, in the caller's transaction (the one that marks the tree). */
+function questionOf(connection: SqliteConnection, row: CandidateRow): Question {
   const { database } = connection;
   const executionIds = database
     .prepare("SELECT execution_id FROM execution_ids WHERE tenant_id = ? AND root_execution_id = ?")
@@ -131,19 +140,20 @@ const treeOf = (row: CandidateRow): ExecutionTree => ({
 
 /**
  * The tree marked as being collected (#1689 re-review), while its row is still a candidate: from here on a payload write of
- * the tree is refused, so what the stores answer next is all the tree will ever hold. The sweep's own mark, or `undefined`
- * when the row is no candidate any more. Random: two instances' sweeps never share one.
+ * the tree is refused, so what the stores answer next is all the tree will ever hold. The question is read in the same
+ * transaction: an execution id claimed, or a sibling row gone, between the two would be missing from it. The sweep's own
+ * mark, or `undefined` when the row is no candidate any more. Random: two instances' sweeps never share one.
  */
 function marked(
   connection: SqliteConnection,
   row: CandidateRow,
   cutoff: number,
-): number | undefined {
+): (Question & { readonly mark: number }) | undefined {
   return connection.transaction(() => {
     if (!isStill(connection, row, { cutoff, reliesOnSibling: false })) return undefined;
     const mark = randomInt(1, MARK_RANGE);
     markFenceCollected(connection.database, treeOf(row), mark);
-    return mark;
+    return { ...questionOf(connection, row), mark };
   });
 }
 
@@ -228,9 +238,9 @@ export async function deleteCollectableFences(
       tenantId: row.tenant_id,
       rootExecutionId: row.root_execution_id,
     };
-    const { tree, reliesOnSibling } = await connection.serve(() => questionOf(connection, row));
-    const mark = await connection.serve(() => marked(connection, row, cutoff));
-    if (mark === undefined) continue;
+    const asked = await connection.serve(() => marked(connection, row, cutoff));
+    if (asked === undefined) continue;
+    const { tree, reliesOnSibling, mark } = asked;
     const isHeld = await heldAfterMark(
       () => look.holdsData(tree),
       () =>

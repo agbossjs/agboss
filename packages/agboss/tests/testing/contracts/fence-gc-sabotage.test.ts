@@ -21,10 +21,7 @@ import { fenceRowsExpiry } from "../../../src/infrastructure/ended-tree-gc.js";
 import { SILENT_LOG, type FrameworkLog } from "../../../src/infrastructure/logger.js";
 import { TEST_START, VirtualClock } from "../../../src/testing/clock.js";
 import type { ContractCase } from "../../../src/testing/contracts/define.js";
-import type {
-  ErasureContractTarget,
-  ErasureStores,
-} from "../../../src/testing/contracts/erasure-data.js";
+import type { ErasureStores } from "../../../src/testing/contracts/erasure-data.js";
 import { collect } from "../../../src/testing/contracts/execution-lease-fence-gc.cases.js";
 import { LEASE_FENCE_GC_CASES } from "../../../src/testing/contracts/execution-lease-fence-gc-races.cases.js";
 import type { FencedEffectTarget } from "../../../src/testing/contracts/fenced-effect-data.js";
@@ -34,48 +31,12 @@ import {
   outboundLateWriteCases,
 } from "../../../src/testing/contracts/late-write-after-gc.cases.js";
 import type { OutboundCallTarget } from "../../../src/testing/contracts/outbound-call-data.js";
-import { treeDataProbeCases } from "../../../src/testing/contracts/tree-data-probe.contract.js";
 import { sqliteErasureTarget } from "../../infrastructure/contracts/erasure-world.js";
 import { inMemoryFencedEffects } from "../../infrastructure/contracts/fenced-effect-stores.js";
 import { inMemoryOutboundCalls } from "../../infrastructure/contracts/outbound-call-stores.js";
 import type { InstanceSeam } from "../../infrastructure/contracts/store-kinds.js";
 import { inMemoryProbeTarget } from "../../infrastructure/contracts/in-memory-probe-world.js";
-
-/** `store` with its member `name` replaced. */
-function overriding<T extends object>(store: T, name: string, replacement: unknown): T {
-  return new Proxy(store, {
-    get: (target, key) => {
-      if (key === name) return replacement;
-      const value: unknown = Reflect.get(target, key, target);
-      return typeof value === "function" && key !== "constructor"
-        ? (value as (...args: unknown[]) => unknown).bind(target)
-        : value;
-    },
-  });
-}
-
-/** `target` with `change` applied to the stores of each world. */
-const broken = (
-  target: ErasureContractTarget,
-  change: (stores: ErasureStores) => ErasureStores,
-): ErasureContractTarget => ({
-  ...target,
-  name: `broken ${target.name}`,
-  world: async (context) => {
-    const world = await target.world(context);
-    return { ...world, stores: change(world.stores) };
-  },
-});
-
-/** The messages of the probe contract's cases that failed on `target`, by case name. */
-async function failuresOf(target: ErasureContractTarget): Promise<ReadonlyMap<string, string>> {
-  const failures = new Map<string, string>();
-  for (const one of treeDataProbeCases(target))
-    await one.run().catch((error: unknown) => {
-      failures.set(one.name, (error as Error).message);
-    });
-  return failures;
-}
+import { broken, failuresOf, overriding } from "./broken-stores.js";
 
 const LOCATOR_BY_OWNER = "thread locator: eraseData by owner ";
 

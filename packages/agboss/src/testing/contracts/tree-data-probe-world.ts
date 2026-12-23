@@ -15,6 +15,12 @@ import { collect } from "./execution-lease-fence-gc.cases.js";
  * beside it, its lease rows swept, its fence rows collected or not, and the rows an erasure then acts on.
  */
 
+/** One case of the contract: what a sabotage runs on its own. */
+export interface ProbeCase {
+  readonly name: string;
+  run(): Promise<void>;
+}
+
 const STORE_NAMES = [
   "records",
   "pausedExecutions",

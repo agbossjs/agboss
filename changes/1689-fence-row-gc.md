@@ -16,6 +16,8 @@ write and `leaseStateOf` now compare the lease's holder beside its token; a clus
 `raiseFrameworkHold` write nothing for a collected tree. SQLite gains `agboss_tree_fences.lease_ended_at`,
 `execution_ids.ended_token` / `fence_collected` and an index, under the schema stamp `110`: opening a 0.1.3 file
 migrates it (`agboss db status` shows the step `tree-ends-fence-gc`, stop-required), and a 0.1.3 instance then refuses
-the file (`StoreError.SchemaTooNew`) — stop the 0.1.3 instances before the first 0.1.4 one opens it. A development file
-whose lease rows an unreleased #1661 build swept keeps no last token for those trees: they could be taken again at
-token 1 — recreate such a file.
+the file (`StoreError.SchemaTooNew`) — stop the 0.1.3 instances before the first 0.1.4 one opens it. A lease
+kept by a child's own execution id (a child on another instance that paused) is judged by its root: it goes only once the
+root ended, never while the tree is held or erased, and it keeps the tree's fence row until then. A development file that
+an unreleased build swept may lack the last token of a tree (it could be taken again at token 1) or bar a paused child for
+good — recreate such a file; no released version swept these rows.

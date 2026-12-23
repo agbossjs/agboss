@@ -115,24 +115,39 @@ interface LeaseKey {
   readonly rootExecutionId: string;
 }
 
+/** The tree the lease's execution was claimed under (itself for a root), `undefined` when its tenant never claimed the id. */
+export function inMemoryTreeOfLease(
+  database: InMemoryDatabase,
+  lease: LeaseKey,
+): LeaseKey | undefined {
+  const root = database.executionIds.get(lease.rootExecutionId);
+  return root === undefined || database.rootTenants.get(root) !== lease.tenantId
+    ? undefined
+    : { tenantId: lease.tenantId, rootExecutionId: root };
+}
+
 /** The lease's last token kept; `false` when the id was never claimed in this tenant (the lease row must then stay). */
 export function markedInMemoryLeaseEnded(
   database: InMemoryDatabase,
   lease: LeaseKey,
   token: number,
 ): boolean {
-  // the tenant of the tree the id was claimed for (an id never claimed has none)
-  // Stryker disable next-line StringLiteral: equivalent: no tree's root is any text an id never claimed falls back to
-  const root = database.executionIds.get(lease.rootExecutionId) ?? "";
-  if (database.rootTenants.get(root) !== lease.tenantId) return false;
+  if (inMemoryTreeOfLease(database, lease) === undefined) return false;
   const key = treeKeyOf(lease.tenantId, lease.rootExecutionId);
   database.treeEnds.set(key, { ...database.treeEnds.get(key), endedToken: token });
   return true;
 }
 
-/** Whether the sweep removed this key's lease: a take of it is refused for good. */
-export const isInMemoryLeaseEnded = (database: InMemoryDatabase, lease: LeaseKey): boolean =>
-  database.treeEnds.get(treeKeyOf(lease.tenantId, lease.rootExecutionId))?.endedToken !== undefined;
+/**
+ * Whether the sweep removed this key's lease, or the fence row of the tree it belongs to: a take of it is refused for good.
+ * The second is a child's: one that never had a lease left no token of its own, and its tree's marks are gone.
+ */
+export function isInMemoryLeaseEnded(database: InMemoryDatabase, lease: LeaseKey): boolean {
+  const own = database.treeEnds.get(treeKeyOf(lease.tenantId, lease.rootExecutionId));
+  if (own?.endedToken !== undefined) return true;
+  const tree = inMemoryTreeOfLease(database, lease);
+  return tree !== undefined && isInMemoryFenceCollected(database, tree);
+}
 
 /**
  * The tree's fence row is being collected (#1689 re-review): from then on a payload write of it is refused. `mark` is the

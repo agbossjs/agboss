@@ -30,7 +30,7 @@ export const inMemoryProbeTarget = (): ErasureContractTarget => ({
         records: new InMemoryExecutionRecordRepository(clock, randomIdGenerator, database),
         pausedExecutions: new InMemoryPausedExecutionRepository(database),
         executionTrees: new InMemoryExecutionTreeRepository(database),
-        checkpointer: new InMemoryCheckpointSaver(),
+        checkpointer: new InMemoryCheckpointSaver(database),
         meshRequests: new InMemoryMeshRequestRepository(database),
         a2aTasks: new InMemoryA2ATaskRepository(database),
         a2aFiles: new InMemoryFileRepository(database),

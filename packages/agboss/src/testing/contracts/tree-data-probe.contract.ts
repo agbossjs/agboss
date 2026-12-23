@@ -9,6 +9,7 @@ import { SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
 import { plantAll } from "./erasure-plant.js";
 import { inWorld } from "./erasure-world.js";
 import { lateWriteCases } from "./tree-data-probe-late.cases.js";
+import { plantedRowCases } from "./tree-data-probe-rows.cases.js";
 import {
   LONELY_THREAD,
   OWNER,
@@ -17,11 +18,13 @@ import {
   EMPTY_TREE_THREADS,
   erasureWith,
   probedOf,
+  type ProbeCase,
 } from "./tree-data-probe-world.js";
 
 /**
  * `treeDataProbeContract` (#1689, decision C): every store of a set answers `holdsDataOf(tree)` — whether it still keeps a row
- * an erasure would act on of the tree's root, of one of its executions, or of the thread asked — and the GC of fence rows built
+ * an erasure would act on of the tree's root, of one of its executions, or of the thread asked, each collection by each of its
+ * keys on its own (`tree-data-probe-rows.cases.ts`) — and the GC of fence rows built
  * on those answers never changes what an erasure finds: `eraseData({ ownerId })` and `eraseData({ threadId })` act on the same
  * rows of every store with the GC run as without it (the collected fence rows themselves aside). Run on the set's erasure
  * world; registered as `tree data probe (<name>)`.
@@ -58,14 +61,8 @@ const subjectTree = (subject: (typeof SUBJECTS)[number], withThread: boolean): P
   ...(withThread ? { threadId: subject.threadId } : {}),
 });
 
-/** One case of the contract: what a sabotage runs on its own. */
-export interface TreeDataProbeCase {
-  readonly name: string;
-  run(): Promise<void>;
-}
-
 /** Every planted tree is held by each store that can hold one; a tree never planted by none. */
-const plantedCase = (target: ErasureContractTarget): TreeDataProbeCase => ({
+const plantedCase = (target: ErasureContractTarget): ProbeCase => ({
   name: "#1689: every store that can hold a tree's data says it holds each planted tree's (asked with its thread), and holds nothing of a tree never planted",
   run: () =>
     inWorld(target, async (world) => {
@@ -90,7 +87,7 @@ const plantedCase = (target: ErasureContractTarget): TreeDataProbeCase => ({
 });
 
 /** A thread's data counts only when the thread is asked. */
-const threadAskedCase = (target: ErasureContractTarget): TreeDataProbeCase => ({
+const threadAskedCase = (target: ErasureContractTarget): ProbeCase => ({
   name: "#1689: a thread's data is held only when the thread is asked: another root of the thread without it holds nothing",
   run: () =>
     inWorld(target, async (world) => {
@@ -118,7 +115,7 @@ const LOCATOR_SELECTIONS = [
 const locatorCase = (
   target: ErasureContractTarget,
   [label, selection]: (typeof LOCATOR_SELECTIONS)[number],
-): TreeDataProbeCase => ({
+): ProbeCase => ({
   name: `#1689 thread locator: eraseData by ${label} acts on the same rows of every store after a GC pass of fence rows as without it`,
   run: async () => {
     const without = await erasureWith(target, selection, false);
@@ -141,9 +138,10 @@ const locatorCase = (
 });
 
 /** The cases of the contract on `target`. */
-export const treeDataProbeCases = (target: ErasureContractTarget): readonly TreeDataProbeCase[] => [
+export const treeDataProbeCases = (target: ErasureContractTarget): readonly ProbeCase[] => [
   plantedCase(target),
   threadAskedCase(target),
+  ...plantedRowCases(target),
   ...LOCATOR_SELECTIONS.map((selection) => locatorCase(target, selection)),
   ...lateWriteCases(target),
 ];

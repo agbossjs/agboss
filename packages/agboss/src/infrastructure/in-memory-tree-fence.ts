@@ -46,11 +46,12 @@ export function markedInMemoryCancel(
 ): Promise<boolean> {
   // an erased tree takes no mark and no history row (#1604): before every other check
   refusedIfErasedInMemory(database, tree, "requestCancel");
-  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
-  if (isInMemoryFenceCollected(database, tree)) return Promise.resolve(true);
+  const expected = options?.expectedHoldEpoch;
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again (and nobody holds it, so
+  // a cancel bound to a hold is refused)
+  if (isInMemoryFenceCollected(database, tree)) return Promise.resolve(expected === undefined);
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
-  const expected = options?.expectedHoldEpoch;
   if (expected !== undefined && !isHeldAt(stored, expected)) return Promise.resolve(false);
   if (stored?.cancelRequestedAt === undefined) {
     database.treeFences.set(key, { ...stored, cancelRequestedAt: now });

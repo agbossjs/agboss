@@ -17,6 +17,7 @@ export default defineConfig({
       // #1689: the GC of fence rows — the probes, a collected tree's marks and the holder of a key
       "tests/infrastructure/tree-data-probe-contract.test.ts",
       "tests/infrastructure/ended-tree-contract.test.ts",
+      "tests/infrastructure/erasure-late-race.test.ts",
       "tests/app/erase-*.test.ts",
       // #1614: the erasure of queued roots, and of an Ingress instance that only opens the job
       "tests/app/{enqueue-erasure,ingress-controls}.test.ts",

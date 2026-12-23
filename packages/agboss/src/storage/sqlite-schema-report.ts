@@ -29,19 +29,27 @@ const PENDING_STEER: MigrationStepInfo = {
   minReaderVersion: SQLITE_SCHEMA_VERSION,
 };
 
+/** The step that adds the durable queue of roots (#1614): a table an older build does not read. */
+const ROOT_QUEUE: MigrationStepInfo = {
+  version: 109,
+  name: "root-execution-queue",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: SQLITE_SCHEMA_VERSION,
+};
+
 /**
  * The step that keeps the trees' ends (#1689): a collected tree's last token and its collected fence row. Stop-required: an
  * older build would ignore them and take a collected tree again at token 1, so it refuses the file once it is applied.
  */
 const TREE_ENDS: MigrationStepInfo = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 110,
   name: "tree-ends-fence-gc",
   safety: MigrationSafety.StopRequired,
   minReaderVersion: SQLITE_SCHEMA_VERSION,
 };
 
-/** Every step the open of a migrated file may apply, in order. */
-const STEPS: readonly MigrationStepInfo[] = [PENDING_STEER, TREE_ENDS];
+/** Every step the open of a migrated file may apply, in order: one for each stamp above `MIGRATED_FROM`. */
+const STEPS: readonly MigrationStepInfo[] = [PENDING_STEER, ROOT_QUEUE, TREE_ENDS];
 
 /**
  * The leases of the file their holder has not released: what a migration that stops the readers waits for. SQLite

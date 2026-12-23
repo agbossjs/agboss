@@ -160,7 +160,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
 });
 
 describe("#1689: what a migrated file has still to apply", () => {
-  it("a 0.1.3 file (109) has the trees' ends pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
+  it("a released 0.1.3 file (108) has the root queue and the trees' ends pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
     const at = (stamp: number): string => {
       const path = temporarySqlitePath();
       connectionTo(path).onDestroy();
@@ -170,14 +170,22 @@ describe("#1689: what a migrated file has still to apply", () => {
       return path;
     };
 
-    const of013 = await inspectedSqliteSchema(at(109));
+    const of013 = await inspectedSqliteSchema(at(108));
     expect(of013.rollout).toBe("stop-required");
     expect(of013.pending.map((step) => [step.name, step.version, step.safety])).toEqual([
+      ["root-execution-queue", 109, "stop-required"],
       ["tree-ends-fence-gc", 110, "stop-required"],
     ]);
+    // a step for every stamp between: none is left out of what an operator reads
+    expect(of013.pending.every((step) => step.minReaderVersion === SQLITE_SCHEMA_VERSION)).toBe(
+      true,
+    );
+    const ofDevelopment = await inspectedSqliteSchema(at(109));
+    expect(ofDevelopment.pending.map((step) => step.name)).toEqual(["tree-ends-fence-gc"]);
     const of012 = await inspectedSqliteSchema(at(107));
     expect(of012.pending.map((step) => step.name)).toEqual([
       "tree-fences-pending-steer",
+      "root-execution-queue",
       "tree-ends-fence-gc",
     ]);
     expect((await inspectedSqliteSchema(at(110))).rollout).toBe("current");

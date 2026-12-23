@@ -23,6 +23,8 @@ export default defineConfig({
       "tests/infrastructure/tree-data-probe-contract.test.ts",
       "tests/infrastructure/fence-gc-units.test.ts",
       "tests/testing/contracts/fence-gc-sabotage.test.ts",
+      "tests/infrastructure/sqlite/sqlite-fence-gc-question.test.ts",
+      "tests/infrastructure/sqlite/sqlite-013-paused-child.test.ts",
       "tests/infrastructure/erase-files.test.ts",
       "tests/turns/prune-turns.test.ts",
       "tests/infrastructure/a2a-task-pin.test.ts",

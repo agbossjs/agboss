@@ -7,6 +7,8 @@ import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import { days, seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
+import { LEASE_CHILD_FENCE_CASES } from "./execution-lease-child-fence.cases.js";
+import { LEASE_CHILD_LEASE_CASES } from "./execution-lease-child-leases.cases.js";
 import { LEASE_FENCE_GC_CASES } from "./execution-lease-fence-gc-races.cases.js";
 import type { ContractInstances } from "./instance-context.js";
 
@@ -47,7 +49,7 @@ const found = async (
 
 export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
   {
-    name: "a lease released before the cutoff goes: the tree is taken again at token 1; its fence and ids stay, so an erasure still finds it",
+    name: "a lease released before the cutoff goes: the tree is never taken again; its fence and ids stay, so an erasure still finds it",
     run: async ({ clock, first, second }: Instances): Promise<void> => {
       await endedTree(first, "root-1");
       await clock.advance(days(1));
@@ -133,7 +135,9 @@ export function endedTreeMetadataContract(target: ContractTarget<ExecutionLeaseR
     target,
     [
       { cases: LEASE_ENDED_TREE_CASES },
+      { title: "the leases of child executions (#1689)", cases: LEASE_CHILD_LEASE_CASES },
       { title: "the GC of their fence rows (#1689)", cases: LEASE_FENCE_GC_CASES },
+      { title: "child executions in that GC (#1689)", cases: LEASE_CHILD_FENCE_CASES },
     ],
     pingOf,
   );
