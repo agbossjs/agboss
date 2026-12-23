@@ -345,11 +345,91 @@ describe("#1626: the limits of the rate limit", () => {
     expect((await get(served, GET, "t", { "x-client": "a" })).status).toBe(200);
     revoked = true;
     expect((await get(served, GET, "t", { "x-client": "a" })).status).toBe(401);
-    expect((await get(served, GET, "t", { "x-client": "a" })).status).toBe(401);
+    // the refusal charged the credential's bucket (one token): the pair is a stranger's now, and spent
     expect((await get(served, GET, "t", { "x-client": "a" })).status).toBe(429);
     revoked = false;
     // another address with the same credential is no known pair: its own bucket
     expect((await get(served, GET, "t", { "x-client": "b" })).status).toBe(200);
+  });
+
+  it("caps a parallel batch on a known pair after its credential is revoked, and the first refusal evicts the pair", async () => {
+    const fake = fakeApp();
+    let asked = 0;
+    let revoked = false;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => {
+        asked += 1;
+        return revoked
+          ? ControlPlaneAuthResult.unauthenticated("no")
+          : ControlPlaneAuthResult.authenticated({
+              actor: { id: "a" },
+              roles: new Set(["viewer"]),
+              allowedTenants: "all",
+              rateLimitKey: `k${String(asked)}`,
+            });
+      },
+    };
+    served = await serve(fake, { authenticator, rateLimit: { burst: 1, perSecond: 0.001 } });
+    expect((await get(served, GET, "t")).status).toBe(200);
+    asked = 0;
+    revoked = true;
+    const answers = await Promise.all(
+      Array.from({ length: 40 }, () => get(served as Served, GET, "t")),
+    );
+    const statuses = answers.map((answer) => answer.status);
+    // the pair's own bucket holds ten (ten times the burst); the rest are 429 whatever the authenticator would say
+    expect(asked).toBeLessThanOrEqual(11);
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(29);
+    expect(statuses.every((status) => status === 401 || status === 429)).toBe(true);
+    // evicted: no longer known, and its credential bucket was charged by each refusal
+    asked = 0;
+    expect((await get(served, GET, "t")).status).toBe(429);
+    expect(asked).toBe(0);
+  });
+
+  it("evicts a known pair at its first refusal and charges the strangers' buckets for it", async () => {
+    let revoked = false;
+    let asked = 0;
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => {
+        asked += 1;
+        return revoked
+          ? ControlPlaneAuthResult.unauthenticated("no")
+          : ControlPlaneAuthResult.authenticated({
+              actor: { id: "a" },
+              roles: new Set(["viewer"]),
+              allowedTenants: "all",
+            });
+      },
+    };
+    served = await serve(fakeApp(), { authenticator, rateLimit: { burst: 2, perSecond: 0.001 } });
+    expect((await get(served, GET, "t")).status).toBe(200);
+    revoked = true;
+    expect((await get(served, GET, "t")).status).toBe(401);
+    // the pair is forgotten: it is a stranger's now, with one token of two left
+    expect((await get(served, GET, "t")).status).toBe(401);
+    expect((await get(served, GET, "t")).status).toBe(429);
+    expect(asked).toBe(3);
+  });
+
+  it("warns at the start about a custom authenticator with a rate limit and no credentialKey, and about nothing else", () => {
+    const warned = (options: object) => {
+      const fake = fakeApp();
+      controlPlaneHttpListener(fake.app, {
+        rateLimit: { burst: 1, perSecond: 1 },
+        clientAddress: () => "a",
+        authenticator: bearerAuthenticator(),
+        ...options,
+      });
+      return fake.lines.filter((line) => line.code === "control.rate-limit-credential-key").length;
+    };
+    const custom: ControlPlaneAuthenticatorHandler = {
+      authenticate: () => ControlPlaneAuthResult.unauthenticated("no"),
+    };
+    expect(warned({ authenticator: custom })).toBe(1);
+    expect(warned({ authenticator: custom, credentialKey: () => "k" })).toBe(0);
+    expect(warned({})).toBe(0);
+    expect(warned({ authenticator: custom, rateLimit: undefined })).toBe(0);
   });
 
   it("reads the credential where the host says: a request with none is counted by its address only", async () => {
