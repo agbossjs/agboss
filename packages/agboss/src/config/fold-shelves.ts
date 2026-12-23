@@ -2,6 +2,7 @@ import type { BudgetOverlay } from "../budgets/budget-overlay.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { FilePolicyOverlay } from "../files/file-policy.js";
+import { withoutUndefined } from "../types/defined.js";
 import type { LoadedProfile } from "./config-files.js";
 import type {
   A2AAgentOverlay,
@@ -102,12 +103,15 @@ export function foldedSettings<TOverlay extends A2AAgentOverlay | McpServerOverl
   return found;
 }
 
-/** `{ queueFairness }` as the profiles leave it, later ones winning per field; `{}` when none says (#1616). */
+/**
+ * `{ queueFairness }` as the profiles leave it, later ones winning per field; `{}` when none says (#1616). A field that is
+ * `undefined` says nothing: folded in, it would take an earlier profile's or the declared cap away without a word.
+ */
 export function queueFairnessOf(layers: readonly LoadedProfile[]): {
   queueFairness?: QueueFairnessOverlay;
 } {
   const given = layers.flatMap((layer) =>
-    layer.spec.queueFairness === undefined ? [] : [layer.spec.queueFairness],
+    layer.spec.queueFairness === undefined ? [] : [withoutUndefined(layer.spec.queueFairness)],
   );
   return given.length === 0
     ? {}
