@@ -19,6 +19,8 @@ export default defineConfig({
       "tests/dto/observability-summary.test.ts",
       "tests/dto/observability-summary-corners.test.ts",
       "tests/pii/*.test.ts",
+      // #1774: the framework's own lines through the log's queue
+      "tests/logging/framework-lines.test.ts",
       // #1703: the media builders and what goes on the wire
       "tests/llm/decision-media.test.ts",
       "tests/llm/decision-no-limits.test.ts",

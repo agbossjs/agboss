@@ -20,6 +20,7 @@ import { LogPipeline, MASK_FAILED } from "../../src/logging/log-pipeline.js";
 import { lineTimeoutOf, maskedLine } from "../../src/logging/line-mask.js";
 import { DEFAULT_PII_DETECTOR_TIMEOUT } from "../../src/pii/pii-policy.decorator.js";
 import { applicationPiiMaskOf } from "../../src/application/application-pii.js";
+import { maskFailedOn } from "../../src/pii/mask-failed-log.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -238,6 +239,19 @@ describe("the framework's log over the pipeline", () => {
 });
 
 describe("the application's own mask", () => {
+  it("says what it gave up on as a warning with the count", () => {
+    const { log, entries } = recordingLog();
+    maskFailedOn(log)(3);
+    expect(entries).toEqual([
+      {
+        level: "warn",
+        code: "pii.mask-failed",
+        message:
+          "the PII mask gave up on 3 string(s) of a value (a detector threw or ran past its timeout): they are shown as a placeholder",
+      },
+    ]);
+  });
+
   it("tells how many strings of a value it gave up on, a workflow's policies included", async () => {
     const told: number[] = [];
     const mask = applicationPiiMaskOf(

@@ -1,4 +1,5 @@
 /** Spec answer r2: a plain value is told by its fields, so what a DTO marks `sensitive` is hidden in it too. */
+import { textHiderOf } from "../../src/pii/sensitive-text.js";
 import { describe, expect, it } from "vitest";
 import { PiiAction, PiiPolicy } from "../../src/index.js";
 import { Float, Integer, Nested, Text } from "../../src/dto/index.js";
@@ -178,5 +179,32 @@ describe("the mask of a workflow", () => {
     const value = Object.assign(new PayeeDto(), { account: 7n });
 
     expect(await mask.value(value)).toEqual({ account: "<account>" });
+  });
+});
+
+describe("the fields hidden in a text that is not JSON as a whole", () => {
+  const hide = textHiderOf(new Map([["account", () => "<account>"]]));
+  const timeOf = (text: string): number => {
+    const start = performance.now();
+    hide(text);
+    return performance.now() - start;
+  };
+
+  it.each([
+    "\\",
+    '"',
+    '"account"',
+    '"account": ',
+    '"account":"',
+    '"account":"\\',
+    '"account":1',
+    " ",
+  ])("are found in one pass over a text that repeats %j", (unit) => {
+    const [short, long] = [40_000, 160_000].map((length) => {
+      const text = `"account"${unit.repeat(Math.ceil(length / unit.length))}`;
+      return Math.min(...Array.from({ length: 5 }, () => timeOf(text)));
+    });
+    // four times the text: about four times as long, sixteen when a search begins again at every character
+    expect((long ?? 0) / Math.max(short ?? 0, 0.05)).toBeLessThan(10);
   });
 });

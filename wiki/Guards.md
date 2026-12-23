@@ -530,6 +530,11 @@ its own (`WorkflowStartTextDto.author` is `mask()`); on the identity fields of a
 model reads ([Context and authorization](Context-And-Authorization)). A channel shows a token or a
 kind field as `<field-name>`.
 
+A `sensitive` field may be a number (`@Integer`, `@Float`) or a `bigint`: it is hidden everywhere the framework shows or sends it. No
+detector reads a number, whatever it looks like: store a card, an identity number or a phone as a string, or mark its numeric field
+`sensitive`. An object's key is never masked: one a policy finds a value in refuses the call
+([PII policies](Core-PII-Policies)).
+
 ### Testing
 
 Under `testWith` a `secret` (a policy's, or the storage's `piiSecret`) whose variable is unset gets a
