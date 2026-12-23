@@ -37,9 +37,14 @@ export async function heldChildTree(
   const { row, run } = claimed;
   const root = parts.registry.rootOf(row.rootWorkflow);
   if (root === undefined) return false;
-  const { leases } = parts;
-  const state = { tenantId: row.tenantId, threadId: run.threadId, runId: row.rootExecutionId };
-  await raisedHold({ deps: root.deps, leases }, state, reason);
+  const { deps } = root;
+  const state = {
+    tenantId: row.tenantId,
+    threadId: run.threadId,
+    runId: row.rootExecutionId,
+    startedVersion: deps.config.version,
+  };
+  await raisedHold({ deps, leases: parts.leases }, state, reason);
   return true;
 }
 
