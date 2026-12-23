@@ -67,9 +67,6 @@ export const ownRecordsOf = (
   };
 };
 
-/** What a kept A2A call holds in place of its data when no remembered contract names its agent (review-014 B2). */
-export const HIDDEN_PEER_DATA = "<hidden: no contract of this A2A agent>";
-
 /** What an execution's own data outlives it as (#1586): its DTOs' `sensitive` fields masked, as its `input` and `output` are. */
 type Own = Partial<ReturnType<typeof ownRecordsOf>>;
 
@@ -108,7 +105,8 @@ export function maskedOwnRecords<T extends Own>(
   // an A2A call is masked by its own agent's contract, side by side; an agent of no known contract is hidden whole (review-014 B2)
   const sideOf = (agent: string, side: CallSide): ((value: unknown) => unknown) => {
     const dtos = callDtosOf(deps.graph, agent, side);
-    return dtos === undefined ? () => HIDDEN_PEER_DATA : hideBy(dtos);
+    // what a kept call holds in place of its data when no remembered contract names its agent
+    return dtos === undefined ? () => "<hidden: no contract of this A2A agent>" : hideBy(dtos);
   };
   const a2aFieldsOf = <
     V extends { readonly agent: string; readonly input: unknown; readonly output?: unknown },

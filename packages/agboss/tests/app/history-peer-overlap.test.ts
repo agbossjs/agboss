@@ -7,7 +7,9 @@
 import { describe, expect, it } from "vitest";
 import { PiiAction } from "../../src/index.js";
 import { Text } from "../../src/dto/index.js";
-import { HIDDEN_PEER_DATA, maskedOwnRecords } from "../../src/flow/runtime/child-own.js";
+import { maskedOwnRecords } from "../../src/flow/runtime/child-own.js";
+
+const HIDDEN_PEER_DATA = "<hidden: no contract of this A2A agent>";
 import { rememberPeerDtos } from "../../src/pii/record-dtos.js";
 
 class AlphaDto {
@@ -71,7 +73,6 @@ describe("B2: A2A contract DTOs of one shape", () => {
     const [hidden] = maskedCalls(graph, [call("stranger-a2a-agent")]);
     expect(hidden).toMatchObject({ input: HIDDEN_PEER_DATA, output: HIDDEN_PEER_DATA });
     expect(JSON.stringify(hidden)).not.toContain(SECRET);
-    expect(HIDDEN_PEER_DATA).toBe("<hidden: no contract of this A2A agent>");
     const [failed] = maskedCalls(graph, [
       { agent: "stranger-a2a-agent", input: { taskId: "t" }, status: "failed" },
     ]);
