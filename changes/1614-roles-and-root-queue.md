@@ -15,3 +15,7 @@ claims, sweeps and timers; `Worker` and `All` also claim queued roots. `app.enqu
 `agboss dev --role <all|ingress|api|worker>`. A store of your own implements `RootExecutionQueueRepository` and
 `ExecutionRecordRepository.appendIfRunAbsent` (the contract suites are in `@agboss/core/testing/contracts`). No migration for an
 application that sets no role.
+
+Also in a store of your own (review 0.1.4): `BuildStore.forgetExecutionBuilds(trees)` is a required member of `records.builds` (it removes the build
+identity of ended trees), and `BuildBeat.isWorker` must be stored: `liveBuilds` counts only the instances whose role runs workers, so an `Api` or
+`Ingress` instance is not a live worker build.

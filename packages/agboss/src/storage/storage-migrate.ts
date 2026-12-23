@@ -136,6 +136,18 @@ export async function migratedDatabaseOf(
   return migratedOn({ ...found, migrate: found.driver.migrate, settings: found.settings }, options);
 }
 
+/** The refusal of `onlineOnly` or `dryRun` on a driver with no `inspectSchema`: it is never forwarded on trust. */
+function uninspectable(
+  backend: string,
+  options: Pick<StorageMigrationOptions, "onlineOnly">,
+): MigrationRefusedError {
+  const asked = options.onlineOnly === true ? "--online-only" : "--dry-run";
+  return new MigrationRefusedError({
+    reason: MigrationRefusal.Uninspectable,
+    message: `the ${backend} driver cannot inspect its schema (no inspectSchema), so ${asked} cannot be honoured: it cannot say what is pending or whether a step needs the instances stopped; run without it, after the instances stop, or use a driver version that inspects`,
+  });
+}
+
 /** The gated migration of one database: its schema read and judged first, then applied (or only listed, on a dry run). */
 async function migratedOn(
   database: {
@@ -147,6 +159,8 @@ async function migratedOn(
 ): Promise<DatabaseMigrationRun> {
   const { driver, migrate, settings } = database;
   const report = await driver.inspectSchema?.(settings);
+  if (report === undefined && (options.onlineOnly === true || options.dryRun === true))
+    throw uninspectable(driver.backend, options);
   const refusal = report === undefined ? undefined : refusalOfMigration(report, options);
   if (refusal !== undefined) throw refusal;
   const dryRun = options.dryRun === true;

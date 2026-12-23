@@ -10,16 +10,30 @@ export interface SkipParts {
   readonly log: FrameworkLog;
 }
 
+/** How many unread roots one look reads and tells: the count says how many there are in all (review 0.1.4, M-1). */
+export const SKIPS_PER_LOOK = 10;
+
 /**
- * Tells every unread root a look passed over for a codec this worker has no decoder for (#1689): its codec, its thread, how long it
+ * Tells (once per root, in `told`) every unread root a look passed over for a codec this worker has no decoder for (#1689): its codec, its thread, how long it
  * has waited and how many roots were skipped in all (the unread ones and the later roots of their threads). A store with no
  * `codecBlocked` skips nothing by codec, and there is nothing to tell.
  */
-export async function skipsLogged(parts: SkipParts, codecs: RootClaimCodecs): Promise<void> {
-  const skipped = await parts.queue.codecBlocked?.(codecs, Number.MAX_SAFE_INTEGER);
-  if (skipped === undefined || skipped.count === 0) return;
+export async function skipsLogged(
+  parts: SkipParts,
+  codecs: RootClaimCodecs,
+  told: Set<string> = new Set(),
+): Promise<void> {
+  const skipped = await parts.queue.codecBlocked?.(codecs, SKIPS_PER_LOOK);
+  if (skipped === undefined) return;
+  if (skipped.count === 0) {
+    told.clear();
+    return;
+  }
   const now = parts.clock.now().getTime();
-  for (const row of skipped.rows)
+  for (const row of skipped.rows) {
+    const key = `${row.tenantId}/${row.executionId}`;
+    if (told.has(key)) continue;
+    told.add(key);
     parts.log.warn(
       "root-queue.codec-skipped",
       `root ${row.executionId} is left to a worker that reads codec "${row.payloadCodec ?? "?"}": this one has no decoder for it (later roots of thread ${row.threadId} wait behind it)`,
@@ -34,4 +48,5 @@ export async function skipsLogged(parts: SkipParts, codecs: RootClaimCodecs): Pr
         },
       },
     );
+  }
 }

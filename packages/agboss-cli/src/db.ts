@@ -33,6 +33,7 @@ const REFUSED: Readonly<Record<MigrationRefusal, readonly [CliError["kind"], str
   [MigrationRefusal.StopRequired]: ["compatibility", "db.stop-required"],
   [MigrationRefusal.SchemaIncompatible]: ["compatibility", "db.schema-incompatible"],
   [MigrationRefusal.MigrationIncomplete]: ["compatibility", "db.migration-incomplete"],
+  [MigrationRefusal.Uninspectable]: ["compatibility", "db.uninspectable"],
   [MigrationRefusal.LiveInstances]: ["conflict", "store.live-instances"],
 };
 

@@ -71,6 +71,9 @@ class Workers implements RootWorkers {
   #asked = 0;
   #isRechecking = false;
 
+  /** The roots whose skip was told: once each, not on every empty look. */
+  readonly #told = new Set<string>();
+
   constructor(private readonly parts: RootWorkerParts) {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
     this.#watch = new ChildQueueWatch(parts.queue, () => void this.#look(), parts.log, "root");
@@ -157,7 +160,8 @@ class Workers implements RootWorkers {
       const eligibility = await this.parts.eligibility?.();
       const codecs = claimCodecsOf(this.parts.codec, this.parts.clock);
       const claimed = await this.parts.queue.claimNextQueued(eligibility, codecs);
-      if (claimed === undefined && codecs !== undefined) await skipsLogged(this.parts, codecs);
+      if (claimed === undefined && codecs !== undefined)
+        await skipsLogged(this.parts, codecs, this.#told);
       return claimed;
     } catch (error) {
       this.parts.log.warn(

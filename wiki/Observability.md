@@ -533,7 +533,7 @@ passed is told (`cursor-expired`).
 makes it (the application's, the root's, the ancestors' and the child's), never revealed: the tokens of a model that said
 `ann@example.com` in pieces of two characters are held in a window of 128 characters until no value to mask can lie across
 the cut, so no piece of it is ever written. A project's own detector (`PiiPolicyHandler`) masks a sentence at a time, in
-order, under the one deadline of a walk: a detector that fails or is late leaves `<masked: the PII mask failed>` for that
+order, under one deadline per string: a detector that fails or is late leaves `<masked: the PII mask failed>` for that
 sentence, never the text. An agent whose answer waits for a blocking check (an output guardrail, a blocking policy) writes
 nothing until the checks passed, and then the answer once; a retracted attempt leaves a `discarded` event if any of its text
 was written. No actor is ever in a stream row, so an actor's anonymisation never rewrites one. The other events are what an

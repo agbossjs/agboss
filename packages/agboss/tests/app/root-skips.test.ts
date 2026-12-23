@@ -3,7 +3,7 @@
  * words and its attributes, and nothing for a store that cannot say or a look that skipped none.
  */
 import { describe, expect, it, vi } from "vitest";
-import { skipsLogged } from "../../src/app/remote/root-skips.js";
+import { SKIPS_PER_LOOK, skipsLogged } from "../../src/app/remote/root-skips.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
 
@@ -48,7 +48,7 @@ describe("#1689: skipsLogged", () => {
 
     await skipsLogged(made.parts, CODECS);
 
-    expect(made.codecBlocked).toHaveBeenCalledWith(CODECS, Number.MAX_SAFE_INTEGER);
+    expect(made.codecBlocked).toHaveBeenCalledWith(CODECS, SKIPS_PER_LOOK);
     expect(made.warn).toHaveBeenCalledTimes(2);
     expect(made.warn).toHaveBeenNthCalledWith(
       1,
@@ -86,5 +86,19 @@ describe("#1689: skipsLogged", () => {
     const zero = rig({ count: 0, rows: [row("r-1")] });
     await skipsLogged(zero.parts, CODECS);
     expect(zero.warn).not.toHaveBeenCalled();
+  });
+
+  it("tells a root once across looks, and again after a look that skipped none", async () => {
+    const made = rig({ count: 1, rows: [row("r-1")] });
+    const told = new Set<string>();
+
+    await skipsLogged(made.parts, CODECS, told);
+    await skipsLogged(made.parts, CODECS, told);
+    expect(made.warn).toHaveBeenCalledTimes(1);
+
+    made.codecBlocked.mockResolvedValueOnce({ count: 0, rows: [] });
+    await skipsLogged(made.parts, CODECS, told);
+    await skipsLogged(made.parts, CODECS, told);
+    expect(made.warn).toHaveBeenCalledTimes(2);
   });
 });

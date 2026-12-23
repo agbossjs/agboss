@@ -6,8 +6,9 @@ import type { DtoClass } from "./types.js";
 
 /**
  * `{ observability: "summary" }` on a DTO field (#1689): what the history, a span, a log or an operator stream shows of a
- * heavy field in place of its value — its kind, how many items, how many bytes the JSON of it is, and its SHA-256, so two
- * runs' fields can be told equal without either being kept. The projection never touches the scope a node reads, a checkpoint
+ * heavy field in place of its value — its kind, how many items, how many bytes the JSON of it is, and — only when the application has an
+ * `anonymisationSecret` or a `piiSecret` — a keyed HMAC-SHA256 of it (`hmac`, bound to the tenant), so two runs' fields can be told
+ * equal without either being kept. The projection never touches the scope a node reads, a checkpoint
  * or a stored output: it is made on the copy an observer gets.
  */
 

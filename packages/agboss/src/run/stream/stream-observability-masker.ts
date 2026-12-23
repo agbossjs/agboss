@@ -10,7 +10,7 @@ import { settledOf } from "./stream-mask-window.js";
  * - no policy and no sensitive value: each token goes on as it comes;
  * - policies that answer at once (the formats, sensitive values): the text is masked in a rolling window, so a value split
  *   across tokens is never shown in pieces (`stream-mask-window.ts`);
- * - a project's detector among them: the text is masked, in order, a sentence at a time, under the one deadline of a walk
+ * - a project's detector among them: the text is masked, in order, a sentence at a time, under one deadline per string
  *   (`observabilityMaskOf`); a segment its detector failed on is `MASK_FAILED`, told by the mask's rejection, not by its text;
  * - an attempt held for a blocking check: nothing, until `release(finalText)` — the answer once, as it passed the checks.
  */

@@ -77,6 +77,12 @@ export function piiFor(
     summaryKey: summaryKeyOf(key.summaryRoot),
     isInstanceKey: key.isInstanceKey,
     clock: instance.infrastructure.clock,
+    onMaskFailed: (strings) => {
+      log.warn(
+        "pii.mask-failed",
+        `the PII mask gave up on ${String(strings)} string(s) of a value (a detector threw or ran past its timeout): they are shown as a placeholder`,
+      );
+    },
     detectionOf: (policy, model) => {
       const settings = detectionSettingsOf(bundle, config, parts.pricing, { policy, model });
       const user = { kind: "pii-policy", policy } as const;

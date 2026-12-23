@@ -89,6 +89,8 @@ export interface PiiRuntimeParts {
   readonly isInstanceKey?: boolean;
   /** The clock the project detectors' bounds run on (#1685); the system's when absent. */
   readonly clock?: Clock;
+  /** Told how many strings the observability mask gave up on (`MASK_FAILED`) in one value: never a silent loss (review 0.1.4, I-4). */
+  readonly onMaskFailed?: (strings: number) => void;
 }
 
 /** What the cascade resolved a policy's detection model to, when it has one (`pii.detectors`). */
@@ -204,7 +206,13 @@ function runtimeOf(
   const byName = new Map([...own.policies.values()].map((policy) => [policy.name, policy]));
   const runtime: PiiRuntime = {
     policiesOf: elementSetsOf(own, inherited, workflowPolicies),
-    observability: observabilityMaskOf(observed, parts.contexts, parts.clock, parts.summaryKey),
+    observability: observabilityMaskOf(
+      observed,
+      parts.contexts,
+      parts.clock,
+      parts.summaryKey,
+      parts.onMaskFailed,
+    ),
     observed,
     workflowPolicies,
     applicationPolicies: own.application,

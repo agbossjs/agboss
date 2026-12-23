@@ -256,6 +256,7 @@ describe("agboss db: the verb, and the refusals of the core as CLI codes", () =>
     [MigrationRefusal.StopRequired, "compatibility", "db.stop-required"],
     [MigrationRefusal.SchemaIncompatible, "compatibility", "db.schema-incompatible"],
     [MigrationRefusal.MigrationIncomplete, "compatibility", "db.migration-incomplete"],
+    [MigrationRefusal.Uninspectable, "compatibility", "db.uninspectable"],
     [MigrationRefusal.LiveInstances, "conflict", "store.live-instances"],
   ] as const)("a %s refusal is %s %s with its words", (reason, kind, code) => {
     const mapped = dbErrorOf(new MigrationRefusedError({ reason, message: "the words" }));
