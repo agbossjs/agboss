@@ -98,6 +98,7 @@ export const TIMEOUTS_MS = {
   erasure: 120_000,
   holdout: 120_000,
   "storage-compression": 120_000,
+  "storage-migrations": 120_000,
   "http-adapter": 120_000,
   replay: 120_000,
   expectations: 120_000,

@@ -69,6 +69,7 @@
     "vitest.mutation-root-queue.config.ts",
     "vitest.mutation-holdout.config.ts",
     "vitest.mutation-storage-compression.config.ts",
+    "vitest.mutation-storage-migrations.config.ts",
     "vitest.mutation-http-adapter.config.ts",
     "vitest.mutation-anthropic.config.ts",
     "vitest.mutation-cloud-auth.config.ts",

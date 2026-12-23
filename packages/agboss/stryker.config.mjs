@@ -11,6 +11,7 @@ import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
+import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
 import * as httpAdapter from "../../scripts/stryker-ranges-http.mjs";
 
 /**
@@ -163,6 +164,8 @@ export const SHARDS = {
   erasure: ranges.erasureShard(),
   // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
   "storage-compression": compression.storageCompressionShard(),
+  // #1617: the schema stamp of a SQLite file with its min reader, and the report of it
+  "storage-migrations": migrations.storageMigrationsShard(),
   // #1617: the cloud HTTP adapter — probes, mounts, the drain, the fetch bridge
   "http-adapter": httpAdapter.httpAdapterShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
