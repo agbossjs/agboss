@@ -4,6 +4,7 @@ import type { AnswerFileReading } from "../../../files/file-runtime.js";
 import { fileMaskOf, type FileMask } from "../../../files/file-mask.js";
 import { guardedFilesOf } from "../../../files/guarded-files.js";
 import { lazyLoad } from "../../../infrastructure/clock.js";
+import { billedOnFailure } from "../../../finops/charged-call.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { LoopPii, LoopResult } from "../../../graph/agent-loop/runner.js";
 import type { GraphDeps } from "../../../graph/deps.js";
@@ -31,19 +32,22 @@ export async function answerFilesViewed(
   result: Pick<LoopResult, "answerFiles" | "fileTranscripts" | "usage">,
   context: AnswerGuardContext & { readonly mask: FileMask | undefined },
 ): Promise<{ readonly files: readonly GuardedFile[]; readonly usage: readonly UsageRecord[] }> {
-  const runtime = context.reading?.runtime;
+  const { reading } = context;
+  const runtime = reading?.runtime;
   const unique = new Map(
     result.answerFiles.map((file) => [
       `${file.fileId ?? ""}|${file.url ?? ""}|${file.sha256 ?? ""}`,
       file,
     ]),
   );
-  if (runtime === undefined || unique.size === 0) return { files: [], usage: [] };
+  if (reading === undefined || runtime === undefined || unique.size === 0)
+    return { files: [], usage: [] };
   const sources = [...unique.values()].map((descriptor, index) => ({
     descriptor,
     field: `answer file ${String(index + 1)}`,
     producer: "the agent's answer",
   }));
+  const path = [...context.state.path, name];
   const { filePiecesOf } = await lazyLoad(import("../../../files/visit-files.js"));
   const built = await filePiecesOf({
     runtime,
@@ -54,12 +58,13 @@ export async function answerFilesViewed(
     of: sources.length,
     mask: context.mask,
     beforeModelCall: () => {
-      const { state } = context;
-      // Stryker disable next-line OptionalChaining: the files are read only with the reading's runtime, so a reading is there
-      context.reading?.budgets.check(state.usage, [...state.path, name], result.usage);
+      reading.budgets.check(context.state.usage, path, result.usage);
     },
+    tallySpend: (records) => reading.budgets.tally(records, path),
   });
-  const guarded = await guardedFilesOf(built.viewed, runtime.maxResultSize, context.mask);
+  const guarded = await billedOnFailure(built.usage, () =>
+    guardedFilesOf(built.viewed, runtime.maxResultSize, context.mask),
+  );
   return { files: guarded.files, usage: [...built.usage, ...guarded.usage] };
 }
 
@@ -125,7 +130,9 @@ export async function guardedAnswer(
     side: GuardrailSide.Output,
     files: viewed.files,
   };
-  const passed = await runGuardrails(guardrails, checked, deps.observer).catch((error: unknown) => {
+  const passed = await billedOnFailure(viewed.usage, () =>
+    runGuardrails(guardrails, checked, deps.observer),
+  ).catch((error: unknown) => {
     // an output guardrail blocked the answer: the visit's records go with its failure (#395 S6)
     const { toolCalls, retrievals, judgeVerdicts, guardrailDecisions } = result;
     carryRecords(

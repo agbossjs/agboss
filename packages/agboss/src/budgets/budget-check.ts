@@ -31,8 +31,6 @@ export interface BudgetCheck {
     state: number | readonly UsageRecord[],
     path: readonly string[],
     usage?: readonly UsageRecord[],
-    /** Spend the caller has made and not reported yet: counted in this check only, never recorded. */
-    unreported?: readonly UsageRecord[],
   ) => void;
   /**
    * Counts spend the moment it is made (#338), before it reaches the execution's state: every

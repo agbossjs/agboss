@@ -32,6 +32,23 @@ export const reportToFrame = (records: readonly UsageRecord[]): void => {
 };
 
 /**
+ * `work` done after paid calls whose records only its own result would carry (#899): when it fails, `spent` is
+ * reported to the step, so a paid call is billed whatever came after it. On success nothing is reported: the
+ * caller's result carries the records — into its loop's checkpointed state, where a pause keeps them.
+ */
+export async function billedOnFailure<T>(
+  spent: readonly UsageRecord[],
+  work: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    reportToFrame(spent);
+    throw error;
+  }
+}
+
+/**
  * Where a call's extra spend goes: the current frame's report when it has one, else — outside a step
  * (an eval run, a standalone check) — into `collected`, for the caller to account on its result (#1399).
  */

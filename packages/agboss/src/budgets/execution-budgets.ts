@@ -181,16 +181,13 @@ export class BudgetMeter implements BudgetCheck {
     state: number | readonly UsageRecord[],
     path: readonly string[],
     usage: readonly UsageRecord[] = [],
-    unreported: readonly UsageRecord[] = [],
   ): void {
     const stateSpent = typeof state === "number" ? { usd: state, tokens: 0 } : spendOf(state);
     const written = typeof state === "number" ? NO_SPEND : this.#ids.writtenBefore(state);
     const meterSpent = this.#executionSpent();
-    // spend the caller made and has not reported (a redaction's first call): in this check only, never kept
-    const extra = spendOf(unreported);
-    const spent = plus(larger(stateSpent, meterSpent), extra);
+    const spent = larger(stateSpent, meterSpent);
     checkDeadline(this.deadline, this.clock.now(), { path, spentUsd: usd(spent.usd), usage });
-    const counted = plus(larger(minus(stateSpent, written), meterSpent), extra);
+    const counted = larger(minus(stateSpent, written), meterSpent);
     const breach = this.#breachOf(spent, path, usage, counted);
     if (breach !== undefined) throw breach;
   }

@@ -142,7 +142,7 @@ export class PresidioImageRedactor extends FileRedactor {
 ```
 
 `ModelImageRedactor` redacts png, jpeg and webp: the image is turned upright (its EXIF orientation applied),
-the model names the regions, a copy without metadata has them painted black. Each region is padded generously, because a model's box is often a little short or thin: 20 % of its width along the line (at least 0.75 of its height, up to 5 % of the image's width, so a short token such as a CVV keeps no digit out) and 65 % of its height above and below (at most 6 % of the image's height, so a tall block does not black out its neighbours). The model is also told to cover every character, from before the first glyph to after the last, and to err wider. A multi-frame
+the model names the regions, a copy without metadata has them painted black. Each region is padded generously, because a model's box is often a little short or thin: 20 % of its width along the line (with a minimum for a short token such as a CVV: 0.75 of the region's height, both counted as shares of the image, up to 5 % of the image's width — in pixels, 0.75 of its height times the image's width / height, so less than 0.75 of it on a portrait photo and more on a landscape one) and 65 % of its height above and below (at most 6 % of the image's height, so a tall block does not black out its neighbours). The model is also told to cover every character, from before the first glyph to after the last, and to err wider. The padding covers more of a number's edges, not every one: a box much too short still leaves digits readable, a guardrail and not a guarantee. A multi-frame
 image, an image over 40 megapixels (its header says so: nothing is decoded), a model answer that is not strictly valid or names more than 200 regions, any failure — fail closed. All the regions are painted in one buffer: memory is one full-size image, however many regions there are (#1257).
 `sharp` is an **optional peer dependency** (`npm i sharp`); the built-in without it is a start error. A type no
 redactor `supports` is `[files.no-redactor]`. A redacted copy is kept in the file store when one is listed,
@@ -151,10 +151,10 @@ Spend is billed under `files:transcriber` / `files:redactor` (`CostCategory.File
 before each call, and a copy is made once per execution for its file, redactor and policies.
 
 `verifyRedaction: true` (`ModelFiles.of`, `defaults.files`; default `false`) adds a second look for flows where a digit left visible
-is a breach: the built-in asks its model the same question about the painted copy, and a copy in which it still finds any
-target or value fails the step with `StepError.FileMaskingFailed` (`step.file-masking-failed`, "redaction verification still found
+is a breach: the built-in asks its model about the painted copy, with a prompt of its own: is a whole value still readable, or a fragment
+of one beside a black box (the last digits of a number), printed labels such as "Name:" aside. Anything it reports fails the step with `StepError.FileMaskingFailed` (`step.file-masking-failed`, "redaction verification still found
 personal data in the redacted image") — the copy reaches no model, guardrail or store. It costs two `files:redactor` calls per
-file, both billed, the budget checked before the second (counting what the first call spent), and a verified copy is cached apart from an unverified one. `agboss describe`
+file, both billed, the budget checked before the second (counting what the first call spent), and a verified copy is cached apart from an unverified one and from one that another version of that prompt passed. A kind a block rule refuses, found by the first call, refuses the file at once: no second call is made. `agboss describe`
 shows `verified redaction` and `describe --json` carries `verifyRedaction: true` for such an agent. Only the built-in image redactor (or a class that extends it) makes the second look: with a `FileRedactor` of your own the application
 does not start (`[files.invalid-setting]`), since it would be taken for verified and not be. It is a second guess of the same
 kind of model, a guardrail and not a guarantee: for a guarantee use a redactor of your own (Presidio Image, a document service).

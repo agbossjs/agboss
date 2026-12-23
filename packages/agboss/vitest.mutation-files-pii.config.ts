@@ -15,6 +15,9 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/files/*.test.ts",
+      // #899: the messages of a tool's files: counts, sizes, masking, spend
+      "tests/sweep-1366h/graph/collect-node-1366h.test.ts",
+      "tests/sweep-1366h/graph/collect-node-file-limits.test.ts",
       // #1689: a heavy field is a summary in what an observer keeps, whole in the run
       "tests/dto/observability-summary.test.ts",
       "tests/dto/observability-summary-corners.test.ts",

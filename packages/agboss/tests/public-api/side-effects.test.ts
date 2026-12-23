@@ -151,8 +151,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
+ * 1,945 at #899's second look: three modules of code the root loads already, split out for the line limit or shared by it
+ * (`files/batch-limits.ts`, `agent-loop/collect-files.ts`), and the redactor's prompts, whose text is in its cache key.
  */
-const MODULE_BUDGET = 1_940;
+const MODULE_BUDGET = 1_945;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

@@ -26,13 +26,14 @@ export interface RedactOptions {
   readonly tenantId: string;
 }
 
-/** What a verified redaction (`verifyRedaction`) is given: its budget check, made before the second call. */
-export interface RedactionVerification {
-  /**
-   * Throws when the execution's budgets leave no room for the second model call; `unreported` is the first
-   * call's spend, which no budget holds yet.
-   */
-  readonly beforeModelCall: (unreported: readonly UsageRecord[]) => void;
+/** What the framework's redaction tells the visit that asked for it, and asks it, as it goes (#899). */
+export interface RedactionSite {
+  /** Counts what a call spent, as soon as it returned: before its answer is read, before the next budget check. */
+  readonly tallySpend: (records: readonly UsageRecord[]) => void;
+  /** Throws when the execution's budgets leave no room for one more model call (a verified redaction's second). */
+  readonly beforeModelCall: () => void;
+  /** Throws the policy's refusal when a block rule names one of the kinds found. */
+  readonly refuseFound: (found: readonly PiiTarget[]) => Promise<void>;
 }
 
 /** What a redaction is asked to hide: the kinds and values, before the call's own signal and tenant are set. */
@@ -46,11 +47,12 @@ export interface RedactionResult {
   readonly found: readonly PiiTarget[];
   /** The model call's tokens, for a redactor that calls one. */
   readonly usage?: UsageRecord;
-  /** Every model call the redaction made, in order (a verified redaction made two); absent: `usage` alone. */
-  readonly usages?: readonly UsageRecord[];
   /** What a project's own service cost; billed as `CostSource.Tool` under `files:redactor`. */
   readonly cost?: Usd;
 }
+
+/** A redaction whose spend is counted already (`RedactionSite.tallySpend`): the copy and what was found. */
+export type RedactedCopy = Pick<RedactionResult, "file" | "found">;
 
 /**
  * The contract of a redactor: a project's own `extends FileRedactor`. `supports` is asked at start, on the
@@ -87,8 +89,8 @@ export class ModelImageRedactor extends FileRedactor {
     file: FileContent,
     options: RedactOptions,
     log?: FrameworkLog,
-    verification?: RedactionVerification,
-  ): Promise<RedactionResult> {
+    site?: RedactionSite & { readonly isVerified: boolean },
+  ): Promise<RedactedCopy> {
     // a span of its own (#1611): the file's media type and size, never its bytes
     return withSpan(
       {
@@ -100,8 +102,7 @@ export class ModelImageRedactor extends FileRedactor {
           "agboss.file.bytes": file.bytes.length,
         },
       },
-      async () =>
-        (await work()).redacted(binding, agent, file, options, undefined, log, verification),
+      async () => (await work()).redacted(binding, agent, file, options, undefined, log, site),
     );
   }
 

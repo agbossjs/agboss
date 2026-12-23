@@ -6,6 +6,8 @@ export function filesPiiShard() {
     configFile: "vitest.mutation-files-pii.config.ts",
     mutate: [
       "src/files/*.ts",
+      // #899: the files of a tool's results as the model's messages: their limits, their masking and what reading them cost
+      "src/graph/agent-loop/collect-files.ts",
       // the keys and tokens; the hashing, the masking and the spend of the policies' model detectors, taken up by a search
       // and carried by a refusal; #1713: an embedding's placeholders (no token), what an action's model calls read through
       "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading}.ts",

@@ -111,6 +111,10 @@ export interface ReaderOptions {
   readonly executionContext?: ExecutionContextClass;
   /** The agent answers in this DTO (and the workflow finishes with it). */
   readonly output?: DtoClass;
+  /** The agent's tools (`fetch-tool` alone when none is given). */
+  readonly tools?: readonly Class[];
+  /** The application's budgets (`TEST_BUDGETS` when none are given). */
+  readonly budgets?: readonly Class[];
   /** The application's `@DatabaseStorage` class (its secrets, its driver). */
   readonly storage?: Class;
 }
@@ -153,7 +157,7 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
     prompt: inlinePrompt("Read the files."),
     model,
     input: { bundle: BundleDto },
-    tools: [FetchTool],
+    tools: [...(options.tools ?? [FetchTool])],
     ...agentOptionsOf(options),
   })
   class ReaderAgent {}
@@ -202,7 +206,7 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
     ...(options.executionContext === undefined
       ? {}
       : { executionContext: options.executionContext }),
-    budgets: TEST_BUDGETS,
+    budgets: [...(options.budgets ?? TEST_BUDGETS)],
     ...(options.storage === undefined ? {} : { storage: options.storage }),
   })
   class ReaderApplication {}

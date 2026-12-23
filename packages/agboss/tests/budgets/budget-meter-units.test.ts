@@ -147,35 +147,6 @@ describe("#633: a check counts what the meter recorded and tallied", () => {
   });
 });
 
-describe("#899: a check counts spend its caller has made and not reported yet", () => {
-  it("a call's spend that crossed the budget stops the next call, though no tally or state holds it", () => {
-    const { meter } = meterOn([budget("execution-budget", 1)]);
-    const first = [here(1.5)];
-
-    expect(() => {
-      meter.check(0, ["reader-agent"], [], []);
-    }).not.toThrow();
-    const error = thrown(() => {
-      meter.check(0, ["reader-agent"], [], first);
-    });
-
-    expect(error).toBeInstanceOf(LimitError.Budget);
-    expect((error as LimitError.Budget).spentUsd).toBeCloseTo(1.5);
-  });
-
-  it("it is counted in that check only: a later check, its spend then tallied once, sees it once", () => {
-    const { meter } = meterOn([budget("execution-budget", 2)]);
-    const first = [here(1.5)];
-
-    meter.check(0, ["reader-agent"], [], first);
-    meter.tally(first);
-
-    expect(() => {
-      meter.check(0, ["reader-agent"]);
-    }).not.toThrow();
-  });
-});
-
 describe("#633: what the execution may still spend", () => {
   it("remaining: the least any budget has left after what the meter knows of", async () => {
     const { meter } = meterOn([budget("wide-budget", 10), budget("narrow-budget", 3)], 1);

@@ -3,11 +3,11 @@
  * budgets and kept apart in the cache — the budget is checked before the second call, both calls are billed
  * under `files:redactor`, and an unverified copy is never reused for an agent that asks for verification.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/messages.js";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { BudgetScope } from "../../src/budgets/budget.js";
-import { LimitError } from "../../src/core/error-families/limit-errors.js";
+import { LimitError, PiiError } from "../../src/core/error-families/limit-errors.js";
 import { BudgetMeter } from "../../src/budgets/execution-budgets.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { VirtualClock } from "../../src/testing/index.js";
@@ -15,13 +15,18 @@ import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { DEFAULT_FILE_LIMITS } from "../../src/files/file-policy.js";
 import { sha256Of, type FileContent } from "../../src/files/file-bytes.js";
-import { FileRedactor, ModelImageRedactor } from "../../src/files/file-redactor.js";
+import {
+  FileRedactor,
+  ModelImageRedactor,
+  type RedactionSite,
+} from "../../src/files/file-redactor.js";
 import { fileRuntimeOf } from "../../src/files/file-runtime.js";
 import { resolvedFilesOf } from "../../src/files/file-settings.js";
 import { FileView, ModelFiles } from "../../src/files/model-files.js";
 import { redactedKeyOf, redactedViewOf } from "../../src/files/redacted-view.js";
+import { REDACTOR_VERIFY_SYSTEM } from "../../src/files/redactor-prompts.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
-import { recordToolCost, type UsageRecord } from "../../src/finops/usage.js";
+import type { UsageRecord } from "../../src/finops/usage.js";
 import { PiiKind } from "../../src/pii/kinds.js";
 import { seconds, usd } from "../../src/units/index.js";
 import { testFrame } from "../helpers/frame.js";
@@ -98,64 +103,49 @@ function builtInSpending(verifyRedaction: boolean, inputTokens: number, ...answe
 
 const PLAN = { targets: [PiiKind.CardNumber], values: [] };
 
-/** Runs `work` in a frame that collects what is reported to the execution's spend. */
-async function reporting<T>(
-  work: () => Promise<T>,
-): Promise<{ result: T; reported: UsageRecord[] }> {
-  const reported: UsageRecord[] = [];
-  const frame = testFrame();
-  const result = await runInFrame(
-    { ...frame, services: { ...frame.services, reportUsage: (record) => reported.push(record) } },
-    work,
-  );
-  return { result, reported };
-}
+/** Runs `work` in a step's frame. */
+const inStep = <T>(work: () => Promise<T>): Promise<T> => runInFrame(testFrame(), work);
+
+/** A site that counts in `spent` and checks with `check`. */
+const siteOf = (check: () => void = () => undefined, spent: UsageRecord[] = []) => ({
+  tallySpend: (records: readonly UsageRecord[]) => void spent.push(...records),
+  beforeModelCall: check,
+  refuseFound: () => Promise.resolve(),
+});
 
 describe("AC5: verifyRedaction and the budgets", () => {
-  it("verifyRedaction checks budget before pass 2, bills both calls under files:redactor, and separates verified vs single-pass cache keys", async () => {
+  it("verifyRedaction checks the budget once, before pass 2, and bills both calls under files:redactor", async () => {
     const { runtime, invoked } = builtIn(true, REGION, NONE);
     const checks: number[] = [];
+    const spent: UsageRecord[] = [];
 
-    const { result } = await reporting(async () =>
-      runtime.redact(await imageOf(), PLAN, () => checks.push(invoked.mock.calls.length)),
+    await inStep(async () =>
+      runtime.redact(
+        await imageOf(),
+        PLAN,
+        siteOf(() => void checks.push(invoked.mock.calls.length), spent),
+      ),
     );
 
-    // the check ran once, after the first call and before the second
     expect(checks).toEqual([1]);
     expect(invoked).toHaveBeenCalledTimes(2);
-    expect(result.usages?.map((record) => record.caller)).toEqual([
-      "files:redactor",
-      "files:redactor",
-    ]);
-    const single = builtIn(false, REGION);
-    const verified = builtIn(true, REGION, NONE);
-    expect(single.runtime.redactorKey()).toBe(
-      `ModelImageRedactor:${filesOf(false).redactionModel}:verify=false`,
+    expect(spent.map((record) => record.caller)).toEqual(["files:redactor", "files:redactor"]);
+  });
+
+  it("the key tells a verified copy from a single-pass one, and names the verification prompt by its text", () => {
+    const model = filesOf(true).redactionModel;
+
+    expect(builtIn(false, NONE).runtime.redactorKey()).toBe(
+      `ModelImageRedactor:${model}:verify=false`,
     );
-    expect(verified.runtime.redactorKey()).toBe(
-      `ModelImageRedactor:${filesOf(true).redactionModel}:verify=true`,
+    expect(builtIn(true, NONE).runtime.redactorKey()).toBe(
+      `ModelImageRedactor:${model}:verify=true:prompt=${sha256Of(Buffer.from(REDACTOR_VERIFY_SYSTEM)).slice(0, 12)}`,
     );
   });
 
-  it("a budget that is gone after pass 1 aborts before pass 2, and the first call is still billed", async () => {
-    const { runtime, invoked } = builtIn(true, REGION, NONE);
-    const gone = new Error("budget exhausted");
-
-    const { result, reported } = await reporting(async () =>
-      runtime
-        .redact(await imageOf(), PLAN, () => {
-          throw gone;
-        })
-        .catch((thrown: unknown) => thrown),
-    );
-
-    expect(result).toBe(gone);
-    expect(invoked).toHaveBeenCalledTimes(1);
-    expect(reported.map((record) => record.caller)).toEqual(["files:redactor"]);
-  });
-
-  it("a budget the first call already crossed stops the second call: its unreported spend is counted by the check", async () => {
+  it("a budget the first call already crossed stops the second call: its spend is counted before the check", async () => {
     const { runtime, invoked } = builtInSpending(true, 2_000_000, REGION, NONE);
+    const spent: UsageRecord[] = [];
     const meter = new BudgetMeter(
       [
         {
@@ -170,29 +160,30 @@ describe("AC5: verifyRedaction and the budgets", () => {
       0,
     );
 
-    const { result, reported } = await reporting(async () =>
+    const error = await inStep(async () =>
       runtime
-        .redact(await imageOf(), PLAN, (unreported) => {
-          meter.check(0, ["reader"], [], unreported);
+        .redact(await imageOf(), PLAN, {
+          ...siteOf(() => {
+            meter.check(0, ["reader"]);
+          }),
+          tallySpend: (records) => void spent.push(...meter.tally(records)),
         })
         .catch((thrown: unknown) => thrown),
     );
 
-    expect(result).toBeInstanceOf(LimitError.Budget);
+    expect(error).toBeInstanceOf(LimitError.Budget);
     expect(invoked).toHaveBeenCalledTimes(1);
-    // the first call is billed once, by the failure path, not twice
-    expect(reported.map((record) => record.caller)).toEqual(["files:redactor"]);
+    expect(spent.map((record) => record.caller)).toEqual(["files:redactor"]);
   });
 
-  it("without verification the budget is not asked again: one call, no `usages`", async () => {
+  it("without verification the budget is not asked again: one call", async () => {
     const { runtime, invoked } = builtIn(false, REGION);
     const checks = vi.fn();
 
-    const { result } = await reporting(async () => runtime.redact(await imageOf(), PLAN, checks));
+    await inStep(async () => runtime.redact(await imageOf(), PLAN, siteOf(checks)));
 
     expect(checks).not.toHaveBeenCalled();
     expect(invoked).toHaveBeenCalledTimes(1);
-    expect(result.usages).toBeUndefined();
   });
 
   it("a project's own redactor keeps its key: it does not verify, so its copies are not split", () => {
@@ -211,39 +202,26 @@ describe("AC5: verifyRedaction and the budgets", () => {
   });
 });
 
-describe("AC5: the redacted view carries every call's spend and keys the copy by the redactor", () => {
-  it("both usages of a verified redaction are the view's spend; one usage is one", async () => {
-    const first = { ...recordToolCost("files:redactor", 0.01) };
-    const second = { ...recordToolCost("files:redactor", 0.02) };
+describe("AC5: the redacted view hands the redactor its batch, and keys the copy by the redactor", () => {
+  it("the budget check and the count are the batch's; the block rules are asked of each kind found", async () => {
     const file = png();
-    const verified = viewRuntimeOf({
-      redact: () => Promise.resolve({ file, found: [], usage: first, usages: [first, second] }),
-    });
-    const plain = viewRuntimeOf({
-      redact: () => Promise.resolve({ file, found: [], usage: first }),
-    });
-
-    const two = await redactedViewOf(batchOf(verified, maskOf()), file, "h");
-    const one = await redactedViewOf(batchOf(plain, maskOf()), file, "h");
-
-    expect(two.usage).toEqual([first, second]);
-    expect(one.usage).toEqual([first]);
-  });
-
-  it("the budget check handed to the redactor is the batch's", async () => {
-    const file = png();
-    const seen: (() => void)[] = [];
+    const seen: RedactionSite[] = [];
     const runtime = viewRuntimeOf({
-      redact: (_file, _plan, before) => {
-        seen.push(before);
+      redact: (_file, _plan, site) => {
+        seen.push(site);
         return Promise.resolve({ file, found: [] });
       },
     });
-    const check = vi.fn();
+    const refusal = new PiiError.Refused({ piiKind: "card-number", refusal: "No." });
+    const batch = batchOf(runtime, maskOf({ refusal }));
 
-    await redactedViewOf(batchOf(runtime, maskOf(), {}, check), file, "h");
+    await redactedViewOf(batch, file, "h");
 
-    expect(seen).toEqual([check]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.beforeModelCall).toBe(batch.beforeModelCall);
+    expect(seen[0]?.tallySpend).toBe(batch.tallySpend);
+    await expect(seen[0]?.refuseFound([PiiKind.CardNumber])).rejects.toBe(refusal);
+    await expect(seen[0]?.refuseFound([])).resolves.toBeUndefined();
   });
 
   it("the copy's cache key follows the redactor's: a verified key and a single-pass key are two entries", () => {

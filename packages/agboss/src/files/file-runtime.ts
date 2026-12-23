@@ -10,6 +10,7 @@ import { recordReportedCost } from "../finops/usage.js";
 import type { AgentDefinition } from "../graph/agent-loop/deps.js";
 import type { GraphDeps } from "../graph/deps.js";
 import { kilobytes } from "../units/index.js";
+import { VERIFY_PROMPT_VERSION } from "./redactor-prompts.js";
 import { valuesForRedactor } from "./redaction-values.js";
 import type { FileContent, FileReadContext } from "./file-bytes.js";
 import type { ResolvedModelFiles } from "./file-settings.js";
@@ -18,8 +19,9 @@ import type { Usd } from "../units/index.js";
 import {
   FileRedactor,
   ModelImageRedactor,
+  type RedactedCopy,
   type RedactionPlan,
-  type RedactionResult,
+  type RedactionSite,
 } from "./file-redactor.js";
 import {
   FileTranscriber,
@@ -115,15 +117,15 @@ async function transcribeFile(
   );
 }
 
-/** One redaction: the built-in on the agent's model, or the project's own redactor. */
+/** One redaction, its spend counted by `site`: the built-in on the agent's model, or the project's own redactor. */
 async function redactFile(
   deps: GraphDeps<string>,
   agent: string,
   settings: ResolvedModelFiles,
   file: FileContent,
   plan: RedactionPlan,
-  beforeModelCall: (unreported: readonly UsageRecord[]) => void,
-): Promise<RedactionResult> {
+  site: RedactionSite,
+): Promise<RedactedCopy> {
   const { tenant, signal } = executionOf();
   // the exact values go to the redaction model only where the providers or the setting allow it (#899 §6)
   const values = valuesForRedactor(settings, plan.values);
@@ -132,10 +134,16 @@ async function redactFile(
   if (instance instanceof ModelImageRedactor) {
     const binding = deps.registry.fileRedactors.get(agent);
     if (binding === undefined) throw new TypeError(`${agent}: no redaction model is bound`);
-    const verification = settings.verifyRedaction ? { beforeModelCall } : undefined;
-    return instance.redactWith(binding, agent, file, options, deps.log, verification);
+    const verifying = { ...site, isVerified: settings.verifyRedaction };
+    return instance.redactWith(binding, agent, file, options, deps.log, verifying);
   }
-  return withReportedCost(await instance.redact(file, options), "files:redactor", "redactor");
+  const {
+    file: copy,
+    found,
+    usage,
+  } = withReportedCost(await instance.redact(file, options), "files:redactor", "redactor");
+  if (usage !== undefined) site.tallySpend([usage]);
+  return { file: copy, found };
 }
 
 /** The agent's file runtime; none when it did not opt in to files. */
@@ -154,17 +162,17 @@ export function fileRuntimeOf(
     redactorKey: () => {
       const redactor = deps.container.get(FileRedactor);
       const key = `${redactor.constructor.name}:${settings.redactionModel}`;
-      // only the built-in verifies: an unverified copy is never reused for an agent that asks for the second look
-      return redactor instanceof ModelImageRedactor
-        ? `${key}:verify=${String(settings.verifyRedaction)}`
-        : key;
+      // only the built-in verifies: neither an unverified copy nor one another prompt passed is reused as verified
+      if (!(redactor instanceof ModelImageRedactor)) return key;
+      return settings.verifyRedaction
+        ? `${key}:verify=true:prompt=${VERIFY_PROMPT_VERSION}`
+        : `${key}:verify=false`;
     },
     supportsRedaction: (mediaType) => deps.container.get(FileRedactor).supports(mediaType),
     threadOwners: () => threadOwnersOf(deps),
     context: () => readContextOf(deps, settings),
     transcribe: (file) => transcribeFile(deps, agent.name, file),
-    redact: (file, plan, beforeModelCall) =>
-      redactFile(deps, agent.name, settings, file, plan, beforeModelCall),
+    redact: (file, plan, site) => redactFile(deps, agent.name, settings, file, plan, site),
   };
 }
 

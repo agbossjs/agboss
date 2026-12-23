@@ -1,9 +1,8 @@
 /**
- * #899: the files of one batch are made one after another, and what the earlier ones spent is in no budget
- * until the batch returns — so the check before each model call counts it, and the call that the earlier
- * spend already crossed is refused.
+ * #899: the files of one batch are made one after another, and what each call spent is counted as it returns —
+ * so the check before the next one sees it — and leaves the batch once: with its pieces, or with its failure.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BudgetScope } from "../../src/budgets/budget.js";
 import { BudgetMeter } from "../../src/budgets/execution-budgets.js";
 import { LimitError } from "../../src/core/error-families/limit-errors.js";
@@ -16,7 +15,9 @@ import {
   type FileRuntime,
   type SourceFile,
 } from "../../src/files/visit-files.js";
-import { recordToolCost } from "../../src/finops/usage.js";
+import { recordToolCost, type UsageRecord } from "../../src/finops/usage.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
+import { testFrame } from "../helpers/frame.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
@@ -65,54 +66,95 @@ const source = (name: string): SourceFile => ({
 });
 
 describe("#899: a batch's earlier files' spend counts at each later model call", () => {
-  it("files 1 and 2 cross a $1 budget: file 3's call is refused, and only two were made", async () => {
-    const made: string[] = [];
-    const meter = new BudgetMeter(
+  const threeFiles = (made: string[]) => ({
+    runtime: runtimeOf(made),
+    files: [source("a.pdf"), source("b.pdf"), source("c.pdf")],
+    tally: NO_FILES,
+    cache: {},
+    first: 1,
+  });
+  const meterOf = (maxSpend: number, ledger = new InMemoryCostLedgerRepository()) =>
+    new BudgetMeter(
       [
         {
           budget: { name: "execution-budget" },
           scope: BudgetScope.Execution,
           key: "e-1",
-          maxSpend: 1,
+          maxSpend,
         },
       ],
-      new InMemoryCostLedgerRepository(),
+      ledger,
       new VirtualClock(new Date("2026-12-23T12:00:00.000Z")),
       0,
     );
 
+  it("files 1 and 2 cross a $1 budget: file 3's call is refused, only two were made, and both leave with the failure", async () => {
+    const made: string[] = [];
+    const failed: UsageRecord[] = [];
+    const ledger = new InMemoryCostLedgerRepository();
+    const save = vi.spyOn(ledger, "saveAll");
+    const meter = meterOf(1, ledger);
+
     const error = await filePiecesOf({
-      runtime: runtimeOf(made),
-      files: [source("a.pdf"), source("b.pdf"), source("c.pdf")],
-      tally: NO_FILES,
-      cache: {},
-      first: 1,
-      beforeModelCall: (unreported) => {
-        meter.check(0, ["reader-agent"], [], unreported);
+      ...threeFiles(made),
+      beforeModelCall: () => {
+        meter.check(0, ["reader-agent"]);
       },
+      tallySpend: (records) => meter.tally(records),
+      onFailedSpend: (records) => failed.push(...records),
     }).then(
       () => undefined,
       (thrown: unknown) => thrown,
     );
+    // what the failed step is told is written already: recording it again adds nothing
+    await meter.record(failed);
 
     expect(error).toBeInstanceOf(LimitError.Budget);
     expect(made).toEqual(["transcribed", "transcribed"]);
+    expect(failed.map((record) => record.costUsd)).toEqual([0.6, 0.6]);
+    expect(save.mock.calls.flatMap(([, entries]) => entries)).toHaveLength(2);
   });
 
-  it("under the budget every file is made, and the spend is returned once each", async () => {
+  it("a failure is told to the step when the caller does not keep it itself", async () => {
+    const reported: UsageRecord[] = [];
+    const frame = testFrame();
+    const gone = new Error("gone");
+    let checks = 0;
+
+    const run = runInFrame(
+      { ...frame, services: { reportUsage: (record) => void reported.push(record) } },
+      () =>
+        filePiecesOf({
+          ...threeFiles([]),
+          beforeModelCall: () => {
+            checks += 1;
+            if (checks === 2) throw gone;
+          },
+          tallySpend: (records) => records,
+        }),
+    );
+
+    await expect(run).rejects.toBe(gone);
+    expect(reported.map((record) => record.caller)).toEqual(["tool:files:transcriber"]);
+  });
+
+  it("under the budget every file is made, and the records counted are returned once each, to no failure", async () => {
     const made: string[] = [];
-    const seen: number[] = [];
+    const meter = meterOf(100);
+    const failed = vi.fn();
 
     const result = await filePiecesOf({
-      runtime: runtimeOf(made),
-      files: [source("a.pdf"), source("b.pdf"), source("c.pdf")],
-      tally: NO_FILES,
-      cache: {},
-      first: 1,
-      beforeModelCall: (unreported) => seen.push(unreported?.length ?? 0),
+      ...threeFiles(made),
+      beforeModelCall: () => {
+        meter.check(0, []);
+      },
+      tallySpend: (records) => meter.tally(records),
+      onFailedSpend: failed,
     });
 
-    expect(seen).toEqual([0, 1, 2]);
+    expect(made).toHaveLength(3);
     expect(result.usage).toHaveLength(3);
+    expect(result.usage.every((record) => record.ledger !== undefined)).toBe(true);
+    expect(failed).not.toHaveBeenCalled();
   });
 });

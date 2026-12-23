@@ -9,8 +9,11 @@
  * short at either end of a long number, too thin over its digits — and a glyph half outside a box is a glyph
  * leaked, so the margin is generous where the cost of too much is only a wider black bar.
  * Two bounds, because a box's error is about a line, not about the whole region: the vertical padding is at
- * most 6 % of the image (a tall block does not black out its neighbours), and the sideways padding is at
- * least three quarters of the region's height, up to 5 % (a short token — a CVV — keeps no digit out of its box).
+ * most 6 % of the image (a tall block does not black out its neighbours), and the sideways padding has a minimum
+ * for a short token (a CVV): three quarters of the region's height, up to 5 %. Both are shares of the image, its
+ * height for the region's height and its width for the padding, so in pixels the minimum is 0.75 of the region's
+ * height times width / height of the image: less than 0.75 of it on a portrait photo, more on a landscape one.
+ * The padding covers more of a box's error, not all of it: a box much too short still leaves digits readable.
  */
 export const PADDING_X = 0.2;
 export const PADDING_Y = 0.65;

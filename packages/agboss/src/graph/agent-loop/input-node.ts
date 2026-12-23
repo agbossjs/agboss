@@ -16,6 +16,7 @@ import { runGuardrails } from "../../guardrails/runtime.js";
 import { maskedModelText } from "../../pii/model-boundary.js";
 import { modelReadingMaskOf, withModelReading } from "../../pii/model-boundary.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
+import { billedOnFailure } from "../../finops/charged-call.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { contentWithPieces } from "../../files/file-pieces.js";
 import { fileMaskOf, type FileMask } from "../../files/file-mask.js";
@@ -129,9 +130,10 @@ async function inputFilesOf(
       first: 1,
       of: state.inputFiles.length,
       mask,
-      beforeModelCall: (unreported) => {
-        deps.budgets.check(state.usage, state.flowPath, loopUsage(state), unreported);
+      beforeModelCall: () => {
+        deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
       },
+      tallySpend: (records) => deps.budgets.tally(records, state.flowPath),
     });
   } catch (error) {
     if (
@@ -193,7 +195,9 @@ export function makeInputNode(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType
     // its files, read once and pinned for every call of the visit (#899 §3), then guarded with the text
     const mask = fileMaskOf(loopPoliciesOf(state, deps), state.piiTokens);
     const files = await inputFilesOf(deps, state, mask);
-    const guarded = await guardedInput(deps, state, content, files);
+    const guarded = await billedOnFailure(files.usage, () =>
+      guardedInput(deps, state, content, files),
+    );
     const messages = [
       ...(memory === "" ? [] : [new HumanMessage({ content: memory })]),
       new HumanMessage({ content: contentWithPieces(content, files.pieces) }),

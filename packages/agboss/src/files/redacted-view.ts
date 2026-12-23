@@ -2,9 +2,8 @@ import { StepError } from "../core/error-families/step-errors.js";
 import { bytes as byteSize } from "../units/index.js";
 import { createHash } from "node:crypto";
 import { isOfMediaType } from "../a2a/files/a2a-media-check.js";
-import type { UsageRecord } from "../finops/usage.js";
 import { InlineFileRepository } from "../infrastructure/file.repository.js";
-import { kindsOf } from "../pii/kinds.js";
+import { kindsOf, type PiiTarget } from "../pii/kinds.js";
 import { fileContentOf, sha256Of, type FileContent } from "./file-bytes.js";
 import { fileUnavailable, FileUnavailableReason } from "./file-errors.js";
 import { markRedacted, originalPieces, type MadeEntry } from "./file-pieces.js";
@@ -100,13 +99,12 @@ async function keptOf(batch: FileBatch, copy: FileContent): Promise<KeptRedacted
   return { ...base, fileId };
 }
 
-/** What the redacted view of one file gave: its pieces, the copy, and what making it cost. */
+/** What the redacted view of one file gave: its pieces and the copy; the batch counts what making it cost. */
 export interface RedactedView {
   readonly pieces: ReturnType<typeof originalPieces>;
   readonly viewed: FileContent;
   /** The entry newly made for the cache, and the key it is kept under. */
   readonly made?: MadeEntry;
-  readonly usage: readonly UsageRecord[];
 }
 
 /** The copy checked: a file of the media type the redactor said it takes, of the bytes that type has. */
@@ -157,7 +155,7 @@ export async function redactedViewOf(
   heading: string,
 ): Promise<RedactedView> {
   const { runtime, mask } = batch;
-  const shown = (file: FileContent, made?: MadeEntry, usage: readonly UsageRecord[] = []) => ({
+  const shown = (file: FileContent, made?: MadeEntry) => ({
     // with a mask the file is the redactor's copy: its parts are marked, never counted as unmasked (#1703)
     pieces:
       mask === undefined
@@ -165,7 +163,6 @@ export async function redactedViewOf(
         : markRedacted(originalPieces(heading, file, runtime.maxResultSize)),
     viewed: file,
     ...(made === undefined ? {} : { made }),
-    usage,
   });
   if (mask === undefined) return shown(content);
   if (!runtime.supportsRedaction(content.mediaType))
@@ -178,12 +175,16 @@ export async function redactedViewOf(
   if (cached !== undefined) return shown(await keptContentOf(batch, parsed(cached)));
   const asked = await askedOf(batch, mask);
   batch.beforeModelCall();
-  const result = await runtime.redact(content, asked, batch.beforeModelCall);
-  const spent = result.usages ?? (result.usage === undefined ? [] : [result.usage]);
-  for (const kind of result.found.flatMap(kindsOf)) {
-    const refusal = await mask.refusalForKind(kind);
-    if (refusal !== undefined) throw refusal;
-  }
+  const refuseFound = async (found: readonly PiiTarget[]): Promise<void> => {
+    for (const kind of found.flatMap(kindsOf)) {
+      const refusal = await mask.refusalForKind(kind);
+      if (refusal !== undefined) throw refusal;
+    }
+  };
+  const { tallySpend, beforeModelCall } = batch;
+  const result = await runtime.redact(content, asked, { tallySpend, beforeModelCall, refuseFound });
+  // the built-in asked already, before its second look; a project's own redactor never does
+  await refuseFound(result.found);
   const copy = checkedCopy(batch, result.file);
   const kept = await keptOf(batch, copy).catch((error: unknown) => {
     if (error instanceof StepError.FileMaskingFailed) throw error;
@@ -193,5 +194,5 @@ export async function redactedViewOf(
       cause: error,
     });
   });
-  return shown(copy, { entry: JSON.stringify(kept), key }, spent);
+  return shown(copy, { entry: JSON.stringify(kept), key });
 }
