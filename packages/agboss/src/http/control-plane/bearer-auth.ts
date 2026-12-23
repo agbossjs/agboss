@@ -36,7 +36,7 @@ interface Entry {
   readonly principal: ControlPlaneAuthResult;
 }
 
-const digestOf = (token: string): Buffer => createHash("sha256").update(token, "utf8").digest();
+const digestOf = (token: string): Buffer => createHash("sha256").update(token).digest();
 
 const refused = (why: string): ConfigError.Option =>
   new ConfigError.Option({ message: `[control.bearer-invalid] ${why}` });

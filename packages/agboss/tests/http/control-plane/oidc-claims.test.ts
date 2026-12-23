@@ -134,6 +134,45 @@ describe("#1626: the principal of a token", () => {
     });
   });
 
+  it("reads no organisation from a claim it was not told to, even one named like an absent setting", async () => {
+    const answer = await answerOf({ undefined: "x", "": "y", org_id: "z" });
+    expect(answer).toMatchObject({ principal: { actor: { id: "sre-alice" } } });
+    expect(answer).not.toHaveProperty("principal.actor.orgId");
+  });
+
+  it("maps a role by its text only: a number is no key of the map", async () => {
+    const roleMap = { "7": "admin" } as const;
+    expect(await answerOf({ groups: [7] }, { rolesClaim: "groups", roleMap })).toMatchObject({
+      kind: ControlPlaneAuthKind.Forbidden,
+    });
+    expect(await answerOf({ groups: ["7"] }, { rolesClaim: "groups", roleMap })).toMatchObject({
+      principal: { roles: new Set(["admin"]) },
+    });
+    expect(await answerOf({ roles: [7, "viewer"] })).toMatchObject({
+      principal: { roles: new Set(["viewer"]) },
+    });
+  });
+
+  it("takes the claims' tolerance from its option, and refuses an exp that is no finite number", async () => {
+    const now = Math.floor(Date.parse("2026-01-05T09:00:00.000Z") / 1000);
+    const tolerance = { clockTolerance: seconds(5) };
+    expect(await answerOf({ exp: now - 10 }, tolerance)).toMatchObject({
+      kind: ControlPlaneAuthKind.Unauthenticated,
+    });
+    expect(await answerOf({ exp: now - 10 })).toMatchObject({
+      kind: ControlPlaneAuthKind.Authenticated,
+    });
+    expect(await answerOf({ exp: null })).toMatchObject({
+      kind: ControlPlaneAuthKind.Unauthenticated,
+    });
+    expect(await answerOf({ exp: now + 100, nbf: now + 10 }, tolerance)).toMatchObject({
+      kind: ControlPlaneAuthKind.Unauthenticated,
+    });
+    expect(await answerOf({ exp: now + 100, nbf: now + 4 }, tolerance)).toMatchObject({
+      kind: ControlPlaneAuthKind.Authenticated,
+    });
+  });
+
   it("refuses an actor that is no key text or no string, and an organisation that is none", async () => {
     const invalid = {
       kind: ControlPlaneAuthKind.Unauthenticated,

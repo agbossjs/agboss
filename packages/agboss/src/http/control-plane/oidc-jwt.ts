@@ -9,7 +9,7 @@ import {
 import { bearerTokenOf, invalidToken, missingToken } from "./bearer-header.js";
 import { textOf } from "./config-value.js";
 import { JWKS_DEFAULTS, JwksCache, jwksUriOf } from "./jwks-cache.js";
-import { isKeyFor, isSignedBy, parseJwt, publicKeyOf } from "./jws.js";
+import { isKeyFor, isSignedBy, parseJwt } from "./jws.js";
 import { principalOf, type ClaimsPolicy } from "./oidc-claims.js";
 import type { ControlPlaneRole } from "./types.js";
 
@@ -93,11 +93,7 @@ export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticat
     // no `kid` names a key only when the issuer has one key that could have signed
     if (candidates.length === 0 || (kid === undefined && candidates.length > 1))
       return invalidToken();
-    const isSigned = candidates.some((candidate) => {
-      const key = publicKeyOf(candidate);
-      return key !== undefined && isSignedBy(jwt, key);
-    });
-    if (!isSigned) return invalidToken();
+    if (!candidates.some((candidate) => isSignedBy(jwt, candidate))) return invalidToken();
     return principalOf(jwt.claims, this.#policy, this.#clock.now().getTime() / 1000);
   }
 }

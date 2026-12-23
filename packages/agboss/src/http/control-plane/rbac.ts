@@ -44,4 +44,5 @@ export const reachesTenant = (tenants: ControlPlaneTenants, tenantId: string): b
   tenants === "all" || tenants.has(tenantId);
 
 /** Whether `tenants` reaches every tenant (a cluster-wide read, `allTenants`). */
-export const reachesAllTenants = (tenants: ControlPlaneTenants): boolean => tenants === "all";
+export const reachesAllTenants = (tenants: ControlPlaneTenants): tenants is "all" =>
+  tenants === "all";
