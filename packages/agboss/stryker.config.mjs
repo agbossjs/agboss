@@ -225,7 +225,11 @@ export const SHARDS = {
   // the edges it reads, the undo checks: a mutant no test kills is a search that passes what it never explored
   fuzz: {
     configFile: "vitest.mutation-fuzz.config.ts",
-    mutate: ["src/testing/fuzz/*.ts", "src/testing/test-summary.ts"],
+    mutate: [
+      "src/testing/fuzz/*.ts",
+      "src/testing/test-summary.ts",
+      "src/testing/workflow-proofs.ts",
+    ],
   },
   // #1623: the crash-recovery helper — the seams it intercepts and counts, the gate that holds the primary, the
   // takeover's choreography and the invariants it checks: a mutant no test kills is a duplicate effect that passes

@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   recordTestSummary,
   TEST_SUMMARY_FILE_ENV_VARIABLE,
@@ -45,11 +45,11 @@ describe("recordTestSummary", () => {
 
   it("reads process.env when no environment is given", () => {
     const file = fileIn();
-    process.env[TEST_SUMMARY_FILE_ENV_VARIABLE] = file;
+    vi.stubEnv(TEST_SUMMARY_FILE_ENV_VARIABLE, file);
     try {
       recordTestSummary("chaos", { seams: 0 });
     } finally {
-      delete process.env[TEST_SUMMARY_FILE_ENV_VARIABLE];
+      vi.unstubAllEnvs();
     }
 
     expect(readFileSync(file, "utf8")).toBe('{"kind":"chaos","summary":{"seams":0}}\n');

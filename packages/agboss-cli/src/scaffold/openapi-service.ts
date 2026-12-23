@@ -136,7 +136,7 @@ function oauthMember(auth: AuthModel): string {
 }
 
 const awsOf = (auth: AuthModel): string =>
-  auth.aws === undefined ? "" : awsMember(auth.scheme, auth.key, auth.aws);
+  auth.aws === undefined ? "" : awsMember(auth.scheme, auth, auth.aws);
 
 /** The member that says where the API lives: the environment's, or (a project without `app.env.ts`) the document's server. */
 function baseUrlMember(settings: ApiSettings): string {

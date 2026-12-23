@@ -1,0 +1,8 @@
+{
+  "name": "prove-fixture",
+  "private": true,
+  "type": "module",
+  "agboss": {
+    "application": "pay.application.ts"
+  }
+}

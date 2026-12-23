@@ -1,0 +1,68 @@
+import { flagOption, textOption, type OptionValues } from "../cli/context.js";
+import { usageError } from "../cli/errors.js";
+import { CHAOS_VARIABLE, FUZZ_VARIABLE, SEED_VARIABLE } from "./summaries.js";
+
+/** The options of `agboss test` (#1625), checked, and the environment they make for the tests. */
+
+export interface TestOptions {
+  readonly vcr: string | undefined;
+  readonly node: string | undefined;
+  readonly seed: number | undefined;
+  readonly fuzz: boolean;
+  readonly chaos: boolean;
+  /** `--timeout`, in milliseconds. */
+  readonly timeout: number | undefined;
+}
+
+/** The `--timeout` in milliseconds; a usage error for anything but a positive whole number. */
+function timeoutOf(text: string | undefined): number | undefined {
+  if (text === undefined) return undefined;
+  const ms = Number(text);
+  if (!Number.isInteger(ms) || ms <= 0)
+    throw usageError(
+      "test",
+      "usage.option-value",
+      `option --timeout needs a positive number of milliseconds, got ${text}`,
+    );
+  return ms;
+}
+
+/** The `--seed`: a whole number from 0 (the fuzzers' own rule), else a usage error. */
+function seedOf(text: string | undefined): number | undefined {
+  if (text === undefined) return undefined;
+  const seed = Number(text);
+  if (text.trim() === "" || !Number.isSafeInteger(seed) || seed < 0)
+    throw usageError(
+      "test",
+      "usage.option-value",
+      `option --seed needs a whole number from 0, got ${text}`,
+    );
+  return seed;
+}
+
+export const testOptionsOf = (values: OptionValues): TestOptions => ({
+  vcr: textOption(values, "vcr"),
+  node: textOption(values, "vcr-node"),
+  seed: seedOf(textOption(values, "seed")),
+  fuzz: flagOption(values, "fuzz"),
+  chaos: flagOption(values, "chaos"),
+  timeout: timeoutOf(textOption(values, "timeout")),
+});
+
+/** The environment of the runner: the caller's, with what the options set. */
+export function testEnvOf(
+  env: NodeJS.ProcessEnv,
+  { vcr, node, seed, fuzz, chaos }: TestOptions,
+): NodeJS.ProcessEnv {
+  const made: NodeJS.ProcessEnv = {
+    ...env,
+    ...(vcr === undefined ? {} : { AGBOSS_VCR_MODE: vcr }),
+    ...(node === undefined ? {} : { AGBOSS_VCR_TARGETS: node }),
+    ...(fuzz ? { [FUZZ_VARIABLE]: "1" } : {}),
+    ...(seed === undefined ? {} : { [SEED_VARIABLE]: String(seed) }),
+    ...(chaos ? { [CHAOS_VARIABLE]: "1" } : {}),
+  };
+  // replay answers every call from the cassettes: no component is recorded anew, whatever the environment says
+  if (vcr === "replay") delete made.AGBOSS_VCR_TARGETS;
+  return made;
+}

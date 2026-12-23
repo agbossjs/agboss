@@ -144,12 +144,12 @@ in a header or the query, OAuth 2 client credentials, OpenID Connect) becomes a 
 tool and one for the client (`tests/services/<name>-api.service.test.ts`) come with it ([Tools → Effect](Tools#effect)).
 Since #1625 the client's base URL is `<NAME>_BASE_URL` of `app.env.ts` (the document's server URL is its default), a call ends after
 `--timeout <ms>` (default 30000), an operation's own `security` is honoured (`security: []` sends no credential), `--auth
-<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port|aws-sigv4>` overrides what the document says (an `apiKey` scheme with `x-amazon-apigateway-authtype: awsSigv4` is AWS Signature Version 4 by itself: the client signs each call with `signAwsRequest` of `@agboss/core/cloud` from the secrets `<NAME>_AWS_ACCESS_KEY_ID`, `<NAME>_AWS_SECRET_ACCESS_KEY` and the optional `<NAME>_AWS_SESSION_TOKEN`, with `<NAME>_AWS_REGION` and `<NAME>_AWS_SERVICE` (default `execute-api`); a key is never printed), and
+<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port|aws-sigv4>` overrides what the document says (an `apiKey` scheme with `x-amazon-apigateway-authtype: awsSigv4` is AWS Signature Version 4 by itself: the client signs each call with `signAwsRequest` of `@agboss/core/cloud` as the role the process runs as — the chain of `AwsAuth.iam()`: EKS, ECS, EC2, Lambda; `<NAME>_AWS_ROLE_ARN` assumes a role over it — or, when they are set, with the static keys `<NAME>_AWS_ACCESS_KEY_ID` and `<NAME>_AWS_SECRET_ACCESS_KEY` (one without the other is an error) and the optional `<NAME>_AWS_SESSION_TOKEN`; `<NAME>_AWS_REGION` and `<NAME>_AWS_SERVICE` (default `execute-api`) say where; a key is never printed), and
 `agboss generate openapi <name> --sync [--url <spec>] [--dry-run]` brings the client up to date with its document: the line
 `// @agboss-openapi {…}` at the top of the service says what it was made from, the operations the document added get their files and
 are wired into the agent that has the others, the changed ones are written again with the options a person put on a `@Tool`
 (`approval`, `maxResultSize`, `preferInstead`, `parameterPrompts`) kept, and the dropped ones are unwired and deleted
-(`result: { synced, addedOperations, updatedOperations, removedOperations }`). AWS SigV4 comes with #1618. `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
+(`result: { synced, addedOperations, updatedOperations, removedOperations }`). `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
 kept execution to an eval suite ([Eval suites](Eval-Suites#a-case-from-a-kept-execution-agboss-generate-eval-case)).
 
 ## Project skills for coding agents (#305)
@@ -362,13 +362,16 @@ written. Only then the files are written, all or nothing: every new text lands u
 step puts every file back. `eval/approvals.jsonl` and a signed `.intent.yaml` are never edited (ADR-0038): the signed items the
 change leaves stale are in `result.staleApprovals` with `nextCommand: agboss eval review --list --json`.
 
-**`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>]`** runs the project's vitest and reports one
+**`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--fuzz] [--chaos] [--seed <n>] [--timeout <ms>]`** runs the project's vitest and reports one
 envelope (`schema: 1`, nothing of the runner on stdout): per-file counts and, per failure, the file, the test, the message and,
 for a cassette that no longer matches, the `cassetteDiff` lines of #1622. A target is a file or glob, or a component or workflow
 name resolved to the tests that cover it; a component with none is exit 7 (`test.missing`, with `agboss generate test <file>`),
 a name that is nothing is exit 2 (`test.target-not-found`). `--vcr` is the `AGBOSS_VCR_MODE` of the run (replay, record, auto,
 record-stale, update-missing) and `--vcr-node` the `AGBOSS_VCR_TARGETS`. Everything but replay can call live models and writes
-cassettes: `--fuzz` (`AGBOSS_FUZZ=1`), `--chaos` (`AGBOSS_CHAOS=1`) and `--seed <n>` (`AGBOSS_FUZZ_SEED`) run the fuzz and crash-recovery suites, whose summaries are `result.fuzz` and `result.chaos` and whose violation is exit 7; the command is labelled `writes-repo` and `llm`. Exit 0 when all pass, 7 (`tests.failed`) otherwise.
+cassettes, so the command is labelled `writes-repo` and `llm`. `--fuzz` (`AGBOSS_FUZZ=1`), `--chaos` (`AGBOSS_CHAOS=1`) and
+`--seed <n>` (`AGBOSS_FUZZ_SEED`) run the fuzz and crash-recovery suites: their summaries are `result.fuzz` and `result.chaos`, a
+violation is exit 7, and a flag no suite answered is a warning. With either flag a **workflow no test covers** is proved itself, with
+no test file ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
 **`agboss mcp-cli [--cwd <dir>] [--read-only]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
 protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and

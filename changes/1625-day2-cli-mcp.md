@@ -13,7 +13,7 @@ issue: 1625
   fails) and the files are then written all or nothing. `eval/approvals.jsonl` and signed intent files are never edited; the
   stale approvals are listed with their `nextCommand`.
 - `agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>]`: the project's tests as one envelope; exit 7 on failure
-  (`tests.failed`, `test.missing`). `--fuzz`, `--chaos` and `--seed <n>` set `AGBOSS_FUZZ`, `AGBOSS_CHAOS` and `AGBOSS_FUZZ_SEED`; the summaries of `fuzzWorkflowPaths` and `verifyCrashRecovery` (appended to `AGBOSS_TEST_SUMMARY_FILE`) are `result.fuzz` and `result.chaos`, a violation is exit 7.
+  (`tests.failed`, `test.missing`). `--fuzz`, `--chaos` and `--seed <n>` set `AGBOSS_FUZZ`, `AGBOSS_CHAOS` and `AGBOSS_FUZZ_SEED`; the summaries of `fuzzWorkflowPaths` and `verifyCrashRecovery` (appended to `AGBOSS_TEST_SUMMARY_FILE`) are `result.fuzz` and `result.chaos`, a violation is exit 7. With `--fuzz` or `--chaos` a workflow no test covers is proved directly, with no test file.
 - `agboss mcp-cli [--cwd <dir>] [--read-only]`: every headless command as an MCP tool on stdio, built from `COMMANDS`, no
   dependency. Its `cwd`, path options and positionals are confined to the server's folder, every call gets a fresh copy of the
   environment, and `agboss_test` runs replay only with `--read-only`.

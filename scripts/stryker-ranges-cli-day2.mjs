@@ -14,7 +14,7 @@ export function day2Shard() {
       "src/mcp-cli/{confine,handle,record,server,stdio-jsonrpc,tool-schemas}.ts",
       "src/refactor/{confirm,edits,inside,moves,names,specifiers,transaction,unwire,verify-virtual,virtual-workspace}.ts",
       "src/targets/component-targets.ts",
-      "src/test/{summaries,targets,vitest-json}.ts",
+      "src/test/{prove,run-child,run-proofs,summaries,targets,vitest-json}.ts",
       "src/openapi-sync/{files,keep,provenance,removed,sync}.ts",
     ],
   };

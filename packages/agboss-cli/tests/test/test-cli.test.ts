@@ -4,7 +4,7 @@
  * #1622 variables, exit 0 on pass and 7 (`tests.failed` / `test.missing`) on failure, 2 for an unknown target.
  */
 import { afterAll, describe, expect, it } from "vitest";
-import { agboss } from "../cli/agboss.js";
+import { agboss, agbossProcess, fixture, type AgbossCall } from "../cli/agboss.js";
 import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
 
 afterAll(() => {
@@ -200,4 +200,95 @@ describe("AC5: --fuzz, --chaos and --seed", () => {
 
     expect(codes).toEqual([2, 2, 2, 2]);
   }, 120_000);
+
+  it("AC5: a green run in which no suite fuzzed says so in the envelope's warnings", async () => {
+    const root = freshRoot("test-unproven");
+    writeFiles(root, {
+      "package.json": '{"name":"p","type":"module"}',
+      "tests/a.test.ts": PASSING,
+    });
+
+    const run = await agboss(["test", "--fuzz", "--json"], root);
+
+    expect(run.code).toBe(0);
+    expect((JSON.parse(run.stdout) as { warnings: string[] }).warnings).toEqual([
+      expect.stringContaining("--fuzz: no test that ran called fuzzWorkflowPaths"),
+    ]);
+  }, 120_000);
+});
+
+describe("AC5: --fuzz and --chaos on a workflow no test covers", () => {
+  const root = fixture("cli/prove");
+  const test = (...argv: string[]): Promise<AgbossCall> =>
+    agboss(["test", ...argv, "--json"], root);
+  const envelopeOf = ({ stdout }: AgbossCall) =>
+    JSON.parse(stdout) as {
+      readonly result: Readonly<Record<string, unknown>>;
+      readonly warnings: readonly string[];
+      readonly error?: { readonly code: string; readonly message: string };
+    };
+
+  it("AC5: the command proves the workflow itself: exit 0, both summaries, stdout one JSON object", async () => {
+    const run = await agbossProcess(
+      ["test", "pay-workflow", "--fuzz", "--chaos", "--seed", "42", "--json"],
+      root,
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    const { result, warnings } = envelopeOf(run);
+    expect(result).toMatchObject({
+      files: [],
+      totals: { passed: 0, failed: 0, skipped: 0 },
+      targets: ["pay-workflow"],
+      fuzz: { seed: 42, runs: [{ workflow: "pay-workflow", seed: 42, violations: [] }] },
+      chaos: { runs: [{ workflow: "pay-workflow", seams: 1, violations: [] }] },
+    });
+    expect(warnings).toEqual([]);
+    expect(run.stderr).toContain("printed by the action");
+  }, 120_000);
+
+  it("AC5: a violation is exit 7 with the runs in the details; the project's own error is a failed test", async () => {
+    const unproven = await test("look-workflow", "--chaos");
+    const broken = await agboss(["test", "pay-workflow", "--chaos", "--json"], root, {
+      PROVE_BROKEN_CLIENT: "1",
+    });
+
+    expect([unproven.code, broken.code], unproven.stderr + broken.stderr).toEqual([7, 7]);
+    expect(envelopeOf(unproven).error).toMatchObject({
+      code: "tests.failed",
+      message: "1 fuzz or chaos violations",
+      details: {
+        chaos: [
+          { workflow: "look-workflow", violations: [{ code: "chaos.no-idempotency-seams" }] },
+        ],
+      },
+    });
+    expect(envelopeOf(broken)).toMatchObject({
+      result: { totals: { failed: 1 }, failures: [{ test: "pay-workflow --chaos" }] },
+      error: { code: "tests.failed", message: "1 tests failed" },
+    });
+  }, 120_000);
+
+  it("AC5: an application that does not run the workflow is exit 2; proofs past --timeout are tests.failed", async () => {
+    const spare = await test("spare-workflow", "--fuzz");
+    const slow = await test("pay-workflow", "--fuzz", "--timeout", "1");
+
+    expect([spare.code, slow.code], spare.stderr).toEqual([2, 7]);
+    expect(envelopeOf(spare).error?.code).toBe("test.target-not-found");
+    expect(envelopeOf(slow).error).toMatchObject({
+      code: "tests.failed",
+      message: "the tests did not end within 1 ms",
+    });
+  }, 120_000);
+
+  it("AC5: test.missing stays for a workflow without the flags and for an action with them", async () => {
+    const bare = await test("pay-workflow");
+    const action = await test("pay-order-action", "--fuzz", "--chaos");
+
+    expect([bare.code, action.code]).toEqual([7, 7]);
+    expect([envelopeOf(bare).error?.code, envelopeOf(action).error?.code]).toEqual([
+      "test.missing",
+      "test.missing",
+    ]);
+  });
 });

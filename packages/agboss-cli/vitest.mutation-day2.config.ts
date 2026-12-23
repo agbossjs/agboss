@@ -30,6 +30,7 @@ export default defineConfig({
       "tests/test/test-units.test.ts",
       "tests/test/targets-parts.test.ts",
       "tests/test/summaries.test.ts",
+      "tests/test/prove.test.ts",
       "tests/scaffold/openapi-provenance.test.ts",
       "tests/scaffold/openapi-injection.test.ts",
       "tests/scaffold/openapi-removed.test.ts",

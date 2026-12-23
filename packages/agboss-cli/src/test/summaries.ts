@@ -55,3 +55,19 @@ export function violationCountOf(summaries: readonly object[]): number {
     return total + (Array.isArray(violations) ? violations.length : 0);
   }, 0);
 }
+
+/**
+ * What a flag asked for and no run did: green tests are no proof of it. A project whose suites do not call the fuzzer
+ * (or a named workflow whose tests do not) would otherwise pass `--fuzz` with nothing fuzzed.
+ */
+export function unprovenOf(
+  asked: { readonly fuzz: boolean; readonly chaos: boolean },
+  found: Summaries,
+): readonly string[] {
+  const nothing = (flag: string, call: string): string =>
+    `--${flag}: no test that ran called ${call} of @agboss/core/testing, so nothing was verified by it`;
+  return [
+    ...(asked.fuzz && found.fuzz.length === 0 ? [nothing("fuzz", "fuzzWorkflowPaths")] : []),
+    ...(asked.chaos && found.chaos.length === 0 ? [nothing("chaos", "verifyCrashRecovery")] : []),
+  ];
+}

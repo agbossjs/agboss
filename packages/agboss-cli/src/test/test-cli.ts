@@ -1,192 +1,162 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { applicationPathOf } from "../cli/application-path.js";
-import {
-  flagOption,
-  textOption,
-  type CommandHandler,
-  type CommandOutcome,
-} from "../cli/context.js";
-import { CliError, usageError } from "../cli/errors.js";
+import type { CommandContext, CommandHandler } from "../cli/context.js";
+import { CliError } from "../cli/errors.js";
+import type { ComponentTarget } from "../targets/component-targets.js";
+import { testEnvOf, testOptionsOf, type TestOptions } from "./options.js";
+import { linesOf, NOTHING_PROVED, type Proved } from "./prove.js";
+import { runProofs } from "./run-proofs.js";
+import { runVitest } from "./run-vitest.js";
+import { summariesOf, unprovenOf, violationCountOf, type Summaries } from "./summaries.js";
 import { projectRootOf, resolveTargets } from "./targets.js";
-import {
-  CHAOS_VARIABLE,
-  FUZZ_VARIABLE,
-  SEED_VARIABLE,
-  SUMMARY_FILE_VARIABLE,
-  summariesOf,
-  violationCountOf,
-} from "./summaries.js";
 import { reportOf, type TestReport } from "./vitest-json.js";
 
 /**
- * `agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>]` (#1625): the project's vitest run,
- * reported as one envelope. The runner's own output goes to stderr; stdout carries only the envelope. The
- * cassette mode and the component to record anew reach the tests as `AGBOSS_VCR_MODE` and `AGBOSS_VCR_TARGETS`
- * (#1622), the contract of `@agboss/core/testing`.
+ * `agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--fuzz] [--chaos] [--seed <n>] [--timeout <ms>]`
+ * (#1625): the project's vitest run, reported as one envelope. The runner's own output goes to stderr; stdout carries
+ * only the envelope. The cassette mode and the component to record anew reach the tests as `AGBOSS_VCR_MODE` and
+ * `AGBOSS_VCR_TARGETS` (#1622), the fuzz and chaos suites' switches as `AGBOSS_FUZZ`, `AGBOSS_FUZZ_SEED` and
+ * `AGBOSS_CHAOS` (#1623): the contract of `@agboss/core/testing`. A workflow with no test is fuzzed, or its recovery
+ * verified, without the runner (`run-proofs.ts`).
  */
 
-interface RunResult {
-  readonly report: string | undefined;
-  readonly summaries: string | undefined;
-  readonly timedOut: boolean;
-  readonly status: number | null;
+/** What both parts of the command share: where it runs, on which environment, and where what they print goes. */
+interface Place {
+  readonly root: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly forward: (text: string) => void;
 }
 
-/** Runs the project's vitest with the JSON reporter; its console goes to `forward`. */
-function runVitest(
-  root: string,
+/** What the project's tests gave. */
+interface Ran {
+  readonly report: TestReport;
+  readonly summaries: Summaries;
+  readonly isGreen: boolean;
+}
+
+const NOTHING_RAN: Ran = {
+  report: { files: [], failures: [], totals: { passed: 0, failed: 0, skipped: 0 } },
+  summaries: { fuzz: [], chaos: [] },
+  isGreen: true,
+};
+
+const late = (timeout: number | undefined): CliError =>
+  new CliError("gate", "tests.failed", `the tests did not end within ${String(timeout)} ms`);
+
+/** The runner's report and the summaries its suites wrote; a run with no report, or past its time, is `tests.failed`. */
+async function runTests(
+  { root, env, forward }: Place,
   filters: readonly string[],
-  env: NodeJS.ProcessEnv,
-  timeoutMs: number | undefined,
-  forward: (text: string) => void,
-): Promise<RunResult> {
-  const dir = mkdtempSync(join(tmpdir(), "agboss-test-"));
-  const outputFile = join(dir, "report.json");
-  const summaryFile = join(dir, "summaries.jsonl");
-  const bin = join(
-    createRequire(join(root, "package.json")).resolve("vitest/package.json"),
-    "..",
-    "vitest.mjs",
-  );
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      [bin, "run", "--reporter=json", `--outputFile=${outputFile}`, ...filters],
-      {
-        cwd: root,
-        env: { ...env, [SUMMARY_FILE_VARIABLE]: summaryFile },
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    let timedOut = false;
-    const timer =
-      timeoutMs === undefined
-        ? undefined
-        : setTimeout(() => {
-            timedOut = true;
-            child.kill("SIGKILL");
-          }, timeoutMs);
-    const pass = (chunk: Buffer): void => {
-      forward(chunk.toString("utf8"));
-    };
-    child.stdout.on("data", pass);
-    child.stderr.on("data", pass);
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      rmSync(dir, { recursive: true, force: true });
-      reject(error);
-    });
-    child.on("close", (status) => {
-      clearTimeout(timer);
-      const report = existsSync(outputFile) ? readFileSync(outputFile, "utf8") : undefined;
-      const summaries = existsSync(summaryFile) ? readFileSync(summaryFile, "utf8") : undefined;
-      rmSync(dir, { recursive: true, force: true });
-      resolve({ report, summaries, timedOut, status });
-    });
-  });
-}
-
-/** The `--timeout` in milliseconds; a usage error for anything but a positive whole number. */
-function timeoutOf(text: string | undefined): number | undefined {
-  if (text === undefined) return undefined;
-  const ms = Number(text);
-  if (!Number.isInteger(ms) || ms <= 0)
-    throw usageError(
-      "test",
-      "usage.option-value",
-      `option --timeout needs a positive number of milliseconds, got ${text}`,
-    );
-  return ms;
-}
-
-/** The `--seed`: a whole number from 0 (the fuzzers' own rule), else a usage error. */
-function seedOf(text: string | undefined): string | undefined {
-  if (text === undefined) return undefined;
-  const seed = Number(text);
-  if (text.trim() === "" || !Number.isSafeInteger(seed) || seed < 0)
-    throw usageError(
-      "test",
-      "usage.option-value",
-      `option --seed needs a whole number from 0, got ${text}`,
-    );
-  return String(seed);
-}
-
-export const handle: CommandHandler = async (context) => {
-  const root = projectRootOf(context.io.cwd);
-  const vcr = textOption(context.values, "vcr");
-  const node = textOption(context.values, "vcr-node");
-  const seed = seedOf(textOption(context.values, "seed"));
-  const fuzz = flagOption(context.values, "fuzz");
-  const chaos = flagOption(context.values, "chaos");
-  const timeout = timeoutOf(textOption(context.values, "timeout"));
-  const { filters } = resolveTargets(
-    root,
-    context.io.cwd,
-    context.positionals,
-    () => applicationPathOf(context).file,
-  );
-  const env: NodeJS.ProcessEnv = {
-    ...context.io.env,
-    ...(vcr === undefined ? {} : { AGBOSS_VCR_MODE: vcr }),
-    ...(node === undefined ? {} : { AGBOSS_VCR_TARGETS: node }),
-    ...(fuzz ? { [FUZZ_VARIABLE]: "1" } : {}),
-    ...(seed === undefined ? {} : { [SEED_VARIABLE]: seed }),
-    ...(chaos ? { [CHAOS_VARIABLE]: "1" } : {}),
-  };
-  // replay answers every call from the cassettes: no component is recorded anew, whatever the environment says
-  if (vcr === "replay") delete env.AGBOSS_VCR_TARGETS;
-  const ran = await runVitest(root, filters, env, timeout, (text) => context.io.stderr.write(text));
-  if (ran.timedOut)
-    throw new CliError(
-      "gate",
-      "tests.failed",
-      `the tests did not end within ${String(timeout)} ms`,
-    );
-  const report: TestReport | undefined =
-    ran.report === undefined ? undefined : reportOf(ran.report, root);
+  timeout: number | undefined,
+): Promise<Ran> {
+  const ran = await runVitest(root, filters, env, timeout, forward);
+  if (ran.timedOut) throw late(timeout);
+  const report = ran.report === undefined ? undefined : reportOf(ran.report, root);
   if (report === undefined)
     throw new CliError(
       "gate",
       "tests.failed",
       `the test runner exited ${String(ran.status)} and wrote no report`,
-      {
-        hint: "its output is on stderr",
-      },
+      { hint: "its output is on stderr" },
     );
+  return { report, summaries: summariesOf(ran.summaries), isGreen: ran.status === 0 };
+}
+
+/** The runner's report with the proofs that could not be made among its failures. */
+const withProofs = (report: TestReport, { failures }: Proved): TestReport => ({
+  files: report.files,
+  failures: [...report.failures, ...failures],
+  totals: { ...report.totals, failed: report.totals.failed + failures.length },
+});
+
+/** What the suites and the proofs found, by flag: nothing for a flag not given. */
+const foundOf = ({ fuzz, chaos }: TestOptions, suites: Summaries, proved: Proved): Summaries => ({
+  fuzz: fuzz ? [...suites.fuzz, ...proved.fuzz] : [],
+  chaos: chaos ? [...suites.chaos, ...proved.chaos] : [],
+});
+
+/** The envelope's `fuzz` and `chaos`: each only when its flag is given. */
+const proofResultOf = ({ fuzz, chaos, seed }: TestOptions, found: Summaries): object => ({
+  ...(fuzz ? { fuzz: { ...(seed === undefined ? {} : { seed }), runs: found.fuzz } } : {}),
+  ...(chaos ? { chaos: { runs: found.chaos } } : {}),
+});
+
+/** The proofs of the workflows no test covers, in what is left of the time. */
+async function runUntested(
+  context: CommandContext,
+  { root, env, forward }: Place,
+  untested: readonly ComponentTarget[],
+  { fuzz, chaos, seed, timeout }: TestOptions,
+  started: number,
+): Promise<Proved> {
+  if (untested.length === 0) return NOTHING_PROVED;
+  const targets = untested.map(({ name, className, file }) => ({ name, className, file }));
+  const proved = await runProofs(
+    { application: applicationPathOf(context).file, targets, fuzz, chaos, seed },
+    {
+      cwd: root,
+      env,
+      forward,
+      timeoutMs:
+        timeout === undefined ? undefined : Math.max(1, timeout - (performance.now() - started)),
+    },
+  );
+  if (proved === undefined) throw late(timeout);
+  return proved;
+}
+
+/** Exit 7: a test or a proof failed, or one of them found a violation. */
+function failedOf(report: TestReport, found: Summaries, violations: number): CliError {
+  const { failed } = report.totals;
+  const message =
+    failed === 0 && violations > 0
+      ? `${String(violations)} fuzz or chaos violations`
+      : `${String(failed)} tests failed`;
+  return new CliError("gate", "tests.failed", message, {
+    details: { failures: report.failures, ...(violations === 0 ? {} : found) },
+  });
+}
+
+export const handle: CommandHandler = async (context) => {
+  const root = projectRootOf(context.io.cwd);
+  const options = testOptionsOf(context.values);
+  const { vcr, fuzz, chaos } = options;
+  const { filters, untested } = resolveTargets(
+    root,
+    context.io.cwd,
+    context.positionals,
+    () => applicationPathOf(context).file,
+    fuzz || chaos,
+  );
+  const started = performance.now();
+  const place: Place = {
+    root,
+    env: testEnvOf(context.io.env, options),
+    forward: (text) => context.io.stderr.write(text),
+  };
+  // no filter means every test: when only workflows without one were named, the runner has nothing to run
+  const ran =
+    filters.length === 0 && untested.length > 0
+      ? NOTHING_RAN
+      : await runTests(place, filters, options.timeout);
+  const proved = await runUntested(context, place, untested, options, started);
+  const report = withProofs(ran.report, proved);
   const { totals } = report;
   context.say(
     `${String(totals.passed)} passed, ${String(totals.failed)} failed, ${String(totals.skipped)} skipped in ${String(report.files.length)} files`,
   );
-  const summaries = summariesOf(ran.summaries);
-  const result = {
-    ...report,
-    ...(vcr === undefined ? {} : { vcr }),
-    ...(fuzz
-      ? { fuzz: { ...(seed === undefined ? {} : { seed: Number(seed) }), runs: summaries.fuzz } }
-      : {}),
-    ...(chaos ? { chaos: { runs: summaries.chaos } } : {}),
-    targets: context.positionals,
+  // what a suite found is in the runner's own output; what the proofs did is said here
+  for (const line of linesOf(proved)) context.say(line);
+  const found = foundOf(options, ran.summaries, proved);
+  const outcome = {
+    result: {
+      ...report,
+      ...(vcr === undefined ? {} : { vcr }),
+      ...proofResultOf(options, found),
+      targets: context.positionals,
+    },
+    warnings: unprovenOf(options, found),
   };
-  const outcome: CommandOutcome = { result };
-  const found =
-    (fuzz ? violationCountOf(summaries.fuzz) : 0) + (chaos ? violationCountOf(summaries.chaos) : 0);
-  if (totals.failed === 0 && ran.status === 0 && found === 0) return outcome;
-  const message =
-    totals.failed === 0 && found > 0
-      ? `${String(found)} fuzz or chaos violations`
-      : `${String(totals.failed)} tests failed`;
-  return {
-    ...outcome,
-    failure: new CliError("gate", "tests.failed", message, {
-      details: {
-        failures: report.failures,
-        ...(found === 0 ? {} : { fuzz: summaries.fuzz, chaos: summaries.chaos }),
-      },
-    }),
-  };
+  const violations = violationCountOf(found.fuzz) + violationCountOf(found.chaos);
+  const isGreen = totals.failed === 0 && ran.isGreen && violations === 0;
+  return isGreen ? outcome : { ...outcome, failure: failedOf(report, found, violations) };
 };

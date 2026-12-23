@@ -18,6 +18,7 @@ export default defineConfig({
       "tests/testing/fuzz/fuzz-errors.test.ts",
       "tests/testing/fuzz/fuzz-summary.test.ts",
       "tests/testing/test-summary.test.ts",
+      "tests/testing/workflow-proofs.test.ts",
       "tests/testing/fuzz/fuzz-workflow-paths.test.ts",
       "tests/testing/fuzz/path-checks.test.ts",
       "tests/testing/fuzz/path-director.test.ts",

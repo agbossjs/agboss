@@ -4,8 +4,10 @@ import type { EnvKey } from "./openapi-env-keys.js";
 /**
  * AWS Signature Version 4 in a generated client (#1625): the document's scheme (`x-amazon-apigateway-authtype:
  * awsSigv4`) or `--auth aws-sigv4`. The client signs with `signAwsRequest` of `@agboss/core/cloud` — the one SigV4 of
- * the framework, not a copy — with the keys the project's environment holds as secrets. A key goes into the
- * credential source, which refuses a bad one by name and never prints its value; nothing here logs a header.
+ * the framework, not a copy — with the credentials `awsCredentialSourceOf` finds: the static keys of the project's
+ * environment when they are set, else the role the process runs as (`AwsAuth.iam()`: EKS, ECS, EC2, Lambda), with no
+ * `process.env` in the project. A key goes into the credential source, which refuses a bad one by name and never
+ * prints its value; nothing here logs a header.
  */
 
 /** The service of an API Gateway call: what `<NAME>_AWS_SERVICE` defaults to. */
@@ -21,6 +23,9 @@ export interface AwsVariables {
   /** The session token of temporary keys: optional. */
   readonly tokenVariable: string;
   readonly tokenKey: string;
+  /** The role to assume when no static key is set: optional. */
+  readonly roleVariable: string;
+  readonly roleKey: string;
   readonly regionVariable: string;
   readonly regionKey: string;
   readonly regionDefault: string;
@@ -55,6 +60,7 @@ export function awsVariables(
 ): AwsVariables {
   const id = `${prefix}_AWS_ACCESS_KEY_ID`;
   const token = `${prefix}_AWS_SESSION_TOKEN`;
+  const role = `${prefix}_AWS_ROLE_ARN`;
   const region = `${prefix}_AWS_REGION`;
   const service = `${prefix}_AWS_SERVICE`;
   return {
@@ -62,6 +68,8 @@ export function awsVariables(
     idKey: camel(id),
     tokenVariable: token,
     tokenKey: camel(token),
+    roleVariable: role,
+    roleKey: camel(role),
     regionVariable: region,
     regionKey: camel(region),
     regionDefault,
@@ -70,13 +78,27 @@ export function awsVariables(
   };
 }
 
-/** The keys a SigV4 scheme adds to `appEnv`, besides its secret access key: the key id, an optional token, the region and the service. */
-export const awsEnvKeys = (aws: AwsVariables): EnvKey[] => [
-  { key: aws.idKey, source: `secret(${JSON.stringify(aws.idVariable)})`, import: "secret" },
+const optionalSecret = (key: string, variable: string): EnvKey => ({
+  key,
+  source: `secret.optional(${JSON.stringify(variable)})`,
+  import: "secret",
+});
+
+/**
+ * The keys a SigV4 scheme adds to `appEnv`: the static keys and their token (each optional: none of them is the
+ * process's own role), the role to assume, the region and the service.
+ */
+export const awsEnvKeys = (
+  aws: AwsVariables,
+  secretKey: { readonly key: string; readonly variable: string },
+): EnvKey[] => [
+  optionalSecret(aws.idKey, aws.idVariable),
+  optionalSecret(secretKey.key, secretKey.variable),
+  optionalSecret(aws.tokenKey, aws.tokenVariable),
   {
-    key: aws.tokenKey,
-    source: `secret.optional(${JSON.stringify(aws.tokenVariable)})`,
-    import: "secret",
+    key: aws.roleKey,
+    source: `env.optional(${JSON.stringify(aws.roleVariable)})`,
+    import: "env",
   },
   {
     key: aws.regionKey,
@@ -102,30 +124,54 @@ export const signMethodOf = (scheme: string): string =>
 export const awsSignLine = (scheme: string): string =>
   `    await this.${signMethodOf(scheme)}(headers, { method, url, body });`;
 
-/** The member that signs: the keys are read once into a credential source, then each call is signed with them. */
-export function awsMember(scheme: string, secretKey: string, aws: AwsVariables): string {
+/** The credential source of a scheme. A key id without its secret, or the other way round, is refused by name. */
+const credentialsMember = (
+  scheme: string,
+  secretKey: { readonly key: string; readonly variable: string },
+  aws: AwsVariables,
+): string => {
   const method = signMethodOf(scheme);
   return `
-  private ${method}Source: AwsCredentialSource | undefined;
+  private ${method}Source: ReturnType<typeof awsCredentialSourceOf> | undefined;
 
-  /** Signs a call of \`${scheme}\` with AWS Signature Version 4: the keys are the project's secrets, checked and never printed. */
+  /** What \`${scheme}\` signs with: the static keys of the environment, else the role the process runs as. */
+  private ${method}Credentials(): ReturnType<typeof awsCredentialSourceOf> {
+    const accessKeyId = this.config.${aws.idKey}?.reveal();
+    const secretAccessKey = this.config.${secretKey.key}?.reveal();
+    const region = this.config.${aws.regionKey};
+    if (accessKeyId === undefined && secretAccessKey === undefined) {
+      const roleArn = this.config.${aws.roleKey};
+      return awsCredentialSourceOf({ auth: { kind: "iam", roleArn }, region });
+    }
+    if (accessKeyId === undefined || secretAccessKey === undefined) {
+      throw new Error(
+        "${aws.idVariable} and ${secretKey.variable} are set one without the other",
+      );
+    }
+    const sessionToken = this.config.${aws.tokenKey}?.reveal();
+    const keys = { accessKeyId, secretAccessKey, sessionToken };
+    return awsCredentialSourceOf({ auth: { kind: "credentials", keys }, region });
+  }
+`;
+};
+
+/**
+ * The members that sign: the credential source, made on the first call and kept (it renews what expires), then each
+ * call signed with what it gives.
+ */
+export function awsMember(
+  scheme: string,
+  secretKey: { readonly key: string; readonly variable: string },
+  aws: AwsVariables,
+): string {
+  const method = signMethodOf(scheme);
+  return `${credentialsMember(scheme, secretKey, aws)}
+  /** Signs a call of \`${scheme}\` with AWS Signature Version 4; no key is ever printed. */
   private async ${method}(
     headers: Record<string, string>,
     call: { readonly method: string; readonly url: URL; readonly body: unknown },
   ): Promise<void> {
-    this.${method}Source ??= new AwsCredentialSource({
-      auth: {
-        kind: "credentials",
-        keys: {
-          accessKeyId: this.config.${aws.idKey}.reveal(),
-          secretAccessKey: this.config.${secretKey}.reveal(),
-          sessionToken: this.config.${aws.tokenKey}?.reveal(),
-        },
-      },
-      region: this.config.${aws.regionKey},
-      environment: {},
-      fetch,
-    });
+    this.${method}Source ??= this.${method}Credentials();
     const query: Record<string, string[]> = {};
     for (const [name, value] of call.url.searchParams) query[name] = [...(query[name] ?? []), value];
     const signed = signAwsRequest(
@@ -149,4 +195,4 @@ export function awsMember(scheme: string, secretKey: string, aws: AwsVariables):
 
 /** The import the signing needs. */
 export const AWS_IMPORT =
-  'import { AwsCredentialSource, signAwsRequest } from "@agboss/core/cloud";';
+  'import { awsCredentialSourceOf, signAwsRequest } from "@agboss/core/cloud";';

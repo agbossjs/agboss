@@ -1,0 +1,191 @@
+/** #1625 AC5 — the proofs of a workflow with no test: what they find, what they refuse, and the process they run in. */
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { linesOf, NOTHING_PROVED, prove, type ProofRequest } from "../../src/test/prove.js";
+import { childEntryOf, runProofs } from "../../src/test/run-proofs.js";
+import { fixture } from "../cli/agboss.js";
+import { freshRoot, removeRoots, writeFiles } from "../day2-project.js";
+
+const file = "pay.application.ts";
+const pay = { name: "pay-workflow", className: "PayWorkflow", file };
+const look = { name: "look-workflow", className: "LookWorkflow", file };
+const request: ProofRequest = {
+  application: fixture(`cli/prove/${file}`),
+  targets: [pay],
+  fuzz: false,
+  chaos: false,
+};
+/** In this process: vitest has compiled the fixture. */
+const proveHere = (asked: Partial<ProofRequest>) =>
+  prove({ ...request, ...asked }, { typescript: false });
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+afterAll(() => {
+  removeRoots();
+});
+
+describe("AC5: the proofs of a workflow with no test", () => {
+  it("AC5: only the proof asked for is made, on the seed given", async () => {
+    const fuzzed = await proveHere({ fuzz: true, seed: 42 });
+    const recovered = await proveHere({ chaos: true, seed: 42 });
+
+    expect(fuzzed).toMatchObject({
+      fuzz: [{ workflow: "pay-workflow", seed: 42, edges: 2, coveredEdges: 2, violations: [] }],
+      chaos: [],
+      failures: [],
+    });
+    expect(recovered).toEqual({
+      fuzz: [],
+      chaos: [
+        {
+          workflow: "pay-workflow",
+          start: "pay-workflow-start",
+          seed: 42,
+          seams: 1,
+          scenarios: 1,
+          violations: [],
+        },
+      ],
+      failures: [],
+    });
+  });
+
+  it("AC5: both proofs of every workflow named, a violation in its run", async () => {
+    const { fuzz, chaos, failures } = await proveHere({
+      targets: [pay, look],
+      fuzz: true,
+      chaos: true,
+    });
+
+    expect(fuzz.map((run) => run.workflow)).toEqual(["pay-workflow", "look-workflow"]);
+    expect(chaos.map((run) => [run.workflow, run.violations.map((one) => one.code)])).toEqual([
+      ["pay-workflow", []],
+      ["look-workflow", ["chaos.no-idempotency-seams"]],
+    ]);
+    expect(failures).toEqual([]);
+  });
+
+  it("AC5: a run that ends in the project's own error is a failure named after the workflow and the flag; the next one still runs", async () => {
+    vi.stubEnv("PROVE_BROKEN_CLIENT", "1");
+    const { chaos, failures } = await proveHere({ targets: [pay, look], chaos: true });
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ file, test: "pay-workflow --chaos" });
+    expect(failures[0]?.message).toContain("no payment client");
+    expect(chaos.map((run) => run.workflow)).toEqual(["look-workflow"]);
+  });
+
+  it("AC5: a workflow the application does not run is a usage error, not a pass", async () => {
+    const spare = { name: "spare-workflow", className: "SpareWorkflow", file };
+
+    await expect(proveHere({ targets: [spare], fuzz: true })).rejects.toMatchObject({
+      kind: "usage",
+      code: "test.target-not-found",
+      message: "spare-workflow is in the source but the application does not run it",
+      advice: { hint: "agboss describe --json lists what the application has" },
+    });
+  });
+
+  it("AC5: a person reads a line per run and per failure", () => {
+    const run = { workflow: "pay-workflow", seed: 4, violations: [] };
+    const violations = [
+      { code: "chaos.primary-hung", detail: "x" },
+      { code: "chaos.ghost-write", detail: "y" },
+    ];
+
+    expect(linesOf(NOTHING_PROVED)).toEqual([]);
+    expect(
+      linesOf({
+        fuzz: [{ ...run, workflows: 1, pathsRun: 3, edges: 7, coveredEdges: 6 }],
+        chaos: [{ ...run, start: "pay-workflow-start", violations }],
+        failures: [{ file, test: "pay-workflow --fuzz", message: "broken" }],
+      }),
+    ).toEqual([
+      "fuzz pay-workflow: held (seed 4, 3 paths, 6 of 7 edges)",
+      "chaos pay-workflow from pay-workflow-start: chaos.primary-hung, chaos.ghost-write (seed 4)",
+      "pay-workflow --fuzz: broken",
+    ]);
+  });
+});
+
+describe("AC5: the process the proofs run in", () => {
+  /** Runs a child of the given source in place of the real entry. */
+  async function runEntry(source: string, timeoutMs?: number) {
+    const root = freshRoot("prove-entry");
+    writeFiles(root, { "entry.mjs": source });
+    let printed = "";
+    const env = { PATH: process.env.PATH, PROVE_SEES: "yes" };
+    const forward = (text: string): void => {
+      printed += text;
+    };
+    const proved = await runProofs(
+      { ...request, seed: 7 },
+      { cwd: root, env, timeoutMs, forward },
+      [join(root, "entry.mjs")],
+    );
+    return { proved, printed, root };
+  }
+  const answers = (answer: string): string =>
+    `import { writeFileSync } from "node:fs";\nconst [request, file] = process.argv.slice(2);\nwriteFileSync(file, JSON.stringify(${answer}));\n`;
+
+  it("AC5: it gets the request, the folder and the environment; its answer comes back and what it prints is forwarded", async () => {
+    const { proved, printed, root } = await runEntry(
+      `console.log("out"); console.error("err");\n${answers(
+        "{ proved: { fuzz: [], chaos: [], failures: [{ file: process.cwd(), test: request, message: process.env.PROVE_SEES }] } }",
+      )}`,
+    );
+
+    expect(proved?.failures).toEqual([
+      { file: root, test: JSON.stringify({ ...request, seed: 7 }), message: "yes" },
+    ]);
+    expect(printed).toContain("out");
+    expect(printed).toContain("err");
+  });
+
+  it("AC5: a refusal is the same CliError here", async () => {
+    await expect(
+      runEntry(
+        answers(
+          '{ refused: { kind: "language", code: "application.load", message: "no class", advice: { hint: "export one" } } }',
+        ),
+      ),
+    ).rejects.toMatchObject({
+      name: "CliError",
+      kind: "language",
+      code: "application.load",
+      message: "no class",
+      advice: { hint: "export one" },
+    });
+  });
+
+  it("AC5: a process that ends with no answer is tests.failed, never a pass", async () => {
+    await expect(runEntry("process.exit(3);")).rejects.toMatchObject({
+      kind: "gate",
+      code: "tests.failed",
+      message: "the proofs' process exited 3 and gave no answer",
+      advice: { hint: "its output is on stderr" },
+    });
+  });
+
+  it("AC5: one that never yields is killed at the time limit, and its folder is gone", async () => {
+    const left = () => readdirSync(tmpdir()).filter((name) => name.startsWith("agboss-prove-"));
+    const { proved } = await runEntry("for (;;);", 300);
+
+    expect(proved).toBeUndefined();
+    expect(left()).toEqual([]);
+  });
+
+  it("AC5: the entry is the compiled one, and the source one under tsx when there is none", () => {
+    expect(childEntryOf(() => true)).toEqual([expect.stringMatching(/\/test\/prove-child\.js$/u)]);
+    const [flag, loader, entry, ...rest] = childEntryOf(() => false);
+    expect(flag).toBe("--import");
+    expect(loader).toMatch(/^file:.*\/tsx\//u);
+    expect(entry).toMatch(/\/src\/test\/prove-child\.ts$/u);
+    expect(existsSync(entry ?? "")).toBe(true);
+    expect(rest).toEqual([]);
+  });
+});

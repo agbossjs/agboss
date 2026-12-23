@@ -129,22 +129,25 @@ describe("AC4: AWS Signature Version 4 (#1625)", () => {
 
     const service = file("src/services/gateway-api.service.ts");
     expect(service).toContain(
-      'import { AwsCredentialSource, signAwsRequest } from "@agboss/core/cloud";',
+      'import { awsCredentialSourceOf, signAwsRequest } from "@agboss/core/cloud";',
     );
     expect(service).toContain("await this.signSigv4(headers, { method, url, body });");
-    expect(service).toContain("this.config.gatewayAwsSecretAccessKey.reveal()");
+    expect(service).toContain("this.config.gatewayAwsSecretAccessKey?.reveal()");
     expect(service).toContain("this.config.gatewayAwsSessionToken?.reveal()");
     expect(service).not.toContain("console.");
     const env = file("src/config/app.env.ts");
-    expect(env).toContain('gatewayAwsSecretAccessKey: secret("GATEWAY_AWS_SECRET_ACCESS_KEY")');
-    expect(env).toContain('gatewayAwsAccessKeyId: secret("GATEWAY_AWS_ACCESS_KEY_ID")');
+    expect(env).toContain(
+      'gatewayAwsSecretAccessKey: secret.optional("GATEWAY_AWS_SECRET_ACCESS_KEY")',
+    );
+    expect(env).toContain('gatewayAwsAccessKeyId: secret.optional("GATEWAY_AWS_ACCESS_KEY_ID")');
     expect(env).toContain('gatewayAwsSessionToken: secret.optional("GATEWAY_AWS_SESSION_TOKEN")');
+    expect(env).toContain('gatewayAwsRoleArn: env.optional("GATEWAY_AWS_ROLE_ARN")');
     expect(env).toContain('env("GATEWAY_AWS_REGION", { default: "eu-west-1" })');
     expect(env).toContain('env("GATEWAY_AWS_SERVICE", { default: "execute-api" })');
     await expectGreen();
   }, 600_000);
 
-  it("AC4: --auth aws-sigv4 makes the same client for a document with no such scheme, in the signing order: query keys first, the signature last", async () => {
+  it("AC4: --auth aws-sigv4 makes the same client for a document with no such scheme", async () => {
     const plan = await planGenerate(
       "openapi",
       "mesh",

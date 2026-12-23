@@ -7,6 +7,7 @@ import {
   SEED_VARIABLE,
   SUMMARY_FILE_VARIABLE,
   summariesOf,
+  unprovenOf,
   violationCountOf,
 } from "../../src/test/summaries.js";
 
@@ -63,5 +64,19 @@ describe("summaries of the fuzz and chaos suites", () => {
     ).toBe(3);
     expect(violationCountOf([])).toBe(0);
     expect(violationCountOf([{ violations: "x" }])).toBe(0);
+  });
+
+  it("a flag no run answered is told, naming the call that answers it", () => {
+    const run = [{ violations: [] }];
+    const both = { fuzz: true, chaos: true };
+
+    expect(unprovenOf(both, { fuzz: run, chaos: run })).toEqual([]);
+    expect(unprovenOf({ fuzz: false, chaos: false }, { fuzz: [], chaos: [] })).toEqual([]);
+    expect(unprovenOf(both, { fuzz: [], chaos: run })).toEqual([
+      "--fuzz: no test that ran called fuzzWorkflowPaths of @agboss/core/testing, so nothing was verified by it",
+    ]);
+    expect(unprovenOf(both, { fuzz: run, chaos: [] })).toEqual([
+      "--chaos: no test that ran called verifyCrashRecovery of @agboss/core/testing, so nothing was verified by it",
+    ]);
   });
 });

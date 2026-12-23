@@ -1540,7 +1540,24 @@ message and, for a cassette that no longer matches, the lines of its `cassetteDi
 (`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` sets `AGBOSS_FUZZ=1`, `--chaos` sets `AGBOSS_CHAOS=1` and `--seed <n>` sets `AGBOSS_FUZZ_SEED` (a whole number from 0), for the suites
 that call `fuzzWorkflowPaths` and `verifyCrashRecovery`. Each of those calls appends a summary (the seed, paths and edges, the violations with
 their codes) to the file `AGBOSS_TEST_SUMMARY_FILE` names, and the envelope carries them as `result.fuzz.runs` and `result.chaos.runs`; a violation
-is exit 7 even when the suite's own test passed. The same seed gives the same paths.
+is exit 7 even when the suite's own test passed. The same seed gives the same paths. A flag that no suite of the run answered is in the
+envelope's `warnings`: green tests are no proof that anything was fuzzed.
+
+### A workflow with no test: `--fuzz` and `--chaos`
+
+`agboss test billing-workflow --fuzz --chaos --json` needs no test file. When no test covers the workflow, the application is loaded in
+a process of its own and the workflow is proved directly, on the same envelope and exit codes; `test.missing` stays for every other
+component, and for a workflow without the flags. A workflow that has a test runs that test, and is fuzzed where it calls
+`fuzzWorkflowPaths`.
+
+- As in a test: the `test` profile, in-memory defaults, HTTP blocked. The project's `.env` is not read.
+- `--fuzz` is `fuzzWorkflowPaths` on that one workflow.
+- `--chaos` is `verifyCrashRecovery` on each of its starts: a generated input, generated answers of its agents and model routers, and
+  **the actions' and code routers' own code**, which holds the `Idempotency` seams. An action that needs what a test would mock (a
+  provider's client) fails the run, and that is a failure in `result.failures` named `billing-workflow --chaos`: write the test.
+- One path per start, out of every loop and never down an error path; `--seed` picks another. A workflow none of whose starts reaches a
+  seam is `chaos.no-idempotency-seams`, exit 7: nothing was verified. A seam inside a tool is not reached, since the agent's turn is
+  generated.
 
 ## VCR — recorded runs
 

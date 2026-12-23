@@ -1093,6 +1093,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("an internal entry: exports", [
     "src/internal-a2a.ts",
     "src/internal-cancel.ts",
+    "src/internal-proofs.ts",
     "src/internal-routers.ts",
     "src/internal-run.ts",
     "src/internal-storage.ts",
@@ -1455,6 +1456,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/model-targets.ts",
       "src/testing/network-guard.ts",
       "src/testing/only-workflows.ts",
+      "src/testing/optional-vitest.ts",
       "src/testing/pii-parts.ts",
       "src/testing/proofs.ts",
       "src/testing/public-types.ts",

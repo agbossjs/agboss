@@ -57,12 +57,12 @@ export const DAY2_CODES: readonly CliCode[] = [
   ...of("gate", [
     [
       "tests.failed",
-      "agboss test: a test failed, a cassette no longer matches, or the run outlasted --timeout",
+      "agboss test: a test failed, a cassette no longer matches, a fuzz or crash-recovery run found a violation, or the run outlasted --timeout",
     ],
     [
       "test.missing",
       "agboss test: the component has no test",
-      "agboss generate test <source file> writes a draft",
+      "agboss generate test <source file> writes a draft; a workflow needs none with --fuzz or --chaos",
     ],
   ]),
 ];

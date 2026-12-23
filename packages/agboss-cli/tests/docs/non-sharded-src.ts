@@ -52,7 +52,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
-    "the Day-2 commands' glue (#1625): `agboss inspect` reads one target from what `describe --json` already assembles (the slice is a selection of it, and the Path scope of a node is `incomingScopeOf` of the core, mutated by the core's shards); `agboss rename` and `agboss remove` orchestrate the parts the shard `day2` mutates (names, edits, moves, unwiring, the transaction, the check of the edited project) and the language service's rename locations, which TypeScript decides; `agboss test` composes the runner's spawn with `targets.ts` and `vitest-json.ts` (mutated); the command specs and codes are declarations. No decision of money, a lease, a fence, a signature or a spend: a refactor never edits a signed intent or the ledger, and what it does not edit is pinned by tests/refactor/rename.test.ts and the shard's own tests of the intent and cassette parts",
+    "the Day-2 commands' glue (#1625): `agboss inspect` reads one target from what `describe --json` already assembles (the slice is a selection of it, and the Path scope of a node is `incomingScopeOf` of the core, mutated by the core's shards); `agboss rename` and `agboss remove` orchestrate the parts the shard `day2` mutates (names, edits, moves, unwiring, the transaction, the check of the edited project) and the language service's rename locations, which TypeScript decides; `agboss test` composes the runner's spawn (`run-vitest.ts`) and its options with `targets.ts`, `prove.ts` and `vitest-json.ts` (mutated); the command specs and codes are declarations. No decision of money, a lease, a fence, a signature or a spend: a refactor never edits a signed intent or the ledger, and what it does not edit is pinned by tests/refactor/rename.test.ts and the shard's own tests of the intent and cassette parts",
     [
       "src/cli/cli-codes-day2.ts",
       "src/cli/day2-handlers.ts",
@@ -67,6 +67,9 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/refactor/rename-data.ts",
       "src/refactor/rename.ts",
       "src/refactor/ts-rename.ts",
+      "src/test/options.ts",
+      "src/test/prove-child.ts",
+      "src/test/run-vitest.ts",
       "src/test/test-cli.ts",
       "src/scaffold/openapi-model.ts",
     ],

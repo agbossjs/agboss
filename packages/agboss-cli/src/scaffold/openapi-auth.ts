@@ -60,12 +60,13 @@ export const AUTH_CHOICES = [
 
 type Supported = Pick<AuthModel, "kind" | "parameter"> & { readonly tokenUrl?: string };
 
+/** An `http` scheme by its name: bearer and basic, no other. */
+const httpOf = (name: string): Supported | undefined =>
+  name === "bearer" || name === "basic" ? { kind: name, parameter: undefined } : undefined;
+
 /** What the generated client can send: `http` bearer and basic, `apiKey` in a header or the query, OAuth 2 client credentials, OpenID Connect. */
 function supportedOf(scheme: OpenAPIV3.SecuritySchemeObject): Supported | undefined {
-  if (scheme.type === "http") {
-    const name = scheme.scheme.toLowerCase();
-    return name === "bearer" || name === "basic" ? { kind: name, parameter: undefined } : undefined;
-  }
+  if (scheme.type === "http") return httpOf(scheme.scheme.toLowerCase());
   if (isAwsScheme(scheme)) return { kind: "sigv4", parameter: undefined };
   if (scheme.type === "apiKey" && (scheme.in === "header" || scheme.in === "query"))
     return { kind: scheme.in, parameter: scheme.name };

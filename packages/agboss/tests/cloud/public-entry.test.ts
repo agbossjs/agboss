@@ -80,7 +80,10 @@ describe("#1625: the cloud entry", () => {
 
       const keys = await entry
         .awsCredentialSourceOf({
-          auth: { kind: "credentials", keys: { accessKeyId: "AKIDGIVEN", secretAccessKey: "given" } },
+          auth: {
+            kind: "credentials",
+            keys: { accessKeyId: "AKIDGIVEN", secretAccessKey: "given" },
+          },
           region: "eu-west-1",
         })
         .credentials();

@@ -10,7 +10,6 @@ export interface EnvKey {
   readonly import: "env" | "secret";
 }
 
-/** The environment keys the client reads: a secret per credential, the SQLite path of a new storage. */
 /** The process variables of the secrets: each credential, an OAuth 2 client id, an AWS key id. */
 export const secretVariablesOf = (auth: readonly AuthModel[]): string[] =>
   secretsOf(auth).flatMap((a) => [
@@ -19,13 +18,20 @@ export const secretVariablesOf = (auth: readonly AuthModel[]): string[] =>
     ...(a.aws === undefined ? [] : [a.aws.idVariable]),
   ]);
 
+const secretKeyOf = (a: AuthModel): EnvKey => ({
+  key: a.key,
+  source: `secret(${JSON.stringify(a.variable)})`,
+  import: "secret",
+});
+
+/** The environment keys the client reads: a secret per credential, the SQLite path of a new storage. */
 export function envKeysOf(
   auth: readonly AuthModel[],
   storage: Names | undefined,
   baseUrl: ProjectNeeds["baseUrl"] | undefined,
 ): EnvKey[] {
   const secrets: EnvKey[] = secretsOf(auth).flatMap((a) => [
-    { key: a.key, source: `secret(${JSON.stringify(a.variable)})`, import: "secret" as const },
+    ...(a.aws === undefined ? [secretKeyOf(a)] : awsEnvKeys(a.aws, a)),
     ...(a.oauth === undefined
       ? []
       : [
@@ -40,7 +46,6 @@ export function envKeysOf(
             import: "env" as const,
           },
         ]),
-    ...(a.aws === undefined ? [] : awsEnvKeys(a.aws)),
   ]);
   const url: EnvKey[] =
     baseUrl === undefined
