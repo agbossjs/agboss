@@ -186,6 +186,7 @@ export function describeApplicationData(application: Class, options?: DescribeAp
 
 // @public
 export interface DescribeApplicationOptions {
+    readonly now?: Date;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly profile?: ProfileSelection;
     readonly source?: string;
@@ -235,6 +236,7 @@ export interface DescribedApplication {
     readonly observers: readonly string[];
     // (undocumented)
     readonly pauseListeners: readonly DescribedPauseListener[];
+    readonly schedules?: readonly DescribedSchedule[];
     readonly storage?: readonly DescribedStorage[];
     readonly tree: readonly DescribedWorkflowTree[];
     // (undocumented)
@@ -406,6 +408,31 @@ export interface DescribedRouter {
     readonly model: string;
     // (undocumented)
     readonly name: string;
+}
+
+// @public
+export interface DescribedSchedule {
+    readonly cadence: string;
+    readonly calendar?: {
+        readonly name: string;
+        readonly whenNonWorking: ScheduleCalendarPolicy;
+    };
+    // (undocumented)
+    readonly description?: string;
+    // (undocumented)
+    readonly enabled: boolean;
+    // (undocumented)
+    readonly misfireGrace: number;
+    // (undocumented)
+    readonly misfirePolicy: ScheduleMisfirePolicy;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly overlapPolicy: ScheduleOverlapPolicy;
+    // (undocumented)
+    readonly start: string;
+    // (undocumented)
+    readonly workflow: string;
 }
 
 // @public
@@ -1191,6 +1218,14 @@ export interface WorstCaseChild {
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "reason".
 // src/describe/pii-policies.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/pii-policies.ts - (ae-undocumented) Missing documentation for "rules".
+// src/describe/schedules.ts - (ae-undocumented) Missing documentation for "name".
+// src/describe/schedules.ts - (ae-undocumented) Missing documentation for "description".
+// src/describe/schedules.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/describe/schedules.ts - (ae-undocumented) Missing documentation for "start".
+// src/describe/schedules.ts - (ae-undocumented) Missing documentation for "overlapPolicy".
+// src/describe/schedules.ts - (ae-undocumented) Missing documentation for "misfirePolicy".
+// src/describe/schedules.ts - (ae-undocumented) Missing documentation for "misfireGrace".
+// src/describe/schedules.ts - (ae-undocumented) Missing documentation for "enabled".
 // src/describe/snapshot-flow.ts - (ae-undocumented) Missing documentation for "value".
 // src/describe/snapshot-flow.ts - (ae-undocumented) Missing documentation for "from".
 // src/describe/snapshot-flow.ts - (ae-undocumented) Missing documentation for "to".

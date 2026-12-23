@@ -34,8 +34,10 @@ export {
 export {
   Schedule,
   type ScheduleCadence,
+  type ScheduleClassOf,
   type ScheduleInputBuilder,
   type ScheduleOptions,
+  type ScheduleTenantOf,
   type ScheduleTick,
 } from "../schedules/schedule.decorator.js";
 export { ScheduleTickDto } from "../schedules/schedule-tick.dto.js";

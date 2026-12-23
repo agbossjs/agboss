@@ -931,6 +931,8 @@ export type IsComponentUnit<TInstance> = TInstance extends {
 } | {
     check(ctx: never): HealthCheckResult | Promise<HealthCheckResult>;
 } | {
+    buildInput(tick: never): unknown;
+} | {
     complete(request: never): unknown;
 } | {
     redact(file: never, options: never): unknown;
