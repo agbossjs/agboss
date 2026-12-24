@@ -217,10 +217,11 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 ### An erasure fails when a start never got a thread
 
 - **What you see.** `app.eraseData` and `agboss erase` for an owner or a tenant fail with `ExecutionError.InvalidThreadId`. They
-  fail again at each try, and the data stays.
+  fail again at each try, and the data stays. New runs of this owner are refused from then on, because the erasure is still open.
 - **Who is affected.** Owners and tenants with a start that was refused by a budget, or whose process died at the very
   beginning. Such a start has an execution id but no thread.
-- **Until 0.1.4.** Erase the owner's threads one by one, with `threadId` (`agboss erase thread`).
+- **Until 0.1.4.** Erase the owner's threads one by one, with `threadId` (`agboss erase thread`). This also works after the erasure by owner has failed, but
+  it does not lift the refusal of new runs.
 - **After the upgrade.** The recovery sweep will finish erasures that are still open. Check them with `app.erasureStatus`.
 
 ### An erasure by owner misses some rows
