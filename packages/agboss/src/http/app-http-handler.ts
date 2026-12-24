@@ -75,14 +75,29 @@ function reportersOf(
   return { failed, probed };
 }
 
+/** The answers not yet whole, in the order they were asked for, each with its connection. */
+type Answering = Map<ServerResponse, IncomingMessage["socket"]>;
+
+/** Has the last answer of each connection close it: said by an earlier one, it would drop the answers behind it. */
+function closeSayerOf(answering: Answering): () => void {
+  /** The answers told to close their connection. */
+  const closers = new WeakSet<ServerResponse>();
+  return () => {
+    const last = new Map([...answering].map(([res, socket]) => [socket, res] as const));
+    for (const [res, socket] of answering) {
+      const isLast = last.get(socket) === res;
+      if (isLast) closers.add(res);
+      if (isLast || closers.delete(res)) res.shouldKeepAlive = !isLast;
+    }
+  };
+}
+
 /** The requests an adapter is serving, and what its drain asks of them. */
 function requestsOf(serving: Serving) {
   const { failed } = serving;
   const inFlight = new Set<Promise<void>>();
-  /** The answers not yet whole, in the order they were asked for, each with its connection. */
-  const answering = new Map<ServerResponse, IncomingMessage["socket"]>();
-  /** The answers told to close their connection. */
-  const closers = new WeakSet<ServerResponse>();
+  const answering: Answering = new Map();
+  const sayClose = closeSayerOf(answering);
   let begun = 0;
   let isClosing = false;
 
@@ -96,16 +111,6 @@ function requestsOf(serving: Serving) {
     // what the handler set for the answer it did not give (a length, a cookie) is not this one's
     for (const name of res.getHeaderNames()) res.removeHeader(name);
     res.writeHead(INTERNAL_ERROR).end();
-  };
-
-  /** The last answer of each connection closes it: said by an earlier one, it would drop the answers behind it. */
-  const sayClose = (): void => {
-    const last = new Map([...answering].map(([res, socket]) => [socket, res] as const));
-    for (const [res, socket] of answering) {
-      const isLast = last.get(socket) === res;
-      if (isLast) closers.add(res);
-      if (isLast || closers.delete(res)) res.shouldKeepAlive = !isLast;
-    }
   };
 
   const listener = (req: IncomingMessage, res: ServerResponse): void => {
@@ -141,35 +146,13 @@ function requestsOf(serving: Serving) {
   };
 }
 
-/** `createAppHttpHandler` with its drain in phases (`serveAppHttp` closes its connections between them). */
-export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHttpAdapter {
-  const plan = drainPlanOf(options);
-  const routes = routeTableOf(app, options);
-  const clock = app.resolve(Clock);
-  const log = frameworkLogOf(app.resolve(Logger), clock);
-  let isDraining = false;
-  const {
-    listener,
-    closeConnections,
-    unanswered,
-    idle: allIdle,
-  } = requestsOf({
-    app,
-    routes,
-    options,
-    isDraining: () => isDraining,
-    ...reportersOf(options, log),
-  });
-
-  const begin = (): void => {
-    isDraining = true;
-  };
-  const waitPreStop = async (signal?: AbortSignal): Promise<void> => {
-    if (plan.preStop > 0) await clock.sleep(plan.preStop, signal);
-  };
-  const deadline = (): DrainDeadline => deadlineOf(clock, plan.requests);
+/** Waits for the work to be over, within a deadline: whether it is, said in the log, once, when it is not. */
+function idleWaitOf(
+  { idle: allIdle, unanswered }: ReturnType<typeof requestsOf>,
+  log: ReturnType<typeof frameworkLogOf>,
+): (until: DrainDeadline) => Promise<boolean> {
   let isTold = false;
-  const waitIdle = async (until: DrainDeadline): Promise<boolean> => {
+  return async (until) => {
     const isIdle = await until.within(allIdle());
     if (!isIdle && !isTold) {
       isTold = true;
@@ -180,6 +163,32 @@ export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHtt
     }
     return isIdle;
   };
+}
+
+/** `createAppHttpHandler` with its drain in phases (`serveAppHttp` closes its connections between them). */
+export function adapterOf<TApp>(app: App<TApp>, options: AppHttpOptions): AppHttpAdapter {
+  const plan = drainPlanOf(options);
+  const routes = routeTableOf(app, options);
+  const clock = app.resolve(Clock);
+  const log = frameworkLogOf(app.resolve(Logger), clock);
+  let isDraining = false;
+  const requests = requestsOf({
+    app,
+    routes,
+    options,
+    isDraining: () => isDraining,
+    ...reportersOf(options, log),
+  });
+  const { listener, closeConnections } = requests;
+
+  const begin = (): void => {
+    isDraining = true;
+  };
+  const waitPreStop = async (signal?: AbortSignal): Promise<void> => {
+    if (plan.preStop > 0) await clock.sleep(plan.preStop, signal);
+  };
+  const deadline = (): DrainDeadline => deadlineOf(clock, plan.requests);
+  const waitIdle = idleWaitOf(requests, log);
   return {
     begin,
     waitPreStop,
