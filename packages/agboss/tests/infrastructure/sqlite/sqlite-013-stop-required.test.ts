@@ -233,19 +233,27 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
   });
 
   it.each<[string, (path: string) => void]>([
-    ["renewed", (path) => changed(path, "UPDATE execution_leases SET expires_at = 31000")],
+    [
+      "renewed",
+      (path) => {
+        changed(path, "UPDATE execution_leases SET expires_at = 31000");
+      },
+    ],
     [
       "taken again, and released before the next look",
-      (path) => changed(path, "UPDATE execution_leases SET lease_epoch = 2, released = 1"),
+      (path) => {
+        changed(path, "UPDATE execution_leases SET lease_epoch = 2, released = 1");
+      },
     ],
     [
       "taken by another execution",
-      (path) =>
+      (path) => {
         changed(
           path,
           `INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch, expires_at, released)
            VALUES ('default', 'root-2', 'pod-old', 1, 31000, 0)`,
-        ),
+        );
+      },
     ],
   ])("is refused at once when a lease was %s: a process still runs", async (_, change) => {
     warnings();
@@ -363,7 +371,7 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
   });
 
   it("an application starts so: it waits, then migrates the file", async () => {
-    warnings();
+    const warned = warnings();
     const path = fileOf(RELEASED_013, { endsAt: 20_000 });
     const clock = new VirtualClock(new Date(0));
     const starting = builtApplicationOf(
@@ -374,7 +382,7 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
 
     // the assembly comes before the wait: advance only once the start sleeps
     await vi.waitFor(() => {
-      expect(process.emitWarning).toHaveBeenCalled();
+      expect(warned).toHaveBeenCalled();
     });
     expect(stateOf(path)).toEqual(UNTOUCHED);
     await pass(clock, 20);
