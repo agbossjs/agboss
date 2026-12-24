@@ -199,7 +199,13 @@ export function idleLooks(clock: Clock): {
   };
   const now = (): Date => clock.now();
   return {
-    sweep: { stop, lastSweptAt: now, isStopped: () => isStopped, wake: () => undefined },
+    sweep: {
+      stop,
+      lastSweptAt: now,
+      isStopped: () => isStopped,
+      wake: () => undefined,
+      hear: () => undefined,
+    },
     timers: { stop, lastTickAt: now, isStopped: () => isStopped },
   };
 }

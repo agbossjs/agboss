@@ -171,6 +171,8 @@ export function recoveryShard() {
       "src/app/answered-wake.ts",
       // #1614: an answered tree continued at once by the instance that recorded the answer
       "src/infrastructure/root-wakes.ts",
+      "src/infrastructure/wake-queue.ts",
+      "src/infrastructure/recoveries-at-work.ts",
       // #1614: and by the workers the store tells of it
       "src/application/answered-watch.ts",
       "src/app/ended-tree.ts",

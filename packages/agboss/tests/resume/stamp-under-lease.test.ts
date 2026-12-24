@@ -65,14 +65,14 @@ async function buildOf(buildId: string, options: OfferOptions): Promise<OwnBuild
 
 /** The moves of one instance: a take fails while another holds the tree, else the build is admitted under the lease. */
 function partsOf(ownBuild: OwnBuild) {
-  const move = async (admit: (() => Promise<void>) | undefined): Promise<void> => {
+  const move = async (admit: (() => Promise<unknown>) | undefined): Promise<void> => {
     if (tree.isHeldByOther) return;
     await admit?.();
     tree.moved.push(ownBuild.sources.buildId);
   };
   const moves = {
     endIfEnding: () => Promise.resolve(false),
-    recovered: (_run: unknown, _call: unknown, admit?: () => Promise<void>) => move(admit),
+    recovered: (_run: unknown, _call: unknown, admit?: () => Promise<unknown>) => move(admit),
     expired: (_run: unknown, _call: unknown, taking?: ExpiryTaking) => move(taking?.admit),
   };
   const versions = { workflowVersion: "1.0.0", configHash: "hash-a" };

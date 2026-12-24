@@ -26,6 +26,7 @@ S5:
   limits.reasoning-unbounded limits.max-model-calls-required limits.max-model-calls-invalid
   launch.max-items-handler-required limits.branch-exceeds-max-steps limits.count-invalid
   limits.max-concurrent-executions-invalid limits.max-concurrent-steps-invalid
+  limits.max-answer-takes-invalid
   limits.max-mesh-hops-invalid limits.max-steps-below-worst-case limits.max-steps-too-low
   limits.timeout-invalid limits.loop-policy-invalid soft-limits.invalid-threshold
 S6:

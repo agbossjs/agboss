@@ -23,6 +23,7 @@ import { recordEndedOf } from "./recovery-pass.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
 import { isFencedHolder } from "./fenced-holder.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
+import { withTreeOrigin } from "./tree-origin.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
 import type { CancelWatch } from "./cancel-watch.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
@@ -224,7 +225,9 @@ export async function endHeld(
     : await parts.leases.tryHold(tree, take);
   if (lease === undefined) return undefined;
   try {
-    return await endCancelled(parts, state, lease, undo);
+    // a sweep's look knows the tree by its record only: its origin is read now that the tree is its own to end (#1614)
+    const at = isWaiting ? state : await withTreeOrigin(parts.deps, state);
+    return await endCancelled(parts, at, lease, undo);
   } finally {
     await lease.release();
   }

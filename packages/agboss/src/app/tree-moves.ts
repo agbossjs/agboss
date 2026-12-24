@@ -1,8 +1,8 @@
 import { ResumeReason } from "../core/observability.js";
 import { recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
-import { recoveryTakeOf, warnedOfRecovery } from "./recovery-take.js";
+import { admittedUnder, recoveryTakeOf, warnedOfRecovery } from "./recovery-take.js";
 import type {
-  AdmitUnderLease,
+  AdmitRecovery,
   ExpiryTaking,
   PlannedPass,
   TreeCall,
@@ -119,7 +119,7 @@ class TreeMover implements TreeMoves {
   async recovered(
     interrupted: InterruptedRun,
     call: TreeCall,
-    admit?: AdmitUnderLease,
+    admit?: AdmitRecovery,
   ): Promise<ExecutionOutput | undefined> {
     if (this.#isBusy(interrupted)) return undefined;
     const { runId, threadId, tenantId, startedVersion } = interrupted;
@@ -128,12 +128,9 @@ class TreeMover implements TreeMoves {
     const lease = await this.parts.leases.tryHold(treeOf(state), take);
     if (lease === undefined) return undefined;
     if ((await this.endedAtTake(state, lease)) !== undefined) return undefined;
-    await admit?.().catch(async (error: unknown) => {
-      await lease.release();
-      throw error;
-    });
+    const own = await admittedUnder(lease, { interrupted, call }, admit);
     let held: ExecutionOutput | undefined;
-    const recovery = await recoveryPassOf(this.parts, interrupted, call, {
+    const recovery = await recoveryPassOf(this.parts, own.interrupted, own.call, {
       reason: LeaseTakeoverReason.Recovered,
       ...taken.at,
     }).catch(async (error: unknown) => {
@@ -149,7 +146,7 @@ class TreeMover implements TreeMoves {
     }
     warnedOfRecovery(this.parts.deps, state, recovery, taken.at);
     await this.announce(ResumeReason.Recovered, recovery.resume, state);
-    return this.drained(state, call, lease, recovery);
+    return this.drained(state, own.call, lease, recovery);
   }
 
   async unpaused(

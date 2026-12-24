@@ -9,6 +9,7 @@ import type { RecoverRoot } from "../../src/app/recover-root.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { NO_RECIPIENTS } from "../../src/infrastructure/pause-notices.js";
+import { WAKE_SPREAD } from "../../src/infrastructure/root-wakes.js";
 import { startRecoverySweep } from "../../src/infrastructure/recovery.js";
 import { TEST_START, VirtualClock } from "../../src/testing/clock.js";
 import {
@@ -56,10 +57,11 @@ function workerOn(cluster: Cluster, name: string, recover?: RecoverRoot) {
   const ends = new Map<string, () => void>();
   const { log, entries } = recordingLog();
   let most = 0;
-  const holding = ({ id }: { readonly id: string }): Promise<void> => {
+  const holding: RecoverRoot = ({ id }, _signal, onTaken) => {
     most = Math.max(most, ends.size + 1);
     if (cluster.holders.has(id)) return Promise.resolve();
     cluster.holders.set(id, name);
+    onTaken?.();
     return new Promise((end) => {
       ends.set(id, () => {
         ends.delete(id);
@@ -87,14 +89,14 @@ function workerOn(cluster: Cluster, name: string, recover?: RecoverRoot) {
   });
   const watch = startAnsweredWatch({
     pauses: cluster.pauses,
-    wake: (root) => {
-      sweep.wake(root);
+    hear: (root) => {
+      sweep.hear(root);
     },
     clock: cluster.clock,
     log,
   });
   const finish = () => {
-    for (const end of ends.values()) end();
+    for (const end of [...ends.values()]) end();
   };
   return {
     entries,
@@ -113,6 +115,13 @@ const settle = async (): Promise<void> => {
   for (let turn = 0; turn < 20; turn += 1) await new Promise((next) => setImmediate(next));
 };
 
+/** Past the random moment a worker waits after a signal. */
+async function told(cluster: Cluster): Promise<void> {
+  await settle();
+  await cluster.clock.advance(WAKE_SPREAD);
+  await settle();
+}
+
 describe("answers a store tells two workers of", () => {
   it("200 at once: each worker starts as many as it has slots, and nothing twice", async () => {
     const cluster = new Cluster();
@@ -120,21 +129,17 @@ describe("answers a store tells two workers of", () => {
     await settle();
 
     await Promise.all(Array.from({ length: 200 }, (_, at) => cluster.answer(`r-${String(at)}`)));
-    await settle();
+    await told(cluster);
 
-    expect(one.most()).toBeLessThanOrEqual(SLOTS);
-    expect(two.most()).toBeLessThanOrEqual(SLOTS);
-    expect(cluster.holders.size).toBe(one.mine().length + two.mine().length);
-    expect(one.mine().length + two.mine().length).toBeGreaterThanOrEqual(SLOTS);
+    // the workers draw their trees each for itself: losing one leaves its room to the next, so both are full
+    expect([one.mine().length, two.mine().length]).toEqual([SLOTS, SLOTS]);
 
-    // the rest is looked at once more a second later, within the same bound
+    // the rest follows as the slots come free, within the same bound
     one.finish();
     two.finish();
     await settle();
-    await cluster.clock.advance(seconds(1));
-    await settle();
-    expect(one.most()).toBeLessThanOrEqual(SLOTS);
-    expect(two.most()).toBeLessThanOrEqual(SLOTS);
+    expect([one.mine().length, two.mine().length]).toEqual([2 * SLOTS, 2 * SLOTS]);
+    expect([one.most(), two.most()]).toEqual([SLOTS, SLOTS]);
     await Promise.all([one.stop(), two.stop()]);
   });
 
@@ -156,9 +161,9 @@ describe("answers a store tells two workers of", () => {
     await settle();
 
     await cluster.answer("r-1");
-    await settle();
+    await told(cluster);
     // the second look of the one that may not
-    await cluster.clock.advance(seconds(1));
+    await cluster.clock.advance(seconds(2));
     await settle();
 
     expect(newer.mine()).toEqual(["r-1"]);
@@ -175,7 +180,7 @@ describe("answers a store tells two workers of", () => {
 
     const left = leaving.stop();
     await cluster.answer("r-1");
-    await settle();
+    await told(cluster);
     await left;
 
     expect(staying.mine()).toEqual(["r-1"]);

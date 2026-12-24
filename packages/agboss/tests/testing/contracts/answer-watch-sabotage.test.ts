@@ -72,6 +72,26 @@ class ToldTwice extends Telling {
   }
 }
 
+/** Tells of the execution that paused, a child here, instead of the tree. */
+class ChildSent extends Telling {
+  override async resolveByTenantIdAndPauseId(...call: Parameters<Resolve>): ReturnType<Resolve> {
+    const resolved = await super.resolveByTenantIdAndPauseId(...call);
+    if (resolved !== undefined && call[6] === true)
+      this.tell({ tenantId: resolved.tenantId, rootExecutionId: resolved.executionId });
+    return resolved;
+  }
+}
+
+/** Tells of every tree as the default tenant's. */
+class TenantFixed extends Telling {
+  override async resolveByTenantIdAndPauseId(...call: Parameters<Resolve>): ReturnType<Resolve> {
+    const resolved = await super.resolveByTenantIdAndPauseId(...call);
+    if (resolved !== undefined && call[6] === true)
+      this.tell({ tenantId: "default", rootExecutionId: resolved.rootExecutionId });
+    return resolved;
+  }
+}
+
 class ToldAfterTheClose extends InMemoryPausedExecutionRepository {
   override async watchAnswered(onAnswered: OnAnswered): Promise<ChildExecutionQueueWatch> {
     await super.watchAnswered(onAnswered);
@@ -132,6 +152,8 @@ async function refusedBy(make: () => PausedExecutionRepository): Promise<string[
 
 const ONLY_IDS =
   "an answer recorded on another instance tells the tree's two ids and nothing else, once";
+const OWN_TENANT =
+  "an answer is told with its own tenant, whose tree may have the id of another tenant's";
 const RECORDED = "the answer is recorded when its signal arrives";
 const EVERY_WATCH = "every open watch is told, and one that closed is not";
 const silent = (what: string): string => `${what} tells the workers nothing`;
@@ -163,6 +185,8 @@ describe("the cases of watchAnswered", () => {
       () => new NeverTold(),
       ANSWER_WATCH_CASES.map(({ name }) => name.replace(" (#1614)", "")),
     ],
+    ["tells the child's id for the tree's", () => new ChildSent(), [ONLY_IDS]],
+    ["tells one tenant for every answer", () => new TenantFixed(), [OWN_TENANT]],
     ["tells twice", () => new ToldTwice(), [ONLY_IDS]],
     ["tells a closed watch", () => new ToldAfterTheClose(), [EVERY_WATCH]],
     ["keeps one watch only", () => new OneListenerOnly(), [EVERY_WATCH]],

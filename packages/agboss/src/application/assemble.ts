@@ -101,6 +101,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly profileSelection?: ProfileSelection;
   /** `@Application({ executionLimits: { maxConcurrentSteps } })` (#332): the instance's cap on steps; absent = none. */
   readonly maxConcurrentSteps?: number;
+  /** `@Application({ executionLimits: { maxAnswerTakes } })` (#1614); absent = the sweep's default. */
+  readonly maxAnswerTakes?: number;
   /** `@Application({ deployment })` (#1465): the liveness row's interval and time to live, and the scale-to-zero rules. */
   readonly deployment: ApplicationDeployment;
   /** `@Mesh({ maxHops })` (#398): the longest call chain it accepts. */

@@ -1,6 +1,6 @@
 /**
  * #1614: a burst of answers recorded on one instance starts no more recoveries than it has step slots free — one that has not
- * taken its slot yet counts as taking it. The rest is left to a second look and to the sweep, here or on an idle instance.
+ * taken its slot yet counts as taking it. The rest waits for a slot here and is started when a recovery ends, with no sweep.
  */
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
@@ -8,7 +8,7 @@ import { startRecoverySweep } from "../../src/infrastructure/recovery.js";
 import { scopeKeyOf } from "../../src/app/lease-lost.js";
 import { TEST_START, VirtualClock } from "../../src/testing/clock.js";
 import type { Turn } from "../../src/turns/index.js";
-import { hours, seconds } from "../../src/units/index.js";
+import { hours } from "../../src/units/index.js";
 
 const TENANT = "default";
 const SLOTS = 3;
@@ -18,6 +18,7 @@ function instanceOf() {
   const started: string[] = [];
   const held = new Set<string>();
   const ends = new Map<string, () => void>();
+  const ended = new Set<string>();
   const capacity = {
     maxConcurrentSteps: SLOTS,
     busySlots: () => held.size,
@@ -26,15 +27,19 @@ function instanceOf() {
     holdsSlot: (holder: string) => held.has(holder),
   };
   const clock = new VirtualClock(new Date(TEST_START));
-  const recover = ({ id }: Turn): Promise<void> =>
+  const recover = ({ id }: Turn, _signal: AbortSignal, onTaken?: () => void): Promise<void> =>
     new Promise((end) => {
       started.push(id);
+      onTaken?.();
       ends.set(id, end);
     });
   const records = {
     findByStatus: () => Promise.resolve({ items: [] }),
     findByTenantIdAndRunId: (tenantId: string, runId: string) =>
-      Promise.resolve({ id: runId, runId, tenantId, workflow: "w", status: "running" }),
+      Promise.resolve({
+        ...{ id: runId, runId, tenantId, workflow: "w" },
+        status: ended.has(runId) ? "answered" : "running",
+      }),
   };
   const sweep = startRecoverySweep({
     records: records as never,
@@ -51,6 +56,7 @@ function instanceOf() {
   };
   const takesSlot = (id: string) => held.add(scopeKeyOf(TENANT, id));
   const finish = (id: string) => {
+    ended.add(id);
     held.delete(scopeKeyOf(TENANT, id));
     ends.get(id)?.();
   };
@@ -81,21 +87,25 @@ describe("a burst of answers", () => {
 
     one.finish("r-0");
     await settle();
-    one.wake("later");
-    await settle();
-    expect(one.started.slice(SLOTS)).toEqual(["later"]);
+    expect(one.started.slice(SLOTS)).toEqual(["r-3"]);
     await one.stop();
   });
 
-  it("the rest is looked at once more within the same bound, and then left to the sweep", async () => {
+  it("200 answers, 3 slots, short continuations: all done in turn, with no time passed and so no sweep", async () => {
     const one = instanceOf();
-    for (let i = 0; i < 10; i += 1) one.wake(`r-${String(i)}`);
-    await settle();
-    one.finish("r-1");
-    await settle();
-    await one.clock.advance(seconds(1));
-    await settle();
-    expect(one.started).toHaveLength(SLOTS + 1);
+    const before = one.clock.now();
+    const ids = Array.from({ length: 200 }, (_, at) => `r-${String(at)}`);
+    for (const id of ids) one.wake(id);
+    for (let at = 0; at < ids.length; at += 1) {
+      await vi.waitFor(() => {
+        expect(one.started.length).toBeGreaterThan(at);
+      });
+      expect(one.started.length).toBeLessThanOrEqual(at + SLOTS);
+      one.finish(one.started[at] ?? "");
+    }
+
+    expect(one.started).toEqual(ids);
+    expect(one.clock.now()).toEqual(before);
     await one.stop();
   });
 });

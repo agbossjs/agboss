@@ -133,8 +133,8 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
    * an answer permitted for the assignees a pause had is never recorded after an in-place reassignment
    * moved it to others (`undefined`, nothing written; the caller re-reads and retries). Absent: unguarded
    * (an answer with no permit to compare against); the core's `app.resume` always sets it.
-   * With `isForWorkers` (`app.enqueueResume`: the caller continues nothing itself) the write that applies also tells every open
-   * `watchAnswered` of the tree, once and only if it commits. Without it — the caller continues the tree — nobody is told. A
+   * With `isForWorkers` (`app.enqueueResume`: the caller continues nothing itself) a write that applied also tells every open
+   * `watchAnswered` of the tree, once and only after it committed; a signal that cannot be sent never fails the answer. Without it — the caller continues the tree — nobody is told. A
    * store without `watchAnswered` ignores it.
    */
   abstract resolveByTenantIdAndPauseId(
@@ -150,7 +150,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
   /**
    * Tells this instance of each answer recorded for the workers (`isForWorkers`) by any instance, in any process (#1614):
    * `onAnswered` is a hint with the tree's tenant and root execution and nothing else — never the pause's id, which is the
-   * right to answer it, the answer or the person. It is sent by the write that records the answer, so only if that commits, and
+   * right to answer it, the answer or the person. It is sent once the write that records the answer committed, so
    * the answer is readable when it arrives. A signal lost costs at most one recovery sweep. A watch that breaks is opened
    * again by the store itself, which calls `onBroken` once per break: the answers recorded meanwhile are the sweep's. Neither
    * callback throws. Rejects when it cannot open; the instance asks again at its next sweep. Optional: without it an answer

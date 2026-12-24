@@ -1,10 +1,11 @@
 /**
- * #1614: the watch of recorded answers of one instance (`answered-watch.ts`): what the store tells reaches the sweep's `wake`,
+ * #1614: the watch of recorded answers of one instance (`answered-watch.ts`): what the store tells reaches the sweep's `hear`,
  * a watch that does not open is asked for again at the sweep's time, one that broke is told to the log, and none outlives the stop.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   startAnsweredWatch,
+  watchTriedOf,
   type AnsweredWatchParts,
 } from "../../src/application/answered-watch.js";
 import type { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
@@ -23,11 +24,11 @@ let entries: SeenLogEntry[];
 let log: AnsweredWatchParts["log"];
 let onAnswered: (root: AnsweredRoot) => void;
 let onBroken: ((error: unknown) => void) | undefined;
-const wake = vi.fn();
+const hear = vi.fn();
 const close = vi.fn<() => Promise<void>>();
 const watchAnswered = vi.fn<Watch>();
 
-const started = () => startAnsweredWatch({ pauses: { watchAnswered }, wake, clock, log });
+const started = () => startAnsweredWatch({ pauses: { watchAnswered }, hear, clock, log });
 
 const openedTimes = (times: number) =>
   vi.waitFor(() => {
@@ -37,7 +38,7 @@ const openedTimes = (times: number) =>
 beforeEach(() => {
   clock = new VirtualClock(new Date(TEST_START));
   ({ log, entries } = recordingLog());
-  wake.mockReset();
+  hear.mockReset();
   close.mockReset().mockResolvedValue(undefined);
   watchAnswered.mockReset().mockImplementation((answered, broken) => {
     onAnswered = answered;
@@ -54,7 +55,7 @@ describe("the watch of recorded answers", () => {
     onAnswered(ROOT);
     onAnswered(ROOT);
 
-    expect(wake.mock.calls).toEqual([[ROOT], [ROOT]]);
+    expect(hear.mock.calls).toEqual([[ROOT], [ROOT]]);
     await watch.stop();
     expect(close).toHaveBeenCalledOnce();
     expect(entries).toEqual([]);
@@ -69,11 +70,11 @@ describe("the watch of recorded answers", () => {
     await stopped;
     onAnswered(ROOT);
 
-    expect(wake).not.toHaveBeenCalled();
+    expect(hear).not.toHaveBeenCalled();
   });
 
   it("a store without one is asked for nothing", async () => {
-    const watch = startAnsweredWatch({ pauses: {}, wake, clock, log });
+    const watch = startAnsweredWatch({ pauses: {}, hear, clock, log });
 
     await clock.advance(SWEEP_EVERY);
     await watch.stop();
@@ -101,7 +102,7 @@ describe("the watch of recorded answers", () => {
     await openedTimes(2);
     onAnswered(ROOT);
 
-    expect(wake).toHaveBeenCalledExactlyOnceWith(ROOT);
+    expect(hear).toHaveBeenCalledExactlyOnceWith(ROOT);
     await watch.stop();
     expect(close).toHaveBeenCalledOnce();
   });
@@ -135,7 +136,7 @@ describe("the watch of recorded answers", () => {
           "the watch of recorded answers broke (the store opens it again; answers recorded meanwhile are continued at the sweep): Error: connection reset",
       },
     ]);
-    expect(wake).toHaveBeenCalledExactlyOnceWith(ROOT);
+    expect(hear).toHaveBeenCalledExactlyOnceWith(ROOT);
     expect(watchAnswered).toHaveBeenCalledOnce();
     await watch.stop();
   });
@@ -170,5 +171,35 @@ describe("the watch of recorded answers", () => {
     expect(entries.map(({ message }) => message)).toEqual([
       "the watch of recorded answers did not close: Error: gone",
     ]);
+  });
+
+  it.each([
+    ["opened", () => Promise.resolve({ close })],
+    ["did not open", () => Promise.reject(new Error("no LISTEN"))],
+  ])("says that it was tried once it %s, and not before", async (_how, open) => {
+    let go = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    watchAnswered.mockImplementation(() => gate.then(open));
+    const { tried, onTried } = watchTriedOf();
+    let isTried = false;
+    void tried.then(() => (isTried = true));
+    const watch = startAnsweredWatch({ pauses: { watchAnswered }, hear, clock, log, onTried });
+    await openedTimes(1);
+    await new Promise((next) => setImmediate(next));
+    expect(isTried).toBe(false);
+
+    go();
+    await tried;
+
+    await watch.stop();
+  });
+
+  it("a store without a watch is tried at once", async () => {
+    const { tried, onTried } = watchTriedOf();
+    const watch = startAnsweredWatch({ pauses: {}, hear, clock, log, onTried });
+    await expect(tried).resolves.toBeUndefined();
+    await watch.stop();
   });
 });

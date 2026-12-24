@@ -196,6 +196,9 @@ executions of a tree — the root and its child workflows — work at once; the 
 action steps of one application instance work at once, over every tree and tenant; the rest wait
 in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others
 ([Several instances → An instance's cap on steps](Several-instances#an-instances-cap-on-steps-332)).
+`@Application({ executionLimits: { maxAnswerTakes } })` (#1614, default 10; a whole number from 1, `[limits.max-answer-takes-invalid]`) is
+how many answered executions one instance tries to take at once, not how many it runs
+([Several instances → An answer wakes a worker](Several-instances#an-answer-wakes-a-worker-1614)).
 `@Application({ executionLimits: { compensationTimeout } })` (#340, default `seconds(15)`) bounds each automatic undo
 action: its clean-up signal aborts after it ([Rollback](Rollback#a-failed-join-undoes-its-finished-branches)).
 A profile changes any of a workflow's limits (`workflows.<name>.executionLimits` in a `.config.ts` or

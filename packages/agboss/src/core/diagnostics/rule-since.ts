@@ -108,6 +108,7 @@ export const SINCE_TEXT = `
   hold-policy.invalid-duration
 0.1.4:
   ask.channel-ignored hold-policy.invalid-assignees
+  limits.max-answer-takes-invalid
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
   retention.unbounded-storage
   pii.timeout-invalid

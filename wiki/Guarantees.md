@@ -176,7 +176,7 @@ The time a step waits in a queue is not part of it.
 
 **Soft tail limits (#1550):** `@Workflow({ softLimits })` and `defaults.softLimits` only mark an outlier (log, counter, observer hook, anomaly mark); they never fail, stop or slow a run, never change a hard bound, and a threshold that is no number above its floor is [soft-limits.invalid-threshold].
 
-**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.loop-policy-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid], [soft-limits.invalid-threshold], [limits.timeout-required].
+**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.loop-policy-invalid], [limits.max-concurrent-executions-invalid], [limits.max-answer-takes-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid], [soft-limits.invalid-threshold], [limits.timeout-required].
 
 **Assumes:** C1; that a step's own code ends — the framework cuts it at its declared timeout.
 

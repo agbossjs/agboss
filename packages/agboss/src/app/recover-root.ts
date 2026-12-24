@@ -7,12 +7,19 @@ import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { withTreeOrigin } from "./tree-origin.js";
 import type { TreeMoves } from "./tree-moves.js";
+import type { InterruptedRun } from "../run/continue-agent.js";
+import type { ObservedExecution } from "./run-events.js";
 
 /**
  * Continues one `running` root of this workflow (#265 S30) when its lease is free; `signal` stops
  * it like a stop of the app. `ExecutionError.IncompatibleResume` when this instance may not continue it.
  */
-export type RecoverRoot = (record: Turn, signal: AbortSignal) => Promise<void>;
+export type RecoverRoot = (
+  record: Turn,
+  signal: AbortSignal,
+  /** Called once the root's lease is held and this build may continue it (#1614): it is this instance's to move. */
+  onTaken?: () => void,
+) => Promise<void>;
 
 /** What continuing a root needs from its workflow's app. */
 export interface RecoverRootParts {
@@ -34,15 +41,14 @@ export interface RecoverRootParts {
  */
 export const recoverRootOf =
   ({ deps, moves, current, policy, ownBuild }: RecoverRootParts): RecoverRoot =>
-  async (record, signal) => {
+  async (record, signal, onTaken) => {
     const { runId, threadId, tenantId } = record;
     if (runId === null) return;
     const startedVersion = record.configVersion ?? deps.config.version;
     const facts = { runId, threadId, tenantId, turnId: record.id, startedVersion };
-    const interrupted = await withTreeOrigin(deps, facts);
     // a cancel requested, or an undo begun, while its holder was down: ended at once, whatever
     // config it started on (#360, #340 PR 4)
-    if (await moves.endIfEnding(interrupted)) return;
+    if (await moves.endIfEnding(facts)) return;
     const started = {
       workflowVersion: record.configVersion ?? "",
       configHash: record.configHash ?? "",
@@ -58,10 +64,15 @@ export const recoverRootOf =
       point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
     };
     await decideResume(ownBuild, request, { stamps: false });
-    const thread = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
-    const ownerId = thread?.owner;
-    // the build is written on the tree only under its lease: a holder of another build may still move it
-    await moves.recovered(interrupted, { signal, ownerId }, () => decideResume(ownBuild, request));
+    // every worker told of an answer tries for the lease, and one gets it (#1614): the checkpoint is loaded under it. The build is
+    // written on the tree only under it too: a holder of another build may still move it
+    await moves.recovered(facts, { signal }, async () => {
+      await decideResume(ownBuild, request);
+      onTaken?.();
+      const { origin } = await withTreeOrigin<InterruptedRun & ObservedExecution>(deps, facts);
+      const thread = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
+      return { origin, ownerId: thread?.owner };
+    });
   };
 
 /** A recovery problem, for the log: at risk (left to another instance) or broken. */

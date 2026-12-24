@@ -37,6 +37,7 @@ const WATCH: CapabilityCheck<Store> = {
 };
 
 const DEFAULT = "default";
+const OTHER_TENANT = "acme";
 /** The tree of the answer recorded last, whose signal closes a case. */
 const LAST = "run-last";
 
@@ -66,12 +67,21 @@ async function listenerOn(store: Store, onTold?: () => void): Promise<Listener> 
   return { told, watch, until };
 }
 
-/** A pause of the tree, due at `DEADLINE`. */
-const opened = (store: Store, pauseId: string, rootExecutionId: string): Promise<PauseRecord> =>
+/**
+ * A pause of the tree, due at `DEADLINE`: a child workflow's, as every pause here, so its `executionId` is never the tree's. A
+ * worker told of the child's id finds no root and leaves the answer to the sweep.
+ */
+const opened = (
+  store: Store,
+  pauseId: string,
+  rootExecutionId: string,
+  tenantId: string = DEFAULT,
+): Promise<PauseRecord> =>
   store.findOrCreateByStepKey({
     ...expiringPauseOf(pauseId, `${rootExecutionId}:clerk-agent:1:call-1`),
+    tenantId,
     rootExecutionId,
-    executionId: rootExecutionId,
+    executionId: `${rootExecutionId}-child`,
   });
 
 /** An answer recorded for the workers. */
@@ -79,9 +89,10 @@ const answered = (
   store: Store,
   pauseId: string,
   at: Date = BEFORE_DEADLINE,
+  tenantId: string = DEFAULT,
 ): Promise<PauseRecord | undefined> =>
   store.resolveByTenantIdAndPauseId(
-    DEFAULT,
+    tenantId,
     pauseId,
     APPROVED_BY_MANAGER,
     at,
@@ -113,6 +124,25 @@ const TOLD_CASES: readonly ContractCase<Store>[] = [
         // strictly these keys: a pause's id is the right to answer it
         expect(listener.told).toStrictEqual([
           { tenantId: DEFAULT, rootExecutionId: "run-1" },
+          LAST_ROOT,
+        ]);
+      } finally {
+        await listener.watch.close();
+      }
+    },
+  },
+  {
+    name: "an answer is told with its own tenant, whose tree may have the id of another tenant's (#1614)",
+    capability: WATCH,
+    run: async ({ first, second }: Instances): Promise<void> => {
+      await opened(first, "pause-a", "run-1");
+      await opened(first, "pause-b", "run-1", OTHER_TENANT);
+      const listener = await listenerOn(second);
+      try {
+        expect(await answered(first, "pause-b", BEFORE_DEADLINE, OTHER_TENANT)).toBeDefined();
+        await lastTold(first, listener);
+        expect(listener.told).toStrictEqual([
+          { tenantId: OTHER_TENANT, rootExecutionId: "run-1" },
           LAST_ROOT,
         ]);
       } finally {

@@ -13,9 +13,25 @@ import { SWEEP_EVERY, type RecoverySweep } from "../infrastructure/recovery.js";
  */
 export interface AnsweredWatchParts {
   readonly pauses: Pick<PausedExecutionRepository, "watchAnswered">;
-  readonly wake: RecoverySweep["wake"];
+  readonly hear: RecoverySweep["hear"];
   readonly clock: Pick<Clock, "sleep">;
   readonly log: Pick<FrameworkLog, "warn">;
+  /** Told once, when the watch opened, did not open, or the store has none: the sweep's first look waits for it. */
+  readonly onTried?: (() => void) | undefined;
+}
+
+/** What tells the sweep, which is started first, that the watch was tried. */
+export function watchTriedOf(): { readonly tried: Promise<void>; readonly onTried: () => void } {
+  let onTried = (): void => undefined;
+  const tried = new Promise<void>((resolve) => {
+    onTried = resolve;
+  });
+  return {
+    tried,
+    onTried: () => {
+      onTried();
+    },
+  };
 }
 
 const CODE = "answers.watch-failed";
@@ -41,13 +57,13 @@ class AnsweredWatch {
 
   /** The watch, asked for again at each sweep's time while it does not open; `undefined`: the store has none, or stopped. */
   async #open(): Promise<ChildExecutionQueueWatch | undefined> {
-    const { pauses, wake, clock } = this.parts;
+    const { pauses, hear, clock } = this.parts;
     const { signal } = this.#stopped;
     while (pauses.watchAnswered !== undefined && !signal.aborted) {
       try {
-        return await pauses.watchAnswered(
+        const watch = await pauses.watchAnswered(
           (root) => {
-            if (!signal.aborted) wake(root);
+            if (!signal.aborted) hear(root);
           },
           (error) => {
             this.#warn(
@@ -56,7 +72,10 @@ class AnsweredWatch {
             );
           },
         );
+        this.parts.onTried?.();
+        return watch;
       } catch (error) {
+        this.parts.onTried?.();
         this.#warn(
           "the watch of recorded answers did not open (an answer recorded elsewhere is continued at the sweep)",
           error,
@@ -64,6 +83,7 @@ class AnsweredWatch {
         await clock.sleep(SWEEP_EVERY, signal);
       }
     }
+    this.parts.onTried?.();
     return undefined;
   }
 
@@ -80,13 +100,15 @@ export const startAnsweredWatch = (
 /** The watch of an instance: what it hears goes to its sweep. */
 export const answeredWatchOf = (
   { infrastructure, log }: Pick<InstanceParts, "infrastructure" | "log">,
-  sweep: Pick<RecoverySweep, "wake">,
+  sweep: Pick<RecoverySweep, "hear">,
+  onTried?: () => void,
 ): ReturnType<typeof startAnsweredWatch> =>
   startAnsweredWatch({
     pauses: infrastructure.pausedExecutions,
-    wake: (root) => {
-      sweep.wake(root);
+    hear: (root) => {
+      sweep.hear(root);
     },
     clock: infrastructure.clock,
     log,
+    onTried,
   });

@@ -89,7 +89,13 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
       },
       executionLimits: {
-        keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
+        keys: [
+          "childClaimTimeout",
+          "shutdownTimeout",
+          "maxConcurrentSteps",
+          "maxAnswerTakes",
+          "compensationTimeout",
+        ],
       },
       defaults: {
         keys: [

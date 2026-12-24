@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ExecutionStatus, PauseStatus } from "../../src/index.js";
+import { WAKE_SPREAD } from "../../src/infrastructure/root-wakes.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
@@ -81,7 +82,7 @@ const startedOf = async (apps: readonly TestApp[]) => {
 describe("a store that tells the workers of an answer (in memory)", () => {
   const test = testWith(ReviewMemoryApplication, { instances: SPLIT });
 
-  test("an answer an Ingress instance recorded is continued once, by a worker, with no time passed", async ({
+  test("an answer an Ingress instance recorded is continued once, by a worker, within its random moment", async ({
     apps,
     clock,
   }) => {
@@ -91,9 +92,10 @@ describe("a store that tells the workers of an answer (in memory)", () => {
 
     await ingress.enqueueResume({ pauseId, decision: APPROVED }, ANN);
 
+    await clock.advance(WAKE_SPREAD);
     await expect.poll(() => world.shipped).toEqual(["o-1"]);
     await expect.poll(() => statusOf(ingress, pauseId)).toBe(PauseStatus.Taken);
-    expect(clock.now()).toEqual(before);
+    expect(clock.now().getTime() - before.getTime()).toBe(WAKE_SPREAD);
     // the second look of the worker that lost the lease, and a sweep of both
     await clock.advance(seconds(31));
     expect(world.shipped).toEqual(["o-1"]);
@@ -117,13 +119,14 @@ describe("a store that tells the workers of an answer (in memory)", () => {
     await watch?.close();
   });
 
-  test("a worker that is stopping leaves the answer to the other one", async ({ apps }) => {
+  test("a worker that is stopping leaves the answer to the other one", async ({ apps, clock }) => {
     const { api, ingress, worker } = await startedOf(apps);
     const pauseId = await askedOn(api);
 
     const closed = worker.close();
     await ingress.enqueueResume({ pauseId, decision: APPROVED }, ANN);
 
+    await clock.advance(WAKE_SPREAD);
     await expect.poll(() => world.shipped).toEqual(["o-1"]);
     await closed;
     expect(world.shipped).toEqual(["o-1"]);
