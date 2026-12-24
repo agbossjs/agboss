@@ -408,10 +408,15 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   `WorkflowStartTextDto`) and names the skill in `message.metadata["https://agboss.dev/a2a/skills/v1"]
 = { skill }`; `send(message)` takes a text, `{ data }` or the parts; `reply(taskId, answer)`
   continues a task that waits for input; `getTask(taskId)`, `cancel(taskId)`, `agentCard()`.
+- **Polling in a step.** Every call a step makes — `getTask` and `agentCard` too — leaves an `A2ACallRecord` in the checkpoint
+  state (`a2aCalls`), which shadow replay and a fork read to replay the step without a live peer. A loop that calls `getTask`
+  again and again inside one step therefore grows that state with each poll, until the payload codec's limit fails the run. Do not
+  poll by hand: use `execute(input)`, which waits for the task, or end the step with a pause and continue on the answer.
 - **The accept** is one `SendMessage` with `returnImmediately`, through
   [`Idempotency.sendOnce`](Several-instances) inside an execution (`a2a.<agent>[.reply][.<call.key>]`): its
   `messageId` is derived from the step's key, the same on every attempt. A send of unknown outcome
-  (no answer, a 5xx, `-32603`) is recovered, never resent blindly:
+  (no answer, a 5xx, a 401 or any other status that proves nothing, `-32603`) is recovered, never
+  resent blindly:
 
   | Peer                                                                      | What a send of unknown outcome becomes                                                                                                                                     |
   | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -421,10 +426,30 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
 
   The peer's trust is recorded with the intent: a card that changed since (a foreign peer now
   declaring a retention) is unknown, never a resend. A foreign peer's reply counts as arrived only
-  when `GetTask`'s history holds its `messageId`. A send certainly did nothing only for an allowlist
-  of codes that come before the agent acts (`-32700`, `-32600`, `-32601`, `-32602`, `-32001`,
-  `-32004`, `-32005`, `-32008`, `-32009`, a 4xx but 408 / 429) or when it never left (a failing
-  `getHeaders()`); anything else is of unknown outcome. Two calls of one step with different
+  when `GetTask`'s history holds its `messageId`.
+
+  **What proves that nothing ran** (#1619) is an allowlist, one for A2A and MCP
+  ([MCP → When a call fails](Mcp#when-a-call-fails-1619)):
+
+  | The send                                                                                                                                                        | The error                                      |
+  | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+  | never left: a failing `getHeaders()`, or no connection to the agent (DNS, a refused connection, a failed TLS handshake) while no request of it was ever written | `A2AError.Unavailable` with `sent: false`      |
+  | could not be read: a JSON-RPC `-32700` or `-32600` under a **null** `id`, with a 200, 400, 404, 405, 413, 415 or 422, and no stream had begun                   | `A2AError.Protocol` with `isNotExecuted: true` |
+  | was refused by the listener of an AGBoss agent, as its card says (`413 a2a.body-too-large`)                                                                     | `A2AError.Protocol` with `isNotExecuted: true` |
+
+  Then the intent is `Failed`. Everything else is of unknown outcome, the intent `Pending`: every error
+  under the request's own `id` (`-32601`, `-32602`, `-32001`, `-32004`, `-32005`, `-32008`, `-32009`) and
+  its HTTP+JSON form, because servers on the official SDK answer them after the work too; a bare 4xx, a
+  gateway's page, a 401, 403 or 5xx whatever the body; a reset connection, a timeout. A definite failure
+  of a resend proves nothing of the send before it: while that one is unknown, the intent stays `Pending`
+  (`OutboundCallError.Unreconciled`, `earlier-attempt.unknown`). No connection is proved only over the
+  platform's own `fetch`, whose requests are watched, so a redirect or a resend inside it cannot hide one
+  that was sent. What a custom `fetcher` throws is unknown, `ECONNREFUSED` too, unless it throws
+  `new A2AError.Unavailable({ sent: false })`: it says so only when it sent nothing, and never passes on such an error of another client it calls inside.
+  An application that replaces the global `fetch` must not send a call through something else first (a
+  relay, then directly): its last try would speak for both. A caller the agent refuses
+  (`A2AError.CallerRejected`) fails the call at once, its intent `Pending` too: an AGBoss agent is
+  sent the same `messageId` by the step's next attempt, a foreign one nothing. Two calls of one step with different
   messages need their own `call.key` (`[a2a.repeated-call]`; 1–40 of `[A-Za-z0-9._-]`). A step of no
   composed application (a unit runner's) has nothing to record into: `[a2a.outside-application]`,
   nothing sent — mock the client there.
@@ -701,8 +726,8 @@ What a trusted request gets — an untrusted one none of it:
 
 | From the caller                 | The receiver                                                                                                                                 |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `budget.remaining`              | one more execution budget, `caller-budget` — it only lowers its own: `LimitError.Budget` (`"limited"`)                                     |
-| `deadline.remaining`            | the execution's deadline, the smaller of it and its own: `LimitError.Deadline` (`limit.deadline`)                                          |
+| `budget.remaining`              | one more execution budget, `caller-budget` — it only lowers its own: `LimitError.Budget` (`"limited"`)                                       |
+| `deadline.remaining`            | the execution's deadline, the smaller of it and its own: `LimitError.Deadline` (`limit.deadline`)                                            |
 | `origin` and the chain's length | `executionContext.origin`, the execution record's `origin` and every observer event's — its resumes' and recoveries' too (`ExecutionOrigin`) |
 | its body and idempotency key    | the body checked, the request deduplicated                                                                                                   |
 
@@ -926,12 +951,12 @@ is checked against that application's exports — an `@A2AAgent`'s `target.appli
 
 | Code                                 | When                                                                                                                                                                                                                               |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[federation.missing-target]`        | the target application exports no such skill (or no such tool under that endpoint); never for a foreign `@A2AAgent`, which is skipped                                                                                                |
+| `[federation.missing-target]`        | the target application exports no such skill (or no such tool under that endpoint); never for a foreign `@A2AAgent`, which is skipped                                                                                              |
 | `[federation.incompatible-schema]`   | the export's input does not accept every value the consumer may send, or the consumer's output does not accept every value one of the export's finishes may give — of those its `target.finishes` names, when it names some (#916) |
 | `[federation.unknown-finish]`        | the consumer's `target.finishes` names a finish the export's start does not have (#916)                                                                                                                                            |
 | `[federation.snapshot-schema]`       | a file that is not an `agboss describe --json` output with `application.contracts` (or a path that does not exist)                                                                                                                 |
 | `[federation.duplicate-application]` | two snapshots of one application                                                                                                                                                                                                   |
-| `[federation.version-not-bumped]`    | the project's own earlier snapshot is among them, an `@A2AEndpoint` start's schema changed and its `version` did not — a warning, an error under `language: { warnings: error }`                                                                        |
+| `[federation.version-not-bumped]`    | the project's own earlier snapshot is among them, an `@A2AEndpoint` start's schema changed and its `version` did not — a warning, an error under `language: { warnings: error }`                                                   |
 
 The comparison is **structural**, never by hash: an equal `schemaHash` is only the fast path. Each
 difference is one reason, named by its field path — a field now required that the sender may leave

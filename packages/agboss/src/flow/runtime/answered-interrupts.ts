@@ -1,0 +1,135 @@
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import { runTenantIdOf } from "../../infrastructure/checkpoint-threads.js";
+import { parsedStoredJson } from "../../infrastructure/stored-step.js";
+import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
+import { finishedTaskIdsOf } from "../../run/paused.js";
+import type { ExecutionGraph } from "./build.js";
+import {
+  asRootRun,
+  atLeafCheckpoint,
+  childGraphOf,
+  rootConfigOf,
+  waitingForOf,
+} from "./child-thread.js";
+import { isSamePause } from "./pause-chain.js";
+
+/**
+ * Whether a forwarded resume map answers what a child waits at now. LangGraph gives a node that waits again its
+ * earlier answers first, and its interrupt id does not tell them apart: LangGraph 1.4 gives every interrupt of one task
+ * the same id. So an answer is matched by the pause it names, at any depth: an earlier one would run the child once
+ * more for nothing, and count another reply's spend as that pass's. A pause given to another person has several ids
+ * (#946), and any of them names it: the child's interrupt may carry one, the map another.
+ */
+
+/** An interrupt as a snapshot lists it: LangGraph's id, and the pause or the waiting marker it carries. */
+export interface OpenInterrupt {
+  readonly id?: string | undefined;
+  readonly value?: unknown;
+}
+
+/** A forwarded resume map, read from the marker's answer (the drain wrote it as JSON). */
+export function resumeMapOf(answer: unknown): Readonly<Record<string, string>> {
+  if (typeof answer !== "string") return {};
+  const parsed = parsedStoredJson({ what: "forwarded resume map", text: answer });
+  if (typeof parsed !== "object" || parsed === null) return {};
+  return Object.fromEntries(
+    Object.entries(parsed).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
+}
+
+/** The interrupts `thread` waits at: a task that saved its result waits for nothing (#1090). */
+async function openInterruptsOf(
+  graph: ExecutionGraph,
+  config: RunnableConfig,
+  thread: string,
+): Promise<readonly OpenInterrupt[]> {
+  const at = await atLeafCheckpoint(graph.checkpointer, rootConfigOf(config, thread));
+  const snapshot = await asRootRun(() => graph.getState(at));
+  const tenantId = runTenantIdOf(config.configurable);
+  const finished = await finishedTaskIdsOf(graph.checkpointer, { runId: thread, tenantId });
+  return snapshot.tasks.filter((task) => !finished.has(task.id)).flatMap((task) => task.interrupts);
+}
+
+/** The child a waiting marker waits for: its graph and what its own thread waits at; `undefined` for a pause. */
+async function childOf(graph: ExecutionGraph, config: RunnableConfig, value: unknown) {
+  const waiting = waitingForOf(value);
+  const child = waiting === undefined ? undefined : await childGraphOf(graph, waiting);
+  if (waiting === undefined || child === undefined) return undefined;
+  return { graph: child, interrupts: await openInterruptsOf(child, config, waiting.thread) };
+}
+
+/**
+ * Whether anything waits at `interrupts`: a pause, or a waiting marker whose child waits at one, at any depth. A
+ * marker of a child that waits at nothing is what a stopped pass left — the child took its answer and was cut short —:
+ * nobody answers it again, so its parent goes on by itself.
+ */
+export async function isWaitingAt(
+  graph: ExecutionGraph,
+  config: RunnableConfig,
+  interrupts: readonly OpenInterrupt[],
+): Promise<boolean> {
+  for (const { value } of interrupts) {
+    const child = await childOf(graph, config, value);
+    if (child === undefined || (await isWaitingAt(child.graph, config, child.interrupts)))
+      return true;
+  }
+  return false;
+}
+
+/** Whether `given`, an answer's pause id, names the pause an interrupt carries: its id, or another of its chain. */
+async function namesPause(
+  config: RunnableConfig,
+  carried: unknown,
+  given: string,
+  pauses: PausedExecutionRepository | undefined,
+): Promise<boolean> {
+  if (carried === given) return true;
+  if (typeof carried !== "string" || pauses === undefined) return false;
+  return isSamePause(pauses, runTenantIdOf(config.configurable), [carried, given]);
+}
+
+/** Whether `given`, the answer under an interrupt's id, is for what the interrupt carries. */
+async function isFor(
+  graph: ExecutionGraph,
+  config: RunnableConfig,
+  value: unknown,
+  given: string,
+  pauses: PausedExecutionRepository | undefined,
+): Promise<boolean> {
+  if (typeof value === "object" && value !== null && "pauseId" in value)
+    return namesPause(config, value.pauseId, given, pauses);
+  const child = await childOf(graph, config, value);
+  // the child waits at nothing: an earlier pass gave it the answer and stopped, so its parent goes on with it
+  return (
+    child === undefined ||
+    !(await isWaitingAt(child.graph, config, child.interrupts)) ||
+    answersOpen(child.graph, config, child.interrupts, resumeMapOf(given), pauses)
+  );
+}
+
+/** Whether `resume` answers one of `interrupts`, the open ones of a thread of `graph`; `pauses`: where a pause's chain is read. */
+export async function answersOpen(
+  graph: ExecutionGraph,
+  config: RunnableConfig,
+  interrupts: readonly OpenInterrupt[],
+  resume: Readonly<Record<string, string>>,
+  pauses?: PausedExecutionRepository,
+): Promise<boolean> {
+  for (const { id, value } of interrupts) {
+    const given = id === undefined ? undefined : resume[id];
+    if (given !== undefined && (await isFor(graph, config, value, given, pauses))) return true;
+  }
+  return false;
+}
+
+/** Whether `resume` answers what `thread` waits at now. */
+export const answersThread = async (
+  graph: ExecutionGraph,
+  config: RunnableConfig,
+  thread: string,
+  resume: Readonly<Record<string, string>>,
+  pauses?: PausedExecutionRepository,
+): Promise<boolean> =>
+  answersOpen(graph, config, await openInterruptsOf(graph, config, thread), resume, pauses);

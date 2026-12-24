@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { isPersonsAnswer } from "../../src/app/answer-permit.js";
 import { isPollRejection, polledActorOf } from "../../src/app/poll-actor.js";
+import { ValidationError } from "../../src/core/error-families/effect-errors.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { pauseKeyOf, PauseResolution } from "../../src/infrastructure/pause-record.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
@@ -94,6 +95,21 @@ describe("#1520 which refusals leave a polled pause pending", () => {
   it("who answered, or a reply no interpreter read; nothing else", () => {
     expect(isPollRejection(new PauseError.PermissionDenied({ message: "no" }))).toBe(true);
     expect(isPollRejection(new PauseError.UninterpretableReply({ message: "?" }))).toBe(true);
+    const down = new Error("the directory is down");
+    expect(isPollRejection(new PauseError.PermissionDenied({ message: "?", cause: down }))).toBe(
+      false,
+    );
+    expect(
+      isPollRejection(new PauseError.UninterpretableReply({ message: "?", cause: down })),
+    ).toBe(false);
+    expect(
+      isPollRejection(
+        new PauseError.UninterpretableReply({
+          message: "?",
+          cause: new ValidationError.DtoInvalid({ dto: "x", issues: [] }),
+        }),
+      ),
+    ).toBe(true);
     expect(isPollRejection(new PauseError.UnknownPause({ message: "gone" }))).toBe(false);
     expect(isPollRejection(new Error("the store is down"))).toBe(false);
     expect(isPollRejection(undefined)).toBe(false);

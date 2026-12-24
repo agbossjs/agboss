@@ -1,3 +1,4 @@
+import { assignmentOf } from "../../channels/pause-assignment.js";
 import type { ChannelSelectContext } from "../../channels/pause-contexts.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
@@ -74,12 +75,12 @@ export async function openedPause(
     trail: [{ action: "opened", at: site.clock.now(), target: target.name }],
   };
   // who it is for comes first: a calendar that resolves its schedule per assignee needs them
-  const assignees = await assignedBy(target, facts);
+  const assignment = await assignedBy(target, facts);
   const calendarSite: CalendarSite = {
     calendar: target.calendar,
     tenantId,
     role: target.name,
-    assignees,
+    assignment,
     frame,
     clock: site.clock,
     timer: site.timer,
@@ -90,9 +91,9 @@ export async function openedPause(
     workingTimeAfter(calendarSite, from, amount);
   const remind: RemindAt = (span) => workingReminderAt(calendarSite, span);
   const choose: ChooseChannel = (opening) => chosenChannel(target, question, opening);
-  const timeout = await resolvedTimeoutBy(target, { ...facts, assignees });
+  const timeout = await resolvedTimeoutBy(target, { ...facts, ...assignment });
   const hooks: OpeningHooks = {
-    assignees,
+    assignment,
     timeout,
   };
   return pauses.findOrCreateByStepKey(
@@ -124,7 +125,7 @@ export async function chosenChannel(
     );
   const ctx: ChannelSelectContext<never> = {
     input: question.input as never,
-    ...(opening.assignees === undefined ? {} : { assignees: opening.assignees }),
+    ...assignmentOf(opening),
     ...(question.toolCall === undefined ? {} : { toolCall: question.toolCall }),
     ...(opening.expiresAt === undefined ? {} : { expiresAt: copyOf(opening.expiresAt) }),
     trail: opening.trail.map(copiedTrailEntry),

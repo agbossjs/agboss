@@ -59,7 +59,7 @@ export const DB_COMMAND: CommandSpec = {
       options: [ONLINE_ONLY, ...BASE],
       mutates: "read-only",
       description:
-        "Without --online-only the database is ready only when it is current (db.migration-pending otherwise). With --online-only it is ready when every pending step is online-safe — what a Helm pre-upgrade hook asks before it rolls the new build beside the old — and db.stop-required when one needs the instances stopped. Always refused: db.schema-too-new, db.schema-incompatible, db.migration-incomplete.",
+        "Without --online-only the database is ready only when it is current (db.migration-pending otherwise). With --online-only it is ready when every pending step is online-safe — what a Helm pre-upgrade hook asks before it rolls the new build beside the old — and db.stop-required when one needs the instances stopped. Always refused: db.schema-too-new, db.schema-incompatible, db.migration-incomplete. On a current schema it lists the open pauses that name assignees (assignedPauses, at most 100), with what to do about one that names a chat or a team as a person: told, never a failure.",
       examples: [
         {
           command: "agboss db check --online-only --json",

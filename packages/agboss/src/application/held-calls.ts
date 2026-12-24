@@ -9,6 +9,7 @@ import type { InstanceSurface } from "./compose-app.js";
 const holdSurfaceOf = (surface: InstanceSurface): HoldSurface => ({
   leases: surface.executionLeases,
   pauses: surface.pausedExecutions,
+  trees: surface.executionTrees,
   records: surface.records,
   clock: surface.clock,
   build:

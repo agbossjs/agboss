@@ -1,7 +1,7 @@
 import type { PauseOutputOf } from "../flow/generated-types.js";
 import type { Class } from "../components/injection.js";
 import type { Milliseconds, WorkingDuration } from "../units/index.js";
-import type { ExpiredContext } from "./pause-contexts.js";
+import type { ExpiredContext, PauseAssignee } from "./pause-contexts.js";
 
 /**
  * What a pause's deadline means (#941, D2, #1310): its `@ToolApproval` or `@ExternalTask` decides it
@@ -47,10 +47,12 @@ export interface ReassignExpiration {
   /** The `@ToolApproval` or `@ExternalTask` it waits under now; absent: its own. */
   readonly target?: Class;
   /**
-   * Who it is for now: one to 100 key's texts, none twice. Absent: the target's `assign` decides when
+   * Who it is for now: one to 100 persons (a text) or groups (`{ group }`), none twice. Absent: the target's `assign` decides when
    * it has one, otherwise a pause that stays with its target keeps them.
    */
-  readonly assignees?: readonly string[];
+  readonly assignees?: readonly PauseAssignee[];
+  /** Drops the organisation the pause is for; absent: it stays with the pause unless `assignees` name one. */
+  readonly anyOrg?: true;
   /** How long it waits from now (`seconds(1)` at least); absent: the target's `resolveTimeout` or its `timeout`. */
   readonly timeout?: Milliseconds | WorkingDuration;
   /** Why, as the chain of custody keeps it (masked by the pause's workflow's PII policy). */
@@ -89,7 +91,8 @@ export const PauseExpiration = {
    */
   reassign(options: {
     readonly target?: Class;
-    readonly assignees?: readonly string[];
+    readonly assignees?: readonly PauseAssignee[];
+    readonly anyOrg?: true;
     readonly timeout?: Milliseconds | WorkingDuration;
     readonly reason?: string;
   }): ReassignExpiration {

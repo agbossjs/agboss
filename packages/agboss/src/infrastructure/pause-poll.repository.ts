@@ -1,4 +1,4 @@
-import type { PauseRecipients, PauseScanAfter } from "./pause-notices.js";
+import type { PauseRecipients, PauseScanAfter, PauseSeen } from "./pause-notices.js";
 import type { PauseAnswer, PauseRecord } from "./pause-record.js";
 import type { PollSchedule } from "./pause-poll-transitions.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
@@ -68,7 +68,11 @@ export abstract class PausePollRepository {
    * never read — and, like every actor a pause names, under the store's actor write guard (`agboss_actor_rewrites`: an
    * anonymised id is written as its pseudonym) and indexed by its id in the same transaction as the pause's row (the
    * SQLite `agboss_actor_index`; a backend of its own indexes it its way), so `app.eraseData({ actorId })` reaches it.
-   * Absent: no one gave it.
+   * `undefined`: no one gave it.
+   *
+   * `seen` (`seenOf` of the claimed record the answer was checked over: the same trail length, deadline, assignees and `isSent`)
+   * is required: the write applies **only while the pause is still that**. An in-place reassignment and a timeout change keep the
+   * claim, so the token alone would record the old assignee's answer for the new one: `undefined`, nothing written.
    */
   abstract resolveOnPollByTenantIdAndPauseId(
     tenantId: string,
@@ -77,6 +81,7 @@ export abstract class PausePollRepository {
     at: Date,
     recipients: PauseRecipients,
     claimToken: string,
-    actor?: PauseActor,
+    actor: PauseActor | undefined,
+    seen: PauseSeen,
   ): Promise<PauseRecord | undefined>;
 }
