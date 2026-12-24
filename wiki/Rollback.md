@@ -366,7 +366,11 @@ its `cause` the original error (`toFailWith(StepError)` still matches through it
 takes it, and the parent, getting it uncaught, undoes its own open actions too. A cancel whose undo
 failed still cancels the tree, but `app.cancel` of a paused tree **rejects** with the
 `ExecutionError.CompensationFailed` (its `cause` the `ExecutionCancelledError`), and a running tree's holder's
-`execute` / `resume` rejects with it (#340 S7).
+`execute` / `resume` rejects with it (#340 S7) — also when the undo that failed was a child's own, in this process or on another
+instance (#1860): `failures` names every failed undo of the tree once, whoever ran it.
+
+An undo's calls are an action's: an `Idempotency.sendOnce` in it is stored masked by the PII policies of the workflow the undo
+belongs to (#1860).
 
 **Durable (#340 PR 4).** An undo that an instance's stop, crash or lost lease interrupts is finished
 by the instance that takes the tree over: before a root's undo starts the reserved tree key

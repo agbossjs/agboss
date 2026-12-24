@@ -28,6 +28,7 @@ import type { AppDeps } from "../app-deps.js";
 import { treeStateOf, type TreeState as CheckpointState } from "../pause-frame.js";
 import { treeOf } from "../tree-ends.js";
 import type { TreeState } from "../tree-move-types.js";
+import { treeErrorOf } from "./tree-failures.js";
 import { undoSiteOf, type TreeUndoSites } from "./tree-undo-sites.js";
 
 /**
@@ -39,7 +40,7 @@ import { undoSiteOf, type TreeUndoSites } from "./tree-undo-sites.js";
  * root's, and a descendant's no child node undid here (a paused child) — is undone newest first,
  * from its checkpoint (pending writes applied, Q-C) merged with the instance registry (S2); the
  * tree is sealed for a body that returns later (Q-B). The undo's spend is written to the ledger at
- * once. A failing undo makes the tree's error `ExecutionError.CompensationFailed` (its cause the original).
+ * once. A failing undo, a child's own among them (`treeErrorOf`), makes the tree's error `ExecutionError.CompensationFailed` (its cause the original).
  * Durable (#340 PR 4): `@agboss/unwinding` is written before the undo starts and
  * `@agboss/compensated/<key>` after each success — an instance that takes the tree over finishes the
  * rest, the undos marked done skipped (`withUndoneMarks`).
@@ -181,9 +182,8 @@ export async function unwoundTree<TCause>(
   });
   await record(done.usage);
   const compensations = recordsOf(state, mergedEntries(known, mirrored), done.closed);
-  const error =
-    done.failures.length === 0
-      ? call.cause
-      : new ExecutionError.CompensationFailed({ failures: done.failures, cause: call.cause });
-  return { error, compensations };
+  // read again: a child's own undo may have ended while this one ran
+  const ended = deps.compensation?.registry.entriesOf(tree, () => true) ?? [];
+  const entries = mergedEntries(known, ended, done.closed);
+  return { error: treeErrorOf(call.cause, entries, done.failures), compensations };
 }
