@@ -91,8 +91,9 @@ async function heldAfter(
   state: TreeState,
   held: HeldPass,
   reason: HoldReason,
+  error?: unknown,
 ): Promise<ExecutionOutput> {
-  const hold = await raisedHold(parts, state, reason);
+  const hold = await raisedHold(parts, state, reason, error);
   const output = await heldOutputOf(parts.deps, state, hold);
   await parts.deps.observer.onExecutionPause({
     ...executionEventAt(state, parts.deps),
@@ -142,7 +143,7 @@ export async function passesOf(
     if (isUndoHeld(error)) return heldUndoOutputOf(parts, at.state, error);
     const reason = holdReasonOf(error);
     if (reason === undefined) throw error;
-    return heldAfter(parts, at.state, run.held, reason);
+    return heldAfter(parts, at.state, run.held, reason, error);
   }
 }
 

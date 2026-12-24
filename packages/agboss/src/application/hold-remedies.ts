@@ -23,7 +23,7 @@ const REMEDIES: Readonly<Record<HoldReason, HoldRemedy>> = {
   },
   [HoldReason.CheckpointUnreadable]: {
     action:
-      "restore the PII secret that sealed its checkpoint (piiSecret / previousPiiSecret), then lift it",
+      "restore the PII secret that sealed its checkpoint (piiSecret / previousPiiSecret), then lift it; when the log's execution.held names an outbound call that was stored unsealed, no secret helps: look up in the other system what the call did, then stop the execution (app.stop)",
     command: "agboss holds lift --reason checkpoint-unreadable --dry-run",
   },
   [HoldReason.RequiredInputMissing]: {

@@ -111,7 +111,7 @@ describe("#1458: raising the hold", () => {
     expect(deps.log.warn).toHaveBeenCalledTimes(1);
     expect(deps.log.warn).toHaveBeenCalledWith(
       "execution.held",
-      `execution run-1 is held by the framework (${heldAt.reason}): no step ran and nothing was undone — fix the cause, then lift the hold`,
+      `execution run-1 is held by the framework (${heldAt.reason}): no further step or undo runs, and what ran before stays as it is — fix the cause, then lift the hold`,
       { executionId: "run-1", tenantId: "acme" },
     );
   });

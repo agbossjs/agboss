@@ -30,7 +30,7 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
   [HoldReason.RestoredValueInvalid]:
     "deploy a build with a backward-compatible DTO or a migration; they lift by themselves once a compatible build runs, else lift them",
   [HoldReason.CheckpointUnreadable]:
-    "restore the piiSecret / piiPreviousSecrets keyring that sealed the checkpoint, then lift them",
+    "restore the PII secret that sealed the checkpoint (piiSecret / previousPiiSecret), then lift them; when the log's execution.held names an outbound call that was stored unsealed, no secret helps: look up in the other system what the call did, then stop the execution (app.stop)",
   [HoldReason.RequiredInputMissing]:
     "deploy the fix of the graph that produces the missing input, then lift them",
   [HoldReason.ModelSnapshotMismatch]:

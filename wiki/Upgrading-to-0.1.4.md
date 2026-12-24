@@ -116,8 +116,10 @@ SELECT status, COUNT(*), MAX(expires_at) FROM agboss_outbound_calls WHERE busine
 `app.listHeld` and `agboss holds list` show it, and `app.outboundCallsOf` shows the call with `unreadable: true`. **Nothing is sent twice**, nothing is undone,
 and no `.onError` runs.
 
-**How it ends.** Not by a lift: there is no key that opens the call, so the execution is held again at the next sweep. The advice in the log to restore the
-PII secret does not help here either.
+**How it ends.** Not by a lift: there is no key that opens the call, so the execution is held again at the next sweep. The log line `execution.held`
+says so: `it needs an outbound call that was stored unsealed`. When it says `fix the cause, then lift the hold`, the call or the checkpoint is
+sealed under another secret, or damaged: restore it ([Held executions](Held-executions)). A checkpoint that was itself stored unsealed, before the
+application had a `piiSecret`, gets that same line, but no secret opens it: end the execution with `app.stop`.
 
 1. Look in the other system whether the call took effect. Its `idempotencyKey` is in the listed call.
 2. End the execution with `app.stop(threadId)`. Its steps are not undone, so undo by hand what must be undone.
@@ -581,6 +583,23 @@ A store that loses a group or an organisation on one of its writes lets anybody 
 | `RootExecutionQueueRepository` | `app.enqueue` | an accepted root is claimed by one worker; one business key is one root; a schedule slot that is taken answers `slot-taken` |
 | `ExecutionStreamRepository` | the event stream of an execution | one sequence without gaps per tree, readable from any position |
 | `ScheduleRepository` | `@Schedule` | a slot fires once; a claim that was overtaken writes nothing |
+
+### The slot of a schedule
+
+A fire has four steps: `claimDue`, `reserveFire`, the root queue's `enqueue`, `commitEvaluation`. An instance can die between any two of them. These methods make
+sure that the slot still fires at most once, and is not lost in silence. Each is one atomic step on the store's own time.
+
+| Method | What it does | What it guarantees |
+| --- | --- | --- |
+| `ScheduleRepository.reserveFire(claim, fire)` | writes the slot and the execution id before the root is queued, with `skipped` and `next` | the next claimer finishes that slot under that id; a fire that is reserved already stays as it is |
+| `ScheduleRepository.giveUpReservation(claim)` | marks the reserved fire as one that never will be, before its execution is cancelled | from then on `reserveFire` refuses that id, and every later claimer can only cancel the execution and commit. The claim goes on and the token does not move. Answers `given-up`, `nothing-reserved` or `claim-lost` |
+| `ScheduleRepository.holdReservation(claim)` | leaves the reserved fire of a paused schedule to whoever lifts the pause, and releases the claim | nobody claims the schedule for it until then |
+| `ScheduleRepository.findReservedRoots()` | names the roots of all open reservations, of every application, held ones too | the sweep of the root queue knows which rows to keep |
+| `RootExecutionQueueRepository.deleteExpiredBefore(cutoff, kept)` | removes ended rows, but not those of the roots in `kept` | a schedule can still learn that its slot was started. The rows of an erased tree go all the same |
+| `RootExecutionQueueRepository.enqueue(root)` | answers `late` when the store's time has reached `enqueueUntil`, and `slot-taken` when another root has the `scheduleSlotKey` | `late` wrote nothing. Read the time inside the transaction, after its locks; the very instant is late already. Compare `enqueueUntil`, do not store it. `slot-taken` names the other root only to its own tenant |
+| `RootExecutionQueueRepository.withdrawQueuedByExecutionId(…)` | keeps a row with a `scheduleSlotKey` as `Cancelled`, without its payload | the slot stays taken |
+
+More on [Your own store](Your-own-store).
 
 ### Rules for every store
 
