@@ -1,4 +1,5 @@
 import type { PauseActor, PauseCallerOptions } from "@agboss/core";
+import { commandLineOf } from "./command-line.js";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { tenantOptionOf, usageError } from "./errors.js";
 export { ACTOR, ALL_TENANTS, OPERATOR_BASE, ORG, TENANT, YES } from "./operator-option-specs.js";
@@ -50,10 +51,7 @@ export function assertConfirmed(context: CommandContext, line: string, what: str
     `agboss ${line} ${what}: add --dry-run to see what would change, or --yes to do it${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --yes once it is the change meant",
-      nextCommand: `agboss ${line} ${context.positionals.slice(1).join(" ")} --dry-run`.replace(
-        /\s+/gu,
-        " ",
-      ),
+      nextCommand: commandLineOf(line, [...context.positionals.slice(1), ["dry-run", true]]),
     },
   );
 }

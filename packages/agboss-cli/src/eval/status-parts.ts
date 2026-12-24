@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { commandLineOf } from "../cli/command-line.js";
 import { trackedCachePathsOf } from "../cli/check-eval-cache.js";
 import type { AffectedReason } from "./affected.js";
 
@@ -109,7 +110,10 @@ export function nextStepOf(state: {
   if (rescored !== undefined)
     return {
       stage: "baseline",
-      command: `agboss eval rescore-baseline --suite ${rescored.suite} --save-baseline`,
+      command: commandLineOf("eval rescore-baseline", [
+        ["suite", rescored.suite],
+        ["save-baseline", true],
+      ]),
       why: `only a judge changed since the baseline of ${rescored.suite}: it is scored again at $0 of agent cost`,
     };
   const open = state.suites.find((one) => one.baseline.freshness !== "fresh");
@@ -119,7 +123,10 @@ export function nextStepOf(state: {
       command:
         open.baseline.freshness === "stale"
           ? "agboss eval run --affected --save-baseline"
-          : `agboss eval run --suite ${open.suite} --save-baseline`,
+          : commandLineOf("eval run", [
+              ["suite", open.suite],
+              ["save-baseline", true],
+            ]),
       why: `the baseline of ${open.suite} is ${open.baseline.freshness}`,
     };
   if (state.waiting > 0)

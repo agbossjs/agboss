@@ -1,6 +1,7 @@
 import { EraseStatus, type EraseReport } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
 import { ms } from "@agboss/core/units";
+import { blank, commandLineOf, optionOf, type CommandPart } from "./cli/command-line.js";
 import { loadCliApplication } from "./cli/cli-application.js";
 import {
   flagOption,
@@ -71,16 +72,24 @@ function assertConfirmed(context: CommandContext, selection: Selection): void {
   throw usageError(
     COMMAND,
     "usage.confirmation-required",
-    `agboss erase ${selection.subcommand} erases data for good: add --dry-run to see what it reaches, or --confirm ${shownSelector(selection)}${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
+    `agboss erase ${selection.subcommand} erases data for good: add --dry-run to see what it reaches, or ${optionOf("confirm", shownSelector(selection))}${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --confirm once the selector is the one meant",
-      nextCommand: `agboss erase ${selection.subcommand} ${selectionFlags(selection)} --dry-run`,
+      nextCommand: commandLineOf(`erase ${selection.subcommand}`, [
+        ...selectionParts(selection),
+        ["dry-run", true],
+      ]),
     },
   );
 }
 
-const selectionFlags = (selection: Selection): string =>
-  `--tenant ${selection.tenantId}${selection.key === undefined ? "" : ` --${selection.subcommand} ${selection.subcommand === "actor" ? "<actor-id>" : selection.key}`}`;
+const selectionParts = (selection: Selection): readonly CommandPart[] => [
+  ["tenant", selection.tenantId],
+  [selection.subcommand, selection.subcommand === "actor" ? blank("<actor-id>") : selection.key],
+];
+
+const statusCommand = (report: EraseReport): string =>
+  commandLineOf("erase status", [report.jobId]);
 
 /** `--undo-drain-timeout <seconds>`: a positive whole number. */
 function drainOf(context: CommandContext): number {
@@ -169,7 +178,7 @@ async function run(
         },
       )
       .catch((error: unknown) => {
-        throw erasureFailure(error, selectionFlags(selection));
+        throw erasureFailure(error, selectionParts(selection));
       });
     return finished(context, report);
   } finally {
@@ -180,7 +189,7 @@ async function run(
 function finished(context: CommandContext, report: EraseReport): CommandOutcome {
   // another instance runs it: not a success, and nothing is said as done
   if (report.status === EraseStatus.Running)
-    context.say(`running (job ${report.jobId}) — check with agboss erase status ${report.jobId}`);
+    context.say(`running (job ${report.jobId}) — check with ${statusCommand(report)}`);
   else lines(context, report);
   if (report.status === EraseStatus.BlockedByUndo)
     return {
@@ -197,8 +206,8 @@ function finished(context: CommandContext, report: EraseReport): CommandOutcome 
       failure: new CliError(
         "conflict",
         "erase.running",
-        `running (job ${report.jobId}) — another instance runs this request: check with agboss erase status ${report.jobId}`,
-        { nextCommand: `agboss erase status ${report.jobId}` },
+        `running (job ${report.jobId}) — another instance runs this request: check with ${statusCommand(report)}`,
+        { nextCommand: statusCommand(report) },
       ),
     };
   if (report.status === EraseStatus.CompletedWithResidue)
@@ -210,7 +219,7 @@ function finished(context: CommandContext, report: EraseReport): CommandOutcome 
         `completed with residue: the write-ahead log of ${(report.residue ?? []).join(", ")} could not be truncated (another connection holds it)`,
         {
           hint: "close the other connections and run PRAGMA wal_checkpoint(TRUNCATE) on the file",
-          nextCommand: `agboss erase status ${report.jobId}`,
+          nextCommand: statusCommand(report),
         },
       ),
     };

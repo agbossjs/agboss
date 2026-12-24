@@ -1,5 +1,6 @@
 import type { AnyTenantApp, BuildActivation, LiveSnapshotsExport } from "@agboss/core";
 import { builtApplicationOf } from "@agboss/core/internal";
+import { commandLineOf } from "./cli/command-line.js";
 import { loadCliApplication } from "./cli/cli-application.js";
 import {
   flagOption,
@@ -41,7 +42,10 @@ function assertConfirmed(context: CommandContext, buildId: string): void {
     `agboss snapshots activate changes the rank of build ${buildId}: add --dry-run to see it, or --yes to change it${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --yes once the build is the one meant",
-      nextCommand: `agboss snapshots activate --build ${buildId} --dry-run`,
+      nextCommand: commandLineOf("snapshots activate", [
+        ["build", buildId],
+        ["dry-run", true],
+      ]),
     },
   );
 }

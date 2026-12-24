@@ -1,5 +1,6 @@
 import { HeldChangeOutcome, HoldReason } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
+import { commandLineOf, type CommandPart } from "./cli/command-line.js";
 import { loadCliApplication } from "./cli/cli-application.js";
 import {
   flagOption,
@@ -94,28 +95,27 @@ function assertConfirmed(context: CommandContext, subcommand: string): void {
     `agboss holds ${subcommand} changes executions: add --dry-run to see which, or --yes to change them${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --yes once the selection is the one meant",
-      nextCommand: `agboss holds ${subcommand} ${selectionText(context)}--dry-run`,
+      nextCommand: commandLineOf(`holds ${subcommand}`, [
+        ...selectionPartsOf(context),
+        ["dry-run", true],
+      ]),
     },
   );
 }
 
-/** The selection options as given, to repeat them in the command that follows (`--build 7f3a --all-tenants `). */
-function selectionText(context: CommandContext): string {
-  const given = ["execution", "thread", "reason", "build", "tenant"].flatMap((name) => {
-    const value = textOption(context.values, name);
-    return value === undefined ? [] : [`--${name} ${value} `];
-  });
-  return [...given, ...(flagOption(context.values, "all-tenants") ? ["--all-tenants "] : [])].join(
-    "",
-  );
-}
+/** The selection options as given, to repeat them in the command that follows (`--build 7f3a --all-tenants`). */
+const selectionPartsOf = (context: CommandContext): readonly CommandPart[] => [
+  ...["execution", "thread", "reason", "build"].map(
+    (name) => [name, textOption(context.values, name)] as const,
+  ),
+  ...tenantPartsOf(context),
+];
 
 /** The tenant options of the list, repeated in the commands its groups recommend. */
-function tenantSelectionOf(context: CommandContext): string {
-  if (flagOption(context.values, "all-tenants")) return " --all-tenants";
-  const tenant = textOption(context.values, "tenant");
-  return tenant === undefined ? "" : ` --tenant ${tenant}`;
-}
+const tenantPartsOf = (context: CommandContext): readonly CommandPart[] => [
+  ["tenant", textOption(context.values, "tenant")],
+  ["all-tenants", flagOption(context.values, "all-tenants")],
+];
 
 export const handle: CommandHandler = async (context) => {
   const [subcommand] = context.positionals;
@@ -153,7 +153,7 @@ async function listPage(
     limit,
     ...(cursor === undefined ? {} : { cursor }),
   });
-  const groups = groupHeld(page.items, new Date(), tenantSelectionOf(context));
+  const groups = groupHeld(page.items, new Date(), tenantPartsOf(context));
   context.say(`held: ${String(page.items.length)}`);
   for (const group of groups) {
     context.say("");

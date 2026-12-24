@@ -45,6 +45,8 @@ export const SHARDS = {
       "src/cli/dev-instance.ts",
       // #1620: the flags of a dry run and the summary line it prints
       "src/cli/run-dry-run.ts",
+      "src/cli/command-line.ts",
+      "src/cli/text-output.ts",
       "src/cli/shell-quote.ts",
       functionOf("src/cli/approve.ts", "export function unstreamedAnswer("),
       functionOf("src/cli.ts", "function streamTo("),

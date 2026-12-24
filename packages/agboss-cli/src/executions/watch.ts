@@ -9,7 +9,7 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "../cli/errors.js";
-import { printableDeep } from "../cli/printable.js";
+import { jsonText, printableDeep } from "../cli/printable.js";
 
 /**
  * `agboss executions watch <executionId> [--tenant <id>] [--after <seq>] [--no-follow]` (#1613): tails the execution's stream —
@@ -91,13 +91,14 @@ export function refusedAs(error: unknown): Error {
 /** One event to the output: a JSON line under `--json`, else what a person reads. */
 function print(context: CommandContext, event: SequencedExecutionEvent): void {
   if (context.json) {
-    context.io.stdout.write(`${JSON.stringify(event)}\n`);
+    context.io.stdout.write(`${jsonText(event)}\n`);
     return;
   }
   // text mode: nothing a model or a tool said reaches the terminal as a control (an escape, an OSC, a bell)
   const { text, line } = shownOf(printableDeep(event));
   if (text !== undefined) context.io.stdout.write(text);
-  if (line !== undefined) context.say(line);
+  // its own styling stays: what the event says is printable already, and never makes a line of its own
+  if (line !== undefined) context.io.stdout.write(`${line.replaceAll("\n", "\\u{a}")}\n`);
 }
 
 export async function executionWatch(context: CommandContext): Promise<CommandOutcome> {

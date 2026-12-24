@@ -1,5 +1,6 @@
 import { type EraseReport } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
+import { commandLineOf } from "./cli/command-line.js";
 import { loadCliApplication } from "./cli/cli-application.js";
 import { flagOption, textOption, type CommandContext, type CommandOutcome } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
@@ -46,7 +47,7 @@ export async function handleJob(
       COMMAND,
       "usage.confirmation-required",
       `agboss erase cancel releases the block of request ${jobId}: add --dry-run to see it, or --yes`,
-      { nextCommand: `agboss erase cancel ${jobId} --dry-run` },
+      { nextCommand: commandLineOf("erase cancel", [jobId, ["dry-run", true]]) },
     );
   const { application } = await loadCliApplication(context);
   const app = await createAppWith(application, {

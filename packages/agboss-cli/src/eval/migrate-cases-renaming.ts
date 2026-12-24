@@ -1,4 +1,5 @@
 import { relative } from "node:path";
+import { blank, commandLineOf } from "../cli/command-line.js";
 import type { loadCliApplication } from "../cli/cli-application.js";
 import type { CommandContext } from "../cli/context.js";
 import type { analyse } from "./approve-analysis.js";
@@ -26,7 +27,11 @@ type Selected = Parameters<typeof nodeRenameFiles>[1];
 
 /** The command that signs a suite's or a judge's renames in one batch. */
 const signCommandOf = (planned: readonly PlannedRename[]): string =>
-  `agboss eval approve --key <your key> ${planned.map((one) => `--rename ${one.from}=${one.to}`).join(" ")} --reason "<why>"`;
+  commandLineOf("eval approve", [
+    ["key", blank("<your key>")],
+    ["rename", planned.map((one) => `${one.from}=${one.to}`)],
+    ["reason", blank('"<why>"')],
+  ]);
 
 /** The renames of one kind as a map. */
 const mapOf = (planned: readonly PlannedRename[], kind: RenameKind): Renames =>

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { observabilityFactsOf } from "@agboss/core/internal";
+import { commandLineOf } from "./cli/command-line.js";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
 import {
   requiredText,
@@ -31,7 +32,11 @@ async function inputsOfApplication(context: CommandContext): Promise<Observabili
 }
 
 const generateCommand = (dir: string, input: ObservabilityArtifactInputs): string =>
-  `agboss observability generate --out-dir ${dir} --force${input.prometheusDatasourceUid === undefined ? "" : ` --prometheus-datasource ${input.prometheusDatasourceUid}`}`;
+  commandLineOf("observability generate", [
+    ["out-dir", dir],
+    ["force", true],
+    ["prometheus-datasource", input.prometheusDatasourceUid],
+  ]);
 
 function generate(context: CommandContext, input: ObservabilityArtifactInputs) {
   const dir = resolve(context.io.cwd, requiredText(context.values, "out-dir"));

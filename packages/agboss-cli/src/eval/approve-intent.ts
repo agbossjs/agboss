@@ -12,6 +12,7 @@ import {
   type Surface,
   type VerifiedRecord,
 } from "@agboss/core/internal";
+import { commandLineOf } from "../cli/command-line.js";
 import { textOption, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import type { Analysis } from "./approve-analysis.js";
@@ -141,7 +142,7 @@ export function approvedIntentOf(
     throw new CliError(
       "usage",
       "eval.intent-not-approved",
-      `agboss ${command}: ${itemId} is ${state ?? "unknown"}, not approved: an intent change is a draft until an approver signs it (agboss eval approve --item ${itemId}) — a change made under it can only be signed after`,
+      `agboss ${command}: ${itemId} is ${state ?? "unknown"}, not approved: an intent change is a draft until an approver signs it (${commandLineOf("eval approve", [["item", itemId]])}) — a change made under it can only be signed after`,
     );
   const problems = scopeProblemsOf(current.intent);
   if (problems.length > 0)

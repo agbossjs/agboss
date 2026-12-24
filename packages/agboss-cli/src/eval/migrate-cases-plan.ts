@@ -1,5 +1,6 @@
 import { dirname, relative, resolve } from "node:path";
 import { evalSuiteOf, writtenCasesOf, type FoundEvalSuite } from "@agboss/core/internal";
+import { commandLineOf } from "../cli/command-line.js";
 import { readSource, type DatasetSource } from "./migrate-cases-files.js";
 import { refused, type MigrateCasesResult } from "./migrate-cases-types.js";
 import {
@@ -59,7 +60,7 @@ export async function plan(
       inline.push({
         suite: found.name,
         cases: written.length,
-        nextCommand: `agboss eval extract-cases --suite ${found.name}`,
+        nextCommand: commandLineOf("eval extract-cases", [["suite", found.name]]),
       });
     const own: PlannedDataset[] = [];
     for (const path of evalSuiteOf(found.suite)?.casesFrom ?? []) {
