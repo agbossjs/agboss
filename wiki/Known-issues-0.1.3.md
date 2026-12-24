@@ -14,6 +14,7 @@ means that there is no public page for it yet.
 | **Money and lost work** | | |
 | [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
 | [A cancel can miss the undo of a running action](#a-cancel-can-miss-the-undo-of-a-running-action) | core 0.1.1 to 0.1.3 | [#1850](https://github.com/agbossjs/agboss/issues/1850), [#1852](https://github.com/agbossjs/agboss/issues/1852) |
+| [An automatic undo cannot send its call under a PII policy](#an-automatic-undo-cannot-send-its-call-under-a-pii-policy) | core 0.1.1 to 0.1.3 | [#1860](https://github.com/agbossjs/agboss/issues/1860) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | [#1853](https://github.com/agbossjs/agboss/pull/1853) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
@@ -71,6 +72,17 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   `ExecutionContext.signal` aborts. Pause with `AfterStep`, the default, and not with `Immediate`: the action then finishes and its undo is
   kept. After you cancel a run at such a moment, check the outside system and undo by hand what is left.
 - **After the upgrade.** Check the runs that were cancelled at such a moment. The upgrade does not undo their actions.
+
+### An automatic undo cannot send its call under a PII policy
+
+- **What you see.** A run fails or is cancelled, and its undo step does not reach the outside system, for example a refund is not sent. The error is
+  `execution.compensation-failed`, caused by `outbound-call.unmasked`. If the undo belongs to a child workflow and the run was cancelled,
+  there is no error at all: the call returns `cancelled`.
+- **Who is affected.** Applications with a PII policy on any workflow, when an action's `compensateWith` step sends through
+  `Idempotency.sendOnce`. The undo after a failed join works, and so does an undo that uses `Idempotency.runOnce`.
+- **Until 0.1.4.** After a run failed or was cancelled, compare `app.outboundCallsOf` for that run with what should have been undone, and make the missing
+  call by hand. For runs with child workflows, do this also when the run ended `cancelled` without an error. Do not remove the PII policies.
+- **After the upgrade.** Check the earlier failed and cancelled runs in the same way. The upgrade does not send the missing calls.
 
 ### An unpause ends a run that has a child or a parallel launch
 
