@@ -16,3 +16,6 @@ empty answer read as "nothing ran".
 A change whose effect is not known is no longer answered as refused: an actor's erasure whose reassignment of a pause failed without a
 refusal, and a `steer` whose execution ended while it was recorded and whose directive an agent may have read, answer that the change
 may have been made (`mayHaveRun`), and the messages of `app.eraseData` and `app.steer` say so.
+A remote's URL with credentials, a query or a fragment, by `--remote` or `AGBOSS_REMOTE_URL`, is refused before the command says or asks
+anything, and is not repeated; so is a `--token-env` that is no variable's name. A suggested command names the remote and where its
+token is, never the token.

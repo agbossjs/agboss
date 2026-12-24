@@ -1,5 +1,5 @@
 import { flagOption, textOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
-import { CliError } from "../cli/errors.js";
+import { CliError, usageError } from "../cli/errors.js";
 import type { RemoteTarget } from "../cli/remote-target.js";
 import type { CommandPart } from "../cli/command-line.js";
 import { remoteTokenOf } from "./token-source.js";
@@ -62,6 +62,28 @@ export function baseOf(text: string, isInsecureAllowed: boolean): string {
   return `${url.origin}${path.endsWith(DEFAULT_ROUTE) ? path : `${path}${DEFAULT_ROUTE}`}`;
 }
 
+/** The name of an environment variable. */
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+/**
+ * Refuses, repeating neither, a remote's URL that is no safe base (it may hold credentials, by `--remote` or by
+ * `AGBOSS_REMOTE_URL`) and a `--token-env` that is no variable's name (it may be the token). Every command that may go remote
+ * is asked this before it runs: a refusal of its own suggests the next command with the options given.
+ */
+export function assertRemoteSafe(context: CommandContext): void {
+  const variable = textOption(context.values, "token-env");
+  if (variable !== undefined && !VARIABLE.test(variable))
+    throw usageError(
+      context.command,
+      "usage.option-value",
+      "option --token-env takes the name of the variable that holds the token, never the token",
+    );
+  const url = remoteUrlOf(context);
+  // the remote of `mcp-cli --remote` was checked when the server started
+  if (url !== undefined && context.io.remote === undefined)
+    baseOf(url, flagOption(context.values, "allow-insecure-http"));
+}
+
 /** The remote the command goes to: its base and its token, after every local option has been refused. */
 export async function remoteTargetOf(context: CommandContext): Promise<RemoteTarget> {
   const text = remoteUrlOf(context) ?? "";
@@ -91,15 +113,14 @@ const flagsOf = ({ values }: CommandContext): readonly CommandPart[] => [
 ];
 
 /**
- * The `--remote` of the command as given, to repeat in the command that follows (`--remote https://… --token-env X`); under
- * `mcp-cli --remote` the server's own, which no call names. None when it was not an option: the environment that named the
- * remote names it again. Never a token: its variable or file.
+ * The remote of the command as given, to repeat in the command that follows (`--remote https://… --token-env X`); under
+ * `mcp-cli --remote` the server's own, which no call names. Named by `AGBOSS_REMOTE_URL`, only the options are repeated: the
+ * environment names the URL again. Never a token: its variable or file. The URL holds no secret (`assertRemoteSafe`).
  */
 export function remotePartsOf(context: CommandContext): readonly CommandPart[] {
   const { remote } = context.io;
   if (remote !== undefined) return [["remote", remote.base], ...remote.flags];
-  const url = textOption(context.values, "remote");
-  return url === undefined ? [] : [["remote", url], ...flagsOf(context)];
+  return [["remote", textOption(context.values, "remote")], ...flagsOf(context)];
 }
 
 /**

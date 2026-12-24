@@ -11,6 +11,7 @@ import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
 import { HANDLERS } from "./handlers.js";
 import { debugTextOf, errorTextOf, lineTextOf, warnTextOf } from "./text-output.js";
 import { closestName } from "./did-you-mean.js";
+import { assertRemoteSafe } from "../operator/remote-options.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
 import { printVersion, versionsAt } from "./version.js";
@@ -103,19 +104,23 @@ async function dispatchSubcommand(
   if (sub === undefined) throw unknownCommand(call.command);
   if (asksForHelp(after)) return help(call, call.command, given);
   const { values, positionals } = parseCommand(`${call.command} ${given}`, sub, after);
-  return run(call, values, [given, ...positionals]);
+  return run(call, sub, values, [given, ...positionals]);
 }
 
 /** Loads the command's handler and runs it. */
 async function run(
   call: Call,
+  spec: CommandSpec,
   values: CommandContext["values"],
   positionals: readonly string[],
 ): Promise<number> {
   const load = HANDLERS[call.command];
   if (load === undefined) throw unknownCommand(call.command);
+  const context = contextOf(call, values, positionals);
+  // before the command says, asks or suggests anything: what it was given may hold a secret
+  if (spec.options.some(({ name }) => name === "remote")) assertRemoteSafe(context);
   const handler = await load();
-  return finish(call, await handler(contextOf(call, values, positionals)));
+  return finish(call, await handler(context));
 }
 
 function contextOf(
@@ -173,7 +178,7 @@ async function dispatch(call: Call, rest: readonly string[]): Promise<number> {
   if (spec.subcommands !== undefined) return dispatchSubcommand(call, spec, rest);
   if (asksForHelp(rest)) return help(call, call.command);
   const { values, positionals } = parseCommand(call.command, spec, rest);
-  return run(call, values, positionals);
+  return run(call, spec, values, positionals);
 }
 
 /**
