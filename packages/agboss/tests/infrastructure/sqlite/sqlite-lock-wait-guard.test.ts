@@ -38,9 +38,9 @@ const SANCTIONED: Readonly<Record<string, { readonly sites: number; readonly why
     sites: 1,
     why: "the Turn tables' migration: startupWork on the shared connection, the open of a file of its own",
   },
-  "turns/writes.ts": {
+  "turns/write-transaction.ts": {
     sites: 1,
-    why: "Turn store writes: reached only through the gated SqliteExecutionRecordRepository (tests/infrastructure/sqlite/sqlite-write-lock-wait.test.ts)",
+    why: "Turn store writes (threads.ts, writes.ts), begun in the synchronous part of each method: reached only through the gated SqliteExecutionRecordRepository (tests/infrastructure/sqlite/sqlite-write-lock-wait.test.ts)",
   },
   "turns/builds-rows.ts": {
     sites: 1,

@@ -24,7 +24,7 @@ import { HOLD_POLICY_ACTOR, type HoldPolicy, type ResolvedHoldPolicy } from "./h
 
 /** The code a cancel reports for a held tree whose undo cannot run (`ExecutionError.HoldUndoBlocked`). */
 const HOLD_UNDO_BLOCKED = "execution.hold-undo-blocked";
-// who the history names for an automatic lift or cancel: kept beside the policy, where the ask's epoch reads it (#1571)
+// who the history names for an automatic lift or cancel: kept beside the policy, where a lift tells it from an operator (#1571)
 export { HOLD_POLICY_ACTOR };
 
 /** What the look does with a held tree, as `agboss.instance.holds.policy_actions` counts it. */
@@ -108,6 +108,7 @@ export const subjectOf = (tree: HeldTree): { executionId: string; tenantId: stri
 const surfaceOf = (sources: HoldPolicySources): HoldSurface => ({
   leases: leasingOf(sources.infrastructure).repository,
   pauses: sources.infrastructure.pausedExecutions,
+  trees: sources.infrastructure.executionTrees,
   records: sources.infrastructure.records,
   clock: sources.infrastructure.clock,
 });

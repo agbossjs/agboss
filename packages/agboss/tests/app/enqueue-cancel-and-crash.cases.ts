@@ -93,25 +93,30 @@ export function enqueueCancelCases(makeTest: () => TestAPI<WorkflowFixtures>): v
   });
 
   makeTest()(
-    "AC4: an ingress that died before it wrote the record: the cancel writes the cancelled record, a late ingress never regresses it",
+    "AC4: an ingress frozen between the row and the record: the cancel writes the cancelled record, its late write never regresses it",
     async ({ apps, clock }) => {
       const { ingress, worker } = instancesOf({ apps });
       await ingress.ready();
       const records = ingress.resolve(ExecutionRecordRepository);
       const append = records.appendIfRunAbsent.bind(records);
-      let late: (() => Promise<unknown>) | undefined;
-      vi.spyOn(records, "appendIfRunAbsent").mockImplementationOnce((turn, context) => {
-        late = () => append(turn, context);
-        return Promise.reject(new Error("the ingress died"));
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
       });
-      await expect(
-        ingress.enqueue(SearchStart, INPUT as never, { threadId: "t-early" }),
-      ).rejects.toThrow("the ingress died");
+      let frozen = false;
+      vi.spyOn(records, "appendIfRunAbsent").mockImplementationOnce(async (turn, context) => {
+        frozen = true;
+        await gate;
+        return append(turn, context);
+      });
+      const enqueued = ingress.enqueue(SearchStart, INPUT as never, { threadId: "t-early" });
+      await poll(() => frozen).toBe(true);
       const row = (await ingress.resolve(RootExecutionQueueRepository).countByStatus()).queued;
       expect(row).toBe(1);
 
       expect(await ingress.cancel("t-early")).toEqual({ cancelled: true });
-      await late?.();
+      release();
+      await expect(enqueued).resolves.toMatchObject({ status: "queued" });
 
       const [turn] = await records.lastTurns("default", "t-early", 10);
       expect(turn?.status).toBe("cancelled");

@@ -7,7 +7,7 @@ Since 0.1.3 (#1552) the framework also **acts on its own** about a held tree, by
 a tree onto a build proven to continue it, tells somebody through a channel, and — only when you opt in — cancels it
 with its undo after a time. The defaults never lose money: they never cancel.
 
-## The five reasons and their runbooks
+## The six reasons and their runbooks
 
 | Reason | Why it is held | What to do | The command |
 | --- | --- | --- | --- |
@@ -16,9 +16,10 @@ with its undo after a time. The defaults never lose money: they never cancel.
 | `checkpoint-unreadable` | No key opens its checkpoint (#1401) | Restore the PII secret that sealed it (`piiSecret` / `previousPiiSecret`), then lift. Never cancelled on a timer: its undo cannot be read. | `agboss holds lift --reason checkpoint-unreadable --dry-run` |
 | `required-input-missing` | A node's required input has no value | Deploy the fix of the graph that produces it, then lift. | `agboss holds lift --reason required-input-missing --dry-run` |
 | `model-snapshot-mismatch` | A provider served another model snapshot than the attested build sealed (#1461) | Re-attest the build so that it seals the served snapshot (`agboss build`), or roll the provider back. An attested build of another manifest, or an explicit override, lifts it on its own. | `agboss holds lift --reason model-snapshot-mismatch --dry-run` |
+| `answer-not-taken` | A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the same pass would only repeat | Look at the pauses it waits at (`app.listPauses`); the log's warning `pause.answer-not-taken` names the one whose answer reached no step. Deploy the fix, then lift: the recorded answer is given once more, and the execution is held again if it still reaches no step. No answer is accepted while it is held (`execution.held`), and the recorded one is not replaced by another. If it cannot be repaired, cancel it with its undo (`agboss holds cancel --reason answer-not-taken --dry-run`). | `agboss holds lift --reason answer-not-taken --dry-run` |
 
 `agboss holds list` groups the held executions by `(reason, heldByBuildId)` with the count, the oldest age and the
-recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all five
+recommended action and command of each group (`--json`: `items` as in 0.1.2, plus `groups`); `--reason` takes all six
 reasons on `list`, `lift` and `cancel`.
 
 ## The policy
@@ -34,6 +35,7 @@ one of its root workflow.
 | `model-snapshot-mismatch` | auto-lift (an attested or overridden build only), escalation |
 | `checkpoint-unreadable` | escalation; `ttl` refused |
 | `required-input-missing` | escalation; a person is asked first only with `ask` |
+| `answer-not-taken` | escalation |
 
 ```ts
 import { HoldReason, type HoldPolicy } from "@agboss/core";
@@ -238,9 +240,11 @@ export const holdPolicy: HoldPolicy = {
 - **A lift starts a new ask** — an explicit lift (`app.liftHold`, `agboss holds lift`, the control API — never the hold
   policy's own lift) made after the ask closed unanswered starts its next epoch: the lifted visit opens a fresh pause
   under `<step key>:missing-input@<n>`, `n` one above the newest ask of the visit, with an id of its own, so its channel
-  is told again. The epoch is read from the ask's own pause records and only the thread's newest lift, never from a
-  count of the history: a retention that prunes the history never lowers it, so a later lift still asks again. A lift
-  made before the ask closed is no lift of it — the tree is held again. An ask that still waits, or was answered, keeps
+  is told again. The lift marks every pause of the tree that had closed unanswered (`@agboss/ask-lifted/<pauseId>` among
+  the tree's keys, removed with the tree), and the epoch is read from the ask's own pause records and those marks: never
+  from the status history, so a retention that prunes it changes nothing, and never from a clock, so two instances whose
+  clocks differ agree. A lift made while the ask still waited does not mark it — once it expires the tree is held
+  again. An ask that still waits, or was answered, keeps
   its key: a lift never asks twice for it. While the tree is held its waiting ask's deadline does not run out — the
   lift moves it by the time held; one that closed meanwhile is asked again after the lift. No cap. The epoch is in the
   ask's key only, never in the step's own: checkpoints, replays and cassettes of the step are as before.

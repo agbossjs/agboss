@@ -3,7 +3,7 @@ import { PauseStatus } from "@agboss/core";
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { flag, text } from "./options.js";
-import { ALL_TENANTS, OPERATOR_BASE, TENANT } from "./operator-options.js";
+import { ALL_TENANTS, OPERATOR_REMOTE, TENANT } from "./operator-options.js";
 import { CALLER, PAUSE_CHANGE_COMMANDS } from "./pauses-change-commands.js";
 
 const STATUSES: readonly string[] = Object.values(PauseStatus);
@@ -45,7 +45,7 @@ export const PAUSES_COMMAND: CommandSpec = {
         ALL_TENANTS,
         text("limit", "N", "the most pauses one page holds (1 to 1000)", { default: "100" }),
         text("cursor", "<c>", "where to continue: the next cursor of the page before"),
-        ...OPERATOR_BASE,
+        ...OPERATOR_REMOTE,
       ],
       description:
         "Lists the pauses of the tenant (the default tenant when none is named) or of every tenant, oldest made first, a page at a time. Each shows its pauseKey (a correlation: it answers nothing), kind, respondent, step, target, channel, assignees, deadline and thread; the pauseId only with --include-pause-ids (the id of a pause is the right to answer it). With --json the result carries items and nextCursor: pass it back as --cursor. Reads the stores `agboss run` wrote (.agboss/cli.sqlite unless --ephemeral), so a pause `agboss run` left is listed at once.",
@@ -77,7 +77,7 @@ export const PAUSES_COMMAND: CommandSpec = {
         text("reply", "<text>", "a free-text reply, read by the target's @ChannelInterpreter"),
         ...CALLER,
         TENANT,
-        ...OPERATOR_BASE,
+        ...OPERATOR_REMOTE,
       ],
       description:
         "Answers the pause and continues its execution, which may spend (a model call) and may pause again (the result then lists the new pending pauses with their resume commands). Needs no confirmation: it is the answer agboss run gives when it resumes a pause, with the same checks, outputs and exit codes. An owner's pause is answered with --owner <ownerId>, a channel's with --answered-by <actor>.",
@@ -105,6 +105,7 @@ export const PAUSES_COMMAND: CommandSpec = {
           meaning:
             "conflict: run.pause-closed (answered, cancelled or expired), pause.externally-paused or execution.held (not continued)",
         },
+        EXIT.outcomeUnknown,
       ],
       seeAlso: ["agboss pauses list", "agboss run --pause"],
     },

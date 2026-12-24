@@ -1,4 +1,3 @@
-import type { UsageRecord } from "../finops/usage.js";
 import type { PiiTokenMap } from "../pii/tokens.js";
 import { sha256Of, type FileContent } from "./file-bytes.js";
 import {
@@ -31,14 +30,13 @@ export const transcriptKeyOf = (
 ): string =>
   `${content.sha256}:${runtime.transcriberKey()}:${String(runtime.settings.transcriptionMaxTokens ?? "inherited")}:${policyHash}`;
 
-/** What one file in one view gave. */
+/** What one file in one view gave; what it cost is counted by the batch as it is made (`tallySpend`). */
 interface ViewResult {
   readonly pieces: readonly FilePiece[];
   readonly viewed: FileContent;
   /** What was newly made for the cache (a masked text, a redacted copy), and the key it is kept under. */
   readonly made?: MadeEntry;
   readonly tokens: PiiTokenMap;
-  readonly usage: readonly UsageRecord[];
 }
 
 /** A transcription as a file: the masked text, `text/plain`. */
@@ -67,12 +65,7 @@ async function transcriptionOf(
   const key = transcriptKeyOf(runtime, content, mask?.policyHash ?? "");
   const cached = batch.cache[key];
   const own = ownTranscriptOf(content);
-  const shown = (
-    text: string,
-    made: string | undefined,
-    tokens: PiiTokenMap,
-    usage: readonly UsageRecord[],
-  ) => ({
+  const shown = (text: string, made: string | undefined, tokens: PiiTokenMap) => ({
     pieces:
       mask === undefined
         ? [textPiece(heading, text, runtime.maxResultSize)]
@@ -80,24 +73,23 @@ async function transcriptionOf(
     viewed: transcriptFile(content, text),
     ...(made === undefined ? {} : { made: { entry: made, key } }),
     tokens,
-    usage,
   });
-  if (cached !== undefined) return shown(cached, undefined, {}, []);
-  if (own !== undefined && mask === undefined) return shown(own, undefined, {}, []);
-  const spent: UsageRecord[] = [];
+  if (cached !== undefined) return shown(cached, undefined, {});
+  if (own !== undefined && mask === undefined) return shown(own, undefined, {});
   let raw = own;
   if (raw === undefined) {
     batch.beforeModelCall();
     const result = await runtime.transcribe(content);
     raw = result.text;
-    if (result.usage !== undefined) spent.push(result.usage);
+    if (result.usage !== undefined) batch.tallySpend([result.usage]);
   }
-  if (mask === undefined) return shown(raw, raw, {}, spent);
+  if (mask === undefined) return shown(raw, raw, {});
   const masked = await mask.mask(raw, known);
-  return shown(masked.text, masked.text, masked.tokens, [...spent, ...masked.usage]);
+  batch.tallySpend(masked.usage);
+  return shown(masked.text, masked.text, masked.tokens);
 }
 
-/** One file in one view: its pieces, the file as the model saw it, and what making it cost. */
+/** One file in one view: its pieces and the file as the model saw it. */
 export async function viewOf(
   batch: FileBatch,
   content: FileContent,
@@ -112,5 +104,5 @@ export async function viewOf(
   if (view === FileView.Redacted)
     return { ...(await redactedViewOf(batch, content, heading)), tokens: {} };
   const pieces = originalPieces(heading, content, batch.runtime.maxResultSize);
-  return { pieces, viewed: content, tokens: {}, usage: [] };
+  return { pieces, viewed: content, tokens: {} };
 }

@@ -93,6 +93,8 @@ class Sweeper implements RecoverySweep {
   readonly #inFlight = new Map<string, RecoveryAtWork>();
   readonly #logged = new Set<string>();
   readonly #loop: Promise<void>;
+  /** The removal of old rows in progress (#1689): beside the looks, never in their way. */
+  #retaining: Promise<void> | undefined;
   #lastSweptAt: Date;
   readonly #orphans: OrphanLook | undefined;
   readonly #wakes: RootWakes;
@@ -136,6 +138,7 @@ class Sweeper implements RecoverySweep {
   async stop(): Promise<void> {
     this.#stopped.abort();
     await this.#loop;
+    await this.#retaining;
     await this.#wakes.settled();
     await Promise.allSettled([...this.#inFlight.values()].map(({ done }) => done));
   }
@@ -149,7 +152,7 @@ class Sweeper implements RecoverySweep {
       if (await this.#sweepSafely())
         await this.#orphans?.lookParkedSafely(() => this.#stopped.signal.aborted);
       await this.#resumeErasures();
-      await this.#removeExpired();
+      this.#retain();
       this.#lastSweptAt = this.sources.clock.now();
       await this.sources.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
     }
@@ -176,6 +179,22 @@ class Sweeper implements RecoverySweep {
     } catch (error) {
       this.#failed(`recovery could not finish an unfinished erasure: ${String(error)}`);
     }
+  }
+
+  /**
+   * Starts the removal of the rows past their retention, not awaited (#1689): it may read a folder of files or a bucket, and
+   * a crashed execution must not wait for that. One at a time: a look that finds the last one still at work starts none.
+   * `stop()` waits for it, as for a look: an application that lives for one look only still removes its old rows.
+   */
+  #retain(): void {
+    this.#retaining ??= this.#removeExpired()
+      .catch((error: unknown) => {
+        const text = `the rows past their retention could not be removed: ${String(error)}`;
+        this.#log({ code: "recovery.failed", text, isBroken: true });
+      })
+      .finally(() => {
+        this.#retaining = undefined;
+      });
   }
 
   /** The rows past their retention removed, and told to the observers (`onTtlSweep`). */

@@ -1,8 +1,9 @@
 import { assignmentOf } from "../channels/pause-assignment.js";
+import { StoredRagCall } from "./stored-rag-call.js";
 import { z } from "zod";
 import { ExecutionStatus } from "../app/types.js";
 import { CompensationEntryStatus } from "../flow/compensation.js";
-import type { CompensationEntry } from "../flow/compensation.js";
+import type { CompensationEntry, EntryLaunch } from "../flow/compensation.js";
 import type { HandledErrorRecord } from "../flow/runtime/child-records.js";
 import { BranchStatus, BranchVerdict, type LaunchRecord } from "../flow/runtime/launch/records.js";
 import type { ScopeRecords } from "../flow/runtime/records.js";
@@ -19,7 +20,6 @@ import {
   StoredOutdatedValue,
   StoredScopeValue,
   StoredStepRecord,
-  StoredRagCall,
   StoredToolCall,
 } from "./stored-record-parts.js";
 import { StoredEndedChild } from "./stored-ended.js";
@@ -66,6 +66,13 @@ const StoredHandledError: z.ZodType<HandledErrorRecord> = z.object({
 
 const StoredScope: z.ZodType<ScopeRecords> = z.record(text, StoredScopeValue);
 
+const StoredEntryLaunch: z.ZodType<EntryLaunch> = z.object({
+  executionId: text,
+  nodeId: text,
+  visitNumber: count,
+  itemIndex: count.optional(),
+});
+
 const StoredCompensationEntry: z.ZodType<CompensationEntry> = z.object({
   key: text,
   executionId: text,
@@ -78,6 +85,7 @@ const StoredCompensationEntry: z.ZodType<CompensationEntry> = z.object({
   branchIndex: count.optional(),
   heldBy: text.optional(),
   childPath: z.array(text).optional(),
+  launchedBy: z.array(StoredEntryLaunch).optional(),
   input: StoredScope,
   status: z.enum(CompensationEntryStatus),
   undo: StoredCompensation.optional(),

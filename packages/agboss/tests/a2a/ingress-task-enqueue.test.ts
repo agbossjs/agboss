@@ -5,7 +5,7 @@
  * listener is created.
  */
 import { createServer, type Server } from "node:http";
-import { afterEach, beforeEach, describe, expect } from "vitest";
+import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { A2A_SKILLS_EXTENSION, a2aHttpListener } from "../../src/a2a/index.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
@@ -118,6 +118,27 @@ describe("#1614 AC3: A2A task intake on an Ingress instance", () => {
 
       await untilState(url, accepted.id, "TASK_STATE_INPUT_REQUIRED");
       expect(seen.confirmations).toHaveLength(1);
+    },
+  );
+
+  roles(
+    "review B1, F1: a thread write that fails queues no root: the task is FAILED and nothing ever runs it",
+    // no model is scripted: a turn of a root queued anyway would fail the test
+    async ({ apps, clock }) => {
+      const { ingress, worker } = instancesOf(apps);
+      const url = await serverOf(ingress);
+      const records = ingress.resolve(ExecutionRecordRepository);
+      vi.spyOn(records, "createThread").mockRejectedValueOnce(new Error("the store blinked"));
+
+      const accepted = taskOf(await rpc(url, "SendMessage", sendDesk("m-b1")));
+
+      await untilState(url, accepted.id, "TASK_STATE_FAILED");
+      const queue = ingress.resolve(RootExecutionQueueRepository);
+      expect(await queue.findByTenantIdAndExecutionId("default", accepted.id)).toBeUndefined();
+      await worker.ready();
+      await clock.advance(seconds(31));
+      expect(seen.confirmations).toEqual([]);
+      expect(await stateOf(url, accepted.id)).toBe("TASK_STATE_FAILED");
     },
   );
 

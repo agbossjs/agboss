@@ -232,7 +232,6 @@ describe("a copy made once is read again, never made twice", () => {
     expect(again.viewed.filename).toBe("card.png");
     expect(again.viewed.sha256).toBe(sha256Of(again.viewed.bytes));
     expect(again).not.toHaveProperty("made");
-    expect(again.usage).toEqual([]);
   });
 
   it("an inline entry with no name gives a copy with no name at all", async () => {

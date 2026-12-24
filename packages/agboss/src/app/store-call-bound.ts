@@ -12,7 +12,7 @@ import {
 import { limitOf, StoreCallKind } from "./store-call-kind.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 
-export type { StoreCallCounter, StoreCallParts } from "./store-call-outcome.js";
+export type { StoreCallCounter, StoreCallGuard, StoreCallParts } from "./store-call-outcome.js";
 export { LONG_CONTRACTS, MAINTENANCE_METHODS } from "./store-call-kind.js";
 
 /**
@@ -183,7 +183,10 @@ export function boundedStoreOf<T extends object>(
           store: target.constructor.name,
           operation: property,
         };
-        return boundedCall(parts, facts, () => Reflect.apply(value, target, args));
+        const call = (): unknown => Reflect.apply(value, target, args);
+        // inside the bound: a call that is given up on is still looked after when it lands (#1689)
+        const guarded = target === production ? parts.guardOf?.(contract, property) : undefined;
+        return boundedCall(parts, facts, () => guarded?.(target, args, call) ?? call());
       };
     },
   });

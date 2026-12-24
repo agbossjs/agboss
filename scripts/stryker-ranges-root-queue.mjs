@@ -14,6 +14,7 @@ export function rootQueueShard() {
       "src/app/role-refusal.ts",
       "src/application/foreground-calls.ts",
       "src/app/enqueue.ts",
+      "src/app/enqueue-recorded.ts",
       "src/app/enqueue-checks.ts",
       "src/app/enqueue-row.ts",
       "src/app/queued-record.ts",
@@ -22,6 +23,10 @@ export function rootQueueShard() {
       "src/app/root-moves.ts",
       "src/app/run-queued-root.ts",
       "src/app/cancel-queued.ts",
+      "src/app/cancel-queued-record.ts",
+      "src/app/known-thread.ts",
+      "src/application/thread-routes.ts",
+      "src/app/refused-root.ts",
       // #1689: a payload codec no worker reads — the row waits, then its root fails `queue.codec-unknown`; what a look tells of the rows it skipped
       "src/app/queue-codec-unknown.ts",
       "src/app/queued-unreadable.ts",
@@ -45,3 +50,5 @@ export function rootQueueShard() {
     ],
   };
 }
+
+export * from "./stryker-ranges-queue-fairness.mjs";

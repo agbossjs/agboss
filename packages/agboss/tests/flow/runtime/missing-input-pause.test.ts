@@ -18,7 +18,6 @@ import {
 import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
 import { EdgeKind, valueWrite } from "../../../src/flow/analyse/flow-graph.js";
 import { metadataOf } from "../../../src/flow/runtime/scope-metadata.js";
-import { StatusTrigger } from "../../../src/turns/status-transition.js";
 import { HOLD_POLICY_ACTOR } from "../../../src/application/hold-policy.js";
 import { ValidationError } from "../../../src/core/error-families/effect-errors.js";
 import { Integer } from "../../../src/dto/decorators.js";
@@ -31,6 +30,8 @@ import {
   type MissingInputAsk,
   type MissingInputSite,
 } from "../../../src/flow/runtime/missing-input-pause.js";
+import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
+import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { NO_RECIPIENTS } from "../../../src/infrastructure/pause-notices.js";
 import { PauseStatus } from "../../../src/infrastructure/pause-record.js";
@@ -42,6 +43,7 @@ import { testFrame } from "../../helpers/frame.js";
 import { runInFrame } from "../../../src/flow/context/frame.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { PauseExpiryBound } from "../../../src/infrastructure/pause-record.js";
+import { heldAndLifted } from "../fixtures/operator-lift.js";
 import { targetOfChannel, type FlatChannel } from "../../helpers/pause-target.js";
 import { listOf } from "../../../src/flow/dto-wrappers.js";
 import { slotOfField } from "../../../src/flow/analyse/scope.js";
@@ -107,33 +109,11 @@ const answers = {
   findPauseAnswersByTenantIdAndRootExecutionId: (): Promise<[]> => Promise.resolve([]),
 };
 
-/** Every closing and lifting of the tests, in order: each a minute after the one before, past every ask's deadline. */
+/** Every closing of the tests, in order: each a minute after the one before, past every ask's deadline. */
 const timeline = { at: clock.now().getTime() + hours(3) };
 const tick = (): Date => {
   timeline.at += 60_000;
   return new Date(timeline.at);
-};
-
-/** A row of the thread's history as a lift leaves it: an operator's, or the hold policy's (`HOLD_POLICY_ACTOR`). */
-interface LiftRow {
-  readonly trigger: StatusTrigger;
-  readonly at: Date;
-  readonly actor?: string;
-}
-
-/** The thread's history the ask reads: the rows a test wrote, pruned as a retention would. */
-const historyOf = (rows: LiftRow[]) => ({
-  statusHistory: () => Promise.resolve([...rows] as never),
-});
-
-/** An operator's lift now (`app.liftHold`), or the hold policy's own. */
-const lifted = (rows: LiftRow[], actor?: string): void => {
-  rows.push({ trigger: StatusTrigger.Hold, at: tick() });
-  rows.push({
-    trigger: StatusTrigger.LiftHold,
-    at: tick(),
-    ...(actor === undefined ? {} : { actor }),
-  });
 };
 
 /** A channel that keeps what it was asked and answers with `outcome` (or waits for a reply). */
@@ -142,7 +122,16 @@ function setup(
 ) {
   const pauses = new InMemoryPausedExecutionRepository();
   const sent: ChannelSenderAsk[] = [];
-  const lifts: LiftRow[] = [];
+  const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+  /** Holds the tree and lifts it: an operator's lift, or the one of the actor named. */
+  const lifted = (ownerId?: string): Promise<void> => {
+    const { execution } = testFrame();
+    return heldAndLifted(
+      { pauses, trees, clock },
+      { tenantId: execution.tenant.tenantId, rootExecutionId: execution.executionId },
+      ownerId === undefined ? {} : { ownerId },
+    );
+  };
   const channel: FlatChannel = {
     name: "ops-ask-channel",
     target: HOLD_MISSING_INPUT_TARGET,
@@ -156,7 +145,7 @@ function setup(
   };
   const ask: MissingInputAsk = {
     policy: { enabled: true, channel: OpsChannel, assignees: ["ops"], timeout: hours(2) },
-    pause: { pauses, answers, checkpointer: undefined as never, history: historyOf(lifts) },
+    pause: { pauses, answers, checkpointer: undefined as never, trees },
     targetOf: () => targetOfChannel(channel),
     clock,
   };
@@ -170,7 +159,7 @@ function setup(
     signal: undefined,
     ...overrides,
   });
-  return { pauses, sent, site, lifts };
+  return { pauses, sent, site, lifted };
 }
 
 const allOf = async (pauses: InMemoryPausedExecutionRepository) => {
@@ -382,10 +371,10 @@ describe("#1571 MEDIUM 3: an expired ask holds the tree; a lift starts a new ask
   });
 
   it("expired, then lifted: a new pause under the lift's epoch, asked again; the old one stays expired", async () => {
-    const { site, pauses, sent, lifts } = setup();
+    const { site, pauses, sent, lifted } = setup();
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
     await expired(pauses);
-    lifted(lifts);
+    await lifted();
 
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
 
@@ -399,15 +388,15 @@ describe("#1571 MEDIUM 3: an expired ask holds the tree; a lift starts a new ask
   });
 
   it("only an explicit lift starts an epoch: the hold policy's own lifts do not, each operator's does, uncapped", async () => {
-    const { site, pauses, sent, lifts } = setup();
+    const { site, pauses, sent, lifted } = setup();
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
     await expired(pauses);
-    for (let lift = 0; lift < 3; lift += 1) lifted(lifts, HOLD_POLICY_ACTOR);
+    for (let lift = 0; lift < 3; lift += 1) await lifted(HOLD_POLICY_ACTOR);
 
     const held: unknown = await suppliedInputsOf(site()).catch((e: unknown) => e);
     expect(held).toBeInstanceOf(HeldStepError);
     for (let lift = 1; lift <= 3; lift += 1) {
-      lifted(lifts);
+      await lifted();
       await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
       await expired(pauses);
     }
@@ -423,10 +412,10 @@ describe("#1571 MEDIUM 3: an expired ask holds the tree; a lift starts a new ask
   });
 
   it("a lift while an ask waits (or was answered) keeps that ask: never a second one", async () => {
-    const { site, pauses, sent, lifts } = setup();
+    const { site, pauses, sent, lifted } = setup();
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
-    lifted(lifts);
-    lifted(lifts);
+    await lifted();
+    await lifted();
 
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
     await answered(pauses, BOTH);
@@ -437,18 +426,16 @@ describe("#1571 MEDIUM 3: an expired ask holds the tree; a lift starts a new ask
     expect(supplied.scope.AmountDto).toMatchObject({ value: { amount: 5 } });
   });
 
-  it("MEDIUM 1: the history pruned between two lifts — the second lift still asks again (the epoch never goes down)", async () => {
-    const { site, pauses, sent, lifts } = setup();
+  it("MEDIUM 1: held again after the second ask expired, a second lift asks again (the epoch never goes down)", async () => {
+    const { site, pauses, sent, lifted } = setup();
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
     await expired(pauses);
-    lifted(lifts);
+    await lifted();
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
     await expired(pauses);
-    // a retention prunes the thread's history: every row of the first lift is gone
-    lifts.length = 0;
     const held: unknown = await suppliedInputsOf(site()).catch((e: unknown) => e);
     expect(held).toBeInstanceOf(HeldStepError);
-    lifted(lifts);
+    await lifted();
 
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
 
@@ -461,9 +448,9 @@ describe("#1571 MEDIUM 3: an expired ask holds the tree; a lift starts a new ask
   });
 
   it("a lift before the ask closed is no lift of it: the tree is held again", async () => {
-    const { site, pauses, sent, lifts } = setup();
+    const { site, pauses, sent, lifted } = setup();
     await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
-    lifted(lifts);
+    await lifted();
     await expired(pauses);
 
     const held: unknown = await suppliedInputsOf(site()).catch((e: unknown) => e);
@@ -472,11 +459,11 @@ describe("#1571 MEDIUM 3: an expired ask holds the tree; a lift starts a new ask
     expect(sent).toHaveLength(1);
   });
 
-  it("without a history (a unit runner) no lift is counted: the first key", async () => {
+  it("without tree keys (a unit runner) no lift is seen: the first key", async () => {
     const { site, pauses } = setup();
     const { ask } = site();
     if (ask === undefined) throw new Error("the setup asks");
-    const { history: _none, ...pause } = ask.pause;
+    const { trees: _none, ...pause } = ask.pause;
 
     await expect(suppliedInputsOf(site({ ask: { ...ask, pause } }))).rejects.toThrow(INTERRUPTED);
 

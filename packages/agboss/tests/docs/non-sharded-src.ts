@@ -339,6 +339,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/ended-output.ts"],
   ),
   ...reviewed(
+    "the types of a fork (#1621): the step it starts from, the source record's parts it reads and the state it rebuilds — declarations only, no runtime rule; the rules are in fork-visits.ts, fork-project.ts and fork-rehydrate.ts, in the `fork` shard",
+    ["src/app/fork-types.ts"],
+  ),
+  ...reviewed(
     "the paging shape and the tenant-safety argument types of App (#1324e): type declarations and one brand symbol, no runtime rule; the runtime refusal is ValidationError.TenantRequired, in the error families; pinned by the type tests in tests/app",
     ["src/app/page.ts", "src/app/tenant-args.ts"],
   ),
@@ -961,6 +965,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/core/error-families/history-errors.ts",
     ],
   ),
+  ...reviewed(
+    "the arguments of the lease store's `requestCancel` (#1552): type declarations, no runtime code; the stores that read them are in the cancel shards",
+    ["src/infrastructure/cancel-request.ts"],
+  ),
   ...reviewed("the exports", ["src/index.ts"]),
   ...reviewed(
     "the in-memory stores of history, audit and files, and their helpers: no spend, lease or cancel state",
@@ -1081,6 +1089,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/infrastructure/stored-calls.ts",
       "src/infrastructure/stored-ended.ts",
+      "src/infrastructure/stored-rag-call.ts",
       "src/infrastructure/stored-record-parts.ts",
     ],
   ),
@@ -1298,6 +1307,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the public entry points: exports", [
     "src/public/app.ts",
     "src/public/build-store-types.ts",
+    "src/public/ended-trees.ts",
     "src/public/execution-roles.ts",
     "src/public/root-queue.ts",
     "src/public/calendar.ts",
@@ -1563,7 +1573,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",
     [
-      "src/turns/{idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,writes}.ts",
+      "src/turns/{idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,write-transaction,writes}.ts",
     ].flatMap((glob) => expandBraces(glob)),
   ),
   ...reviewed(

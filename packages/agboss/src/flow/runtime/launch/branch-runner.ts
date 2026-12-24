@@ -18,6 +18,7 @@ import {
   branchRecordOf,
   executionSignalOf,
   failedStatusOf,
+  passThroughRefused,
   passThroughStops,
   type BranchErrors,
 } from "./branch-end.js";
@@ -169,6 +170,7 @@ async function ran(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
 async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
   if (isGraphInterrupt(error)) throw error;
   passThroughStops(run.config, run.state.runId, error);
+  passThroughRefused(run.live, error);
   const { live, ticket } = run;
   // the spend the error carries is the original one's (an aborted loop's calls so far)
   const usage = [...unrecordedSpendOf(error), ...run.answered, ...run.services];

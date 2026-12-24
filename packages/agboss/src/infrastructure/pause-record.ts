@@ -352,6 +352,15 @@ export const cancelledPause = (
   resolvedAt: at,
 });
 
+/** Whether a pause closed for good without an answer: expired, withdrawn, ended with its tree. */
+export const isClosedUnanswered = (pause: PauseRecord): boolean =>
+  pause.status === PauseStatus.Cancelled
+    ? pause.reassignedTo === undefined
+    : pause.status !== PauseStatus.Pending && pause.answer === undefined;
+
+/** The tree key an operator's lift marks a pause under that had closed unanswered before it (#1571): its ask is spent. */
+export const askLiftedKeyOf = (pauseId: string): string => `@agboss/ask-lifted/${pauseId}`;
+
 /** Whether a resolved record's retention is over: `Taken` or `Cancelled`, resolved before `cutoff`. */
 export const isExpiredPause = (pause: PauseRecord, cutoff: Date): boolean => {
   // a record with no time of its own is no older than the cutoff

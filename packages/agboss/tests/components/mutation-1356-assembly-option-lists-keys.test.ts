@@ -13,6 +13,7 @@ import * as components from "../../src/components/option-lists/components.js";
 import * as flow from "../../src/components/option-lists/flow.js";
 import * as embeddings from "../../src/components/option-lists/embeddings.js";
 import * as gemini from "../../src/components/option-lists/gemini.js";
+import * as http from "../../src/components/option-lists/http.js";
 import * as infrastructure from "../../src/components/option-lists/infrastructure.js";
 import * as pauses from "../../src/components/option-lists/pauses.js";
 
@@ -49,6 +50,7 @@ const HOLD_POLICY: Shape = {
     "checkpoint-unreadable",
     "required-input-missing",
     "model-snapshot-mismatch",
+    "answer-not-taken",
   ],
 };
 
@@ -74,6 +76,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "executionLimits",
       "isolatedWorker",
       "deployment",
+      "queueFairness",
       "retention",
       "tenantContext",
       "executionContext",
@@ -87,6 +90,9 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       holdPolicy: HOLD_POLICY,
       deployment: {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
+      },
+      queueFairness: {
+        keys: ["balancing", "maxConcurrentPerTenant", "maxConcurrentPerTenantOnInstance"],
       },
       executionLimits: {
         keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
@@ -113,6 +119,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
               "allowedMediaTypes",
               "answerFiles",
               "guardToolResultFiles",
+              "verifyRedaction",
               "transcriptionModel",
               "redactionModel",
               "redactionValues",
@@ -201,6 +208,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
               "allowedMediaTypes",
               "answerFiles",
               "guardToolResultFiles",
+              "verifyRedaction",
               "transcriptionModel",
               "redactionModel",
               "redactionValues",
@@ -534,9 +542,6 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "holdoutBudget",
     ],
   },
-  HTTP_AUTHENTICATOR_KEYS: {
-    keys: ["name", "description", "schemes", "deps"],
-  },
   MCP_ENDPOINT_KEYS: {
     keys: ["name", "version", "description", "tools"],
   },
@@ -709,6 +714,16 @@ const PAUSES: Readonly<Record<string, Shape>> = {
   },
 };
 
+/** The authenticators' keys (#1626). */
+const HTTP: Readonly<Record<string, Shape>> = {
+  HTTP_AUTHENTICATOR_KEYS: {
+    keys: ["name", "description", "schemes", "deps"],
+  },
+  CONTROL_PLANE_AUTHENTICATOR_KEYS: {
+    keys: ["name", "description", "deps"],
+  },
+};
+
 /** The Bedrock driver factories' keys (#1618). */
 const BEDROCK: Readonly<Record<string, Shape>> = {
   BEDROCK_DRIVER_KEYS: {
@@ -747,6 +762,7 @@ describe("#1356: the key lists of the decorators' options", () => {
     ["flow", flow, FLOW],
     ["embeddings", embeddings, EMBEDDINGS],
     ["gemini", gemini, GEMINI],
+    ["http", http, HTTP],
     ["infrastructure", infrastructure, INFRASTRUCTURE],
     ["pauses", pauses, PAUSES],
   ] as const)("%s: every list is exactly its keys", (_name, lists, expected) => {

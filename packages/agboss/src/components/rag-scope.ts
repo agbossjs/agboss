@@ -51,6 +51,9 @@ const RESOLVERS: Readonly<Partial<Record<RagScope, (call: ScopeCall) => string>>
   [RagScope.Custom]: customScope,
 };
 
+/** The tenant of the step or tool call a retrieval runs in, whose scope was resolved before. */
+export const tenantOfRetrieval = (): string => currentFrame()?.execution.tenant.tenantId ?? "";
+
 /**
  * The scope's key of a retrieval — its tenant and its id within it, none for `Shared` — resolved from the frame of the step or tool call that runs it, and
  * checked as a key's text (`validation.dto-invalid` naming the rule, never the id). No open frame →

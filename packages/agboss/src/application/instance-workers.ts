@@ -76,6 +76,8 @@ export interface WorkerParts {
 /** A worker that stops. */
 interface Stoppable {
   readonly stop: () => Promise<void>;
+  /** Why the workers did not start (#1609), `undefined` while they did. */
+  readonly startFailure?: () => string | undefined;
 }
 
 const NONE: Stoppable = { stop: () => Promise.resolve() };
@@ -249,9 +251,8 @@ export function workersOf(
   const roots = rootWorkersOf(workflows, parts, signal);
   return {
     workers: {
-      stop: async () => {
-        await Promise.all([children.stop(), roots.stop()]);
-      },
+      stop: () => Promise.all([children.stop(), roots.stop()]).then(() => undefined),
+      startFailure: roots.startFailure,
     },
     supervisor: isolatedSupervisorOf(assembled, parts),
   };

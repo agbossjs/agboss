@@ -1,7 +1,16 @@
 import type { PauseActor, PauseCallerOptions } from "@agboss/core";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { tenantOptionOf, usageError } from "./errors.js";
-export { ACTOR, ALL_TENANTS, OPERATOR_BASE, ORG, TENANT, YES } from "./operator-option-specs.js";
+export {
+  ACTOR,
+  ALL_TENANTS,
+  OPERATOR_BASE,
+  OPERATOR_REMOTE,
+  ORG,
+  REMOTE_OPTIONS,
+  TENANT,
+  YES,
+} from "./operator-option-specs.js";
 import { actorFromOption, checkedKeyOption } from "./run-context.js";
 
 /** The options and checks the operator commands share (#1624): the tenant, the audited actor and the confirmation. */
