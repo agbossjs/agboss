@@ -1067,6 +1067,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/sqlite/sqlite-history-columns.ts",
       "src/infrastructure/sqlite/sqlite-history-compaction.ts",
       "src/infrastructure/sqlite/sqlite-read-only.ts",
+      "src/infrastructure/sqlite/sqlite-read-only-refusals.ts",
     ],
   ),
   ...reviewed("SQLite storage of the audit log rows; save, read and delete by time", [

@@ -95,6 +95,11 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "a newer build migrated the database: deploy that build, a migration is not rolled back",
     ],
     [
+      "db.deployment-unsupported",
+      "the store cannot be used as it is deployed: its server is of a kind or version agboss does not support, or this process may not read the database file or write to its folder",
+      "the message names the cause; give the user of the process access, or run the command as the application's user",
+    ],
+    [
       "db.schema-incompatible",
       "the database's schema is not one this build can migrate",
       "recreate or restore it",

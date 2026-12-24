@@ -8,14 +8,13 @@ import type { Class } from "../../components/injection.js";
 import type { OnDestroy } from "../../components/container/lifecycle.js";
 import { classifiedDatabase } from "./sqlite-outcome.js";
 import { ensureBaselineSchema } from "./sqlite-baseline-schema.js";
-import { checkedSchemaVersion } from "./sqlite-schema-version.js";
 import { BUSY_TIMEOUT } from "./sqlite-open.js";
 export { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
 import { CleanAttempt, inImmediateTransaction, joinedTransaction } from "./sqlite-attempt.js";
 export { inImmediateTransaction } from "./sqlite-attempt.js";
 import { guardedDatabase } from "./sqlite-guard.js";
 import { heldTransaction, SQLITE_HOLD_CAP } from "./sqlite-hold.js";
-import { assertLockWaitBudget, isBusy, startupLockTimeout, whileBusy } from "./sqlite-lock-wait.js";
+import { assertLockWaitBudget, startupErrorOf, whileBusy } from "./sqlite-lock-wait.js";
 import { EXECUTION_LEASE } from "../../app/lease-fence.js";
 export { SQLITE_HOLD_CAP } from "./sqlite-hold.js";
 import { gatedSqliteImplementation, type SqliteGateOptions } from "./sqlite-gate.js";
@@ -67,6 +66,7 @@ export class SqliteConnection implements OnDestroy {
   readonly #mutex: SqliteMutex<SqliteTransactionScope>;
   readonly #attempt: CleanAttempt;
   readonly #served = new ServedGroups(this);
+  readonly #isReadOnly: boolean;
 
   constructor(settings?: ResolvedSettings) {
     if (settings === undefined)
@@ -85,10 +85,10 @@ export class SqliteConnection implements OnDestroy {
     // the wait for another process's lock fits the lease, or the instance does not start
     assertLockWaitBudget({ lease: EXECUTION_LEASE, holdCap: SQLITE_HOLD_CAP });
     this.path = parsed.data.sqlitePath;
+    this.#isReadOnly = settings.isReadOnly === true;
     const { database, mutex } = openedSqliteOf(settings, this.path);
-    if (settings.isReadOnly !== true) checkedSchemaVersion(database);
     try {
-      if (settings.isReadOnly !== true) ensureBaselineSchema(database);
+      if (!this.#isReadOnly) ensureBaselineSchema(database);
       // the open above may wait for the file (synchronous startup); from here on no wait blocks the loop
       database.exec("PRAGMA busy_timeout = 0");
     } catch (error) {
@@ -223,7 +223,7 @@ export class SqliteConnection implements OnDestroy {
     try {
       return work();
     } catch (error) {
-      throw isBusy(error) ? startupLockTimeout(window, error) : error;
+      throw startupErrorOf(error, window, this.#isReadOnly);
     } finally {
       this.#database.exec("PRAGMA busy_timeout = 0");
     }

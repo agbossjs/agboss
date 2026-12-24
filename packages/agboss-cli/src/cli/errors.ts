@@ -135,6 +135,8 @@ export function cliErrorOf(error: unknown): CliError {
   if (error instanceof ConfigError.Environment)
     return new CliError("language", error.code, error.message);
   if (error instanceof StoreError) {
+    if (error.kind === StoreErrorKind.DeploymentUnsupported)
+      return new CliError("compatibility", "db.deployment-unsupported", error.message);
     const schema = SCHEMA_ERRORS[error.kind];
     if (schema !== undefined) return new CliError("compatibility", schema, error.message, NEXT);
   }

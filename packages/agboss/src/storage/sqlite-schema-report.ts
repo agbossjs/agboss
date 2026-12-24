@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { StorageSchemaReport } from "./storage-driver.js";
 import { standingOf } from "./sqlite-schema-standing.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { unopenedFile } from "../infrastructure/sqlite/sqlite-read-only-refusals.js";
 import {
   minReaderOf,
   SQLITE_SCHEMA_VERSION,
@@ -53,8 +54,9 @@ const reportOf = (
 
 /** The report of the file at `path`, opened read-only with `Database` and closed after. */
 function reportOfFile(Database: typeof DatabaseSync, path: string): StorageSchemaReport {
-  const database = new Database(path, { readOnly: true });
+  let database: DatabaseSync | undefined;
   try {
+    database = new Database(path, { readOnly: true });
     const appliedVersion = stampOf(database);
     return reportOf(path, {
       appliedVersion,
@@ -62,8 +64,10 @@ function reportOfFile(Database: typeof DatabaseSync, path: string): StorageSchem
       liveLeases: liveLeasesOf(database),
       ...standingOf(database, appliedVersion),
     });
+  } catch (error) {
+    throw unopenedFile(path, error);
   } finally {
-    database.close();
+    database?.close();
   }
 }
 

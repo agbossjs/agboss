@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -411,6 +412,24 @@ describe("a command of a read-only server", () => {
       expect((await answerOf("holds list", [])).error).toBeUndefined();
       expect(digestOf(DATABASE)).toBe(before);
     });
+
+    it.skipIf(process.getuid?.() === 0)(
+      "says that it may not write to the database's folder, not what SQLite calls it",
+      async () => {
+        for (const suffix of ["-wal", "-shm"]) rmSync(`${DATABASE}${suffix}`, { force: true });
+        chmodSync(dirname(DATABASE), 0o500);
+        try {
+          const answers = [await answerOf("holds list", []), await answerOf("db status", [])];
+
+          for (const { error } of answers) {
+            expect(error).toMatchObject({ code: "db.deployment-unsupported" });
+            expect(error?.message).toContain(DATABASE);
+          }
+        } finally {
+          chmodSync(dirname(DATABASE), 0o700);
+        }
+      },
+    );
 
     it.each(starting)(
       "%s answers on a current file as it does elsewhere",
