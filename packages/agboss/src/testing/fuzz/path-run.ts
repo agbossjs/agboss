@@ -1,5 +1,6 @@
 import type { ExecutionOutput } from "../../app/types.js";
 import type { Class, ServiceEntry } from "../../components/injection.js";
+import type { ProfileSelection } from "../../config/profile-names.js";
 import type { TenantValues } from "../../flow/context/context-values.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
 import type { WorkflowStartDeclaration } from "../../flow/decorators/declaration.js";
@@ -31,6 +32,7 @@ export interface PathRunSetup {
   readonly services?: readonly ServiceEntry[] | undefined;
   readonly tenant?: (TenantValues & Readonly<Record<string, unknown>>) | undefined;
   readonly execution?: Readonly<Record<string, unknown>> | undefined;
+  readonly profile?: ProfileSelection | undefined;
 }
 
 /** How the path ended: its output, or what `execute` rejected with; and what the ledger saw. */
@@ -75,6 +77,7 @@ export async function runPath(setup: PathRunSetup): Promise<PathRunOutcome> {
       services: setup.services,
       tenant: setup.tenant,
       execution: setup.execution,
+      profile: setup.profile,
     },
     {
       onCreate: (instance) => {

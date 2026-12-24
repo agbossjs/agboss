@@ -1551,7 +1551,9 @@ proved directly, beside the tests. When the target is a file and its tests make 
 proved it, the application is loaded in a process of its own and the workflow is proved directly, on the same envelope and exit codes;
 `test.missing` stays for every other component, and for a workflow without the flags.
 
-- On the `test` profile, with the models scripted. **Every store the application lists is replaced by the in-memory one before anything
+- On the `test` profile, or the one `--profile <list>` names (`test,strict` layers both), with the models scripted; `result.profile` says which. A
+  suite chooses its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
+  directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is a usage error. **Every store the application lists is replaced by the in-memory one before anything
   is constructed**: its `storage`, and each provider that implements an infrastructure contract. (`testWith` keeps the listed ones, since
   a test chooses them.) A component that injects a store by its own class, or a child with `ChildPlacement.IsolatedWorker`, is refused
   before the start, by name.

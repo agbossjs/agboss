@@ -1,4 +1,5 @@
 import type { Class } from "../components/injection.js";
+import type { ProfileSelection } from "../config/profile-names.js";
 import { verifyWorkflowRecovery } from "./chaos/workflow-recovery.js";
 import { defined } from "./defined.js";
 import { assertDetached, detachedApplicationOf } from "./detached-application.js";
@@ -8,7 +9,7 @@ import { fuzzWorkflowPaths } from "./fuzz/fuzz-workflow-paths.js";
 
 /**
  * The `$0` proofs of a workflow that has no test yet (#1625): `agboss test <workflow> --fuzz | --chaos` runs them on the
- * loaded application, with no test runner. As in a test: the `test` profile, models scripted, `fetch` and `node:http(s)`
+ * loaded application, with no test runner. As in a test: the `test` profile unless another is given, models scripted, `fetch` and `node:http(s)`
  * blocked. Unlike in a test, no store the application lists is used, whatever names it: `detached-application.ts`. Loaded by the CLI alone, on the call (`@agboss/core/internal`'s `workflowProofs`).
  */
 
@@ -29,8 +30,9 @@ export interface WorkflowFuzzRun extends FuzzSummary {
 export async function workflowClassOf(
   application: Class,
   named: WorkflowNamed,
+  profile?: ProfileSelection,
 ): Promise<Class | undefined> {
-  const { assembled } = await TestEnvironment.of(detachedApplicationOf(application));
+  const { assembled } = await TestEnvironment.of(detachedApplicationOf(application), { profile });
   const found = assembled.workflows
     .map((one) => one.graph)
     .filter((graph) => graph.type.name === named.className);
@@ -40,15 +42,20 @@ export async function workflowClassOf(
 /** Every workflow the application runs, the child workflows it launches too. */
 export async function workflowsOf(
   application: Class,
+  profile?: ProfileSelection,
 ): Promise<readonly { readonly name: string; readonly type: Class }[]> {
-  const { assembled } = await TestEnvironment.of(detachedApplicationOf(application));
+  const { assembled } = await TestEnvironment.of(detachedApplicationOf(application), { profile });
   return assembled.workflows.map(({ graph }) => ({ name: graph.workflow, type: graph.type }));
 }
 
 /** The application without its stores, refused when one of them cannot be replaced; nothing is constructed yet. */
-async function detached(application: Class, workflow: Class): Promise<Class> {
+async function detached(
+  application: Class,
+  workflow: Class,
+  profile: ProfileSelection | undefined,
+): Promise<Class> {
   const own = detachedApplicationOf(application);
-  assertDetached((await TestEnvironment.of(own, { only: [workflow] })).assembled);
+  assertDetached((await TestEnvironment.of(own, { only: [workflow], profile })).assembled);
   return own;
 }
 
@@ -57,8 +64,10 @@ export async function fuzzWorkflow(
   application: Class,
   workflow: Class,
   seed?: number,
+  profile?: ProfileSelection,
 ): Promise<WorkflowFuzzRun> {
-  const report = await fuzzWorkflowPaths(await detached(application, workflow), {
+  const report = await fuzzWorkflowPaths(await detached(application, workflow, profile), {
+    profile,
     workflows: [workflow],
     throwOnViolation: false,
     ...(seed === undefined ? {} : { seed }),
@@ -68,8 +77,13 @@ export async function fuzzWorkflow(
 }
 
 /** Every start of one workflow verified: its violations are in the summaries, never thrown. */
-export const recoverWorkflow: typeof verifyWorkflowRecovery = async (application, workflow, seed) =>
-  verifyWorkflowRecovery(await detached(application, workflow), workflow, seed);
+export const recoverWorkflow: typeof verifyWorkflowRecovery = async (
+  application,
+  workflow,
+  seed,
+  profile,
+) =>
+  verifyWorkflowRecovery(await detached(application, workflow, profile), workflow, seed, profile);
 
 /** What the module gives the CLI. */
 export interface WorkflowProofs {

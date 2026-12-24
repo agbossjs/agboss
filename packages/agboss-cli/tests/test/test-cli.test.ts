@@ -318,6 +318,69 @@ describe("AC5: --fuzz and --chaos when the tests that ran make no proof", () => 
     expect(run.stderr).not.toContain("a.test.ts");
   }, 120_000);
 
+  describe("AC5: --profile", () => {
+    /** `tested` with a profile that lets the paying workflow take no step. */
+    function limited(test: string): string {
+      const root = tested(test);
+      writeFiles(root, {
+        "config/tight.config.yaml":
+          "workflows:\n  pay-workflow:\n    executionLimits:\n      maxSteps: 0\n",
+      });
+      return root;
+    }
+    const PROOFS = ["pay-workflow", "--fuzz", "--chaos", "--json"];
+    const resultOf = ({ stdout }: AgbossCall) =>
+      (JSON.parse(stdout) as { readonly result: { readonly profile?: string } }).result;
+
+    it("AC5: both proofs run on the profile named, else on test, and the result says which", async () => {
+      const root = limited(COVERS);
+
+      const usual = await agboss(["test", ...PROOFS], root);
+      const tight = await agboss(["test", ...PROOFS, "--profile", "tight"], root);
+
+      expect([usual.code, tight.code], usual.stderr + tight.stderr).toEqual([0, 7]);
+      expect([resultOf(usual).profile, resultOf(tight).profile]).toEqual(["test", "tight"]);
+      expect(JSON.parse(tight.stdout)).toMatchObject({
+        result: {
+          fuzz: { runs: [{ violations: [{ code: "fuzz.unexpected-runtime-error" }] }] },
+          failures: [{ test: "pay-workflow --chaos" }],
+        },
+      });
+    }, 120_000);
+
+    it("AC5: a suite chooses its own profile, so its proof does not answer for the one named", async () => {
+      const root = limited(PROVES("fuzz", "pay-workflow", "look-workflow", "break-workflow"));
+
+      const named = await agboss(
+        ["test", "pay-workflow", "--fuzz", "--profile", "tight", "--json"],
+        root,
+      );
+      const file = await agboss(
+        ["test", "tests/pay.test.ts", "--fuzz", "--profile", "tight", "--json"],
+        root,
+      );
+
+      expect(named.code, named.stderr).toBe(7);
+      expect(provedBy(named)).toEqual(["by the suite", "pay-workflow"]);
+      expect(toldBy(file).error?.code).toBe("test.unproven");
+    }, 120_000);
+
+    it("AC5: an unknown profile is the error of every other command; one with no proof to run is a usage error", async () => {
+      const root = limited(COVERS);
+
+      const unknown = await agboss(["test", ...PROOFS, "--profile", "ghost"], root);
+      const inspected = await agboss(
+        ["inspect", "pay-workflow", "--profile", "ghost", "--json"],
+        root,
+      );
+      const bare = await agboss(["test", "pay-workflow", "--profile", "tight", "--json"], root);
+
+      expect(toldBy(unknown).error).toMatchObject({ code: "profile.invalid", exitCode: 3 });
+      expect(toldBy(inspected).error).toMatchObject({ code: "profile.invalid", exitCode: 3 });
+      expect(toldBy(bare).error).toMatchObject({ code: "usage.option-value", exitCode: 2 });
+    }, 120_000);
+  });
+
   it("AC5: a proof that holds does not hide a failing test", async () => {
     const run = await agboss(
       ["test", "pay-workflow", "--fuzz", "--json"],

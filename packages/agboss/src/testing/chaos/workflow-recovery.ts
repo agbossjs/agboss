@@ -1,4 +1,5 @@
 import type { Class } from "../../components/injection.js";
+import type { ProfileSelection } from "../../config/profile-names.js";
 import type { WorkflowStartDeclaration } from "../../flow/decorators/declaration.js";
 import type { RuntimeGraph, RuntimeNode } from "../../flow/runtime/graph-model.js";
 import { defined } from "../defined.js";
@@ -57,20 +58,26 @@ function scriptModels(
         mockModel(node.component).respondWith(() => answerOf(graph, node, seed));
 }
 
+/** What the starts of one workflow are verified with. */
+interface Verifying {
+  readonly application: Class;
+  readonly graph: RuntimeGraph;
+  readonly graphs: readonly RuntimeGraph[];
+  readonly seed: number;
+  readonly profile: ProfileSelection | undefined;
+}
+
 /** Verifies one start; a violation is in its summary, anything else the run failed with is thrown as it is. */
 async function verifyStart(
-  application: Class,
-  graph: RuntimeGraph,
-  graphs: readonly RuntimeGraph[],
+  { application, graph, graphs, seed, profile }: Verifying,
   startId: string,
-  seed: number,
 ): Promise<WorkflowRecoveryRun> {
   const node = defined(graph.nodes.get(startId));
   const { input } = (node.declaration as WorkflowStartDeclaration).options;
   const place = { workflow: graph.workflow, start: startId, seed };
   try {
     const report = await verifyCrashRecovery(application, {
-      testOptions: { only: [graph.type] },
+      testOptions: { only: [graph.type], profile },
       // a start that reaches no seam is fine while another one does: the workflow is judged below
       allowZeroSeams: true,
       setup: (context) => {
@@ -99,14 +106,15 @@ export async function verifyWorkflowRecovery(
   application: Class,
   workflow: Class,
   givenSeed?: number,
+  profile?: ProfileSelection,
 ): Promise<readonly WorkflowRecoveryRun[]> {
   const seed = fuzzSeedOf(givenSeed);
-  const environment = await TestEnvironment.of(application, { only: [workflow] });
+  const environment = await TestEnvironment.of(application, { only: [workflow], profile });
   const graphs = environment.assembled.workflows.map((one) => one.graph);
   const graph = defined(graphs.find((one) => one.type === workflow));
   const runs: WorkflowRecoveryRun[] = [];
-  for (const start of graph.starts)
-    runs.push(await verifyStart(application, graph, graphs, start, seed));
+  const verifying = { application, graph, graphs, seed, profile };
+  for (const start of graph.starts) runs.push(await verifyStart(verifying, start));
   if (!isUnverified(runs)) return runs;
   const none = new CrashRecoveryViolationError({
     code: "chaos.no-idempotency-seams",

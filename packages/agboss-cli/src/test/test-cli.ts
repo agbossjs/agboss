@@ -1,17 +1,11 @@
 import { applicationPathOf } from "../cli/application-path.js";
 import type { CommandContext, CommandHandler } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
-import { proofJobOf, runJob, UNMOCKED, type ProofPlace } from "./direct-proofs.js";
+import { proofJobOf, runJob, UNMOCKED, type ProofJob, type ProofPlace } from "./direct-proofs.js";
 import { testEnvOf, testOptionsOf, type TestOptions } from "./options.js";
 import { linesOf, type Proved } from "./prove.js";
 import { runVitest } from "./run-vitest.js";
-import {
-  missingOf,
-  summariesOf,
-  violationCountOf,
-  type Asked,
-  type Summaries,
-} from "./summaries.js";
+import { missingOf, summariesOf, violationCountOf, type Summaries } from "./summaries.js";
 import { projectRootOf, resolveTargets, type ResolvedTargets } from "./targets.js";
 import { reportOf, type TestReport } from "./vitest-json.js";
 
@@ -73,8 +67,13 @@ const foundOf = ({ fuzz, chaos }: TestOptions, suites: Summaries, proved: Proved
   chaos: chaos ? [...suites.chaos, ...proved.chaos] : [],
 });
 
-/** The envelope's `fuzz` and `chaos`: each only when its flag is given. */
-const proofResultOf = ({ fuzz, chaos, seed }: TestOptions, found: Summaries): object => ({
+/** The envelope's `fuzz` and `chaos`, each only when its flag is given, and the profile the direct proofs of `job` ran on. */
+const proofResultOf = (
+  { fuzz, chaos, seed, profile = "test" }: TestOptions,
+  found: Summaries,
+  job: ProofJob | undefined,
+): object => ({
+  ...(job === undefined ? {} : { profile }),
   ...(fuzz ? { fuzz: { ...(seed === undefined ? {} : { seed }), runs: found.fuzz } } : {}),
   ...(chaos ? { chaos: { runs: found.chaos } } : {}),
 });
@@ -83,8 +82,10 @@ const proofResultOf = ({ fuzz, chaos, seed }: TestOptions, found: Summaries): ob
  * The flags nothing answered: no run, and no failure that says why. Every workflow asked for was proved by a suite or
  * directly (`proofJobOf`), so there was none: the target is a file.
  */
-function unansweredOf(asked: Asked, found: Summaries, { failures }: Proved): readonly string[] {
-  const missing = missingOf(asked, found);
+function unansweredOf(asked: TestOptions, found: Summaries, proved: Proved): readonly string[] {
+  const { failures } = proved;
+  // a suite chooses its own profile: it does not answer for one named here
+  const missing = missingOf(asked, asked.profile === undefined ? found : proved);
   const isTold = (flag: string): boolean => failures.some((one) => one.test.endsWith(` ${flag}`));
   return [...(missing.fuzz ? ["--fuzz"] : []), ...(missing.chaos ? ["--chaos"] : [])].filter(
     (flag) => !isTold(flag),
@@ -172,7 +173,7 @@ export const handle: CommandHandler = async (context) => {
     result: {
       ...report,
       ...(vcr === undefined ? {} : { vcr }),
-      ...proofResultOf(options, found),
+      ...proofResultOf(options, found, job),
       targets: context.positionals,
     },
     warnings: job?.chaos === true ? [UNMOCKED] : [],

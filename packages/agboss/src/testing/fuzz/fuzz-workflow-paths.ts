@@ -1,5 +1,6 @@
 import type { ApplicationClass } from "../../application/types.js";
 import type { Class, ServiceEntry } from "../../components/injection.js";
+import type { ProfileSelection } from "../../config/profile-names.js";
 import type { TenantValues } from "../../flow/context/context-values.js";
 import { edgeKey } from "../../flow/analyse/flow-graph.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
@@ -51,6 +52,8 @@ export interface FuzzWorkflowPathsOptions extends FuzzDtoOptions {
   readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
   /** The execution-context values every path runs with (as `testWith`'s). */
   readonly execution?: Readonly<Record<string, unknown>>;
+  /** The profiles layered on the application (as `testWith`'s); default `test`. */
+  readonly profile?: ProfileSelection | undefined;
   /**
    * Whether an edge no path took is a violation: default `true`, `false` when `realComponents` are
    * given — an explicit `true` enforces it with them too. The report lists the uncovered edges either way.
@@ -142,7 +145,7 @@ export async function fuzzWorkflowPaths<TApplication extends Class>(
   const maxLoopVisits = countOption("maxLoopVisits", options.maxLoopVisits, 1);
   const real = new Set(options.realComponents ?? []);
   const isCoverageRequired = options.requireFullEdgeCoverage ?? real.size === 0;
-  const assembled = (await TestEnvironment.of(application)).assembled;
+  const assembled = (await TestEnvironment.of(application, { profile: options.profile })).assembled;
   const graphs = graphsOf(
     assembled.workflows.map((workflow) => workflow.graph),
     options.workflows,
