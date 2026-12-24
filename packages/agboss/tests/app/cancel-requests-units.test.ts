@@ -16,6 +16,7 @@ import {
   isEndedAtTakeover,
   writeCancelRequest,
 } from "../../src/app/cancel-requests.js";
+import { InterruptKind } from "../../src/app/interrupt-requests.js";
 import { cancelWatchOf, watchedBy } from "../../src/app/cancel-watch.js";
 import { remoteCancel } from "../../src/app/cancel-remote.js";
 import { WITHOUT_RECOVERY_KEY } from "../../src/app/tree-ends.js";
@@ -355,6 +356,31 @@ describe("#1356: the sweep of a root with a request", () => {
     turns.byIds.mockResolvedValue([{ status: "running" }]);
     expect(await take.isOver()).toBe(false);
     expect(lease.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stop goes on without the origin of a checkpoint that cannot be read; a cancel, whose undo needs it, rejects", async () => {
+    const damaged = new Error("the checkpoint row is damaged");
+    const { parts, trees, lease } = partsOf({ keys: [CANCEL_REQUEST_KEY] });
+    trees.findByIdInTree.mockImplementation((_tree, key) =>
+      Promise.resolve(key === CANCEL_REQUEST_KEY ? { key, kind: InterruptKind.Stop } : undefined),
+    );
+    ended.end.mockResolvedValueOnce({ error: new Error("stopped"), isEnded: true });
+    origins.read.mockImplementationOnce(() => {
+      throw damaged;
+    });
+
+    expect(await endIfCancelled(parts, swept)).toBe(true);
+    expect(ended.end).toHaveBeenCalledTimes(1);
+    expect(ended.end.mock.calls[0]?.[1]).toBe(swept);
+    expect(lease.release).toHaveBeenCalledTimes(1);
+
+    const cancelled = partsOf({ keys: [CANCEL_REQUEST_KEY] });
+    origins.read.mockImplementationOnce(() => {
+      throw damaged;
+    });
+    await expect(endIfCancelled(cancelled.parts, swept)).rejects.toBe(damaged);
+    expect(ended.end).toHaveBeenCalledTimes(1);
+    expect(cancelled.lease.release).toHaveBeenCalledTimes(1);
   });
 
   it("it had a request even when its lease was not free: a holder ends it", async () => {
