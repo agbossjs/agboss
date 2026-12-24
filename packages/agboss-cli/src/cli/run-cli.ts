@@ -1,9 +1,15 @@
 import { DAY2_HANDLERS } from "./day2-handlers.js";
 import { COMMANDS, commandName, type CommandSpec } from "./commands.js";
-import type { CliIo, CommandContext, CommandHandler, CommandOutcome } from "./context.js";
+import type {
+  CliIo,
+  CommandContext,
+  CommandHandler,
+  CommandOutcome,
+  WarnPlace,
+} from "./context.js";
 import { envelopeOf, envelopeText, failedEnvelope } from "./envelope.js";
 import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
-import { debugTextOf, errorTextOf, lineTextOf } from "./text-output.js";
+import { debugTextOf, errorTextOf, lineTextOf, warnTextOf } from "./text-output.js";
 import { closestName } from "./did-you-mean.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
@@ -162,8 +168,8 @@ function contextOf(
     say: (line: string) => {
       if (!(call.quiet && call.json)) human.write(`${lineTextOf(call.command, line)}\n`);
     },
-    warn: (line: string) => {
-      if (!call.quiet) call.io.stderr.write(`${lineTextOf(call.command, line)}\n`);
+    warn: (line: string, place?: WarnPlace) => {
+      if (!call.quiet) call.io.stderr.write(warnTextOf(call.command, line, place));
     },
   };
 }

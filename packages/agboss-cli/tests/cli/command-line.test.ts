@@ -1,9 +1,10 @@
 /** #1626: a command line for a person or an agent is built from words, and a shell reads back exactly those words. */
 import { execFileSync } from "node:child_process";
+import { stripVTControlCharacters } from "node:util";
 import { describe, expect, it } from "vitest";
 import { blank, commandLineOf, optionOf } from "../../src/cli/command-line.js";
 import { jsonText, printableLine } from "../../src/cli/printable.js";
-import { errorTextOf, lineTextOf } from "../../src/cli/text-output.js";
+import { errorTextOf, lineTextOf, warnTextOf } from "../../src/cli/text-output.js";
 import { NASTY, wordsOf } from "./shell-words.js";
 
 describe("#1626 commandLineOf", () => {
@@ -71,9 +72,14 @@ describe("#1626 text and JSON on a terminal", () => {
     expect(lineTextOf("holds", HOSTILE)).toBe(shown);
   });
 
-  it("another command keeps its line feeds; chat and run write their own styling", () => {
+  it("another command keeps its line feeds", () => {
     expect(lineTextOf("eval", "\na\u001bb")).toBe("\na\\u{1b}b");
-    for (const command of ["chat", "run"]) expect(lineTextOf(command, HOSTILE)).toBe(HOSTILE);
+  });
+
+  it("a note in the middle of a stream is one dim line of its own, whatever it names", () => {
+    expect(stripVTControlCharacters(warnTextOf("run", "tool a\u009b1m\nb", "mid-text"))).toBe(
+      "\ntool a\\u{9b}1m\\u{a}b\n",
+    );
   });
 
   it("an error is one line, for every command", () => {

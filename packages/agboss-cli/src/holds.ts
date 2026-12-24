@@ -1,4 +1,4 @@
-import { HeldChangeOutcome, HoldReason } from "@agboss/core";
+import { HeldChangeOutcome, HoldReason, type HeldSelection } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
 import { commandLineOf, type CommandPart } from "./cli/command-line.js";
 import { loadCliApplication } from "./cli/cli-application.js";
@@ -52,8 +52,8 @@ function reasonOf(context: CommandContext): HoldReason | undefined {
   return reason;
 }
 
-/** The selection the options say: tenant or all tenants, execution, thread, reason, build. */
-function selectionOf(context: CommandContext) {
+/** The scope the options say: a tenant, or every tenant; a thread is one tenant's. */
+function scopeOf(context: CommandContext) {
   const tenant = tenantOptionOf(COMMAND, textOption(context.values, "tenant"));
   const isAll = flagOption(context.values, "all-tenants");
   if (tenant !== undefined && isAll)
@@ -68,22 +68,23 @@ function selectionOf(context: CommandContext) {
       "usage.option-value",
       "name --thread within one tenant (--tenant <id>), not with --all-tenants",
     );
+  return isAll ? { allTenants: true as const } : tenant === undefined ? {} : { tenantId: tenant };
+}
+
+/** The selection the options say: tenant or all tenants, execution, thread, reason, build. */
+function selectionOf(context: CommandContext) {
+  const scope = scopeOf(context);
   const reason = reasonOf(context);
-  const text = (name: string): Readonly<Record<string, string>> => {
-    const value = textOption(context.values, name);
-    return value === undefined ? {} : { [name]: value };
-  };
+  const executionId = textOption(context.values, "execution");
+  const threadId = textOption(context.values, "thread");
+  const heldByBuildId = textOption(context.values, "build");
   return {
-    ...(isAll ? { allTenants: true as const } : tenant === undefined ? {} : { tenantId: tenant }),
-    ...(textOption(context.values, "execution") === undefined
-      ? {}
-      : { executionId: textOption(context.values, "execution") }),
-    ...text("thread"),
+    ...scope,
+    ...(executionId === undefined ? {} : { executionId }),
+    ...(threadId === undefined ? {} : { threadId }),
     ...(reason === undefined ? {} : { reason }),
-    ...(textOption(context.values, "build") === undefined
-      ? {}
-      : { heldByBuildId: textOption(context.values, "build") }),
-  };
+    ...(heldByBuildId === undefined ? {} : { heldByBuildId }),
+  } satisfies HeldSelection;
 }
 
 /** A change is a dry run, or confirmed (`--yes`); never an unconfirmed one where nobody can answer. */

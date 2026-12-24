@@ -38,6 +38,9 @@ export type OptionValues = Readonly<
   Record<string, string | boolean | readonly string[] | undefined>
 >;
 
+/** Where a diagnostic goes: `mid-text` begins a dim line of its own, the terminal being anywhere in a streamed text. */
+export type WarnPlace = "mid-text";
+
 /** What a command handler gets. */
 export interface CommandContext {
   readonly command: string;
@@ -48,7 +51,7 @@ export interface CommandContext {
   /** Human output: stdout, or stderr under `--json` (stdout then carries only the envelope). */
   readonly say: (line: string) => void;
   /** Diagnostics: always stderr. */
-  readonly warn: (line: string) => void;
+  readonly warn: (line: string, place?: WarnPlace) => void;
 }
 
 /** What a command reports; the CLI wraps it into the JSON envelope. */

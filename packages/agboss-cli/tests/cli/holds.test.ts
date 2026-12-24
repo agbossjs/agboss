@@ -6,7 +6,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { ExecutionLeaseRepository, HoldReason } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
 import { SqliteCheckoutApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.js";
@@ -248,5 +248,60 @@ describe("#1552 AC3: agboss holds list groups", () => {
     );
     expect(run.stdout).toContain("recommended: restore the piiSecret / piiPreviousSecrets keyring");
     expect(run.stdout).toContain("g-1");
+  });
+});
+
+describe("#1626: agboss holds --thread", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "agboss-holds-thread-"));
+  const env = { ...ENV, AGBOSS_SQLITE_TEST_PATH: join(cwd, "app.db") };
+  const result = async (...argv: readonly string[]): Promise<unknown> =>
+    envelope(await agboss(["holds", ...argv, ...BASE, "--json"], cwd, env)).result;
+  const heldIn = async (...scope: readonly string[]): Promise<readonly string[]> =>
+    ((await result("list", ...scope)) as Listed).items.map((one) => one.executionId);
+
+  beforeAll(async () => {
+    const app = await createAppWith(SqliteCheckoutApplication, { processEnv: env });
+    try {
+      for (const tenantId of ["default", "acme"])
+        await app
+          .resolve(ExecutionLeaseRepository)
+          .raiseFrameworkHold(
+            { tenantId, rootExecutionId: `run-${tenantId}` },
+            { reason: HoldReason.CheckpointUnreadable },
+          );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    ["the default tenant", [], "run-default"],
+    ["a named tenant", ["--tenant", "acme"], "run-acme"],
+  ])(
+    "list, lift and cancel of a thread of %s reach no other thread's held execution",
+    async (_whose, scope, other) => {
+      const thread = [...scope, "--thread", "another-thread"];
+
+      expect(await heldIn(...thread)).toEqual([]);
+      for (const change of ["lift", "cancel"])
+        expect(await result(change, ...thread, "--yes"), change).toMatchObject({
+          matched: 0,
+          changed: 0,
+        });
+
+      expect(await heldIn(...scope)).toEqual([other]);
+    },
+  );
+
+  it("a thread is one tenant's: list, lift and cancel refuse it with --all-tenants, and change nothing", async () => {
+    for (const verb of [["list"], ["lift", "--yes"], ["cancel", "--yes"]]) {
+      const argv = ["holds", ...verb, "--thread", "t-1", "--all-tenants", ...BASE, "--json"];
+      const refused = await agboss(argv, cwd, env);
+
+      expect(refused.code, verb.join(" ")).toBe(2);
+      expect(envelope(refused)).toMatchObject({ error: { code: "usage.option-value" } });
+    }
+
+    expect([...(await heldIn("--all-tenants"))].sort()).toEqual(["run-acme", "run-default"]);
   });
 });

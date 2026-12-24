@@ -63,9 +63,8 @@ export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "where the project's evaluation stands, at $0: the CLI, core and skills versions, whether the application checks, each suite (cases, whether its baseline is there and fresh), what waits for a signature, the drafts, the derived cache and the exact next command (--json: agboss.eval-status)",
     usage:
-      "agboss eval status [--profile <name>] [--baseline-dir <dir>] [--trigger local] [--json] [--application <path>]",
+      "agboss eval status [--profile <name>] [--baseline-dir <dir>] [--json] [--application <path>]",
     options: [
-      TRIGGER_LOCAL,
       text(
         "baseline-dir",
         "<dir>",
