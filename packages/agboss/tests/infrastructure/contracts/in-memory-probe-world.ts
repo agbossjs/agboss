@@ -14,6 +14,7 @@ import { InMemoryFencedEffectRepository } from "../../../src/infrastructure/in-m
 import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
 import { InMemoryOutboundCallRepository } from "../../../src/infrastructure/in-memory-outbound-call.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/in-memory-paused-execution.repository.js";
+import { InMemoryReflectionRollupRepository } from "../../../src/infrastructure/in-memory-reflection-rollup.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { InMemoryMeshRequestRepository } from "../../../src/infrastructure/mesh-request.repository.js";
 import type { ErasureContractTarget } from "../../../src/testing/contracts/index.js";
@@ -38,6 +39,7 @@ export const inMemoryProbeTarget = (): ErasureContractTarget => ({
         executionHistory: new InMemoryExecutionHistoryRepository(database),
         childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
         rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+        reflectionRollups: new InMemoryReflectionRollupRepository(database),
         executionStreams: new InMemoryExecutionStreamRepository(database),
         fencedEffects: new InMemoryFencedEffectRepository(storeClock, database, leases),
         outboundCalls: new InMemoryOutboundCallRepository(storeClock, database, leases),

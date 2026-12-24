@@ -33,6 +33,7 @@ const STORE_NAMES = [
   "executionHistory",
   "childQueue",
   "rootQueue",
+  "reflectionRollups",
   "executionStreams",
   "fencedEffects",
   "outboundCalls",
