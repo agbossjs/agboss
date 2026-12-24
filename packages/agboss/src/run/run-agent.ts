@@ -1,7 +1,7 @@
 import { newRunId } from "./new-run-id.js";
 import { usd } from "../units/index.js";
 import { systemClock } from "../infrastructure/clock.js";
-import type { UsageRecord } from "../finops/usage.js";
+import { totalCost, type UsageRecord } from "../finops/usage.js";
 import { executionGraphOf } from "../flow/runtime/build.js";
 import { turnTaskOf } from "./stateless-task.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
@@ -19,6 +19,7 @@ import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import { streamConfig } from "./stream-config.js";
 import { finishRun } from "./finish.js";
 import { failedOnThread, openedRecord, type RunWriter } from "./append-on-thread.js";
+import { keptAsSpent } from "./queued-turn.js";
 import { openThread } from "./thread.js";
 import { memoryBeforeRun } from "./compact-before-run.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
@@ -128,35 +129,43 @@ async function runOnce<TName extends string>(
   const site = { executionId: runId, threadId: requested, start, contexts };
   const budgets = opened ?? (await openExecutionBudgets(deps, { ...options, ...site }));
   const { threadId } = known ?? (await openThread(deps, tenantId, undefined));
-  const spent: UsageRecord[] = [];
+  const queued = options.queuedTurn;
+  const earlier = queued?.earlier ?? [];
+  const spent: UsageRecord[] = [...earlier];
   const base = turnBaseOf(
     deps,
     { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
     options,
   );
   const writer: RunWriter = { ...options, runId, isNewThread: known === undefined };
-  let turnId: string | undefined = options.queuedTurn;
+  let turnId = queued?.id;
   let config: ReturnType<typeof streamConfig> | undefined;
   try {
     config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
     const record = recorder(budgets.meter, spent);
     const { budgetUsd, budgetTokensLeft } = budgetLeftOf(budgets.meter);
-    const thread = { tenantId, threadId, isNewThread: known === undefined, record };
+    // before the first checkpoint only the record can hold what a queued root spent (#1609)
+    const pass = { executionId: runId, tenantId, spent, signal: options.signal };
+    const recordBefore = queued === undefined ? record : keptAsSpent(deps, queued.id, pass, record);
+    const isNewThread = known === undefined;
+    const thread = { tenantId, threadId, isNewThread, record: recordBefore };
     const inFrame = inStartFrame(deps, { ...options, ...site, threadId });
-    const before = { ...thread, budgetUsd, budgetTokensLeft, callbacks: config.callbacks, inFrame };
+    const left = { budgetUsd: budgetUsd - totalCost(earlier), budgetTokensLeft };
+    const before = { ...thread, ...left, callbacks: config.callbacks, inFrame };
     // the compactions due run before the thread is read: a CompactionError fails it here (S132)
     const read = await memoryBeforeRun(deps, before);
     // the record is `running` while the tree moves: what recovery continues (#265 S30)
     const running = { ...base, ...runningOutcome([], usd(0)) };
     turnId = await openedRecord(deps, running, writer, turnId);
     const graph = executionGraphOf(deps, { budgets: budgets.meter });
-    const memory = { history: read.history, memory: read.memory, usage: [...read.usage] };
+    const usage = [...earlier, ...read.usage];
+    const memory = { history: read.history, memory: read.memory, usage };
     const kept = { budgetUsd, budgets: budgets.records, ...memory, runId };
     // no application key: the execution's own, kept in its checkpoint for every instance (#334)
     const piiKey = deps.pii?.isInstanceKey === true ? newPiiKey() : null;
     const startedAt = startedAtOf(deps);
     const initial = { start, startInput: input, contexts, piiKey, startedAt, ...kept };
-    const state = await drainRun(await graph.stream(initial, config), record, read.usage);
+    const state = await drainRun(await graph.stream(initial, config), record, usage);
     const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);

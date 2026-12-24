@@ -22,6 +22,8 @@ export function rootQueueShard() {
       "src/app/root-queue-payload.ts",
       "src/app/root-moves.ts",
       "src/app/run-queued-root.ts",
+      // #1609: what a root spent before its first checkpoint, told to its record
+      "src/run/queued-turn.ts",
       "src/app/cancel-queued.ts",
       "src/app/cancel-queued-record.ts",
       "src/app/known-thread.ts",

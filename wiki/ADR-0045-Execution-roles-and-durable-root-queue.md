@@ -139,8 +139,19 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    next try, by a strict read: a mark that cannot be read is unknown, never "not cancelled".
 
    **`onExecutionStart` is told at least once.** It is told after the record's move and before the first checkpoint, so a root
-   begun again tells it again under the same `executionId`: whoever counts executions deduplicates by it. A memory compaction
-   that is due runs before the first checkpoint too, and is paid for again.
+   begun again tells it again under the same `executionId`: whoever counts executions deduplicates by it.
+
+   **What a root spends before its first checkpoint is kept.** Only a memory compaction that is due runs there, and it is a model
+   call. Each payment is written to the budgets' ledger first and then, under the tree's lease, to the root's `running` record: the
+   whole amount so far, by a compare-and-set, so a repeated write counts nothing twice. The record is therefore told before the
+   row can go back, whoever puts it back — this worker, or the sweep after the worker died. The next try starts from the
+   record's amount (`memory:earlier-tries` in its costs) and does not write it to the ledger again: the budgets of the run, the
+   tenant and the application count every payment once. A stored summary is read by the next try, never paid for again.
+
+   *What remains.* A summary whose own write was not stored is made, and paid for, again; both payments are counted. The ledger, the
+   record and the queue row are three writes, not one: a worker that dies between the provider's answer and the ledger's write
+   leaves a payment nobody counted, and one that dies between the ledger and the record leaves it in the budgets only. An amount
+   that a live worker could not write is a warning with the amount (`root-queue.spend-not-recorded`).
 
    **A record left `queued`.** Whoever withdraws a row (a cancel, a stop, an erasure) ends the record after it. When it died in
    between, the sweep of a root worker ends the record (`cancelled`, or `failed` when the row says so): a `queued` record with no

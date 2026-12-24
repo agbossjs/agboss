@@ -5,11 +5,12 @@ import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
+import { totalCost } from "../finops/usage.js";
 import { runningOutcome, failedOutcome } from "../run/execute.js";
+import { queuedTurnFrom, type QueuedTurn } from "../run/queued-turn.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
 import { StatusTrigger } from "../turns/index.js";
-import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { knownCancelMark } from "./cancel-marks.js";
 import { endCancelled, type CancelParts } from "./cancel-requests.js";
@@ -93,7 +94,8 @@ async function failedStart(
 ): Promise<void> {
   const record = await rootRecordOf(parts.deps, state).catch(() => undefined);
   if (record === undefined) return;
-  const outcome = failedOutcome(error, []);
+  // what it spent before its first step stays in its record (#1609)
+  const outcome = { ...failedOutcome(error, []), costUsd: record.costUsd };
   await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Queued, outcome);
   await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Running, outcome);
 }
@@ -114,7 +116,7 @@ interface PreparedRoot {
   readonly state: TreeState;
   readonly contexts: ExecutionContextValues;
   readonly input: unknown;
-  readonly turnId: string;
+  readonly turn: QueuedTurn;
 }
 
 /** Whether `prepared` is the end of the row already (the payload cannot be run), not a run to make. */
@@ -175,7 +177,7 @@ async function preparedRoot(
   try {
     const root = { executionId, threadId, tenantId, ownerId, start: row.start, input };
     const turn = await ensuredQueuedRecord(deps, root);
-    return { state, contexts, input, turnId: turn.id };
+    return { state, contexts, input, turn: queuedTurnFrom(turn) };
   } catch (error) {
     // another owner's thread is never adopted (two owners raced one id): the root is refused
     if (!(error instanceof ExecutionError.ThreadOwnerMismatch)) throw error;
@@ -194,21 +196,16 @@ async function runUnderLease(
   lease: HeldExecutionLease,
 ): Promise<QueuedRootEnd | undefined> {
   const { deps } = parts;
-  const { state, contexts, input, turnId } = run;
+  const { state, contexts, input, turn } = run;
   const { executionId, threadId, ownerId } = row;
   const mark = () => knownCancelMark(parts.cancel.leases, treeOf(state));
   if ((await mark()) === undefined) return UNSTARTED;
-  const budgets = await openExecutionBudgets(deps, {
-    executionId,
-    threadId,
-    start: row.start,
-    ownerId,
-    contexts,
-  });
-  const running = runningOutcome([], usd(0));
+  const start = { executionId, threadId, start: row.start, ownerId, contexts };
+  const budgets = await openExecutionBudgets(deps, start, turn.earlier);
+  const running = runningOutcome([], totalCost(turn.earlier));
   const context = { trigger: StatusTrigger.Start };
   const moved = await deps.turns.completeIfStatus(
-    turnId,
+    turn.id,
     ExecutionRecordStatus.Queued,
     running,
     context,
@@ -222,7 +219,7 @@ async function runUnderLease(
   if (isMarked === undefined) return UNSTARTED;
   if (isMarked) return endedByMark(parts, state, lease);
   const begun = { start: row.start, input, threadId };
-  const options = { ownerId, executionId, contexts, queuedTurn: turnId };
+  const options = { ownerId, executionId, contexts, queuedTurn: turn };
   const result = await parts.moves.first(
     state,
     { ownerId },
