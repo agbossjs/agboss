@@ -147,17 +147,19 @@ SQLite can leave a copy of a deleted row in the unused part of a page, also with
 of the file hold it. So an erasure ends with a rewrite of the file (`VACUUM`) and empties the write-ahead log. This holds for a tenant,
 an owner, a thread and an actor.
 
-- **What it costs.** About 0.6 s per 100 MB on a fast SSD (1 GB took 6.5 s), up to ten times that on a slow disk. Meanwhile every other
-  write to the file waits, and the process that rewrites does nothing else; reads of other processes go on. It needs free space of up to
+- **What it costs.** About 0.6 s per 100 MB on a fast SSD (1 GB took 6.5 s), up to ten times that on a slow disk. Meanwhile a
+  write of another process waits, for 20 s at most (then it fails with `StoreError.LockTimeout`), and the process that rewrites does nothing
+  else; reads of other processes go on. It needs free space of up to
   twice the file: once in the folder of the file, once in SQLite's folder for temporary files.
 - **How often.** Once for all the erasures before it, however many stores and processes use the file. The file remembers that it owes a
   rewrite, so when a process dies first, the next retention sweep of any instance does it. A sweep of a file that owes nothing rewrites nothing.
-- **The limit.** `SqliteDriver({ path, maxErasureRewrite: mb(512) })`: the largest file that is rewritten, `mb(256)` by default. Keep the
-  time it allows well below 30 s, the lease of an execution. `0` means never: then every erasure on SQLite ends as
+- **The limit.** `SqliteDriver({ path, maxErasureRewrite: mb(128) })`: the largest file that is rewritten, `mb(256)` by default. Allow no
+  more than your disk rewrites well within those 20 s. `0` means never: then every erasure on SQLite ends as
   `completed-with-residue`.
 - **When it cannot.** The file is larger than the limit, the disk is full, or another process holds the file. The erasure has done
   everything else. It ends as `completed-with-residue`, and a notice names the file and the reason. The next retention sweep tries again.
   A file above the limit you rewrite yourself, at a quiet time: `VACUUM`, then `PRAGMA wal_checkpoint(TRUNCATE)`; or raise the limit.
+  The file does not learn of a `VACUUM` by hand: once it is within the limit, a sweep rewrites it one more time.
 - **A `ttl` alone does not promise this.** What a retention sweep deletes because its time is up is gone for every query, but no rewrite follows,
   so bytes of it may stay in the file. An erasure removes them too, also when the rows were already deleted.
 - **What it does not reach.** Backups and copies of the file. The index file of a `SqliteFtsRagSource`: an erasure deletes its passages and
@@ -235,7 +237,7 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   The text can stay in that log until a later try empties it: every instance tries at each retention sweep and when it
   opens the file; only a reader that never ends its read keeps it there. A repeated request under a
   rotated key finds the unfinished job by either key's hash. After the request is `completed` no byte of the
-  file holds the id.
+  file holds the id in clear. Its sealed form goes from the file's unused space with the next retention sweep.
 - **Open pauses.** An actor that is the one assignee of an open pause could never be asked again: the request is refused
   before anything changes (`erasure.blocked-by-open-pauses`; `erase.blocked-by-open-pauses`, exit 4), the error's
   `pauseIds` naming them for `app.reassignPause`, unless `reassignOpenPausesTo` (`--reassign-open-pauses-to`) moves them

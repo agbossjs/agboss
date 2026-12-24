@@ -47,7 +47,8 @@ export interface SqliteDriverOptions {
   /**
    * The largest file that an erasure rewrites (`VACUUM`), 256 MB by default. SQLite can leave a copy of an erased row in the unused
    * part of a page; only a rewrite removes it. It takes about 0.6 s per 100 MB on a fast SSD and up to ten times that on a slow disk;
-   * meanwhile nobody else writes to the file and this process does nothing else, so keep it well below the 30 s of a lease. It needs
+   * meanwhile this process does nothing else, and another process's write waits, for 20 s at most: then it fails with
+   * `StoreError.LockTimeout`. So allow no more than your disk rewrites well within 20 s. It needs
    * free space of up to twice the file. An erasure on a larger file ends as `completed-with-residue` and names the file. `0`: never
    * rewrite, so every erasure on the file ends that way.
    */

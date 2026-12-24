@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { assertReadable, recordedRewrite } from "./sqlite-actor-anonymise.js";
 import { ENDED_ACTOR_JOBS } from "./sqlite-erasure-actors.js";
+import { oweRewrite } from "./sqlite-rewrite.js";
 import {
   ErasureKind,
   ErasureStatus,
@@ -201,6 +202,8 @@ export function finishedJob(database: DatabaseSync, job: ErasureJob, report: str
     .run(report, job.jobId, job.epoch);
   if (Number(changes) !== 1) return false;
   database.prepare("DELETE FROM agboss_erasure_blocks WHERE job_id = ?").run(job.jobId);
+  // the sealed actor id is wiped after the request's own rewrite, for a crash before this needs it: the next sweep rewrites once more
+  if (job.selector.kind === ErasureKind.Actor) oweRewrite(database);
   return true;
 }
 

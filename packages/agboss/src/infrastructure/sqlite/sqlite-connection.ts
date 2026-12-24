@@ -49,7 +49,7 @@ export { SQLITE_SCHEMA_VERSION } from "./sqlite-schema-version.js";
 const SqliteSettings = z.object({
   sqlitePath: z.string().min(1, "path is empty — a file path, or :memory: in tests"),
   maxErasureRewrite: z
-    .number("maxErasureRewrite is not a size — mb(512), or 0 for never")
+    .number("maxErasureRewrite is not a size — mb(256), or 0 for never")
     .nonnegative("maxErasureRewrite is below 0 — a size, or 0 for never")
     .default(DEFAULT_MAX_ERASURE_REWRITE),
 });

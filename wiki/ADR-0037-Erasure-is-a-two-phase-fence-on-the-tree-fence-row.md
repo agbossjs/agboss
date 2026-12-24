@@ -147,7 +147,8 @@ One operation, `app.eraseData` (`agboss erase <tenant|owner|thread|actor|status>
     (AES-256-GCM, `PiiKeyPurpose.ErasureJobSeal`, the previous key opening what it sealed), so a crash is
     finished by any instance and no pseudonym moves mid-rotation; the sealed id is wiped in the transaction
     that completes or calls off the job. A SQLite file is rewritten (`VACUUM`) before the request completes, since `secure_delete`
-    alone can leave a copy of a moved row in a page's unused part; where it is not, the request ends as `completed-with-residue`. After the old key is retired, an unrelated later request yields a fresh, unlinkable pseudonym
+    alone can leave a copy of a moved row in a page's unused part; where it is not, the request ends as `completed-with-residue`. The sealed id, wiped
+    after that, owes a rewrite of its own, which the next retention sweep makes. After the old key is retired, an unrelated later request yields a fresh, unlinkable pseudonym
     unless the dedicated `anonymisationSecret` is used.
   - **Open pauses.** An actor who is the sole assignee of an open `Pending` pause blocks anonymisation, fail
     closed: the blocking pause ids are returned for `reassignPause`, unless `reassignOpenPausesTo` is given.

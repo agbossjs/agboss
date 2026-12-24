@@ -128,6 +128,9 @@ export class FileRewrite {
     if (this.#failed !== undefined && now - this.#failed.at < LEFT_ALONE)
       return { problem: this.#failed.problem };
     try {
+      // `isWriteSql` does not name VACUUM, so the attempt opens no transaction around it: SQLite would refuse it there.
+      // `summaries` stores undeclared rowids of `terns`. SQLite promises to keep only declared ones; its VACUUM keeps the others too
+      // while the table has an index, and numbers a table without one anew. `erase-actor-privacy.test.ts` pins it for `terns`.
       database.exec("VACUUM");
       return { paid: owed };
     } catch (error) {
