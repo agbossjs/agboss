@@ -1,8 +1,9 @@
-import type { Class } from "../components/injection.js";
+import type { Class, ServiceEntry } from "../components/injection.js";
 import type { ProfileSelection } from "../config/profile-names.js";
-import { verifyWorkflowRecovery } from "./chaos/workflow-recovery.js";
+import { verifyWorkflowRecovery, type WorkflowRecoveryRun } from "./chaos/workflow-recovery.js";
 import { defined } from "./defined.js";
-import { assertDetached, detachedApplicationOf } from "./detached-application.js";
+import { detachedApplicationOf } from "./detached-application.js";
+import { detachedPartsOf } from "./detached-workflow.js";
 import { TestEnvironment } from "./environment.js";
 import { fuzzSummaryOf, type FuzzSummary } from "./fuzz/fuzz-summary.js";
 import { fuzzWorkflowPaths } from "./fuzz/fuzz-workflow-paths.js";
@@ -53,10 +54,14 @@ async function detached(
   application: Class,
   workflow: Class,
   profile: ProfileSelection | undefined,
-): Promise<Class> {
-  const own = detachedApplicationOf(application);
-  assertDetached((await TestEnvironment.of(own, { only: [workflow], profile })).assembled);
-  return own;
+): Promise<{ readonly application: Class; readonly services: readonly ServiceEntry[] }> {
+  const bare = detachedApplicationOf(application);
+  const { assembled } = await TestEnvironment.of(bare, { only: [workflow], profile });
+  const { storage, services } = detachedPartsOf(assembled);
+  return {
+    application: storage === undefined ? bare : detachedApplicationOf(application, storage),
+    services,
+  };
 }
 
 /** `fuzzWorkflowPaths` of one workflow: its violations are in the summary, never thrown. */
@@ -66,7 +71,9 @@ export async function fuzzWorkflow(
   seed?: number,
   profile?: ProfileSelection,
 ): Promise<WorkflowFuzzRun> {
-  const report = await fuzzWorkflowPaths(await detached(application, workflow, profile), {
+  const own = await detached(application, workflow, profile);
+  const report = await fuzzWorkflowPaths(own.application, {
+    services: own.services,
     profile,
     workflows: [workflow],
     throwOnViolation: false,
@@ -77,20 +84,25 @@ export async function fuzzWorkflow(
 }
 
 /** Every start of one workflow verified: its violations are in the summaries, never thrown. */
-export const recoverWorkflow: typeof verifyWorkflowRecovery = async (
-  application,
-  workflow,
-  seed,
-  profile,
-) =>
-  verifyWorkflowRecovery(await detached(application, workflow, profile), workflow, seed, profile);
+export async function recoverWorkflow(
+  application: Class,
+  workflow: Class,
+  seed?: number,
+  profile?: ProfileSelection,
+): Promise<readonly WorkflowRecoveryRun[]> {
+  const own = await detached(application, workflow, profile);
+  return verifyWorkflowRecovery(own.application, workflow, seed, {
+    profile,
+    services: own.services,
+  });
+}
 
 /** What the module gives the CLI. */
 export interface WorkflowProofs {
   readonly workflowsOf: typeof workflowsOf;
   readonly workflowClassOf: typeof workflowClassOf;
   readonly fuzzWorkflow: typeof fuzzWorkflow;
-  readonly verifyWorkflowRecovery: typeof verifyWorkflowRecovery;
+  readonly verifyWorkflowRecovery: typeof recoverWorkflow;
 }
 
 export const proofs: WorkflowProofs = {

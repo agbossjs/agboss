@@ -1,9 +1,8 @@
 import type { Class } from "../../components/injection.js";
-import type { ProfileSelection } from "../../config/profile-names.js";
 import type { WorkflowStartDeclaration } from "../../flow/decorators/declaration.js";
 import type { RuntimeGraph, RuntimeNode } from "../../flow/runtime/graph-model.js";
 import { defined } from "../defined.js";
-import { TestEnvironment } from "../environment.js";
+import { TestEnvironment, type TestWithOptions } from "../environment.js";
 import { FuzzRng, fuzzSeedOf } from "../fuzz/fuzz-rng.js";
 import { isModelNode, scriptedTurnOf } from "../fuzz/path-drivers.js";
 import { startInputOf } from "../fuzz/shape-values.js";
@@ -58,18 +57,21 @@ function scriptModels(
         mockModel(node.component).respondWith(() => answerOf(graph, node, seed));
 }
 
+/** What of `testWith`'s options the runs take. */
+export type RecoveryTestOptions = Pick<TestWithOptions, "profile" | "services">;
+
 /** What the starts of one workflow are verified with. */
 interface Verifying {
   readonly application: Class;
   readonly graph: RuntimeGraph;
   readonly graphs: readonly RuntimeGraph[];
   readonly seed: number;
-  readonly profile: ProfileSelection | undefined;
+  readonly test: RecoveryTestOptions;
 }
 
 /** Verifies one start; a violation is in its summary, anything else the run failed with is thrown as it is. */
 async function verifyStart(
-  { application, graph, graphs, seed, profile }: Verifying,
+  { application, graph, graphs, seed, test }: Verifying,
   startId: string,
 ): Promise<WorkflowRecoveryRun> {
   const node = defined(graph.nodes.get(startId));
@@ -77,7 +79,7 @@ async function verifyStart(
   const place = { workflow: graph.workflow, start: startId, seed };
   try {
     const report = await verifyCrashRecovery(application, {
-      testOptions: { only: [graph.type], profile },
+      testOptions: { ...test, only: [graph.type] },
       // a start that reaches no seam is fine while another one does: the workflow is judged below
       allowZeroSeams: true,
       setup: (context) => {
@@ -106,14 +108,14 @@ export async function verifyWorkflowRecovery(
   application: Class,
   workflow: Class,
   givenSeed?: number,
-  profile?: ProfileSelection,
+  test: RecoveryTestOptions = {},
 ): Promise<readonly WorkflowRecoveryRun[]> {
   const seed = fuzzSeedOf(givenSeed);
-  const environment = await TestEnvironment.of(application, { only: [workflow], profile });
+  const environment = await TestEnvironment.of(application, { ...test, only: [workflow] });
   const graphs = environment.assembled.workflows.map((one) => one.graph);
   const graph = defined(graphs.find((one) => one.type === workflow));
   const runs: WorkflowRecoveryRun[] = [];
-  const verifying = { application, graph, graphs, seed, profile };
+  const verifying = { application, graph, graphs, seed, test };
   for (const start of graph.starts) runs.push(await verifyStart(verifying, start));
   if (!isUnverified(runs)) return runs;
   const none = new CrashRecoveryViolationError({

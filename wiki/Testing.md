@@ -1555,8 +1555,14 @@ proved it, the application is loaded in a process of its own and the workflow is
   suite chooses its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
   directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is a usage error. **Every store the application lists is replaced by the in-memory one before anything
   is constructed**: its `storage`, and each provider that implements an infrastructure contract. (`testWith` keeps the listed ones, since
-  a test chooses them.) A component that injects a store by its own class, or a child with `ChildPlacement.IsolatedWorker`, is refused
-  before the start, by name.
+  a test chooses them.)
+- A repository of your own on the framework's `SqliteConnection` works: a workflow that reaches one runs on a SQLite database in memory,
+  a new one for each run, which the instances of a recovery share; the application's file is never opened. It has the tables a component
+  makes when it is constructed (`connection.ensureSchema(…)`, `connection.startupWork(…)`), as at every start. A migration run outside the
+  application (a script, a CLI) does not run there: the error `no such table` says so, and the workflow needs a test of its own.
+- Refused before the start, by name: a workflow that reaches a component on the connection of a store package (`PostgresConnection`,
+  `MongoConnection`, `RedisConnection`, one of your own that reads the storage's settings) or one that injects a store by its own class,
+  and a child with `ChildPlacement.IsolatedWorker`. The application's other workflows are proved, and never construct that component.
 - `--fuzz` is `fuzzWorkflowPaths` on that one workflow.
 - `--chaos` is `verifyCrashRecovery` on each of its starts: a generated input, generated answers of its agents and model routers, and
   **the actions' and code routers' own code**, which holds the `Idempotency` seams. An action that needs what a test would mock (a

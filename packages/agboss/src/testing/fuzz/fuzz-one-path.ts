@@ -1,3 +1,4 @@
+import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { ExecutionOutput } from "../../app/types.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
 import type { FuzzDtoOptions } from "./dto-generator.js";
@@ -50,6 +51,8 @@ export async function fuzzOnePath(
     dto: { ...setup.dto, cursor: pathIndex },
     orderFor: (nodeId) => director.orderFor(nodeId),
   });
+  // a variable with no value: nothing ran, and no other path would — a missing setting, not a finding
+  if (outcome.error instanceof ConfigError.Environment) throw outcome.error;
   const place: PathPlace = { workflow: graph.workflow, pathIndex, seed };
   const { output, error } = outcome;
   const path =

@@ -231,6 +231,9 @@ export const SHARDS = {
       "src/testing/test-summary.ts",
       "src/testing/workflow-proofs.ts",
       "src/testing/detached-application.ts",
+      "src/testing/detached-workflow.ts",
+      "src/testing/proof-database.ts",
+      "src/infrastructure/sqlite/sqlite-shared-memory.ts",
     ],
   },
   // #1623: the crash-recovery helper — the seams it intercepts and counts, the gate that holds the primary, the

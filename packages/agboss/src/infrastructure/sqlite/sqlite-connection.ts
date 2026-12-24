@@ -9,7 +9,7 @@ import type { OnDestroy } from "../../components/container/lifecycle.js";
 import { classifiedDatabase } from "./sqlite-outcome.js";
 import { ensureBaselineSchema } from "./sqlite-baseline-schema.js";
 import { checkedSchemaVersion } from "./sqlite-schema-version.js";
-import { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
+import { BUSY_TIMEOUT } from "./sqlite-open.js";
 export { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
 import { CleanAttempt, inImmediateTransaction, joinedTransaction } from "./sqlite-attempt.js";
 export { inImmediateTransaction } from "./sqlite-attempt.js";
@@ -19,9 +19,10 @@ import { assertLockWaitBudget, isBusy, startupLockTimeout, whileBusy } from "./s
 import { EXECUTION_LEASE } from "../../app/lease-fence.js";
 export { SQLITE_HOLD_CAP } from "./sqlite-hold.js";
 import { gatedSqliteImplementation, type SqliteGateOptions } from "./sqlite-gate.js";
-import { ambientHoldScope, mutexOfSqliteFile, type SqliteMutex } from "./sqlite-mutex.js";
+import { ambientHoldScope, type SqliteMutex } from "./sqlite-mutex.js";
 import { SqliteTransactionScope, type SqliteTransactionHandle } from "./sqlite-transaction.js";
 import { ServedGroups } from "./sqlite-served.js";
+import { openedSqliteOf } from "./sqlite-shared-memory.js";
 import { IdempotencyError } from "../../core/error-families/effect-errors.js";
 import { runOnceNameOf } from "../../app/idempotency-scope.js";
 import type { Milliseconds } from "../../units/index.js";
@@ -84,7 +85,7 @@ export class SqliteConnection implements OnDestroy {
     // the wait for another process's lock fits the lease, or the instance does not start
     assertLockWaitBudget({ lease: EXECUTION_LEASE, holdCap: SQLITE_HOLD_CAP });
     this.path = parsed.data.sqlitePath;
-    const database = openSqliteDatabase(this.path);
+    const { database, mutex } = openedSqliteOf(settings, this.path);
     checkedSchemaVersion(database);
     try {
       ensureBaselineSchema(database);
@@ -94,7 +95,7 @@ export class SqliteConnection implements OnDestroy {
       database.close();
       throw error;
     }
-    this.#mutex = mutexOfSqliteFile(this.path) as SqliteMutex<SqliteTransactionScope>;
+    this.#mutex = mutex as SqliteMutex<SqliteTransactionScope>;
     const classified = classifiedDatabase(database);
     this.#attempt = new CleanAttempt(classified);
     this.#database = guardedDatabase(classified, {

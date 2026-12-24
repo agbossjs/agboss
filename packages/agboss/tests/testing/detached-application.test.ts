@@ -7,6 +7,8 @@ import { InjectionToken, provide, type Class } from "../../src/components/inject
 import {
   Action,
   DatabaseStorage,
+  defineEnv,
+  env,
   Idempotency,
   Injectable,
   ObjectStorage,
@@ -18,6 +20,8 @@ import {
 } from "../../src/index.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { InlineFileRepository } from "../../src/infrastructure/file.repository.js";
+import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
+import { DATABASE_SETTINGS } from "../../src/storage/settings.js";
 import { LocalDiskDriver, SqliteDriver } from "../../src/storage/drivers.js";
 import { proofs } from "../../src/testing/workflow-proofs.js";
 import { days, hours, seconds } from "../../src/units/index.js";
@@ -164,6 +168,144 @@ describe("the proofs replace every store an application lists", () => {
     const { assembled } = await TestEnvironment.of(application);
 
     expect(assembled.storage?.database).toBeDefined();
+  });
+});
+
+/** A workflow of one action, `deps` of which are constructed for it. */
+function workflowWith(name: string, deps: readonly Class[], run: (...given: never[]) => unknown) {
+  @Action({
+    name: `${name}-action`,
+    description: "Does it",
+    input: { order: OrderDto },
+    output: OrderDto,
+    timeout: seconds(10),
+    effect: "idempotent",
+    deps: [Idempotency, ...deps],
+  })
+  class OwnAction {
+    readonly #given: readonly unknown[];
+    constructor(
+      private readonly idempotency: Idempotency,
+      ...given: readonly unknown[]
+    ) {
+      this.#given = given;
+    }
+    async execute(input: { readonly order: OrderDto }): Promise<OrderDto> {
+      await this.idempotency.runOnce({
+        name: "write-row",
+        ttl: hours(1),
+        execute: () => {
+          Reflect.apply(run, undefined, this.#given);
+          return { done: true };
+        },
+      });
+      return input.order;
+    }
+  }
+  @WorkflowStart({ name: `${name}-workflow-start`, description: "An order", input: OrderDto })
+  class OwnStart {}
+  @WorkflowFinish({ name: `${name}-workflow-finish`, description: "Done", output: OrderDto })
+  class OwnFinish {}
+  @Workflow({
+    version: "1.0.0",
+    defaults: { models: { maxTokens: 1000 } },
+    runTtl: days(7),
+    historyTtl: Ttl.Forever,
+    name: `${name}-workflow`,
+    providers: [...deps],
+    flow: [onStart(OwnStart).toAction(OwnAction).toFinish(OwnFinish)],
+  })
+  class OwnWorkflow {}
+  return OwnWorkflow;
+}
+
+describe("a project's own table on the framework's SQLite connection (R10)", () => {
+  const rows: number[] = [];
+  @Injectable({ deps: [SqliteConnection], effect: "writes-db" })
+  class RowsRepository {
+    constructor(private readonly connection: SqliteConnection) {
+      connection.ensureSchema("own-rows", "CREATE TABLE IF NOT EXISTS own_rows (id INTEGER)");
+    }
+    add(): void {
+      const transaction = this.connection.requireTransaction();
+      transaction.prepare("INSERT INTO own_rows (id) VALUES (1)").run();
+      rows.push(transaction.prepare("SELECT id FROM own_rows").all().length);
+    }
+  }
+
+  it("is written in a database in memory that the two instances of a recovery share, new for each run; the file is never made", async () => {
+    const workflow = workflowWith("row", [RowsRepository], (own: RowsRepository) => {
+      own.add();
+    });
+    const application = applicationOf(
+      { storage: sqliteAt(join(dir, "production.sqlite")) },
+      workflow,
+    );
+    rows.length = 0;
+
+    const fuzzed = await proofs.fuzzWorkflow(application, workflow, 3);
+    const recovered = await proofs.verifyWorkflowRecovery(application, workflow, 3);
+
+    expect(fuzzed.violations).toEqual([]);
+    expect(recovered).toMatchObject([{ seams: 1, scenarios: 1, violations: [] }]);
+    // the clean run and the scenario: one row each, the instance that took over replayed the effect
+    expect(rows).toEqual([1, 1]);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("a table only a migration outside the application makes is named, with where it can be made", async () => {
+    @Injectable({ deps: [SqliteConnection], effect: "writes-db" })
+    class MigratedRepository {
+      constructor(private readonly connection: SqliteConnection) {}
+      add(): void {
+        this.connection.requireTransaction().prepare("INSERT INTO migrated_rows VALUES (1)").run();
+      }
+    }
+    const workflow = workflowWith("migrated", [MigratedRepository], (own: MigratedRepository) => {
+      own.add();
+    });
+
+    await expect(
+      proofs.verifyWorkflowRecovery(applicationOf({}, workflow), workflow, 3),
+    ).rejects.toThrow(/no such table: migrated_rows .*ensureSchema/su);
+  });
+});
+
+describe("a component on the connection of a store package (R10)", () => {
+  @Injectable({ deps: [DATABASE_SETTINGS] })
+  class WarehouseConnection {
+    constructor() {
+      made.push("connection");
+    }
+  }
+  @Injectable({ deps: [WarehouseConnection] })
+  class StockRepository {
+    constructor(readonly connection: WarehouseConnection) {}
+  }
+
+  it("its workflow is refused, both named; another workflow of the application is proved and constructs neither", async () => {
+    const stock = workflowWith("stock", [StockRepository], () => undefined);
+    const application = applicationOf({ workflows: [OrderWorkflow, stock] });
+
+    for (const run of [proofs.fuzzWorkflow, proofs.verifyWorkflowRecovery])
+      await expect(run(application, stock, 1)).rejects.toThrow(
+        /StockRepository .*WarehouseConnection/su,
+      );
+    await expectHeld(application);
+    expect(made).toEqual([]);
+  });
+});
+
+describe("a variable with no value (R11)", () => {
+  it("ends the fuzzing as the missing setting it is, not as a finding of each path", async () => {
+    const own = defineEnv({ key: env("DETACHED_TEST_KEY_THAT_IS_NOT_SET") });
+    @Injectable({ deps: [own] })
+    class KeyedService {}
+    const workflow = workflowWith("keyed", [KeyedService], () => undefined);
+
+    await expect(
+      proofs.fuzzWorkflow(applicationOf({}, workflow), workflow, 1),
+    ).rejects.toMatchObject({ code: "config.environment" });
   });
 });
 
