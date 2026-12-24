@@ -271,6 +271,29 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     expect(await located()).toEqual([first.executionId]);
   });
 
+  test("#1689: a webhook delivered again after its owner was erased leaves no fence row that names the owner, only the erased tree's", async ({
+    app,
+  }) => {
+    const call = { idempotencyKey: "webhook:9", ownerId: "owner-9" };
+    const first = await enqueue(app, variant, bundleOf("same"), call);
+    const leases = app.resolve(ExecutionLeaseRepository);
+    await app.eraseData({ tenantId: "default", ownerId: "owner-9" });
+    for (let delivery = 2; delivery <= 4; delivery += 1)
+      await expect(enqueue(app, variant, bundleOf("same"), call)).rejects.toBeInstanceOf(
+        ExecutionError.Erased,
+      );
+
+    await leases.deleteCollectableFencesBefore?.(new Date(8.64e15), 100, (trees) =>
+      Promise.resolve(trees.map(() => false)),
+    );
+
+    const { items } = await leases.treesOfScope(
+      { kind: ErasureKind.Owner, tenantId: "default", ownerId: "owner-9" },
+      { limit: 100 },
+    );
+    expect(items.map(({ rootExecutionId }) => rootExecutionId)).toEqual([first.executionId]);
+  });
+
   test("#1689: the id a transport reserved for its task stays the task's when its enqueue is a replay: its fence row is not closed", async ({
     app,
   }) => {
