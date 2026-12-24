@@ -10,7 +10,7 @@ import { AGBossError } from "../../core/errors.js";
 export const MAY_HAVE_RUN =
   "the MCP server failed the call: it may have run, so it must not be made again before its effect is checked";
 
-/** The server refused the call before it ran: its own words, which say what to correct, for the model only. */
+/** The call certainly did not run: the server was not reached, or could not read it. Its words, or the network's, are for the model only. */
 export class McpCallRefused extends Error {
   override name = "McpCallRefused";
 }

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { tracedFetch } from "./request-trace.js";
 import { isNotExecutedAnswer, type AnswerBinding } from "./remote-answer.js";
 
 /**
@@ -12,6 +13,8 @@ import { isNotExecutedAnswer, type AnswerBinding } from "./remote-answer.js";
  * nothing, so a later refusal never speaks for an earlier request still unanswered.
  */
 interface CallWatch {
+  /** The call goes to an AGBoss application: only then its listener's own refusals count. */
+  readonly isAGBossPeer: boolean;
   /** Requests on their way, unanswered, or whose answer proves nothing. */
   unproven: number;
   /** Requests that never left, or whose answer proves that nothing ran. */
@@ -22,12 +25,13 @@ const isNotExecuted = (watch: CallWatch): boolean => watch.unproven === 0 && wat
 
 const storage = new AsyncLocalStorage<CallWatch>();
 
-/** Runs a call; what it throws is `failed`'s error, told whether nothing certainly ran. */
+/** Runs a call to an AGBoss application or another peer; what it throws is `failed`'s error, told whether nothing certainly ran. */
 export async function withAnswerWatch<T>(
+  isAGBossPeer: boolean,
   call: () => Promise<T>,
   failed: (error: unknown, isProven: boolean) => unknown,
 ): Promise<T> {
-  const watch: CallWatch = { unproven: 0, proven: 0 };
+  const watch: CallWatch = { isAGBossPeer, unproven: 0, proven: 0 };
   try {
     return await storage.run(watch, call);
   } catch (error) {
@@ -67,10 +71,20 @@ export interface JudgedRequest<TPrepared> {
   readonly body: unknown;
   /** What it needs before it leaves (its headers): when that fails, it was never sent. */
   readonly prepare: () => Promise<TPrepared>;
+  /**
+   * It goes out through the platform's `fetch`: a connection that was never made (DNS, a refused
+   * connection, a failed TLS handshake) then proves that it never left (`tracedFetch`).
+   */
+  readonly isOwnFetch: boolean;
 }
 
-/** Whether `response` proves that the request it answers was not carried out. */
-async function isProofOf(request: JudgedRequest<unknown>, response: Response): Promise<boolean> {
+/** Whether `response` proves that the request it answers was not carried out; one a redirect led to answers another request. */
+async function isProofOf(
+  request: JudgedRequest<unknown>,
+  response: Response,
+  isAGBossPeer: boolean,
+): Promise<boolean> {
+  if (response.redirected) return false;
   const type = response.headers.get("content-type") ?? "";
   const text = JSON_TYPE.test(type)
     ? await response
@@ -80,6 +94,7 @@ async function isProofOf(request: JudgedRequest<unknown>, response: Response): P
     : undefined;
   return isNotExecutedAnswer({
     binding: request.binding,
+    isAGBossPeer,
     status: response.status,
     isStream: EVENT_STREAM.test(type),
     body: jsonOf(text),
@@ -92,7 +107,7 @@ export async function judgedAnswer<TPrepared>(
   request: JudgedRequest<TPrepared>,
   send: (prepared: TPrepared) => Promise<Response>,
 ): Promise<Response> {
-  const watch = storage.getStore() ?? { unproven: 0, proven: 0 };
+  const watch = storage.getStore() ?? { isAGBossPeer: false, unproven: 0, proven: 0 };
   const didNothing = (): void => {
     watch.unproven -= 1;
     watch.proven += 1;
@@ -102,7 +117,10 @@ export async function judgedAnswer<TPrepared>(
     didNothing();
     throw error;
   });
-  const response = await send(prepared);
-  if (storage.getStore() !== undefined && (await isProofOf(request, response))) didNothing();
+  const response = await (request.isOwnFetch
+    ? tracedFetch(() => send(prepared), didNothing)
+    : send(prepared));
+  if (storage.getStore() !== undefined && (await isProofOf(request, response, watch.isAGBossPeer)))
+    didNothing();
   return response;
 }

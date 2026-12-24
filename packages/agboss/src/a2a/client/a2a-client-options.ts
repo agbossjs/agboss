@@ -49,7 +49,11 @@ export interface A2AClientOptions {
   readonly url?: string;
   /** Headers of every request, before `getHeaders()`'s. */
   readonly headers?: Readonly<Record<string, string>>;
-  /** Pluggable fetch implementation (tests, proxies). */
+  /**
+   * Pluggable fetch implementation (tests, proxies). What it throws is of unknown outcome, a refused
+   * connection too: a fetcher may have sent the request before. One that knows it sent nothing throws
+   * `new A2AError.Unavailable({ agent, operation, sent: false })`, and the call may be made again.
+   */
   readonly fetcher?: typeof fetch;
   /** The contract of a client built without `@A2AAgent` (a script, a test). */
   readonly contract?: A2AClientContract;

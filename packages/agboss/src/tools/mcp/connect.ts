@@ -71,9 +71,8 @@ export const defaultTransport: TransportFactory = (_name, server, headers, meshH
     const own = new Headers(init?.headers);
     const prepare = async () =>
       mergedHeaders(server.headers, await headers(), Object.fromEntries(own));
-    return judgedAnswer({ binding: "mcp", body: init?.body, prepare }, (merged) =>
-      signedFetch(fetch, input, init, merged, meshHeader),
-    );
+    const request = { binding: "mcp", body: init?.body, prepare, isOwnFetch: true } as const;
+    return judgedAnswer(request, (merged) => signedFetch(fetch, input, init, merged, meshHeader));
   };
   return new StreamableHTTPClientTransport(new URL(server.url), { fetch: withHeaders });
 };
@@ -155,6 +154,7 @@ const callerFor =
     const mesh = outboundMeshOf(JSON.stringify(args), audience);
     const meta = mesh === undefined ? {} : { _meta: callMetaOf(mesh) };
     const result = await withAnswerWatch(
+      audience !== undefined, // `target.application` declares the server an AGBoss application
       () => client.callTool({ name: tool, arguments: args, ...meta }, undefined, { signal }),
       (error, isNotExecuted) => callFailureOf(error, signal, isNotExecuted),
     );

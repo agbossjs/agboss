@@ -9,11 +9,12 @@ import { judgedAnswer, withAnswerWatch } from "../../src/mesh/remote-answer-watc
 
 const REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call" });
 const refusal = (): Response =>
-  Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "no" } });
+  Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "no" } });
 
 /** The verdict a call that makes `requests` and then fails is told. */
-async function verdictOf(requests: () => Promise<unknown>): Promise<boolean> {
+async function verdictOf(requests: () => Promise<unknown>, isAGBossPeer = false): Promise<boolean> {
   const failure = withAnswerWatch(
+    isAGBossPeer,
     async () => {
       await requests();
       throw new Error("failed");
@@ -27,6 +28,7 @@ const mcp = (body: unknown = REQUEST) => ({
   binding: "mcp" as const,
   body,
   prepare: () => Promise.resolve(),
+  isOwnFetch: false,
 });
 const asked = (answer: () => Response, request = mcp()): Promise<Response> =>
   judgedAnswer(request, () => Promise.resolve(answer()));
@@ -47,6 +49,7 @@ describe("#1619: the watch of a call's answer", () => {
   it("gives a call that did not fail its value", async () => {
     await expect(
       withAnswerWatch(
+        false,
         () => Promise.resolve(3),
         () => new Error("x"),
       ),
@@ -96,7 +99,7 @@ describe("#1619: the watch of a call's answer", () => {
   });
 
   it("reads the body as JSON only when it says it is, and never as a stream", async () => {
-    const text = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32602 } });
+    const text = JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700 } });
     const typed = (type: string) => () => new Response(text, { headers: { "content-type": type } });
     expect(await verdictOf(() => asked(typed("application/json; charset=utf-8")))).toBe(true);
     expect(await verdictOf(() => asked(typed("application/a2a+json")))).toBe(true);
@@ -113,47 +116,42 @@ describe("#1619: the watch of a call's answer", () => {
 
   it("hands the answer on unread, watched or not", async () => {
     const watched = await withAnswerWatch(
+      false,
       () => asked(refusal),
       () => new Error("x"),
     );
-    expect(await watched.json()).toMatchObject({ error: { code: -32602 } });
-    expect(await (await asked(refusal)).json()).toMatchObject({ error: { code: -32602 } });
+    expect(await watched.json()).toMatchObject({ error: { code: -32700 } });
+    expect(await (await asked(refusal)).json()).toMatchObject({ error: { code: -32700 } });
   });
 
   it("a request whose headers cannot be made was never sent", async () => {
     expect(await verdictOf(noToken)).toBe(true);
   });
+
+  it("an answer a redirect led to is no proof: the request that was redirected may have been carried out", async () => {
+    const redirected = (): Response =>
+      Object.defineProperty(refusal(), "redirected", { value: true });
+    expect(await verdictOf(() => asked(redirected))).toBe(false);
+  });
 });
 
-describe("#1619: A2A's HTTP+JSON binding goes through the same decision", () => {
-  const send = (domain: string) =>
+describe("#1843: a listener's own refusal goes through the same decision", () => {
+  const send = (url: string, init: RequestInit) =>
     wireFetchOf(
       () =>
         Promise.resolve(
-          Response.json(
-            {
-              error: {
-                code: 400,
-                status: "INVALID_ARGUMENT",
-                message: "x",
-                details: [
-                  {
-                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-                    reason: "INVALID_PARAMS",
-                    domain,
-                  },
-                ],
-              },
-            },
-            { status: 400 },
-          ),
+          Response.json({ code: "a2a.body-too-large", error: "too large" }, { status: 413 }),
         ),
       () => Promise.resolve({}),
       originPolicyOf("a", "https://agent.example/a2a"),
-    )("https://agent.example/a2a/message:send", { method: "POST", body: "{}" });
+    )(url, init).catch(() => undefined);
 
-  it("the protocol's own ErrorInfo is a proof, another API's is not", async () => {
-    expect(await verdictOf(() => send("a2a-protocol.org"))).toBe(true);
-    expect(await verdictOf(() => send("gateway.example"))).toBe(false);
+  it.each([
+    ["JSON-RPC", "https://agent.example/a2a", REQUEST],
+    ["HTTP+JSON", "https://agent.example/a2a/message:send", "{}"],
+  ])("A2A over %s: a proof from an AGBoss agent only", async (_name, url, body) => {
+    const tooLarge = () => send(url, { method: "POST", body });
+    expect(await verdictOf(tooLarge, true)).toBe(true);
+    expect(await verdictOf(tooLarge, false)).toBe(false);
   });
 });

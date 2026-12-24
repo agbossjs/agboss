@@ -1,7 +1,9 @@
 /**
  * #1619 — a peer that acts and then answers 401 (a token refused at the way out, a gateway behind it)
  * never leads to a second charge: the send is of unknown outcome, its intent stays pending, and it is
- * reconciled, never sent as a new one. A refusal the protocol defines is still a definite failure.
+ * reconciled, never sent as a new one. An error code under the request's own id proves no more (#1843):
+ * the official SDK's server answers -32602 after its executor acted. Only an answer that says the
+ * request was not read, or an AGBoss listener's own refusal, is a definite failure.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { OutboundCallError } from "../../../src/core/error-families/effect-errors.js";
@@ -71,6 +73,14 @@ const rpcError =
   (id) =>
     Response.json({ jsonrpc: "2.0", id, error: { code, message: "refused" } }, { status });
 
+const tooLarge = (status: number): Response =>
+  Response.json({ code: "a2a.body-too-large", error: "too large" }, { status });
+const unread: Answer = () =>
+  Response.json(
+    { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
+    { status: 400 },
+  );
+
 const UNKNOWN: readonly (readonly [string, Answer])[] = [
   ["a bare 401", () => new Response(null, { status: 401 })],
   ["an HTML 403 of a gateway", html(403)],
@@ -79,6 +89,13 @@ const UNKNOWN: readonly (readonly [string, Answer])[] = [
   ["a 409", () => new Response("busy", { status: 409 })],
   ["a -32602 under a 401", rpcError(-32602, 401)],
   ["a -32001 to a new message", rpcError(-32001)],
+  ["a -32602", rpcError(-32602)],
+  ["a -32602 under a 400", rpcError(-32602, 400)],
+  ["a -32600 of this request", rpcError(-32600, 400)],
+  ["a -32601 under a 404", rpcError(-32601, 404)],
+  ["a -32005 under a 415", rpcError(-32005, 415)],
+  ["a -32004", rpcError(-32004)],
+  ["an AGBoss listener's words of a peer that is none", () => tooLarge(413)],
 ];
 
 describe("#1619: a peer that charges and then refuses", () => {
@@ -118,6 +135,17 @@ describe("#1619: a peer that charges and then refuses", () => {
     expect(intents.map((intent) => intent.status)).toEqual([OutboundCallStatus.Pending]);
   });
 
+  it("a model reads that the call may have been carried out, never that nothing was sent (#1843)", async () => {
+    const { agent, charges } = charging([html(401)]);
+    const { ask, modelRead } = await caller({ agent });
+
+    await ask("pay invoice 7");
+
+    expect(charges()).toBe(1);
+    expect(modelRead()).toContain("it may have been carried out");
+    expect(modelRead()).not.toContain("nothing was sent");
+  });
+
   it("a bare 401 of an AGBoss peer: sent again with the same messageId, one charge", async () => {
     const { agent, charges } = charging([html(401)], { agboss: AGBOSS });
     const { ask, replies, errors } = await caller({ agent, target: PEER });
@@ -142,21 +170,75 @@ describe("#1619: a peer that charges and then refuses", () => {
   });
 });
 
-describe("#1619: a refusal the protocol defines", () => {
-  it.each([
-    [-32602, 200],
-    [-32602, 400],
-    [-32601, 404],
-    [-32005, 415],
-    [-32004, 200],
-  ])("%i under %i is a definite failure: the intent Failed", async (code, status) => {
-    const { agent } = charging([rpcError(code, status)]);
+describe("#1843: the official SDK's own server refuses after the work", () => {
+  it("its executor charges and ends without publishing (-32602): one charge, the intent pending", async () => {
+    let charges = 0;
+    const agent = new SdkAgent({
+      script: (_context, bus) => {
+        charges += 1;
+        bus.finished();
+        return Promise.resolve();
+      },
+    });
     const { app, ask, errors } = await caller({ agent });
 
     const run = await ask("pay invoice 7");
 
+    expect(charges).toBe(1);
+    expect(errors[0]).toBeInstanceOf(OutboundCallError.Unreconciled);
+    const intents = await intentsOf(app, run.executionId);
+    expect(intents.map((intent) => intent.status)).toEqual([OutboundCallStatus.Pending]);
+  });
+});
+
+describe("#1843: a refusal of a resend says nothing of the send before it", () => {
+  const refusals: readonly (readonly [string, Answer])[] = [
+    ["the listener's own refusal", () => tooLarge(413)],
+    ["a request that was not read", unread],
+  ];
+
+  it.each(refusals)(
+    "%s after a send that charged and was answered 401: the intent stays pending, and no error claims that nothing ran",
+    async (_name, refusal) => {
+      const { agent, charges } = charging([html(401), refusal], { agboss: AGBOSS });
+      const { app, ask, errors } = await caller({ agent, target: PEER });
+
+      const run = await ask("pay invoice 7");
+
+      expect(charges()).toBe(1);
+      expect(errors[0]).toBeInstanceOf(OutboundCallError.Unreconciled);
+      expect(errors[0]).toMatchObject({ reason: "earlier-attempt.unknown" });
+      const intents = await intentsOf(app, run.executionId);
+      expect(intents.map((intent) => [intent.status, intent.attempt])).toEqual([
+        [OutboundCallStatus.Pending, 2],
+      ]);
+    },
+  );
+
+  it("outside an execution: the error is the first send's, which proves nothing", async () => {
+    const { agent, charges } = charging([html(401), () => tooLarge(413)], { agboss: AGBOSS });
+
+    const sent = new A2AClient({ url: AGENT_URL, fetcher: agent.fetcher }).send("pay");
+
+    const error = await sent.catch((thrown: unknown) => thrown);
+    expect(error).toMatchObject({ code: "a2a.protocol", httpStatus: 401 });
+    expect((error as A2AError.Protocol).isNotExecuted).toBeUndefined();
+    expect(charges()).toBe(1);
+  });
+});
+
+describe("#1619: an answer that proves that nothing ran", () => {
+  it.each([
+    ["a request that was not read, from anybody", unread, {}, {}],
+    ["an AGBoss listener's own refusal", () => tooLarge(413), { agboss: AGBOSS }, { target: PEER }],
+  ] as const)("%s: a definite failure, the intent Failed", async (_name, answer, options, spec) => {
+    const { agent } = charging([answer], options);
+    const { app, ask, errors } = await caller({ agent, ...spec });
+
+    const run = await ask("pay invoice 7");
+
     expect(errors[0]).toBeInstanceOf(A2AError.Protocol);
-    expect(errors[0]).toMatchObject({ rpcCode: code, isNotExecuted: true });
+    expect(errors[0]).toMatchObject({ isNotExecuted: true });
     const intents = await intentsOf(app, run.executionId);
     expect(intents.map((intent) => intent.status)).toEqual([OutboundCallStatus.Failed]);
     expect((await app.pendingOutboundCallsOf({ tenantId: "default" })).calls).toEqual([]);
