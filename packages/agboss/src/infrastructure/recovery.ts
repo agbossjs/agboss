@@ -12,7 +12,7 @@ import {
 import type { FrameworkLog } from "./logger.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { StepCapacity } from "../app/step-slots.js";
-import type { ErasureResume } from "./execution-erasure.js";
+import type { ErasureResume } from "./erasure-look.js";
 import { removeExpired, type RetentionSources } from "./retention-sweep.js";
 
 export { removeExpired, type RetentionSources } from "./retention-sweep.js";

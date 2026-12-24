@@ -3,7 +3,7 @@
  * instance that died waiting: the loop waits for it so long and goes on, the erasure beside it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ErasureLook } from "../../src/infrastructure/execution-erasure.js";
+import type { ErasureLook } from "../../src/infrastructure/erasure-look.js";
 import {
   startRecoverySweep,
   SWEEP_EVERY,

@@ -17,13 +17,13 @@ export function limitFieldsOf(options: ApplicationOptions): {
   readonly maxErasureRetryPause: Milliseconds;
   readonly maxConcurrentSteps?: number;
 } {
-  const limits = options.executionLimits;
+  const limits = options.executionLimits ?? {};
   return {
-    shutdownTimeout: limits?.shutdownTimeout ?? SHUTDOWN_TIMEOUT,
-    compensationTimeout: limits?.compensationTimeout ?? COMPENSATION_TIMEOUT,
-    erasureLookTimeout: limits?.erasureLookTimeout ?? ERASURE_LOOK_TIMEOUT,
-    maxErasureRetryPause: limits?.maxErasureRetryPause ?? MAX_ERASURE_RETRY_PAUSE,
-    ...(limits?.maxConcurrentSteps === undefined
+    shutdownTimeout: limits.shutdownTimeout ?? SHUTDOWN_TIMEOUT,
+    compensationTimeout: limits.compensationTimeout ?? COMPENSATION_TIMEOUT,
+    erasureLookTimeout: limits.erasureLookTimeout ?? ERASURE_LOOK_TIMEOUT,
+    maxErasureRetryPause: limits.maxErasureRetryPause ?? MAX_ERASURE_RETRY_PAUSE,
+    ...(limits.maxConcurrentSteps === undefined
       ? {}
       : { maxConcurrentSteps: limits.maxConcurrentSteps }),
   };

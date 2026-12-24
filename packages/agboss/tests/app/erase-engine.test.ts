@@ -237,8 +237,8 @@ class Control implements ExecutionControl {
   readonly cancelled: ExecutionCancelRequest[] = [];
   readonly states = new Map<string, DurableExecutionState>();
   /** When set, a root is over once this many reads of its state were made. */
-  readonly overAfter = new Map();
-  reads = new Map();
+  readonly overAfter = new Map<string, number>();
+  readonly reads = new Map<string, number>();
   cancelExecution(request: ExecutionCancelRequest) {
     this.cancelled.push(request);
     return Promise.resolve(ExecutionCancelOutcome.Requested);

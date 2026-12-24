@@ -1,9 +1,9 @@
 import {
   ErasureKind,
   type ErasureJob,
-  type ErasureLook,
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
+import type { ErasureLook } from "../infrastructure/erasure-look.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { minutes, type Milliseconds } from "../units/index.js";
 import { isRecord, parsedJson } from "./erase-json.js";

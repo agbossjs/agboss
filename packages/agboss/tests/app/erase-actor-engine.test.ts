@@ -475,7 +475,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const silent = { anonymiseActor: () => Promise.resolve(undefined) };
 
       await expect(
-        eraseDataIn(backend.surface({ stores: { silent } as never }), {
+        eraseDataIn(backend.surface({ stores: { silent } }), {
           tenantId: "acme",
           actorId: ACTOR,
         }),

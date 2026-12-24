@@ -4,7 +4,7 @@ import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
 import { unwrappedSaverOf } from "../app/compressing-checkpointer.js";
 import { lazyLoad } from "../infrastructure/clock.js";
-import type { ErasureResume } from "../infrastructure/execution-erasure.js";
+import type { ErasureResume } from "../infrastructure/erasure-look.js";
 import type { SweepState } from "../app/erase-data.js";
 import type { EraseCommands } from "../app/erase-types.js";
 import type { Milliseconds } from "../units/index.js";

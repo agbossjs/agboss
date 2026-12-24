@@ -711,7 +711,9 @@ export interface ApplicationDeploymentOptions {
 export interface ApplicationExecutionLimits {
     readonly childClaimTimeout?: Milliseconds;
     readonly compensationTimeout?: Milliseconds;
+    readonly erasureLookTimeout?: Milliseconds;
     readonly maxConcurrentSteps?: number;
+    readonly maxErasureRetryPause?: Milliseconds;
     readonly shutdownTimeout?: Milliseconds;
 }
 

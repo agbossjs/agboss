@@ -964,6 +964,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the exports", ["src/index.ts"]),
   ...reviewed(
+    "types only: what a look of the recovery sweep at the erasures is told, and tells (#1400)",
+    ["src/infrastructure/erasure-look.ts"],
+  ),
+  ...reviewed(
     "the in-memory stores of history, audit and files, and their helpers: no spend, lease or cancel state",
     [
       "src/infrastructure/effect-key.ts",

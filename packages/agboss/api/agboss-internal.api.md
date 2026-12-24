@@ -231,6 +231,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly compensationTimeout: Milliseconds;
     readonly deployment: ApplicationDeployment;
     readonly endpoints: readonly Class[];
+    readonly erasureLookTimeout: Milliseconds;
     // (undocumented)
     readonly executionContext: ExecutionContextClass;
     readonly executionRecordRetention?: Milliseconds;
@@ -241,6 +242,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly idleThreadTtl?: Milliseconds | undefined;
     readonly ledgerEntryRetention?: Milliseconds | undefined;
     readonly maxConcurrentSteps?: number;
+    readonly maxErasureRetryPause: Milliseconds;
     readonly maxMeshHops: number;
     readonly maxStreamEventsPerTree: number;
     readonly mesh?: MeshMeta;

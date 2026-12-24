@@ -19,7 +19,7 @@ import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import type { PauseTimers } from "./pause-timers.js";
 import { instanceTimersOf, type InstanceTimerParts } from "./instance-timers.js";
 import type { OwnBuild } from "../app/own-build.js";
-import type { ErasureResume } from "../infrastructure/execution-erasure.js";
+import type { ErasureResume } from "../infrastructure/erasure-look.js";
 import {
   continuesNothing,
   workersOf,
