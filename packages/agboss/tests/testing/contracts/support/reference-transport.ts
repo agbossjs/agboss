@@ -46,6 +46,12 @@ export interface Flaws {
   readonly acknowledgesTyped?: boolean;
   /** An answer another instance may take is acknowledged like one refused for good. */
   readonly acknowledgesNotNow?: boolean;
+  /** The lookup's refusal (the pause's channel is gone) is no answer at all: acknowledged, nobody told. */
+  readonly swallowsLookupRefusal?: boolean;
+  /** Every delivery counts as a new answer: one that is never taken fails the webhook for ever. */
+  readonly retriesForEver?: boolean;
+  /** The person is told at every delivery of one answer. */
+  readonly tellsEveryDelivery?: boolean;
   /** NAT-free: an answer read is gone, whether or not it was recorded. */
   readonly dropsFailedRound?: boolean;
   /** A pause its own channel does not have is looked for under another channel's name. */
@@ -90,6 +96,8 @@ export const cardOf = (pauseId: string): string => `message-${pauseId}`;
 /** What a vendor's request names: the answer, and the card (message) it arrives on. */
 interface Delivered extends TransportAnswer {
   readonly card: string;
+  /** When the person gave it, in the vendor's milliseconds. */
+  readonly at: number;
 }
 
 const sign = (timestamp: string, body: string): string =>
@@ -131,6 +139,8 @@ export function referenceHarness(
   const told: string[] = [];
   /** The answers the NAT-free round still has to record. */
   const unread: Delivered[] = [];
+  /** The answers whose person was told already. */
+  const toldOf = new Set<string>();
   let sequence = 0;
   /** One pod's channel: its own notice ledger and the cards it sent itself. */
   const podChannel = (): TransportChannel => {
@@ -165,12 +175,23 @@ export function referenceHarness(
   const channel = podChannel();
   void channel.send({ pauseId: TRANSPORT_PAUSE, input: {}, trail: [] });
   /** The person is told; an answer another instance may take is delivered again. */
-  const refused = (refusal: ChannelRefusal): number => {
-    if (!flaws.tellsNothing) told.push(flaws.tellsOneText ? "Not taken." : textOf(refusal));
+  const refused = (refusal: ChannelRefusal, answer: Delivered): number => {
+    const key = `${answer.pauseId}:${answer.user}:${String(answer.at)}`;
+    if (!flaws.tellsNothing && (flaws.tellsEveryDelivery === true || !toldOf.has(key)))
+      told.push(flaws.tellsOneText ? "Not taken." : textOf(refusal));
+    toldOf.add(key);
     if (refusal.mayPass && !flaws.acknowledgesNotNow) return 503;
     return flaws.failsOnRefusal ? 500 : 200;
   };
   /** The status an answer ends in: recorded or refused for good is acknowledged, anything else (told or not) is delivered again. */
+  const failed = (error: unknown, answer: Delivered): number => {
+    const now = clock.now();
+    const answeredAt = flaws.retriesForEver ? now : new Date(answer.at);
+    const refusal = channelRefusalOf(error, { answeredAt, now });
+    if (refusal !== undefined) return refused(refusal, answer);
+    if (flaws.acknowledgesTyped && error instanceof AGBossError) return 200;
+    return flaws.swallowsFailure ? 200 : 503;
+  };
   const recorded = async (answer: Delivered, tenantId: string): Promise<number> => {
     try {
       await app.enqueueResume(
@@ -179,12 +200,7 @@ export function referenceHarness(
       );
       return 200;
     } catch (error) {
-      const refusal = channelRefusalOf(error);
-      if (refusal !== undefined) {
-        return refused(refusal);
-      }
-      if (flaws.acknowledgesTyped && error instanceof AGBossError) return 200;
-      return flaws.swallowsFailure ? 200 : 503;
+      return failed(error, answer);
     }
   };
   const foundFor = async (answer: Delivered) => {
@@ -206,7 +222,12 @@ export function referenceHarness(
     return pause?.externalRef !== undefined && pause.externalRef === answer.card;
   };
   const answered = async (answer: Delivered): Promise<number> => {
-    const pause = await foundFor(answer);
+    let pause: Awaited<ReturnType<typeof foundFor>>;
+    try {
+      pause = await foundFor(answer);
+    } catch (error) {
+      return flaws.swallowsLookupRefusal ? 200 : failed(error, answer);
+    }
     const tenantId = flaws.skipsTenantLookup ? "default" : pause?.tenantId;
     if (tenantId === undefined) return flaws.refusesUnknownPause ? 404 : 200;
     if (!isBound(pause, answer)) return 404;
@@ -221,6 +242,7 @@ export function referenceHarness(
   };
   const deliveredOf = (answer: TransportAnswer): Delivered => ({
     ...answer,
+    at: clock.now().getTime(),
     card:
       answer.delivery === TransportDelivery.OffCard ? "message-elsewhere" : cardOf(answer.pauseId),
   });
@@ -257,6 +279,12 @@ export function referenceHarness(
         ? { [SECRET_HEADER]: SECRET, ...delivery }
         : { "x-timestamp": timestamp, "x-signature": sign(timestamp, body), ...delivery };
       return { headers, body };
+    },
+    redelivery: (request) => {
+      if (flaws.usesSecretHeader) return request;
+      const timestamp = String(clock.now().getTime());
+      const stamped = { "x-timestamp": timestamp, "x-signature": sign(timestamp, request.body) };
+      return { ...request, headers: { ...request.headers, ...stamped } };
     },
     handle: async (request: TransportWebhookRequest) => {
       if (!isAuthentic(request)) return 401;

@@ -72,7 +72,9 @@ describe.each(STORES)("a misspelt key on the $store store", ({ application }) =>
       expect(refused).toBeInstanceOf(ValidationError.DtoInvalid);
       expect((refused as Error).message).toContain("conditon");
       expect((refused as Error).message).not.toContain("crate");
-      expect(channelRefusalOf(refused)?.reason).toBe("invalid-value");
+      expect(channelRefusalOf(refused, { answeredAt: new Date(0), now: new Date(0) })?.reason).toBe(
+        "invalid-value",
+      );
     }
     expect(await statusOf(app, pauseId)).toBe(PauseStatus.Pending);
     expect(world.shipped).toEqual([]);

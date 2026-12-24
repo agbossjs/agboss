@@ -1687,7 +1687,7 @@ proves itself with `channelTransportContract({ name, replayWindow?, secretHeader
 `@agboss/core/testing/contracts`: over its own fake of the vendor and a fake tenanted application the contract gives it
 (`ChannelTransportApp` — what a listener takes; an application of `createApp` is one: it has `enqueueResume` and no `resume`), a tampered request is `401`, one older
 than `replayWindow` on the application's clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id),
-a valid answer is recorded once as the verified actor with its tenant looked up, an answer refused for good (another person's, one to
+a valid answer is recorded once as the verified actor with its tenant looked up, an answer nobody can take is let go after `ANSWER_RETRY_FOR` with the person told once, an answer refused for good (another person's, one to
 a closed or unknown pause, an invalid or unreadable value, a held execution) gets a `2xx` and nothing is recorded, one the
 application could not record gets a `5xx` and its redelivery is recorded once, a listener does not start where nobody continues an answer, an answer that arrives off the pause's card (its delivery ref is not the
 pause's `externalRef`) is not resumed, the NAT-free mode does the same with no inbound port (`decided`/`replied` with the actor,
@@ -1722,14 +1722,26 @@ stores.
   delivered, on whichever pod; report `accepted` to `reportChannelInbound` once it is. An instance that also runs the background
   continues the execution at once; an `Ingress` one leaves it to a worker's next sweep, up to 30 s
   ([Several instances](Several-instances#roles-and-the-root-queue-1614)).
-- **Tell a refusal from a failure** with `channelRefusalOf(error)` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
+- **Tell a refusal from a failure** with `channelRefusalOf(error, { answeredAt, now, retryFor? })` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
   expected?, mayPass? }`, and for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
   `unknown-pause`, `wrong-person`, `invalid-value`, `not-understood` (tell the person `expected`), `on-hold`, `limit-reached` — answer
-  a `2xx` and tell the person why. `not-possible-now` alone has `mayPass: true`: this instance cannot take the answer and
-  another may, as in a rolling deployment (its build has not the pause's channel or target, or may not continue the execution).
-  Nobody refused the person, so tell them "not possible right now, please try again", answer a `5xx` and forget the delivery
-  id. `undefined` is a failure that may pass (a store that is down, a pod that stops): answer a `5xx` and
-  forget the delivery id, so the redelivery is taken.
+  a `2xx` and tell the person why. `not-possible-now` alone may have `mayPass: true`: nobody could check the answer now — this build has not the
+  pause's channel or target or may not continue the execution, as in a rolling deployment, or `permitAnswer`, a directory or the
+  interpreter failed. Nobody refused the person, so tell them "not possible right now, please try again", once however often the
+  answer is delivered, answer a `5xx` and forget the delivery id. `undefined` is a failure that may pass (a store that is down, a
+  pod that stops): answer a `5xx` and forget the delivery id, so the redelivery is taken.
+- **A `5xx` has an end: five minutes after the answer was given** (`ANSWER_RETRY_FOR`). `answeredAt` is the vendor's own time of the
+  event, or when your transport first saw it, the same at every delivery; `now` is `app.resolve(Clock).now()`. Past it every
+  failure is `not-possible-now` without `mayPass`: acknowledge it with a `2xx`, tell the person, log the error. So a pause that can
+  never be answered costs a few failed deliveries and not the webhook. Vendors differ: Slack's Events API delivers again at once,
+  after 1 minute and after 5, and may switch off the subscription of an app that gets 1,000 events an hour or more when over 95 % of
+  its deliveries within 60 minutes fail; Telegram repeats an update and gives up after a number of attempts it does not name; GitHub never delivers again by
+  itself. Give a shorter `retryFor` where a delivery that waits holds up the others, and zero where nothing is delivered again: the
+  person is then told at once. In a mode with no inbound port, keep such an answer beside the queue and read on.
+- **An answer to a pause of a renamed channel is not lost in silence.** `findChannelPauses` by a `pauseId` or an `externalRef` rejects with
+  `PauseError.PermissionDenied` when the open pause it names was asked through a channel this build has no longer: give the error to
+  `channelRefusalOf` as one of `app.enqueueResume`. The log says `pause.channel-not-found` with the old name and the listener's. A
+  pause of another channel this build does have is still not found.
 - **A second delivery is told "already answered", never "you answered this".** The redelivery of an answer that was recorded and a
   second person's click both find the pause `closed` with `closedAs: answered`: the application does not say whose answer it was.
   Word the message to the person so that it is true for both, and acknowledge it with a `2xx`.

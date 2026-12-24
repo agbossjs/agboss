@@ -203,7 +203,11 @@ describe("a reply to the ask, with the policy's code interpreter", () => {
       interpret.mockRestore();
     });
 
-    expect(channelRefusalOf(await ask.refusal(said))).toBeUndefined();
+    const now = clock.now();
+    expect(channelRefusalOf(await ask.refusal(said), { answeredAt: now, now })).toEqual({
+      reason: "not-possible-now",
+      mayPass: true,
+    });
     const refused: unknown[] = [];
     asked.pollOutcome = (poll) => {
       refused.push(...(poll?.refusedCandidateIds ?? []));

@@ -1,10 +1,11 @@
 import { invalidDto } from "../dto/errors.js";
+import { channelNameOf } from "../channels/channel-name.js";
 import { definedFields } from "../core/defined-fields.js";
 import { ValidationError } from "../core/error-families/effect-errors.js";
 import type { Class } from "../components/injection.js";
 import { copyOf } from "../infrastructure/instants.js";
 import { PauseStatus, type PauseKind, type PauseRecord } from "../infrastructure/pause-record.js";
-import { channelSeamOf } from "./channel-seam.js";
+import { channelSeamOf, type ChannelSeam } from "./channel-seam.js";
 import type { Page, PageQuery } from "./page.js";
 import { pausePageIn } from "./pause-page.js";
 
@@ -96,25 +97,50 @@ function tenantOf(
   return { allTenants: true };
 }
 
+type Tenant = ReturnType<typeof tenantOf>;
+
+/**
+ * An event that finds nothing by the listener's channel may be about a pause of a channel that was renamed: throws for an open one
+ * whose channel this build has not, so the answer is not dropped in silence. Another channel's of this build stays unfound.
+ */
+async function assertNotGone(
+  { pauses, goneChannelOf }: ChannelSeam,
+  { channel, externalRef, pauseId }: ChannelPauseQuery,
+  tenant: Tenant,
+): Promise<void> {
+  if (externalRef === undefined && pauseId === undefined) return;
+  const page = await pausePageIn(pauses, { ...definedFields({ externalRef, pauseId }), ...tenant });
+  const asked = typeof channel === "string" ? channel : (channelNameOf(channel) ?? channel.name);
+  for (const pause of page.pauses) {
+    const gone = goneChannelOf(pause, asked);
+    if (gone !== undefined) throw gone;
+  }
+}
+
 /**
  * The pauses a channel transport's inbound event may be about, with their `externalRef` as `send` returned it.
  *
  * **For channel transport packages only** (`@agboss/slack`, `@agboss/telegram`, `@agboss/github` and packages like
  * them), to match an inbound event with the message they sent. An application, an operator's tool or a log reads
  * `app.listPauses`, where the reference is masked by the workflow's PII policies; never pass what this returns to one.
+ *
+ * Rejects with `PauseError.PermissionDenied` when the `pauseId` or the `externalRef` is an open pause's whose own channel is not in this
+ * build (renamed or removed): give it to `channelRefusalOf` like a failure of `app.enqueueResume`, so that the person is told.
  */
 export async function findChannelPauses(
   app: object,
   query: ChannelPauseQuery,
 ): Promise<Page<ChannelPause>> {
-  const { pauses, hasTenantContext } = channelSeamOf(app);
-  const tenant = tenantOf(query, hasTenantContext);
+  const seam = channelSeamOf(app);
+  const { pauses } = seam;
+  const tenant = tenantOf(query, seam.hasTenantContext);
   const { cursor, limit, channel, externalRef, pauseId } = query;
   const page = await pausePageIn(pauses, {
     ...definedFields({ cursor, limit, channel, externalRef }),
     ...tenant,
     ...(pauseId === undefined ? {} : { pauseId, status: ANY_STATUS }),
   });
+  if (page.pauses.length === 0) await assertNotGone(seam, query, tenant);
   const items = page.pauses.map(foundOf);
   return page.nextCursor === undefined ? { items } : { items, nextCursor: page.nextCursor };
 }

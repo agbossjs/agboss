@@ -1,3 +1,5 @@
+import { goneChannelIn } from "../app/answer-target.js";
+import type { AppDeps } from "../app/app-deps.js";
 import { attachChannelSeam } from "../app/channel-seam.js";
 import {
   DEFAULT_EXECUTION_ROLE,
@@ -49,10 +51,11 @@ export function attachChannels(
   parts: {
     readonly role: ExecutionRole | undefined;
     readonly seams: InstanceSeams;
+    readonly workflows: readonly { readonly deps: AppDeps }[];
     readonly onInbound: Parameters<typeof attachChannelInbound>[1] | undefined;
   },
 ): void {
-  const { role, seams, onInbound } = parts;
+  const { role, seams, workflows, onInbound } = parts;
   const unansweredWhy = unansweredWhyOf({
     role,
     // the instances of one test share the rows in memory, and the CLI's local file stands in for them
@@ -67,6 +70,12 @@ export function attachChannels(
     pauses: infrastructure.pausedExecutions,
     hasTenantContext,
     unansweredWhy,
+    goneChannelOf: (pause, asked) =>
+      goneChannelIn(
+        workflows.map(({ deps }) => deps),
+        pause,
+        asked,
+      ),
   }));
   if (onInbound !== undefined) attachChannelInbound(app, onInbound);
 }

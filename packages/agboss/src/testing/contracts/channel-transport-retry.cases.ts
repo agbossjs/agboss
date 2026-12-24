@@ -15,13 +15,33 @@ import { TransportUser } from "./channel-transport-data.js";
  * it again, and a listener with no inbound port reads it again in its next round.
  */
 
-/** What may fail and be gone at the next try: none of them says a word about the person or the answer. */
-const PASSING_FAILURES: readonly (readonly [string, () => Error])[] = [
-  ["the store is unavailable", () => new Error("the store is unavailable")],
+/** A failure and what makes it. */
+type Failure = readonly [string, () => Error];
+
+export const STORE_FAILURE: Failure = [
+  "the store is unavailable",
+  () => new Error("the store is unavailable"),
+];
+
+/** What may fail and be gone at the next try, with nothing to tell the person yet. */
+const PASSING_FAILURES: readonly Failure[] = [
+  STORE_FAILURE,
   [
     "the pause was changed meanwhile",
     () => new PauseError.UpdateContended({ message: "the pause was changed meanwhile" }),
   ],
+];
+
+/** What the core answers on a build without the pause's channel: another instance may take the very same answer. */
+export const otherBuilds = (): Error =>
+  new PauseError.PermissionDenied({
+    message: "the pause's channel is not in this build, the answer is refused",
+    cause: new OtherBuildError("the channel is not in this build"),
+  });
+
+/** Nobody could say whether the person may answer, or what they wrote: they are told to try again, and the answer may still be taken. */
+export const NOT_NOW_FAILURES: readonly Failure[] = [
+  ["its build has no such channel", otherBuilds],
   [
     "the check of the person failed",
     () =>
@@ -41,7 +61,7 @@ const PASSING_FAILURES: readonly (readonly [string, () => Error])[] = [
 ];
 
 /** The transport was asked to take an answer it could not record: the vendor is told nothing of it. */
-const redelivered = ([why, failure]: (typeof PASSING_FAILURES)[number]): ChannelTransportCase => ({
+const redelivered = ([why, failure]: Failure): ChannelTransportCase => ({
   name: `an answer the application could not record (${why}) is a 5xx, and its redelivery is recorded once`,
   run: async ({ harness, app }: TransportCase): Promise<void> => {
     app.failWith(failure());
@@ -60,7 +80,7 @@ const redelivered = ([why, failure]: (typeof PASSING_FAILURES)[number]): Channel
 });
 
 /** The same with no inbound port: the round that failed may throw, or go on; the next one takes the answer. */
-const readAgain = ([why, failure]: (typeof PASSING_FAILURES)[number]): ChannelTransportCase => ({
+const readAgain = ([why, failure]: Failure): ChannelTransportCase => ({
   name: `NAT-free: an answer the application could not record (${why}) is recorded once by a later round`,
   run: async ({ harness, app }: TransportCase): Promise<void> => {
     app.failWith(failure());
@@ -82,18 +102,12 @@ const readAgain = ([why, failure]: (typeof PASSING_FAILURES)[number]): ChannelTr
   },
 });
 
-/** What the core answers on a build without the pause's channel: another instance may take the very same answer. */
-export const otherBuilds = (): Error =>
-  new PauseError.PermissionDenied({
-    message: "the pause's channel is not in this build, the answer is refused",
-    cause: new OtherBuildError("the channel is not in this build"),
-  });
-
-const OTHER_BUILD_CASES: readonly ChannelTransportCase[] = [
+/** The person is told, and the answer is delivered again. */
+const notNow = ([why, failure]: Failure): readonly ChannelTransportCase[] => [
   {
-    name: "an answer this instance cannot take now (its build has no such channel) is a 5xx, the person is told to try again, and the redelivery is recorded once",
+    name: `an answer this instance cannot take now (${why}) is a 5xx, the person is told to try again, and the redelivery is recorded once`,
     run: async ({ harness, app }: TransportCase): Promise<void> => {
-      app.failWith(otherBuilds());
+      app.failWith(failure());
       const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
       const status = await harness.handle(signed);
       expect(status, "an instance that has the channel never gets it").toBeGreaterThanOrEqual(500);
@@ -103,9 +117,9 @@ const OTHER_BUILD_CASES: readonly ChannelTransportCase[] = [
     },
   },
   {
-    name: "NAT-free: an answer this instance cannot take now (its build has no such channel) is recorded once by a later round",
+    name: `NAT-free: an answer this instance cannot take now (${why}) is recorded once by a later round`,
     run: async ({ harness, app }: TransportCase): Promise<void> => {
-      app.failWith(otherBuilds());
+      app.failWith(failure());
       const outcome = await harness
         .natFree(answerBy(TransportUser.Authorized))
         .catch(() => undefined);
@@ -123,7 +137,7 @@ const OTHER_BUILD_CASES: readonly ChannelTransportCase[] = [
 ];
 
 export const RETRY_CASES: readonly ChannelTransportCase[] = [
-  ...OTHER_BUILD_CASES,
+  ...NOT_NOW_FAILURES.flatMap(notNow),
   ...PASSING_FAILURES.map(redelivered),
   ...PASSING_FAILURES.map(readAgain),
 ];

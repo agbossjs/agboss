@@ -1,3 +1,4 @@
+import { goneChannel } from "../../app/answer-target.js";
 import { attachChannelSeam } from "../../app/channel-seam.js";
 import type { ResumeOptions, ResumeRequest } from "../../app/types.js";
 import { PauseError } from "../../core/error-families/pause-errors.js";
@@ -74,6 +75,7 @@ export class FakeTransportApp implements ChannelTransportApp {
   readonly #failures: Error[] = [];
   #isForgotten = false;
   #channel = TRANSPORT_CHANNEL;
+  #isInBuild = true;
   #hasTwin = false;
   readonly #logged: LogEntry[] = [];
   readonly #clock: Clock;
@@ -98,7 +100,13 @@ export class FakeTransportApp implements ChannelTransportApp {
         this.#found({ tenantId, filter }),
       findPageOfAllTenants: (filter: PauseFilter) => this.#found({ filter }),
     };
-    attachChannelSeam(this, () => ({ pauses, hasTenantContext: true, unansweredWhy }));
+    attachChannelSeam(this, () => ({
+      pauses,
+      hasTenantContext: true,
+      unansweredWhy,
+      goneChannelOf: ({ channel = "" }) =>
+        this.#isInBuild ? undefined : goneChannel(channel, "the pause"),
+    }));
   }
 
   /** The pause (and its twin) when the lookup selects it: asked through `TRANSPORT_CHANNEL`, unless it was moved. */
@@ -125,6 +133,13 @@ export class FakeTransportApp implements ChannelTransportApp {
   /** The pause was asked through another channel: a lookup for this one's finds nothing. */
   moveToChannel(channel: string): void {
     this.#channel = channel;
+    this.#isInBuild = true;
+  }
+
+  /** The pause was asked through a channel this build has no longer (renamed or removed), until `moveToChannel` names one it has. */
+  renameChannelFrom(former: string): void {
+    this.#channel = former;
+    this.#isInBuild = false;
   }
 
   /** A second open pause has the same `externalRef`: a lookup by the message finds both. */

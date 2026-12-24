@@ -210,7 +210,7 @@ async function builtOn(
   const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   const { onChannelInbound: onInbound } = observed;
-  attachChannels(app, assembled, { role: options.role, seams, onInbound });
+  attachChannels(app, assembled, { role: options.role, seams, workflows, onInbound });
   return { ...app, assembled, workflows, rebuild };
 }
 

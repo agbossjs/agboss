@@ -1,3 +1,4 @@
+import type { PauseRecord } from "../infrastructure/pause-record.js";
 import type { PausePages } from "./pause-page.js";
 
 /**
@@ -10,6 +11,8 @@ export interface ChannelSeam {
   readonly hasTenantContext: boolean;
   /** Why an answer recorded on the instance would never be continued; absent: a worker takes it. */
   readonly unansweredWhy?: string | undefined;
+  /** Why the listener of `asked` cannot take an answer to a pause whose own channel this build has not; `undefined`: it has it. */
+  readonly goneChannelOf: (pause: PauseRecord, asked: string) => Error | undefined;
 }
 
 const seams = new WeakMap<object, () => ChannelSeam>();

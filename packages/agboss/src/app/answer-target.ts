@@ -1,7 +1,8 @@
 import type { ChannelVerifies } from "../channels/channel-handler.js";
 import type { PermitAnswer } from "../channels/pause-contexts.js";
 import type { PauseChannel, PauseTarget } from "../flow/runtime/pause-channel.js";
-import type { PauseRecord } from "../infrastructure/pause-record.js";
+import { PauseError } from "../core/error-families/pause-errors.js";
+import { pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
 import { OtherBuildError } from "./answer-verdict.js";
 import type { AppDeps } from "./app-deps.js";
 import { graphDepsNamed } from "./own-deps.js";
@@ -41,6 +42,42 @@ export function channelOfPause(deps: AppDeps, pause: PauseRecord): PauseChannel 
   if (channel === undefined)
     throw new OtherBuildError(`channel ${pause.channel ?? "(none recorded)"} is not in this build`);
   return channel;
+}
+
+/** The refusal of whatever is asked of `pause` through a channel that is no longer in the build: who may answer is unknown. */
+export const goneChannel = (channel: string, pause: string): PauseError.PermissionDenied => {
+  const why = `channel ${channel} is not in this build`;
+  return new PauseError.PermissionDenied({
+    message: `${pause} was asked through another channel: ${why} (renamed, removed, or another build's); the pause stays open`,
+    cause: new OtherBuildError(why),
+  });
+};
+
+/**
+ * The refusal of an answer that a listener of `asked` got for a pause whose own channel is in none of the application's `workflows`;
+ * `undefined` where one of them has it: the pause is that channel's. The log names both channels, never the pause's id.
+ */
+export function goneChannelIn(
+  workflows: readonly AppDeps[],
+  pause: PauseRecord,
+  asked: string,
+): PauseError.PermissionDenied | undefined {
+  const isIn = (deps: AppDeps): boolean => {
+    try {
+      channelOfPause(deps, pause);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (pause.channel === undefined || workflows.some(isIn)) return undefined;
+  const { rootExecutionId, tenantId, target, channel } = pause;
+  const text = `the listener of channel ${asked} got an answer to a pause of execution ${rootExecutionId} that was asked through channel ${channel} (target ${target}), which is not in this build; the pause stays open — keep the old name until its pauses are answered, use the build that has it, or reassign it to a channel this one has with anyAssignee`;
+  workflows[0]?.log.warn("pause.channel-not-found", text, {
+    tenantId,
+    executionId: rootExecutionId,
+  });
+  return goneChannel(channel, `pause ${pauseKeyOf(tenantId, pause.pauseId)}`);
 }
 
 /** What the channel of a pause verifies: `{}` only for a channel that is found and says it verifies nothing. */

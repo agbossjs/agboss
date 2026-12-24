@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, test, vi } from "vitest";
 import { unansweredWhyOf } from "../../src/application/channel-parts.js";
 import {
+  ANSWER_RETRY_FOR,
   assertTakesChannelAnswers,
   channelRefusalOf,
   ChannelRefusalReason,
@@ -44,6 +45,10 @@ beforeEach(resetWorld);
 const ANN = { actor: { id: "U-ANN" } };
 const BOB = { actor: { id: "U-BOB" } };
 const APPROVED = { approved: true };
+/** An answer given a second ago: its vendor may deliver it again. */
+const NOW = new Date("2026-01-05T09:00:00Z");
+const ago = (ms: number) => ({ answeredAt: new Date(NOW.getTime() - ms), now: NOW });
+const JUST_NOW = ago(1_000);
 const THREAD = { threadId: "review-1" };
 
 /** The refusal `call` ends in as a transport reads it; fails the test when it is recorded. */
@@ -52,7 +57,7 @@ const refusalOf = (call: Promise<unknown>) =>
     () => {
       throw new Error("the answer was recorded");
     },
-    (error: unknown) => channelRefusalOf(error),
+    (error: unknown) => channelRefusalOf(error, JUST_NOW),
   );
 
 /** Opens the review on the instance that runs executions; the id its channel was sent. */
@@ -123,7 +128,10 @@ describe("a refusal that says nothing of the person or the answer", () => {
       current: { ...versions, configHash: "b" },
       problems: [],
     });
-    expect(channelRefusalOf(error)).toEqual({ reason: "not-possible-now", mayPass: true });
+    expect(channelRefusalOf(error, JUST_NOW)).toEqual({
+      reason: "not-possible-now",
+      mayPass: true,
+    });
   });
 });
 
@@ -154,7 +162,9 @@ describe.each(STORES)(
       expect(deliveries.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
       for (const delivery of deliveries)
         if (delivery.status === "rejected")
-          expect(channelRefusalOf(delivery.reason)?.reason).toBe(ChannelRefusalReason.Closed);
+          expect(channelRefusalOf(delivery.reason, JUST_NOW)?.reason).toBe(
+            ChannelRefusalReason.Closed,
+          );
       expect(world.shipped).toEqual([]);
       await clock.advance(seconds(31));
       await until(() => world.shipped.length > 0);
@@ -256,18 +266,63 @@ describe("what a failure of app.enqueueResume means to a transport", () => {
     [new ExecutionError.ExternallyPaused({}), { reason: "on-hold" }],
     [new LimitError.Budget({ message: "spent" } as never), { reason: "limit-reached" }],
   ])("%s is final", (error, refusal) => {
-    expect(channelRefusalOf(error)).toEqual(refusal);
+    expect(channelRefusalOf(error, JUST_NOW)).toEqual(refusal);
   });
 
   it.each([
     [new Error("ECONNRESET")],
     [new PauseError.UpdateContended({})],
-    // the hook threw: nobody said no
-    [new PauseError.PermissionDenied({ message: "hook failed", cause: new Error("db down") })],
     ["a text"],
     [undefined],
   ])("%s may succeed later", (error) => {
-    expect(channelRefusalOf(error)).toBeUndefined();
+    expect(channelRefusalOf(error, JUST_NOW)).toBeUndefined();
+  });
+});
+
+describe("an answer nobody could check", () => {
+  const NOT_NOW = { reason: "not-possible-now" };
+  const cause = new Error("the directory is down");
+  const UNCHECKED = [
+    // the hook threw, or the interpreter did: nobody said no
+    new PauseError.PermissionDenied({ message: "the hook failed", cause }),
+    new PauseError.UninterpretableReply({ message: "not read", cause }),
+  ];
+
+  it("is told as not possible now, and may be taken at its redelivery", () => {
+    for (const error of UNCHECKED)
+      expect(channelRefusalOf(error, JUST_NOW)).toEqual({ ...NOT_NOW, mayPass: true });
+  });
+
+  it("a value that does not fit is a verdict, though it has a cause", () => {
+    const unfit = invalidDto({ dto: "D", issues: [] });
+    expect(
+      channelRefusalOf(
+        new PauseError.UninterpretableReply({ message: "no", cause: unfit }),
+        JUST_NOW,
+      ),
+    ).toEqual({ reason: "not-understood" });
+  });
+
+  it("is delivered again for five minutes after it was given, and then let go: told, and never a 5xx again", () => {
+    expect(ANSWER_RETRY_FOR).toBe(300_000);
+    for (const error of [...UNCHECKED, new Error("ECONNRESET"), undefined]) {
+      expect(channelRefusalOf(error, ago(299_999))?.mayPass ?? true).toBe(true);
+      for (const age of [ago(300_000), ago(-300_000), ago(Number.NaN)])
+        expect(channelRefusalOf(error, age)).toEqual(NOT_NOW);
+    }
+  });
+
+  it("is let go at once for a vendor that never delivers twice, and sooner for one that says so", () => {
+    const down = new Error("ECONNRESET");
+    expect(channelRefusalOf(down, { ...ago(0), retryFor: seconds(0) })).toEqual(NOT_NOW);
+    expect(channelRefusalOf(down, { ...ago(9_999), retryFor: seconds(10) })).toBeUndefined();
+    expect(channelRefusalOf(down, { ...ago(10_000), retryFor: seconds(10) })).toEqual(NOT_NOW);
+  });
+
+  it("a refusal for good keeps its reason however old the answer is", () => {
+    expect(channelRefusalOf(new PauseError.WrongRespondent({}), ago(900_000))).toEqual({
+      reason: "wrong-person",
+    });
   });
 });
 
@@ -297,9 +352,14 @@ describe("the start of a listener", () => {
     attachChannelSeam(refusing, () => ({
       pauses,
       hasTenantContext: false,
+      goneChannelOf: () => undefined,
       unansweredWhy: "it only reads",
     }));
-    attachChannelSeam(taking, () => ({ pauses, hasTenantContext: false }));
+    attachChannelSeam(taking, () => ({
+      pauses,
+      hasTenantContext: false,
+      goneChannelOf: () => undefined,
+    }));
 
     expect(() => {
       assertTakesChannelAnswers(refusing);

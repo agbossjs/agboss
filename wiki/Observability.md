@@ -679,7 +679,8 @@ expiry machinery itself failing for a pause (`pause.expiry-failed`) and a remind
 (`pause.reminder-failed`) — the look goes on with the other pauses. A reassignment (#946) adds two more, each with the
 tenant and the root execution and never the new pause's id: the new send that failed right after the write
 (`pause.reassign-send-failed`) and the re-send look's failed attempt (`pause.resend-failed`); the look asks again. An
-act on a pause whose target or channel this build does not have is refused and told as `pause.channel-not-found` (#1520). One execution's details
+act on a pause whose target or channel this build does not have, or an answer that a listener under a channel's new name got for
+a pause of the old one, is refused and told as `pause.channel-not-found` (#1520). One execution's details
 are its trace; a tenant's spend is the cost ledger; a rejected execution is `onExecutionRejected`.
 
 **Assembly warnings** (in `app.warnings` and the start log; errors under `language: { warnings: error }`;

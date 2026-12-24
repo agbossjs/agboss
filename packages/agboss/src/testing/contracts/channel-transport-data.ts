@@ -178,6 +178,13 @@ export interface ChannelTransportHarness {
     answer: TransportAnswer,
   ): TransportWebhookRequest | Promise<TransportWebhookRequest>;
   /**
+   * The vendor's next delivery of `request`: the same answer and delivery id, given by the person when `request` was, stamped (and
+   * signed) at the clock's now where the vendor stamps its deliveries. The same request for one that stamps none.
+   */
+  redelivery(
+    request: TransportWebhookRequest,
+  ): TransportWebhookRequest | Promise<TransportWebhookRequest>;
+  /**
    * The webhook listener's handling of one request: the HTTP status it answers with, once the answer is recorded or refused and
    * never after the execution it continues. A 5xx asks the vendor for a redelivery: only what may succeed later is one.
    */
@@ -194,7 +201,7 @@ export interface ChannelTransportHarness {
    */
   natFreeAgain(): Promise<TransportPollOutcome | undefined>;
   /**
-   * What the transport told the person of answers refused for good, in order, as they read it at the vendor (an ephemeral
+   * What the transport told the person of answers that were not taken, one text for one answer however often it is delivered, in order, as they read it at the vendor (an ephemeral
    * message, a callback's text, a comment).
    */
   told(): readonly string[];

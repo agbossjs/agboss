@@ -106,22 +106,23 @@ describe("the channel transport contract bites", () => {
     ["an answer the application could not record (the store", { swallowsFailure: true }],
     ["an answer the application could not record (the store", { remembersFailedDelivery: true }],
     ["an answer the application could not record (the pause was", { acknowledgesTyped: true }],
-    ["an answer the application could not record (the check", { acknowledgesTyped: true }],
-    ["an answer the application could not record (the interpreter", { acknowledgesTyped: true }],
     ["NAT-free: an answer the application could not record (the store", { dropsFailedRound: true }],
     ["NAT-free: an answer the application could not record (the store", { swallowsFailure: true }],
     [
       "NAT-free: an answer the application could not record (the pause was",
       { acknowledgesTyped: true },
     ],
-    [
-      "NAT-free: an answer the application could not record (the check",
-      { acknowledgesTyped: true },
-    ],
-    [
-      "NAT-free: an answer the application could not record (the interpreter",
-      { acknowledgesTyped: true },
-    ],
+    ["an answer this instance cannot take now (the check", { acknowledgesNotNow: true }],
+    ["an answer this instance cannot take now (the interpreter", { tellsNothing: true }],
+    ["NAT-free: an answer this instance cannot take now (the check", { dropsFailedRound: true }],
+    ["an answer that is never taken (its build", { retriesForEver: true }],
+    ["an answer that is never taken (the check", { tellsEveryDelivery: true }],
+    ["an answer that is never taken (the store", { retriesForEver: true }],
+    ["NAT-free: an answer that is never taken (its build", { retriesForEver: true }],
+    ["NAT-free: an answer that is never taken (the check", { tellsEveryDelivery: true }],
+    ["an answer to a pause of a channel this build no longer has", { swallowsLookupRefusal: true }],
+    ["an answer to a pause of a channel this build no longer has", { tellsNothing: true }],
+    ["an answer to a pause of a channel no instance has", { retriesForEver: true }],
     ["an answer to a pause asked through another channel", { triesOtherChannels: true }],
     ["two open pauses with one externalRef", { looksUpByMessage: true, takesFirstFound: true }],
     ["a refused person is told why", { tellsNothing: true }],
@@ -169,7 +170,8 @@ describe("the channel transport contract bites", () => {
     app.recordExternalRef(harness.externalRef);
     const answer = { pauseId: TRANSPORT_PAUSE, approve: true, user: TransportUser.Authorized };
     await harness.handle(await harness.webhookRequest(answer));
-    expect(app.lookups).toHaveLength(1);
+    // its own channel's first, and then whether the pause is of a channel that is gone
+    expect(app.lookups.map(({ filter }) => filter.channel)).toEqual(["another-channel", undefined]);
     expect(app.seen).toEqual([]);
   });
 
@@ -226,7 +228,7 @@ describe("the channel transport contract bites", () => {
     expect(
       (await findChannelPauses(app, { channel: TRANSPORT_CHANNEL, tenantId: "other" })).items,
     ).toEqual([]);
-    expect(app.lookups).toHaveLength(8);
+    expect(app.lookups).toHaveLength(10);
   });
 
   it("the fake application resolves the Clock it was given, a Logger that keeps its entries and a RateLimitRepository, and nothing else", async () => {

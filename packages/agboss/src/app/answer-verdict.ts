@@ -18,12 +18,14 @@ export const isPersonRefused = (error: unknown): error is PauseError.PermissionD
   error instanceof PauseError.PermissionDenied && !isUnchecked(error);
 
 /**
- * This build cannot take the answer, and another one may: it has not what the pause was asked through, or may not continue the
- * execution (an older build of a rolling deployment).
+ * Nobody could say whether the answer is good: this build has not what the pause was asked through or may not continue the
+ * execution (another one may), or the hook, the directory or the interpreter that would say it failed.
  */
-export const isOtherBuilds = (error: unknown): boolean =>
+export const isNotNow = (error: unknown): boolean =>
   error instanceof ExecutionError.IncompatibleResume ||
-  (error instanceof PauseError.PermissionDenied && error.cause instanceof OtherBuildError);
+  ((error instanceof PauseError.PermissionDenied ||
+    error instanceof PauseError.UninterpretableReply) &&
+    isUnchecked(error));
 
 /** Nobody can read this reply. */
 export const isReplyRefused = (error: unknown): error is PauseError.UninterpretableReply =>

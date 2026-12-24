@@ -6,10 +6,13 @@ issue: 1614
 **A channel transport records an answer and acknowledges at once** (#1614): `channelTransportContract` now asks a transport to use
 `app.enqueueResume` (`ChannelTransportApp` has no `resume` and no `listPauses`), to acknowledge with a 2xx what is refused for
 good — a refused person was a 4xx — and to answer a 5xx only for a failure a redelivery may outlive, whose redelivery is then
-recorded once. New in `@agboss/core/channel-transport`: `channelRefusalOf(error)` tells the two apart with a typed reason, and
-one reason is not final: `not-possible-now` (`mayPass: true`, an instance whose build has not the pause's channel or may not
-continue the execution) is told to the person and answered with a 5xx, so another instance takes the redelivery;
+recorded once. New in `@agboss/core/channel-transport`: `channelRefusalOf(error, { answeredAt, now, retryFor? })` tells the two apart with a typed reason, and
+one reason is not final: `not-possible-now` (`mayPass: true`: this build has not the pause's channel or may not continue the
+execution, or a hook, a directory or an interpreter failed) is told to the person once and answered with a 5xx, so the redelivery
+may be taken. No answer is asked for again for ever: five minutes after it was given (`ANSWER_RETRY_FOR`) one that still fails is
+acknowledged and told. An answer to an open pause whose channel was renamed is no longer dropped in silence: `findChannelPauses` rejects, and
+the log names both channels;
 `assertTakesChannelAnswers(app)` refuses to start a listener on an instance whose recorded answers nobody continues.
-`FakeTransportApp` has `enqueueResume`, `failWith`, `forgetPause` and `lookups`. A wake-up of the workers that fails after an
+`FakeTransportApp` has `enqueueResume`, `failWith`, `forgetPause`, `renameChannelFrom` and `lookups`; a harness has `redelivery(request)`. A wake-up of the workers that fails after an
 answer was recorded no longer fails `app.enqueueResume` (`resume.wake-failed` in the log). An error that names a pause whose reply
 could not be read names it by its key, never its id. Migration: only for a package that implements a channel transport.
