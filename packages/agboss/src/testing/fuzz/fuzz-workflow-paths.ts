@@ -27,7 +27,8 @@ import type {
  * `.onError` side paths, a join's errors, a `forEachItem` past `maxItems`) — until every edge is
  * covered or `maxPathsPerWorkflow` paths ran. Each path's undos are checked newest first, each
  * `Compensated`, none left open. A generated file is one the agents that read it take; one they refuse is a case of its
- * own (`refused-files.ts`), after the others and within the same limit. A violation throws `GraphFuzzError` naming the seed and the path.
+ * own (`refused-files.ts`), after the others and within the same limit. Where agents of one DTO share no type, a path refused
+ * for its file is run again with a file the next one takes. A violation throws `GraphFuzzError` naming the seed and the path.
  *
  * Not steered yet (#1736) — their edges count only when the generated values happen to reach them,
  * else they are `fuzz.uncovered-edges`: a quorum's arbiters (`joinQuorum` / `joinQuorumGroups`), a
@@ -46,7 +47,8 @@ export interface FuzzWorkflowPathsOptions extends FuzzDtoOptions {
   readonly maxLoopVisits?: number;
   /**
    * Classes whose own code runs (a `DecidedBy.Code` router, an action) on the generated values; with
-   * any, every workflow runs all `maxPathsPerWorkflow` paths, each meeting the next boundary values.
+   * any, every workflow runs all `maxPathsPerWorkflow` paths, each meeting the next boundary values —
+   * the last two with a file an agent refuses, where one reads files.
    */
   readonly realComponents?: readonly Class[];
   /** Services the application's container creates instead (what the real components reach). */
@@ -108,6 +110,10 @@ async function refusalPaths(
   return fuzzed;
 }
 
+/** Whether the paths left are the cases of a refusal: the last ones, once a path has read a file. */
+const isRefusalsTurn = (read: TakenPath | undefined, index: number, maxPaths: number): boolean =>
+  read !== undefined && index >= maxPaths - REFUSED_FILES.length;
+
 /** One workflow's paths until every edge is covered or the limit is reached. */
 async function fuzzWorkflow(
   setup: WorkflowFuzzSetup,
@@ -126,11 +132,10 @@ async function fuzzWorkflow(
   };
   // the first path that gave an agent a file
   let read: TakenPath | undefined;
-  // real code is fed every path's values: it runs every path the limit allows, not only to coverage
+  // real code is fed every path's values: it runs every path the limit allows but the refusal's, not only to coverage
   // `Array(n).keys()` is the n indexes with no counter to mutate: the loop ends at the limit whatever else changes
   for (const index of Array<never>(maxPaths).keys()) {
-    // coverage reached: only real code, fed every path's values, runs on
-    if (!isExhaustive && covered.size >= edges.length) break;
+    if (isExhaustive ? isRefusalsTurn(read, index, maxPaths) : covered.size >= edges.length) break;
     const before = new Set(covered);
     const fuzzed = await fuzzOnePath(setup, index, covered);
     keep(fuzzed);

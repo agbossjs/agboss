@@ -16,7 +16,7 @@ import { defined } from "../defined.js";
 /** What a workflow's paths share. */
 export interface WorkflowFuzzSetup extends Omit<
   PathRunSetup,
-  "graph" | "start" | "rng" | "orderFor" | "dto"
+  "graph" | "start" | "rng" | "orderFor" | "dto" | "fileChoice"
 > {
   readonly graph: RuntimeGraph;
   /** The generator's options; each path adds its cursor. */
@@ -48,15 +48,22 @@ function valuesOf({ dto }: WorkflowFuzzSetup, pathIndex: number, again: RefusalC
   return { ...dto, dtoExamples: new Map(), cursor: 0 };
 }
 
-/** Runs path `pathIndex` of the workflow, steering towards edges `covered` does not hold yet, or as `again` was. */
-export async function fuzzOnePath(
+/** One run of a path, and what steered it. */
+interface SteeredRun {
+  readonly start: string;
+  readonly director: PathDirector;
+  readonly outcome: PathRunOutcome;
+}
+
+/** Runs the path once, with the files of the choice `fileChoice`: a steered route is the same whatever they are. */
+async function runSteered(
   setup: WorkflowFuzzSetup,
   pathIndex: number,
-  covered: ReadonlySet<string>,
-  again?: RefusalCase,
-): Promise<FuzzedPath> {
+  steered: TakenPath,
+  again: RefusalCase | undefined,
+  fileChoice: number,
+): Promise<SteeredRun> {
   const { graph, seed } = setup;
-  const steered = again?.taken ?? { pathIndex, covered };
   // a workflow has a start
   const start = defined(graph.starts[steered.pathIndex % graph.starts.length]);
   const rng = new FuzzRng(seed).fork(`${graph.workflow}:${String(steered.pathIndex)}`);
@@ -67,8 +74,39 @@ export async function fuzzOnePath(
     rng,
     dto: valuesOf(setup, pathIndex, again),
     refusedFile: again?.refused,
+    fileChoice,
     orderFor: (nodeId) => director.orderFor(nodeId),
   });
+  return { start, director, outcome };
+}
+
+/**
+ * Runs the path until no agent on it refuses its files, at most once for each choice of them: which agent reads a file is
+ * known only when the path has taken its route. What the last choice ended with stands.
+ */
+async function runWithFiles(
+  setup: WorkflowFuzzSetup,
+  pathIndex: number,
+  steered: TakenPath,
+  again: RefusalCase | undefined,
+): Promise<SteeredRun> {
+  for (let at = 0; ; at += 1) {
+    const run = await runSteered(setup, pathIndex, steered, again, pathIndex + at);
+    const isLast = again !== undefined || at + 1 >= run.outcome.fileChoices;
+    if (isLast || !isFileRefusal(run.outcome.error)) return run;
+  }
+}
+
+/** Runs path `pathIndex` of the workflow, steering towards edges `covered` does not hold yet, or as `again` was. */
+export async function fuzzOnePath(
+  setup: WorkflowFuzzSetup,
+  pathIndex: number,
+  covered: ReadonlySet<string>,
+  again?: RefusalCase,
+): Promise<FuzzedPath> {
+  const { graph, seed } = setup;
+  const steered = again?.taken ?? { pathIndex, covered };
+  const { start, director, outcome } = await runWithFiles(setup, pathIndex, steered, again);
   // a variable with no value: nothing ran, and no other path would — a missing setting, not a finding
   if (outcome.error instanceof ConfigError.Environment) throw outcome.error;
   const place: PathPlace = { workflow: graph.workflow, pathIndex, seed };
