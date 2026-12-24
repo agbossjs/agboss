@@ -13,7 +13,6 @@ import {
 import { blank, commandLineOf, type CommandPart } from "./command-line.js";
 import { textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
-import { isRemote, placePartsOf } from "../operator/remote-options.js";
 import {
   answerOf,
   assertNoPauseOnlyFlags,
@@ -89,9 +88,8 @@ export interface ResumeWay {
 
 const RUN_HERE: ResumeWay = { command: "run", place: [] };
 
-/** How a pause of this call is answered: by `agboss run`, or by `agboss pauses answer` on a remote, where `run` does not go. */
-export function resumeWayOf(context: CommandContext): ResumeWay {
-  if (isRemote(context)) return { command: "pauses answer", place: placePartsOf(context) };
+/** By `agboss run`, on the application of this call: `run` goes to no remote, whatever `AGBOSS_REMOTE_URL` says. */
+export function runWayOf(context: CommandContext): ResumeWay {
   const place = ["profile", "application"] as const;
   return { command: "run", place: place.map((name) => [name, textOption(context.values, name)]) };
 }

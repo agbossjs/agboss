@@ -72,12 +72,12 @@ describe("#1626: the environment of a remote server's calls", () => {
   );
 
   it("a server without --remote says that it ignores AGBOSS_REMOTE_URL, and its calls are local", async () => {
-    const url = "https://user:secret@agents.example";
+    const url = "https://user:secret@agents.example?key=hidden";
     const { call, stderr } = await served([], { AGBOSS_REMOTE_URL: url });
     expect([call?.isRemote, call?.io.remote]).toEqual([false, undefined]);
     expect(call?.io.env).not.toHaveProperty("AGBOSS_REMOTE_URL");
-    expect(stderr).toContain("AGBOSS_REMOTE_URL is set and ignored");
-    expect(stderr).not.toContain("agents.example");
+    expect(stderr).toContain("AGBOSS_REMOTE_URL (https://agents.example/) is set and ignored: ");
+    expect(stderr).not.toMatch(/secret|hidden/u);
     expect((await served([], {})).stderr).toBe("");
   });
 });

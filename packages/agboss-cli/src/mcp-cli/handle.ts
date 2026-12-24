@@ -3,7 +3,6 @@ import {
   flagOption,
   requiredText,
   textOption,
-  trustedEnvOf,
   type CommandContext,
   type CommandHandler,
 } from "../cli/context.js";
@@ -12,7 +11,7 @@ import { COMMANDS } from "../cli/commands.js";
 import { CliError } from "../cli/errors.js";
 import { runCli } from "../cli/run-cli.js";
 import { versionsAt } from "../cli/version.js";
-import { remoteTargetOf } from "../operator/remote-options.js";
+import { remoteTargetOf, tellIgnoredRemote } from "../operator/remote-options.js";
 import { millisecondsOf } from "../test/options.js";
 import { freshRunOf } from "./fresh-run.js";
 import { serveMcp } from "./server.js";
@@ -37,13 +36,7 @@ function remoteCommandsOf(
   );
 }
 
-/** `AGBOSS_REMOTE_URL` sends every other command to a control plane, and this server to none: whoever set it is told. */
-function tellIgnoredRemote({ io }: CommandContext): void {
-  if ((trustedEnvOf(io).AGBOSS_REMOTE_URL ?? "") === "") return;
-  io.stderr.write(
-    "agboss mcp-cli: AGBOSS_REMOTE_URL is set and ignored: the calls act on this project's own application. Start the server with --remote <url> to serve a control plane\n",
-  );
-}
+const SERVE_A_REMOTE = ". Start the server with --remote <url> to serve a control plane";
 
 /**
  * `agboss mcp-cli [--cwd <dir>] [--remote <url>] [--read-only]` (#1625): serves the commands as MCP tools on stdio
@@ -56,7 +49,7 @@ export const handle: CommandHandler = async (context) => {
   const { stdin } = context.io;
   if (stdin === undefined)
     throw new CliError("usage", "mcp-cli.no-stdin", "mcp-cli has no stdin to read requests from");
-  if (!isRemote) tellIgnoredRemote(context);
+  if (!isRemote) tellIgnoredRemote(context, "the calls act", SERVE_A_REMOTE);
   const tokenVariable = textOption(context.values, "token-env");
   const ms = (option: string): number =>
     millisecondsOf("mcp-cli", option, requiredText(context.values, option));

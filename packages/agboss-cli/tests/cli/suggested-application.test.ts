@@ -3,8 +3,11 @@
  * left out, `agboss erase owner … --dry-run` would show another store's executions, and the erasure confirmed
  * after it would be of another one than was looked at.
  */
-import { describe, expect, it } from "vitest";
-import { agboss, envelope } from "./agboss.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { agboss, envelope, fixture } from "./agboss.js";
 import { groupHeld } from "../../src/holds-groups.js";
 import { HoldReason, type HeldExecution } from "@agboss/core";
 import { placePartsOf } from "../../src/operator/remote-options.js";
@@ -37,6 +40,43 @@ describe("#1626: a suggested command names the application of the call", () => {
     expect(error?.nextCommand?.includes("--ephemeral")).toBe(given.includes("--ephemeral"));
     // each once: `pauses` and `threads` repeat every option they were given
     expect(error?.nextCommand?.match(/--profile/gu)).toHaveLength(1);
+  });
+
+  describe("agboss run with AGBOSS_REMOTE_URL set", () => {
+    const app = fixture("cli/headless-pause/headless-pause.workflow.ts");
+    const start = ["--start", "owner-limit-workflow-start", "--input", '{"item":"one"}'];
+    const paused = async (env: NodeJS.ProcessEnv) => {
+      const cwd = mkdtempSync(join(tmpdir(), "agboss-1626-"));
+      onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+      const argv = ["run", "--application", app, ...start, "--json"];
+      const call = await agboss(argv, cwd, env);
+      expect(call.code, call.stderr).toBe(0);
+      return call;
+    };
+
+    it("a pause is answered by agboss run, which goes to no remote", async () => {
+      const call = await paused({ AGBOSS_REMOTE_URL: "https://ops.example.com" });
+
+      const { pending } = envelope(call).result as {
+        readonly pending: readonly { readonly resumeCommand: string }[];
+      };
+      expect(pending).toHaveLength(1);
+      expect(pending[0]?.resumeCommand).toMatch(/^agboss run --pause /u);
+      expect(pending[0]?.resumeCommand).toContain(` --application ${app} `);
+    });
+
+    it("says once on stderr that it runs locally, without the URL's credentials and query", async () => {
+      const url = "https://user:secret@ops.example.com/eu?key=hidden#part";
+      const call = await paused({ AGBOSS_REMOTE_URL: url });
+
+      const told = call.stderr.split("\n").filter((line) => line.includes("AGBOSS_REMOTE_URL"));
+      expect(told).toEqual([
+        "agboss run: AGBOSS_REMOTE_URL (https://ops.example.com/eu) is set and ignored: it acts on this project's own application",
+      ]);
+      expect(call.stderr).not.toMatch(/secret|hidden/u);
+      expect(call.stdout).not.toMatch(/AGBOSS_REMOTE_URL|ops\.example/u);
+      expect((await paused({})).stderr).not.toContain("AGBOSS_REMOTE_URL");
+    });
   });
 
   it("the commands a list of holds recommends", () => {

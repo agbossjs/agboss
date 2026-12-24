@@ -22,7 +22,7 @@ import type { KeptText } from "./kept-text.js";
 import { mapRunError, runFailed, type RunExecutionContextOptions } from "./run-context.js";
 import { withSimulation } from "./run-dry-run.js";
 import { runInputOf } from "./run-input.js";
-import { cliPendingPausesOf, resumeWayOf, type PauseResumeCall } from "./run-pause.js";
+import { cliPendingPausesOf, runWayOf, type PauseResumeCall } from "./run-pause.js";
 import { finishedOutputOf, pausedOutputOf, reportFinished, reportPaused } from "./run-report.js";
 import { isInteractiveRun } from "./tty-guard.js";
 
@@ -179,7 +179,7 @@ export async function runPlanned(
       ? await executeStart(context, app, plan.start, plan.input, runCtx, onStream, dryRun)
       : await executePauseResume(context, app, assembled, plan.pauseCall, runCtx, onStream);
   if (result.status === ExecutionStatus.Paused) {
-    const pending = await cliPendingPausesOf(app, result, runCtx.ownerId, resumeWayOf(context));
+    const pending = await cliPendingPausesOf(app, result, runCtx.ownerId, runWayOf(context));
     reportPaused(context, app, result, pending);
     return withSimulation(context, result, pausedOutputOf(startName, result, pending));
   }

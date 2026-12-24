@@ -200,13 +200,13 @@ describe("AC1: agboss pauses answer", () => {
   it.each([
     [
       "the application of the call",
-      { profile: "eu west", application: "src/eu.application.ts" },
+      { owner: "u-1", profile: "eu west", application: "src/eu.application.ts" },
       "agboss run --pause p-2 --decision '<json>' --owner u-1 --profile 'eu west' --application src/eu.application.ts --json",
     ],
     [
       "the remote of the call, where agboss run does not go",
       { remote: "https://eu.example.com", "token-env": "EU_TOKEN" },
-      "agboss pauses answer p-2 --decision '<json>' --owner u-1 --remote https://eu.example.com --token-env EU_TOKEN --json",
+      "agboss pauses answer p-2 --decision '<json>' --remote https://eu.example.com --token-env EU_TOKEN --json",
     ],
   ])("the resume command names %s", async (_what, place, resume) => {
     const surface = asFixture<OperatorSurface>({
@@ -214,9 +214,7 @@ describe("AC1: agboss pauses answer", () => {
       listPauses: () => Promise.resolve({ items: [LISTED] }),
     });
 
-    await answered(contextOf(["answer", "p-1"], { reply: "go", owner: "u-1", ...place })).run(
-      surface,
-    );
+    await answered(contextOf(["answer", "p-1"], { reply: "go", ...place })).run(surface);
 
     expect(said[1]).toBe(`  p-2  ask-task  resume: ${resume}`);
   });

@@ -9,6 +9,7 @@ import { builtForPlan } from "./cli/run-built.js";
 import { runPlanOf, runPlanned } from "./cli/run-execute.js";
 import { assertEnqueueStarts, ENQUEUE_ROLE, enqueueStart, isEnqueue } from "./cli/run-enqueue.js";
 import { pauseResumeCallOf } from "./cli/run-pause.js";
+import { tellIgnoredRemote } from "./operator/remote-options.js";
 
 /** The reply streams to stdout (stderr under --json); tool use and the summary go to stderr. */
 function streamTo(context: CommandContext, kept: KeptText): (event: ExecutionStreamEvent) => void {
@@ -41,6 +42,7 @@ export const handle: CommandHandler = async (context) => {
   const dryRun = dryRunOptionsOf(context);
   const runCtx = runContextOf(context);
   assertEnqueueStarts(context);
+  tellIgnoredRemote(context, "it acts");
   const plan = await runPlanOf(context, pauseResumeCallOf(context, runCtx));
   const enqueues = isEnqueue(context);
   const { built, verifyState, releaseState } = await builtForPlan(

@@ -78,7 +78,9 @@ export function assertRemoteSafe(context: CommandContext): void {
       "usage.option-value",
       "option --token-env takes the name of the variable that holds the token, never the token",
     );
-  const url = remoteUrlOf(context);
+  // `mcp-cli` goes only where its own `--remote` says: a variable that it ignores must not keep it from starting
+  const isServer = context.command === "mcp-cli";
+  const url = isServer ? textOption(context.values, "remote") : remoteUrlOf(context);
   // the remote of `mcp-cli --remote` was checked when the server started
   if (url !== undefined && context.io.remote === undefined)
     baseOf(url, flagOption(context.values, "allow-insecure-http"));
@@ -134,6 +136,20 @@ export function placePartsOf(context: CommandContext): readonly CommandPart[] {
     ["remote", textOption(context.values, "remote")],
     ...flagsOf(context),
   ];
+}
+
+/**
+ * Says on stderr that a command which always acts locally ignores a set `AGBOSS_REMOTE_URL`: whoever set it may think of
+ * production. `acts` is what it does instead, `hint` how to go remote. The URL is shown without its credentials, query and fragment.
+ */
+export function tellIgnoredRemote({ command, io }: CommandContext, acts: string, hint = ""): void {
+  const given = trustedEnvOf(io).AGBOSS_REMOTE_URL ?? "";
+  if (given === "") return;
+  const url = httpUrlOf(given);
+  const shown = url === undefined ? "" : ` (${url.origin}${url.pathname})`;
+  io.stderr.write(
+    `agboss ${command}: AGBOSS_REMOTE_URL${shown} is set and ignored: ${acts} on this project's own application${hint}\n`,
+  );
 }
 
 /**

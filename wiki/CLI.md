@@ -613,7 +613,8 @@ directory. The answers are the same envelope and the same exit codes as a local 
   command that goes on after the last event; `executions watch --no-follow` is refused (`remote.option-unsupported`; `executions get` shows the execution as it is), and so is an override of a pause's assignees or organisation.
 
 `doctor` and `db` never go to a control plane: they look at this machine and at the project's own database. With `AGBOSS_REMOTE_URL` set they
-refuse (`remote.command-unsupported`, exit 2).
+refuse (`remote.command-unsupported`, exit 2). `agboss run` runs locally whatever the variable says: it says on stderr that it is ignored, and the
+output does not change.
 
 ### The CLI an agent operates (#1494)
 
