@@ -39,6 +39,7 @@ export async function talk(
       run: runCli,
       // in this process too, unless the test says otherwise: what a real server does is mcp-cli-fresh-code.test.ts
       runFresh: overrides.run ?? runCli,
+      inputGraceMs: 60_000,
       ...overrides,
     },
     input,

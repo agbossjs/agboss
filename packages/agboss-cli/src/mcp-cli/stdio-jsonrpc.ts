@@ -86,6 +86,11 @@ function failureResponse(id: JsonRpcId, error: unknown): Response {
   );
 }
 
+/** Why a request is not answered: the client took it back. */
+class Cancelled extends Error {
+  override name = "Cancelled";
+}
+
 /** The MCP notification that takes a request back. */
 const CANCELLED = "notifications/cancelled";
 
@@ -116,22 +121,30 @@ class Running {
       (error: unknown) => failureResponse(id, error),
     );
     this.requests.delete(id);
-    return controller.signal.aborted ? undefined : response;
+    return controller.signal.reason instanceof Cancelled ? undefined : response;
   }
 
   private cancel(id: unknown): void {
-    this.requests.get(id)?.abort(new Error("the client cancelled the request"));
+    this.requests.get(id)?.abort(new Cancelled("the client cancelled the request"));
+  }
+
+  /** Stops every request that is being handled; each is still answered. */
+  stop(reason: Error): void {
+    for (const controller of this.requests.values()) controller.abort(reason);
   }
 }
 
 /**
  * Reads `input` line by line until it ends and answers each message through `write` (one JSON line each).
- * Resolves when the input is closed and every request is answered.
+ * Resolves when the input is closed and every request is answered: those still handled then have `graceMs` to end, and are
+ * stopped after it, since a client that closes the input has gone, or waits for the server to go.
  */
 export async function serveJsonRpc(options: {
   readonly input: NodeJS.ReadableStream;
   readonly write: (line: string) => unknown;
   readonly handle: JsonRpcHandler;
+  /** What becomes of the requests when the input ends. */
+  readonly atEnd?: { readonly graceMs: number; readonly reason: Error; readonly begin: () => void };
 }): Promise<void> {
   const lines = createInterface({ input: options.input, crlfDelay: Infinity });
   const running = new Running();
@@ -146,5 +159,14 @@ export async function serveJsonRpc(options: {
     const one = answer(line).finally(() => answers.delete(one));
     answers.add(one);
   }
+  const { atEnd } = options;
+  atEnd?.begin();
+  const stopping =
+    atEnd === undefined
+      ? undefined
+      : setTimeout(() => {
+          running.stop(atEnd.reason);
+        }, atEnd.graceMs);
   await Promise.all(answers);
+  clearTimeout(stopping);
 }

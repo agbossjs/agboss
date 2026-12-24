@@ -140,8 +140,9 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Runtime & Operations",
     summary: "every headless command of agboss as an MCP tool server on stdio",
     description:
-      "Serves the CLI to an agent as typed tool calls over MCP (JSON-RPC 2.0, one message per line on stdin and stdout): tools/list returns one tool per command (agboss_check, agboss_inspect, agboss_pauses_list, ...) with an input schema read from the command's options, and tools/call runs the command without a shell, on the code as it is on disk (in a fresh process that ends with the call, when the client cancels it and after --call-timeout), and returns its envelope. A call sees the variables the project names, not the whole environment of the server. Nothing but protocol is ever written to stdout. chat, dev, studio, eval ui, hub ui and the commands that need a hardware-key touch are not tools. --read-only lists only the commands that change nothing. Runs until stdin closes; stdout is protocol whatever --json says.",
-    usage: "agboss mcp-cli [--cwd <dir>] [--remote <url>] [--read-only] [--call-timeout <ms>]",
+      "Serves the CLI to an agent as typed tool calls over MCP (JSON-RPC 2.0, one message per line on stdin and stdout): tools/list returns one tool per command (agboss_check, agboss_inspect, agboss_pauses_list, ...) with an input schema read from the command's options, and tools/call runs the command without a shell, on the code as it is on disk (in a fresh process that ends with the call, when the client cancels it and after --call-timeout), and returns its envelope. A call sees the variables the project names, not the whole environment of the server. Nothing but protocol is ever written to stdout. chat, dev, studio, eval ui, hub ui and the commands that need a hardware-key touch are not tools. --read-only lists only the commands that change nothing. Runs until stdin closes: calls that wait are then refused, the running ones have --input-grace to end; stdout is protocol whatever --json says.",
+    usage:
+      "agboss mcp-cli [--cwd <dir>] [--remote <url>] [--read-only] [--call-timeout <ms>] [--stop-grace <ms>] [--drain <ms>] [--input-grace <ms>]",
     options: [
       text("cwd", "<dir>", "the project the tools work in (default: the current directory)"),
       text("remote", "<url>", "serve the tools of a remote control plane (not available yet)"),
@@ -149,6 +150,30 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       {
         ...text("call-timeout", "<ms>", "end a call after this many milliseconds"),
         default: "1800000",
+      },
+      {
+        ...text(
+          "stop-grace",
+          "<ms>",
+          "how long a call that is told to stop has to end by itself, with what it started, before it is killed",
+        ),
+        default: "2000",
+      },
+      {
+        ...text(
+          "drain",
+          "<ms>",
+          "how long the output of a call that is done may stay open: a daemon it left behind can hold it for good",
+        ),
+        default: "1000",
+      },
+      {
+        ...text(
+          "input-grace",
+          "<ms>",
+          "how long a running call has to end once the client has closed stdin; a call that waits then never runs",
+        ),
+        default: "5000",
       },
     ],
     examples: [

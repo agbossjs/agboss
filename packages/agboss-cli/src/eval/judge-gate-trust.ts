@@ -6,7 +6,7 @@ import { JudgeGateTrigger, type Surface } from "@agboss/core/internal";
  */
 
 /** The variables a CI system sets; any of them set forces a non-local run, a terminal or not. */
-const CI_VARIABLES = [
+export const CI_VARIABLES: readonly string[] = [
   "CI",
   "GITHUB_ACTIONS",
   "GITLAB_CI",

@@ -22,14 +22,22 @@ export class CallFailure extends Error {
   }
 }
 
+/** What the process of a call is sent. */
+export interface CallRequest {
+  readonly argv: readonly string[];
+  /** How long it, and what it started, has to end by itself once the server is gone. */
+  readonly graceMs: number;
+}
+
 export interface FreshLimits {
   readonly timeoutMs: number;
   /** The most bytes of an envelope, and of what the call prints besides. */
   readonly maxOutput: number;
+  /** How long a call that is told to stop has to end by itself, with what it started, before it is killed. */
+  readonly graceMs: number;
+  /** How long the output of a call that is done may still be held open, by a daemon it left. */
+  readonly drainMs: number;
 }
-
-/** How long the process has to end what it started by itself before it is killed. */
-const GRACE_MS = 2000;
 
 /** Passes the first `limit` characters on, then says once that the rest is dropped. */
 export function boundedForward(
@@ -85,19 +93,23 @@ export function freshRunOf(
     try {
       const file = join(dir, "envelope.json");
       end = await runChild({
-        argv: [...entry, file, ...argv],
+        argv: [...entry, file],
+        message: { argv, graceMs: limits.graceMs } satisfies CallRequest,
         cwd: io.cwd,
         env: io.env,
         timeoutMs: limits.timeoutMs,
         forward: boundedForward(limits.maxOutput, io.stderr.write.bind(io.stderr)),
         signal,
-        graceMs: GRACE_MS,
+        graceMs: limits.graceMs,
+        drainMs: limits.drainMs,
       });
       io.stdout.write(outputOf(end, file, limits, signal));
       return 0;
     } finally {
       rmSync(dir, { recursive: true, force: true });
       if (end !== undefined) rethrowStop(end);
+      // the server is ending by that signal: a call that waited for this one's place must not start
+      if (end?.stoppedBy !== undefined) await new Promise(() => undefined);
     }
   };
 }

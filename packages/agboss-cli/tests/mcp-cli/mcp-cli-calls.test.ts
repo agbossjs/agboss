@@ -1,9 +1,10 @@
 /** #1625 AC6 — how the MCP server runs its calls: which run at once, what each sees of the environment, how each is ended. */
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { COMMANDS } from "../../src/cli/commands.js";
 import type { CliIo } from "../../src/cli/context.js";
+import { CI_VARIABLES } from "../../src/eval/judge-gate-trust.js";
 import { environmentOf, namedIn, projectFolderOf } from "../../src/mcp-cli/call-env.js";
 import { CallQueue } from "../../src/mcp-cli/call-queue.js";
 import { boundedForward, freshRunOf } from "../../src/mcp-cli/fresh-run.js";
@@ -74,6 +75,22 @@ describe("the calls that run at once", () => {
     expect(beside).toEqual(["read"]);
     expect(alone).toEqual(["read", "write"]);
     expect(started).toEqual(["read", "write", "later"]);
+  });
+
+  it("a closed one refuses the calls that wait and those to come; the running one goes on", async () => {
+    const queue = new CallQueue(4);
+    const { started, body, end } = bodies();
+    const running = queue.run(true, never, body("write"));
+    const waiting = expect(queue.run(false, never, body("read"))).rejects.toThrow("closed");
+    await turns();
+
+    queue.close(new Error("closed"));
+    await waiting;
+    await expect(queue.run(false, never, body("late"))).rejects.toThrow("closed");
+    end("write");
+
+    expect(await running).toBe("write");
+    expect(started).toEqual(["write"]);
   });
 
   it("one cancelled while it waits never runs, and those behind it do not wait for it; a failed one frees its place", async () => {
@@ -157,14 +174,76 @@ describe("the variables a call gets", () => {
     expect(online.withheld).toContain("NOWHERE");
   });
 
-  it("the project is the nearest folder with a package.json, else the server's own", () => {
-    const root = freshRoot("call-env-folder");
-    writeFiles(root, { "package.json": "{}", "src/deep/a.ts": "" });
+  it("the project is the nearest folder with a package.json, never above the server's own", () => {
+    const above = freshRoot("call-env-folder");
+    writeFiles(above, {
+      "package.json": "{}",
+      "app/src/deep/a.ts": "",
+      "app/packages/one/package.json": "{}",
+      "app/packages/one/src/a.ts": "",
+    });
+    const root = join(above, "app");
 
-    expect(projectFolderOf(join(root, "src/deep"))).toBe(root);
-    expect(projectFolderOf("/")).toBe("/");
+    expect(projectFolderOf(join(root, "src/deep"), root)).toBe(root);
+    expect(projectFolderOf(join(root, "packages/one/src"), root)).toBe(join(root, "packages/one"));
+    expect(projectFolderOf(root, root)).toBe(root);
+    expect(projectFolderOf("/", root)).toBe("/");
     expect(namedIn("A B_C", ["A", "B", "B_C"])).toEqual(["A", "B_C"]);
     expect(namedIn("anything", [])).toEqual([]);
+  });
+
+  it("which CI run this is reaches every command, a token of it none; npm's registry the ones that call out", () => {
+    const root = freshRoot("call-env-ci");
+    const run = { ...Object.fromEntries(CI_VARIABLES.map((name) => [name, "true"])) };
+    const given = { ...run, CI_JOB_TOKEN: "t", npm_config_registry: "https://npm.internal" };
+
+    const offline = environmentOf(given, entryOf("agboss_check"), root);
+    const gate = environmentOf(given, entryOf("agboss_gate_run"), root);
+
+    expect(offline.env).toEqual(run);
+    expect(gate.env).toEqual({ ...run, npm_config_registry: "https://npm.internal" });
+  });
+
+  it("a folder or a file nobody may read, or one that is gone, names nothing and stops no call", () => {
+    const root = freshRoot("call-env-unreadable");
+    writeFiles(root, { "data/a.json": "HIDDEN", "secret.json": "HIDDEN", "z.ts": "SEEN" });
+    chmodSync(join(root, "data"), 0);
+    chmodSync(join(root, "secret.json"), 0);
+    try {
+      const { env, withheld } = environmentOf(
+        { SEEN: "1", HIDDEN: "2" },
+        entryOf("agboss_check"),
+        root,
+      );
+
+      expect(env).toEqual({ SEEN: "1" });
+      expect(withheld).toEqual(["HIDDEN"]);
+      expect(
+        environmentOf({ SEEN: "1" }, entryOf("agboss_check"), join(root, "no-such")).env,
+      ).toEqual({});
+    } finally {
+      chmodSync(join(root, "data"), 0o755);
+    }
+  });
+
+  it("the variables held back are named once on the server's stderr, never their values", async () => {
+    const root = freshRoot("call-env-told");
+    writeFiles(root, { "package.json": "{}" });
+    const answer = (_argv: readonly string[], io: CliIo): Promise<number> => {
+      io.stdout.write(JSON.stringify({ schema: 1, ok: true, command: "x", warnings: [] }));
+      return Promise.resolve(0);
+    };
+
+    const { stderr } = await talk(
+      [1, 2].map((id) => request(id, "tools/call", { name: "agboss_check", arguments: {} })),
+      { cwd: root, runFresh: answer },
+      [],
+      { SHOP_DB: "postgres://secret", OTHER: "x" },
+    );
+
+    expect(stderr.match(/held back from the calls/gu)).toHaveLength(1);
+    expect(stderr).toContain("SHOP_DB, OTHER");
+    expect(stderr).not.toContain("secret");
   });
 
   it("a failure that names a withheld variable says it was withheld, and how to have it passed on", async () => {
@@ -200,11 +279,13 @@ describe("the variables a call gets", () => {
 });
 
 describe("one call in a process of its own", () => {
-  const limits = { timeoutMs: 20_000, maxOutput: 1000 };
+  const limits = { timeoutMs: 20_000, maxOutput: 1000, graceMs: 2000, drainMs: 1000 };
   /** Runs `code` as the call's process: `file` is where the envelope goes. */
   const runOf = async (code: string, over: Partial<typeof limits> = {}, signal = never) => {
     const root = freshRoot("fresh-run");
-    writeFiles(root, { "call.mjs": `const file = process.argv[2];\n${code}` });
+    writeFiles(root, {
+      "call.mjs": `const file = process.argv[2];\nconst { argv } = await new Promise((done) => process.once("message", done));\n${code}`,
+    });
     let stdout = "";
     let stderr = "";
     const io: CliIo = {
@@ -225,10 +306,10 @@ describe("one call in a process of its own", () => {
 
   it("gets the command line as it is, no shell between, and its own environment; the envelope comes back", async () => {
     const { root, stdout, stderr } = await runOf(
-      `${WRITE}console.log("printed"); writeFileSync(file, JSON.stringify([process.argv.slice(3), process.env.ONLY, process.env.HOME ?? null]));`,
+      `${WRITE}console.log("printed"); writeFileSync(file, JSON.stringify([argv, process.argv.length, process.env.ONLY, process.env.HOME ?? null]));`,
     );
 
-    expect(JSON.parse(stdout)).toEqual([["check", "$(touch made); a b"], "this", null]);
+    expect(JSON.parse(stdout)).toEqual([["check", "$(touch made); a b"], 3, "this", null]);
     expect(stderr).toBe("printed\n");
     expect(existsSync(join(root, "made"))).toBe(false);
   });

@@ -1,26 +1,34 @@
 import { writeFileSync } from "node:fs";
 import { runCli } from "../cli/run-cli.js";
+import { GROUP, watchServer } from "./call-watch.js";
+import type { CallRequest } from "./fresh-run.js";
 import { withStdoutIsolated } from "./stdout-isolated.js";
 
 /**
- * The entry of the process one tool call runs in (#1625): the file it answers in is its first argument, the command line the
- * rest. What the project's code prints on stdout goes to stderr; the command's own output, its envelope, goes in the file.
+ * The entry of the process one tool call runs in (#1625): the file it answers in is its first argument. The command line
+ * comes over the channel to the server: an argument may hold a secret, and every user of a machine can read a process's
+ * arguments. What the project's code prints on stdout goes to stderr; the command's own output, its envelope, goes in the file.
  */
 
-/** How long what the call started has to end by itself once the server is gone. */
-const GRACE_MS = 2000;
+const [file = ""] = process.argv.slice(2);
 
-const [file = "", ...argv] = process.argv.slice(2);
+/** Whether the server is gone: this process then stays until its group is killed. */
+let isOrphan = false;
 
-/** Signals this process and every process of its group. */
-const endGroup = (signal: NodeJS.Signals): void => {
-  process.kill(process.platform === "win32" ? process.pid : -process.pid, signal);
-};
+// told to stop, the process ends when its own thread is free: a file that is being written is whole. A command that waits on
+// a process of its own ends that one first, on the same signal, and passes it on.
+process.on("SIGTERM", () => {
+  if (!isOrphan && process.listenerCount("SIGTERM") === 1) process.exit(143);
+});
 
-// the server is gone, however it ended: a command that waits on a process of its own ends that one on SIGTERM
+const { argv, graceMs } = await new Promise<CallRequest>((resolve) => {
+  process.once("message", resolve);
+});
+watchServer(graceMs);
 process.once("disconnect", () => {
-  setTimeout(endGroup, GRACE_MS, "SIGKILL");
-  endGroup("SIGTERM");
+  isOrphan = true;
+  setTimeout(() => process.kill(GROUP, "SIGKILL"), graceMs);
+  process.kill(GROUP, "SIGTERM");
 });
 
 let output = "";

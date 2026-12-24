@@ -4,6 +4,7 @@ import type { CliIo } from "../cli/context.js";
 import type { Envelope } from "../cli/envelope.js";
 import { environmentOf, namedIn, projectFolderOf } from "./call-env.js";
 import type { CallQueue } from "./call-queue.js";
+import { realRoot } from "./confine.js";
 import { CallFailure } from "./fresh-run.js";
 import { isRecord } from "./record.js";
 import { withStdoutIsolated } from "./stdout-isolated.js";
@@ -21,6 +22,8 @@ export interface McpServerOptions {
   readonly run: RunCommand;
   /** Runs one in a process of its own, which ends when the signal is aborted: `freshRunOf`. */
   readonly runFresh: RunCommand;
+  /** How long a running call has to end once the client has closed the input. */
+  readonly inputGraceMs: number;
 }
 
 export type RunCommand = (
@@ -37,6 +40,8 @@ export interface Serving {
   readonly options: McpServerOptions;
   readonly trusted: NodeJS.ProcessEnv;
   readonly queues: { readonly server: CallQueue; readonly fresh: CallQueue };
+  /** The withheld variables the server's stderr has named already. */
+  readonly told: Set<string>;
 }
 
 /** The envelope for a call that could not produce one (no JSON on its stdout, a missing directory). */
@@ -80,16 +85,36 @@ function turnOf(
   { options, queues }: Serving,
   entry: ToolEntry,
   argv: readonly string[],
-  io: CliIo,
+  ioOf: () => CliIo,
   signal: AbortSignal,
 ): Promise<number> {
   if (entry.inServer)
     return queues.server.run(true, signal, () =>
-      withStdoutIsolated(() => options.run(argv, io, signal)),
+      withStdoutIsolated(() => options.run(argv, ioOf(), signal)),
     );
   return queues.fresh.run(entry.spec.mutates !== "read-only", signal, () =>
-    options.runFresh(argv, io, signal),
+    options.runFresh(argv, ioOf(), signal),
   );
+}
+
+/** Names on the server's stderr, once each, the variables a call does not get: a provider's "401" names none. */
+function tellWithheld({ options, told }: Serving, withheld: readonly string[]): void {
+  const names = withheld.filter((name) => !told.has(name));
+  if (names.length === 0) return;
+  names.forEach((name) => told.add(name));
+  options.io.stderr.write(
+    `agboss mcp-cli: held back from the calls, since no file of the project names them (name one in .env.example to pass it on): ${names.join(", ")}\n`,
+  );
+}
+
+/** The environment of a call, taken when it begins: a call before it may have changed what the project names. */
+function environmentFor(serving: Serving, entry: ToolEntry, cwd: string) {
+  const given = callEnv(serving.trusted, entry);
+  if (entry.inServer) return { env: given, withheld: [] };
+  const folder = projectFolderOf(realRoot(cwd), realRoot(serving.options.cwd));
+  const found = environmentOf(given, entry, folder);
+  tellWithheld(serving, found.withheld);
+  return found;
 }
 
 /** The variables withheld from the call that its failure names: why it failed, and what to do. */
@@ -115,25 +140,26 @@ export async function envelopeOfCall(
   if (!existsSync(cwd) || !statSync(cwd).isDirectory())
     return failure(command, "mcp-cli.cwd-not-found", `cwd ${cwd} is not a directory`);
   const { io } = serving.options;
-  const given = callEnv(serving.trusted, entry);
-  const { env, withheld } = entry.inServer
-    ? { env: given, withheld: [] }
-    : environmentOf(given, entry, projectFolderOf(cwd));
   let stdout = "";
-  try {
-    const call: CliIo = {
+  let withheld: readonly string[] = [];
+  const ioOf = (): CliIo => {
+    const given = environmentFor(serving, entry, cwd);
+    withheld = given.withheld;
+    return {
       stdout: { write: (text: string) => (stdout += text) },
       stderr: { write: (text: string) => io.stderr.write(text) },
       // a fresh copy per call: the project's .env a call loads is in no other call and never in the trusted env
-      env,
-      trustedEnv: { ...env },
+      env: given.env,
+      trustedEnv: { ...given.env },
       cwd,
       stdinIsTTY: false,
       ...(io.registerTypeScript === undefined ? {} : { registerTypeScript: io.registerTypeScript }),
       ...(io.supplyChain === undefined ? {} : { supplyChain: io.supplyChain }),
       ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
     };
-    const code = await turnOf(serving, entry, argvOf(entry, args), call, signal);
+  };
+  try {
+    const code = await turnOf(serving, entry, argvOf(entry, args), ioOf, signal);
     if (stdout.trim() === "")
       return failure(
         command,

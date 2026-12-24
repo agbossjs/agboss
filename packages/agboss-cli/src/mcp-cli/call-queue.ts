@@ -5,12 +5,14 @@
 interface Waiting {
   readonly alone: boolean;
   readonly start: () => void;
+  readonly refuse: (reason: Error) => void;
 }
 
 export class CallQueue {
   private readonly waiting: Waiting[] = [];
   private running = 0;
   private isAloneRunning = false;
+  private closed: Error | undefined;
 
   constructor(private readonly limit: number) {}
 
@@ -24,6 +26,12 @@ export class CallQueue {
       this.isAloneRunning = false;
       this.startNext();
     }
+  }
+
+  /** Ends the wait of every call that has not begun, and of those to come, with `reason`; the running ones go on. */
+  close(reason: Error): void {
+    this.closed = reason;
+    for (const one of this.waiting.splice(0)) one.refuse(reason);
   }
 
   private turn(alone: boolean, signal: AbortSignal): Promise<void> {
@@ -40,8 +48,13 @@ export class CallQueue {
           signal.removeEventListener("abort", leave);
           resolve();
         },
+        refuse: (reason) => {
+          signal.removeEventListener("abort", leave);
+          reject(reason);
+        },
       };
       signal.throwIfAborted();
+      if (this.closed !== undefined) throw this.closed;
       signal.addEventListener("abort", leave, { once: true });
       this.waiting.push(one);
       this.startNext();

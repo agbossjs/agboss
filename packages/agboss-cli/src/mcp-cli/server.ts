@@ -1,6 +1,7 @@
 import { envelopeOfCall, PROCESSES, type McpServerOptions, type Serving } from "./call.js";
 import { CallQueue } from "./call-queue.js";
 import { confinedCwd, escapes, realRoot } from "./confine.js";
+import { CallFailure } from "./fresh-run.js";
 import { field, isRecord } from "./record.js";
 import {
   INVALID_PARAMS,
@@ -73,11 +74,14 @@ function callOf(
 }
 
 /** The request handler of the MCP methods the server has. */
-export function mcpHandlerOf(options: McpServerOptions): JsonRpcHandler {
+export function mcpHandlerOf(
+  options: McpServerOptions,
+  queues = { server: new CallQueue(1), fresh: new CallQueue(PROCESSES) },
+): JsonRpcHandler {
   const entries = toolEntriesOf(options.commands, { readOnly: options.readOnly });
   // taken once, at startup: nothing a call does to its copies, or the process does later, reaches another call
   const trusted: NodeJS.ProcessEnv = { ...(options.io.trustedEnv ?? options.io.env) };
-  const queues = { server: new CallQueue(1), fresh: new CallQueue(PROCESSES) };
+  const told = new Set<string>();
   const byName = new Map<unknown, ToolEntry>(entries.map((one) => [one.tool.name, one]));
   return async (method, params, signal) => {
     if (method === "initialize") return initializeResult(params, options.version);
@@ -85,7 +89,7 @@ export function mcpHandlerOf(options: McpServerOptions): JsonRpcHandler {
     if (method === "tools/list") return { tools: entries.map((one) => one.tool) };
     if (method === "tools/call") {
       const { entry, args } = callOf(params, byName);
-      const result = await callTool({ options, trusted, queues }, entry, args, signal);
+      const result = await callTool({ options, trusted, queues, told }, entry, args, signal);
       return result;
     }
     // notifications (`notifications/initialized`, `notifications/cancelled`) are not answered, whatever they are
@@ -94,12 +98,28 @@ export function mcpHandlerOf(options: McpServerOptions): JsonRpcHandler {
   };
 }
 
-/** Serves MCP on `io.stdin` / `io.stdout` until the input ends. */
+/** Serves MCP on `io.stdin` / `io.stdout` until the input ends: a call that waits then never runs, one that runs has `inputGraceMs`. */
 export async function serveMcp(
   options: McpServerOptions,
   input: NodeJS.ReadableStream,
 ): Promise<void> {
   // the JSON-RPC stream is written through the writer taken here, before any command patches the process's stdout
   const write = options.io.stdout.write.bind(options.io.stdout);
-  await serveJsonRpc({ input, write, handle: mcpHandlerOf(options) });
+  const queues = { server: new CallQueue(1), fresh: new CallQueue(PROCESSES) };
+  const ended = (what: string): CallFailure =>
+    new CallFailure("mcp-cli.input-ended", `the client closed the server's input ${what}`);
+  await serveJsonRpc({
+    input,
+    write,
+    handle: mcpHandlerOf(options, queues),
+    atEnd: {
+      graceMs: options.inputGraceMs,
+      reason: ended(
+        `and this call did not end within ${String(options.inputGraceMs)} ms (--input-grace): it was stopped`,
+      ),
+      begin: () => {
+        queues.fresh.close(ended("before this call began: it did not run"));
+      },
+    },
+  });
 }

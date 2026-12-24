@@ -781,7 +781,16 @@ describe("AC6: what comes back for each way a command ends", () => {
       supplyChain: {} as never,
     };
     const done = serveMcp(
-      { commands: COMMANDS, io, readOnly: false, cwd: root, version: "9.9.9", run, runFresh: run },
+      {
+        commands: COMMANDS,
+        io,
+        readOnly: false,
+        cwd: root,
+        version: "9.9.9",
+        run,
+        runFresh: run,
+        inputGraceMs: 60_000,
+      },
       input,
     );
     input.write(
@@ -843,7 +852,16 @@ describe("AC6: what the server was not given is not passed on", () => {
       return Promise.resolve(0);
     };
     const done = serveMcp(
-      { commands: COMMANDS, io, readOnly: false, cwd: root, version: "1", run, runFresh: run },
+      {
+        commands: COMMANDS,
+        io,
+        readOnly: false,
+        cwd: root,
+        version: "1",
+        run,
+        runFresh: run,
+        inputGraceMs: 60_000,
+      },
       input,
     );
     input.write(

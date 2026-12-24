@@ -126,6 +126,84 @@ it("never ends", async () => {
   }, 120_000);
 });
 
+/** A process that ignores SIGTERM. */
+const STUBBORN = `
+import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const made = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); require('fs').writeFileSync('pids', process.ppid + ' ' + process.pid)"], { stdio: "ignore" });
+`;
+const NEVER = "await new Promise((resolve) => setInterval(resolve, 2 ** 30));\n";
+
+describe("AC6: nothing of a call outlives its server", () => {
+  it.each([
+    ["a process that ignores SIGTERM", `${STUBBORN}${NEVER}`],
+    [
+      "a call that never yields",
+      `${HANGS.split("await")[0] ?? ""}for (;;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);\n`,
+    ],
+  ])(
+    "AC6: %s is gone soon after the server is killed",
+    async (_what, code) => {
+      const { root, file, sound } = soundProject();
+      writeFileSync(file, code + sound);
+      const server = serverOn(root, ["--stop-grace", "500"]);
+      void server.call(1, "agboss_check");
+      const pids = await pidsOf(root);
+
+      server.process.kill("SIGKILL");
+
+      await expect(gone(pids)).resolves.toBeUndefined();
+    },
+    60_000,
+  );
+
+  it("AC6: the end of stdin stops the waiting calls at once and the running one after its grace, says so to a client that still reads, and ends the server", async () => {
+    const { root, file, sound } = soundProject();
+    writeFileSync(file, HANGS + sound);
+    const server = serverOn(root, ["--input-grace", "1000", "--stop-grace", "500"]);
+    const ended = new Promise((resolve) => server.process.once("exit", resolve));
+    const running = server.call(1, "agboss_check");
+    const pids = await pidsOf(root);
+    // it writes, so it waits for the one that runs
+    const waiting = server.call(2, "agboss_rename", { args: ["look-workflow", "see-workflow"] });
+    await server.ask(3, "ping");
+
+    server.process.stdin?.end();
+
+    expect(await waiting).toMatchObject({ ok: false, error: { code: "mcp-cli.input-ended" } });
+    expect(await running).toMatchObject({ ok: false, error: { code: "mcp-cli.input-ended" } });
+    expect(server.answered()).toEqual([3, 2, 1]);
+    expect(await ended).toBe(0);
+    await gone(pids);
+  }, 60_000);
+
+  it("AC6: a call that is running when stdin ends is answered when it ends in time", async () => {
+    const { root } = soundProject();
+    const server = serverOn(root, ["--input-grace", "50000"]);
+
+    const answer = server.call(1, "agboss_check");
+    server.process.stdin?.end();
+
+    expect(await answer).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it("AC6: the arguments of a call are on no command line, and a large one is no error", async () => {
+    const { root, file, sound } = soundProject();
+    writeFileSync(
+      file,
+      `import { writeFileSync } from "node:fs";\nwriteFileSync("argv", JSON.stringify(process.argv));\n${sound}`,
+    );
+    const server = serverOn(root);
+    const input = JSON.stringify({ password: "hunter2", more: "x".repeat(1_500_000) });
+
+    const answer = await server.call(1, "agboss_run", { args: ["look-workflow"], input });
+
+    expect(await written(root, "argv")).not.toContain("hunter2");
+    expect(answer).toMatchObject({ command: "run" });
+    expect(JSON.stringify(answer.error ?? "")).not.toContain("E2BIG");
+  }, 60_000);
+});
+
 describe("AC6: the variables of a call", () => {
   it("AC6: a call sees what the project names and what the system needs; the rest of the server's environment stays with the server", async () => {
     const { root, file, sound } = soundProject();

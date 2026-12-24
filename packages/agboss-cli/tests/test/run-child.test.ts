@@ -80,6 +80,30 @@ describe("a child process of agboss test", () => {
     await gone(Number(made));
   }, 30_000);
 
+  it("a child that is done does not wait for a daemon that left the group and still holds its pipes", async () => {
+    const root = freshRoot("child-daemon");
+    writeFiles(root, {
+      // the daemon ends by itself, long after the child must have been given up on
+      "leaves.mjs": `import { spawn } from "node:child_process";
+console.log("said before the end");
+spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: "inherit", detached: true }).unref();
+`,
+    });
+    let said = "";
+
+    const end = await runChild({
+      argv: ["leaves.mjs"],
+      cwd: root,
+      env: { PATH: process.env.PATH },
+      timeoutMs: undefined,
+      drainMs: 200,
+      forward: (text) => (said += text),
+    });
+
+    expect(end).toMatchObject({ status: 0, timedOut: false });
+    expect(said).toBe("said before the end\n");
+  }, 10_000);
+
   it.each(["SIGTERM", "SIGINT", "SIGHUP"] as const)(
     "M1: %s to the command ends the proofs' process, removes its folder and ends the command by the same signal",
     async (signal) => {

@@ -26,11 +26,8 @@ export const handle: CommandHandler = async (context) => {
   const { stdin } = context.io;
   if (stdin === undefined)
     throw new CliError("usage", "mcp-cli.no-stdin", "mcp-cli has no stdin to read requests from");
-  const timeoutMs = millisecondsOf(
-    "mcp-cli",
-    "call-timeout",
-    requiredText(context.values, "call-timeout"),
-  );
+  const ms = (option: string): number =>
+    millisecondsOf("mcp-cli", option, requiredText(context.values, option));
   const given = textOption(context.values, "cwd");
   const cwd = resolve(context.io.cwd, ...(given === undefined ? [] : [given]));
   await serveMcp(
@@ -41,7 +38,13 @@ export const handle: CommandHandler = async (context) => {
       cwd,
       version: versionsAt(cwd).cliVersion,
       run: runCli,
-      runFresh: freshRunOf({ timeoutMs, maxOutput: MAX_OUTPUT }),
+      runFresh: freshRunOf({
+        timeoutMs: ms("call-timeout"),
+        maxOutput: MAX_OUTPUT,
+        graceMs: ms("stop-grace"),
+        drainMs: ms("drain"),
+      }),
+      inputGraceMs: ms("input-grace"),
     },
     stdin,
   );

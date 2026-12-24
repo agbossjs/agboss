@@ -22,7 +22,17 @@ export interface ChildCall {
    * that one's group first. Killed at once when undefined.
    */
   readonly graceMs?: number;
+  /**
+   * How long the pipes of a child that is done may still say something: a daemon it started, in a group of its own, can hold
+   * them for good. `DRAIN_MS` when undefined.
+   */
+  readonly drainMs?: number;
+  /** Sent to the child over its channel: what does not belong on a command line, which every user of the machine can read. */
+  readonly message?: object;
 }
+
+/** What `drainMs` is when nobody says. */
+export const DRAIN_MS = 1000;
 
 export interface ChildEnd {
   readonly status: number | null;
@@ -68,15 +78,21 @@ function enderOf(child: ChildProcess, graceMs: number | undefined) {
 
 /** Passes on what the child prints, on either stream. */
 function forwardOutput(child: ChildProcess, forward: (text: string) => void): void {
+  // decoded by the stream: a character may fall on the edge of two chunks
   for (const stream of [child.stdout, child.stderr])
-    stream?.on("data", (chunk: Buffer) => {
-      forward(chunk.toString("utf8"));
-    });
+    stream?.setEncoding("utf8").on("data", forward);
 }
+
+/** Lets go of what the child wrote its output on, `ms` from now. */
+const letGoAfter = (child: ChildProcess, ms: number): NodeJS.Timeout =>
+  setTimeout(() => {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  }, ms);
 
 /** Runs `node <argv…>` to its end, to its time limit or until the command, or the caller's signal, stops it. */
 export function runChild(call: ChildCall): Promise<ChildEnd> {
-  const { argv, cwd, env, timeoutMs, forward, signal: cancelled, graceMs } = call;
+  const { argv, cwd, env, timeoutMs, forward, signal: cancelled, graceMs, message } = call;
   return new Promise((resolve, reject) => {
     cancelled?.throwIfAborted();
     const child = spawn(process.execPath, argv, {
@@ -85,7 +101,10 @@ export function runChild(call: ChildCall): Promise<ChildEnd> {
       // the channel is how the proofs' process learns that this one is gone, however it ended
       stdio: ["ignore", "pipe", "pipe", "ipc"],
       detached: process.platform !== "win32",
+      windowsHide: true,
     });
+    // one that is gone before it reads this is told of by its exit
+    if (message !== undefined) child.send(message, () => undefined);
     const { end, kill } = enderOf(child, graceMs);
     let timedOut = false;
     let stoppedBy: NodeJS.Signals | undefined;
@@ -100,8 +119,10 @@ export function runChild(call: ChildCall): Promise<ChildEnd> {
             timedOut = true;
             end();
           }, timeoutMs);
+    let draining: NodeJS.Timeout | undefined;
     const settled = (): void => {
       clearTimeout(timer);
+      clearTimeout(draining);
       cancelled?.removeEventListener("abort", end);
       for (const signal of STOPS) process.off(signal, stop);
     };
@@ -114,11 +135,7 @@ export function runChild(call: ChildCall): Promise<ChildEnd> {
     });
     child.on("exit", () => {
       kill();
-      // a process that left the group may still hold the pipes: past its end the child is not waited for
-      if (timedOut || stoppedBy !== undefined || cancelled?.aborted === true) {
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-      }
+      draining = letGoAfter(child, call.drainMs ?? DRAIN_MS);
     });
     child.on("close", (status, signal) => {
       settled();
