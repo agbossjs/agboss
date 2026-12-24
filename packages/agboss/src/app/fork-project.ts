@@ -24,14 +24,13 @@ export const writerOf = (valueId: string): string | undefined =>
 const isOutdated = (value: ScopeValueRecord): value is OutdatedValueRecord => "outdated" in value;
 
 /** A value as the scope holds it: the mark of the cascade that moved it out is not part of it. */
-function withoutMark(value: ScopeValueRecord): ScopeValueRecord {
-  if (!isOutdated(value)) return value;
-  const { outdated, ...kept } = value;
-  void outdated;
-  return kept;
-}
+const withoutMark = (value: ScopeValueRecord): ScopeValueRecord =>
+  Object.fromEntries(
+    Object.entries(value).filter(([field]) => field !== "outdated"),
+  ) as ScopeValueRecord;
 
-const stepKey = ({ step }: ExecutionStepRecord): string => `${step.nodeId}:${step.visitNumber}`;
+const stepKey = ({ step }: ExecutionStepRecord): string =>
+  `${step.nodeId}:${String(step.visitNumber)}`;
 
 /** The values left in the scope and in the outdated list by the first `index` steps. */
 function valuesBefore(source: ForkSource, index: number) {

@@ -21,6 +21,7 @@
     "vitest.mutation-spend.config.ts",
     "vitest.mutation-fenced-reach.config.ts",
     "vitest.mutation-dry-run.config.ts",
+    "vitest.mutation-fork.config.ts",
     "vitest.mutation-pauses.config.ts",
     "vitest.mutation-cancel-stores.config.ts",
     "vitest.mutation-money-runtime.config.ts",

@@ -5287,6 +5287,73 @@ export interface ForEachItemStep {
 }
 
 // @public
+export type ForkError = ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.SurrogateLiveRefused | ForkError.UnknownOverrideTarget;
+
+// @public
+export namespace ForkError {
+    export type AmbiguousVisit = ErrorVariant<ForkErrorKind.AmbiguousVisit, "fork.ambiguous-visit"> & {
+        readonly nodeId: string;
+        readonly visits: readonly string[];
+    };
+    export type CheckpointUnreadable = ErrorVariant<ForkErrorKind.CheckpointUnreadable, "fork.checkpoint-unreadable"> & {
+        readonly executionId: string;
+    };
+    export type ParallelBranchStep = ErrorVariant<ForkErrorKind.ParallelBranchStep, "fork.parallel-branch-step"> & {
+        readonly nodeId: string;
+        readonly launchedBy: string | undefined;
+    };
+    export type PayloadCompacted = ErrorVariant<ForkErrorKind.PayloadCompacted, "fork.payload-compacted"> & {
+        readonly executionId: string;
+    };
+    export type RunningHeader = ErrorVariant<ForkErrorKind.RunningHeader, "fork.running-header"> & {
+        readonly executionId: string;
+    };
+    export type SurrogateLiveRefused = ErrorVariant<ForkErrorKind.SurrogateLiveRefused, "fork.surrogate-live-refused"> & {
+        readonly sourceKind: string;
+    };
+    export type UnknownOverrideTarget = ErrorVariant<ForkErrorKind.UnknownOverrideTarget, "fork.unknown-override-target"> & {
+        readonly overrideKind: string;
+        readonly target: string;
+    };
+    export type UnknownStep = ErrorVariant<ForkErrorKind.UnknownStep, "fork.unknown-step"> & {
+        readonly nodeId: string;
+        readonly targets: readonly string[];
+    };
+}
+
+// @public
+export const ForkError: FamilyConstructor<ForkError, {
+    UnknownStep: ForkError.UnknownStep;
+    AmbiguousVisit: ForkError.AmbiguousVisit;
+    ParallelBranchStep: ForkError.ParallelBranchStep;
+    PayloadCompacted: ForkError.PayloadCompacted;
+    CheckpointUnreadable: ForkError.CheckpointUnreadable;
+    RunningHeader: ForkError.RunningHeader;
+    SurrogateLiveRefused: ForkError.SurrogateLiveRefused;
+    UnknownOverrideTarget: ForkError.UnknownOverrideTarget;
+}>;
+
+// @public
+export enum ForkErrorKind {
+    // (undocumented)
+    AmbiguousVisit = "ambiguous-visit",
+    // (undocumented)
+    CheckpointUnreadable = "checkpoint-unreadable",
+    // (undocumented)
+    ParallelBranchStep = "parallel-branch-step",
+    // (undocumented)
+    PayloadCompacted = "payload-compacted",
+    // (undocumented)
+    RunningHeader = "running-header",
+    // (undocumented)
+    SurrogateLiveRefused = "surrogate-live-refused",
+    // (undocumented)
+    UnknownOverrideTarget = "unknown-override-target",
+    // (undocumented)
+    UnknownStep = "unknown-step"
+}
+
+// @public
 export function formatLogEntry(entry: LogEntry): string;
 
 // @public
@@ -13450,6 +13517,14 @@ export interface ZlibCodecOptions {
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "usage".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "spend".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "cause".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnknownStep".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "AmbiguousVisit".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "ParallelBranchStep".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "PayloadCompacted".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "CheckpointUnreadable".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "RunningHeader".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "SurrogateLiveRefused".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnknownOverrideTarget".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Blocked".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "DetectionFailed".

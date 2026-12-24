@@ -1,6 +1,6 @@
 import { Action, Application, Workflow, Ttl } from "../../../src/index.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
-import { replyWith, TestModelProvider } from "../../../src/testing/index.js";
+import { replyWith, TestModelProvider, type AnswerTurn } from "../../../src/testing/index.js";
 import { days, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import {
@@ -84,7 +84,10 @@ export class ForkHandledWorkflow {}
 export class ForkLoopApplication {}
 
 export const SHORTLIST = { candidates: "ann, bob" };
-export const draftReply = (text: string) => replyWith(OfferDraftDto, { text });
-export const changesReply = (notes: string) => replyWith(ChangesRequestedDto, { notes });
-export const approvedReply = () => replyWith(DraftApprovedDto, { note: "ok" });
+export const draftReply = (text: string): AnswerTurn<OfferDraftDto, false> =>
+  replyWith(OfferDraftDto, { text });
+export const changesReply = (notes: string): AnswerTurn<ChangesRequestedDto, false> =>
+  replyWith(ChangesRequestedDto, { notes });
+export const approvedReply = (): AnswerTurn<DraftApprovedDto, false> =>
+  replyWith(DraftApprovedDto, { note: "ok" });
 export type { ShortlistDto };

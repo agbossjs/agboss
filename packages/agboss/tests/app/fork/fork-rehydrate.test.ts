@@ -7,7 +7,7 @@ import { ForkError } from "../../../src/core/error-families/fork-errors.js";
 import { rehydrate } from "../../../src/app/fork-rehydrate.js";
 import { stepTargetOf } from "../../../src/app/fork-visits.js";
 import { ExecutionHistoryStatus } from "../../../src/infrastructure/execution-history-types.js";
-import { testWith } from "../../../src/testing/index.js";
+import { testWith, type WorkflowFixtures } from "../../../src/testing/index.js";
 import { execute } from "../../helpers/flow.js";
 import { AgentGatedWorkflow } from "../../flow/fixtures/agent-expiry.fixture.js";
 import { graphOf, sourceOf } from "./fork-source.js";
@@ -33,7 +33,7 @@ const START = { name: "kit-workflow-start", input: SHORTLIST };
 const idsOf = (values: Readonly<Record<string, { readonly valueId: string }>>) =>
   Object.values(values).map((value) => value.valueId);
 
-type Run = Pick<Parameters<Parameters<typeof test>[1]>[0], "app" | "mockModel">;
+type Run = Pick<WorkflowFixtures, "app" | "mockModel">;
 
 async function loopSource({ app, mockModel }: Run) {
   mockModel(DraftKitAgent).thenReturn(draftReply("d1"));
@@ -351,11 +351,11 @@ describe("#1621 AC1: a handled failure", () => {
     const record = result.record;
     if (record === undefined) throw new Error("no record");
     const [start, boom] = record.steps;
-    if (start === undefined || boom === undefined) throw new Error("no steps");
-    const unhandled = { ...boom, error: { ...(boom.error as object), code: "other", lineage: [] } };
+    if (start === undefined || boom?.error === undefined) throw new Error("no failed step");
+    const unhandled = { ...boom, error: { ...boom.error, code: "other", lineage: [] } };
 
     const source = sourceOf(
-      { ...record, steps: [start, unhandled as typeof boom] },
+      { ...record, steps: [start, unhandled] },
       { name: "second-kit-workflow-start", input: draft },
       {
         status: ExecutionHistoryStatus.Failed,
