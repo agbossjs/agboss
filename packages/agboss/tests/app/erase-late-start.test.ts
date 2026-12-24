@@ -50,13 +50,13 @@ const reopened = (app: TestApp, threadId: string): Promise<string> =>
 function stalledAt(
   app: TestApp,
   method: "createThread" | "append",
-  meanwhile: () => Promise<void>,
-): readonly unknown[] {
+  meanwhile: (given: unknown) => Promise<void>,
+): unknown[] {
   const records = app.resolve(ExecutionRecordRepository);
   const original = (Reflect.get(records, method) as (...args: unknown[]) => unknown).bind(records);
   const written: unknown[] = [];
   vi.spyOn(records, method).mockImplementationOnce(async (...args: unknown[]) => {
-    await meanwhile();
+    await meanwhile(args[0]);
     const value = await original(...args);
     written.push(value);
     return value as never;
@@ -130,6 +130,36 @@ describe.each(applications)("#1471: a start that goes on after its erasure (%s)"
       // the owner's new requests go on as before, on the same thread
       await execute(app, Start, { text: "after" }, { ...OWNER, threadId: "th" });
       expect(await keptOf(app, ["th"])).toHaveLength(2);
+    });
+
+  for (const [what, options] of [
+    ["a thread it named", { ...OWNER, threadId: "th" }],
+    ["a minted thread", OWNER],
+  ] as const)
+    test(`on ${what} that the idle sweep took before its record, stalled before it makes it again: no thread is left`, async ({
+      app,
+      mockModel,
+    }) => {
+      mockModel(Clerk).thenReturnAlways(replyWith(ReceiptDto, { text: "Done." }));
+      await app.ready();
+      const records = app.resolve(ExecutionRecordRepository);
+      const again: unknown[][] = [];
+      let threadId = "";
+      stalledAt(app, "append", async (turn) => {
+        threadId = (turn as { readonly threadId: string }).threadId;
+        await records.deleteIdleThreads(new Map([[WORKFLOW, new Date("2999-01-01")]]), () => true);
+        again.push(stalledAt(app, "createThread", () => erasedOwner(app)));
+      });
+
+      await expect(execute(app, Start, LATE, options)).rejects.toBeInstanceOf(
+        ExecutionError.Erased,
+      );
+
+      expect(again).toEqual([[]]);
+      expect(await records.hasThread(WORKFLOW, TENANT, threadId)).toBe(false);
+      expect(await records.threadOwner(WORKFLOW, TENANT, threadId)).toBeUndefined();
+      expect(await keptOf(app, [threadId])).toEqual([]);
+      expect(seen.payments).toHaveLength(0);
     });
 
   test("on a thread that was there, stalled while its budgets open: nothing of it is kept", async ({
