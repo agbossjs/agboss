@@ -72,6 +72,7 @@ function rigOf(settings: QueueFairness, steps?: number) {
             terminateGroup: exit,
             kill: exit,
             ask: () => undefined,
+            grant: () => undefined,
           };
         },
         slots: steps === undefined ? undefined : new StepSlots(steps, clock),

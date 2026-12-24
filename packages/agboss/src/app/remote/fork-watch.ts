@@ -52,7 +52,7 @@ export class ForkWatch {
   readonly #started = new AbortController();
   #instanceId: string | undefined;
   #isClosing = false;
-  #looking: Promise<void> | undefined;
+  #isLooking = false;
   #answers = 0;
 
   constructor(
@@ -88,9 +88,11 @@ export class ForkWatch {
   /** Compares the process's claim with the child's row; a look that runs already is enough. */
   look(): void {
     const instanceId = this.#instanceId;
-    if (instanceId === undefined || this.#isClosing || this.#gone.signal.aborted) return;
-    this.#looking ??= this.#compare(instanceId).finally(() => {
-      this.#looking = undefined;
+    if (instanceId === undefined || this.#isLooking) return;
+    if (this.#isClosing || this.#gone.signal.aborted) return;
+    this.#isLooking = true;
+    void this.#compare(instanceId).finally(() => {
+      this.#isLooking = false;
     });
   }
 
