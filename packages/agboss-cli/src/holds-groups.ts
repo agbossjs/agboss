@@ -35,7 +35,7 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
   [HoldReason.ModelSnapshotMismatch]:
     "re-attest the build that seals the served model snapshot (`agboss build`) or roll the provider snapshot back, then lift them",
   [HoldReason.AnswerNotTaken]:
-    "look at the warning pause.answer-not-taken in the log and deploy a build that gives the answer to its step, then lift them: each answer is kept and tried once more",
+    "look at the pauses they wait at (app.listPauses; the log's pause.answer-not-taken names the answer that reached no step), deploy the fix and lift them: the recorded answer is given once more, and no new one is accepted while they are held; or cancel them (`agboss holds cancel`)",
 };
 
 const ORDER: readonly HoldReason[] = Object.values(HoldReason);

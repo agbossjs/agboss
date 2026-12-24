@@ -3,6 +3,7 @@
  * twice in it, yet its observers are told and its rows written each time. So the tree is held, for an operator to see, until it is lifted.
  */
 import { beforeEach, describe, expect, vi } from "vitest";
+import { holdRemedyOf } from "../../src/application/hold-remedies.js";
 import { ExecutionStatus, HoldReason } from "../../src/index.js";
 import { ChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { PauseStatus } from "../../src/infrastructure/pause-record.js";
@@ -121,5 +122,23 @@ describe("an answer that reaches no step", () => {
       acts: ["before", "child", "ask", "read", "pay", "both"],
       calls: 2,
     });
+  });
+
+  test("while it is held the operator's advice is what works: no answer is accepted, a cancel ends it", async ({
+    app,
+    mockModel,
+  }) => {
+    const { answer, pauseAt } = await waiting({ app, mockModel });
+    const { executionId } = await answer();
+    const { action } = holdRemedyOf(HoldReason.AnswerNotTaken);
+    expect(action).toMatch(/app\.listPauses.*lift it.*no new one is accepted.*holds cancel/u);
+
+    await expect(answer()).rejects.toMatchObject({ code: "execution.held" });
+    const waits = await app.listPauses({});
+    expect(waits.items.map((pause) => pause.target)).toContain("owner-tool-approval");
+    expect(await app.cancelHeld({ executionId })).toMatchObject({ changed: 1 });
+
+    expect((await app.listHeld({})).items).toHaveLength(0);
+    expect((await pauseAt("asked-external-task")).status).toBe(PauseStatus.Cancelled);
   });
 });

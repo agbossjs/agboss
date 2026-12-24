@@ -37,7 +37,7 @@ const REMEDIES: Readonly<Record<HoldReason, HoldRemedy>> = {
   },
   [HoldReason.AnswerNotTaken]: {
     action:
-      "look at the warning pause.answer-not-taken in the log and deploy a build that gives the answer to its step, then lift it: the answer is kept and tried once more",
+      "look at the pauses it waits at (app.listPauses; the log's pause.answer-not-taken names the answer that reached no step), deploy the fix and lift it: the recorded answer is given once more, and no new one is accepted while it is held; or cancel it (agboss holds cancel)",
     command: "agboss holds lift --reason answer-not-taken --dry-run",
   },
 };
