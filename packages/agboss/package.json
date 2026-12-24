@@ -112,6 +112,10 @@
       "types": "./dist/eslint/index.d.ts",
       "import": "./dist/eslint/index.js"
     },
+    "./channel-transport": {
+      "types": "./dist/channel-transport.d.ts",
+      "import": "./dist/channel-transport.js"
+    },
     "./internal": {
       "types": "./dist/internal.d.ts",
       "import": "./dist/internal.js"
@@ -119,6 +123,7 @@
   },
   "deprecatedExports": {},
   "internalExports": [
+    "./channel-transport",
     "./internal"
   ],
   "files": [

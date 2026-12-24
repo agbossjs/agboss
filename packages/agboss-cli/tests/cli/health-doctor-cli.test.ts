@@ -182,6 +182,8 @@ describe("AC4: agboss doctor", () => {
       expect.arrayContaining(["environment", "cli-state", "database", "readiness"]),
     );
     expect(checks.every((one) => one.level !== "fail")).toBe(true);
+    // #1689: every built-in store answers holdsDataOf, so the fence rows of ended trees are collected
+    expect(checks).toContainEqual(expect.objectContaining({ check: "retention", level: "ok" }));
   });
 
   it("AC4: a failing project check is a failing readiness finding", async () => {

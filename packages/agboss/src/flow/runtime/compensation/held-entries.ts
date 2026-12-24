@@ -4,12 +4,17 @@ import type { Class } from "../../../components/injection.js";
 import type { GraphDeps } from "../../../graph/deps.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
 import { hasUndoableActions } from "../../compensation.js";
-import { CompensationEntryStatus, type CompensationEntry } from "../../compensation.js";
+import {
+  CompensationEntryStatus,
+  type CompensationEntry,
+  type EntryLaunch,
+} from "../../compensation.js";
 import { rootFactsOf, type FrameSpec } from "../../context/frame.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
 import type { RuntimeGraph } from "../graph-model.js";
 import { joinKeysOf, workflowIdentityOf } from "../workflow-keys.js";
 import type { CompensationParts } from "./registry.js";
+import { launchOfFrame, openedExecutionOf, type LaunchedLevel } from "./launching-step.js";
 import type { UndoSite } from "./undo.js";
 
 /**
@@ -79,13 +84,18 @@ export function takenFromChild(
   childEntries: readonly CompensationEntry[],
   parentExecutionId: string,
   node: string,
+  launch?: EntryLaunch,
 ): readonly CompensationEntry[] {
   return childEntries
     .filter(
       (entry) =>
         entry.status === CompensationEntryStatus.Open && entry.heldBy === parentExecutionId,
     )
-    .map((entry) => ({ ...entry, childPath: [node, ...(entry.childPath ?? [])] }));
+    .map((entry) => ({
+      ...entry,
+      childPath: [node, ...(entry.childPath ?? [])],
+      ...(launch === undefined ? {} : { launchedBy: [launch, ...(entry.launchedBy ?? [])] }),
+    }));
 }
 
 /** The taken entries as a branch of the parent's launch holds them: undone by its join. */
@@ -152,7 +162,8 @@ export function takenBy(
   node: string,
   child: { readonly compensations: readonly CompensationEntry[] },
 ): { readonly compensations?: readonly CompensationEntry[] } {
-  const moved = takenFromChild(child.compensations, frame.execution.executionId, node);
+  const { executionId } = frame.execution;
+  const moved = takenFromChild(child.compensations, executionId, node, launchOfFrame(frame));
   if (moved.length === 0) return {};
   // a fenced parent takes nothing: the holder that runs the step again takes them
   assertTaking(frame);
@@ -211,33 +222,30 @@ export function heldUndoSiteOf(
   if (path === undefined) return holder;
   let current: ChildDepsSource = deps;
   let own: GraphDeps<string> | undefined;
+  let launcher = { components: holder.components, graph: holder.graph };
+  let { workflow } = holder.execution;
+  const levels: LaunchedLevel[] = [];
   for (const node of path) {
     const child = childOf(current, node);
     if (child === undefined)
       throw new TypeError(`${node} is no child workflow to undo ${entry.action} in`);
-    if (child !== SAME) {
-      own = child;
-      current = child;
+    if (child === SAME) {
+      levels.push({ launcher, workflow });
+      continue;
     }
+    own = child;
+    current = child;
+    const identity = workflowIdentityOf(child);
+    workflow = Object.freeze({ ...identity, startedVersion: identity.version });
+    levels.push({ launcher, workflow });
+    launcher = { components: joinKeysOf(child).components, graph: child.graph };
   }
-  const workflow =
-    own === undefined
-      ? holder.execution.workflow
-      : Object.freeze({
-          ...workflowIdentityOf(own),
-          startedVersion: workflowIdentityOf(own).version,
-        });
-  const execution = Object.freeze({
-    ...holder.execution,
-    executionId: entry.executionId,
-    workflow,
-  });
+  const execution = openedExecutionOf(holder.execution, levels, entry);
   if (own === undefined) return { ...holder, execution };
-  const graph = { graph: own.graph, container: own.container };
   return {
     ...holder,
-    ...graph,
-    components: joinKeysOf(own).components,
+    ...{ graph: own.graph, container: own.container },
+    components: launcher.components,
     execution,
     // #1713: the undo action is that workflow's: its policies
     pii: own.pii,

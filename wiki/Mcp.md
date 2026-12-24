@@ -122,16 +122,22 @@ again: the step fails with the error, the steps before it are undone, and
 run and must not be made again before its effect is checked.
 
 The check of the arguments refuses only what the schema surely forbids. It reads the dialects 2020-12 (a
-schema that names none), draft-07 and draft-06; a `format` is no rule. A schema of another dialect, or one
-that does not compile, stops no call: the calls go out unchecked, and the log says so once per tool
-(`mcp.arguments-unchecked`).
+schema that names none), draft-07 and draft-06. No expression of a server runs here, for it could hold up the
+process and may be read differently over there: `pattern`, `patternProperties`, `format`, `uniqueItems`,
+`unevaluatedProperties` and `unevaluatedItems` are left to the server. A schema of another dialect, one that does
+not compile, or a check that takes too many steps stops no call: such a call goes out unchecked, and the log says so
+once per tool (`mcp.arguments-unchecked`). The text for the model names the arguments, and a map's keys are such names.
 
 A call that moves money goes through [`Idempotency.sendOnce`](Several-instances), which keeps an
 unknown one on the operator's list (`app.pendingOutboundCallsOf`) and asks its `recovery` before
 anything is sent again:
 
 ```ts
-isDefiniteFailure: (error) => error instanceof McpError.Unavailable && error.isNotExecuted === true,
+import { McpError } from "@agboss/core/mcp";
+
+// an option of `sendOnce`: only what certainly never ran is a definite failure
+export const isDefiniteFailure = (error: unknown): boolean =>
+  error instanceof McpError.Unavailable && error.isNotExecuted === true;
 ```
 
 ## 4. Calls between AGBoss applications — `_meta` (#398)

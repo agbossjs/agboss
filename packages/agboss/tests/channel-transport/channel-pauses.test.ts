@@ -1,0 +1,144 @@
+/**
+ * A chat or message id reads as a phone number to a PII policy, so `app.listPauses` shows a pause's `externalRef` masked
+ * and a channel that compares it there never finds its own message. `findChannelPauses` gives it as `send` returned it;
+ * every operator read, listener event and record stays masked.
+ */
+import { beforeEach, describe, expect } from "vitest";
+import { findChannelPauses } from "../../src/channel-transport.js";
+import { PauseStatus, ValidationError } from "../../src/index.js";
+import { testWith } from "../../src/testing/index.js";
+import type { TestApp } from "../../src/testing/test-app.js";
+import { execute } from "../helpers/flow.js";
+import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
+import {
+  resetWorld,
+  ReviewChannel,
+  ReviewStart,
+  STORES,
+  world,
+} from "./fixtures/channel-answers.fixture.js";
+
+sqliteFilePerTest();
+beforeEach(resetWorld);
+
+const SLACK_REF = "C0123456789:1767603600.123456";
+const TELEGRAM_REF = "-1001234567890:42";
+
+/** Opens a review whose card is `externalRef`; the id its channel was sent. */
+async function reviewed(
+  app: TestApp,
+  orderId: string,
+  externalRef: string | undefined,
+): Promise<string> {
+  world.externalRef = externalRef;
+  await execute(app, ReviewStart, { orderId }, { threadId: `review-${orderId}` });
+  return world.sent.at(-1)?.pauseId ?? "";
+}
+
+describe.each(STORES)("findChannelPauses on the $store store", ({ application }) => {
+  const test = testWith(application);
+  const channel = "review-channel";
+
+  test.for([SLACK_REF, TELEGRAM_REF])(
+    "finds the pause of the message %s under a policy that masks phones; the operator's listing stays masked",
+    async (ref, { app }) => {
+      const pauseId = await reviewed(app, "o-1", ref);
+      await reviewed(app, "o-2", `${ref}9`);
+
+      const byRef = await findChannelPauses(app, { channel, externalRef: ref });
+      const byId = await findChannelPauses(app, { channel, pauseId });
+
+      expect(byRef.items).toEqual([
+        {
+          pauseId,
+          tenantId: "default",
+          status: PauseStatus.Pending,
+          kind: "external-task",
+          target: "review-external-task",
+          channel: "review-channel",
+          externalRef: ref,
+          askedAt: expect.any(Date) as unknown,
+          expiresAt: expect.any(Date) as unknown,
+        },
+      ]);
+      expect(byId.items).toEqual(byRef.items);
+      const listed = await app.listPauses({ pauseId, includePauseIds: true });
+      expect(listed.items).toHaveLength(1);
+      expect(JSON.stringify(listed)).not.toContain(ref);
+    },
+  );
+
+  test("a closed pause is found by its id only: a click on it is told apart from a click on nothing", async ({
+    app,
+  }) => {
+    const pauseId = await reviewed(app, "o-1", SLACK_REF);
+    await app.resume({ pauseId, decision: { approved: true } }, { actor: { id: "U1" } });
+
+    const [closed] = (await findChannelPauses(app, { channel, pauseId })).items;
+    expect(closed?.status).toBe(PauseStatus.Taken);
+    expect((await findChannelPauses(app, { channel, externalRef: SLACK_REF })).items).toEqual([]);
+    expect((await findChannelPauses(app, { channel, pauseId: "no-such-pause" })).items).toEqual([]);
+  });
+
+  test("two open pauses of one message both come back: the channel answers neither", async ({
+    app,
+  }) => {
+    await reviewed(app, "o-1", SLACK_REF);
+    await reviewed(app, "o-2", SLACK_REF);
+
+    expect((await findChannelPauses(app, { channel, externalRef: SLACK_REF })).items).toHaveLength(
+      2,
+    );
+  });
+
+  test("a channel's open pauses page by page, by the class or the name; another tenant's or channel's are left out", async ({
+    app,
+  }) => {
+    const ids = [
+      await reviewed(app, "o-1", SLACK_REF),
+      await reviewed(app, "o-2", TELEGRAM_REF),
+      await reviewed(app, "o-3", undefined),
+    ];
+
+    const first = await findChannelPauses(app, { channel: ReviewChannel, limit: 2 });
+    const second = await findChannelPauses(app, {
+      channel: "review-channel",
+      limit: 2,
+      cursor: first.nextCursor ?? "",
+    });
+
+    expect([...first.items, ...second.items].map((one) => one.pauseId)).toEqual(ids);
+    expect(first.items.map((one) => one.externalRef)).toEqual([SLACK_REF, TELEGRAM_REF]);
+    expect(second.items[0]).not.toHaveProperty("externalRef");
+    expect(second.nextCursor).toBeUndefined();
+    const elsewhere = [
+      findChannelPauses(app, { channel: "another-channel" }),
+      findChannelPauses(app, { channel: ReviewChannel, tenantId: "another-tenant" }),
+      findChannelPauses(app, { channel, pauseId: ids[0] ?? "", tenantId: "another-tenant" }),
+      findChannelPauses(app, { externalRef: SLACK_REF, channel: "another-channel" }),
+      findChannelPauses(app, { pauseId: ids[0] ?? "", channel: "another-channel" }),
+    ];
+    for (const page of await Promise.all(elsewhere)) expect(page.items).toEqual([]);
+  });
+
+  test("a query that names no channel, or two answers to whose, is refused, as is an object that is no application", async ({
+    app,
+  }) => {
+    await app.ready();
+
+    // a JavaScript caller: the type refuses all three
+    const unnamed = { pauseId: "p", channel: undefined } as never;
+    const blank = { pauseId: "p", channel: "" };
+    for (const query of [unnamed, blank]) {
+      const asked = findChannelPauses(app, query);
+      await expect(asked).rejects.toBeInstanceOf(ValidationError.DtoInvalid);
+      await expect(asked).rejects.toThrow(/name the channel the transport listens for/);
+    }
+    await expect(
+      findChannelPauses(app, { channel, tenantId: "default", allTenants: true }),
+    ).rejects.toThrow(/give a tenantId or allTenants, not both/);
+    await expect(findChannelPauses({}, { channel, externalRef: SLACK_REF })).rejects.toThrow(
+      /not an application instance/,
+    );
+  });
+});

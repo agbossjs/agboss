@@ -1,6 +1,8 @@
 import { definedFields } from "../core/defined-fields.js";
-import { KEY_TEXT_RULE_TEXT, keyTextRuleOf } from "../core/errors.js";
+import { keyTextRuleOf } from "../core/errors.js";
 import { type DtoIssue, invalidDto } from "../dto/errors.js";
+import { assigneesProblemOf } from "../channels/pause-assignment.js";
+import type { PauseAssignee } from "../channels/pause-contexts.js";
 import { isPauseTimeout } from "../channels/channel-rules.js";
 import type { Class } from "../components/injection.js";
 import { spanText } from "../units/working-time.js";
@@ -12,41 +14,32 @@ export function reject(issues: readonly DtoIssue[]): never {
   throw invalidDto({ dto: "ReassignPauseRequest", issues });
 }
 
-/** The most assignees one reassignment names. */
-export const MAX_ASSIGNEES = 100;
 /** The longest reason, in characters. */
 export const MAX_REASON = 500;
 
-/** The problem of one assignee: a key's text (#589), non-empty; `undefined` when it is one. */
-function assigneeProblem(assignee: unknown): string | undefined {
-  if (typeof assignee !== "string") return "an assignee is a key's text: a non-empty text";
-  const rule = keyTextRuleOf(assignee);
-  return rule === undefined
-    ? undefined
-    : `an assignee is a key's text (${rule}): ${KEY_TEXT_RULE_TEXT[rule]}`;
+/**
+ * The assignees of a request, checked: one to 100 persons and groups, none twice. An expiry's list has at least one; a
+ * call's may be empty (`allowEmpty`: it releases the pause back to nobody).
+ */
+export function assigneesOf(given: unknown, allowEmpty = false): readonly PauseAssignee[] {
+  if (allowEmpty && Array.isArray(given) && given.length === 0) return [];
+  const problem = assigneesProblemOf(given);
+  if (problem !== undefined) {
+    const at = problem.index === undefined ? "" : `[${String(problem.index)}]`;
+    reject([{ path: `.assignees${at}`, reason: problem.reason }]);
+  }
+  return given as readonly PauseAssignee[];
 }
 
-/**
- * The assignees of a request, checked: one to 100 key's texts, none twice. An expiry's list has
- * at least one; a call's may be empty (`allowEmpty`: it releases the pause back to nobody).
- */
-export function assigneesOf(given: unknown, allowEmpty = false): readonly string[] {
-  if (allowEmpty && Array.isArray(given) && given.length === 0) return [];
-  if (!Array.isArray(given) || given.length === 0 || given.length > MAX_ASSIGNEES)
-    return reject([
-      {
-        path: ".assignees",
-        reason: `assignees are a list of one to ${String(MAX_ASSIGNEES)} key's texts`,
-      },
-    ]);
-  const list = given as readonly unknown[];
-  list.forEach((assignee, index) => {
-    const problem = assigneeProblem(assignee);
-    if (problem !== undefined) reject([{ path: `.assignees[${String(index)}]`, reason: problem }]);
-  });
-  if (new Set(list).size !== list.length)
-    reject([{ path: ".assignees", reason: "an assignee is named once" }]);
-  return list as readonly string[];
+/** `anyOrg` of a request, checked: `true` or nothing, and never beside assignees that name an organisation. */
+export function anyOrgOf(request: unknown): true | undefined {
+  const anyOrg = readOf(request, "anyOrg");
+  if (anyOrg === undefined || anyOrg === false) return undefined;
+  if (anyOrg !== true) return reject([{ path: ".anyOrg", reason: "anyOrg is true or absent" }]);
+  const assignees = readOf(request, "assignees");
+  if (Array.isArray(assignees) && assignees.some((one) => readOf(one, "orgId") !== undefined))
+    return reject([{ path: ".anyOrg", reason: "give an assignee's orgId or anyOrg, not both" }]);
+  return anyOrg;
 }
 
 /** What a request names besides the pause: a class, a component name (a key's text, #1624), or nothing. */
@@ -111,6 +104,7 @@ export function checked(request: unknown): ReassignPauseRequest {
     pauseId,
     ...definedFields({
       assignees: given === undefined ? undefined : assigneesOf(given, true),
+      anyOrg: anyOrgOf(request),
       timeout: timeoutOf(request),
       target: classOf(request, "target"),
       channel: classOf(request, "channel"),

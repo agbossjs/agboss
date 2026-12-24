@@ -3,6 +3,7 @@ import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as dryRun from "../../scripts/stryker-ranges-dry-run.mjs";
+import * as fork from "../../scripts/stryker-ranges-fork.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
@@ -11,6 +12,7 @@ import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
+import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -79,6 +81,8 @@ export const SHARDS = {
   "effect-guard": ranges.effectGuardShard(),
   // #1620: a dry run answers every write instead of making it; the seam list that fails closed
   "dry-run": dryRun.dryRunShard(),
+  // #1621: the state a fork starts from, and the refusals before any model call
+  fork: fork.forkShard(),
   // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
   // hydration), the DTOs, the flow's worst-case bounds
   "scope-runtime": language.scopeRuntimeShard(),
@@ -145,6 +149,8 @@ export const SHARDS = {
   "budget-loop": ranges.budgetLoopShard(),
   "budget-flow": ranges.budgetFlowShard(),
   "budget-reply": ranges.budgetReplyShard(),
+  // #1520, #1571: what a channel's message is matched to and what a person's reply is read as
+  "channel-answers": ranges.channelAnswersShard(),
   // the assembly's rules on a limit or a price, mutated whole (#1366)
   "assembly-rules": ranges.assemblyRulesShard(),
   // the rest of what `assembly-rules` held before its cold run hit the job's 4 h limit (#1356)
@@ -163,6 +169,8 @@ export const SHARDS = {
   erasure: ranges.erasureShard(),
   // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
   "storage-compression": compression.storageCompressionShard(),
+  // #1617: the schema stamp of a SQLite file with its min reader, and the report of it
+  "storage-migrations": migrations.storageMigrationsShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
@@ -173,6 +181,8 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
+  // #1626: the remote control plane's authentication and RBAC: the lattice, the principal's admission, the OIDC verifier, the static bearer
+  "control-plane": models.controlPlaneAuthShard(),
   "models-bedrock": models.bedrockShard(),
   "models-azure": models.azureShard(),
   // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
@@ -181,6 +191,8 @@ export const SHARDS = {
   steer: ranges.steerShard(),
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
   "root-queue": ranges.rootQueueShard(),
+  // #1616: the tenants' share of the durable queues — the options, the claim order, the virtual time, the cap per tenant
+  "queue-fairness": ranges.queueFairnessShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {
@@ -205,6 +217,8 @@ export const SHARDS = {
       "src/metrics/guarded-metric.ts",
       "src/models/calls/call-outcome.ts",
       "src/models/calls/metered-call.ts",
+      "src/models/calls/metered-chat.ts",
+      "src/models/late-model.ts",
       "src/models/calls/operation-scope.ts",
       "src/metrics/delivery-timing.ts",
       "src/rag/metered-retrieval.ts",

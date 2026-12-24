@@ -11,13 +11,30 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      "tests/infrastructure/sqlite/sqlite-tree-probe.test.ts",
       // #1620: a dry run writes no knowledge base
       "tests/app/dry-run-seams.test.ts",
       "tests/budgets/ledger-entry-retention.test.ts",
       "tests/infrastructure/recovery-log-repair.test.ts",
       // #1661: the ended trees' metadata and the adaptive look of the sweep
       "tests/infrastructure/ended-tree-gc.test.ts",
+      // #1689: the GC of fence rows — the lease store's cases, the stores' probes, the thread locator and the sabotages
+      "tests/infrastructure/ended-tree-contract.test.ts",
+      "tests/infrastructure/tree-data-probe-contract.test.ts",
+      "tests/infrastructure/fence-gc-units.test.ts",
+      "tests/testing/contracts/fence-gc-sabotage.test.ts",
+      "tests/infrastructure/sqlite/sqlite-fence-gc-question.test.ts",
+      "tests/infrastructure/fence-gc-costs.test.ts",
+      "tests/infrastructure/ended-trees-search.test.ts",
+      "tests/infrastructure/late-file-after-gc.test.ts",
+      "tests/infrastructure/pause-answer-move.test.ts",
+      "tests/infrastructure/sqlite/sqlite-013-paused-child.test.ts",
+      "tests/infrastructure/erase-files.test.ts",
       "tests/turns/prune-turns.test.ts",
+      // review 0.1.4 C1, C3: the window counts the Turns memory reads; a look never loses a run starting on its thread
+      "tests/turns/prune-turns-readable.test.ts",
+      "tests/memory/ttl-sweep.test.ts",
+      "tests/run/run-thread-gap.test.ts",
       "tests/infrastructure/a2a-task-pin.test.ts",
       "tests/rag/context.test.ts",
       "tests/rag/scope.test.ts",

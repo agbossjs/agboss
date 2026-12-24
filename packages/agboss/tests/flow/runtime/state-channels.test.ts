@@ -27,6 +27,7 @@ const REPLACED: readonly (readonly [string, unknown])[] = [
   ["runId", ""],
   ["start", ""],
   ["startInput", {}],
+  ["forkEntry", ""],
   ["startedVersion", ""],
   ["startedAt", ""],
   ["scope", {}],

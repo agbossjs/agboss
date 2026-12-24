@@ -83,6 +83,7 @@ export function stateOf(
     runId: TEST_RUN,
     start: "",
     startInput: {},
+    forkEntry: "",
     startedAt: "",
     startedVersion: "",
     contexts,

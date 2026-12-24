@@ -116,6 +116,9 @@ describe("#1529 AC1: a directive reaches the next agent once, attributed and aud
       fromStatus: "externally-paused",
       toStatus: "externally-paused",
     });
+    // the pause was lifted by the operator who steered, not by nobody (#1626 F4)
+    const lifted = history.find((row) => row.trigger === StatusTrigger.Unpause);
+    expect(lifted?.actor).toBe(ACTOR.id);
     expect(history.at(-1)?.toStatus).toBe("finished");
     const record = await app
       .resolve(ExecutionHistoryRepository)

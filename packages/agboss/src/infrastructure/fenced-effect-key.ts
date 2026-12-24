@@ -112,6 +112,7 @@ export function effectKeyOf<TFingerprint>(
     tenantId: fence.tenantId,
     leaseExecutionId: fence.leaseExecutionId,
     token: fence.token,
+    ...(fence.holderInstanceId === undefined ? {} : { holderInstanceId: fence.holderInstanceId }),
     idempotencyKey: step.idempotencyKey,
     name,
     expiresAt: null,

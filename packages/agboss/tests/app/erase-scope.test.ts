@@ -10,6 +10,7 @@ import {
   ErasureNoKeyError,
   ErasureUnknownJobError,
   SAMPLE,
+  assertOneSelector,
   census,
   keysOf,
   scopeOf,
@@ -17,7 +18,7 @@ import {
   treesOf,
   type TreeSources,
 } from "../../src/app/erase-scope.js";
-import type { ProvenanceEntry } from "../../src/app/erase-types.js";
+import type { EraseOptions, EraseSelection, ProvenanceEntry } from "../../src/app/erase-types.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import {
   ErasureKind,
@@ -119,10 +120,30 @@ describe("#1471: the scope a selection names", () => {
     expect(scopeOf({ tenantId: "acme", threadId: "t-1" })).toStrictEqual(thread("t-1", "acme"));
   });
 
-  it("refuses an owner and a thread together, and a key that is no text", () => {
-    expect(() => scopeOf(selectionOf('{"ownerId":"u-1","threadId":"t-1"}'))).toThrow(
-      "erase an owner or a thread, not both: they are two selectors",
-    );
+  it("#1626 G3: a request names one selector, and no option that its selector does not read", () => {
+    const asked = (json: string, options: EraseOptions = {}) => {
+      assertOneSelector(JSON.parse(json) as EraseSelection, options);
+    };
+    for (const both of [
+      '{"ownerId":"u-1","threadId":"t-1"}',
+      '{"ownerId":"u-1","actorId":"a-1"}',
+      '{"threadId":"t-1","actorId":"a-1"}',
+      '{"ownerId":"u-1","threadId":"t-1","actorId":"a-1"}',
+    ])
+      expect(() => {
+        asked(both);
+      }).toThrow("erase an owner, a thread or an actor, one of them: they are three selectors");
+    for (const options of [{ anonymiseOrgId: true }, { reassignOpenPausesTo: "boss" }])
+      for (const other of ['{"tenantId":"acme"}', '{"ownerId":"u-1"}', '{"threadId":"t-1"}'])
+        expect(() => {
+          asked(other, options);
+        }).toThrow("anonymiseOrgId and reassignOpenPausesTo are an actor request's");
+    asked('{"actorId":"a-1"}', { anonymiseOrgId: true, reassignOpenPausesTo: "boss" });
+    asked('{"ownerId":"u-1"}', { anonymiseOrgId: false });
+    for (const one of ["{}", '{"tenantId":"acme"}', '{"threadId":"t-1"}']) asked(one);
+  });
+
+  it("refuses a key that is no text", () => {
     expect(() => scopeOf({ ownerId: "" })).toThrow("ownerId is a non-empty text");
     expect(() => scopeOf({ threadId: "" })).toThrow("threadId is a non-empty text");
     expect(() => scopeOf({ tenantId: "" })).toThrow("tenantId is a non-empty text");

@@ -132,6 +132,7 @@ const executionStateOf = (): ExecutionStateType => ({
   runId: "run-1",
   start: "chat-workflow-start",
   startInput: { text: "" },
+  forkEntry: "",
   startedAt: "",
   startedVersion: "",
   contexts: DEFAULT_CONTEXT_VALUES,

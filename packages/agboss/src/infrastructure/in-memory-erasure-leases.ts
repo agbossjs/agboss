@@ -1,3 +1,4 @@
+import type { TreeGone } from "./tree-gone.js";
 import type { Milliseconds } from "../units/index.js";
 import { compareText } from "./in-memory-erase.js";
 import { ErasureStatus, isUnfinishedErasure } from "./execution-erasure.js";
@@ -12,9 +13,20 @@ import type {
 } from "./execution-erasure.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
-import { deleteInMemoryEndedTrees } from "./in-memory-ended-tree-gc.js";
+import {
+  deleteInMemoryEndedTrees,
+  type InMemoryEndedTreeCursor,
+} from "./in-memory-ended-tree-gc.js";
+import { lazyLoad } from "./clock.js";
+import type { IsSweepOver } from "./expiry.js";
+import type { HoldsDataOfEach } from "./tree-data-probe.js";
 import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
-import { cancelledInMemoryErasure, markedInMemoryErased } from "./in-memory-erasure-reach.js";
+import {
+  cancelledInMemoryErasure,
+  isInMemoryFenceCollected,
+  markedInMemoryErased,
+  inMemoryTreeGone,
+} from "./in-memory-erasure-reach.js";
 import {
   claimedInMemoryJob,
   finishedInMemoryJob,
@@ -25,12 +37,36 @@ import {
 
 /** The erasure state of the in-memory lease store (#1471): the base of `InMemoryExecutionLeaseRepository`. */
 export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
+  readonly #endedCursor: InMemoryEndedTreeCursor = {};
+  /** Where the last ask of the GC of fence rows stopped (#1689). */
+  readonly #fenceCursor: { position?: { readonly endedAt: number; readonly key: string } } = {};
+
   override deleteEndedTreeMetadataBefore(
     cutoff: Date,
     limit: number,
     isEnded: EndedTree,
+    isOver?: IsSweepOver,
   ): Promise<readonly ExecutionTree[]> {
-    return deleteInMemoryEndedTrees(this.database, { cutoff, limit, isEnded });
+    const cursor = this.#endedCursor;
+    return deleteInMemoryEndedTrees(this.database, { cutoff, limit, isEnded, isOver, cursor });
+  }
+
+  /** The GC of ended trees' fence rows in memory (#1689, `in-memory-fence-gc.ts`). */
+  override deleteCollectableFencesBefore(
+    cutoff: Date,
+    limit: number,
+    holdsData: HoldsDataOfEach,
+    isOver?: IsSweepOver,
+  ): Promise<readonly ExecutionTree[]> {
+    return lazyLoad(import("./in-memory-fence-gc.js")).then(({ deleteInMemoryCollectableFences }) =>
+      deleteInMemoryCollectableFences(this.database, {
+        cutoff,
+        limit,
+        holdsData,
+        isOver,
+        cursor: this.#fenceCursor,
+      }),
+    );
   }
 
   openErasure(request: ErasureOpen): Promise<ErasureJob> {
@@ -90,6 +126,15 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
   }
 
   markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
+    // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+    if (isInMemoryFenceCollected(this.database, tree)) return Promise.resolve(false);
     return Promise.resolve(markedInMemoryErased(this.database, tree, this.clock.now().getTime()));
+  }
+
+  treeGoneOf(execution: {
+    readonly tenantId: string;
+    readonly executionId: string;
+  }): Promise<TreeGone | undefined> {
+    return Promise.resolve(inMemoryTreeGone(this.database, execution));
   }
 }
