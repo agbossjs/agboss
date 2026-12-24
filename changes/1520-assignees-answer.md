@@ -20,3 +20,7 @@ team's id is answered by nobody: `agboss db check` lists the open pauses that na
 A store of your own keeps `assigneeGroups` and `assigneeOrgId` as it keeps `assignees`, and compares `seen` when a poll's answer is
 recorded: `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` has a required `seen` after the `actor`. The contract suite has a case for each
 write, each read and each compare-and-set ("whom a pause is for"): a store that loses a group on one of them lets anybody answer.
+
+Stop every instance of 0.1.3 or older before you migrate the store, idle ones too: the schema is checked when a store is opened, so
+an instance that is connected goes on. It does not know groups and organisations and checks no assignee: it lets anybody answer
+such a pause, and what it writes back has lost whom the pause is for. An instance started after the migration is refused by the store.
