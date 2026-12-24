@@ -4330,6 +4330,7 @@ export interface S3Location {
     readonly endpoint?: string | undefined;
     // (undocumented)
     readonly region: string;
+    readonly secrets?: readonly Secret[] | undefined;
 }
 
 // @public

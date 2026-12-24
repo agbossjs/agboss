@@ -87,7 +87,8 @@ describe("#1400: the location the store reads", () => {
       AWS_SECRET_ACCESS_KEY: "S",
     };
 
-    expect(locationFor({ bucket: "files" }, variables)).toEqual({
+    const { secrets, ...location } = locationFor({ bucket: "files" }, variables);
+    expect(location).toEqual({
       bucket: "files",
       region: "us-east-1",
       endpoint: undefined,
@@ -97,6 +98,8 @@ describe("#1400: the location the store reads", () => {
         keys: { accessKeyId: "I", secretAccessKey: "S", sessionToken: undefined },
       },
     });
+    // the secrets the keys were read from, told when the service refuses them (#1619)
+    expect(secrets?.map((secret) => secret.reveal())).toEqual(["I", "S"]);
   });
 
   it("the driver's commandTimeout is the bound of its requests", () => {

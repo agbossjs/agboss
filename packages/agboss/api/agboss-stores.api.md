@@ -3826,10 +3826,10 @@ export namespace StoreError {
     };
     export type ClusterLeaseBehind = ErrorVariant<StoreErrorKind.ClusterLeaseBehind, "store.cluster-lease-behind">;
     export type CollationInvalid = ErrorVariant<StoreErrorKind.CollationInvalid, "store.collation-invalid">;
+    export type CredentialsUnavailable = ErrorVariant<StoreErrorKind.CredentialsUnavailable, "store.credentials-unavailable">;
     export type DatabaseAuthFailed = ErrorVariant<StoreErrorKind.DatabaseAuthFailed, "store.database-auth-failed"> & {
         readonly provider: string;
     };
-    export type CredentialsUnavailable = ErrorVariant<StoreErrorKind.CredentialsUnavailable, "store.credentials-unavailable">;
     export type DeploymentUnsupported = ErrorVariant<StoreErrorKind.DeploymentUnsupported, "store.deployment-unsupported">;
     export type DurabilityInsufficient = ErrorVariant<StoreErrorKind.DurabilityInsufficient, "store.durability-insufficient">;
     export type LeaseKeyConflict = ErrorVariant<StoreErrorKind.LeaseKeyConflict, "store.lease-key-conflict">;
@@ -3915,8 +3915,9 @@ export enum StoreErrorKind {
     // (undocumented)
     CollationInvalid = "collation-invalid",
     // (undocumented)
-    DatabaseAuthFailed = "database-auth-failed",
     CredentialsUnavailable = "credentials-unavailable",
+    // (undocumented)
+    DatabaseAuthFailed = "database-auth-failed",
     // (undocumented)
     DeploymentUnsupported = "deployment-unsupported",
     // (undocumented)
