@@ -413,6 +413,7 @@ describe("outside an execution: sent directly", () => {
       agent: "a",
       operation: A2AClientOperation.SendMessage,
       rpcCode: -32602,
+      isNotExecuted: true,
     });
     const agboss = clientAnswering(definite, taskOf());
     const foreign = clientAnswering(network(), taskOf());

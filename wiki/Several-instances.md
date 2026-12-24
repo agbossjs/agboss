@@ -684,7 +684,7 @@ same on every attempt, replay and holder.
   | Error | `isDefiniteFailure` | The intent | The next call |
   | --- | --- | --- | --- |
   | a decline, a validation error the other system answered | `true` | `Failed` | sends it again, the same key |
-  | a 5xx, a reset connection, an SDK timeout, anything not classified | not `true` (the default) | `Pending` | the `recovery`, then only on `notExecuted()` |
+  | a 5xx, a bare 401 or 403, a reset connection, an SDK timeout, anything not classified | not `true` (the default) | `Pending` | the `recovery`, then only on `notExecuted()` |
   | the step's signal aborted it | not asked | `Pending` | the `recovery` |
 - **The key's age (#658).** The lookup is told when the pending attempt started
   (`lookup.attemptStartedAt`, a `Date`) and how old its key is (`lookup.keyAge`, ms from the start

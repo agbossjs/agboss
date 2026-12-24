@@ -427,7 +427,8 @@ export class SupportApplication {}
   `A2AClientContract`) `execute` throws `[a2a.no-contract]`.
 - The accept round trip runs through `Idempotency.sendOnce` inside an execution: `SendMessage` with
   `returnImmediately`, a messageId derived from the step's key. A send of unknown outcome (no answer, a
-  5xx) is resent with the same messageId only to an **AGBoss peer** (its card's mesh extension declares
+  5xx, a bare 401 or any other status that proves nothing — `error.isNotExecuted` is `true` only for a
+  rejection the protocol defines, on `A2AError.Protocol` and `McpError.Unavailable` alike) is resent with the same messageId only to an **AGBoss peer** (its card's mesh extension declares
   `idempotencyRetention`, `OutboundRecovery.replayWithin`); to a **foreign peer** it is never resent:
   `OutboundCallError.Unreconciled`. Two calls of one step with other messages need `call.key`
   (`[a2a.repeated-call]`; 1–40 of `[A-Za-z0-9._-]`). The peer's trust is recorded with the call (a

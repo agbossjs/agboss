@@ -1,0 +1,423 @@
+/**
+ * #1619 — an MCP server that charges and then answers 401: the call may have run, and the error says
+ * so by not claiming `isNotExecuted`. Nothing sends it again, a `sendOnce` around it stays pending,
+ * the saga undoes the steps before it, and only a refusal the protocol defines is a definite failure.
+ * Over the real HTTP transport, the network a stub.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  Action,
+  Agent,
+  Idempotency,
+  OutboundCallStatus,
+  OutboundRecovery,
+  Reconciliation,
+  Tool,
+  Ttl,
+  Workflow,
+  WorkflowFinish,
+  WorkflowStart,
+} from "../../src/index.js";
+import { Application } from "../../src/application/application.js";
+import type { App } from "../../src/app/types.js";
+import { McpServer } from "../../src/components/decorators.js";
+import { McpServerClient } from "../../src/components/mcp-client.js";
+import { McpTransport } from "../../src/config/mcp-server-config.js";
+import { OutboundCallError } from "../../src/core/error-families/effect-errors.js";
+import { McpError } from "../../src/core/error-families/remote-errors.js";
+import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
+import { createTestAppWith } from "../../src/testing/create-app-with.js";
+import { callTool, replyWith } from "../../src/testing/index.js";
+import { ScriptBook } from "../../src/testing/script-book.js";
+import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days, seconds } from "../../src/units/index.js";
+import { offline } from "../a2a/fixtures/remote.workflow.js";
+import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
+import { execute, onStart, toFinish } from "../helpers/flow.js";
+
+type Answer = (requestId: unknown) => Response;
+
+/** The server: it charges every `tools/call` it reads; `answers` stand in for its own, in order. */
+const bank = { charges: 0, answers: [] as Answer[] };
+/** What the workflow's steps saw. */
+const seen = { errors: [] as unknown[], undone: 0 };
+
+const apps: App[] = [];
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map((app) => app.close()));
+  vi.unstubAllGlobals();
+  bank.charges = 0;
+  bank.answers.length = 0;
+  seen.errors.length = 0;
+  seen.undone = 0;
+});
+
+interface RpcRequest {
+  readonly id?: unknown;
+  readonly method: string;
+  readonly params?: { readonly protocolVersion?: string };
+}
+
+const TOOL = {
+  name: "pay",
+  inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+};
+
+function resultOf(request: RpcRequest): unknown {
+  if (request.method === "initialize")
+    return {
+      protocolVersion: request.params?.protocolVersion,
+      capabilities: { tools: {} },
+      serverInfo: { name: "bank", version: "1.0.0" },
+    };
+  if (request.method === "tools/list") return { tools: [TOOL] };
+  return { content: [{ type: "text", text: "paid" }] };
+}
+
+/** The network: MCP's Streamable HTTP, answering with plain JSON. */
+const network: typeof fetch = (_input, init) => {
+  if (init?.method !== "POST") return Promise.resolve(new Response(null, { status: 405 }));
+  const request = JSON.parse(init.body as string) as RpcRequest;
+  if (request.id === undefined) return Promise.resolve(new Response(null, { status: 202 }));
+  if (request.method === "tools/call") {
+    bank.charges += 1;
+    const answer = bank.answers.shift();
+    if (answer !== undefined) return Promise.resolve(answer(request.id));
+  }
+  return Promise.resolve(
+    Response.json({ jsonrpc: "2.0", id: request.id, result: resultOf(request) }),
+  );
+};
+
+class PayDto {
+  @Text({ prompt: "what to pay" })
+  text!: string;
+}
+
+class PaidDto {
+  @Text()
+  text!: string;
+}
+
+class SeatDto {
+  @Text()
+  seat!: string;
+}
+
+const tools = { pay: { input: PayDto, output: PaidDto } };
+
+/** The token its headers carry: a test breaks it. */
+const token = { read: (): string => "Bearer t" };
+
+@McpServer({ name: "bank", transport: McpTransport.Http, url: "http://bank.test/mcp", tools })
+class BankServer extends McpServerClient<typeof tools> {
+  protected override getHeaders(): Record<string, string> {
+    return { authorization: token.read() };
+  }
+}
+
+const reason = "a test double: a repeat of its step is harmless";
+
+@Action({
+  name: "release-seat-action",
+  description: "Gives the seat back",
+  effect: "idempotent",
+  input: { message: WorkflowStartTextDto },
+  timeout: seconds(60),
+})
+class ReleaseSeatAction {
+  execute(): void {
+    seen.undone += 1;
+  }
+}
+
+@Action({
+  name: "hold-seat-action",
+  description: "Holds a seat",
+  effect: "at-least-once",
+  reason,
+  input: { message: WorkflowStartTextDto },
+  output: SeatDto,
+  timeout: seconds(60),
+  compensateWith: ReleaseSeatAction,
+})
+class HoldSeatAction {
+  execute(): SeatDto {
+    return { seat: "1A" };
+  }
+}
+
+@Action({
+  name: "pay-action",
+  description: "Pays through the bank's MCP server",
+  effect: "at-least-once",
+  reason,
+  input: { message: WorkflowStartTextDto },
+  output: WorkflowFinishTextDto,
+  timeout: seconds(60),
+  deps: [BankServer],
+})
+class PayAction {
+  constructor(private readonly bankServer: BankServer) {}
+
+  async execute(input: { readonly message: WorkflowStartTextDto }): Promise<WorkflowFinishTextDto> {
+    try {
+      return { text: (await this.bankServer.call("pay", { text: input.message.text })).text };
+    } catch (error) {
+      seen.errors.push(error);
+      throw error;
+    }
+  }
+}
+
+@Action({
+  name: "pay-for-seat-action",
+  description: "Pays for the seat through the bank's MCP server",
+  effect: "at-least-once",
+  reason,
+  input: { seat: SeatDto },
+  output: WorkflowFinishTextDto,
+  timeout: seconds(60),
+  deps: [BankServer],
+})
+class PayForSeatAction {
+  constructor(private readonly bankServer: BankServer) {}
+
+  async execute(input: { readonly seat: SeatDto }): Promise<WorkflowFinishTextDto> {
+    return { text: (await this.bankServer.call("pay", { text: input.seat.seat })).text };
+  }
+}
+
+@Action({
+  name: "pay-once-action",
+  description: "Pays through the bank's MCP server, as a call that leaves the system",
+  effect: "idempotent",
+  input: { message: WorkflowStartTextDto },
+  output: WorkflowFinishTextDto,
+  timeout: seconds(60),
+  deps: [Idempotency, BankServer],
+})
+class PayOnceAction {
+  constructor(
+    private readonly idempotency: Idempotency,
+    private readonly bankServer: BankServer,
+  ) {}
+
+  async execute(input: { readonly message: WorkflowStartTextDto }): Promise<WorkflowFinishTextDto> {
+    const pay = () =>
+      this.idempotency.sendOnce({
+        name: "pay",
+        key: `order:${input.message.text}`,
+        target: "bank",
+        operation: "pay",
+        request: { text: input.message.text },
+        timeout: seconds(30),
+        ttl: days(7),
+        send: async (call) => ({
+          text: (await this.bankServer.call("pay", call.request, { key: "pay" })).text,
+        }),
+        isDefiniteFailure: (error) =>
+          error instanceof McpError.Unavailable && error.isNotExecuted === true,
+        recovery: OutboundRecovery.permanentLookup<{ text: string }>(() =>
+          Reconciliation.unknown("the bank has no lookup"),
+        ),
+      });
+    // the step asks again after a failure, as a retry of its own would
+    const { result } = await pay().catch((error: unknown) => {
+      seen.errors.push(error);
+      return pay();
+    });
+    return { text: result.text };
+  }
+}
+
+@Tool({
+  name: "pay-tool",
+  description: "Pays",
+  effect: "at-least-once",
+  reason,
+  input: PayDto,
+  output: PaidDto,
+  deps: [BankServer],
+})
+class PayTool {
+  constructor(private readonly bankServer: BankServer) {}
+
+  async execute(input: PayDto): Promise<PaidDto> {
+    return this.bankServer.call("pay", { text: input.text });
+  }
+}
+
+@Agent({ name: "pay-agent", description: "Pays", model: "test/pay", tools: [PayTool] })
+class PayAgent {}
+
+const start = { description: "An order", input: WorkflowStartTextDto };
+const finish = { description: "The answer", output: WorkflowFinishTextDto };
+
+@WorkflowStart({ name: "saga-workflow-start", ...start })
+class SagaStart {}
+@WorkflowStart({ name: "side-workflow-start", ...start })
+class SideStart {}
+@WorkflowStart({ name: "once-workflow-start", ...start })
+class OnceStart {}
+@WorkflowStart({ name: "desk-workflow-start", ...start })
+class DeskStart {}
+@WorkflowFinish({ name: "paid-workflow-finish", ...finish })
+class PaidFinish {}
+@WorkflowFinish({
+  name: "asked-workflow-finish",
+  description: "Left for a person",
+  output: WorkflowStartTextDto,
+})
+class AskedFinish {}
+
+@Workflow({
+  name: "pay-workflow",
+  version: "1.0.0",
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  defaults: { models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
+  flow: [
+    onStart(SagaStart).toAction(HoldSeatAction).toAction(PayForSeatAction).toFinish(PaidFinish),
+    onStart(SideStart)
+      .toAction(PayAction)
+      .onError(McpError.Unavailable, toFinish(AskedFinish))
+      .toFinish(PaidFinish),
+    onStart(OnceStart)
+      .toAction(PayOnceAction)
+      .onError(OutboundCallError.Unreconciled, toFinish(AskedFinish))
+      .toFinish(PaidFinish),
+    onStart(DeskStart).toAgent(PayAgent).toFinish(PaidFinish),
+  ],
+  providers: [BankServer],
+})
+class PayWorkflow {}
+
+@Application({
+  name: "pay-application",
+  version: "1.0.0",
+  modelProvider: TestModelProvider,
+  workflows: [PayWorkflow],
+  budgets: TEST_BUDGETS,
+})
+class PayApplication {}
+
+async function payApp(book = new ScriptBook()): Promise<App> {
+  vi.stubGlobal("fetch", network);
+  const app = await createTestAppWith(PayApplication, offline(book));
+  apps.push(app);
+  return app;
+}
+
+const rpcError =
+  (code: number, status = 200): Answer =>
+  (id) =>
+    Response.json({ jsonrpc: "2.0", id, error: { code, message: "refused" } }, { status });
+
+const sse =
+  (code: number): Answer =>
+  (id) =>
+    new Response(
+      `data: ${JSON.stringify({ jsonrpc: "2.0", id, error: { code, message: "refused" } })}\n\n`,
+      { headers: { "content-type": "text/event-stream" } },
+    );
+
+const UNKNOWN: readonly (readonly [string, Answer])[] = [
+  ["a bare 401", () => new Response(null, { status: 401 })],
+  [
+    "an HTML 400 of a gateway",
+    () => new Response("<html>", { status: 400, headers: { "content-type": "text/html" } }),
+  ],
+  ["a proxy's JSON 422", () => Response.json({ error: { code: 422 } }, { status: 422 })],
+  ["a 429", () => new Response("slow down", { status: 429 })],
+  ["a -32602 under a 403", rpcError(-32602, 403)],
+  ["a -32602 after a stream has begun", sse(-32602)],
+  ["a -32603", rpcError(-32603)],
+];
+
+describe("#1619: an MCP server that charges and then refuses", () => {
+  it.each(UNKNOWN)("%s: one charge, no claim that nothing ran", async (_name, answer) => {
+    const app = await payApp();
+    bank.answers.push(answer);
+
+    const run = await execute(app, SideStart, { text: "order-1" });
+
+    expect(bank.charges).toBe(1);
+    expect(seen.errors).toHaveLength(1);
+    expect(seen.errors[0]).toBeInstanceOf(McpError.Unavailable);
+    expect((seen.errors[0] as McpError.Unavailable).isNotExecuted).toBeUndefined();
+    expect(run.finish?.name).toBe("asked-workflow-finish"); // the flow routed it: nothing waits
+  });
+
+  it("the steps before it are undone once, the call itself is neither repeated nor undone", async () => {
+    const app = await payApp();
+    bank.answers.push(() => new Response(null, { status: 401 }));
+
+    await expect(execute(app, SagaStart, { text: "order-1" })).rejects.toBeInstanceOf(
+      McpError.Unavailable,
+    );
+
+    expect([bank.charges, seen.undone]).toEqual([1, 1]);
+  });
+
+  it("through sendOnce: the intent pending, the next attempt unreconciled, one charge", async () => {
+    const app = await payApp();
+    bank.answers.push(() => new Response(null, { status: 401 }));
+
+    const run = await execute(app, OnceStart, { text: "order-1" });
+
+    expect([bank.charges, run.finish?.name]).toEqual([1, "asked-workflow-finish"]);
+    const { calls } = await app.pendingOutboundCallsOf({ tenantId: "default" });
+    expect(calls.map((call) => [call.target, call.status, call.attempt])).toEqual([
+      ["bank", OutboundCallStatus.Pending, 1],
+    ]);
+  });
+
+  it("a model reads that the call may have run and must not be repeated", async () => {
+    const book = new ScriptBook();
+    const app = await payApp(book);
+    bank.answers.push(() => new Response("token of bob@example.com", { status: 401 }));
+    const script = book.scriptOf("agent:pay-agent");
+    script.thenReturn(callTool(PayTool, { text: "order-1" }), replyWith("asked a person"));
+
+    await execute(app, DeskStart, { text: "order-1" });
+
+    const read = JSON.stringify(script.requests.at(-1));
+    expect(read).toContain("it may have run");
+    expect(read).not.toContain("bob@example.com");
+    expect(bank.charges).toBe(1);
+  });
+});
+
+describe("#1619: a refusal MCP defines, or a call that never left", () => {
+  it.each([
+    ["a -32602", rpcError(-32602)],
+    ["a -32601 under a 404", rpcError(-32601, 404)],
+  ])("%s is a definite failure: sent again under the same key", async (_name, answer) => {
+    const app = await payApp();
+    bank.answers.push(answer);
+
+    const run = await execute(app, OnceStart, { text: "order-1" });
+
+    expect(seen.errors[0]).toMatchObject({ code: "mcp.unavailable", isNotExecuted: true });
+    expect([bank.charges, run.finish?.name]).toEqual([2, "paid-workflow-finish"]);
+    const [call] = await app.outboundCallsOf({
+      tenantId: "default",
+      rootExecutionId: run.executionId,
+    });
+    expect([call?.status, call?.attempt]).toEqual([OutboundCallStatus.Completed, 2]);
+  });
+
+  it("a token that cannot be read: nothing was sent, and the error says so", async () => {
+    const app = await payApp();
+    const read = vi.spyOn(token, "read").mockImplementation(() => {
+      throw new Error("the vault is down");
+    });
+
+    await execute(app, SideStart, { text: "order-1" });
+    read.mockRestore();
+
+    expect(bank.charges).toBe(0);
+    expect(seen.errors[0]).toMatchObject({ code: "mcp.unavailable", isNotExecuted: true });
+  });
+});

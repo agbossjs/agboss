@@ -1,6 +1,8 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { DtoClass } from "../dto/types.js";
 import {
+  MAY_HAVE_RUN,
+  McpCallRefused,
   ToolTimeoutError,
   withCallIdentity,
   type ToolInvocationContext,
@@ -224,7 +226,13 @@ export abstract class McpServerClient<TTools extends ServerTools> {
   #failureOf(cause: unknown): AGBossError {
     if (cause instanceof AGBossError) return cause;
     // no cause: the arguments or the result broke the declared DTOs; a cause: the server or its wire failed
-    return cause === undefined ? new McpError.Contract() : new McpError.Unavailable();
+    if (cause === undefined) return new McpError.Contract();
+    return cause instanceof McpCallRefused
+      ? new McpError.Unavailable({
+          message: "the MCP server refused the call",
+          isNotExecuted: true,
+        })
+      : new McpError.Unavailable({ message: MAY_HAVE_RUN });
   }
 
   /** What the call cost by contract, charged to the step under the call's own ledger identity. */

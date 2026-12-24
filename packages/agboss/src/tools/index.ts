@@ -42,6 +42,7 @@ export type {
 export { schemaDifferences } from "./mcp/compat.js";
 export type { McpConnections, McpIdentity, TransportFactory } from "./mcp/connect.js";
 export type { Env } from "./mcp/resolve.js";
+export { MAY_HAVE_RUN, McpCallRefused } from "./mcp/call-failure.js";
 export { withCallIdentity } from "./mcp/call-identity.js";
 export {
   isMcpFacade,

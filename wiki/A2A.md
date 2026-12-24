@@ -411,7 +411,8 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
 - **The accept** is one `SendMessage` with `returnImmediately`, through
   [`Idempotency.sendOnce`](Several-instances) inside an execution (`a2a.<agent>[.reply][.<call.key>]`): its
   `messageId` is derived from the step's key, the same on every attempt. A send of unknown outcome
-  (no answer, a 5xx, `-32603`) is recovered, never resent blindly:
+  (no answer, a 5xx, a 401 or any other status that proves nothing, `-32603`) is recovered, never
+  resent blindly:
 
   | Peer                                                                      | What a send of unknown outcome becomes                                                                                                                                     |
   | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -421,10 +422,19 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
 
   The peer's trust is recorded with the intent: a card that changed since (a foreign peer now
   declaring a retention) is unknown, never a resend. A foreign peer's reply counts as arrived only
-  when `GetTask`'s history holds its `messageId`. A send certainly did nothing only for an allowlist
-  of codes that come before the agent acts (`-32700`, `-32600`, `-32601`, `-32602`, `-32001`,
-  `-32004`, `-32005`, `-32008`, `-32009`, a 4xx but 408 / 429) or when it never left (a failing
-  `getHeaders()`); anything else is of unknown outcome. Two calls of one step with different
+  when `GetTask`'s history holds its `messageId`.
+
+  **What proves that nothing ran** (#1619) is an allowlist, one for A2A and MCP
+  ([MCP → When a call fails](Mcp#when-a-call-fails-1619)): the request never left (a failing
+  `getHeaders()`: `A2AError.Unavailable` with `sent: false`), or the answer is a rejection the protocol
+  itself defines — a JSON-RPC error of this request with `-32700`, `-32600`, `-32601`, `-32602`,
+  `-32004` or `-32005`, or its `ErrorInfo` of the domain `a2a-protocol.org` over HTTP+JSON — under a
+  200 (JSON-RPC only), 400, 404, 405, 413, 415 or 422, and no stream had begun. Then the error is
+  `A2AError.Protocol` with `isNotExecuted: true` and the intent is `Failed`. Everything else is of
+  unknown outcome, the intent `Pending`: a bare 4xx, a gateway's page, a body that only looks alike,
+  401, 403, 408, 409, 425, 429 and 5xx whatever the body. A caller the agent refuses
+  (`A2AError.CallerRejected`) fails the call at once, its intent `Pending` too: an AGBoss agent is
+  sent the same `messageId` by the step's next attempt, a foreign one nothing. Two calls of one step with different
   messages need their own `call.key` (`[a2a.repeated-call]`; 1–40 of `[A-Za-z0-9._-]`). A step of no
   composed application (a unit runner's) has nothing to record into: `[a2a.outside-application]`,
   nothing sent — mock the client there.

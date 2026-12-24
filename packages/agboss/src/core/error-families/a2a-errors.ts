@@ -60,7 +60,9 @@ export declare namespace A2AError {
   /**
    * The A2A server refused the caller (`A2AClient.send` on a `401` / `403` carrying an
    * `a2a.caller-*` code): `httpStatus` and `wireCode` (`a2a.caller-unauthenticated`,
-   * `a2a.caller-forbidden`, ...). Nothing ran on the server; its own text is never kept.
+   * `a2a.caller-forbidden`, ...); its own text is never kept. An AGBoss server refuses before
+   * anything runs, but a 401 or 403 does not prove it of whoever answered: inside a step the send
+   * stays of unknown outcome, reconciled before it is sent again.
    */
   export type CallerRejected = ErrorVariant<A2AErrorKind.CallerRejected, "a2a.caller-rejected"> & {
     /** `401` or `403`. */
@@ -90,6 +92,12 @@ export declare namespace A2AError {
     readonly rpcCode?: number | undefined;
     /** The HTTP status of a response that was no A2A error answer. */
     readonly httpStatus?: number | undefined;
+    /**
+     * `true`: the answer proves that the agent carried nothing out (a rejection the protocol defines:
+     * `-32602`, …), so the send may be made again. Not said: the agent may have acted, whatever the
+     * status — a 401 or a 403 too.
+     */
+    readonly isNotExecuted?: boolean | undefined;
     /** The A2A versions the agent's card declares, when none is one this client speaks. */
     readonly protocolVersions?: readonly string[] | undefined;
   };

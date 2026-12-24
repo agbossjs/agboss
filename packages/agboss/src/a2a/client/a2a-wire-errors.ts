@@ -5,6 +5,7 @@ import {
   isRestError,
 } from "@a2a-js/sdk/errors";
 import { A2AError } from "../../core/error-families/remote-errors.js";
+import { withAnswerWatch } from "../../mesh/remote-answer-watch.js";
 import { A2AClientOperation } from "./a2a-client-errors.js";
 import { A2ANetworkError, A2ANotSentError, HttpStatusError } from "./a2a-transport.js";
 
@@ -111,67 +112,48 @@ function unavailableOf(own: unknown, agent: string, operation: A2AClientOperatio
  * The error a failed SDK call is translated to: the abort's own reason when `signal` ended it (a
  * lease lost, a cancel — passed on as it is), the client's own errors as they are, any other as
  * `A2AError.Protocol` with its A2A code and HTTP status only — an answer the SDK could not read,
- * whose message may quote the answer, with neither.
+ * whose message may quote the answer, with neither. `isNotExecuted`: its answer proved that nothing
+ * ran (`isNotExecutedAnswer`).
  */
 export function wireErrorOf(
   error: unknown,
   agent: string,
   operation: A2AClientOperation,
   signal?: AbortSignal,
+  isNotExecuted = false,
 ): unknown {
   if (signal?.aborted === true) return signal.reason;
   const own = causesOf(error).find(isOwn);
   if (own !== undefined) return unavailableOf(own, agent, operation);
   const rpcCode = rpcCodeOf(error);
   const httpStatus = httpStatusOf(error);
-  return new A2AError.Protocol({ agent, operation, rpcCode, httpStatus });
+  const proof = isNotExecuted ? { isNotExecuted } : {};
+  return new A2AError.Protocol({ agent, operation, rpcCode, httpStatus, ...proof });
 }
 
-/**
- * The A2A codes that answer a request before the agent acts on it (an allowlist): the message is
- * not parsed, not one of a known method, malformed, for no task, an operation, content, extension
- * or version the agent does not take. Any other code — `-32603`, a server's own `-32000…-32099`,
- * one this client does not know — may come after the agent acted.
- */
-const NOTHING_DONE = new Set<number>([
-  A2A_ERROR_CODE.PARSE_ERROR,
-  A2A_ERROR_CODE.INVALID_REQUEST,
-  A2A_ERROR_CODE.METHOD_NOT_FOUND,
-  A2A_ERROR_CODE.INVALID_PARAMS,
-  A2A_ERROR_CODE.TASK_NOT_FOUND,
-  A2A_ERROR_CODE.UNSUPPORTED_OPERATION,
-  A2A_ERROR_CODE.CONTENT_TYPE_NOT_SUPPORTED,
-  A2A_ERROR_CODE.EXTENSION_SUPPORT_REQUIRED,
-  A2A_ERROR_CODE.VERSION_NOT_SUPPORTED,
-]);
+/** A `SendMessage` made by `send`: what it fails with is translated, with what its answer proved. */
+export const watchedSend = <T>(
+  call: { readonly agent: string; readonly signal: AbortSignal | undefined },
+  send: () => Promise<T>,
+): Promise<T> =>
+  withAnswerWatch(send, (error, isProven) =>
+    wireErrorOf(error, call.agent, A2AClientOperation.SendMessage, call.signal, isProven),
+  );
 
-const HTTP_CLIENT_ERRORS = 400;
 const HTTP_SERVER_ERRORS = 500;
-/** Statuses that may come after the agent acted, or before it decided: a timeout, a rate limit. */
-const HTTP_MAYBE_DONE = new Set([408, 429]);
-
-/** Whether a status says the request was refused before the agent acted: a 4xx but 408, 429. */
-const isRefusedStatus = (status: number): boolean =>
-  status >= HTTP_CLIENT_ERRORS && status < HTTP_SERVER_ERRORS && !HTTP_MAYBE_DONE.has(status);
+/** Statuses a read may be tried again after: a timeout, a rate limit. */
+const HTTP_TRY_AGAIN = new Set([408, 429]);
 
 /**
- * Whether a failed send certainly did nothing on the agent's side (#657: `isDefiniteFailure`): it
- * was never sent (`A2AError.Unavailable` with `sent: false`), the caller was refused, the agent answered a code of
- * `NOTHING_DONE`, or a status `isRefusedStatus` without a code. A network failure, a 5xx, a
- * timeout, a rate limit, an abort, an unknown code or an answer that could not be read is of
- * unknown outcome: the message may have arrived.
+ * Whether a failed send certainly did nothing on the agent's side (#657: `isDefiniteFailure`): it was
+ * never sent (`A2AError.Unavailable` with `sent: false`), or its answer proves it (`isNotExecuted`,
+ * decided by `isNotExecutedAnswer` alone). Anything else is of unknown outcome, the agent may have
+ * acted: a network failure, a 5xx, a bare 4xx, a refused caller (`A2AError.CallerRejected`: a 401 or
+ * a 403, whoever answered it, #1619), another code, an answer that could not be read, an abort.
  */
-export function isDefiniteSendFailure(error: unknown): boolean {
-  if (
-    (error instanceof A2AError.Unavailable && error.sent === false) ||
-    error instanceof A2AError.CallerRejected
-  )
-    return true;
-  if (!(error instanceof A2AError.Protocol)) return false;
-  if (error.rpcCode !== undefined) return NOTHING_DONE.has(error.rpcCode);
-  // Stryker disable next-line LogicalOperator: no status (`undefined`) is refused neither way
-  return isRefusedStatus(error.httpStatus ?? 0);
-}
+export const isDefiniteSendFailure = (error: unknown): boolean =>
+  (error instanceof A2AError.Unavailable && error.sent === false) ||
+  (error instanceof A2AError.Protocol && error.isNotExecuted === true);
 
 /**
  * Whether a wait's read (`GetTask`, `SubscribeToTask`) that failed may be tried again: no answer, a
@@ -184,7 +166,7 @@ export function isTransientWireError(error: unknown): boolean {
   if (!(error instanceof A2AError.Protocol)) return false;
   if (error.rpcCode !== undefined) return error.rpcCode === A2A_ERROR_CODE.INTERNAL_ERROR;
   const status = error.httpStatus;
-  return status === undefined || status >= HTTP_SERVER_ERRORS || HTTP_MAYBE_DONE.has(status);
+  return status === undefined || status >= HTTP_SERVER_ERRORS || HTTP_TRY_AGAIN.has(status);
 }
 
 /** Whether a subscribe's error says only that the task already ended (`-32004`, either binding). */

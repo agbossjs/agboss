@@ -1,0 +1,108 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { isNotExecutedAnswer, type AnswerBinding } from "./remote-answer.js";
+
+/**
+ * How the answer's verdict (`isNotExecutedAnswer`) gets from the fetch of a call to the error the call
+ * fails with: the protocols' SDKs stand between the two and keep neither the status nor the body.
+ */
+
+/**
+ * What is known of the call in flight. A call may make more than one request (MCP's SDK tells the
+ * server of a call it gave up on): nothing ran only when every one of them is proven to have done
+ * nothing, so a later refusal never speaks for an earlier request still unanswered.
+ */
+interface CallWatch {
+  /** Requests on their way, unanswered, or whose answer proves nothing. */
+  unproven: number;
+  /** Requests that never left, or whose answer proves that nothing ran. */
+  proven: number;
+}
+
+const isNotExecuted = (watch: CallWatch): boolean => watch.unproven === 0 && watch.proven > 0;
+
+const storage = new AsyncLocalStorage<CallWatch>();
+
+/** Runs a call; what it throws is `failed`'s error, told whether nothing certainly ran. */
+export async function withAnswerWatch<T>(
+  call: () => Promise<T>,
+  failed: (error: unknown, isProven: boolean) => unknown,
+): Promise<T> {
+  const watch: CallWatch = { unproven: 0, proven: 0 };
+  try {
+    return await storage.run(watch, call);
+  } catch (error) {
+    throw failed(error, isNotExecuted(watch));
+  }
+}
+
+/** The JSON of a text; `undefined` when it is none. */
+function jsonOf(text: unknown): unknown {
+  if (typeof text !== "string") return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a request's body is a JSON-RPC one (it names `jsonrpc`); one that is no text is none. */
+export function isJsonRpcBody(body: unknown): boolean {
+  const request = jsonOf(body);
+  return typeof request === "object" && request !== null && "jsonrpc" in request;
+}
+
+/** The JSON-RPC id of a request's body; `undefined` when it has none. */
+function requestIdOf(body: unknown): unknown {
+  const request = jsonOf(body);
+  return typeof request === "object" && request !== null ? Reflect.get(request, "id") : undefined;
+}
+
+const EVENT_STREAM = /^\s*text\/event-stream\b/iu;
+const JSON_TYPE = /^[^;]*\bjson\b/iu;
+
+/** One request of a call. */
+export interface JudgedRequest<TPrepared> {
+  readonly binding: AnswerBinding;
+  /** Its body, as it goes out. */
+  readonly body: unknown;
+  /** What it needs before it leaves (its headers): when that fails, it was never sent. */
+  readonly prepare: () => Promise<TPrepared>;
+}
+
+/** Whether `response` proves that the request it answers was not carried out. */
+async function isProofOf(request: JudgedRequest<unknown>, response: Response): Promise<boolean> {
+  const type = response.headers.get("content-type") ?? "";
+  const text = JSON_TYPE.test(type)
+    ? await response
+        .clone()
+        .text()
+        .catch(() => undefined)
+    : undefined;
+  return isNotExecutedAnswer({
+    binding: request.binding,
+    status: response.status,
+    isStream: EVENT_STREAM.test(type),
+    body: jsonOf(text),
+    requestId: requestIdOf(request.body),
+  });
+}
+
+/** Makes one request: its answer handed on as it is, judged when a call is watched. */
+export async function judgedAnswer<TPrepared>(
+  request: JudgedRequest<TPrepared>,
+  send: (prepared: TPrepared) => Promise<Response>,
+): Promise<Response> {
+  const watch = storage.getStore() ?? { unproven: 0, proven: 0 };
+  const didNothing = (): void => {
+    watch.unproven -= 1;
+    watch.proven += 1;
+  };
+  watch.unproven += 1;
+  const prepared = await request.prepare().catch((error: unknown) => {
+    didNothing();
+    throw error;
+  });
+  const response = await send(prepared);
+  if (storage.getStore() !== undefined && (await isProofOf(request, response))) didNothing();
+  return response;
+}
