@@ -11,7 +11,7 @@ one reason is not final: `not-possible-now` (`mayPass: true`: this build has not
 execution, or a hook, a directory or an interpreter failed) is told to the person once ("it may still count; you need not answer again") and answered with a 5xx, so the redelivery
 may be taken. No answer is asked for again for ever: five minutes after it was given (`ANSWER_RETRY_FOR`) one that still fails is
 acknowledged, and the person is told that nobody could confirm it — never that it was not taken, since a store that failed after its write
-recorded it; the contract has a case for that. An answer whose entry in the answer log cannot be written counts and no longer fails the call
+recorded it; the contract has a case for that. `retryFor` must be more than zero (`ConfigError.Option`): the first failure is always a 5xx. An answer whose entry in the answer log cannot be written counts and no longer fails the call
 (`pause.answer-log-failed`). An answer to an open pause whose channel was renamed is no longer dropped in silence: `findChannelPauses` rejects, and
 the log names both channels (a pause of another application on the same store is still not found);
 `assertTakesChannelAnswers` refuses to start a listener on an instance whose recorded answers nobody continues.

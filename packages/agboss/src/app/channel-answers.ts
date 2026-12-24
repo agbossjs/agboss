@@ -67,13 +67,25 @@ export interface ChannelAnswerAge {
   readonly answeredAt: Date;
   /** The application's now: `app.resolve(Clock).now()`. */
   readonly now: Date;
-  /** How long it may be delivered again; default `ANSWER_RETRY_FOR`. Zero for a vendor that never delivers twice. */
+  /**
+   * How long it may be delivered again; default `ANSWER_RETRY_FOR`. More than zero (`ConfigError.Option`), for a vendor that never
+   * delivers twice too: the first failure is a `5xx`, since a `2xx` would say that an answer nobody recorded was taken.
+   */
   readonly retryFor?: Milliseconds;
 }
 
 /** Whether the answer may still be delivered again; one whose time is no time, or far from now either way, may not. */
 const isRetried = ({ answeredAt, now, retryFor = ANSWER_RETRY_FOR }: ChannelAnswerAge): boolean =>
   Math.abs(now.getTime() - answeredAt.getTime()) < retryFor;
+
+function assertRetried({ retryFor }: ChannelAnswerAge, cause: unknown): void {
+  if (retryFor === undefined || retryFor > 0) return;
+  throw new ConfigError.Option({
+    message:
+      "[channel.retry-for-not-positive] retryFor must be more than zero: an answer that could not be recorded is a 5xx the first time, or it is lost and the vendor told that it was taken; for a vendor that never delivers twice leave retryFor out and tell the person at once",
+    cause,
+  });
+}
 
 const refusedAs = (reason: ChannelRefusalReason): ChannelRefusal => ({ reason });
 
@@ -111,6 +123,7 @@ export function channelRefusalOf(
   error: unknown,
   age: ChannelAnswerAge,
 ): ChannelRefusal | undefined {
+  assertRetried(age, error);
   const final = finalRefusalOf(error);
   if (final !== undefined) return final;
   if (!isRetried(age)) return refusedAs(ChannelRefusalReason.NotPossibleNow);

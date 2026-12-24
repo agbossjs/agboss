@@ -348,9 +348,18 @@ describe("an answer nobody could check", () => {
     }
   });
 
-  it("is let go at once for a vendor that never delivers twice, and sooner for one that says so", () => {
+  it("is never let go at its first failure: a retryFor of zero would acknowledge an answer nobody recorded", () => {
     const down = new Error("ECONNRESET");
-    expect(channelRefusalOf(down, { ...ago(0), retryFor: seconds(0) })).toEqual(NOT_NOW);
+    for (const error of [down, new PauseError.UnknownPause({ message: "no" })]) {
+      const atOnce = () => channelRefusalOf(error, { ...ago(0), retryFor: seconds(0) });
+      expect(atOnce).toThrow(ConfigError.Option);
+      expect(atOnce).toThrow("[channel.retry-for-not-positive]");
+      expect(atOnce).toThrow(expect.objectContaining({ cause: error }));
+    }
+  });
+
+  it("is let go sooner by a transport that says so", () => {
+    const down = new Error("ECONNRESET");
     expect(channelRefusalOf(down, { ...ago(9_999), retryFor: seconds(10) })).toBeUndefined();
     expect(channelRefusalOf(down, { ...ago(10_000), retryFor: seconds(10) })).toEqual(NOT_NOW);
   });

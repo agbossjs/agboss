@@ -1748,8 +1748,10 @@ stores.
   never be answered costs a few failed deliveries and not the webhook. Vendors differ: Slack's Events API delivers again at once,
   after 1 minute and after 5, and may switch off the subscription of an app that gets 1,000 events an hour or more when over 95 % of
   its deliveries within 60 minutes fail; Telegram repeats an update and gives up after a number of attempts it does not name; GitHub never delivers again by
-  itself. Give a shorter `retryFor` where a delivery that waits holds up the others, and zero where nothing is delivered again: the
-  person is then told at once. In a mode with no inbound port, keep such an answer beside the queue and read on.
+  itself. Give a shorter `retryFor` where a delivery that waits holds up the others. It is more than zero, else
+  `channelRefusalOf` throws `ConfigError.Option` (`[channel.retry-for-not-positive]`): the first failure is always a `5xx`, because a
+  `2xx` would tell the vendor that an answer nobody recorded was taken. Where nothing is delivered again, answer the `5xx` too, so that
+  the vendor lists the delivery as failed, and tell the person at once that nobody knows whether the answer was saved. In a mode with no inbound port, keep such an answer beside the queue and read on.
 - **An answer to a pause of a renamed channel is not lost in silence.** `findChannelPauses` by a `pauseId` or an `externalRef` rejects with
   `PauseError.PermissionDenied` when the open pause it names was asked through a channel this build has no longer: give the error to
   `channelRefusalOf` as one of `app.enqueueResume`. The log says `pause.channel-not-found` with the old name and the listener's. A
