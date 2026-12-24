@@ -447,6 +447,24 @@ describe("#1745 a wait under a signal", () => {
     );
   });
 
+  it("work that fails after a wait under an aborted signal is handled: no unhandled rejection of the process", async () => {
+    const unhandled: unknown[] = [];
+    const note = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", note);
+    try {
+      const work = Promise.reject(new Error("late"));
+      await expect(
+        untilAborted(work, AbortSignal.abort(new Error("the call ended"))),
+      ).rejects.toThrow("the call ended");
+      await nextTurn();
+    } finally {
+      process.off("unhandledRejection", note);
+    }
+    expect(unhandled).toEqual([]);
+  });
+
   it("the wait leaves no listener on the signal: neither once it settles nor once it aborted", async () => {
     const settles = new AbortController();
     await untilAborted(Promise.resolve(1), settles.signal);

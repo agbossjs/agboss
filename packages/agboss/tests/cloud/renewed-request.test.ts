@@ -278,6 +278,50 @@ describe("#1619: what comes back", () => {
     await manager.close();
   });
 
+  it.each<[string, Answer]>([
+    ["a text that begins with a bracket", () => text("[denied] no such key")],
+    ["JSON that is cut", () => text(`{"error":`, "application/json")],
+    [
+      "a body whose connection drops",
+      () =>
+        new Response(
+          new ReadableStream({
+            pull: (controller) => {
+              controller.error(new Error("reset"));
+            },
+          }),
+          { status: 401 },
+        ),
+    ],
+  ])(
+    "a refusal that arrives after the end of the call, with %s, is no unhandled rejection",
+    async (_name, refusal) => {
+      const caller = new AbortController();
+      const { manager, carried, ready } = await calling([
+        () => {
+          caller.abort();
+          return refusal();
+        },
+      ]);
+      const unhandled: unknown[] = [];
+      const note = (reason: unknown): void => {
+        unhandled.push(reason);
+      };
+      process.on("unhandledRejection", note);
+      try {
+        expect((await renewedOnce(ready, caller.signal)).status).toBe(401);
+        // what fails late has failed by then: every step of the body is a microtask
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.off("unhandledRejection", note);
+      }
+      expect(unhandled).toEqual([]);
+      expect(carried).toEqual(["old-value"]);
+      await manager.close();
+    },
+  );
+
   it("a second request that cannot be made ready fails the call with its own error", async () => {
     const { manager, carried, attempt } = await calling([denied]);
     const failure = new Error("no token");

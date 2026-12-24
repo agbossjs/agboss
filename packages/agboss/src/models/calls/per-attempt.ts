@@ -9,7 +9,11 @@ const abortErrorOf = (signal: AbortSignal): Error =>
 
 /** `promise`, or what `signal` aborted with, whichever comes first. */
 export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(abortErrorOf(signal));
+  if (signal.aborted) {
+    // nobody waits for it any more: its failure is no unhandled rejection, which would end the process
+    promise.catch(() => undefined);
+    return Promise.reject(abortErrorOf(signal));
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => {
       reject(abortErrorOf(signal));
