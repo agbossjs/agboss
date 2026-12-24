@@ -135,7 +135,8 @@ const optionsOf = (name: string, reflection?: ReflectionPolicyConfig) => ({
   version: "1.0.0",
   workflows: [SupportWorkflow, DigestWorkflow],
   budgets: TEST_BUDGETS,
-  retention: { executionRecords: days(1) },
+  // what the sweep deletes by; the workflows' `historyTtl` only says whether a history is kept at all
+  retention: { executionRecords: minutes(1) },
   ...(reflection === undefined ? {} : { reflection }),
 });
 

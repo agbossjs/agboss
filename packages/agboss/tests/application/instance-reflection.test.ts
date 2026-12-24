@@ -126,6 +126,7 @@ describe("the close of an application (#1664)", () => {
     "waits for the rollup of the run that just ended",
     async ({ app, mockModel }) => {
       mockModel(SupportAgent).thenReturn(replyWith("Done."));
+      await app.ready();
       const store = app.resolve(ReflectionRollupRepository);
       const write = store.recordRunDelta.bind(store);
       let goOn = (): void => undefined;
