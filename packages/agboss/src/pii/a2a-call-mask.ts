@@ -5,11 +5,11 @@ import type { DtoClass, FieldSpec } from "../dto/types.js";
 import { storedFieldMask, summaryScopeOf } from "./final-output-mask.js";
 import { contractDtosOf, HIDDEN_CALL, mayQuoteContract, recordDtosOf } from "./record-dtos.js";
 import type { PiiRuntime } from "./runtime.js";
+import { nameKeyOf } from "./spoken-names.js";
 import {
   HIDDEN_ERROR_TEXT,
   hiddenByName,
   holdsNamed,
-  nameKeyOf,
   recordNamesOf,
   type SummaryOf,
   type RecordNamesDeps,

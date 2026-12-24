@@ -14,6 +14,7 @@ import {
   sensitiveNamesOf,
   type SensitiveNames,
 } from "../../src/pii/sensitive-names.js";
+import { namedIn, nameKeyOf } from "../../src/pii/spoken-names.js";
 
 const CARD = "4111-1111-1111-1111";
 const COMPOSED = "numéro".normalize("NFC");
@@ -131,7 +132,10 @@ describe("#1763: a key written in escapes", () => {
   it.each(["card", "card-no", "card_2", "номер", "$card"])(
     "%s in any nesting of escapes: hidden nested, in a duplicate key, cut and in prose",
     (name) => {
-      const of: SensitiveNames = new Map([[name, PiiAction.mask()]]);
+      const of: SensitiveNames = {
+        actions: new Map([[nameKeyOf(name), PiiAction.mask()]]),
+        isNamedIn: namedIn([name]),
+      };
       fc.assert(
         fc.property(spelledArb(name), (key) => {
           expectNowhere(textsWith(key), of);
@@ -170,7 +174,7 @@ describe("#1763: a name in another Unicode form", () => {
   });
 
   it("two DTOs that write one name in two forms mask one name", () => {
-    expect(sensitiveNamesOf([ComposedDto, DecomposedDto]).size).toBe(1);
+    expect(sensitiveNamesOf([ComposedDto, DecomposedDto]).actions.size).toBe(1);
   });
 });
 
@@ -187,6 +191,8 @@ describe("#1763: a text made to be slow", () => {
     ["escaped quotes in a JSON text", JSON.stringify('\\"'.repeat(LENGTH / 4))],
     ["spaces between keys", `{"a"${" ".repeat(LENGTH)}:1}`],
     ["quotes", '"'.repeat(LENGTH)],
+    ["underscores", "_".repeat(LENGTH)],
+    ["a name's first word and spaces", `card${" ".repeat(LENGTH)}`.repeat(2)],
   ])("%s: read in linear time", (_, text) => {
     const from = performance.now();
     hiddenByName(names, text, displayMask);
@@ -205,7 +211,7 @@ describe("#1763: a text made to be slow", () => {
   it("with no sensitive field declared the longest text stays as it is", () => {
     const text = "x".repeat(2_000_000);
 
-    expect(hiddenByName(new Map(), text, displayMask)).toBe(text);
-    expect(holdsNamed(new Map(), text)).toBe(false);
+    expect(hiddenByName(sensitiveNamesOf([]), text, displayMask)).toBe(text);
+    expect(holdsNamed(sensitiveNamesOf([]), text)).toBe(false);
   });
 });

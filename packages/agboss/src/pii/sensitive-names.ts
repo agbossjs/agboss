@@ -8,6 +8,7 @@ import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { parsedJson } from "./parsed-json.js";
 import { recordDtosOf } from "./record-dtos.js";
+import { namedIn, nameKeyOf } from "./spoken-names.js";
 import { isSameAction, PiiAction, type MaskingPiiAction } from "./actions.js";
 
 /**
@@ -16,11 +17,11 @@ import { isSameAction, PiiAction, type MaskingPiiAction } from "./actions.js";
  * that has the name of a `sensitive` one is hidden wherever it stands: more is hidden than declared, never less.
  */
 
-/** The form every name is kept and looked up under: a letter and its accent are one name however they are written. */
-export const nameKeyOf = (name: string): string => name.normalize();
-
-/** What hides each sensitive field, by the field's name (`nameKeyOf`). */
-export type SensitiveNames = ReadonlyMap<string, MaskingPiiAction>;
+/** What hides each sensitive field, by its name's key (`nameKeyOf`), and how a text is searched for the names. */
+export interface SensitiveNames {
+  readonly actions: ReadonlyMap<string, MaskingPiiAction>;
+  readonly isNamedIn: (text: string) => boolean;
+}
 
 /** The DTOs of a workflow's tools: an agent's `@Tool` input and output. */
 export const toolDtosOf = (graph: Pick<RuntimeGraph, "nodes">): readonly DtoClass[] =>
@@ -38,20 +39,23 @@ const strongerOf = (known: MaskingPiiAction | undefined, action: MaskingPiiActio
 
 /** The names of the `sensitive` fields of `dtos` and of the DTOs nested in them; a file's own bytes are no such field. */
 export function sensitiveNamesOf(dtos: Iterable<DtoClass>): SensitiveNames {
-  const names = new Map<string, MaskingPiiAction>();
+  const actions = new Map<string, MaskingPiiAction>();
+  const spoken: string[] = [];
   const seen = new Set<DtoClass>([FileDto]);
   const visit = (dto: DtoClass): void => {
     if (seen.has(dto)) return;
     seen.add(dto);
     for (const { name, settings, element } of fieldsOf(dto)) {
       const action = settings.sensitive;
-      if (action !== undefined)
-        names.set(nameKeyOf(name), strongerOf(names.get(nameKeyOf(name)), action));
+      if (action !== undefined) {
+        spoken.push(name);
+        actions.set(nameKeyOf(name), strongerOf(actions.get(nameKeyOf(name)), action));
+      }
       if (element?.kind === "dto") visit(element.dto);
     }
   };
   for (const dto of dtos) visit(dto);
-  return names;
+  return { actions, isNamedIn: namedIn(spoken) };
 }
 
 /** What a record's masks are found from: a workflow's graph and its contexts' classes. */
@@ -120,7 +124,7 @@ const charOf = (long: string | undefined, short: string | undefined): string =>
   String.fromCharCode(parseInt(long ?? short ?? "", 16));
 
 /**
- * Whether a text that is no JSON may have one of `names` in it: as a key, in a sentence or inside another word.
+ * Whether a text that is no JSON may have one of `names` in it: as a key or in a sentence, in any spelling (`namedIn`).
  *
  * One pass of decoding is enough: an escape is a backslash, `u` or `x`, hexadecimal digits and, in some languages, a brace. A
  * text where an escape writes any of these, or has an escaped backslash, is given up before anything is decoded, so what
@@ -130,10 +134,9 @@ function mayName(names: SensitiveNames, text: string): boolean {
   if (isEscapedTwice(text)) return true;
   const written = [...text.matchAll(ESCAPE)].map(([, long, short]) => charOf(long, short));
   if (written.some((char) => /[\w\\{}-]/u.test(char))) return true;
-  const plain = nameKeyOf(
+  return names.isNamedIn(
     text.replace(ESCAPE, (_, long?: string, short?: string) => charOf(long, short)),
   );
-  return [...names.keys()].some((name) => plain.includes(name));
 }
 
 /** What a text is: data, read; `true` when it may hold a sensitive field and is not read; `false` when it holds none. */
@@ -164,7 +167,7 @@ interface NamesWalk {
 
 function hiddenField(walk: NamesWalk, name: string, item: unknown): unknown {
   if (item === null || item === undefined) return item;
-  const action = walk.names.get(nameKeyOf(name));
+  const action = walk.names.actions.get(nameKeyOf(name));
   if (action !== undefined)
     return walk.mask(
       action,
@@ -212,7 +215,7 @@ export const hiddenByName = (
   mask: FieldMask,
   summaryOf: SummaryOf = NO_SUMMARY,
 ): unknown =>
-  names.size === 0 && summaryOf === NO_SUMMARY
+  names.actions.size === 0 && summaryOf === NO_SUMMARY
     ? value
     : hiddenIn({ names, mask, summaryOf, depth: 0 }, value);
 
@@ -230,13 +233,13 @@ function isNamedIn(names: SensitiveNames, value: unknown, depth: number): boolea
     ([name, item]: [string, unknown]) =>
       item !== null &&
       item !== undefined &&
-      (names.has(nameKeyOf(name)) || isEscapedKey(name) || isNamedIn(names, item, depth)),
+      (names.actions.has(nameKeyOf(name)) || isEscapedKey(name) || isNamedIn(names, item, depth)),
   );
 }
 
 /** Whether `value` holds a field of `names` with a value, or a text that may hold one: what an error may quote. */
 export const holdsNamed = (names: SensitiveNames, value: unknown): boolean =>
-  names.size > 0 && isNamedIn(names, value, 0);
+  names.actions.size > 0 && isNamedIn(names, value, 0);
 
 /** What a record shows in place of an error's text that no mask can be trusted with. */
 export const HIDDEN_ERROR_TEXT = "<hidden: it may quote a sensitive field>";
