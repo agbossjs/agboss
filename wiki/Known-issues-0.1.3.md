@@ -19,6 +19,8 @@ means that there is no public page for it yet.
 | [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | Run | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
 | [A cancel can miss the undo of a running action](#a-cancel-can-miss-the-undo-of-a-running-action) | core 0.1.1 to 0.1.3 | Run in part | [#1850](https://github.com/agbossjs/agboss/issues/1850), [#1852](https://github.com/agbossjs/agboss/issues/1852) |
 | [An automatic undo cannot send its call under a PII policy](#an-automatic-undo-cannot-send-its-call-under-a-pii-policy) | core 0.1.1 to 0.1.3 | Run | [#1860](https://github.com/agbossjs/agboss/issues/1860) |
+| [The undo call of a child workflow is not listed with its run](#the-undo-call-of-a-child-workflow-is-not-listed-with-its-run) | core 0.1.1 to 0.1.3 | Run | [#1860](https://github.com/agbossjs/agboss/issues/1860) |
+| [A failed undo of a child workflow is not reported](#a-failed-undo-of-a-child-workflow-is-not-reported) | core 0.1.1 to 0.1.3 | Run in part | [#1860](https://github.com/agbossjs/agboss/issues/1860) |
 | [Pause and stop do not reach a queued child in time](#pause-and-stop-do-not-reach-a-queued-child-in-time) | core 0.1.1 to 0.1.3 | Run in part | [#1859](https://github.com/agbossjs/agboss/issues/1859), [#1861](https://github.com/agbossjs/agboss/issues/1861) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | Run | [#1853](https://github.com/agbossjs/agboss/pull/1853) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | Read | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
@@ -90,9 +92,41 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** After a run failed or was cancelled, read its calls with `app.outboundCallsOf`. The undo of a call has the same `idempotencyKey` with
   `:compensation` at the end. A `completed` call without such a partner may still need its undo: check it in the outside system,
   and make the missing call by hand. For runs with child workflows, do this also when the run ended `cancelled` without an error.
+  The undo of a child workflow can be missing in this list although it was sent. Read
+  [how to find it](#the-undo-call-of-a-child-workflow-is-not-listed-with-its-run) first, or you may refund twice.
   The list also shows calls that need no undo or were undone in another way, for example with `runOnce`. It does not show calls
   whose `ttl` has passed. Calls with a business key of your own have to be compared by hand. Do not remove the PII policies.
 - **After the upgrade.** Check the earlier failed and cancelled runs in the same way. The upgrade does not send the missing calls.
+
+### The undo call of a child workflow is not listed with its run
+
+- **What you see.** Two effects:
+  - `app.outboundCallsOf` for the run shows a payment made in a child workflow, but not its refund. The refund was sent. If you trust the list, you
+    may refund twice.
+  - `app.eraseData` with `abandonUndo` runs while such an undo is at work. The refund is still sent, and its stored request stays after the erasure.
+    An ordinary erasure by thread or owner after the end of the run removes it.
+- **Who is affected.** Undo steps (`compensateWith`) that send through `Idempotency.sendOnce`, in one of two cases:
+  - The child runs on `AnyWorker`, and the run was cancelled.
+  - The child had finished before its parent failed, on any placement. This also holds when the parent handles the failure, or when the child was a
+    branch of a join.
+- **Until 0.1.4.** Call `app.outboundCallsOf` once more with the child's execution id as `rootExecutionId`. The payment's record has this id as
+  `executionId`. In such an undo step, do not use `executionContext.root`: it names the wrong execution. After an erasure with `abandonUndo`, run
+  the erasure once more.
+- **After the upgrade.** Records from before the upgrade stay under the child's id. If you erased data with `abandonUndo` and did not repeat the erasure, run
+  it once more.
+
+### A failed undo of a child workflow is not reported
+
+- **What you see.** A step of a child workflow was not undone, for example a refund got no answer, and nobody is told. Two cases:
+  - The run was cancelled. The call returns `cancelled` without an error. We ran this case on 0.1.3.
+  - A branch of a parallel launch failed, or a quorum was reached, while the child worked beside it. The run goes on with its `.onError` or past the
+    quorum. We saw this case on a later version and only read the code of 0.1.3.
+- **Who is affected.** In the first case, runs whose child works in its parent's process (the default). In the second case, parallel
+  launches with a child workflow as a branch.
+- **Until 0.1.4.** After a cancel or a failed branch of a workflow with children, look at `app.pendingOutboundCallsOf`. It shows a refund that got no answer,
+  but not one that failed before it was sent. For payments, compare with the outside system.
+- **After the upgrade.** The run will end with `execution.compensation-failed` in these cases. Handle this error where you now treat `cancelled` as
+  "everything is undone". Check earlier runs by hand.
 
 ### Pause and stop do not reach a queued child in time
 
