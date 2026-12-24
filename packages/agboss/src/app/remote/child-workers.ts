@@ -129,8 +129,24 @@ class Workers implements ChildWorkers {
     while (!this.#stopped.signal.aborted && this.#room() > 0) {
       const claimed = await claimedChild(this.parts);
       if (claimed === undefined) return;
+      if (this.#isLeftToOthers(claimed))
+        // not written: a claimed row with no lease, which any instance reclaims
+        return this.#putBack(claimed).catch(() => undefined);
       this.#start(claimed);
     }
+  }
+
+  /** Whether the instance has enough children of the row's depth; one it reclaimed, whose lease it holds, is its own. */
+  #isLeftToOthers({ tenantId, executionId, depth }: QueuedChildExecution): boolean {
+    if (this.#preHeld.has(treeKeyOf(tenantId, executionId))) return false;
+    return isDepthFull(this.parts.capacity, this.#running, depth);
+  }
+
+  /** The claimed row is queued again, and no look finds it before the backoff has passed. */
+  async #putBack(row: QueuedChildExecution): Promise<void> {
+    this.#pacing.refused(treeKeyOf(row.tenantId, row.executionId));
+    this.parts.fairness?.putBack("child", row.tenantId);
+    await requeueIfStillClaimed(this.parts.queue, row, this.#onQueued);
   }
 
   #start(row: QueuedChildExecution): void {
@@ -155,18 +171,13 @@ class Workers implements ChildWorkers {
     let lease = this.#preHeld.get(key);
     this.#preHeld.delete(key);
     try {
-      // too many of its depth are here already: put back below, as a child whose lease is not free
-      if (lease === undefined && !isDepthFull(this.parts.capacity, this.#running, key, row.depth)) {
-        const tree = { tenantId, rootExecutionId: executionId };
-        lease = await this.parts.leases.tryHold(tree, childTakeOf(this.parts.queue, row, false));
-      }
+      const tree = { tenantId, rootExecutionId: executionId };
+      lease ??= await this.parts.leases.tryHold(tree, childTakeOf(this.parts.queue, row, false));
     } finally {
       stopClaiming();
     }
     if (lease === undefined) {
-      this.#pacing.refused(key);
-      this.parts.fairness?.putBack("child", tenantId);
-      await requeueIfStillClaimed(this.parts.queue, row, this.#onQueued);
+      await this.#putBack(row);
       return false;
     }
     await executeClaimed(this.parts, row, lease);
