@@ -32,6 +32,10 @@ import type { ComponentOptions } from "../components/component-options.js";
 import { checkMemories, checkPauseTargets } from "./profile-checks.js";
 import { withIsolatedStorage } from "./isolated-storage.js";
 
+/** The options the assembly replaces: the ones it gives a value. */
+const replacementsOf = ({ replacements }: ApplicationAssembly) =>
+  Object.fromEntries(Object.entries(replacements ?? {}).filter(([, value]) => value !== undefined));
+
 /**
  * The application's options as the selected profiles leave them: the classes a profile replaces
  * (`storage`, `modelProvider`, `channels`, `observers`, `healthChecks`) in place of the declared ones.
@@ -43,9 +47,7 @@ async function effectiveOptionsOf(
   folded: FoldedConfig,
   assembly: ApplicationAssembly,
 ): Promise<ApplicationOptions> {
-  const own = Object.fromEntries(
-    Object.entries(assembly.replacements ?? {}).filter(([, value]) => value !== undefined),
-  );
+  const own = replacementsOf(assembly);
   // a profile that replaces `storage` is the application's own choice: no temporary file then — nor does an
   // eval attempt need one: its virtual worker runs an isolated child in place (#884)
   const placements = placementOverridesOf(folded, declaration.written.workflows);
