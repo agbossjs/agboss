@@ -76,8 +76,9 @@ describe("#1661 AC3: pruneThreadTurns", () => {
 
     const removed = await store.pruneThreadTurns("default", thread, 2);
 
-    expect(removed).toBe(4);
-    expect(await tasksOf(store, thread)).toEqual(["t2", "t4", "t6", "t8", "t9"]);
+    // C1: the two answered Turns fill the window; the runs that are no Turn keep their own newest two (t6, t7)
+    expect(removed).toBe(3);
+    expect(await tasksOf(store, thread)).toEqual(["t2", "t4", "t6", "t7", "t8", "t9"]);
   });
 
   it("AC3: leaves another thread's Turns alone", async () => {

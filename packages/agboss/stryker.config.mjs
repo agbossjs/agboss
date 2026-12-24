@@ -11,6 +11,7 @@ import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
+import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -65,9 +66,10 @@ export const SHARDS = {
   // #1244: the A2A file fetch (SSRF guard, own connection, HTTP/1.1 parser: #1138), the files' options and scrub
   "a2a-files": ranges.a2aFilesShard(),
   // #1269: the files for models (#899) — views, the redacted copy and its cache, the redactor's values and
-  // regions, answer and tool files, the start rules — and the PII key hierarchy: tokens, the policy set's
-  // hash, the redaction and mask cache keys
-  "files-pii": ranges.filesPiiShard(),
+  // regions, answer and tool files, the start rules; and the PII key hierarchy: tokens, the policy set's
+  // hash, the redaction and mask cache keys. One shard `files-pii` until #1696: it outgrew the four-hour job.
+  files: ranges.filesShard(),
+  pii: ranges.piiShard(),
   // #1466, #1467: the approval ledger, the signers' registry, SSHSIG and the protected surfaces: a forged approval is a gate turned green
   trust: ranges.trustShard(),
   // #1461: the build manifest, its attestation and what start verifies; the guard of a served model snapshot
@@ -162,6 +164,8 @@ export const SHARDS = {
   erasure: ranges.erasureShard(),
   // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
   "storage-compression": compression.storageCompressionShard(),
+  // #1617: the schema stamp of a SQLite file with its min reader, and the report of it
+  "storage-migrations": migrations.storageMigrationsShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
@@ -172,6 +176,8 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
+  // #1626: the remote control plane's authentication and RBAC: the lattice, the principal's admission, the OIDC verifier, the static bearer
+  "control-plane": models.controlPlaneAuthShard(),
   "models-bedrock": models.bedrockShard(),
   "models-azure": models.azureShard(),
   // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
@@ -204,6 +210,8 @@ export const SHARDS = {
       "src/metrics/guarded-metric.ts",
       "src/models/calls/call-outcome.ts",
       "src/models/calls/metered-call.ts",
+      "src/models/calls/metered-chat.ts",
+      "src/models/late-model.ts",
       "src/models/calls/operation-scope.ts",
       "src/metrics/delivery-timing.ts",
       "src/rag/metered-retrieval.ts",

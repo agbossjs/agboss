@@ -1,13 +1,28 @@
 name: CI
 
+# CI diet (user decision, 2026-12-23): a pull request runs the light set: `static`, `tests` (unit 1..6), `packages`,
+# `packed-project`, `a2a-tck`, `changelog-fragments` and the `check` roll-up. The heavy rest, `tests` (faults 1..3), the
+# merged `coverage` of all nine shards (it needs the faults blobs) and `engines-floor` (unit 1..4 and cli on Node 22.16),
+# runs on every push to main, every night and on demand (`gh workflow run ci.yml --ref <branch>`), never on a pull
+# request. The ruleset requires only `check` and `changelog-fragments`; `check` takes those skipped jobs as passed on a
+# pull request and as red anywhere else.
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to a pull request cancels the run of its older commit, which nobody waits for. Every other run (a push to
+# main, the nightly, a dispatch) is a group of its own, so it is never cancelled and never waits.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Mutation testing (Stryker, #533, #626) is not a job here: a pull request's CI would run every shard its change touches
 # (the 7 h run of a change that touched all 79). It runs in two other places: locally before the merge, the shards the
@@ -64,19 +79,10 @@ jobs:
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    # a pull request: unit 1..6; main, the nightly and a dispatch: unit 1..6 + faults 1..3
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { project: unit, shard: 1, of: 6 }
-          - { project: unit, shard: 2, of: 6 }
-          - { project: unit, shard: 3, of: 6 }
-          - { project: unit, shard: 4, of: 6 }
-          - { project: unit, shard: 5, of: 6 }
-          - { project: unit, shard: 6, of: 6 }
-          - { project: faults, shard: 1, of: 3 }
-          - { project: faults, shard: 2, of: 3 }
-          - { project: faults, shard: 3, of: 3 }
+      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"project":"unit","shard":1,"of":6},{"project":"unit","shard":2,"of":6},{"project":"unit","shard":3,"of":6},{"project":"unit","shard":4,"of":6},{"project":"unit","shard":5,"of":6},{"project":"unit","shard":6,"of":6}]}' || '{"include":[{"project":"unit","shard":1,"of":6},{"project":"unit","shard":2,"of":6},{"project":"unit","shard":3,"of":6},{"project":"unit","shard":4,"of":6},{"project":"unit","shard":5,"of":6},{"project":"unit","shard":6,"of":6},{"project":"faults","shard":1,"of":3},{"project":"faults","shard":2,"of":3},{"project":"faults","shard":3,"of":3}]}') }}
     name: tests (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.of }})
     steps:
       - uses: actions/checkout@v5
@@ -106,8 +112,10 @@ jobs:
 
   # The merged core run: every shard's blob, held against the thresholds of vitest.config.ts and
   # against test-run.json (#630: every file of every project ran at least one test).
+  # Not on a pull request: the merge wants the faults blobs too (test-run.json holds both projects).
   coverage:
     needs: tests
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -151,10 +159,11 @@ jobs:
       - run: npm run check:models
 
   # #1226, #1253: `engines.node` is a floor CI otherwise never runs (.nvmrc is Node 24): the unit project and the
-  # CLI's suite run on exactly that floor on every pull request (the RAG tests, whose connector needs FTS5 of
+  # CLI's suite run on exactly that floor on every push to main, nightly and on demand, not on a pull request (the RAG tests, whose connector needs FTS5 of
   # `node:sqlite`, absent before Node 22.16, are in `unit`). Faults and the Node 24 / 26 runs are nightly: node-matrix.yml.
   # Sharded like `tests` so the ~2 100 unit files and the CLI suite finish well within the runner timeout.
   engines-floor:
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -193,7 +202,9 @@ jobs:
         run: npm test -w @agboss/cli
 
   # The one required check. Red unless every job above passed: a skipped or cancelled job is not
-  # a pass here (GitHub counts a skipped required job as one, hence `always()` and the test).
+  # a pass here (GitHub counts a skipped required job as one, hence `always()` and the test). The one
+  # exception: on a pull request `coverage` and `engines-floor` are skipped on purpose (see `on:`), and
+  # only they may be; main, the nightly and a dispatch hold all five to `success`.
   check:
     needs: [static, tests, coverage, packages, engines-floor]
     if: ${{ always() }}
@@ -203,9 +214,10 @@ jobs:
       - name: Every job passed
         env:
           RESULTS: ${{ toJSON(needs) }}
+          LIGHT: ${{ github.event_name == 'pull_request' && '["coverage","engines-floor"]' || '[]' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e 'length == 5 and all(.[]; .result == "success")' > /dev/null || {
+          echo "$RESULTS" | jq -e --argjson light "$LIGHT" 'length == 5 and (to_entries | all(.[]; .value.result == "success" or (.value.result == "skipped" and ([.key] | inside($light)))))' > /dev/null || {
             echo "check: a job did not pass" >&2
             exit 1
           }
