@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { z } from "zod";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
 import type { ContractCase } from "./define.js";
@@ -8,8 +9,9 @@ const TREE = { tenantId: "default", rootExecutionId: "root-1" } as const;
 const OTHER = { tenantId: "default", rootExecutionId: "root-2" } as const;
 
 /** The word a newer build records for a reason this one has no member for. */
-const LATER_WORD: string = "reason-of-a-later-build";
-const LATER_REASON = LATER_WORD as HoldReason;
+const LATER_WORD = "reason-of-a-later-build";
+/** The later build's member of its own `HoldReason`: any word, as the store takes it. */
+const LATER_REASON = z.custom<HoldReason>((word) => typeof word === "string").parse(LATER_WORD);
 
 /**
  * A hold whose reason this build does not know (#1851): a newer build raised it. The tree is held as for any other

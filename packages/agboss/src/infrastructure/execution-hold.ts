@@ -21,7 +21,7 @@ export enum HoldReason {
   ModelSnapshotMismatch = "model-snapshot-mismatch",
   /** A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the answer is kept, a lift tries it once more. */
   AnswerNotTaken = "answer-not-taken",
-  /** A newer build raised it for a reason this build does not know (#1851): held as any other, `recordedReason` has the word. Never raised itself. */
+  /** A newer build raised it for a reason this build does not know (#1851): held like the others, `recordedReason` has the word. Never raised itself. */
   Unrecognised = "unrecognised",
 }
 
@@ -34,7 +34,9 @@ export interface ReadHoldReason {
 
 /** Reads the word a store has for a hold's reason: one this build does not know is a hold too, never none (#1851). */
 export function holdReasonOfWord(word: string): ReadHoldReason {
-  const reason = Object.values(HoldReason).find((one) => one === word);
+  const reason = new Map<string, HoldReason>(
+    Object.values(HoldReason).map((one) => [one, one]),
+  ).get(word);
   return reason === undefined
     ? { reason: HoldReason.Unrecognised, recordedReason: word }
     : { reason };
