@@ -114,19 +114,27 @@ function searchFrom(options: NextDueOptions, after: number): CalendarSearch | un
   return slotAt === undefined ? undefined : { slotAt, until: slotAt + window };
 }
 
+/** The slots a search left behind: dropped, or folded into the one that fires. */
+const leftBy = (
+  { policy }: NextDueOptions,
+  left: number,
+): Pick<DueSlot, "skippedNonWorking" | "coalesced"> =>
+  policy === ScheduleCalendarPolicy.NextWorkingInstant
+    ? { skippedNonWorking: 0, coalesced: left }
+    : { skippedNonWorking: left, coalesced: 0 };
+
 /** The first slot after an instant, or from where an unfinished search stands, that survives the calendar; why there is none otherwise. */
 export async function nextDueSlot(
   options: NextDueOptions,
   from: number | CalendarSearch,
 ): Promise<NextSlot> {
-  const defers = options.policy === ScheduleCalendarPolicy.NextWorkingInstant;
   const search = typeof from === "number" ? searchFrom(options, from) : from;
   if (search === undefined) return { none: "no-raw-slot" };
   const { until } = search;
   let slotAt: number | undefined = search.slotAt;
   let left = 0;
   while (slotAt !== undefined && slotAt <= until) {
-    const passed = { skippedNonWorking: defers ? 0 : left, coalesced: defers ? left : 0 };
+    const passed = leftBy(options, left);
     if (options.calendar?.isSpent === true) return { search: { slotAt, until }, ...passed };
     const look = await lookAt(options, { slotAt, until });
     if ("none" in look) return look;

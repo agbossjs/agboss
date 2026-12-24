@@ -602,6 +602,23 @@ export interface CalendarProbe {
 export function calendarProbeOf(handler: WorkingCalendarHandler, tenantId: string): CalendarProbe;
 
 // @public
+export class CalendarProbes implements CalendarProbe {
+    constructor(probe: CalendarProbe, max?: number);
+    // (undocumented)
+    get isSpent(): boolean;
+    // (undocumented)
+    nextWorkingAt(at: number): Promise<number>;
+}
+
+// @public
+export interface CalendarSearch {
+    // (undocumented)
+    readonly slotAt: number;
+    // (undocumented)
+    readonly until: number;
+}
+
+// @public
 export class CalibrateBudgetExceeded extends Error {
     constructor(options: PlainErrorOptions);
     // (undocumented)
@@ -1024,6 +1041,9 @@ export const DEFAULT_HOLDOUT_BUDGET = 10;
 
 // @public
 export const DEFAULT_HOLDOUT_MAX_GAP = 0.1;
+
+// @public
+export const DEFAULT_MAX_CALENDAR_PROBES = 1000;
 
 // @public
 export const DEFAULT_MISFIRE_GRACE: number;
@@ -2621,7 +2641,7 @@ export const isCacheBypassed: (ttlMs: number) => boolean;
 export const isCronProblem: (parsed: CronSpec | CronProblem) => parsed is CronProblem;
 
 // @public
-export const isDueSlot: (answer: DueSlot | NoDueSlot) => answer is DueSlot;
+export const isDueSlot: (answer: NextSlot) => answer is DueSlot;
 
 // @public
 export const isExecutionCancelled: (error: unknown) => error is ExecutionCancelledError | ExecutionError.CancelFenced;
@@ -2664,6 +2684,9 @@ export const isS3RequestError: (error: unknown) => error is S3RequestError;
 
 // @public (undocumented)
 export const isSame: (difference: InventoryDifference) => boolean;
+
+// @public
+export const isUnfinished: (answer: NextSlot) => answer is UnfinishedSearch;
 
 // @public
 export const itemIdOf: {
@@ -3298,25 +3321,6 @@ export interface MiningReport {
     readonly skippedCompacted: number;
 }
 
-// @public (undocumented)
-export interface MisfireInput {
-    readonly dueAt: number;
-    readonly grace: number;
-    // (undocumented)
-    readonly now: number;
-    // (undocumented)
-    readonly policy: ScheduleMisfirePolicy;
-    // (undocumented)
-    readonly slots: RawSlots;
-}
-
-// @public (undocumented)
-export interface MisfirePlan {
-    readonly fire?: number;
-    readonly missed: number;
-    readonly next: number | undefined;
-}
-
 // @public
 export function modelFamilyOf(model: string): string | undefined;
 
@@ -3400,8 +3404,7 @@ export interface NewRegistryRecord {
 
 // @public (undocumented)
 export interface NextDueOptions {
-    // (undocumented)
-    readonly calendar?: CalendarProbe;
+    readonly calendar?: CalendarProbes;
     readonly calendarSearchWindow?: number;
     // (undocumented)
     readonly policy: ScheduleCalendarPolicy;
@@ -3410,7 +3413,7 @@ export interface NextDueOptions {
 }
 
 // @public
-export function nextDueSlot(options: NextDueOptions, after: number): Promise<DueSlot | NoDueSlot>;
+export function nextDueSlot(options: NextDueOptions, from: number | CalendarSearch): Promise<NextSlot>;
 
 // @public
 export interface NextPlace {
@@ -3428,6 +3431,9 @@ export interface NextPlace {
 
 // @public
 export function nextRegistryPayload(last: RegistryRecord | undefined, genesisHash: string | undefined, next: NewRegistryRecord, signedBy: string): RegistryPayload;
+
+// @public
+export type NextSlot = DueSlot | NoDueSlot | UnfinishedSearch;
 
 // @public
 export function nodeReplayManifestOf(world: ReplayWorld, meta: EvalSuiteMeta): Promise<ReplayManifest | undefined>;
@@ -3448,7 +3454,7 @@ export interface NoDueSlot {
 }
 
 // @public
-export type NoDueSlotReason = "no-raw-slot" | "no-slot-within-window";
+export type NoDueSlotReason = "no-raw-slot" | "no-slot-within-window" | "calendar-goes-back";
 
 // @public
 export const normalizeCaseItemId: (ref: string) => string;
@@ -3686,9 +3692,6 @@ export const perBucket: <T>(make: (bucket: MiningBucket) => T) => Readonly<Recor
 
 // @public
 export function percentilesOf(values: readonly number[]): PercentilesOf;
-
-// @public
-export function planMisfire(input: MisfireInput): MisfirePlan;
 
 // @public
 export function planOfSuite(meta: EvalSuiteMeta, options?: PlanOptions): SuitePlan;
@@ -5524,6 +5527,12 @@ export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profil
 export const UNATTESTED_BUILD: StartedBuild;
 
 // @public
+export interface UnfinishedSearch extends Pick<DueSlot, "skippedNonWorking" | "coalesced"> {
+    // (undocumented)
+    readonly search: CalendarSearch;
+}
+
+// @public
 export interface UnknownCostTally {
     recorded(workflow: string, count: number): void;
     unrecorded(workflow: string): void;
@@ -6622,24 +6631,23 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/run/continue-run.ts - (ae-undocumented) Missing documentation for "ContinueOptions".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "turns".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "AgentExecutionOptions".
+// src/schedules/calendar-probes.ts - (ae-undocumented) Missing documentation for "isSpent".
+// src/schedules/calendar-probes.ts - (ae-undocumented) Missing documentation for "nextWorkingAt".
 // src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "minutes".
 // src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "hours".
 // src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "daysOfMonth".
 // src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "months".
 // src/schedules/cron-parser.ts - (ae-undocumented) Missing documentation for "problem".
-// src/schedules/misfire-plan.ts - (ae-undocumented) Missing documentation for "MisfireInput".
-// src/schedules/misfire-plan.ts - (ae-undocumented) Missing documentation for "slots".
-// src/schedules/misfire-plan.ts - (ae-undocumented) Missing documentation for "now".
-// src/schedules/misfire-plan.ts - (ae-undocumented) Missing documentation for "policy".
-// src/schedules/misfire-plan.ts - (ae-undocumented) Missing documentation for "MisfirePlan".
 // src/schedules/raw-slots.ts - (ae-undocumented) Missing documentation for "count".
 // src/schedules/raw-slots.ts - (ae-undocumented) Missing documentation for "latest".
 // src/schedules/raw-slots.ts - (ae-undocumented) Missing documentation for "RawSlots".
 // src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "none".
 // src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "checkedUntil".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "slotAt".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "until".
+// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "search".
 // src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "NextDueOptions".
 // src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "slots".
-// src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "calendar".
 // src/schedules/schedule-calendar.ts - (ae-undocumented) Missing documentation for "policy".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
 // src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
