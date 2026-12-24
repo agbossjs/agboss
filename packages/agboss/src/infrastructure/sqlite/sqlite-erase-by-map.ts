@@ -37,7 +37,8 @@ export type { ScopeKeys } from "./sqlite-erase-select.js";
  * What a payload tombstone sets (#1471): the key, the mark and the row stay, every payload goes and `erased`
  * is raised, so a replay of the key is refused (`EffectErasedError`) before anything is compared. An
  * outbound call's record is one JSON object whose other fields (its status, attempt and owner) are what its
- * readers and the double-charge protection need: its request, result, failure text and who settled it and why are cleared in it.
+ * readers and the double-charge protection need: its request, result, failure text and who settled it and why are cleared in it;
+ * one that is no JSON goes whole, for nobody can say what it holds (it was unreadable before).
  */
 const TOMBSTONES: Readonly<Record<string, string>> = {
   fenced_effect_results: "result = NULL, erased = 1",
@@ -47,7 +48,7 @@ const TOMBSTONES: Readonly<Record<string, string>> = {
   root_execution_queue: `payload = NULL, erased = 1,
     ended_at = CASE WHEN status IN ('queued', 'running') THEN COALESCE(ended_at, queued_at) ELSE ended_at END,
     status = CASE WHEN status IN ('queued', 'running') THEN 'cancelled' ELSE status END`,
-  outbound_calls: `erased = 1, record = CASE WHEN json_type(record, '$.failure') IS NULL
+  outbound_calls: `erased = 1, record = CASE WHEN NOT json_valid(record) THEN '{}' WHEN json_type(record, '$.failure') IS NULL
     THEN json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '')
     ELSE json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '', '$.failure.message', '') END`,
 };

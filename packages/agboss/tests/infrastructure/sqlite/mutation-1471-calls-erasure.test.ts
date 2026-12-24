@@ -29,6 +29,29 @@ describe("#1471: the erasure surface of the call stores", () => {
     expect(await calls.scrubStorage()).toEqual({ file: connection.path, isClean: true });
   });
 
+  it("#1843: a call whose record is no JSON is erased whole, and the calls beside it too", async () => {
+    const connection = connectionTo(temporarySqlitePath());
+    const calls = new SqliteOutboundCallRepository(connection, storeClockOf(new VirtualClock()));
+    await calls.ping();
+    const sound = JSON.stringify({ name: "b", status: "completed", request: "card 4242" });
+    const { database } = connection;
+    const insert = database.prepare(
+      "INSERT INTO outbound_calls (scope_key, idempotency_key, name, tenant_id, root_execution_id, status, record) VALUES ('s', ?, 'pay', 't', 'r', 'completed', ?)",
+    );
+    insert.run("k1", '{"request":"card 4242');
+    insert.run("k2", sound);
+
+    const { tombstoned } = await calls.eraseData(target);
+
+    expect(tombstoned).toEqual({ outbound_calls: 2 });
+    expect(
+      database.prepare("SELECT erased, record FROM outbound_calls ORDER BY seq").all(),
+    ).toEqual([
+      { erased: 1, record: "{}" },
+      { erased: 1, record: JSON.stringify({ name: "b", status: "completed", request: "" }) },
+    ]);
+  });
+
   it("the child queue executes its map and scrubs its file", async () => {
     const path = temporarySqlitePath();
     const connection = connectionTo(path);
