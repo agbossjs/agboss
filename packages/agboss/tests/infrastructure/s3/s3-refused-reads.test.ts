@@ -6,9 +6,9 @@
 import { describe, expect, it } from "vitest";
 import { StoreError } from "../../../src/core/error-families/store-errors.js";
 import { segmentOf } from "../../../src/infrastructure/s3/s3-file-layout.js";
-import { fileOf, NINE, ofText } from "../../../src/testing/contracts/file-contract-support.js";
+import { fileOf, ofText } from "../../../src/testing/contracts/file-contract-support.js";
 import { PlainBucket } from "./s3-bucket.js";
-import { forever, at, OWNER, PREFIX, RUN, storeOn, TENANT, urlOf } from "./s3-world.js";
+import { OWNER, PREFIX, RUN, storeOn, TENANT, urlOf } from "./s3-world.js";
 
 const keyOf = (fileId: string): string => `files/${segmentOf("acme")}/${segmentOf(fileId)}`;
 const passport = (fileId: string) => fileOf({ ...RUN, fileId, ...ofText(`PASSPORT ${fileId}`) });
@@ -218,22 +218,5 @@ describe("#1400: an erasure the bucket refuses to read an object to", () => {
       expect(bucket.log.filter((line) => line.startsWith("PUT "))).toHaveLength(1);
       expect(bucket.keys()).toEqual([]);
     }
-  });
-
-  it("a sweep asks nothing of the kind: a refusal ends it as before", async () => {
-    const bucket = new PlainBucket();
-    const plain = storeOn(bucket.fetcher);
-    await plain.save(passport("run-1.0"));
-    await plain.markOwnerCompleted({ ...RUN, workflow: "wf", completedAt: NINE });
-    const store = storeOn(
-      refusing(bucket, ({ method, key }) =>
-        method === "GET" && key === keyOf("run-1.0") ? 403 : undefined,
-      ),
-    );
-
-    await expect(
-      store.deleteExpired({ ...forever(at(60)), cutoffsByWorkflow: new Map([["wf", at(30)]]) }),
-    ).rejects.toMatchObject({ status: 403 });
-    expect(bucket.log.some((line) => line.includes("agboss-delete-probe"))).toBe(false);
   });
 });

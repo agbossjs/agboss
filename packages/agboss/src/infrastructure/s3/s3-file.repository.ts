@@ -71,7 +71,7 @@ export class S3FileRepository extends FileRepository {
     this.#prefix = location.prefix;
     this.#records = new S3FileRecords(this.#client, this.#prefix);
     this.#purge = new S3OwnerPurge(this.#records);
-    this.#sweeps = new S3FileSweeps(this.#records, this.#purge);
+    this.#sweeps = new S3FileSweeps(this.#records, this.#purge, clock);
     this.#erasure = new S3FileErasure(this.#records, this.#purge, clock);
   }
 

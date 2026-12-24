@@ -9,9 +9,9 @@ const isRefusedRead = (failure: unknown): boolean =>
 /**
  * Tells a bucket that refuses to read one object (archived, under a KMS key or a policy of its own) from one that
  * refuses everything (keys that ended, a role taken away): both answer 403 (#1400). An object of the erasure's own is
- * read at each refusal, written at the first one and kept until the end. It is read: the refusal is the other object's,
- * and the erasure goes on past it. It is not, for whatever reason: the erasure stops there. The other object is read once
- * more then: keys rotated in the middle of an erasure (#1619) refuse one request, and nothing is wrong with the object.
+ * read at each refusal, written at the first one and kept until the end. It is not read, for whatever reason: the
+ * erasure stops there. It is: the refused object is read once more, since keys rotated in the middle (#1619) refuse one
+ * request and nothing is wrong with the object. Refused again, the refusal is that object's, and the erasure goes on past it.
  */
 export class RefusedReads {
   #control: string | undefined;

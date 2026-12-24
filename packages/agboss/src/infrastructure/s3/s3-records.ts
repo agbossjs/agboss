@@ -30,17 +30,30 @@ export class S3FileRecords {
     readonly client: S3Client,
     /** The driver's prefix: every key below is without it. */
     readonly prefix: string,
+    /** The record a failure to read `key` stands for, thrown in its place; none given, or none of one record: the failure itself. */
+    private readonly recordOf?: (
+      failure: unknown,
+      key: string,
+    ) => Promise<StoreError.UnreadableRecord | undefined>,
   ) {}
+
+  /** An object's bytes, from its key without the prefix; none when there is no object. */
+  async #read(key: string, limit?: number): Promise<Uint8Array | undefined> {
+    try {
+      return await this.client.get(`${this.prefix}${key}`, limit);
+    } catch (error) {
+      throw (await this.recordOf?.(error, key)) ?? error;
+    }
+  }
 
   /** A file's stored metadata, from the key of its object; none when there is no object. */
   async storedAt(key: string): Promise<StoredMetadata | undefined> {
-    const object = `${this.prefix}${key}`;
-    const head = await this.client.get(object, METADATA_READ);
+    const head = await this.#read(key, METADATA_READ);
     if (head === undefined) return undefined;
     let stored = storedMetadataOf(head, key);
     if (stored === undefined) {
       // a metadata longer than the read (a very long filename): the whole object
-      const whole = await this.client.get(object);
+      const whole = await this.#read(key);
       if (whole === undefined) return undefined;
       stored = storedMetadataOf(whole, key);
     }
@@ -71,21 +84,21 @@ export class S3FileRecords {
 
   /** The completion a mark's key holds. */
   async markAt(key: string): Promise<FileOwnerCompletion | undefined> {
-    const body = await this.client.get(`${this.prefix}${key}`);
+    const body = await this.#read(key);
     if (body === undefined) return undefined;
     return checked("file completion", key, readCompletion(key, body), completionMarkKeyOf);
   }
 
   /** The completion a `completed/` entry holds. */
   async completedAt(key: string): Promise<FileOwnerCompletion | undefined> {
-    const body = await this.client.get(`${this.prefix}${key}`);
+    const body = await this.#read(key);
     if (body === undefined) return undefined;
     return checked("file completion", key, readCompletion(key, body), completedKeyOf);
   }
 
   /** The file an `expires/` entry holds, and the completion it ages from. */
   async expiryAt(key: string): Promise<ReturnType<typeof expiryOfBody> | undefined> {
-    const body = await this.client.get(`${this.prefix}${key}`);
+    const body = await this.#read(key);
     if (body === undefined) return undefined;
     readCompletion(key, body);
     const at = new Date(isoOfKey(key) ?? 0);
@@ -99,7 +112,7 @@ export class S3FileRecords {
     const tenantId = textOf(entry.tenant);
     const ownerId = textOf(entry.owner);
     if (tenantId !== undefined && ownerId !== undefined) return { tenantId, ownerId };
-    const body = await this.client.get(`${this.prefix}${key}`);
+    const body = await this.#read(key);
     if (body === undefined) return undefined;
     const owner = ownerOfEntryBody(body, key);
     if (segmentOf(owner.tenantId) !== entry.tenant || segmentOf(owner.ownerId) !== entry.owner)

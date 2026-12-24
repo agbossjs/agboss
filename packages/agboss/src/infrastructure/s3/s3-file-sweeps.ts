@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { Clock } from "../clock.js";
 import type {
   FileMetadata,
   FileOrphanSweep,
@@ -7,13 +9,15 @@ import type {
 } from "../file.repository.js";
 import { UnreadableRecords } from "../unreadable-records.js";
 import type { S3Client } from "./s3-client.js";
-import type { S3OwnerPurge } from "./s3-owner-purge.js";
-import type { S3FileRecords } from "./s3-records.js";
+import { S3OwnerPurge } from "./s3-owner-purge.js";
+import { S3FileRecords } from "./s3-records.js";
+import { RefusedReads } from "./s3-refused-reads.js";
 import {
   completedFolderOf,
   completedKeyOf,
   completionBodyOf,
   completionMarkKeyOf,
+  deleteProbeKeyOf,
   EXPIRES_FOLDER,
   expiresKeyOf,
   expiryBodyOf,
@@ -47,6 +51,7 @@ export class S3FileSweeps {
   constructor(
     private readonly records: S3FileRecords,
     private readonly purge: S3OwnerPurge,
+    private readonly clock: Clock,
   ) {
     this.#client = records.client;
     this.#prefix = records.prefix;
@@ -112,10 +117,29 @@ export class S3FileSweeps {
   }
 
   /**
-   * A record that cannot be read is passed over, and the sweep fails at its end with each one named: the oldest are
-   * read first each time, so one that stopped the sweep would keep every owner behind it for ever.
+   * A record that cannot be read, or that the bucket refuses to read alone (403), is passed over, and the sweep fails at
+   * its end with each one named: the oldest are read first each time, so one that stopped the sweep would keep every
+   * owner behind it for ever. What finds it again stays, for the next sweep.
    */
-  async deleteExpired(sweep: FileSweep): Promise<number> {
+  deleteExpired(sweep: FileSweep): Promise<number> {
+    return this.#pastRefused((sweeps) => sweeps.#expired(sweep));
+  }
+
+  /**
+   * `sweep` by sweeps whose reads tell an object the bucket refuses from keys that ended, as an erasure does. The object
+   * written for that goes at the end; one that stays goes with the left probes of the erasures.
+   */
+  #pastRefused(sweep: (sweeps: S3FileSweeps) => Promise<number>): Promise<number> {
+    const refused = new RefusedReads(this.records, () =>
+      deleteProbeKeyOf(this.clock.now(), randomUUID()),
+    );
+    const records = new S3FileRecords(this.#client, this.#prefix, refused.recordOf);
+    const sweeps = new S3FileSweeps(records, new S3OwnerPurge(records), this.clock);
+    // its failure to go hides no failure of the sweep
+    return sweep(sweeps).finally(() => refused.end().catch(() => undefined));
+  }
+
+  async #expired(sweep: FileSweep): Promise<number> {
     let removed = 0;
     const unreadable = new UnreadableRecords();
     for (const [workflow, cutoff] of sweep.cutoffsByWorkflow)
@@ -175,6 +199,7 @@ export class S3FileSweeps {
     // last: it is what a sweep cut short finds the rest by
     await this.#client.delete(key);
     // the file may have been saved again meanwhile, and its save have counted on the entry it found there
+    // (a sweep that dies here, or whose look fails, leaves such a file without its entry: `Erasure.md` names it)
     const object = fileKeyOf(segmentOf(completion.tenantId), segmentOf(fileId));
     const again = await this.records.storedAt(object);
     if (again?.ownerId === completion.ownerId)
@@ -201,7 +226,11 @@ export class S3FileSweeps {
    * The index is read whole (its keys sort by owner, not by time), an owner at a time: the newest
    * file of an owner decides, an owner with a completion mark is the sweep's by ttl, never this one's.
    */
-  async deleteOrphans(sweep: FileOrphanSweep): Promise<number> {
+  deleteOrphans(sweep: FileOrphanSweep): Promise<number> {
+    return this.#pastRefused((sweeps) => sweeps.#orphans(sweep));
+  }
+
+  async #orphans(sweep: FileOrphanSweep): Promise<number> {
     let removed = 0;
     const unreadable = new UnreadableRecords();
     let current: OwnerEntry | undefined;

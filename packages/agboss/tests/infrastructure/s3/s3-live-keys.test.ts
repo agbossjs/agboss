@@ -230,8 +230,7 @@ describe("#1619: S3 keys held in secrets are live", () => {
     // the index entry before the file went with the old keys
     expect(bucket.callers[0]).toBe("AKIDEXAMPLEOLD");
     expect(new Set(bucket.callers.slice(1))).toEqual(new Set(["AKIDEXAMPLENEW"]));
-    const kept = await store.findBytes(file);
-    expect(new TextDecoder().decode(kept?.bytes)).toBe(text);
+    expect(new TextDecoder().decode(await store.findBytes(file))).toBe(text);
     await manager.close();
   });
 
