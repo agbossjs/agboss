@@ -140,9 +140,10 @@ describe("what each deleter takes", () => {
   it("the history of the scope, and a tenant's rewrites with a tenant's history only", () => {
     const database = seeded();
     const rows = {
-      x1: { tenantId: "a", ownerId: "o1" },
-      x2: { tenantId: "a", ownerId: "o2" },
-      x3: { tenantId: "b", ownerId: "o1" },
+      x1: { tenantId: "a", rootExecutionId: "r1", threadId: "t1" },
+      // another owner's tree in the owner's thread: a record names no owner, its tree does
+      x2: { tenantId: "a", rootExecutionId: "r2", threadId: "t1" },
+      x3: { tenantId: "b", rootExecutionId: "r9", threadId: "t1" },
     };
     for (const [key, row] of Object.entries(rows)) database.executionHistory.set(key, row as never);
     database.actors.record("a", [
@@ -159,6 +160,10 @@ describe("what each deleter takes", () => {
     });
     expect(database.actors.hasAny("a")).toBe(false);
     expect([...database.executionHistory.keys()]).toEqual(["x3"]);
+
+    // a thread's erasure takes the records of the thread, whoever's tree they are
+    for (const [key, row] of Object.entries(rows)) database.executionHistory.set(key, row as never);
+    expect(erasedHistory(database, thread("a", "t1")).erased).toEqual({ execution_history: 2 });
   });
 
   it("the queued children of the scope", () => {

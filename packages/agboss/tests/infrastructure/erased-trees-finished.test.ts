@@ -3,6 +3,8 @@
  * core's stores, in memory and on SQLite; a store whose sweep does not fails them. On SQLite more rows than one batch, and what
  * the process is told.
  */
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
@@ -17,6 +19,11 @@ import { MARKED_BATCH } from "../../src/infrastructure/sqlite/sqlite-erase-marke
 import { streamDelta } from "../../src/testing/contracts/execution-stream-data.js";
 import { inWorld } from "../../src/testing/contracts/erasure-world.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
+import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { instanceContextOf } from "../../src/testing/contracts/instance-context.js";
+import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 import { sqliteErasureTarget } from "./contracts/erasure-world.js";
 
 /** The in-memory stores over one database, each entry of its maps a raw row. */
@@ -109,6 +116,31 @@ describe.each([
       expect(await executionStreams.deleteExpired(LONG_AGO, () => Promise.resolve(false))).toBe(0);
       expect(warned).toHaveLength(2);
     });
+  });
+});
+
+describe("the write-ahead log of a sweep that met a reader (SQLite)", () => {
+  it("is cleared by the next sweep, though that one finds nothing to erase", async () => {
+    const path = temporarySqlitePath();
+    const connection = connectionTo(path);
+    const context = instanceContextOf(new VirtualClock(), "instance-1");
+    const { clock, storeClock, application } = context;
+    const queue = new SqliteRootExecutionQueueRepository(connection, clock, application);
+    const leases = new SqliteExecutionLeaseRepository(connection, storeClock, application);
+    const isInLog = (): boolean => readFileSync(`${path}-wal`).includes("NEEDLE-9731");
+    await queue.enqueue(queuedRoot("root-1", { payload: "NEEDLE-9731" }));
+    await leases.markErased({ tenantId: "default", rootExecutionId: "root-1" });
+    const reader = new DatabaseSync(path);
+    reader.exec("BEGIN");
+    reader.prepare("SELECT COUNT(*) FROM root_execution_queue").get();
+
+    expect(await queue.deleteExpiredBefore(LONG_AGO)).toBe(1);
+    expect(isInLog()).toBe(true);
+    reader.close();
+    expect(await queue.deleteExpiredBefore(LONG_AGO)).toBe(0);
+
+    expect(isInLog()).toBe(false);
+    connection.onDestroy();
   });
 });
 

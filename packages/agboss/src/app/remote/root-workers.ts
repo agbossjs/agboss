@@ -14,7 +14,7 @@ import type { QueuedRootEnd, RunQueuedRoot } from "../run-queued-root.js";
 import { claimRoomOf, type StepCapacity } from "../step-slots.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
-import { BlockedRoots, skipsLogged } from "./root-skips.js";
+import { BlockedRoots, NONE_SKIPPED, skipsLogged } from "./root-skips.js";
 import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
 
 /**
@@ -160,7 +160,7 @@ class Workers implements RootWorkers {
       const codecs = claimCodecsOf(this.parts.codec, this.parts.clock);
       const claimed = await this.parts.queue.claimNextQueued(eligibility, codecs);
       if (claimed === undefined) {
-        const skipped = codecs === undefined ? 0 : await skipsLogged(this.parts, codecs);
+        const skipped = codecs === undefined ? NONE_SKIPPED : await skipsLogged(this.parts, codecs);
         // with no filter of its build's the claim leaves no root to another build
         if (eligibility !== undefined) await this.#blocked.look(skipped);
       }

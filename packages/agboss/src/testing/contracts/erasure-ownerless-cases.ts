@@ -14,6 +14,8 @@ import {
 import { plantAll } from "./erasure-plant.js";
 import { hitsOf } from "./erasure-sweep.js";
 import { erased, expectNone, expectSame, inWorld, where } from "./erasure-world.js";
+import { recordOf } from "./execution-history-data.js";
+import { streamDelta } from "./execution-stream-data.js";
 import { keyOf, leaseOf } from "./fenced-effect-data.js";
 import { intentOf } from "./outbound-call-data.js";
 import { queuedRoot } from "./queued-root.js";
@@ -21,7 +23,8 @@ import { queuedRoot } from "./queued-root.js";
 /**
  * An owner's erasure and the rows that only their thread ties to it, of a tree that is not the owner's: a row that names no owner
  * (none, or the empty text) in a thread the owner holds is the owner's and goes; one beside it that names another owner is that
- * owner's and stays, whichever thread it names. One case for each collection that has both an owner and a thread key.
+ * owner's and stays, whichever thread it names. One case for each collection that has both an owner and a thread key, and one for
+ * the execution history, whose records name a thread and no owner: there the tree says whose a record is, never the thread.
  */
 
 /** A row to plant: in whose thread, naming which owner, its text. */
@@ -89,6 +92,17 @@ const PLANTERS: readonly {
         ),
       ),
   },
+  {
+    needs: "executionStreams",
+    plant: async ({ stores, subject, ownerId, root: rootExecutionId, text }) => {
+      const { tenantId, threadId } = subject;
+      await stores.executionStreams?.appendBatch(
+        { tenantId, rootExecutionId, threadId, ownerId },
+        [streamDelta({ tenantId, rootExecutionId }, text)],
+        { maxEventsPerTree: 100 },
+      );
+    },
+  },
 ];
 
 /** The rows of the case: who each names, and whether the first owner's erasure takes it. */
@@ -98,9 +112,49 @@ const ROWS = [
   { who: "another owner", ownerId: "o-2", goes: false },
 ] as const;
 
-/** The cases of `target`: one for each collection with both keys; a world without the store proves nothing and says so. */
-export const erasureOwnerlessCases = (target: ErasureContractTarget): readonly ErasureCase[] =>
-  PLANTERS.map(({ needs, plant }) => ({
+/** Another owner's execution in a thread the first owner holds: its history stays, and goes with its own owner. */
+const historyCase = (target: ErasureContractTarget): ErasureCase => ({
+  name: "an owner's erasure keeps the history of another owner's execution in a thread it holds",
+  run: () =>
+    inWorld(target, async (world) => {
+      const { leases, executionHistory } = world.world.stores;
+      const [first] = SUBJECTS;
+      if (first === undefined) throw new Error("the contract has no subject");
+      const { tenantId, ownerId, threadId } = first;
+      if (executionHistory === undefined) {
+        expect(executionHistory).toBeUndefined();
+        return;
+      }
+      const others = new CanaryLedger("thread~");
+      const rows = [
+        { executionId: "own-tree", ownerId, ledger: world.ledger },
+        { executionId: "other-tree", ownerId: "o-2", ledger: others },
+      ];
+      for (const { executionId, ownerId: whose, ledger } of rows) {
+        await leases.claimExecutionId({ executionId, tenantId, ownerId: whose, threadId });
+        const subject = { tenantId, ownerId: whose, threadId, rootExecutionId: executionId };
+        const input = { text: ledger.of(subject, "executionHistory.record") };
+        await executionHistory.save(recordOf(executionId, { tenantId, threadId, input }));
+      }
+      const left = async (ledger: CanaryLedger): Promise<string[]> =>
+        where(hitsOf(await world.world.rawRows(), ledger.all()));
+      const before = await left(others);
+      expect(before.length, "the other owner's was planted").toBeGreaterThan(0);
+
+      await erased(world, { tenantId, ownerId });
+
+      expectSame(before, await left(others), "another owner's history in the thread");
+      expectNone(await left(world.ledger), "the owner's own history is left");
+
+      await erased(world, { tenantId, ownerId: "o-2" });
+
+      expectNone(await left(others), "the other owner's history is left after its own erasure");
+    }),
+});
+
+/** The cases of `target`: one for each collection with both keys, and the history's; a world without the store proves nothing and says so. */
+export const erasureOwnerlessCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
+  ...PLANTERS.map(({ needs, plant }) => ({
     name: `an owner's erasure takes the rows of ${needs} that name no owner in a thread it holds, and none that names another owner`,
     run: () =>
       inWorld(target, async (world) => {
@@ -134,4 +188,6 @@ export const erasureOwnerlessCases = (target: ErasureContractTarget): readonly E
           "a row of no owner in the owner's thread is left",
         );
       }),
-  }));
+  })),
+  historyCase(target),
+];

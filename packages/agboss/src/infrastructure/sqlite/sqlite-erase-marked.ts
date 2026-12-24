@@ -23,8 +23,9 @@ const DELETE_PLAIN = `DELETE FROM root_execution_queue WHERE rowid IN (${rootsOf
 const TOMBSTONE_KEYED = `UPDATE root_execution_queue SET ${tombstoneOf("root_execution_queue")}
   WHERE rowid IN (${rootsOf("IS NOT NULL")})`;
 
+// CROSS JOIN: from the stored streams to each one's fence by its key, never through the fences, which no sweep removes
 const MARKED_STREAMS = `SELECT h.tenant_id, h.root_execution_id, h.thread_id, h.owner_id
-  FROM execution_stream_heads h JOIN agboss_tree_fences f
+  FROM execution_stream_heads h CROSS JOIN agboss_tree_fences f
     ON f.tenant_id = h.tenant_id AND f.root_execution_id = h.root_execution_id AND f.erased_at IS NOT NULL
   LIMIT ?`;
 
@@ -43,14 +44,21 @@ async function drained(
   }
 }
 
-/** What was erased goes from the write-ahead log too, as after an erasure; a busy file's log goes with a later checkpoint. */
+/** The connections whose last scrub met a reader: what was erased is still in the write-ahead log. */
+const unclean = new WeakSet<SqliteConnection>();
+
+/** What was erased goes from the write-ahead log too, as after an erasure; a log that a reader held is scrubbed again by the next sweep. */
 async function finished(
   connection: SqliteConnection,
   count: number,
   of: "rows" | "streams",
   table: string,
 ): Promise<number> {
-  if (count > 0) await scrubbingOn(() => connection)();
+  if (count > 0 || unclean.has(connection)) {
+    const { isClean } = await scrubbingOn(() => connection)();
+    if (isClean) unclean.delete(connection);
+    else unclean.add(connection);
+  }
   erasureFinished(count, of, table);
   return count;
 }

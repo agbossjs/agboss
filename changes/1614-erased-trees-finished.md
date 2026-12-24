@@ -11,4 +11,5 @@ process is warned with the number of rows and the table (`AGBOSS_ERASURE_FINISHE
 `ExecutionStreamRepository` of your own do the same.
 
 `erasureContract` checks one more rule of an owner's erasure, for each collection that has an owner and a thread key: a row that names no owner
-in a thread the owner holds is erased, and a row in that thread that names another owner stays.
+in a thread the owner holds is erased, and a row in that thread that names another owner stays. The history of another
+owner's execution in the thread stays as well.
