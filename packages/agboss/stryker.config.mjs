@@ -124,7 +124,6 @@ export const SHARDS = {
       "src/application/schedule-warnings.ts",
       "src/infrastructure/{schedule-row,schedule.repository,in-memory-schedule.repository}.ts",
       "src/infrastructure/sqlite/{sqlite-schedule.repository,sqlite-schedule-rows}.ts",
-      "src/config/schedule-overlay-schema.ts",
       "src/describe/schedules.ts",
     ],
   },
