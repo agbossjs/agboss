@@ -133,7 +133,11 @@ async function guardedToolFiles(
     side: GuardrailSide.Input,
     files: seen.files,
   };
-  const guarded = await checkGuardrails(guardrails, checked, deps.observer);
+  // `built.usage` is the caller's to report
+  const guarded = await keepingSpend(
+    () => seen.usage,
+    () => checkGuardrails(guardrails, checked, deps.observer),
+  );
   const usage = [...built.usage, ...seen.usage, ...guarded.usage];
   if (guarded.kind === "passed") return { usage, decisions: guarded.decisions };
   const refused = { content: refusedCall(guarded.error.refusal), error: guarded.error };

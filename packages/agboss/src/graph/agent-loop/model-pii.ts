@@ -5,6 +5,7 @@ import {
   type AIMessage,
   type BaseMessage,
 } from "../../langchain-adapter/messages.js";
+import { keepingSpend } from "../../finops/report-to-frame.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { maskForModel, revealFromModel, type MaskedRequest } from "../../pii/model-boundary.js";
 import type { PiiFinding } from "../../pii/masking.js";
@@ -50,7 +51,8 @@ export async function maskedRequest(
   const set = loopPoliciesOf(state, deps);
   if (set === undefined) return { messages, tokens: {}, cache: {}, blocked: [], usage: [] };
   const request = await maskForModel(set, messages, state.piiTokens, state.piiMasked);
-  const refused = await set.refusalError(request.blocked, [...loopUsage(state), ...request.usage]);
+  const usage = [...loopUsage(state), ...request.usage];
+  const refused = await set.refusalError(request.blocked, usage, request.usage);
   if (refused !== undefined) throw refused;
   return request;
 }
@@ -81,11 +83,14 @@ async function checkAnswer(
     blocked.push(...masked.blocked);
     return text;
   };
-  await mappedStringsAsync(
-    [move.content, ...(move.tool_calls ?? []).map((call) => call.args)],
-    check,
+  const texts = [move.content, ...(move.tool_calls ?? []).map((call) => call.args)];
+  // the call that gave the answer is not in the loop's state yet: it is kept with its check
+  await keepingSpend(
+    () => [...spent, ...usage],
+    () => mappedStringsAsync(texts, check),
   );
-  const refused = await set.refusalError(blocked, [...loopUsage(state), ...spent, ...usage]);
+  const paid = [...spent, ...usage];
+  const refused = await set.refusalError(blocked, [...loopUsage(state), ...paid], paid);
   if (refused !== undefined) throw refused;
   return usage;
 }

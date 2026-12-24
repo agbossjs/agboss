@@ -1,4 +1,5 @@
 import { PiiError } from "../core/error-families/limit-errors.js";
+import { keepingSpend } from "../finops/report-to-frame.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { PiiActionKind, type MaskingPiiAction } from "./actions.js";
 import type { PiiKind } from "./kinds.js";
@@ -279,15 +280,21 @@ export class PiiPolicySet {
     return undefined;
   }
 
-  /** The refusal of the first blocked finding, as the error the boundary throws. */
+  /**
+   * The refusal of the first blocked finding, as the error the boundary throws, with `usage`. When its text cannot be
+   * made there is no such error: what of `usage` nobody else keeps (`unkept`, all of it by default) goes to the step.
+   */
   async refusalError(
     blocked: readonly PiiFinding[],
     usage: readonly UsageRecord[],
+    unkept = usage,
   ): Promise<PiiError.Refused | undefined> {
     const [finding] = blocked;
     if (finding?.action.kind !== PiiActionKind.Block) return undefined;
     const policy = this.policies.find((candidate) => candidate.name === finding.policy);
-    const refusal = (await policy?.refusalOf(finding.kind, finding.action)) ?? "";
+    const { kind, action } = finding;
+    const textOf = async () => (await policy?.refusalOf(kind, action)) ?? "";
+    const refusal = await keepingSpend(() => unkept, textOf);
     return new PiiError.Refused({ piiKind: finding.label, refusal, usage });
   }
 }

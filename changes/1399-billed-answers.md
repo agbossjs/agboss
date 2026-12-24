@@ -14,6 +14,9 @@ by the usage reported, else by an estimate:
   compaction, transcription, reply interpreter), while the call still fails with `ConfigError.ModelCost`;
 - an attempt that was billed and that the retry policy made again, as a record of its own (chat, decision, embedding);
 - the PII detections of a text whose later detection fails, and the masking of a reply whose reading fails;
+- the PII detections and guardrails that were paid before the next one fails, runs past its timeout or cannot give its
+  refusal's text: of an agent's or a router's input, an answer, a tool call's arguments, the headings and names of
+  guarded files, a judge's or an arbiter's reading;
 - a free-text reply's reading that fails, and a provider billed before a fallback read it: also in the tree's budgets.
 
 An estimate is recorded as one: `CostSource.Estimated` (`"estimated"`), at the model's price. Before, it looked like

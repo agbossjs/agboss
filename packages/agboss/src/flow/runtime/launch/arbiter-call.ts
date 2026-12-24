@@ -75,8 +75,9 @@ function invokeOf(
     const settings: ResolvedModelSettings = resolveSettings(model, deps.chatDefaults);
     await call.beforeCall(); // a budget of the execution that is spent stops the arbiter before this call
     const reading = call.reading === undefined ? undefined : await readingOf(call.reading);
-    const sent = reading === undefined ? given : await reading.input(given);
-    call.spent.push(...(reading?.usage ?? []));
+    // what it read before a text that cannot be searched is spent all the same
+    const keep = () => call.spent.push(...(reading?.usage ?? []));
+    const sent = reading === undefined ? given : await reading.input(given).finally(keep);
     const asked = typeof sent === "string" ? [new HumanMessage(sent)] : [...sent];
     const chat = deps.gateway.chatModel({ user: { kind: "arbiter", arbiter: name }, settings });
     const spec = {
@@ -114,9 +115,9 @@ function decideOf(
     const reading = call.reading === undefined ? undefined : await readingOf(call.reading);
     const resolved = questionsOf(request); // a feature set's questions (#1703), or the ad hoc ones
     const asked = { state: resolved.state, questions: resolved.questions };
-    const read = reading === undefined ? asked : await reading.request(asked);
+    const keep = () => call.spent.push(...(reading?.usage ?? []));
+    const read = reading === undefined ? asked : await reading.request(asked).finally(keep);
     const sent = featuresKept(read, resolved);
-    call.spent.push(...(reading?.usage ?? []));
     const outcome = await gateway
       .decide({
         caller: arbiterCaller(name),
