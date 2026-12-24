@@ -72,8 +72,8 @@ const parsed = (text: string): unknown => {
     });
     const text = await response.text();
     if (!response.ok) {
-      throw new Error(
-        `${method} ${path} answered ${String(response.status)}: ${text.slice(0, 200)}`,
+{{refusal}}      throw new Error(
+        `${method} ${path} answered ${String(response.status)}: ${{{said}}.slice(0, 200)}`,
       );
     }
     return parsed(text);
