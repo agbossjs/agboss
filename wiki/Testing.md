@@ -265,9 +265,9 @@ drivers themselves must hold is checked by `agboss check`, not by such a test.
   unless a loopback server the test started opened its host.
 
 - **Raw sockets, processes and threads** → open, unless the test is sealed. The guard above sees `fetch` and `node:http(s)`. A
-  client that opens a socket itself (a database driver, Redis, Kafka, SMTP, gRPC), a child process and a worker thread get
+  client that opens a socket itself (a database driver, Redis, Kafka, SMTP, gRPC), a child process, a worker thread and `module.register` get
   through, so replace such a client with `mockService` or `services`. `testWith(App, { seal: true })` refuses them (#1625): a TCP,
-  TLS or local socket to a host outside `allowNetwork`, a datagram, `child_process` and `Worker`. A refused socket ends with its
+  TLS or local socket to a host outside `allowNetwork`, a datagram, `child_process`, `Worker` and `module.register`. A refused socket ends with its
   `error` event, the others throw, and the test fails even when the code swallows it. Files and name lookups stay open, and so
   does what a process started before the test does. While two sealed tests run at once, an attempt whose test is unknown is refused.
 

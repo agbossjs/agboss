@@ -1,5 +1,6 @@
 import childProcess from "node:child_process";
 import { createSocket } from "node:dgram";
+import { register } from "node:module";
 import { connect, createServer, type AddressInfo, type Server } from "node:net";
 import { connect as connectTls } from "node:tls";
 import { Worker } from "node:worker_threads";
@@ -95,10 +96,14 @@ describe("a sealed test", () => {
           "start a process",
         );
       expect(() => new Worker("0", { eval: true })).toThrow("start a worker thread");
+      // its hooks run in the loader's own thread, where nothing is guarded
+      expect(() => {
+        register("data:text/javascript,");
+      }).toThrow("register code in the module loader's thread");
       return Promise.resolve();
     });
 
-    expect(reported).toHaveLength(8);
+    expect(reported).toHaveLength(9);
   });
 
   it("a host of allowNetwork is reached", async () => {

@@ -1,13 +1,13 @@
 import childProcess from "node:child_process";
 import dgram from "node:dgram";
-import { syncBuiltinESMExports } from "node:module";
+import nodeModule, { syncBuiltinESMExports } from "node:module";
 import net, { type Socket } from "node:net";
 import threads from "node:worker_threads";
 
 /**
  * The ways out of a test besides `fetch` and `node:http(s)` (#1625, `testWith(App, { seal: true })`): a socket of the
- * code's own (a database driver's, a broker's), a datagram, another process and a worker thread, where nothing is
- * guarded. Files and name lookups stay open. It keeps ordinary code in; it is no sandbox for code that means to get out.
+ * code's own (a database driver's, a broker's), a datagram, another process, a worker thread and the module loader's
+ * own thread, where nothing is guarded. Files and name lookups stay open. It keeps ordinary code in; it is no sandbox for code that means to get out.
  */
 
 /** Whether an attempt to get out is refused, and with what: `host` is where it goes, when it names one. */
@@ -69,6 +69,11 @@ export function sealProcess(judge: SealJudge): () => void {
     replaced(dgram.Socket.prototype, "send", refusing(judge, "UDP send")),
     // what `spawn`, `exec`, `execFile`, `fork` and `node:cluster` start a process with
     replaced(childProcess.ChildProcess.prototype, "spawn", starts),
+    replaced(
+      nodeModule,
+      "register",
+      refusing(judge, "register code in the module loader's thread"),
+    ),
     ...["spawnSync", "execSync", "execFileSync"].map((name) =>
       replaced(childProcess, name, starts),
     ),
