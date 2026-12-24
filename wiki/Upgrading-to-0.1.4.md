@@ -81,22 +81,24 @@ declare const app: App;
 -->
 
 ```ts
+const tenantId = "default"; // with a tenantContext: each of your tenants in turn
 const affected: string[] = [];
 let cursor: string | undefined;
 do {
   const page = await app.listExecutions({
+    tenantId,
     status: [ExecutionHistoryStatus.Running, ExecutionHistoryStatus.Paused],
     ...(cursor === undefined ? {} : { cursor }),
   });
   for (const { rootExecutionId, threadId } of page.items) {
-    const calls = await app.outboundCallsOf({ tenantId: "acme", rootExecutionId });
+    const calls = await app.outboundCallsOf({ tenantId, rootExecutionId });
     if (calls.length > 0) affected.push(threadId);
   }
   cursor = page.nextCursor;
 } while (cursor !== undefined);
 ```
 
-   With a `tenantContext`, give `listExecutions` the tenant too, and repeat it for each tenant. Without `retention.executionRecords` there is no list
+   Without `retention.executionRecords` there is no list
    of open executions; `app.pendingOutboundCallsOf({ tenantId })` still lists the calls without an outcome.
 3. Let these executions end: answer their pauses, or end them with `app.cancel` or `app.stop`. Repeat step 2 until the list is empty. A paused execution on
    the list is a risk only when its step or an undo needs the call again; you may decide to take it over.
