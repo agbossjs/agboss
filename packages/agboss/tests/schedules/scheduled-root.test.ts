@@ -42,7 +42,7 @@ beforeEach(() => {
   allowance.of = usd(10);
 });
 
-const WORKER = { instances: [{ role: ExecutionRole.Worker }] };
+const WORKER = { storage: "listed" as const, instances: [{ role: ExecutionRole.Worker }] };
 
 /** The rows the instance queues from here on. */
 const queuedBy = (app: TestApp) =>

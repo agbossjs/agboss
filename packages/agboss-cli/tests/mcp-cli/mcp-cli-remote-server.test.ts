@@ -33,12 +33,15 @@ async function serve(argv: string[], env: NodeJS.ProcessEnv, input: unknown[]) {
   let stdout = "";
   let stderr = "";
   const stdin = new PassThrough();
-  const answered = Promise.withResolvers<undefined>();
+  let allAnswered = (): void => undefined;
+  const answered = new Promise<void>((resolve) => {
+    allAnswered = resolve;
+  });
   const done = runCli(["mcp-cli", ...argv], {
     stdout: {
       write: (text: string) => {
         stdout += text;
-        if (stdout.split("\n").length > input.length) answered.resolve(undefined);
+        if (stdout.split("\n").length > input.length) allAnswered();
       },
     },
     stderr: { write: (text: string) => (stderr += text) },
@@ -49,7 +52,7 @@ async function serve(argv: string[], env: NodeJS.ProcessEnv, input: unknown[]) {
   });
   for (const line of input) stdin.write(`${JSON.stringify(line)}\n`);
   // a server that does not start answers nothing
-  await Promise.race([answered.promise, done]);
+  await Promise.race([answered, done]);
   stdin.end();
   const code = await done;
   const lines = code === 0 ? stdout.split("\n").filter((line) => line !== "") : [];

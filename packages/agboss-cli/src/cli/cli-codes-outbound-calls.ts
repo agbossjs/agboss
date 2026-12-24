@@ -13,7 +13,7 @@ export const OUTBOUND_CALL_CODES: readonly CliCode[] = [
     kind: "conflict",
     means:
       "the call has ended: a reconciliation, another operator or an earlier try of this command was first; nothing changed",
-    fix: "agboss executions audit <executionId> shows who settled it and when, agboss executions outbound <executionId> how it ended",
+    fix: "agboss executions audit <executionId> shows when it was settled and as what, agboss executions outbound <executionId> how it ended",
   },
   {
     code: "outbound-call.in-flight",

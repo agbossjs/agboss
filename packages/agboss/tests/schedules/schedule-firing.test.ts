@@ -33,7 +33,10 @@ beforeEach(() => {
 });
 afterEach(resetRuns);
 
-const WORKERS = { instances: [{ role: ExecutionRole.Worker }, { role: ExecutionRole.Worker }] };
+const WORKERS = {
+  storage: "listed" as const,
+  instances: [{ role: ExecutionRole.Worker }, { role: ExecutionRole.Worker }],
+};
 /** A look of the scheduler, and a sweep of the root queue: SQLite wakes no claimer of the process that queued the root. */
 const A_SWEEP = ms(SWEEP_EVERY + seconds(10));
 /** The slots of the morning the tests start at 09:00. */
@@ -82,6 +85,7 @@ for (const on of ["memory", "sqlite"] as const)
     );
 
     testWith(appWith(), {
+      storage: "listed",
       instances: [{ role: ExecutionRole.Ingress }, { role: ExecutionRole.Api }],
     })("an ingress and an API instance fire nothing", async ({ apps, clock }) => {
       await started(apps);
@@ -135,6 +139,7 @@ for (const on of ["memory", "sqlite"] as const)
     );
 
     testWith(appWith(), {
+      storage: "listed",
       instances: [{ role: ExecutionRole.Worker }, { role: ExecutionRole.Worker }],
     })(
       "an outage: the latest slot alone fires when a worker is back, the others are said",

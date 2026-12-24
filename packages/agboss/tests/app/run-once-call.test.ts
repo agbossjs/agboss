@@ -54,7 +54,7 @@ for (const [store, application] of [
   ["in memory", RunOnceApplication],
   ["on SQLite", SqliteRunOnceApplication],
 ] as const) {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   describe(`#1894: a call of the application inside runOnce, ${store}`, () => {
     for (const [name, call] of Object.entries(REFUSED))

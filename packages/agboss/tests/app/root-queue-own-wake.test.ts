@@ -142,7 +142,7 @@ describe("#1865 own wake-up: in-memory stores", () => {
 });
 
 describe("#1865 own wake-up: SQLite stores", () => {
-  ownWakeCases(() => testWith(sealedJobSearchApplication("sqlite")));
+  ownWakeCases(() => testWith(sealedJobSearchApplication("sqlite"), { storage: "listed" }));
 });
 
 describe("#1865 own wake-up: a store that tells nobody", () => {
@@ -162,7 +162,7 @@ describe("#1865 AC3: a queued child does not wait for the sweep either", () => {
   beforeEach(resetRoomLog);
   afterEach(resetRoomLog);
 
-  testWith(OwnWakeChildrenApplication, { concurrency: TestConcurrency.Real })(
+  testWith(OwnWakeChildrenApplication, { storage: "listed", concurrency: TestConcurrency.Real })(
     "on SQLite its own process begins it at once, the clock standing still",
     async ({ app, clock }) => {
       await app.ready();
@@ -181,17 +181,17 @@ describe("#1865 AC3: a queued child does not wait for the sweep either", () => {
 });
 
 describe("#1865 AC5: an instance that takes no roots", () => {
-  testWith(sealedJobSearchApplication("sqlite"), { instances: [{ role: ExecutionRole.Ingress }] })(
-    "is not made to claim by the wake-up",
-    async ({ app }) => {
-      await app.ready();
-      const claims = vi.spyOn(app.resolve(RootExecutionQueueRepository), "claimNextQueued");
+  testWith(sealedJobSearchApplication("sqlite"), {
+    storage: "listed",
+    instances: [{ role: ExecutionRole.Ingress }],
+  })("is not made to claim by the wake-up", async ({ app }) => {
+    await app.ready();
+    const claims = vi.spyOn(app.resolve(RootExecutionQueueRepository), "claimNextQueued");
 
-      await app.enqueue(SearchStart, INPUT);
-      await new Promise((resolve) => setImmediate(resolve));
+    await app.enqueue(SearchStart, INPUT);
+    await new Promise((resolve) => setImmediate(resolve));
 
-      expect(claims).not.toHaveBeenCalled();
-      expect(seen.actions).toHaveLength(0);
-    },
-  );
+    expect(claims).not.toHaveBeenCalled();
+    expect(seen.actions).toHaveLength(0);
+  });
 });
