@@ -154,8 +154,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,950 with the channel transports' lookup (#1520) and the reading of a reply to the ask (#1571): the app's seam, the
  * page both pause reads share, what a card tells about the ask and the ask's interpreter — 4 modules (the root loads
  * 1,940 here); the rest loads on the first reply or with `@agboss/core/channel-transport`.
+ * 1,960 at #1614 (the root loads 1,950 here): the wake of a root at its answer and the watch on recorded answers — the
+ * instance's subscription (`answered-watch.ts`) and the in-memory store's signal, a module each under the line limits.
  */
-const MODULE_BUDGET = 1_950;
+const MODULE_BUDGET = 1_960;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");
