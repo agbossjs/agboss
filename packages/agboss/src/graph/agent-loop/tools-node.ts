@@ -18,6 +18,7 @@ import { callSearchesOf } from "./call-searches.js";
 import { afterCall, interceptorsOf } from "./tool-interception.js";
 import { keepStopCause, type ToolCallStop } from "./tool-stops.js";
 import { storedCallOf } from "./stored-call.js";
+import type { CallSoFar } from "./tool-failure.js";
 import type { CallReminders } from "./call-reminders.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { toolMeshCallOf, type ToolMeshCall } from "./mesh-call.js";
@@ -142,22 +143,27 @@ export function makeToolNode(
   deps: AgentLoopDeps,
 ): (task: ToolTask, config?: RunnableConfig) => Promise<AgentLoopUpdate> {
   const run = runTask(deps);
-  return (task, config) =>
-    task.progress === undefined
-      ? run(task, config)
-      : inLoopFrame(task.progress, () => run(task, config));
+  return (task, config) => {
+    const soFar: CallSoFar = { usage: [], untallied: [], searches: [] };
+    const call = () =>
+      run(task, soFar, config).catch(async (error: unknown) => {
+        const { failedTaskOf } = await lazyLoad(import("./tool-failure.js"));
+        return failedTaskOf(deps, task, error, { ...soFar, signal: config?.signal });
+      });
+    return task.progress === undefined ? call() : inLoopFrame(task.progress, call);
+  };
 }
 
-/** One tool call's task, in the frame it is given. */
+/** One tool call's task, in the frame it is given; `soFar` is what it did, for a failure to read. */
 function runTask(
   deps: AgentLoopDeps,
-): (task: ToolTask, config?: RunnableConfig) => Promise<AgentLoopUpdate> {
-  return async (task, config) => {
+): (task: ToolTask, soFar: CallSoFar, config?: RunnableConfig) => Promise<AgentLoopUpdate> {
+  return async (task, soFar, config) => {
     const tool = toolNamed(deps.agent, task.tool);
     const runCtx = extractRunContext(config, task.runId);
     if (tool === undefined) return {};
     throwIfCancelled(runCtx.run);
-    const usage: UsageRecord[] = [];
+    const { usage } = soFar;
     const caller = tool.costCaller ?? `tool:${tool.name}`;
     const call = callSignalOf(tool, config, runCtx, deps.budgets.exhausted);
     // a service's spend counted the moment it is reported (#338), and kept for the loop's usage
@@ -176,6 +182,7 @@ function runTask(
       keep({ ...spent, caller: callerOfSpend(spent, caller) });
     };
     const found = callSearchesOf(deps.agent.name, task.callId); // its knowledge bases' searches (#887)
+    soFar.searches = found.searches;
     const event = { tool: task.tool, agent: deps.agent.name };
     await reportNodeEvent((b) => deps.observer?.onToolStart({ ...b, ...event, input: task.args }));
     // the loop calls the tool itself, so no LangChain tool callback fires: stream it (#848)
@@ -191,7 +198,11 @@ function runTask(
         ),
       call.signal,
     ).finally(call.release);
+    soFar.untallied = guarded.closed.usage;
+    soFar.record = () =>
+      recordOf(tool, task, guarded, { startedAt, endedAt: runCtx.clock.now() }, mesh);
     const ended = await withFiles(deps, tool, task, guarded);
+    soFar.untallied = [];
     const { closed } = ended;
     const record = recordOf(tool, task, ended, { startedAt, endedAt: runCtx.clock.now() }, mesh);
     await reportCallEnd(deps, { tool, task, event }, closed);

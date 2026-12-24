@@ -20,7 +20,7 @@ import type { ExecutionStateType } from "./state.js";
 import type { CarriedRecords } from "./carried-records.js";
 import { maskedOwnOf, ownRecordsOf } from "./child-own.js";
 import { isFailedUndo } from "./failed-undo.js";
-import { unrecordedSpendOf } from "./node-runner.js";
+import { replaceSpend, unrecordedSpendOf } from "./carried-spend.js";
 
 /**
  * How a child execution ends for its parent (#263 S25): at a finish, its output is the parent's
@@ -103,11 +103,10 @@ export interface ChildFailure {
   readonly reported: readonly UsageRecord[];
 }
 
-/** A budget's error with the child's spend so far added to what it carries. */
-function withSpend(error: LimitError, spent: readonly UsageRecord[]): LimitError {
-  const usage: readonly UsageRecord[] = [...spent, ...error.usage];
+/** A budget's error carrying the child's whole spend. */
+function withSpend(error: LimitError, usage: readonly UsageRecord[]): LimitError {
   // the same error, its spend completed: a tree-wide limit is never wrapped (S25)
-  Object.defineProperty(error, "usage", { value: usage, enumerable: true });
+  replaceSpend(error, usage);
   return error;
 }
 
@@ -139,7 +138,7 @@ export function childFailureOf(
   }
   if (error instanceof LimitError.Budget)
     return {
-      thrown: withSpend(error, spent),
+      thrown: withSpend(error, usage),
       status: ChildExecutionStatus.Failed,
       usage,
       reported: [],

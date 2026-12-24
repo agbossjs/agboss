@@ -48,6 +48,8 @@ export interface StoredToolCall {
   readonly content: string;
   /** A tool interceptor stopped the call (#384): the collect node fails the step with it. */
   readonly stop?: ToolCallStop;
+  /** The call failed the step itself (#899, `tool-failure.ts`): the collect node throws it, the model never reads it. */
+  readonly failure?: ErrorRecord;
   /**
    * The tool met a mesh limit (#398: a loop or the hops limit of a remote call), as plain data: the
    * collect node fails the step with that limit — the model never reads it.

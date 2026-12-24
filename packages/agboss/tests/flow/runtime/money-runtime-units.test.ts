@@ -42,7 +42,7 @@ import {
   unknownCostRecordsOf,
   unknownLedgerIdOf,
 } from "../../../src/flow/runtime/lost-pass-records.js";
-import { unrecordedSpendOf } from "../../../src/flow/runtime/node-runner.js";
+import { unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
 import { counterOf } from "../../../src/flow/runtime/runners/router.js";
 import { BudgetScope } from "../../../src/index.js";
 import { drainRun } from "../../../src/run/execute.js";

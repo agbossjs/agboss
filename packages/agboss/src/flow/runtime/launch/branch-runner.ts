@@ -11,7 +11,7 @@ import { recordsOf, type GraphNode, type NodeOutcome, type NodeRunner } from "..
 import type { ExecutionStateType, ExecutionStateUpdate } from "../state.js";
 import { inTreeSlot, startedVersionOf } from "../step-frame.js";
 import type { VisitDeps } from "../visit.js";
-import { unrecordedSpendOf } from "../node-runner.js";
+import { markCarriedRecorded, unrecordedSpendOf } from "../carried-spend.js";
 import { recordBranchLostPasses } from "../lost-pass-records.js";
 import {
   failureOfBranch,
@@ -186,6 +186,8 @@ async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
   }
   leaveQuorum(live, ticket);
   const update = { ...branchVisitOf(run), usage, ...failedVisitOf(run.visited?.(), error, usage) };
+  // the join may fail with this same error: what it carried is the update's now
+  markCarriedRecorded(error);
   // a cancelled branch failed at nothing of its own: its launch was aborted (#644) — no error kept
   const own = status === BranchStatus.Cancelled ? {} : { error: errorRecordOf(failure) };
   return { status, read: [], ...own, update };

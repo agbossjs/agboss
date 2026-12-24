@@ -1,5 +1,5 @@
 import { undrained } from "../flow/runtime/drained.js";
-import { isPaidError } from "../core/error-families/paid.js";
+import { unrecordedSpendOf } from "../flow/runtime/carried-spend.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { type Usd } from "../units/index.js";
 import { ExecutionCancelledError } from "../core/errors.js";
@@ -134,11 +134,7 @@ async function* statesOnly(
   }
 }
 
-/** Spend a failure carries that the run's state does not hold yet. */
-const unrecordedSpendOf = (error: unknown): readonly UsageRecord[] =>
-  isPaidError(error) ? error.usage : [];
-
-/** Drains the graph stream; a paid failure (agent, guard, router, an agent's limit) still records its spend. */
+/** Drains the graph stream; a failure still records the spend it carries. */
 export function drainRun(
   states: AsyncIterable<ExecutionStateType>,
   record: (records: readonly UsageRecord[]) => Promise<void>,

@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
+import { StepError } from "../../../src/core/error-families/step-errors.js";
+import { RecordedError } from "../../../src/core/error-record.js";
+import { LedgerState } from "../../../src/finops/ledger-mark.js";
+import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
+import { unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
+import type { ToolTask } from "../../../src/graph/agent-loop/state.js";
+import { failedTaskOf } from "../../../src/graph/agent-loop/tool-failure.js";
+import { storedFailureOf } from "../../../src/graph/agent-loop/tool-stops.js";
+import { usd } from "../../../src/units/index.js";
+
+/** #899: a tool call whose failure fails the step is stored with what it did and spent, for the collect node. */
+
+const call = (caller: string): UsageRecord => ({
+  provider: "test-provider",
+  ...ZERO_USAGE,
+  caller,
+  model: "m",
+  costUsd: usd(1),
+  costSource: CostSource.Api,
+});
+
+/** A meter that writes each spend to its ledger under an id of its own. */
+const meter = () => {
+  const written: string[] = [];
+  const tally = (usage: readonly UsageRecord[]) =>
+    usage.map((record) => {
+      written.push(record.caller);
+      const ledgerId = String(written.length);
+      return { ...record, ledger: { state: LedgerState.Written, ledgerId, madeAt: new Date(0) } };
+    });
+  return { written, deps: { budgets: { tally } } as never };
+};
+
+const LOOP = [call("agent:a")];
+const TASK = {
+  callId: "c1",
+  tool: "fetch-tool",
+  args: {},
+  runId: "run-1",
+  budget: { usage: [], path: [], loop: LOOP },
+} as unknown as ToolTask;
+const newCall = (parts: object = {}) => ({
+  usage: [],
+  untallied: [],
+  searches: [],
+  signal: undefined,
+  ...parts,
+});
+
+describe("#899: a tool call whose failure fails the step", () => {
+  it("is stored with its spend, tallied once: the tool's, its masking's, the failure's own", () => {
+    const { written, deps } = meter();
+    const error = new StepError.FileMaskingFailed({
+      agent: "a",
+      reason: "no answer",
+      usage: [...LOOP, call("files:redactor")],
+    });
+
+    const update = failedTaskOf(
+      deps,
+      TASK,
+      error,
+      newCall({ usage: [call("tool:fetch-tool")], untallied: [call("pii:mail")] }),
+    );
+
+    expect(update.usage?.map(({ caller }) => caller)).toEqual([
+      "tool:fetch-tool",
+      "pii:mail",
+      "files:redactor",
+    ]);
+    expect(written).toEqual(["pii:mail", "files:redactor"]);
+    expect(error.usage.map(({ caller }) => caller)).toEqual(["agent:a", "files:redactor"]);
+    expect(update.results?.["c1"]?.failure).toMatchObject({ code: "step.file-masking-failed" });
+    expect(update.callRecords).toBeUndefined();
+    expect(storedFailureOf("run-1", "c1", update.results?.["c1"]?.failure as never)).toBe(error);
+  });
+
+  it("is rebuilt from its record after a restart, when no process holds the error", () => {
+    const update = failedTaskOf(meter().deps, TASK, new Error("the scanner is down"), newCall());
+    const failure = update.results?.["c1"]?.failure;
+    if (failure === undefined) throw new Error("nothing was stored");
+
+    const rebuilt = storedFailureOf("another-process", "c1", failure);
+
+    expect(rebuilt).toBeInstanceOf(RecordedError);
+    expect(rebuilt.message).toContain("the scanner is down");
+  });
+
+  it("keeps the call's record and its searches", () => {
+    const record = { step: { nodeId: "a" } };
+    const searches = [{ rag: "docs" }];
+    const update = failedTaskOf(
+      meter().deps,
+      TASK,
+      new Error("down"),
+      newCall({ record: () => record, searches }),
+    );
+    expect(update.callRecords).toEqual({ c1: record });
+    expect(update.results?.["c1"]?.searches).toEqual(searches);
+  });
+
+  it("throws on what is no failure of the step, with what the loop and the call spent", () => {
+    const own = call("tool:fetch-tool");
+    const aborted = AbortSignal.abort(new Error("a sibling failed"));
+    const lost = new ExecutionLeaseLostError({ rootExecutionId: "e1" } as never);
+    for (const [error, signal] of [
+      [new Error("aborted"), aborted],
+      [lost, undefined],
+    ] as const) {
+      expect(() =>
+        failedTaskOf(meter().deps, TASK, error, newCall({ usage: [own], signal })),
+      ).toThrow(error);
+      expect(unrecordedSpendOf(error)).toEqual([...LOOP, own]);
+    }
+  });
+});

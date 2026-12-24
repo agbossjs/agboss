@@ -3,7 +3,8 @@ import { errorRecordOf } from "../../core/error-record.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
 import { errorHandlerOf, type RuntimeNode } from "./graph-model.js";
-import { unrecordedSpendOf, type Reported } from "./node-runner.js";
+import type { Reported } from "./node-runner.js";
+import { markCarriedRecorded, unrecordedSpendOf } from "./carried-spend.js";
 import type { ExecutionStateUpdate } from "./state.js";
 import { carryRecords } from "./carried-records.js";
 import { failedVisitOf, failureCarryingStep, type VisitSite } from "./visit-step.js";
@@ -36,12 +37,14 @@ export function caught(
   const usage = [...unrecordedSpendOf(error), ...reported.usage];
   if (handler === undefined) throw failureCarryingStep(visit, error, usage);
   const handled = handledErrorOf(deps, record, node.id, handler.to);
+  const failed = failedVisitOf(visit, error, usage);
+  markCarriedRecorded(error);
   return {
     ...visited(node, ranAsStep),
     lastError: record,
     next: handler.to,
     usage,
-    ...failedVisitOf(visit, error, usage),
+    ...failed,
     children: [...reported.children],
     piiTokens: reported.piiTokens,
     handledErrors: [handled],

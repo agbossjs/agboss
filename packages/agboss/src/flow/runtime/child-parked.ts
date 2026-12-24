@@ -3,10 +3,10 @@ import { isPause } from "../../app/lease-stopped.js";
 import { ExecutionCancelledError } from "../../core/errors.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
+import { unrecordedSpendOf } from "./carried-spend.js";
 import type { ChildParent } from "./child-failure.js";
 import type { ChildIdentityRecord } from "./child-records.js";
 import { undrained } from "./drained.js";
-import { unrecordedSpendOf } from "./node-runner.js";
 import { failureBeforePauseIn } from "./run-failure.js";
 
 /**

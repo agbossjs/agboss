@@ -1,6 +1,9 @@
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { historyInputOf } from "../pii/final-output-mask.js";
 import { ExecutionStoppedError } from "../app/lease-stopped.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
+import { carriedRecordsOf, type CarriedRecords } from "../flow/runtime/carried-records.js";
+import { unrecordedSpendOf } from "../flow/runtime/carried-spend.js";
 import { errorRecordOf } from "../core/error-record.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
 import { compensationRecordsOf, type CompensationRecord } from "../flow/compensation.js";
@@ -50,8 +53,13 @@ export interface HistoryEnd {
    * takeover finished without a pass (#340 PR 4) — what its `onExecutionError` lists (#484).
    */
   readonly compensations?: readonly CompensationRecord[];
-  /** Calls the checkpoint does not hold: a lost run's of unknown cost, ended without a pass (#860). */
+  /**
+   * Calls the checkpoint does not hold: a lost run's of unknown cost, ended without a pass (#860), and
+   * those of the step whose failure ended the tree (#899).
+   */
   readonly lostUsage?: readonly UsageRecord[];
+  /** The records of that step, its own included: no state holds them either. */
+  readonly failedVisit?: CarriedRecords;
 }
 
 /** The history status of each way a pass of a tree returns. */
@@ -74,21 +82,27 @@ export const historyRestOf = (status: ExecutionStatus): HistoryEnd => ({
  * How an error ended a tree: a cancel, or a failure — with what its undo ran, when one ran (#635:
  * a root's own undo closes its entries outside the checkpoint, so they are not in the state).
  */
-export const historyEndOf = (
+export function historyEndOf(
   error: unknown,
   compensations?: readonly CompensationRecord[],
-  lostUsage: readonly UsageRecord[] = [],
-): HistoryEnd => ({
-  status:
-    error instanceof ExecutionStoppedError
-      ? ExecutionHistoryStatus.Stopped
-      : isExecutionCancelled(error)
-        ? ExecutionHistoryStatus.Cancelled
-        : ExecutionHistoryStatus.Failed,
-  error,
-  ...(compensations === undefined ? {} : { compensations }),
-  ...(lostUsage.length === 0 ? {} : { lostUsage }),
-});
+  lost: readonly UsageRecord[] = [],
+): HistoryEnd {
+  // an undo that failed ends the tree with its own error: the step's failure is its cause
+  const failure = error instanceof ExecutionError.CompensationFailed ? error.cause : error;
+  const lostUsage = [...lost, ...unrecordedSpendOf(failure)];
+  return {
+    status:
+      error instanceof ExecutionStoppedError
+        ? ExecutionHistoryStatus.Stopped
+        : isExecutionCancelled(error)
+          ? ExecutionHistoryStatus.Cancelled
+          : ExecutionHistoryStatus.Failed,
+    error,
+    failedVisit: carriedRecordsOf(failure),
+    ...(compensations === undefined ? {} : { compensations }),
+    ...(lostUsage.length === 0 ? {} : { lostUsage }),
+  };
+}
 
 /** The root's last checkpoint state, every channel a record reads present. */
 export async function checkpointStateOf(deps: AppDeps, state: TreeState): Promise<RecordedState> {
@@ -101,33 +115,52 @@ export async function checkpointStateOf(deps: AppDeps, state: TreeState): Promis
 const originOf = (trusted: TrustedMesh | undefined) =>
   trusted === undefined ? {} : { origin: trusted.origin };
 
+/** The kept state with the records of the step that failed after its last checkpoint. */
+const withFailedVisit = (
+  values: RecordedState,
+  failed: CarriedRecords | undefined,
+): RecordedState =>
+  failed === undefined
+    ? values
+    : {
+        ...values,
+        toolCalls: [...values.toolCalls, ...failed.toolCalls],
+        retrievals: [...values.retrievals, ...failed.retrievals],
+        actionCalls: [...values.actionCalls, ...failed.actionCalls],
+        a2aCalls: [...values.a2aCalls, ...failed.a2aCalls],
+        stepRecords: [...values.stepRecords, ...failed.steps],
+      };
+
 /** What the flow kept, as `{ includeRecord: true }` gives it, and where a trusted mesh request came from. */
-const recordPartOf = (deps: AppDeps, values: RecordedState, end: HistoryEnd, tenantId: string) => ({
-  path: values.path,
-  // the same mask a child's ended record keeps its own data by (#1586): its DTOs' `sensitive` fields never reach the store
-  ...maskedOwnRecords(
-    deps,
-    {
-      scope: Object.values(values.scope),
-      outdatedValues: values.outdatedValues,
-      actionCalls: values.actionCalls,
-      a2aCalls: values.a2aCalls,
-    },
-    tenantId,
-  ),
-  ...(values.lastError === null ? {} : { lastError: values.lastError }),
-  spend: CostReport.fromUsage([...values.usage, ...(end.lostUsage ?? [])]),
-  children: withChildPauses(values.children, []),
-  pauses: [],
-  compensations: compensationRecordsOf(values.compensations),
-  toolCalls: values.toolCalls,
-  retrievals: values.retrievals,
-  ...(Object.keys(values.fileTranscripts).length === 0
-    ? {}
-    : { fileTranscripts: values.fileTranscripts }),
-  steps: values.stepRecords,
-  ...originOf(values.contexts.mesh?.trusted),
-});
+const recordPartOf = (deps: AppDeps, state: RecordedState, end: HistoryEnd, tenantId: string) => {
+  const values = withFailedVisit(state, end.failedVisit);
+  return {
+    path: values.path,
+    // the same mask a child's ended record keeps its own data by (#1586): its DTOs' `sensitive` fields never reach the store
+    ...maskedOwnRecords(
+      deps,
+      {
+        scope: Object.values(values.scope),
+        outdatedValues: values.outdatedValues,
+        actionCalls: values.actionCalls,
+        a2aCalls: values.a2aCalls,
+      },
+      tenantId,
+    ),
+    ...(values.lastError === null ? {} : { lastError: values.lastError }),
+    spend: CostReport.fromUsage([...values.usage, ...(end.lostUsage ?? [])]),
+    children: withChildPauses(values.children, []),
+    pauses: [],
+    compensations: compensationRecordsOf(values.compensations),
+    toolCalls: values.toolCalls,
+    retrievals: values.retrievals,
+    ...(Object.keys(values.fileTranscripts).length === 0
+      ? {}
+      : { fileTranscripts: values.fileTranscripts }),
+    steps: values.stepRecords,
+    ...originOf(values.contexts.mesh?.trusted),
+  };
+};
 
 /** Who and what the execution is: its ids, application and workflow. */
 const identityOf = (deps: AppDeps, keeper: ExecutionHistoryKeeper, state: TreeState) => ({
