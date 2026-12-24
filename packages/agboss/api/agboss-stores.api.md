@@ -3234,6 +3234,24 @@ export function recordTransitionOf(thread: {
 }, turnStatus: TurnStatus, last: ThreadStatusTransition | undefined, context: StatusContext | undefined): NewStatusTransition | undefined;
 
 // @public
+export interface RefusalWait {
+    // (undocumented)
+    readonly first: Milliseconds;
+    // (undocumented)
+    readonly most: Milliseconds;
+}
+
+// @public
+export interface RefusedWork {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly kind: WakeRefusalKind;
+    // (undocumented)
+    readonly reason: WakeRefusalReason;
+}
+
+// @public
 export function releasePollChange(pause: PauseRecord, token: string): PauseTransition | undefined;
 
 // @public
@@ -4195,9 +4213,92 @@ export interface UsageRecord extends TokenUsage, Decided {
 }
 
 // @public
+export type WaitingKind = WakeRefusalKind.QueuedRoot | WakeRefusalKind.QueuedChild | WakeRefusalKind.Notice;
+
+// @public
+export interface WaitingPage {
+    // (undocumented)
+    readonly items: readonly WaitingRow[];
+    readonly next?: string;
+}
+
+// @public
 export type WaitingPause = PendingPause & {
     readonly pauseId: string;
 };
+
+// @public
+export interface WaitingRow extends WakeRow {
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly version: string;
+}
+
+// @public
+export abstract class WakeDemandLeases {
+    countDueHoldActions?(query?: DemandQuery): Promise<number>;
+    countRefusedWork?(): Promise<readonly RefusedWork[]>;
+    countUnfinishedErasures?(): Promise<number>;
+    filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
+    findWaitingRows?(kind: WaitingKind, page: {
+        readonly query: DemandQuery;
+        readonly limit: number;
+        readonly after?: string | undefined;
+    }): Promise<WaitingPage>;
+    planHoldAction?(tree: ExecutionTree, plan: HoldActionPlan): Promise<void>;
+    refuseWake?(refusal: WakeRefusal): Promise<boolean>;
+    sweepWakeRefusals?(): Promise<number>;
+    wakeVersionOf?(row: WakeRow): Promise<string | undefined>;
+}
+
+// @public
+export interface WakeRefusal extends WakeRow {
+    // (undocumented)
+    readonly application: string;
+    readonly build?: {
+        readonly buildId: string;
+        readonly buildSequence: number;
+    } | undefined;
+    // (undocumented)
+    readonly reason: WakeRefusalReason;
+    readonly rootExecutionId: string;
+    readonly version: string;
+    readonly versionBefore?: string | undefined;
+    // (undocumented)
+    readonly wait: RefusalWait;
+}
+
+// @public
+export enum WakeRefusalKind {
+    Ending = "ending",
+    Erasure = "erasure",
+    Expiry = "expiry",
+    Notice = "notice",
+    Poll = "poll",
+    QueuedChild = "queued-child",
+    QueuedRoot = "queued-root",
+    Reminder = "reminder",
+    Resend = "resend",
+    Root = "root"
+}
+
+// @public
+export enum WakeRefusalReason {
+    Blocked = "blocked",
+    Failed = "failed",
+    Incompatible = "incompatible",
+    Unknown = "unknown"
+}
+
+// @public
+export interface WakeRow {
+    // (undocumented)
+    readonly kind: WakeRefusalKind;
+    readonly rowId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
 
 // @public
 export const withoutPoll: (pause: PauseRecord) => PauseRecord;
@@ -4691,6 +4792,19 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "all".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "prepare".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "exec".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "version".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "first".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "most".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "application".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "wait".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "count".
 // src/mesh/mesh-call.ts - (ae-undocumented) Missing documentation for "application".
 // src/mesh/mesh-call.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/pause/types.ts - (ae-undocumented) Missing documentation for "kind".
