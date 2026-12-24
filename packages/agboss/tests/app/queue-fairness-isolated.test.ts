@@ -1,5 +1,5 @@
 /**
- * #1616 L5: an `IsolatedWorker` child is held by its tenant's cap and charged for as any other. Its supervisor starts a process only for a
+ * #1616 L5: an `IsolatedWorker` child is held by its tenant's cap and charged for like the rest. Its supervisor starts a process only for a
  * child that may run now, in the tenants' turns, and looks again when a place is free; the claim of the started process is what holds
  * the cap, so two instances that start a process for one place run one child. The processes are recorders here.
  */
@@ -129,7 +129,7 @@ describe("#1616 L5: the supervisor starts processes within the tenants' share", 
     await rig.queue("a-1");
     expect(rig.forked()).toBe("");
 
-    await rig.fork.markWaitingForChildren("a", "a-parent", true);
+    await rig.fork.markWaitingForChildren("a", "a-parent", true, 1);
     remoteChildSignals.placeFreed();
     await settle();
 
@@ -232,6 +232,41 @@ describe("#1616 L5: the started process claims within the cap", () => {
   });
 });
 
+describe("#1616: a started process waits for a child whose worker died", () => {
+  /** The process of `a-1`, at work, which is told that the child `a-2` runs; `tryHold` answers for the lease of `a-2`. */
+  async function told(leaseOfChild: { release: () => Promise<void> } | undefined) {
+    const rig = rigOf({ balancing: TenantRoundRobin });
+    await rig.queue("a-1", "a-2");
+    const child = await rig.claims("a-2");
+    if (child === undefined) throw new Error("the child is claimed");
+    const parts = partsOf(rig, ({ rootExecutionId }) =>
+      rootExecutionId === "a-2"
+        ? Promise.resolve(leaseOfChild as never)
+        : new Promise(() => undefined),
+    );
+    startTargetWorker(parts, { tenantId: "a", executionId: "a-1", onEnded: () => undefined });
+    await settle();
+    remoteChildSignals.running(child);
+    await settle();
+    return (await rig.fork.findByTenantIdAndExecutionId("a", "a-2"))?.status;
+  }
+
+  it("the lease ran out: the child is queued again, its lease given back first", async () => {
+    let released = 0;
+    const release = () => {
+      released += 1;
+      return Promise.resolve();
+    };
+
+    expect(await told({ release })).toBe(ExecutionRecordStatus.Queued);
+    expect(released).toBe(1);
+  });
+
+  it("the lease is still its worker's: the child stays that one's", async () => {
+    expect(await told(undefined)).toBe(ExecutionRecordStatus.Running);
+  });
+});
+
 describe("#1616 L5: the virtual worker of an eval attempt", () => {
   it("runs an isolated child held by the cap once the place is free: no sweep comes to its help", async () => {
     const rig = rigOf(CAP_OF_ONE);
@@ -247,7 +282,7 @@ describe("#1616 L5: the virtual worker of an eval attempt", () => {
     await rig.queue("a-1");
     expect(held).toEqual([]);
 
-    await rig.fork.markWaitingForChildren("a", "a-parent", true);
+    await rig.fork.markWaitingForChildren("a", "a-parent", true, 1);
     remoteChildSignals.placeFreed();
     await settle();
 
