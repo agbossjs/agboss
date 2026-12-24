@@ -1,10 +1,13 @@
 /** #1689: what the caller of `app.enqueue` is told when a store refuses a write of a root the queue already accepted. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { refusalOfAccepted } from "../../src/app/enqueue-ended.js";
+import { threadAfterRow } from "../../src/app/enqueue-recorded.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { erasedWriteOf } from "../../src/infrastructure/erasure-write.js";
+import { StoreOutcomeSource } from "../../src/infrastructure/store-call-timeout.js";
 import { TreeGone } from "../../src/infrastructure/tree-gone.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 const root = { tenantId: "acme", executionId: "root-1", threadId: "thread-1" };
 const refused = erasedWriteOf({ tenantId: "acme", rootExecutionId: "root-1" }, "appendIfRunAbsent");
@@ -44,5 +47,45 @@ describe("#1689 the refusal of an accepted root", () => {
   it("any other error is given back, and no tree is asked about", async () => {
     const other = new Error("the store blinked");
     expect(await told(() => Promise.reject(new Error("asked")), other)).toBe(other);
+  });
+});
+
+describe("#1689 the log beside a refused thread of an accepted root", () => {
+  type Args = Parameters<typeof threadAfterRow>;
+  const refusedWith = async (failure: unknown, gone?: TreeGone) => {
+    const warn = vi.fn();
+    const parts = asFixture<Args[0]>({
+      deps: {
+        config: { name: "w" },
+        turns: { createThread: () => Promise.reject(failure) },
+        log: { warn },
+      },
+      treeGoneOf: () => Promise.resolve(gone),
+    });
+    const refusal = await threadAfterRow(parts, asFixture<Args[1]>({ ...root, row: root })).catch(
+      (error: unknown) => error,
+    );
+    return { refusal, codes: warn.mock.calls.map(([code]) => code as string) };
+  };
+
+  it("says that the root will run after a write that failed, a lost answer of the store included", async () => {
+    const lost = new StoreError.OutcomeUnknown({
+      ...{ message: "no answer", store: "ExecutionRecordRepository", operation: "createThread" },
+      source: StoreOutcomeSource.Framework,
+    });
+    for (const failure of [new Error("the store blinked"), lost])
+      expect(await refusedWith(failure)).toEqual({
+        refusal: failure,
+        codes: ["root-queue.enqueue-refused-queued"],
+      });
+  });
+
+  it("does not say that the root will run when its end is known, or known by nobody", async () => {
+    const unknown = await refusedWith(refused);
+    expect(unknown.refusal).toBeInstanceOf(StoreError.OutcomeUnknown);
+    expect(unknown.codes).toEqual([]);
+    const ended = await refusedWith(refused, TreeGone.Collected);
+    expect(ended.refusal).toBeInstanceOf(ExecutionError.AlreadyTerminal);
+    expect(ended.codes).toEqual([]);
   });
 });

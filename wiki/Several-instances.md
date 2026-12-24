@@ -2012,10 +2012,11 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   was saved leaves a root that runs. Retry under the same key until the call is answered — it answers that root, never a second one —
   or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` is final: that root never runs, and its key is free for
   a retry on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
-  `StoreError.CallTimeout`: the root is marked cancelled unless it was accepted (`details.wasAccepted`), but one whose save landed late and that a worker started before the mark was
-  written runs beside your retry. Use a key where a second run costs. The other exception, with a key or without, is
-  `ExecutionError.AlreadyTerminal` with `details.wasAccepted`: the call stood still for so long that its root was accepted, may have run
-  and is no longer kept. Do not repeat it: that would be a second execution.
+  `StoreError.CallTimeout`: the root is marked cancelled unless it was accepted (`details.wasAccepted`), but one whose save landed late
+  and that a worker started before the mark was written runs beside your retry. Use a key where a second run costs. The other exception
+  is a refusal with `details.wasAccepted`, with a key or without: the call stood still for so long that its root was accepted and may
+  have run. `ExecutionError.AlreadyTerminal` knows that the root has ended and is no longer kept, `StoreError.OutcomeUnknown` does not
+  know what became of it. Do not repeat either: that could be a second execution.
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
   `Pending → Resolved`) and wakes the workers; a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a

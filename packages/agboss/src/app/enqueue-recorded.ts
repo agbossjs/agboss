@@ -1,4 +1,5 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { StoreError } from "../core/error-families/store-errors.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
 import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
@@ -125,9 +126,14 @@ const threadOfAccepted = (parts: EnqueueParts, root: OpenedRoot["row"]): Promise
     throw await refusalOfAccepted(parts, root, error);
   });
 
+/** Whether the refusal tells the caller what became of an accepted root, or that nobody knows it (`refusalOfAccepted`). */
+const saysItsEnd = (error: unknown): boolean =>
+  error instanceof ExecutionError ||
+  (error instanceof StoreError.OutcomeUnknown && error.details.wasAccepted === true);
+
 /**
  * The thread of a root with a business key, written after its row. A failure rejects the call and the root stays queued — a retry
- * under the key is answered it —: said in the log, by its id. A thread that is another owner's refuses the root for ever: its key
+ * under the key is answered it —: said in the log, by its id, unless the refusal says what became of the root. A thread that is another owner's refuses the root for ever: its key
  * is released (`releasedKeyOf`).
  */
 export async function threadAfterRow(parts: EnqueueParts, root: OpenedRoot): Promise<void> {
@@ -135,7 +141,7 @@ export async function threadAfterRow(parts: EnqueueParts, root: OpenedRoot): Pro
   try {
     await threadOfAccepted(parts, root.row);
   } catch (error) {
-    if (!(error instanceof ExecutionError))
+    if (!saysItsEnd(error))
       parts.deps.log.warn(
         "root-queue.enqueue-refused-queued",
         `root ${executionId} is queued and will run, its enqueue is refused: ${String(error)} — a retry under its key is answered it`,
