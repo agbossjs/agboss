@@ -37,8 +37,15 @@ const QUEUE = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 const COLUMN = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 110,
   name: "schema-min-reader-version",
+  safety: MigrationSafety.OnlineSafe,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
+/** #786: what the wake demand reads. */
+const WAKE = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "wake-refusals",
   safety: MigrationSafety.OnlineSafe,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
@@ -66,26 +73,33 @@ describe("#1617: where a stamp stands", () => {
     });
   });
 
-  it("the 0.1.2 baseline (107) has the steer and the queue steps, stop-required, then the column", () => {
+  it("the 0.1.2 baseline (107) has the steer and the queue steps, stop-required, then the online-safe ones", () => {
     expect(MIGRATED_FROM).toBe(107);
     expect(standingOf(fileAt(MIGRATED_FROM, MIGRATED_FROM), MIGRATED_FROM)).toEqual({
       rollout: "stop-required",
-      pending: [STEER, QUEUE, COLUMN],
+      pending: [STEER, QUEUE, COLUMN, WAKE],
     });
   });
 
   it("a file of the released 0.1.3 (108) is stop-required: that build refuses the file once it is migrated", () => {
     expect(standingOf(fileAt(108, 108), 108)).toEqual({
       rollout: "stop-required",
-      pending: [QUEUE, COLUMN],
+      pending: [QUEUE, COLUMN, WAKE],
     });
   });
 
-  it("a stamp a build at the min reader wrote (109) has the column alone, online-safe", () => {
+  it("a stamp a build at the min reader wrote (109) has the online-safe steps alone: the column and the wake demand's", () => {
     expect(SQLITE_MIN_READER_VERSION).toBe(109);
     expect(standingOf(fileAt(109, 109), 109)).toEqual({
       rollout: "online-safe",
-      pending: [COLUMN],
+      pending: [COLUMN, WAKE],
+    });
+  });
+
+  it("a file of the stamp before (110) has the wake demand's step alone, online-safe", () => {
+    expect(standingOf(fileAt(110, 109), 110)).toEqual({
+      rollout: "online-safe",
+      pending: [WAKE],
     });
   });
 

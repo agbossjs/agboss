@@ -39,7 +39,8 @@ also could not see an **idle** old pod, which holds no lease.
   before. The `109 → 110` step ends the migration of every older file the build migrates (`107`, `108`, `109`), and it
   alone is `OnlineSafe`: a file is `online-safe` only when its stamp is at least the min reader it gets, `109`. The files of
   the released 0.1.2 (`107`) and 0.1.3 (`108`) are `stop-required` — those builds refuse any stamp above their own, so
-  neither can be restarted or rolled back to once this build has opened the file. The guarantee starts at `110`.
+  neither can be restarted or rolled back to once this build has opened the file. The guarantee starts at `110`. A second `OnlineSafe` step, stamp `114`,
+  adds what the wake demand reads (#786: a table and a column) and keeps the number.
 - **`liveInstances`** counts every live instance except the migrator itself, not only older builds: a `StopRequired` step
   must not run while any build is live. SQLite is one process's file and reports `0`.
 

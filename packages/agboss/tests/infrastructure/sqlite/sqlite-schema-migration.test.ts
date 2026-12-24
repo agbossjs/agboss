@@ -47,7 +47,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(110);
+    expect(SQLITE_SCHEMA_VERSION).toBe(114);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
