@@ -17,6 +17,7 @@ import { executeClaimed } from "./claimed-child-run.js";
 import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
+import { orReleased } from "../lease-guard.js";
 import { releasedUnlessUsed, requeuedOf } from "./pre-held.js";
 
 /**
@@ -194,7 +195,7 @@ class Workers implements ChildWorkers {
       if (lease === undefined) return;
       const requeued = requeuedOf(current, this.parts.clock.now());
       // the claim moved on since the take (#520): the lease goes back, never held unused
-      if (!(await this.parts.queue.saveIfAbsent(requeued))) {
+      if (!(await orReleased(lease, () => this.parts.queue.saveIfAbsent(requeued)))) {
         await lease.release();
         return;
       }
@@ -205,6 +206,10 @@ class Workers implements ChildWorkers {
       await this.#look(true);
       // #720: kept for this look's own claim only — a child it did not start gets its lease back
       await releasedUnlessUsed(this.#preHeld, key, lease);
+    } catch (error) {
+      // a signal asked for it (#1609): no caller hears a store that fails, the child is left to a later look
+      const text = `the running child ${executionId} could not be reclaimed: ${String(error)}`;
+      this.parts.log.warn("child-queue.failed", text, { executionId, tenantId });
     } finally {
       this.#reclaiming.delete(key);
     }

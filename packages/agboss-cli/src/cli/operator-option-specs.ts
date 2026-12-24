@@ -21,3 +21,23 @@ export const YES: OptionSpec = flag(
 
 /** What every operator command takes beside its own: the application, its profile and where its state is kept. */
 export const OPERATOR_BASE: readonly OptionSpec[] = [APPLICATION, PROFILE, EPHEMERAL];
+
+/** What a command that can go to a remote control plane (#1626) takes beside its own: `--remote` and where its token is. */
+export const REMOTE_OPTIONS: readonly OptionSpec[] = [
+  text(
+    "remote",
+    "<url>",
+    "the control plane of a running instance, instead of this project's application (default: $AGBOSS_REMOTE_URL)",
+  ),
+  text(
+    "token-env",
+    "<VAR>",
+    "the variable that holds the bearer token (default AGBOSS_REMOTE_TOKEN)",
+  ),
+  text("token-file", "<path>", "read the bearer token from a file only its owner may read (0600)"),
+  flag("token-stdin", "read the bearer token from stdin"),
+  flag("allow-insecure-http", "allow plain http to a host that is not this machine"),
+];
+
+/** The base of a command that may go remote: the application's options, and the remote's. */
+export const OPERATOR_REMOTE: readonly OptionSpec[] = [...OPERATOR_BASE, ...REMOTE_OPTIONS];

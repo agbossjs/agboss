@@ -25,6 +25,7 @@ import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } 
 import { executionVersions } from "./versions.js";
 import { failureBeforePauseOf } from "../flow/runtime/run-failure.js";
 import { newPiiKey } from "../pii/tokens.js";
+import { forkRunOf } from "./fork-run.js";
 
 /**
  * Public entry point: validates the input, opens or continues a thread, opens the execution's
@@ -109,6 +110,19 @@ const budgetLeftOf = (meter: { budgetUsd(): number; remainingTokens(): number })
   budgetTokensLeft: meter.remainingTokens(),
 });
 
+/** The state a run starts from: its own values, and a fork's over them (#1621). */
+const initialOf = <TName extends string, TValues extends object>(
+  deps: AgentExecutionDeps<TName>,
+  values: TValues,
+  fork: ReturnType<typeof forkRunOf>,
+) => ({
+  ...values,
+  // no application key: the execution's own, kept in its checkpoint for every instance (#334)
+  piiKey: deps.pii?.isInstanceKey === true ? newPiiKey() : null,
+  startedAt: startedAtOf(deps),
+  ...fork?.initialState(),
+});
+
 async function runOnce<TName extends string>(
   given: unknown,
   deps: AgentExecutionDeps<TName>,
@@ -116,6 +130,7 @@ async function runOnce<TName extends string>(
   opened?: PassBudgets,
 ): Promise<AgentExecutionOutput> {
   const { start, input: payload, threadId: requested } = RunInputSchema.parse(given);
+  const fork = forkRunOf(options.configurable);
   const input = validStartInput(startNamed(deps.graph, start), payload);
   const contexts = options.contexts ?? DEFAULT_CONTEXT_VALUES;
   const { tenantId } = contexts.tenant;
@@ -132,7 +147,7 @@ async function runOnce<TName extends string>(
   const base = turnBaseOf(
     deps,
     { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
-    options,
+    fork === undefined ? options : { ...options, replayOf: fork.sourceExecutionId },
   );
   const writer: RunWriter = { ...options, runId, isNewThread: known === undefined };
   let turnId: string | undefined = options.queuedTurn;
@@ -152,10 +167,7 @@ async function runOnce<TName extends string>(
     const graph = executionGraphOf(deps, { budgets: budgets.meter });
     const memory = { history: read.history, memory: read.memory, usage: [...read.usage] };
     const kept = { budgetUsd, budgets: budgets.records, ...memory, runId };
-    // no application key: the execution's own, kept in its checkpoint for every instance (#334)
-    const piiKey = deps.pii?.isInstanceKey === true ? newPiiKey() : null;
-    const startedAt = startedAtOf(deps);
-    const initial = { start, startInput: input, contexts, piiKey, startedAt, ...kept };
+    const initial = initialOf(deps, { start, startInput: input, contexts, ...kept }, fork);
     const state = await drainRun(await graph.stream(initial, config), record, read.usage, runId);
     const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };

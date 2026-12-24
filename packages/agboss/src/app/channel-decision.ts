@@ -40,7 +40,7 @@ export const channelDecisionOf =
       parts,
       pause,
       request,
-      { id: channel },
+      { actor: { id: channel } },
       PauseResolution.Decided,
     ).catch((error: unknown) => {
       // answered, cancelled or expired meanwhile — another send's decision, or the run's own end
@@ -82,7 +82,7 @@ export type PolledAnswer =
  * Records the answer its channel's `poll()` found (#1492) and moves the tree: `true` when this call recorded it. The store's
  * compare-and-set under the poll's claim decides — of the poll and a webhook's `app.resume` (or an expiry, a cancel) exactly
  * one records; the loser finds the pause closed (or the claim no longer its own) and changes nothing, so no step runs twice.
- * An answer with no actor is no person's: nobody's permit is asked. With an actor (#1520) it is that person's, checked as an
+ * An answer with no actor is no person's: nobody's permit is asked, and it is refused on a pause that names assignees. With an actor (#1520) it is that person's, checked as an
  * `app.resume` is — the target's `permitAnswer` asked before anything is marked or recorded — and kept on the pause's own
  * actor-indexed records only; a refusal (`PauseError.PermissionDenied`, or `UninterpretableReply` for a reply) is thrown.
  */
@@ -104,7 +104,7 @@ export const pollDecisionOf =
       parts,
       pause,
       request,
-      polled.actor,
+      { actor: polled.actor },
       PauseResolution.DecidedOnPoll,
       claimToken,
     ).catch((error: unknown) => {

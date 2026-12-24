@@ -710,7 +710,7 @@ export interface EvalReassign {
 
 // @public
 export interface EvalReassignOptions extends EvalPauseOptions {
-    readonly assignees?: readonly string[];
+    readonly assignees?: readonly PauseAssignee[];
     readonly channel?: Class;
     readonly reason?: string;
     readonly timeout?: Milliseconds | WorkingDuration;

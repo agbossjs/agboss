@@ -9,6 +9,7 @@ import {
   DECIDED_ANSWER,
   expiringPauseOf,
   RECIPIENTS,
+  seenNow,
 } from "./paused-execution-data.js";
 import { kindsOf, noticesOf, peeker } from "./paused-execution-mailboxes.js";
 import {
@@ -38,6 +39,8 @@ export const POLL_ANSWER_CASES: readonly ContractCase<Store>[] = [
         minute(7),
         RECIPIENTS,
         "other",
+        undefined,
+        await seenNow(second, "p1"),
       );
       const resolved = await second.resolveOnPollByTenantIdAndPauseId(
         DEFAULT,
@@ -46,6 +49,8 @@ export const POLL_ANSWER_CASES: readonly ContractCase<Store>[] = [
         minute(7),
         RECIPIENTS,
         "mine",
+        undefined,
+        await seenNow(second, "p1"),
       );
 
       expect(wrong).toBeUndefined();
@@ -86,6 +91,8 @@ export const POLL_ANSWER_CASES: readonly ContractCase<Store>[] = [
         minute(8),
         RECIPIENTS,
         "mine",
+        undefined,
+        await seenNow(second, "p1"),
       );
       await first.cancelByTenantIdAndPauseId(
         DEFAULT,
@@ -101,6 +108,8 @@ export const POLL_ANSWER_CASES: readonly ContractCase<Store>[] = [
         minute(7),
         RECIPIENTS,
         "mine",
+        undefined,
+        await seenNow(second, "p1"),
       );
 
       expect([atDeadline, closed]).toEqual([undefined, undefined]);
@@ -113,6 +122,7 @@ export const POLL_ANSWER_CASES: readonly ContractCase<Store>[] = [
       await polled(first, "p1", 5);
       await claim(first, "p1", 6, 9, "mine");
 
+      const seen = await seenNow(first, "p1");
       const [webhook, poll] = await Promise.all([
         first.resolveByTenantIdAndPauseId(
           DEFAULT,
@@ -128,6 +138,8 @@ export const POLL_ANSWER_CASES: readonly ContractCase<Store>[] = [
           minute(7),
           RECIPIENTS,
           "mine",
+          undefined,
+          seen,
         ),
       ]);
 

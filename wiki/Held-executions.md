@@ -159,26 +159,34 @@ export class OpsAskChannel {
 
 export const holdPolicy: HoldPolicy = {
   [HoldReason.RequiredInputMissing]: {
-    ask: { channel: OpsAskChannel, assignees: ["desk-leads"], timeout: minutes(30) },
+    ask: { channel: OpsAskChannel, assignees: ["U04DESKLEAD"], timeout: minutes(30) },
   },
 };
 ```
 
-- **`ask`** — `true`, `false` or `{ enabled, channel, assignees, timeout }`, merged field by field, the more specific
+- **`ask`** — `true`, `false` or `{ enabled, channel, channelInterpreter, assignees, permitAnswer, timeout }`, merged field by field, the more specific
   level winning (a workflow over its application). `ask: false` is `{ enabled: false }` and turns an inherited ask off; a
   level that names a `channel` turns the ask on at that level (an application's `ask: false` under a workflow's
   `{ channel }` is on). A level that says both `enabled: false` and a `channel` is off — off wins — and the assembly warns
   `[ask.channel-ignored]` (an error under `language: { warnings: error }`). A `channel` is required
   (`[hold-policy.invalid-channel]`): a listed `@Channel({ target: HoldMissingInputTask })`. `timeout` is at least
   `seconds(1)` (`[hold-policy.invalid-duration]`); default `hours(24)`. Off by default. `agboss describe` prints the
-  resolved ask of each workflow that has one (`hold ask: on via ops-ask-channel · assignees desk-leads · timeout 30 min`,
-  or `hold ask: off …`), and `describe --json` carries it as each workflow's `holdAsk`.
+  resolved ask of each workflow that has one (`hold ask: on via ops-ask-channel · assignees U04DESKLEAD · timeout 30 min`,
+  or `hold ask: off …`), and `describe --json` carries it as each workflow's `holdAsk`. `channelInterpreter` is the
+  `@ChannelInterpreter` that reads a reply in a person's own words (below); a class that is none is
+  `[channel-interpreter.not-an-interpreter]`. Only one of the `assignees` may answer: a person by the id the channel verifies, or a
+  member of `{ group }` ([Pauses](Pauses#who-may-answer-a-pause-that-names-assignees-1520)). Leave them out to let anyone on the
+  channel answer; an empty list is `[hold-policy.invalid-assignees]`. `permitAnswer(ctx)`, when given, decides alone who may.
 - **The pause** — before the step runs, so no model was called and no effect happened, **one** durable pause of
   `HoldMissingInputTask` for the visit that names every missing field, in the node's declaration order, recorded under
   the visit's ask key `<step key>:missing-input` before the channel is asked. A takeover, a resume or a lift finds the
   same pause: the channel is never asked twice in one ask. The pause tells ids only — `workflow`, `node`, `fields` (the
   missing field names) and `expected` (each field's `slot`, `dtoName` and the `producers` the analysis expected) — never
-  a value of the run. Only `workflow`, `node` and `fields` are the ask's identity: a re-entry on a build that tells the
+  a value of the run. For the card, each `expected` entry has a `description` (its fields and their prompts) and the ask an
+  `expectedReply`: `a plain value: <whole number>`, `a line: note: <text>` for a value that may be somebody's word, or
+  `a JSON object: {"order": {"orderId": <text>}}`. A card shows them
+  and no Approve or Reject button: neither is an answer to this question.
+  Only `workflow`, `node` and `fields` are the ask's identity: a re-entry on a build that tells the
   rest otherwise — the build that adds the missing producer edge, the obvious fix — still takes the answer. A build
   whose node lacks other fields asks another question (`pause.step-key-mismatch`). The lease is checked right before the
   ask is opened and again right before its channel is asked: a holder past its lease asks nobody. No store schema
@@ -191,6 +199,33 @@ export const holdPolicy: HoldPolicy = {
   (`order.amount: …`, `note: is missing`, `extra: is no missing field of the node`) as `ValidationError.DtoInvalid`, and
   the pause stays pending, so the respondent can try again. The answer is masked by the workflow's PII policies like every
   pause answer, and who gave it is in `ExecutionRecord.pauses`.
+- **A free-text reply** (`app.resume({ pauseId, reply })`, an answer in the card's thread, `ChannelOutcome.replied(…)`) is read
+  without a model first. A JSON object keyed by the missing fields is the answer. When one input is missing and it has
+  exactly one plain field, the whole trimmed text is that field's value or nothing is: `12 items` is no number, `yes` is no flag,
+  `1.000` is neither one nor a thousand, and a value inside a sentence ("do not pay ORD-17") is never picked out of it. The table
+  below says what a bare reply must be; a value that may be somebody's word is answered `note: <text>`. A JSON
+  object with a misspelt or a doubled key is not understood. An interpreter that is out of order is a failure to try again, never
+  "not understood". What neither
+  reads goes to the ask's `channelInterpreter` when it names one: by code, or by a model that is given the missing fields'
+  live DTOs (a list of several classes needs a code one). What nobody can read is `PauseError.UninterpretableReply`, whose
+  `expected` says what to write and whose message never repeats the reply; the pause stays pending, and the channel tells
+  the person `expected`. `PauseError.ChannelInterpreterMissing` never comes from this ask.
+
+  | Field | What a bare reply must be | Else |
+  | --- | --- | --- |
+  | `@Integer`, `@Float`, `@DecimalString` | digits, a sign, one decimal point; not `1.000`, `1,5`, `$5`, `5 USD` | asked again |
+  | `@Bool` | `true` or `false` | asked again |
+  | `@Enum` | one of the choices, letter for letter | asked again |
+  | `@Email`, `@Uuid`, `@PhoneNumber`, `@TimeZone`, `@IsoDate`, `@IsoDateTime`, `@IsoDuration` | the format from its first character to its last | asked again |
+  | `@Url` | `http://` or `https://`, no white space, not ending in `?` or `!` | `field: value` |
+  | `@Text`, `@KeyText` with a `pattern` | one word with a digit in it that the pattern covers whole, however it is anchored (`ORD-17`) | `field: value` |
+  | `@Text`, `@KeyText` without one | never: "wait" is a text | `field: value` |
+  | `@CountryCode`, `@CurrencyCode`, `@MediaType` | never: `NO` is Norway, `ALL` the lek, `n/a` a media type | `field: value` |
+  | a list, a nested DTO, several fields | never | the JSON object |
+
+  A `field: value` reply that names the field in two lines, or repeats the card's `<text>`, asks again. In the JSON object a
+  `@DecimalString` such as `"1.000"` asks again too, at any depth: it says one and one thousand. Write `1` or `1000`.
+
 - **Same visit** — the answered values go into the path scope (producer `ask:agboss-hold-missing-input`, value id
   `ask:agboss-hold-missing-input@<node>:<visit>/<slot>`) for this node and the nodes after it, also where the visit
   writes nothing itself. `Metadata.of(value)` names `HoldMissingInputTask` as what made it, so a value built from it keeps

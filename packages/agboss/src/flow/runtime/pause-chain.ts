@@ -1,3 +1,4 @@
+import { assignmentOf } from "../../channels/pause-assignment.js";
 import type { ChannelSenderSend } from "../../channels/channel-sender.js";
 import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
 import { AGBossError, type MessageErrorOptions } from "../../core/errors.js";
@@ -30,7 +31,7 @@ export const askOfPause = (pause: PauseRecord): ChannelSenderSend => ({
   input: pause.input,
   ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
   ...(pause.expiresAt === undefined ? {} : { expiresAt: copyOf(pause.expiresAt) }),
-  ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+  ...assignmentOf(pause),
   trail: trailOf(pause),
   ...(pause.reassignedFrom === undefined ? {} : { replaces: { pauseId: pause.reassignedFrom } }),
 });

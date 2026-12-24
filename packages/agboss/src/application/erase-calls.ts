@@ -1,8 +1,6 @@
 import { DEFAULT_EXECUTION_ROLE, runsForeground } from "../app/execution-role.js";
 import type { Class } from "../components/injection.js";
-import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
-import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
-import { unwrappedSaverOf } from "../app/compressing-checkpointer.js";
+import { erasureStoresOf } from "./erasure-stores.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ErasureResume } from "../infrastructure/execution-erasure.js";
 import type { EraseCommands } from "../app/erase-types.js";
@@ -34,12 +32,6 @@ export type EraseStores = Pick<
   | "actorKeyring"
 >;
 
-/** The saver the application listed, under the sealing and ordering wrappers the instance reads through. */
-const rawSaverOf = (saver: BaseCheckpointSaver): BaseCheckpointSaver => {
-  const ordered = unwrappedSaverOf(saver);
-  return ordered instanceof OrderedCheckpointSaver ? ordered.saver : ordered;
-};
-
 /** The application's knowledge bases (`@Rag`) with their instances, read when an erasure runs (#1471). */
 export const ragTargetsOf =
   (
@@ -58,23 +50,8 @@ export const ragTargetsOf =
 /** What the engine erases through on an instance: its stores, its lease store the jobs' home, its execution control. */
 const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): EraseSurface => ({
   leases: surface.executionLeases,
-  stores: {
-    records: surface.records,
-    pausedExecutions: surface.pausedExecutions,
-    executionTrees: surface.executionTrees,
-    checkpointer: rawSaverOf(surface.checkpointer),
-    meshRequests: surface.meshRequests,
-    a2aTasks: surface.a2aTasks,
-    a2aFiles: surface.a2aFiles,
-    a2aDirectMessages: surface.a2aDirectMessages,
-    executionHistory: surface.executionHistory,
-    childQueue: surface.childQueue,
-    rootQueue: surface.rootQueue,
-    fencedEffects: surface.fencedEffects,
-    outboundCalls: surface.outboundCalls,
-    executionStreams: surface.executionStreams,
-    auditLog: surface.auditLog,
-  },
+  stores: erasureStoresOf(surface),
+
   control: executionControlOf(app()),
   rags: surface.rags(),
   clock: surface.clock,

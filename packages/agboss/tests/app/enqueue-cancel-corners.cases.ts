@@ -171,10 +171,13 @@ export function enqueueCancelCornerCases(makeTest: () => TestAPI<WorkflowFixture
       const root = await ingress.enqueue(SearchStart, INPUT as never);
       await ingress.resolve(RootExecutionQueueRepository).claimNextQueued();
       const records = ingress.resolve(ExecutionRecordRepository);
-      const byIds = records.byIds.bind(records);
-      vi.spyOn(records, "byIds").mockImplementation(async (ids) =>
-        (await byIds(ids)).map((turn) => ({ ...turn, status: "answered" as never })),
-      );
+      const leases = ingress.resolve(ExecutionLeaseRepository);
+      const found = records.findByTenantIdAndRunId.bind(records);
+      vi.spyOn(records, "findByTenantIdAndRunId").mockImplementation(async (...args) => {
+        const turn = await found(...args);
+        const isAsked = await leases.isCancelRequested(treeOf(root.executionId));
+        return turn === undefined || !isAsked ? turn : { ...turn, status: "answered" as never };
+      });
 
       expect(await ingress.cancel(root.threadId)).toEqual({ cancelled: false });
 

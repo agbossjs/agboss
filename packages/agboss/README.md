@@ -529,6 +529,8 @@ focused; `@agboss/cli` is its dev and CI companion. The list follows the `export
   `@A2AEndpoint`, `a2aHttpListener`)
 - `@agboss/core/eslint` — ESLint plugin (`agboss/no-component-state`, `agboss/no-direct-time`,
   `agboss/no-internal-import`, `agboss/no-process-env`)
+- `@agboss/core/channel-transport` — for channel transport packages only (`@agboss/slack`, …): the pause a message is
+  about, its reference unmasked (`agboss/no-internal-import` refuses it in a project)
 - `@agboss/core/internal` — the CLI's own entry, with no semver promise (`agboss/no-internal-import`
   refuses it in a project)
 

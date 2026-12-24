@@ -22,7 +22,7 @@ export async function isCancelMarked(
 }
 
 /** Whether the mark is on the lease row, a store error rethrown: a lease take never reads it as none (#1238). */
-const isCancelMarkedAtTake = async (
+export const isCancelMarkedAtTake = async (
   leases: ExecutionLeases,
   tree: ExecutionTree,
 ): Promise<boolean> => (await markedInterruptStrictOf(leases, tree)) !== undefined;

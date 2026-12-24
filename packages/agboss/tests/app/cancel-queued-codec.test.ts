@@ -4,7 +4,7 @@
  * decoder for (or that expands past its limit) gives an empty input — a cancel needs none — and any other failure surfaces.
  */
 import { describe, expect, it, vi } from "vitest";
-import { endedRecord } from "../../src/app/cancel-queued.js";
+import { endedRecord } from "../../src/app/cancel-queued-record.js";
 import { queuedTurnOf } from "../../src/app/queued-record.js";
 import { queuedPayloadOf } from "../../src/app/root-queue-payload.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
@@ -14,7 +14,9 @@ import { PayloadCodec } from "../../src/storage/payload-codec.js";
 import { Compression } from "../../src/storage/zlib-codecs.js";
 import { bytes, kilobytes } from "../../src/units/index.js";
 
-vi.mock("../../src/app/queued-record.js", () => ({
+vi.mock("../../src/app/queued-record.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/queued-record.js")>()),
+  ensuredThread: vi.fn(() => Promise.resolve()),
   queuedTurnOf: vi.fn((_deps: unknown, root: { input: unknown }) =>
     Promise.resolve({ runId: "r-1", task: JSON.stringify(root.input) }),
   ),
@@ -39,8 +41,7 @@ const rowOf = (payload: string | null): QueuedRootExecution => ({
 const depsOf = (codec: PayloadCodec | undefined) => {
   const turns = {
     findByTenantIdAndRunId: vi.fn(() => Promise.resolve(undefined)),
-    createThread: vi.fn(() => Promise.resolve("th-1")),
-    appendIfRunAbsent: vi.fn((..._call: unknown[]) => Promise.resolve(undefined)),
+    appendIfRunAbsent: vi.fn((..._call: unknown[]) => Promise.resolve({ isNew: true })),
   };
   return { turns, deps: { turns, config: { name: "wf" }, steering: { seal: undefined, codec } } };
 };
