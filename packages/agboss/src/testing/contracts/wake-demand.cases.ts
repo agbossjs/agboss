@@ -48,7 +48,11 @@ const ROOT_CASES: readonly WakeCase[] = [
     lease: "retired",
   }),
   rests("a held root", HELD_RUNNING),
-  wakes("a root its operator paused at work: a worker writes that it rests", UNLEASED, PAUSED_RUNNING),
+  wakes(
+    "a root its operator paused at work: a worker writes that it rests",
+    UNLEASED,
+    PAUSED_RUNNING,
+  ),
   rests("a root its operator paused at work whose holder is alive", {
     ...PAUSED_RUNNING,
     lease: "held",

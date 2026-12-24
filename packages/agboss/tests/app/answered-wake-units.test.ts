@@ -239,7 +239,9 @@ describe("#1187: the wake of a paused root beside an untaken answer", () => {
     mocks.treeResumeNow.mockResolvedValueOnce(RESUME);
     mocks.closeLeftAnswers.mockReset();
 
-    expect(await wakeAnsweredOf(partsOf().parts)(recordOf(ExecutionRecordStatus.Paused))).toBe(true);
+    expect(await wakeAnsweredOf(partsOf().parts)(recordOf(ExecutionRecordStatus.Paused))).toBe(
+      true,
+    );
     expect(mocks.closeLeftAnswers).not.toHaveBeenCalled();
   });
 
