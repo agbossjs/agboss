@@ -98,11 +98,7 @@ And what no setting can enforce — the assumptions of [Guarantees](Guarantees) 
   already wrote the document or commits first, and the transaction's later write conflicts and runs
   again on a snapshot that holds it; the price is that fenced writes of one tree's `AnyWorker`
   children conflict and retry. An `acquire` that finds no document and inserts the first lease can
-  lose to a cancel's seed (a duplicate key): it takes the seed instead. **Schema version 4**
-  (`execution-cancel-mark`): no collection, no index — run `agboss-mongodb migrate` with no
-  instance of an older version running,
-  then start the version that writes it: an older instance neither writes nor reads the field, so
-  the fence of [ADR-0030](ADR-0030-A-cancel-is-a-fence) holds only then.
+  lose to a cancel's seed (a duplicate key): it takes the seed instead.
 - **The pause store** (#938, contract v2) — a pause change is one compare-and-set on the pause's
   document in a transaction: the deadline (`deadlineAt`, extension) sits in the filter, so of two
   instances exactly one records an expiry or an extension, and the per-recipient notices are
@@ -113,9 +109,7 @@ And what no setting can enforce — the assumptions of [Guarantees](Guarantees) 
   (`previousExpiresAt`), after the caller's `at`, earlier than the new one" — the loser and a write
   after the deadline change nothing. `renewNotice` (#1131) is one conditional update of the
   mailbox (its token, `claimedUntil > at`, never earlier than it was), and the scans for expiries
-  and reminders take a keyset `after` `(at, tenantId, pauseId)`. It is **schema version 3** (`pause-deadlines-and-notices`; the cancel's fence above makes it 4) — stop the
-  old instances, then run `agboss-mongodb migrate`; it backfills the pause channels once, so a pause an
-  older instance writes afterwards has none.
+  and reminders take a keyset `after` `(at, tenantId, pauseId)`.
 - **A write whose outcome is unknown** (#1017) — the driver sends a lost `commitTransaction` and a
   retryable write once more, and the server answers the retry from its transaction number: after one
   reset the real outcome is learned and nothing is unknown. What still fails is read by whitelist:
@@ -163,21 +157,23 @@ And what no setting can enforce — the assumptions of [Guarantees](Guarantees) 
 
 The collections, their indexes and the ledger's pruning mark are a versioned schema, recorded in
 `agboss_schema` and migrated explicitly by `agboss-mongodb migrate` (#891). Each version is one
-migration, applied in order. An upgrade that changes the schema is: stop every instance of the old
-version, run `migrate`, start the new one (#1104, ADR-0034). With migrations pending on an already
+migration, applied in order. An upgrade with a `stop-required` step is: stop every instance of the old
+version, run `migrate`, start the new one (#1104, [ADR-0044](ADR-0044-Expand-contract-online-store-migrations)). With such a step pending on an already
 migrated database, `migrate` refuses while an execution lease is live on the server's clock
 (`MongoLiveLeasesError`, `mongodb.live-leases`: `count`, up to 5 sorted `holders`); `--allow-live-leases`
-(`allowLiveLeases: true`) migrates anyway, and `SchemaSetup.MigrateOnStart` is not guarded. An idle old
+(`allowLiveLeases: true`) migrates anyway. An idle old
 instance holds no lease and is not seen. As a backstop, a channel-filtered page of pauses gives a pause
 with no `channel` its channel from its record before it reads:
 
 
 | Version | Migration | What it adds |
 | --- | --- | --- |
-| 1 | `stores` | every collection with the simple collation, their indexes, the ledger's mark |
-| 2 | `checkpoint_latest_by_step` | the checkpoints' index `latest_by_step` — `{ threadId, namespace, step: -1, checkpointId: -1 }` (#962) |
-| 3 | `pause-deadlines-and-notices` | the pause store's contract v2 (#938): deadlines and notices; backfills the pause channels |
-| 4 | `execution-cancel-mark` | the cancel's mark as the field `cancelRequestedAt` of the tree's lease document (#909, #1117); no collection, no index — it makes an older build refuse the database |
+| 1 | `baseline_0_1_2` | every collection of 0.1.2 with the simple collation, their indexes (the checkpoints' `latest_by_step` among them, #962), the ledger's mark |
+| 2 | `pauses_by_pause_id` | 0.1.3: the index `by_pause_id` of the pauses (#1520); `online-safe` |
+| 3 | `root_execution_queue` | 0.1.4: the durable root queue's collection and indexes (#1614); `stop-required` |
+| 4 | `execution_streams` | 0.1.4: the execution streams' two collections and indexes (#1613); `stop-required` |
+
+A database of 0.1.1 is refused (`MongoSchemaIncompatibleError`): start on an empty one. From 0.1.3 to 0.1.4: [Upgrading to 0.1.4](Upgrading-to-0.1.4).
 
 A database stays at the version of the build that migrated it: run the command of the build you deploy.
 `agboss db status | check | migrate` (#1624) is the same migration from the application's own CLI: the steps pending with their
@@ -196,22 +192,21 @@ read of their thread gives them one.
 
 **The rollout**:
 
-- **Stop, migrate, deploy** ([ADR-0034](ADR-0034-Schema-upgrades-stop-the-old-version-first)): stop every
+- **Stop, migrate, deploy** ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)), for a `stop-required` step: stop every
   instance of the old version, run `agboss-mongodb migrate` (a Kubernetes Job, a pipeline step), start the
-  new version — or `mongodbSchemaSetup: SchemaSetup.MigrateOnStart` for a single instance. This is not a
+  new version — or `MongoDriver({ schemaSetup: SchemaSetup.MigrateOnStart })` for a single instance. This is not a
   rolling upgrade: a Helm `pre-upgrade` or Argo CD `PreSync` Job runs while the old pods serve, so use
   it only for an upgrade that changes no schema ([Deploying on Kubernetes](Deploying-on-Kubernetes#upgrading-across-a-schema-change)).
 - **`migrate` and a start that migrates both refuse over live leases.** `migrate` (and
-  `migrateMongodb`), with migrations pending on an already migrated database, finds the execution
+  `migrateMongodb`), with a `stop-required` step pending on an already migrated database, finds the execution
   leases that are not released, finished or superseded and expire after the **server's** clock, and
   fails with `MongoLiveLeasesError` (`mongodb.live-leases`: the count and up to 5 holders; nothing is
   applied). A start with `SchemaSetup.MigrateOnStart` is held to the same rule (#1260): it waits for the
   leases to lapse — twice the longest lease left, at least a minute and at most ten, polled each second on
   the application's `Clock` — so a stopped single instance's own leases lapse and the start goes on; a
   lease that is still live then (an old pod that keeps renewing) fails the start with the same error. A
-  database that is already current, or was never migrated, is not looked at. `--allow-live-leases` /
-  `allowLiveLeases: true` in the connection's settings / `mongodbAllowLiveLeases: true` in the
-  environment migrates over live leases, for an operator who accepts the risk. An idle old pod holds
+  database that is already current, or was never migrated, is not looked at. `--allow-live-leases`
+  (`allowLiveLeases: true` of `migrateMongodb`) migrates over live leases, for an operator who accepts the risk. An idle old pod holds
   no lease and is not seen.
 - **A new pod on a database that was not migrated does not start**: `MongoSchemaMissingError`,
   which names the command. Nothing is created by a start that checks (`SchemaSetup.Check`, the

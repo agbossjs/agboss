@@ -9,6 +9,17 @@ behaves differently.
 instance, migrate the database, start 0.1.4. This holds for SQLite, PostgreSQL, MySQL and MongoDB
 ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)). There is no way back except a restored backup.
 
+**Warning: the first start of 0.1.4 deletes runs and turns that 0.1.3 left.** It cannot be undone. Two settings decide what stays, so set them
+before that start:
+
+| What is deleted | When | What keeps it |
+| --- | --- | --- |
+| a finished run older than `runTtl`, of a workflow with no `@Memory` | the first retention sweeps | `retention: { runTtl: Ttl.Forever }` on `@Application`, or a duration that is long enough |
+| the older turns of a thread with a `@Memory`, past twice the window its readers see | the next run of that thread | `maxKeptTurns: Ttl.Forever` on the `@Memory` |
+
+The execution history (`retention.executionRecords`) is not touched by either. Details: [`runTtl`](#every-workflow-without-a-memory-needs-runttl),
+[`maxKeptTurns`](#an-active-thread-keeps-a-window-of-turns).
+
 What was removed or renamed has no alias unless this page names one.
 
 | Your application | Read |
@@ -35,9 +46,7 @@ The defects of 0.1.3, each with what to do after the upgrade, are on [Known issu
 - Upgrade `@agboss/core`, `@agboss/cli` and every store and channel package you use to 0.1.4 together.
 - Make the changes of [What you change in your code](#what-you-change-in-your-code) that apply to you. Do it before the
   migration: `agboss db migrate` builds your application, so an application that does not assemble cannot migrate.
-- Decide how long finished runs stay **before the first start**. 0.1.4 removes what is past that time, and the runs and turns
-  that 0.1.3 left count too. See [`runTtl`](#every-workflow-without-a-memory-needs-runttl) and
-  [`maxKeptTurns`](#an-active-thread-keeps-a-window-of-turns).
+- Set `runTtl` and `maxKeptTurns` as you want them (the warning at the top).
 - Run `agboss check` until it passes.
 - If you attest your builds, build and attest again: the manifest names the version of the core.
 - Leave `idempotencySecret` and `piiSecret` as they are. A new `idempotencySecret` goes out later, in two rollouts, once every
@@ -51,34 +60,67 @@ instance hands it over, and 0.1.4 goes on from its last checkpoint, if the new b
 
 #### Finish the calls that left the system
 
-This is for an application with `@DatabaseStorage({ piiSecret })` that uses `Idempotency.sendOnce` or calls an `@A2AAgent`.
+**Who is affected.** An application with `@DatabaseStorage({ piiSecret })` that uses `Idempotency.sendOnce` or calls an `@A2AAgent`. Without a
+`piiSecret` nothing changes: 0.1.4 reads the calls of 0.1.3 and replays them.
 
-0.1.4 seals the stored request, result and error text of such a call. 0.1.3 stored them in clear, and 0.1.4 does not read a
-call in clear when there is a `piiSecret`. An execution that meets such a call is **held** with `checkpoint-unreadable`. Nothing is
-sent twice, but nothing goes on either: there is no key that opens the call, so a lift alone does not help, only `app.stop`.
+0.1.4 seals the stored request, result and error text of such a call. 0.1.3 stored them in clear. The migration does not seal them, and 0.1.4
+does not read a call in clear when there is a `piiSecret`. Two kinds of execution meet such a call:
 
-An execution meets a call of 0.1.3 when
+- **Carried over:** it began on 0.1.3, and its step looks at its call again. The process died during the step, for example, or an undo needs the call.
+- **Same business key:** it begins on 0.1.4 and uses a business key (`key: "order:17"`) that 0.1.3 used, while the old call is kept: until its
+  `ttl` after it ended, and without a limit while it is pending.
 
-- it began on 0.1.3 and has to look at the call again, because the call was still pending or its step runs again;
-- it begins on 0.1.4 and uses a business key that 0.1.3 used, while the old call is within its `ttl`.
+**What to do before the stop.**
 
-So before you stop:
-
-- Wait until no call is pending. This works on 0.1.3 too:
+1. Take the traffic away and leave 0.1.3 running. It finishes the open work by itself, also what a dead process left.
+2. Look for open executions that made a call. This runs on 0.1.3. It needs `retention.executionRecords`:
 
 <!-- snippet-context
-import type { App } from "@agboss/core";
+import { ExecutionHistoryStatus, type App } from "@agboss/core";
 declare const app: App;
 -->
 
 ```ts
-const { calls } = await app.pendingOutboundCallsOf({ tenantId: "acme" });
-for (const call of calls) console.log(call.rootExecutionId, call.name, call.recordedAt);
+const affected: string[] = [];
+let cursor: string | undefined;
+do {
+  const page = await app.listExecutions({
+    status: [ExecutionHistoryStatus.Running, ExecutionHistoryStatus.Paused],
+    ...(cursor === undefined ? {} : { cursor }),
+  });
+  for (const { rootExecutionId, threadId } of page.items) {
+    const calls = await app.outboundCallsOf({ tenantId: "acme", rootExecutionId });
+    if (calls.length > 0) affected.push(threadId);
+  }
+  cursor = page.nextCursor;
+} while (cursor !== undefined);
 ```
 
-- Let the executions that made such calls end.
-- If your business keys repeat, wait for the longest `ttl` of those calls. You can also delete the rows of ended calls. Then the next
-  call with the same business key **is sent again**, so do it only where that does no harm.
+   With a `tenantContext`, give `listExecutions` the tenant too, and repeat it for each tenant. Without `retention.executionRecords` there is no list
+   of open executions; `app.pendingOutboundCallsOf({ tenantId })` still lists the calls without an outcome.
+3. Let these executions end: answer their pauses, or end them with `app.cancel` or `app.stop`. Repeat step 2 until the list is empty. A paused execution on
+   the list is a risk only when its step or an undo needs the call again; you may decide to take it over.
+4. If your business keys repeat, find out how long the old calls are kept. 0.1.3 has no command for it, so ask the database (on SQLite the table is
+   `outbound_calls`, on MongoDB the collection `agboss_outbound_calls`):
+
+```sql
+SELECT status, COUNT(*), MAX(expires_at) FROM agboss_outbound_calls WHERE business_key IS NOT NULL GROUP BY status;
+```
+
+   (`expires_at` is in milliseconds since 1970 on SQLite and MySQL.) Wait until that time, or accept that executions with those keys are held. You can also delete rows with the status `completed`. Then the next
+   call with that key **is sent again**: do it only for keys that never come again, or where a repeat does no harm.
+
+**What you see if you did not.** The execution is held: `status: "paused"`, `isHeld: true`, `holdReason: "checkpoint-unreadable"`. The log has `execution.held`,
+`app.listHeld` and `agboss holds list` show it, and `app.outboundCallsOf` shows the call with `unreadable: true`. **Nothing is sent twice**, nothing is undone,
+and no `.onError` runs.
+
+**How it ends.** Not by a lift: there is no key that opens the call, so the execution is held again at the next sweep. The advice in the log to restore the
+PII secret does not help here either.
+
+1. Look in the other system whether the call took effect. Its `idempotencyKey` is in the listed call.
+2. End the execution with `app.stop(threadId)`. Its steps are not undone, so undo by hand what must be undone.
+3. A new execution with the same business key is held too, as long as the old row is there. Delete that row when you know that the call may be sent again,
+   or start the new execution with another key.
 
 #### Answer the open pauses, where you can
 
@@ -153,7 +195,10 @@ Without a migration a start on PostgreSQL, MySQL or MongoDB is refused.
 
 ### 5. Start 0.1.4
 
-Start your instances, then look at three things:
+Start your instances. The first start warns once for each workflow, `config "…" changed without a version bump`, also when you changed nothing: 0.1.4
+computes that hash in another way. The executions of 0.1.3 go on all the same.
+
+Then look at three things:
 
 1. `agboss db check` lists the open pauses that name persons, 100 at most. Reassign each one that names a chat, a channel or a team
    ([how](#only-an-assignee-answers)).
@@ -253,7 +298,8 @@ A `switch` that covers every value of one of these no longer compiles, or falls 
 | `ExecutionErrorKind` | `UnknownExecution`, `RoleForbidden` |
 | `StepErrorKind` | `TranscriptionIncomplete` |
 | `ConfigErrorKind` | `CredentialsUnavailable` |
-| `HoldReason` | `AnswerNotTaken` |
+| `HoldReason` | `AnswerNotTaken`, `Unrecognised` |
+| `PauseErrorKind` | `OwnExecution` |
 | `CostSource` | `Estimated`: the provider billed a call and reported no usage |
 | `ThreadStatus`, `StatusTrigger` | `Queued`, `Enqueue` |
 
@@ -414,6 +460,8 @@ Nothing here breaks your build. Read it before somebody asks why.
   ([Held executions](Held-executions)).
 - A step that failed just before an `Immediate` pause is not run again after `app.unpause`. The execution ends as `failed` (#1700).
 
+- A step that calls `app.unpause` for its own execution gets `PauseError.OwnExecution`. Lift the pause from outside (#1857).
+
 **Calls to other systems**
 
 - An A2A agent that answers a send with a 4xx may have done the work. The call is now "outcome unknown" and is not sent again blindly; a foreign
@@ -473,6 +521,7 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | `PausedExecutionRepository` | `resolveByTenantIdAndPauseId(…)` | keeps `assigneeGroups` and `assigneeOrgId` as it keeps `assignees`, and compares `seen` |
 | `PausePollRepository` | `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` | `seen` is required: an answer does not count when the pause was given to somebody else meanwhile |
 | `BuildStore` | `forgetExecutionBuilds(trees)` | removes the build identity of ended trees |
+| | `ensureSnapshot` | saves a snapshot that is absent, and waits for a sweep that is under way |
 | | `sweepSnapshots` | keeps the snapshots that queued and running rows of the root and child queues name |
 | | `heartbeatBuild` with `isWorker` | an instance with `isWorker: false` keeps its snapshot alive and is not in `liveBuilds` |
 
@@ -497,6 +546,7 @@ A store that loses a group or an organisation on one of its writes lets anybody 
   been applied ([Your own store](Your-own-store#every-call-is-bounded-928)).
 - **A change of the secret.** Look a business key up under both digests, and lock both in one order before you write.
 - **Order by number.** Pages of calls and pauses are ordered by the numeric id, not by its text.
+- **An unknown hold is a hold.** Read the stored word with `holdReasonOfWord`, and list `HoldReason.Unrecognised` as every word outside `KNOWN_HOLD_WORDS`.
 - **Migrations.** A step is `online-safe` or `stop-required`. A `stop-required` step has its own version as `minReaderVersion`; anything else is refused with
   `ConfigError.Option`. Implement `inspectSchema`, or `agboss db status` cannot read your store.
 

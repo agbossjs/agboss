@@ -59,7 +59,8 @@ wrote none, so a file without it is a 0.1.0 file). The first process of a newer 
 stamps it; a build older than the stamp refuses the file at open (`StoreError.SchemaTooNew`,
 `store.schema-too-new`) before it writes a row. The published 0.1.0 never reads the stamp and cannot
 be refused, so the sequence is the same as for the other stores: **stop every process of the old
-version, then start the new one** ([ADR-0034](ADR-0034-Schema-upgrades-stop-the-old-version-first)). A
+version, then start the new one** ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations): a step that
+is `online-safe` needs no stop). A
 0.1.0 process left running writes pauses without a channel (a page filtered by channel still finds
 them, and the column is filled at the next open) and does not take part in the cancel's fence.
 
@@ -286,8 +287,8 @@ reconciled after its pod froze mid-charge. The semantics are the SQLite stores' 
 contracts; each store's locking is in its doc comment, and a lease's expiry is decided by the
 database's `clock_timestamp()`. The three fencing stores declare one backend, `"postgres"`. The
 schema is migrated explicitly by versioned files: `agboss-postgres migrate` as a Kubernetes Job once
-the old instances are stopped (**stop → migrate → deploy**, no rolling upgrade across a schema change —
-[ADR-0034](ADR-0034-Schema-upgrades-stop-the-old-version-first)), or the driver's `SchemaSetup.MigrateOnStart` for one
+the old instances are stopped (**stop → migrate → deploy**, no rolling upgrade across a `stop-required` step —
+[ADR-0044](ADR-0044-Expand-contract-online-store-migrations)), or the driver's `SchemaSetup.MigrateOnStart` for one
 instance (it refuses to start over a live lease: `StoreError.LiveLeases`, which `@agboss/postgres` throws as `PostgresLiveLeasesError`). Installing, wiring, migrations,
 connection limits and what the guarantees assume of the database: [Running-on-PostgreSQL](Running-on-PostgreSQL).
 
