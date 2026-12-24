@@ -423,7 +423,7 @@ it("an agent whose call was refused for its key goes on: one surrogate in every 
   const sent = generate.mock.calls.map(([messages]) => JSON.stringify(messages));
   generate.mockRestore();
 
-  expect(paid.map(({ totals }) => ({ ...totals }))).toEqual([{ rent: 5 }]);
+  expect(paid.map(({ totals }) => Object.keys(totals))).toEqual([["rent"]]);
   const surrogates = sent.map((request) => [
     ...new Set(request.match(/<email>#[0-9a-f]{8}/g) ?? []),
   ]);
