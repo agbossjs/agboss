@@ -128,8 +128,8 @@ async function queuedRowOf(
 
 /**
  * The id claimed for a root that was not queued is closed (#1689): nothing runs under it, so its fence row goes with the next sweep
- * past the horizon instead of staying for good. Never after a save whose outcome is unknown: that root may be there. Best effort —
- * a row that stays is harmless.
+ * past the horizon instead of staying for good. Never after a save that failed, however it failed: a store may report a lost answer as a plain error, and that
+ * root may be there. Best effort — a row that stays is harmless.
  */
 export const closedUnused = (
   parts: EnqueueParts,

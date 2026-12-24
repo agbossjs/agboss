@@ -211,9 +211,9 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
       await leases.release(lease);
       expect(await collectedTreesOf(ingress)).toEqual([root.executionId]);
       const queue = ingress.resolve(RootExecutionQueueRepository);
-      const ends = vi.spyOn(
+      const claims = vi.spyOn(
         Object.getPrototypeOf(queue) as RootExecutionQueueRepository,
-        "completeIfClaimed",
+        "claimNextQueued",
       );
 
       await worker.ready();
@@ -223,7 +223,12 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
         async () => (await queue.findByTenantIdAndExecutionId("default", root.executionId))?.status,
       ).toBe("failed");
       await clock.advance(seconds(61));
-      expect(ends).toHaveBeenCalledTimes(1);
+      const ofRoot = claims.mock.settledResults.filter(
+        ({ value }) =>
+          (value as { readonly executionId?: string } | undefined)?.executionId ===
+          root.executionId,
+      );
+      expect(ofRoot).toHaveLength(1);
       expect(seen.actions).toHaveLength(0);
     },
   );

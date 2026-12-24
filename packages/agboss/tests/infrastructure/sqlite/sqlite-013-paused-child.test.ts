@@ -76,7 +76,9 @@ const endedTreesOver = (leases: SqliteExecutionLeaseRepository, clock: VirtualCl
       },
       executionLeases: leases,
       clock,
-      ...{ checkpointer: {}, rootQueue: {}, a2aFiles: {}, a2aTasks: {} },
+      // no root of these trees waits in the queue
+      rootQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+      ...{ checkpointer: {}, a2aFiles: {}, a2aTasks: {} },
     }),
     asFixture<AssembledApplication>({
       ...{ workflows: [], endpoints: [], componentOptions: new Map() },

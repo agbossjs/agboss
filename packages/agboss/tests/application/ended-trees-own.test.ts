@@ -48,7 +48,9 @@ function applicationOver(
   const { endedTrees } = retentionSourcesOf(
     asFixture<Infrastructure>({
       ...{ records, executionLeases: leases, clock, checkpointer: {} },
-      ...{ rootQueue: {}, a2aFiles: {}, a2aTasks: {} },
+      // no root of these trees waits in the queue
+      rootQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+      ...{ a2aFiles: {}, a2aTasks: {} },
     }),
     asFixture<AssembledApplication>({
       ...{ name, workflows: [], endpoints: [], componentOptions: new Map() },

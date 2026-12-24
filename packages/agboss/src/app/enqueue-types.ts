@@ -81,9 +81,10 @@ export interface EnqueueCommands<TApp> {
    * saved (its thread's write, a lost answer) leaves a root that runs. Retry under the same key until the call is answered — it
    * answers that root, never a second one — or cancel it by the `threadId` the call named. `ExecutionError.ThreadOwnerMismatch`
    * is final: that root never runs, and its key is free for a retry on another thread. Without a key a rejection means that
-   * nothing runs, with one exception: `StoreError.OutcomeUnknown` and `StoreError.CallTimeout`. The root is then marked
-   * cancelled, but one whose save lands late and that a worker starts before the mark is written runs beside your retry: use a
-   * key where a second run costs.
+   * nothing runs, with two exceptions. `StoreError.OutcomeUnknown` and `StoreError.CallTimeout`: the root is marked
+   * cancelled unless it was accepted (`details.wasAccepted`), but one whose save lands late and that a worker starts before the
+   * mark is written runs beside your retry: use a key where a second run costs. `ExecutionError.AlreadyTerminal` with
+   * `details.wasAccepted`, with a key or without: this call stood still for so long that its root was accepted, may have run and is no longer kept. Do not repeat it: that would be a second execution.
    */
   enqueue<TStart extends Class>(
     start: TStart,

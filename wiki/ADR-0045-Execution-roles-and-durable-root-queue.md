@@ -83,7 +83,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    the fence row's lock for their transaction (ADR-0037), whoever writes them: nothing of an erased root comes back. They refuse a
    tree that ended and was collected the same way (#1689). An `enqueue` that stood still past the whole horizon after its row was
    saved, while its root ran, does not call that erased: it rejects with `ExecutionError.AlreadyTerminal`, which says that the root
-   was accepted, has ended and is no longer kept, and that a repeat would be a second execution (`details.wasAccepted`). A retry
+   was accepted, has ended and is no longer kept, and that a repeat would be a second execution (`details.wasAccepted`). When the look at
+   the tree fails, or finds no mark any more, the answer is `StoreError.OutcomeUnknown`, with the same warning. A retry
    under its business key is answered the root as long as the queue keeps the row.
 
    The sweep that ends a tree for good asks the queue first when the tree has no record: a `Queued` or `Running` row is a live root,
@@ -91,10 +92,12 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    then a close, not one transaction: the lease store closes the tree only while its lease is as it was looked at, so a worker that
    took the root meanwhile keeps it. What remains is a save that lands between the look and the close, for a tree whose lease was
    released longer ago than the horizon: no worker can run that root. The first one that claims the row ends it `failed`, and its
-   business key stays used, since nothing says that the root never ran.
+   business key stays used, since nothing says that the root never ran: `failed` on such a row does not mean that nothing ran. The same
+   end meets a row whose worker died after its root was answered, if nobody claimed the row again for the whole horizon.
 
    An `enqueue` refused before its row is saved closes the id it claimed (`closeUnusedExecutionId`), so the id's fence row goes with
-   a later sweep. One refused because the outcome of the save is unknown does not: that root may be there.
+   a later sweep. One refused because the save failed does not, however it failed: a store may report a lost answer as
+   a plain error, and that root may be there. Its fence row stays.
 
 6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
    data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array

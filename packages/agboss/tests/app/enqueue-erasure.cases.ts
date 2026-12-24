@@ -301,32 +301,43 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
     },
   );
 
-  for (const [what, method, options] of [
-    ["its record", "appendIfRunAbsent", {}],
-    ["the thread of a business key", "createThread", { idempotencyKey: "order:late" }],
+  for (const [what, freeze, options] of [
+    ["its record", frozenRecord, {}],
+    ["the thread of a business key", frozenThread, { idempotencyKey: "order:late" }],
   ] as const)
     makeTest()(
       `#1689: an enqueue that stood still before ${what} until its root ran and was collected: told that the root was accepted and has ended, not that it was erased`,
       async ({ apps, mockModel }) => {
         mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
-        const { ingress, worker } = instancesOf({ apps });
+        const { ingress, api, worker } = instancesOf({ apps });
+        // the roles go to the instances in the order they are built: the worker is the third
         await ingress.ready();
+        await api.ready();
         const records = ingress.resolve(ExecutionRecordRepository);
-        const real = (records[method] as (...args: unknown[]) => Promise<never>).bind(records);
-        vi.spyOn(records, method).mockImplementationOnce(async (...args: unknown[]) => {
-          await worker.ready();
-          await poll(() => seen.actions.length).toBe(1);
-          await poll(async () => (await collectedTreesOf(worker)).length).toBe(1);
-          return real(...args);
+        const prototype = Object.getPrototypeOf(records) as ExecutionRecordRepository;
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
         });
-
-        const refusal: unknown = await ingress
+        let isFrozen = false;
+        freeze(prototype, () => {
+          isFrozen = true;
+          return gate;
+        });
+        const enqueued = ingress
           .enqueue(SearchStart, INPUT as never, { ...options, threadId: "t-frozen" })
           .catch((error: unknown) => error);
+        await poll(() => isFrozen).toBe(true);
+        // the worker runs beside the call that stands still: it writes the thread and the record itself
+        await worker.ready();
+        await poll(() => seen.actions.length).toBe(1);
+        await poll(async () => (await collectedTreesOf(worker)).length).toBe(1);
+        release();
 
+        const refusal: unknown = await enqueued;
         expect(refusal).toBeInstanceOf(ExecutionError.AlreadyTerminal);
         expect((refusal as Error).message).toContain("was accepted and its execution has ended");
-        expect((refusal as Error).message).toContain("would be a second execution");
+        expect((refusal as Error).message).toContain("could be a second execution");
         expect(refusal).toMatchObject({ details: { wasAccepted: true, threadId: "t-frozen" } });
         expect(seen.actions).toHaveLength(1);
       },
