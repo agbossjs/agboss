@@ -1,0 +1,268 @@
+import { beforeEach, describe, expect, vi } from "vitest";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
+import { ExecutionStatus } from "../../src/index.js";
+import { callTool, replyWith, testWith, type TestApp } from "../../src/testing/index.js";
+import { seconds } from "../../src/units/index.js";
+import { answerOf, execute } from "../helpers/flow.js";
+import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
+import {
+  AnotherTreeApplication,
+  SqliteAnotherTreeApplication,
+} from "./fixtures/another-tree-call.workflow.js";
+import { OwnTreeStart, ownTreeSeen } from "./fixtures/own-tree-call.workflow.js";
+import {
+  Charge,
+  Clerk,
+  ReceiptDto,
+  resetSeen,
+  seen,
+  Start,
+} from "./fixtures/run-context.workflow.js";
+
+/**
+ * #1894: a step calls the application about ANOTHER execution. The call does what it does from outside every step: the
+ * pass it starts takes nothing over from the step that asks, and the asking execution goes on.
+ */
+sqliteFilePerTest();
+beforeEach(() => {
+  ownTreeSeen.steps.length = 0;
+  ownTreeSeen.call = () => Promise.resolve();
+  resetSeen();
+});
+
+/** What a call answered: its result's status, or the code it was refused with. */
+const toldBy = (call: Promise<unknown>): Promise<unknown> =>
+  call.then(
+    (output) => (output as { readonly status?: unknown } | undefined)?.status ?? output,
+    (error: unknown) => (error as { readonly code?: unknown }).code ?? String(error),
+  );
+
+/** The next calling step runs `call`, once. */
+function nextStepCalls(call: (threadId: string) => Promise<unknown>): void {
+  ownTreeSeen.call = (threadId) => {
+    ownTreeSeen.call = () => Promise.resolve();
+    return call(threadId);
+  };
+}
+
+const booking = (app: TestApp, seat: string) =>
+  execute(app, OwnTreeStart, { seat }, { threadId: `thread-${seat}` });
+
+/** The booking of seat X, paused behind its calling step. */
+async function pausedBooking(app: TestApp): Promise<void> {
+  nextStepCalls((threadId) => app.pause(threadId));
+  expect((await booking(app, "X")).status).toBe(ExecutionStatus.Paused);
+}
+
+/** The booking of seat Y, whose step makes `call`: what the call answered, and how the booking ended. */
+async function askedByY(app: TestApp, call: () => Promise<unknown>) {
+  let answer: unknown = "not asked";
+  nextStepCalls(async () => {
+    answer = await toldBy(call());
+  });
+  const { status } = await booking(app, "Y");
+  return { answer, status };
+}
+
+for (const [store, application] of [
+  ["in memory", AnotherTreeApplication],
+  ["on SQLite", SqliteAnotherTreeApplication],
+] as const) {
+  const test = testWith(application);
+
+  describe(`#1894: a step calls the application about another execution, ${store}`, () => {
+    test("an unpause finishes the other execution, and nothing is undone", async ({ app }) => {
+      await pausedBooking(app);
+
+      const { answer, status } = await askedByY(app, () => app.unpause("thread-X"));
+
+      expect(answer).toBe(ExecutionStatus.Finished);
+      expect(status).toBe(ExecutionStatus.Finished);
+      expect(ownTreeSeen.steps.filter((step) => step.startsWith("sent"))).toEqual([
+        "sent X",
+        "sent Y",
+      ]);
+      expect(ownTreeSeen.steps).not.toContain("released X");
+      expect(ownTreeSeen.steps).not.toContain("released Y");
+    });
+
+    test("an approval lets the other execution charge once and finish", async ({
+      app,
+      mockModel,
+    }) => {
+      mockModel(Clerk).thenReturn(
+        callTool(Charge, { text: "10 USD" }),
+        replyWith(ReceiptDto, { text: "Charged." }),
+      );
+      const waiting = await execute(app, Start, { text: "charge" }, { threadId: "thread-X" });
+      expect(waiting.status).toBe(ExecutionStatus.Paused);
+
+      const { answer, status } = await askedByY(app, () =>
+        app.resume(answerOf(waiting, { approved: true })),
+      );
+
+      expect(answer).toBe(ExecutionStatus.Finished);
+      expect(status).toBe(ExecutionStatus.Finished);
+      expect(seen.charges.map((charge) => charge.threadId)).toEqual(["thread-X"]);
+      expect(seen.payments.map((payment) => payment.threadId)).toEqual(["thread-X"]);
+    });
+
+    test("a new execution runs to its end on its own", async ({ app }) => {
+      const { answer, status } = await askedByY(app, () => booking(app, "X"));
+
+      expect(answer).toBe(ExecutionStatus.Finished);
+      expect(status).toBe(ExecutionStatus.Finished);
+      expect(ownTreeSeen.steps.filter((step) => step.startsWith("sent"))).toEqual([
+        "sent X",
+        "sent Y",
+      ]);
+    });
+
+    test("a cancel undoes the other execution once, and only that one", async ({ app }) => {
+      await pausedBooking(app);
+
+      const { answer, status } = await askedByY(app, () => app.cancel("thread-X"));
+
+      expect(answer).toEqual({ cancelled: true });
+      expect(status).toBe(ExecutionStatus.Finished);
+      expect(ownTreeSeen.steps.filter((step) => step.startsWith("released"))).toEqual([
+        "released X",
+      ]);
+    });
+
+    test("a directive that also lifts the pause finishes the other execution", async ({ app }) => {
+      await pausedBooking(app);
+
+      const { status } = await askedByY(app, () =>
+        app.steer("thread-X", { actor: { id: "op-1" }, instruction: "go on", unpause: true }),
+      );
+
+      expect(status).toBe(ExecutionStatus.Finished);
+      expect(ownTreeSeen.steps).toContain("sent X");
+      expect(ownTreeSeen.steps).not.toContain("released X");
+    });
+
+    for (const place of ["outside every step", "inside a step"])
+      test(`an enqueued execution runs to its end, asked for ${place}`, async ({ app, clock }) => {
+        const enqueue = () =>
+          app.enqueue(OwnTreeStart, { seat: "X" } as never, { threadId: "thread-X" });
+
+        if (place === "inside a step")
+          expect((await askedByY(app, enqueue)).status).toBe(ExecutionStatus.Finished);
+        else await enqueue();
+
+        await vi.waitFor(async () => {
+          await clock.advance(seconds(5));
+          expect((await app.getStatusHistory("thread-X")).at(-1)?.toStatus).toBe(
+            ExecutionStatus.Finished,
+          );
+        }, 8000);
+        expect(ownTreeSeen.steps.filter((step) => step === "sent X")).toHaveLength(1);
+      });
+
+    test("a dry run of a new execution keeps nothing of it", async ({ app }) => {
+      let result: unknown;
+      const { status } = await askedByY(app, async () => {
+        const dry = { threadId: "thread-X" };
+        result = await app.simulate(OwnTreeStart, { seat: "X" } as never, dry);
+      });
+
+      expect(result).toMatchObject({ status: "finished", simulation: { dryRun: true } });
+      expect(status).toBe(ExecutionStatus.Finished);
+      expect(await toldBy(app.getStatusHistory("thread-X"))).toEqual([]);
+      expect(await toldBy(app.getStatusHistory("thread-Y"))).not.toEqual([]);
+    });
+
+    test("a fork of an ended execution is a dry run, the calling one goes on", async ({ app }) => {
+      const { executionId } = await booking(app, "X");
+      let result: unknown;
+
+      const { status } = await askedByY(app, async () => {
+        result = await app.fork({ executionId, fromStep: "send-ticket-action" });
+      });
+
+      expect(result).toMatchObject({ status: "finished", simulation: { dryRun: true } });
+      expect(status).toBe(ExecutionStatus.Finished);
+    });
+
+    test("a new execution asked for inside a dry run is a dry run too", async ({ app }) => {
+      let answer: unknown;
+      nextStepCalls(async () => {
+        answer = await toldBy(booking(app, "X"));
+      });
+
+      await app.simulate(OwnTreeStart, { seat: "Y" } as never, { threadId: "thread-Y" });
+
+      expect(answer).toBe(ExecutionStatus.Finished);
+      expect(await toldBy(app.getStatusHistory("thread-X"))).toEqual([]);
+    });
+
+    test("an erasure of an owner ends and undoes that owner's execution alone", async ({ app }) => {
+      const owned = { threadId: "thread-X", ownerId: "ann" };
+      nextStepCalls((threadId) => app.pause(threadId, { ownerId: "ann" }));
+      const paused = await execute(app, OwnTreeStart, { seat: "X" }, owned);
+      expect(paused.status).toBe(ExecutionStatus.Paused);
+
+      const { status } = await askedByY(app, () => app.eraseData({ ownerId: "ann" }));
+
+      expect(status).toBe(ExecutionStatus.Finished);
+      expect(ownTreeSeen.steps.filter((step) => step.startsWith("released"))).toEqual([
+        "released X",
+      ]);
+    });
+
+    test("a stop of the asking execution does not reach the one it asked for", async ({ app }) => {
+      let answer: unknown;
+      nextStepCalls(async (threadId) => {
+        nextStepCalls(() => app.stop(threadId));
+        answer = await toldBy(booking(app, "X"));
+      });
+
+      const output = await booking(app, "Y");
+
+      expect(answer).toBe(ExecutionStatus.Finished);
+      expect(output.status).toBe(ExecutionStatus.Stopped);
+      expect(ownTreeSeen.steps).toContain("sent X");
+      expect(ownTreeSeen.steps).not.toContain("sent Y");
+    });
+
+    test("a step of an execution it waits for cannot lift its pause", async ({ app }) => {
+      let refusal: unknown;
+      nextStepCalls(async (threadId) => {
+        nextStepCalls(async () => {
+          refusal = await toldBy(app.unpause(threadId));
+        });
+        await app.pause(threadId);
+        await booking(app, "B");
+      });
+
+      const output = await booking(app, "A");
+
+      expect(refusal).toBe("pause.own-execution");
+      expect(output.status).toBe(ExecutionStatus.Paused);
+      expect(ownTreeSeen.steps).toContain("sent B");
+      expect((await app.unpause("thread-A")).status).toBe(ExecutionStatus.Finished);
+      expect(ownTreeSeen.steps).not.toContain("released A");
+    });
+
+    for (const mode of [InterruptMode.AfterStep, InterruptMode.Immediate])
+      test(`work an ended step left lifts the pause (${mode}) of its own execution`, async ({
+        app,
+      }) => {
+        let isParked: () => void = () => undefined;
+        const parked = new Promise<void>((resolve) => (isParked = resolve));
+        let late: Promise<unknown> = Promise.resolve("not asked");
+        nextStepCalls(async (threadId) => {
+          late = parked.then(() => toldBy(app.unpause(threadId)));
+          await app.pause(threadId, { mode });
+        });
+        expect((await booking(app, "X")).status).toBe(ExecutionStatus.Paused);
+
+        isParked();
+
+        expect(await late).toBe(ExecutionStatus.Finished);
+        expect(ownTreeSeen.steps.filter((step) => step === "sent X")).toHaveLength(1);
+        expect(ownTreeSeen.steps).not.toContain("released X");
+      });
+  });
+}

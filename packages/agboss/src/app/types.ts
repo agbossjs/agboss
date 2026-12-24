@@ -363,7 +363,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * again — taking at once what was decided or expired while frozen. Waits for a pause that is still
    * parking. A thread not frozen from outside → `PauseError.NotPaused`; one that ended →
    * `ExecutionError.AlreadyTerminal`. A step cannot lift the pause of the execution it runs in, nor a step of its
-   * children → `PauseError.OwnExecution`, nothing changed: call it from outside (#1857). `app.stop`, `app.cancel` and
+   * children or of an execution it waits for → `PauseError.OwnExecution`, nothing changed: call it from outside (#1857). `app.stop`, `app.cancel` and
    * `app.pause` do work from a step of the same execution.
    */
   unpause(
