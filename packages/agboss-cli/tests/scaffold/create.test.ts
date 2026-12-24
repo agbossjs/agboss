@@ -72,9 +72,10 @@ describe("#268 AC8: agboss create", () => {
         ".agents/skills/agboss/references/12-end-to-end-recipes.md",
       ]),
     );
+    // every file of the skill but SKILL.md is a reference
     expect(
       paths.filter((path) => path.startsWith(".agents/skills/agboss/references/")),
-    ).toHaveLength(13);
+    ).toHaveLength(agbossFiles().length - 1);
     expect(content("CLAUDE.md")).toBe("@AGENTS.md\n");
     expect(content("AGENTS.md")).toContain("# Desk — instructions for coding agents");
     expect(content("AGENTS.md")).toContain("application (`src/desk.application.ts`)");
