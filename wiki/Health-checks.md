@@ -182,14 +182,28 @@ adapter as `(request: Request) => Promise<Response>` for a runtime that speaks t
 "stopping"` at once (no store is asked), the connections stay open for `preStopDrainDelay` (the balancer is
 still taking the pod out), then the server stops listening and closes its idle connections, the last answer of every other
 connection says `Connection: close`, the requests in flight and every mount's `settled()` are awaited — an answer until its last byte has left,
-however slowly the client reads —, then the connections left — a client that connected and sent nothing, and at the deadline an SSE stream, a blocking
+however slowly the client reads —, then the connections left — a client that connected and sent nothing, and at the deadline a stream of your own, a blocking
 call, a client that does not read — are closed, and last `app.close(options)` runs. A webhook's background dispatch (Slack's `ackWithin`) is
 finished before the stores close. A second signal does not kill the process in the middle of it: it cuts the wait
 and has `app.close` interrupt the running steps at once, as `createApp({ handleSignals: true })` does. The process is kept alive until all of it is done.
 
 **The exit code** of a stop by a signal is `0` when everything ended by itself or a second signal cut the wait, and `1` when `drainTimeout` passed with work left
-(a warning `http.drain-cut-short`; `app.close` ran all the same) or `app.close` failed (an error `http.close-failed`). An SSE stream that is open at every
-rollout therefore ends in `1`: end it in its handler's own time, or do not judge a rollout by that code.
+(a warning `http.drain-cut-short`; `app.close` ran all the same) or `app.close` failed (an error `http.close-failed`). The framework's own streams below never cause it. A stream your handler
+writes itself does: end it in the handler's own time.
+
+**Resumable streams.** `writeExecutionSse`, `executionSseResponse` and the streaming methods of an `@A2AEndpoint` do not hold a
+stop. Once `preStopDrainDelay` has passed and the server no longer listens, each is ended whole with `retry: 1000` as its last
+frame (a client that has not taken it within one second is cut). The execution is not touched, and the client goes on from its last event:
+an `EventSource` by itself with `Last-Event-ID`, an A2A client with `SubscribeToTask`.
+
+- **With several instances** a client that reconnects at once cannot meet the stopping one: that one refuses connections. The
+  balancer must have taken it out by then, so set `preStopDrainDelay` (or a `preStop` hook) to the time that takes.
+- **With one instance** nobody serves the stream until the next process is ready. A refused connection is tried again by an
+  `EventSource`, every second. An error answer of a proxy (`502`, `503`) is not: the `EventSource` closes for good, so the page
+  opens a new one with its last event id (your route passes it as `afterSequence`). No event is lost in between: they are in the store. Two
+  instances, or a rollout that starts the new one first, avoid the gap.
+- **On a server of your own** `handler.drain()` ends them after `preStopDrainDelay`. A stream asked for after that is opened and ended
+  with the hint, so stop listening first.
 
 All of the HTTP part, `preStopDrainDelay` included, takes at most `drainTimeout` (default `seconds(10)`), and
 `app.close` then has the whole of its own `shutdownTimeout` (default `seconds(25)`). So the platform's grace
