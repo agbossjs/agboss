@@ -25,9 +25,19 @@ export interface Settled {
   readonly rest: string;
 }
 
-/** The places after a whitespace up to `limit`, latest first. */
+/**
+ * Places after a whitespace up to `limit`, latest first, each looked for twice as far back as the last: every place costs two masks
+ * of the text, and a value may have hundreds of whitespaces in it (`"password"   :   "…"`).
+ */
 function* spacesUpTo(text: string, limit: number): Generator<number> {
-  for (let at = limit; at >= 1; at -= 1) if (/\s/u.test(text.charAt(at - 1))) yield at;
+  let last = Infinity;
+  for (let back = 0; back < limit; back = back === 0 ? 1 : 2 * back) {
+    let at = Math.min(limit - back, last - 1);
+    while (at >= 1 && !/\s/u.test(text.charAt(at - 1))) at -= 1;
+    if (at < 1) return;
+    last = at;
+    yield at;
+  }
 }
 
 /** `at`, or the place before it when it stands inside a character of two units (an emoji). */
@@ -45,7 +55,7 @@ export function* placesUpTo(text: string, limit: number): Generator<number> {
 }
 
 /**
- * The longest settled prefix of `text` that ends after a whitespace and at least `LOOKAHEAD` before its end, not after
+ * A settled prefix of `text`, the longest of a few, that ends after a whitespace and at least `LOOKAHEAD` before its end, not after
  * `openAt` (where a value may begin that is not told yet), where no value to mask lies across the cut: the two halves masked
  * apart read as the whole masked at once. Past the window's cap any place will do. With nothing settled the masked text is
  * empty and everything waits. At the end of the text (`isEnd`) all of it is settled.

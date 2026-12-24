@@ -205,6 +205,22 @@ describe("the window of the text mask (#1613 AC2)", () => {
     });
   });
 
+  it("asks the mask a few times, not once per whitespace, of a value with hundreds of them", () => {
+    const value = `password${" ".repeat(900)}:${" ".repeat(900)}hunter2`;
+    const text = `said first ${value} ${"then ".repeat(30)}`;
+    let asked = 0;
+    const mask = (part: string): string => {
+      asked += 1;
+      return part.includes(value) ? part.replace(value, "[password]") : part;
+    };
+
+    // the newest places that may be cut lie inside the value
+    const open = settledOf(text.slice(0, text.indexOf("hunter2") + "hunter2".length), mask, false);
+    expect(asked).toBeLessThan(40);
+    expect(open.masked + mask(open.rest)).toContain("said first [password]");
+    expect(open.masked).not.toContain("password ");
+  });
+
   it("a text that is done is all settled and nothing waits", () => {
     expect(settledOf("hello world", (text) => text, true)).toEqual({
       masked: "hello world",

@@ -14,6 +14,8 @@ whitespace was held without bound.
 - A text with no whitespace is cut too: after `。`, `！`, `？`, `、` and `，`, and past 4096 characters at any place the proof allows, so
   an answer in Japanese or Chinese is written as it is said and a minified JSON answer is not lost at 16 KiB. No cut divides a
   character of two units (an emoji).
+- The place of a cut is looked for in a few steps, not at every whitespace: an answer with a value that has hundreds of
+  whitespaces in it no longer holds the process up.
 - `PiiKind.PrivateKey` masks a block with no END line from its BEGIN line to its last line of base64, a `+`, `/` or `=` written as a code (`\u002B`) included, whatever stands between its lines
   (line numbers, a log's prefix, a comment, markup, escaped line breaks), at the model boundary too: a key cut short is still a
   key. A BEGIN line that a text only names, with no line of a key within 1024 characters, is no match: nothing after it is masked, and a
