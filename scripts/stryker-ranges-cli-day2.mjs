@@ -12,7 +12,7 @@ export function day2Shard() {
   return {
     configFile: "vitest.mutation-day2.config.ts",
     mutate: [
-      "src/mcp-cli/{call,call-env,call-queue,confine,fresh-run,handle,record,refused-options,server,stdio-jsonrpc,stdout-isolated,tool-schemas}.ts",
+      "src/mcp-cli/{argument-values,call,call-env,call-queue,confine,fresh-run,handle,record,refused-options,server,stdio-jsonrpc,stdout-isolated,tool-schemas}.ts",
       "src/refactor/{confirm,edits,inside,moves,names,specifiers,transaction,unwire,verify-virtual,virtual-workspace}.ts",
       "src/targets/component-targets.ts",
       "src/test/{child-entry,direct-proofs,proof-failures,proof-process,prove,run-child,run-proofs,seal,seal-permissions,seal-sqlite,sealed-error,summaries,targets,vitest-json}.ts",

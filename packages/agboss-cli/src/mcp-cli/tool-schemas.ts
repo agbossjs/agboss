@@ -1,6 +1,7 @@
 import type { CommandSpec, LeafCommandSpec } from "../cli/command-spec.js";
 import type { OptionSpec } from "../cli/options.js";
 import { REMOTE_OPTIONS } from "../cli/operator-option-specs.js";
+import { isStrings, optionProblem, positionalsProblem } from "./argument-values.js";
 import { isPaid, refusedOptionsOf } from "./refused-options.js";
 
 /**
@@ -193,28 +194,6 @@ export function toolSchemasOf(
   options: { readonly readOnly?: boolean } = {},
 ): readonly McpTool[] {
   return toolEntriesOf(commands, options).map((one) => one.tool);
-}
-
-function isStrings(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((one) => typeof one === "string");
-}
-
-/** What is wrong with the value of an option, against its spec; nothing when it fits. */
-function optionProblem(key: string, option: OptionSpec, value: unknown): string | undefined {
-  if (option.type === "boolean")
-    return typeof value === "boolean" ? undefined : `${key} is a boolean`;
-  if (option.multiple === true)
-    return isStrings(value) ? undefined : `${key} is an array of strings`;
-  return typeof value === "string" ? undefined : `${key} is a string`;
-}
-
-/** What is wrong with `args`, the positionals; nothing when they fit. */
-function positionalsProblem(entry: ToolEntry, value: unknown): string | undefined {
-  if (entry.spec.positionals === undefined) return "args: the command takes none";
-  if (!isStrings(value)) return "args is an array of strings";
-  return value.some((one) => one.startsWith("-"))
-    ? "args: an argument starting with - is no positional; use the option"
-    : undefined;
 }
 
 /** What is wrong with one argument of a call; nothing when it fits. */
