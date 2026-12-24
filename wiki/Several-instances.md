@@ -932,13 +932,21 @@ export class ChargeOrderAction {
   reaches `Idempotency` or a fenced-effect store (`[application.idempotency-key-required]`), and a
   key made without it is `IdempotencyError.SecretKeyMissing` — never an unkeyed SHA-256. The handle below is keyed by the PII
   key — stable across executions: the storage's `piiSecret`, the same on every instance. The fingerprint stays in the store's row: no read, kept record, export, event or audit-log
-  row shows it. **Rotating the idempotency secret** (#825): name the new one `idempotencySecret` and
-  the old one `previousIdempotencySecret` — a fingerprint is then compared under both
-  (`EffectKey.previousFingerprint`, never stored) and stored under the new one, so an intent
-  recorded before the rotation and retried during it replays or is recovered: no
-  `IdempotencyError.KeyConflict`, no second call. Remove the previous secret once nothing recorded
-  under it can be retried; what is left of it then fails closed — a conflict, nothing sent — never a
-  second charge (`tests/app/idempotency-key-rotation.test.ts`).
+  row shows it. **Replacing the idempotency secret** (#825, #1628) takes two rollouts,
+  never one. A business key is stored as its digest under the secret, so an instance that knows the old secret alone does
+  not find what an instance with the new one has written, and would pay again:
+  0. **Before you start,** every instance runs 0.1.4 or later. A 0.1.3 instance can still send a call twice beside one that
+     writes under the other secret.
+  1. Roll out the old secret as `idempotencySecret` and the **new** one as `previousIdempotencySecret`. Every instance still
+     writes under the old secret, and now also finds what is written under the new one. Wait until no instance of the
+     rollout before is left.
+  2. Roll out the **new** secret as `idempotencySecret` and the old one as `previousIdempotencySecret`.
+
+  Two instances of neighbouring steps can work side by side, at the same moment too: one business key is one call, one
+  effect and one queued root (`tests/app/idempotency-secret-rollout.test.ts` and the store contracts). A fingerprint is
+  compared under both secrets (`EffectKey.previousFingerprint`, never stored). **Keep the old secret as the previous one for
+  as long as the longest `ttl`**, for good with `Ttl.Forever`: once it is gone, a row written under it is not found, and the
+  same business key is sent again. With all instances stopped, step 1 can be left out.
 - **Another fingerprint is refused:** `IdempotencyError.KeyConflict` (`idempotency.key-conflict`:
   `effect`, `businessKeyHash?`), nothing run or sent. The handle is 12 hex characters of
   `HMAC(subkey, "business-key\0" + key)`, under a subkey derived from the application's PII key (the storage's `piiSecret`) — as `HMAC(piiKey, "agboss/business-key-handle/v1")`.
@@ -1001,9 +1009,9 @@ export class ChargeOrderAction {
   `call.shortKey(25)` is its first 25 characters, 16 to 43, for a gateway with a short limit). It
   names no business key, so `OutboundCallError.Unreconciled.idempotencyKey`,
   `OutboundCallOutcome.idempotencyKey`, `app.outboundCallsOf`, a kept record and its export show it
-  as it is. A store keeps the business key as its HMAC too (never the text); during a rotation
-  (`previousIdempotencySecret`) a row is found by the digest under either secret — keep the previous
-  secret for as long as the longest `ttl`: once it is gone, a row written under it is not found.
+  as it is. A store keeps the business key as its HMAC too (never the text); while a secret is replaced
+  (`previousIdempotencySecret`, in two rollouts, see above) a row is found by the digest under either secret — keep the
+  previous secret for as long as the longest `ttl`: once it is gone, a row written under it is not found.
 - **Stores:** the in-memory default; SQLite keeps business results in
   `fenced_effect_business_results` and business intents in `outbound_calls` under a unique index on
   `(tenant_id, name, business_key)`. `fencedEffectContract` and `outboundCallContract` carry the

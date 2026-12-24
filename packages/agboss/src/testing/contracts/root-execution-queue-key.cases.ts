@@ -5,6 +5,7 @@ import { hours, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { keyedRoot as keyed, queuedRoot as root, rootsOfThread, TOMORROW } from "./queued-root.js";
 import { rootQueueKeyFreedCases } from "./root-execution-queue-key-freed.cases.js";
+import { rootQueueRolloutCases } from "./root-execution-queue-rollout.cases.js";
 import { rootQueueResendCases } from "./root-execution-queue-resend.cases.js";
 
 /** The business key of a queued root (#825, #1614): replayed for the same input, refused for another, free once it ran out. */
@@ -155,4 +156,5 @@ export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRep
   ...ROOT_QUEUE_KEY_CASES,
   ...rootQueueKeyFreedCases(),
   ...rootQueueResendCases(),
+  ...rootQueueRolloutCases(),
 ];

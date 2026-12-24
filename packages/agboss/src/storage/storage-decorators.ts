@@ -45,7 +45,12 @@ export interface DatabaseStorageOptions {
    * key.
    */
   readonly idempotencySecret?: SecretRef;
-  /** The key `idempotencySecret` rotates from: a fingerprint recorded under it is still recognised. */
+  /**
+   * The other key while `idempotencySecret` is replaced: what is recorded under it is found too. Two rollouts, never one
+   * (#1628): first the new key here and the old one still as `idempotencySecret`; when every instance has that, the two
+   * swapped. Swapped at once, an instance that knows the old key alone does not find what the others wrote, and a payment
+   * can go out twice. Keep the old key here for as long as keys written under it live.
+   */
   readonly previousIdempotencySecret?: SecretRef | OptionalSecretRef;
   /**
    * The application's PII key: tokens of `sensitive` fields and of any policy without its own key

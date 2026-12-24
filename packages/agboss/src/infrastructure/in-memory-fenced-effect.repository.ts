@@ -41,7 +41,7 @@ import {
   type InMemoryDatabase,
 } from "./in-memory-database.js";
 import { assertFingerprintDecided } from "./fenced-effect-fingerprint.js";
-import { appliedEffectWrites, inEffectWrites } from "./in-memory-effect-writes.js";
+import { appliedEffectWrites, inEffectWrites, inTurns } from "./in-memory-effect-writes.js";
 
 /**
  * The built-in default (#500): marks and results in the instance's `InMemoryDatabase` beside the
@@ -80,8 +80,11 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     const mismatch = inMemoryLeaseMismatch(this, this.leases);
     if (mismatch !== undefined) return Promise.reject(mismatch);
     // a business key is one row for every scope of the tenant: its transactions in turn too (#508)
-    const lock = key.businessKey === undefined ? key.scopeKey : effectKeyIdentityOf(key);
-    return this.#serialized(lock, () => this.#transaction(key, work));
+    // — and both digests of it while a secret is replaced (#1628), whichever of the two is the writer's own
+    const previous = previousIdentityOf(key);
+    const own = key.businessKey === undefined ? key.scopeKey : effectKeyIdentityOf(key);
+    const turns = previous === undefined ? [own] : [own, effectKeyIdentityOf(previous)];
+    return inTurns(this.database.fencedEffectLocks, turns, () => this.#transaction(key, work));
   }
 
   deleteExpired(now: Date): Promise<number> {
@@ -148,21 +151,6 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
       results.get(effectKeyIdentityOf(key)) ??
       (previous === undefined ? undefined : results.get(effectKeyIdentityOf(previous)))
     );
-  }
-
-  /** `run` after every earlier transaction of the scope settled: one at a time per scope. */
-  #serialized<TValue>(scopeKey: string, run: () => Promise<TValue>): Promise<TValue> {
-    const locks = this.database.fencedEffectLocks;
-    const current = (locks.get(scopeKey) ?? Promise.resolve()).then(run);
-    const tail = current.then(
-      () => undefined,
-      () => undefined,
-    );
-    locks.set(scopeKey, tail);
-    void tail.then(() => {
-      if (locks.get(scopeKey) === tail) locks.delete(scopeKey);
-    });
-    return current;
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
