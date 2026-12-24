@@ -36,5 +36,5 @@ never the one a stale variable of the shell names. `agboss db` fetches the datab
 The headers of `@McpServer` and `@A2AAgent` are read from the secret at every request. A 401 of the server's authentication fetches the secret again and
 sends the same request once more — the same `messageId` and `_meta.callId`, one call in the record, one charge — when the store has another value; never
 after another status, a timeout, a dropped connection, an answer that began or a 401 that answers the message itself. The keys of `S3Driver` held in secrets
-are read at every request too, and renewed once on a 401 or an expired token. A stdio MCP server keeps the
+are read at every request too, and renewed once when the service says that they expired; any other 401 renews them for the next request only. A stdio MCP server keeps the
 environment it was started with, an open stream the credential it was opened with. The mesh's keys rotate by an overlap of the old and the new one.

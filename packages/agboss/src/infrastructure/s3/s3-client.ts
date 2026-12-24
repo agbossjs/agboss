@@ -14,7 +14,7 @@ import {
   type S3Answer,
   type S3ListingPage,
 } from "./s3-answers.js";
-import type { S3Signed, S3Signer } from "./s3-auth.js";
+import type { S3Signer } from "./s3-auth.js";
 
 /**
  * The few S3 calls a file store makes (#859), on plain `fetch` with Signature Version 4: `PUT` (only
@@ -34,7 +34,10 @@ export interface S3Location {
   readonly auth: ResolvedAwsAuth;
   /** The secrets the keys of `auth` are read from, when they are held in secrets: told when the service refuses them (#1619). */
   readonly secrets?: readonly Secret[] | undefined;
-  /** How long one request may take, its answer's body included; none: as long as its caller waits. */
+  /**
+   * How long one request may take, its answer's body and the wait for the keys' renewal after a refusal included; none: as long
+   * as its caller waits.
+   */
   readonly commandTimeout?: Milliseconds | undefined;
 }
 
@@ -115,9 +118,9 @@ export class S3Client {
   }
 
   /**
-   * One request, signed now. Keys that the service refuses as expired (`ExpiredToken`, a `401`) are not used again: they
-   * are renewed and the request goes once more — for a role, and for keys held in secrets when the cloud store that
-   * rotates them (#1619) has others. After any other answer, a timeout or a dropped connection it never does.
+   * One request, signed now. Keys that the service refuses as expired (`ExpiredToken`, `InvalidToken`) are not used again:
+   * they are renewed and the request goes once more — for a role, and for keys held in secrets when the cloud store that
+   * rotates them (#1619) has others. After any other answer, a `401` too, a timeout or a dropped connection it never does.
    */
   async #send(method: string, url: URL, more: S3RequestParts = {}): Promise<S3Answer> {
     // keys no header can carry are refused as the signer is made: the same failure, in the same family
@@ -126,16 +129,18 @@ export class S3Client {
       return credentialsUnavailable(cause);
     });
     const first = await this.#attempt(signer, method, url, more);
-    if (!(await signer.renewed(first.answer, first.signed))) return first.answer;
-    return (await this.#attempt(signer, method, url, more)).answer;
+    if (!first.isRenewed) return first.answer;
+    return (await this.#attempt(signer, method, url, more, true)).answer;
   }
 
+  /** One request and its answer, and whether the keys it was refused with are renewed (never asked of a repeat): all within the driver's `commandTimeout`. */
   async #attempt(
     signer: S3Signer,
     method: string,
     url: URL,
     more: S3RequestParts,
-  ): Promise<{ readonly answer: S3Answer; readonly signed: S3Signed }> {
+    isRepeat = false,
+  ): Promise<{ readonly answer: S3Answer; readonly isRenewed: boolean }> {
     const signed = await signer
       .sign({ method, url, headers: more.headers ?? {}, body: more.body })
       .catch(credentialsUnavailable);
@@ -145,19 +150,21 @@ export class S3Client {
       redirect: "manual",
       ...(more.body === undefined ? {} : { body: Buffer.from(more.body) }),
     };
-    return { answer: await this.#answered(signer.fetchOf(signed), url, init, method), signed };
+    const timer = this.#limitOf(method);
+    try {
+      const answer = await answered(signer.fetchOf(signed), url, init, timer?.signal);
+      const isRenewed = !isRepeat && (await signer.renewed(answer, signed, timer?.signal));
+      return { answer, isRenewed };
+    } finally {
+      timer?.release();
+    }
   }
 
-  /** The answer to a signed request, its body read, within the driver's `commandTimeout` when it has one. */
-  async #answered(
-    fetcher: typeof fetch,
-    url: URL,
-    init: RequestInit,
-    operation: string,
-  ): Promise<S3Answer> {
+  /** The driver's `commandTimeout` running from now, when it has one. */
+  #limitOf(operation: string): ReturnType<typeof timeoutOn> | undefined {
     const { commandTimeout } = this.location;
-    if (commandTimeout === undefined) return await answerOf(fetcher(url, init));
-    const timer = timeoutOn(this.clock, commandTimeout, () =>
+    if (commandTimeout === undefined) return undefined;
+    return timeoutOn(this.clock, commandTimeout, () =>
       StoreError.of(StoreErrorKind.CallTimeout, {
         store: "S3",
         operation,
@@ -165,12 +172,6 @@ export class S3Client {
         source: StoreOutcomeSource.Command,
       }),
     );
-    try {
-      const { signal } = timer;
-      return await untilAborted(answerOf(fetcher(url, { ...init, signal })), signal);
-    } finally {
-      timer.release();
-    }
   }
 
   /** Writes an object unless one is there: `false` when one was (`412`). */
@@ -235,6 +236,17 @@ export class S3Client {
   async ping(): Promise<void> {
     await this.#page("", { "max-keys": "1" });
   }
+}
+
+/** The answer to a signed request, its body read, before `signal` aborts. */
+async function answered(
+  fetcher: typeof fetch,
+  url: URL,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+): Promise<S3Answer> {
+  if (signal === undefined) return await answerOf(fetcher(url, init));
+  return await untilAborted(answerOf(fetcher(url, { ...init, signal })), signal);
 }
 
 /** An answer with its body read: the whole of a success, of a refusal only its start. */

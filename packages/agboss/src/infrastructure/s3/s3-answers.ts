@@ -50,16 +50,15 @@ const REFUSED_STATUSES = new Set([400, HTTP_UNAUTHORIZED, 403]);
 const saysOf = (answer: S3Answer, codes: RegExp): boolean =>
   REFUSED_STATUSES.has(answer.status) && codes.test(Buffer.from(answer.body).toString("utf8"));
 
-/** Whether an answer refuses the keys as expired: its status, then its error code. */
+/**
+ * Whether an answer refuses the keys as expired: its status, then its error code, which the service gives before anything of the
+ * request ran — so it may go once more. A `401` without it may be a proxy's, given after the service did the work.
+ */
 export const isExpiredKeys = (answer: S3Answer): boolean => saysOf(answer, EXPIRED_KEYS);
 
-/** Whether an answer refuses the keys before anything of the request ran, so that it may go once more: a `401`, or expired ones. */
-export const isRepeatableRefusal = (answer: S3Answer): boolean =>
-  answer.status === HTTP_UNAUTHORIZED || isExpiredKeys(answer);
-
-/** Whether an answer refuses the keys at all: these, or a key or a signature the service does not know. */
+/** Whether an answer refuses the keys at all: as expired, with any `401`, or as a key or a signature the service does not know. */
 export const isRefusedKeys = (answer: S3Answer): boolean =>
-  isRepeatableRefusal(answer) || saysOf(answer, UNKNOWN_KEYS);
+  answer.status === HTTP_UNAUTHORIZED || isExpiredKeys(answer) || saysOf(answer, UNKNOWN_KEYS);
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   lt: "<",

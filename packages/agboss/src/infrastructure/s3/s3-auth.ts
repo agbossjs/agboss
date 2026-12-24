@@ -6,7 +6,7 @@ import { secretAccepted, secretInvalidate } from "../../environments/secret-verd
 import { errorWithoutEchoed, withoutEchoed } from "../../models/echoed-secrets.js";
 import { sentOf, type SentSecret } from "../../models/secret-refusals.js";
 import type { Clock } from "../clock.js";
-import { isExpiredKeys, isRefusedKeys, isRepeatableRefusal, type S3Answer } from "./s3-answers.js";
+import { isExpiredKeys, isRefusedKeys, type S3Answer } from "./s3-answers.js";
 
 /**
  * How an S3 request is signed (#1400): the keys of `AwsAuth` — a role the workload runs as (`AwsAuth.iam()`:
@@ -39,9 +39,11 @@ export interface S3Signer {
   fetchOf(signed: S3Signed): typeof fetch;
   /**
    * What an answer says of the keys of its request, and whether that request may go once more: refused as expired, a role's
-   * keys are renewed by the next signature, and secrets a cloud store rotates are fetched again and hold other values now.
+   * keys are renewed by the next signature, and secrets a cloud store rotates are fetched again and hold other values now. Any
+   * other refusal of the keys has them fetched for the next request only: this one may have run, and what it wrote may be erased
+   * by now. `signal` cuts the wait for the secret stores: the request does not go again.
    */
-  renewed(answer: S3Answer, signed: S3Signed): Promise<boolean>;
+  renewed(answer: S3Answer, signed: S3Signed, signal?: AbortSignal): Promise<boolean>;
 }
 
 /** What a signer works with. */
@@ -91,7 +93,7 @@ export function s3SignerOf(parts: S3SignerParts): S3Signer {
       });
       return response.ok ? response : withoutEchoed(response, keysIn(signed));
     },
-    async renewed(answer, { accessKeyId, sent }) {
+    async renewed(answer, { accessKeyId, sent }, signal) {
       if (parts.auth.kind === "iam") {
         if (!isExpiredKeys(answer)) return false;
         source.rejected(accessKeyId);
@@ -100,7 +102,7 @@ export function s3SignerOf(parts: S3SignerParts): S3Signer {
       if (answer.ok) for (const one of sent) secretAccepted(one.secret, one.value);
       if (!isRefusedKeys(answer)) return false;
       for (const one of sent) secretInvalidate(one.secret, one.value);
-      return isRepeatableRefusal(answer) && (await secretsRenewed(sent));
+      return isExpiredKeys(answer) && (await secretsRenewed(sent, signal));
     },
   };
 }

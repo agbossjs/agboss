@@ -1,14 +1,18 @@
 /**
- * #1619: the keys of `S3Driver` a cloud store rotates are read at every request; a refusal of them (a 401, `ExpiredToken`)
- * fetches them again and sends the request once more, never after anything else. Every signature is checked by the bucket.
+ * #1619: the keys of `S3Driver` a cloud store rotates are read at every request; a refusal of them as expired (`ExpiredToken`,
+ * `InvalidToken`) fetches them again and sends the request once more, never after anything else: a file erased meanwhile stays
+ * erased. Every signature is checked by the bucket.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { StoreErrorKind } from "../../../src/core/error-families/store-errors.js";
 import { SecretUnavailableError } from "../../../src/environments/secret-runtime.js";
-import { fileOf } from "../../../src/testing/contracts/file-contract-support.js";
+import { VirtualClock } from "../../../src/testing/clock.js";
+import { fileOf, NINE, ofText } from "../../../src/testing/contracts/file-contract-support.js";
+import { seconds } from "../../../src/units/index.js";
 import { rotating, TestStore } from "../../environments/support/rotating.js";
 import { FakeS3 } from "./fake-s3.js";
-import { storeOn, urlOf } from "./s3-world.js";
+import { PlainBucket } from "./s3-bucket.js";
+import { gate, PREFIX, RUN, SCOPES, storeOn, urlOf } from "./s3-world.js";
 
 interface Sent {
   readonly method: string;
@@ -22,6 +26,7 @@ async function world(
     before: number,
     real: () => Promise<Response>,
   ) => Promise<Response> | Response,
+  more: Readonly<Record<string, unknown>> = {},
 ) {
   const [id, key, token] = [
     new TestStore("AKIDEXAMPLEOLD"),
@@ -44,13 +49,14 @@ async function world(
     const real = () => bucket.fetcher(input, init);
     return front === undefined ? real() : front(one, before, real);
   };
-  const store = storeOn(fetcher, { accessKeyId, secretAccessKey, sessionToken });
+  const calls = new VirtualClock(NINE);
+  const store = storeOn(fetcher, { accessKeyId, secretAccessKey, sessionToken, ...more }, calls);
   const rotate = (): void => {
     id.value = "AKIDEXAMPLENEW";
     key.value = "secret-new";
     token.value = "token-new";
   };
-  return { ...live, stores: [id, key, token] as const, bucket, sent, store, rotate };
+  return { ...live, stores: [id, key, token] as const, bucket, sent, store, calls, rotate };
 }
 
 const asked = (stores: readonly TestStore[]): number[] => stores.map((one) => one.asked);
@@ -76,7 +82,7 @@ describe("#1619: S3 keys held in secrets are live", () => {
     ["ExpiredToken", 400],
     ["ExpiredToken", 403],
     ["InvalidToken", 400],
-    ["AnyCode", 401],
+    ["ExpiredToken", 401],
   ])(
     "%s with a %i: the keys are fetched again and the same request goes once more",
     async (code, status) => {
@@ -97,20 +103,42 @@ describe("#1619: S3 keys held in secrets are live", () => {
     },
   );
 
-  it("a service that wrote the object and then answered 401: the second PUT finds it, one object, the save succeeds", async () => {
-    const { store, sent, bucket, rotate, manager } = await world(async (_one, before, real) => {
-      const answer = await real();
-      return before === 0 ? refusal("AnyCode", 401) : answer;
-    });
-    rotate();
+  it.each(SCOPES)(
+    "a file stored, its answer lost behind a 401, and erased by %s erasure before the keys are fetched stays erased",
+    async (_name, target) => {
+      const bucket = new PlainBucket();
+      const id = new TestStore("AKIDEXAMPLEOLD");
+      const key = new TestStore("secret-old");
+      const { manager, secrets } = await rotating([
+        ["id", id],
+        ["key", key],
+      ]);
+      id.value = "AKIDEXAMPLENEW";
+      key.value = "secret-new";
+      let puts = 0;
+      const store = storeOn(
+        async (input, init) => {
+          const answer = await bucket.fetcher(input, init);
+          if (init?.method !== "PUT" || !urlOf(input).pathname.includes(`${PREFIX}files/`))
+            return answer;
+          puts += 1;
+          await storeOn(bucket.fetcher).eraseData(target);
+          expect(bucket.holding("PASSPORT")).toBe(0);
+          return new Response("who are you", { status: 401 });
+        },
+        { accessKeyId: secrets[0], secretAccessKey: secrets[1], sessionToken: undefined },
+      );
 
-    await store.save(fileOf());
+      await expect(
+        store.save(fileOf({ ...RUN, fileId: "f-1", ...ofText("PASSPORT") })),
+      ).rejects.toMatchObject({ operation: "PUT", status: 401 });
 
-    expect(sent.slice(0, 2).map((one) => one.method)).toEqual(["PUT", "PUT"]);
-    expect([...bucket.objects.keys()].length).toBe(new Set(bucket.objects.keys()).size);
-    expect(await store.findBytes(fileOf())).toBeDefined();
-    await manager.close();
-  });
+      expect(puts).toBe(1);
+      expect(bucket.holding("PASSPORT")).toBe(0);
+      expect([id.asked, key.asked]).toEqual([2, 2]);
+      await manager.close();
+    },
+  );
 
   it("refused twice: two requests, never a third", async () => {
     const { store, stores, sent, rotate, manager } = await world((_one, before) => {
@@ -123,6 +151,63 @@ describe("#1619: S3 keys held in secrets are live", () => {
     await manager.close();
   });
 
+  it("the wait for the secret store ends with the request's own limit, what the request took counted: its refusal is the call's", async () => {
+    const answered = gate();
+    const { store, stores, sent, calls, rotate, manager } = await world(
+      async () => {
+        await answered.opened;
+        return refusal("ExpiredToken", 400);
+      },
+      { commandTimeout: seconds(3) },
+    );
+    rotate();
+    const silent = gate();
+    for (const one of stores) one.gate = silent.opened;
+    let outcome: unknown;
+    const save = store.save(fileOf()).catch((error: unknown) => {
+      outcome = error;
+    });
+    await vi.waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await calls.advance(seconds(2));
+    answered.open();
+    await vi.waitFor(() => {
+      expect(asked(stores)).toEqual([2, 2, 2]);
+    });
+    expect(outcome).toBeUndefined();
+
+    await calls.advance(seconds(1));
+    await vi.waitFor(() => {
+      expect(outcome).toMatchObject({ operation: "PUT", status: 400 });
+    });
+
+    expect(sent).toHaveLength(1);
+    silent.open();
+    await save;
+    await manager.close();
+  });
+
+  it("the second request has a limit of its own", async () => {
+    const { store, sent, calls, rotate, manager } = await world(
+      (_one, before) =>
+        before === 0 ? refusal("ExpiredToken", 400) : new Promise<Response>(() => undefined),
+      { commandTimeout: seconds(3) },
+    );
+    rotate();
+    const failed = expect(store.save(fileOf())).rejects.toMatchObject({
+      kind: StoreErrorKind.CallTimeout,
+    });
+    await vi.waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+
+    await calls.advance(seconds(3));
+
+    await failed;
+    await manager.close();
+  });
+
   it("the store has the same keys: sent once, the refusal is the call's", async () => {
     const { store, stores, sent, manager } = await world(() => refusal("ExpiredToken", 400));
     await expect(store.save(fileOf())).rejects.toMatchObject({ status: 400 });
@@ -131,16 +216,25 @@ describe("#1619: S3 keys held in secrets are live", () => {
     await manager.close();
   });
 
-  it.each(["InvalidAccessKeyId", "SignatureDoesNotMatch"])(
-    "%s: the keys are fetched again for the next request, this one is not sent twice",
-    async (code) => {
-      const { store, stores, sent, rotate, manager } = await world((_one, before, real) =>
-        before === 0 ? refusal(code, 403) : real(),
+  it.each([
+    ["InvalidAccessKeyId", 403],
+    ["SignatureDoesNotMatch", 403],
+    ["AnyCode", 401],
+  ])(
+    "%s with a %i: the keys are fetched again for the next request, this one is not sent twice",
+    async (code, status) => {
+      const { store, stores, sent, bucket, rotate, manager } = await world((_one, before, real) =>
+        before === 0 ? refusal(code, status) : real(),
       );
       rotate();
-      await expect(store.save(fileOf())).rejects.toMatchObject({ status: 403 });
+      await expect(store.save(fileOf())).rejects.toMatchObject({ status });
       expect(sent).toHaveLength(1);
-      expect(asked(stores)).toEqual([2, 2, 2]);
+      await vi.waitFor(() => {
+        expect(asked(stores)).toEqual([2, 2, 2]);
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      await store.save(fileOf());
+      expect(new Set(bucket.callers)).toEqual(new Set(["AKIDEXAMPLENEW"]));
       await manager.close();
     },
   );
