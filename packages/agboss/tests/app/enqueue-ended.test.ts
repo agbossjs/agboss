@@ -52,7 +52,7 @@ describe("#1689 the refusal of an accepted root", () => {
 
 describe("#1689 the log beside a refused thread of an accepted root", () => {
   type Args = Parameters<typeof threadAfterRow>;
-  const refusedWith = async (failure: unknown, gone?: TreeGone) => {
+  const refusedWith = async (failure: Error, gone?: TreeGone) => {
     const warn = vi.fn();
     const parts = asFixture<Args[0]>({
       deps: {
