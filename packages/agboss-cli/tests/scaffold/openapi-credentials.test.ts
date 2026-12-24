@@ -53,8 +53,14 @@ interface Client {
     readonly auth?: readonly string[];
   }): Promise<unknown>;
 }
-type ClientClass = new (config: Readonly<Record<string, unknown>>, tokens: object) => Client;
+type ClientClass = new (
+  config: Readonly<Record<string, unknown>>,
+  tokens: object,
+  clock: { readonly now: () => Date },
+) => Client;
 let GateApiService: ClientClass;
+const clockAt = (ms: number) => ({ now: () => new Date(ms) });
+const CLOCK = clockAt(1_000_000);
 
 beforeAll(async () => {
   const root = await makeDesk("credentials");
@@ -112,7 +118,11 @@ async function refusalOf(
         : new Response(`refused ${quote(url, init)}`, { status: 401 }),
     ),
   );
-  const client = new GateApiService(configOf(key), { getBearerToken: () => Promise.resolve(key) });
+  const client = new GateApiService(
+    configOf(key),
+    { getBearerToken: () => Promise.resolve(key) },
+    CLOCK,
+  );
   const auth = scheme === "token" ? "oauth" : scheme;
   const thrown: unknown = await client
     .request({ method: "GET", path: "/x", auth: [auth] })
@@ -198,8 +208,36 @@ describe("the error of a refused call holds no credential", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response(`access_token=${KEY}`)));
 
     await expect(
-      new GateApiService(configOf("s"), {}).request({ method: "GET", path: "/x", auth: ["oauth"] }),
+      new GateApiService(configOf("s"), {}, CLOCK).request({
+        method: "GET",
+        path: "/x",
+        auth: ["oauth"],
+      }),
     ).rejects.toThrow(/^token request answered 200 with a body that is not JSON$/u);
+  });
+
+  it("caches and expires the OAuth 2 token using the injected Clock", async () => {
+    let nowMs = 1_000_000;
+    let tokenCalls = 0;
+    vi.stubGlobal("fetch", (url: string) => {
+      if (url.startsWith("https://auth.")) {
+        tokenCalls += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ access_token: `tok-${String(tokenCalls)}`, expires_in: 60 }),
+          ),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const client = new GateApiService(configOf("s"), {}, { now: () => new Date(nowMs) });
+    await client.request({ method: "GET", path: "/x", auth: ["oauth"] });
+    nowMs += 20_000;
+    await client.request({ method: "GET", path: "/x", auth: ["oauth"] });
+    expect(tokenCalls).toBe(1);
+    nowMs += 20_000;
+    await client.request({ method: "GET", path: "/x", auth: ["oauth"] });
+    expect(tokenCalls).toBe(2);
   });
 
   it("the rest of the answer stays, also where a credential is a word of the placeholder", async () => {
@@ -221,7 +259,7 @@ describe("the error of a refused call holds no credential", () => {
     const quoting = new TypeError("fetch failed", { cause: new Error(`invalid value ${KEY}`) });
     const thrownFor = (error: Error): Promise<unknown> => {
       vi.stubGlobal("fetch", () => Promise.reject(error));
-      return new GateApiService(configOf(KEY), {})
+      return new GateApiService(configOf(KEY), {}, CLOCK)
         .request({ method: "GET", path: "/x", auth: ["bearer"] })
         .catch((thrown: unknown) => thrown);
     };
@@ -236,7 +274,7 @@ describe("the error of a refused call holds no credential", () => {
 
   it("a key no header can carry is refused by fetch, which quotes it: not here", async () => {
     vi.unstubAllGlobals();
-    const client = new GateApiService(configOf("k3y\nbroken"), {});
+    const client = new GateApiService(configOf("k3y\nbroken"), {}, CLOCK);
 
     const thrown: unknown = await client
       .request({ method: "GET", path: "/x", auth: ["inHeader"] })

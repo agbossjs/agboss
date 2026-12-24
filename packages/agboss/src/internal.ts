@@ -175,7 +175,7 @@ export * from "./internal-models.js";
 export { frameworkPackageJson } from "./package-json.js";
 export { type ExecutionStreamEvent, type StreamStep } from "./run/types.js";
 export { childSourcesIn, configSnapshot, type ChildSnapshotSources } from "./run/versions.js";
-export { shortVersion, versionOf } from "./turns/index.js";
+export { shortVersion, stableJson, versionOf } from "./turns/index.js";
 export { isMcpFacade } from "./tools/index.js";
 export { allowancesOf } from "./components/allowances.js";
 export * from "./application/internal-application.js";

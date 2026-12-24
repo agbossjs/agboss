@@ -8,8 +8,8 @@ import { endOf, rethrowStop, runChild, type ChildEnd } from "../test/run-child.j
 
 /**
  * A tool call in a process of its own (#1625), started without a shell: a module once loaded stays what it was, so the
- * server's own process would answer for the code as it was at the first call. The process and everything it started end with
- * the call: when it is done, cancelled or over its time, and when the server stops.
+ * server's own process would answer for the code as it was at the first call. The process ends with
+ * the call, with its process group: when it is done, cancelled or over its time, and when the server stops.
  */
 
 /** What ends a call that wrote no envelope: its code and what happened, for the envelope that says so. */
@@ -73,7 +73,7 @@ function outputOf(
   if (end.timedOut)
     throw new CallFailure(
       "mcp-cli.timeout",
-      `the call did not end within ${String(timeoutMs)} ms and was stopped, with everything it started`,
+      `the call did not end within ${String(timeoutMs)} ms and was stopped, with its process group`,
     );
   if (!existsSync(file))
     throw new CallFailure(

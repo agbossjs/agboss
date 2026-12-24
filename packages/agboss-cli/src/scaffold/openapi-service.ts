@@ -47,7 +47,7 @@ function oauthMember(auth: AuthModel): string {
   /** The OAuth 2 client-credentials token of \`${auth.scheme}\`: fetched once, kept until 30 seconds before it expires. */
   private async ${method}(signal?: AbortSignal): Promise<string> {
     const cached = this.${method}Cache;
-    if (cached !== undefined && cached.expiresAt > Date.now() + 30_000) return cached.value;
+    if (cached !== undefined && cached.expiresAt > this.clock.now().getTime() + 30_000) return cached.value;
     const response = await fetch(this.config.${oauth.urlKey}, {
       method: "POST",
       headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
@@ -73,7 +73,7 @@ function oauthMember(auth: AuthModel): string {
     }
     this.${method}Cache = {
       value: token.access_token,
-      expiresAt: Date.now() + (token.expires_in ?? 300) * 1000,
+      expiresAt: this.clock.now().getTime() + (token.expires_in ?? 300) * 1000,
     };
     return token.access_token;
   }
@@ -97,7 +97,6 @@ function baseUrlMember(settings: ApiSettings): string {
 export interface ApiSettings {
   /** The document's server URL: the default of `<NAME>_BASE_URL`. */
   readonly baseUrl: string;
-  /** The key in `appEnv`: `petsBaseUrl`. */
   /** The key in `appEnv` the base URL is read from; undefined when the project has no `app.env.ts`: the URL is then written in the client. */
   readonly baseUrlKey: string | undefined;
   /** The longest a call may take, in milliseconds (`--timeout`). */
@@ -146,7 +145,7 @@ function injectedOf(
       name: "clock",
       type: "Clock",
       token: "Clock",
-      needed: auth.some((one) => one.kind === "sigv4"),
+      needed: auth.some((one) => one.kind === "sigv4" || one.kind === "oauth2"),
     },
   ];
   return all.filter((one) => one.needed);
@@ -165,11 +164,12 @@ export function serviceSource(
   const tokenPort = `${api.port}TokenPort`;
   const injected = injectedOf(settings, auth, tokenPort);
   const has = (name: string): boolean => injected.some((one) => one.name === name);
+  const hasAws = auth.some((one) => one.kind === "sigv4");
   return render("openapi/service.ts.tmpl", {
     provenance: settings.provenance,
     title: api.title,
     source: comment(source),
-    imports: importsOf(has("config"), has("clock")),
+    imports: importsOf(has("config"), has("clock"), hasAws),
     ports: [
       ...ports.map((port) => `\n${portSource(api, port)}\n`),
       ...(has("tokens") ? [`\n${tokenPortSource(api)}\n`] : []),
@@ -188,7 +188,7 @@ export function serviceSource(
       : "",
     schemes: settings.perOperation ? "    auth: schemes,\n" : "",
     // a signature is of one host and path: sent on to another, it would only give the session token away
-    redirect: has("clock") ? '      redirect: "error",\n' : "",
+    redirect: hasAws ? '      redirect: "error",\n' : "",
     ...credentialParts(auth.length > 0),
     timeout: String(settings.timeoutMs),
     // the signature covers the request as it goes out: it is added after every other credential

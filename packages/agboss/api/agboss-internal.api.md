@@ -5105,6 +5105,11 @@ export interface SshPublicKey {
     readonly type: SshKeyType;
 }
 
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@agboss/core" does not have an export "NonJsonValueError"
+//
+// @public
+export const stableJson: (value: unknown) => string;
+
 // @public
 export interface StaleCassette {
     // (undocumented)

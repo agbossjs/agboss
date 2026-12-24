@@ -5,6 +5,7 @@ import {
   INTENT_CHANGES_DIR,
   INTENT_FILE_SUFFIX,
   itemIdOf,
+  stableJson,
 } from "@agboss/core/internal";
 import { isScalar, isSeq, parseDocument } from "yaml";
 import type { VirtualWorkspace } from "./virtual-workspace.js";
@@ -18,11 +19,23 @@ import type { VirtualWorkspace } from "./virtual-workspace.js";
 
 const posix = (path: string): string => path.split("\\").join("/");
 
-/** The ledger's text; an item whose id is in it is signed. */
-const ledgerOf = (root: string): string => {
+/** The signed item ids in `eval/approvals.jsonl`, matched exactly by line (never substring). */
+export function ledgerItemsOf(root: string): ReadonlySet<string> {
   const file = join(root, "eval/approvals.jsonl");
-  return existsSync(file) ? readFileSync(file, "utf8") : "";
-};
+  if (!existsSync(file)) return new Set();
+  const items = new Set<string>();
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed === "") continue;
+    try {
+      const parsed = JSON.parse(trimmed) as { readonly item?: unknown };
+      if (typeof parsed.item === "string") items.add(parsed.item);
+    } catch {
+      continue;
+    }
+  }
+  return items;
+}
 
 export interface CassetteRename {
   readonly renamed: readonly string[];
@@ -57,7 +70,7 @@ export function renameInCassettes(
     if (inReplies) stale.push(path);
     if (own.length === 0) continue;
     for (const one of own) one.component = newName;
-    workspace.write(path, `${JSON.stringify(parsed, null, 2)}\n`);
+    workspace.write(path, `${JSON.stringify(JSON.parse(stableJson(parsed)), null, 2)}\n`);
     renamed.push(path);
   }
   return { renamed, stale };
@@ -98,13 +111,24 @@ function withNodeRenamed(text: string, old: string, now: string): string {
   return document.toString();
 }
 
+/** The signed intent-change item ids whose `scope.nodes` list `name` (never modifies any file). */
+export function signedIntentIdsOf(workspace: VirtualWorkspace, name: string): readonly string[] {
+  const ledger = ledgerItemsOf(workspace.root);
+  return filesIn(join(workspace.root, INTENT_CHANGES_DIR))
+    .filter((file) => file.endsWith(INTENT_FILE_SUFFIX))
+    .map((file) => posix(relative(workspace.root, file)))
+    .filter((path) => scopesTo(workspace.read(path) ?? "", name))
+    .map(intentItemOf)
+    .filter((itemId) => ledger.has(itemId));
+}
+
 /** Renames the node in every unsigned intent change file; lists the signed ones. */
 export function renameInIntents(
   workspace: VirtualWorkspace,
   oldName: string,
   newName: string,
 ): IntentRename {
-  const ledger = ledgerOf(workspace.root);
+  const ledger = ledgerItemsOf(workspace.root);
   const updated: string[] = [];
   const signed: string[] = [];
   const paths = filesIn(join(workspace.root, INTENT_CHANGES_DIR))
@@ -113,7 +137,7 @@ export function renameInIntents(
     .filter((path) => scopesTo(workspace.read(path) ?? "", oldName));
   for (const path of paths) {
     const itemId = intentItemOf(path);
-    if (ledger.includes(itemId)) signed.push(itemId);
+    if (ledger.has(itemId)) signed.push(itemId);
     else {
       workspace.write(path, withNodeRenamed(workspace.read(path) ?? "", oldName, newName));
       updated.push(path);
@@ -128,7 +152,7 @@ export function staleApprovalsOf(
   editedSuites: readonly string[],
   signedIntents: readonly string[],
 ): readonly string[] {
-  const ledger = ledgerOf(workspace.root);
+  const ledger = ledgerItemsOf(workspace.root);
   const ids = new Set<string>(signedIntents);
   for (const file of editedSuites) {
     const text = workspace.read(file) ?? "";
@@ -139,7 +163,7 @@ export function staleApprovalsOf(
       itemIdOf.suitePolicy(suite),
       ...cases.map((one) => itemIdOf.case(suite, one)),
     ])
-      if (ledger.includes(id)) ids.add(id);
+      if (ledger.has(id)) ids.add(id);
   }
   return [...ids].sort();
 }
@@ -150,7 +174,7 @@ export function moveWorkflowIntents(
   oldName: string,
   newName: string,
 ): { readonly moved: readonly string[]; readonly signed: readonly string[] } {
-  const ledger = ledgerOf(workspace.root);
+  const ledger = ledgerItemsOf(workspace.root);
   const moved: string[] = [];
   const signed: string[] = [];
   for (const file of filesIn(join(workspace.root, INTENT_CHANGES_DIR, oldName))) {
@@ -158,7 +182,7 @@ export function moveWorkflowIntents(
     const path = posix(relative(workspace.root, file));
     const id = (path.split("/").pop() ?? "").slice(0, -INTENT_FILE_SUFFIX.length);
     const itemId = itemIdOf.intentChange(oldName, id);
-    if (ledger.includes(itemId)) {
+    if (ledger.has(itemId)) {
       signed.push(itemId);
       continue;
     }

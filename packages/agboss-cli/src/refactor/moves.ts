@@ -25,9 +25,13 @@ export function moveCandidates(
   });
 }
 
-/** `old` → `new`, the stem of the file's name replaced. */
-export const renamedPath = (path: string, oldStem: string, newStem: string): string =>
-  posix.join(posix.dirname(path), `${newStem}${posix.basename(path).slice(oldStem.length)}`);
+/** `old` → `new`, the stem of the file's name replaced when it starts with `oldStem`. */
+export const renamedPath = (path: string, oldStem: string, newStem: string): string => {
+  const base = posix.basename(path);
+  return base.startsWith(oldStem)
+    ? posix.join(posix.dirname(path), `${newStem}${base.slice(oldStem.length)}`)
+    : path;
+};
 
 /** The moves as a map from the old project path to the new; a target that is already a file is listed in `conflicts`. */
 export function planMoves(

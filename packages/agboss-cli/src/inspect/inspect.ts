@@ -10,6 +10,7 @@ import { CliError } from "../cli/errors.js";
 import { openProjectSource } from "../cli/project-source.js";
 import { projectRootOf } from "../test/targets.js";
 import { singleTarget, targetsOf } from "../targets/component-targets.js";
+import { targetsInWorkflow } from "../targets/workflow-scope.js";
 import { componentSliceOf, workflowSliceOf, type SliceInputs } from "./slice.js";
 
 /**
@@ -27,7 +28,12 @@ export const handle: CommandHandler = async (context) => {
   const start = relative(root, app.file).split("\\").join("/");
   const tests = testFilesOf(root);
   const project = openProjectSource({ root, files: [start, ...tests] });
-  const target = singleTarget(targetsOf(project), typed ?? "", "inspect.not-found");
+  const allTargets = targetsOf(project);
+  const scoped =
+    only === undefined
+      ? allTargets
+      : targetsInWorkflow(project, allTargets, only, "inspect.not-found");
+  const target = singleTarget(scoped, typed ?? "", "inspect.not-found");
   const loaded = await loadCliApplication(context);
   const assembled = await assembleApplication(context, loaded, profile, { withoutSecrets: true });
   const inputs: SliceInputs = {

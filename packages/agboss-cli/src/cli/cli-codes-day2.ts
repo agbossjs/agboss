@@ -89,7 +89,7 @@ export const DAY2_CODES: readonly CliCode[] = [
     ["mcp-cli.cwd-not-found", "the cwd of a tool call is no folder", "leave cwd out, or name one"],
     [
       "mcp-cli.timeout",
-      "a tool call outlasted mcp-cli's --call-timeout and was stopped, with everything it started",
+      "a tool call outlasted mcp-cli's --call-timeout and was stopped, with its process group",
       "start the server with a longer --call-timeout, or ask for less",
     ],
     [

@@ -1,8 +1,9 @@
 import { commandLineOf } from "../cli/command-line.js";
-import type { CommandHandler, CommandOutcome } from "../cli/context.js";
+import { textOption, type CommandHandler, type CommandOutcome } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 import { argumentsOf, dryRunOf } from "./confirm.js";
 import { nameLiteralOf, singleTarget, type ComponentTarget } from "../targets/component-targets.js";
+import { targetsInWorkflow } from "../targets/workflow-scope.js";
 import { applyEdits, byFile, type Edit } from "./edits.js";
 import { moveCandidates, planMoves } from "./moves.js";
 import { pascalOf, stemOf, suffixOf, validNewName } from "./names.js";
@@ -107,8 +108,17 @@ interface Planned {
 }
 
 /** The rename in memory: code, files, cassettes and draft intents; nothing is on the disk. */
-function plan(found: RefactorProject, typed: string, newName: string): Planned {
-  const target = singleTarget(found.targets, typed, "refactor.not-found");
+function plan(
+  found: RefactorProject,
+  typed: string,
+  newName: string,
+  only: string | undefined,
+): Planned {
+  const scoped =
+    only === undefined
+      ? found.targets
+      : targetsInWorkflow(found.project, found.targets, only, "refactor.not-found");
+  const target = singleTarget(scoped, typed, "refactor.not-found");
   validNewName(newName, target.decorator);
   refuseTaken(found, target, newName);
   const workspace = new VirtualWorkspace(found.root);
@@ -161,7 +171,12 @@ function outcomeOf(dryRun: boolean, newName: string, made: Planned): CommandOutc
 export const handle: CommandHandler = async (context) => {
   const dryRun = dryRunOf(context, "rename");
   const [typed = "", newName = ""] = argumentsOf(context, "rename", 2);
-  const made = plan(refactorProjectOf(context), typed, newName);
+  const made = plan(
+    refactorProjectOf(context),
+    typed,
+    newName,
+    textOption(context.values, "workflow"),
+  );
   await verifyVirtualProject(made.workspace, context.io);
   if (!dryRun) applyWorkspace(made.workspace);
   const outcome = outcomeOf(dryRun, newName, made);
