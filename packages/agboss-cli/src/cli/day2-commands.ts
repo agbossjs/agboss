@@ -109,7 +109,7 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       text("timeout", "<ms>", "end the run after this many milliseconds (exit 7, tests.failed)"),
       {
         ...PROFILE,
-        help: "the profiles of src/config/<name>.config.ts|yaml the proofs of --fuzz and --chaos run on: one name, or a,b / a+b (default test); a suite chooses its own, so it does not answer for a profile named here",
+        help: 'the profiles of src/config/<name>.config.ts|yaml the tests that name none (AGBOSS_TEST_PROFILE) and the proofs of --fuzz and --chaos run on: one name, or a,b / a+b (default test); its settings apply, a storage it names is not opened, and a test with storage: "listed" has to name its own',
       },
       APPLICATION,
     ],

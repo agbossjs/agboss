@@ -29,7 +29,7 @@ export function proofJobOf(
   }: Pick<ResolvedTargets, "filters"> & Record<"untested" | "tested", readonly Named[]>,
   suites: Summaries,
 ): ProofJob | undefined {
-  // a suite chooses its own profile: its proof is none of the profile named here
+  // a suite may choose its own profile: its proof is none of the profile named here
   const proved = provedNamesOf(profile === undefined ? suites : NOTHING_PROVED);
   if (!fuzz && !chaos) return undefined;
   // no target at all: the whole project was asked for, and only the application knows its workflows

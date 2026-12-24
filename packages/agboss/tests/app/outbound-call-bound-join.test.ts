@@ -28,7 +28,7 @@ import {
 } from "./fixtures/outbound-call-bound.application.js";
 import { gateway, letChargesGo, resetGateway } from "./fixtures/payment-gateway.js";
 
-const test = testWith(OutboundCallBoundKeyedApplication);
+const test = testWith(OutboundCallBoundKeyedApplication, { storage: "listed" });
 
 const ORDER = { orderId: "42", amountUsd: 10 };
 

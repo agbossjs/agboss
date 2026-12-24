@@ -26,7 +26,7 @@ import { requestHashOf } from "../../../src/a2a/server/a2a-message-input.js";
 import { data, errorInfoOf, errorOf, rpc, text, userMessage, type RpcAnswer } from "./rpc.js";
 import { dataMessage } from "./sdk-client.js";
 
-const test = testWith(ServedPausesApplication);
+const test = testWith(ServedPausesApplication, { storage: "listed" });
 const listener = { endpoint: DeskA2AExpose, authenticator: BearerAuthenticator };
 const DESK = { [A2A_SKILLS_EXTENSION]: { skill: "desk-workflow-start" } };
 const AUDIT = { [A2A_SKILLS_EXTENSION]: { skill: "audit-workflow-start" } };

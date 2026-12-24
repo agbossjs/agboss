@@ -30,7 +30,7 @@ process.env.AGBOSS_SQLITE_TEST_ANONYMISATION = "poll-refused-anonymisation-secre
 afterAll(() => {
   delete process.env.AGBOSS_SQLITE_TEST_ANONYMISATION;
 });
-const one = testWith(PollActorApplication);
+const one = testWith(PollActorApplication, { storage: "listed" });
 
 const OCTOCAT = { id: "github:octocat" };
 const MALLORY = { id: "github:mallory" };

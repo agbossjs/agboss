@@ -13,7 +13,8 @@ import {
 import { SqliteConnection } from "../infrastructure/sqlite/sqlite-connection.js";
 import { SQLITE_STORES } from "../storage/drivers.js";
 import { STORAGE_SETTINGS_TOKENS } from "../storage/settings.js";
-import { contractOfProvider, type Detachment } from "./detached-application.js";
+import type { Detachment } from "./detached-application.js";
+import { contractOfProvider } from "./in-memory-stores.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { isModelProviderClass } from "../models/model-provider.decorator.js";
 import { TestSetupError } from "./errors.js";

@@ -51,7 +51,7 @@ for (const on of ["memory", "sqlite"] as const) {
           isSealed,
           compression: Compression.zstd({ minBytes: kilobytes(1) }),
         }),
-        { instances: INSTANCES },
+        { storage: "listed", instances: INSTANCES },
       );
 
     describe(`#1689: a compressed root-queue payload: ${on} stores, ${isSealed ? "sealed" : "plain"}`, () => {

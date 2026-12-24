@@ -15,7 +15,7 @@ import { managerFlow, resetTold, span, told } from "../flow/fixtures/pause-exten
 
 sqliteFilePerTest();
 
-const test = testWith(SqliteExtensionApplication, { instances: 3 });
+const test = testWith(SqliteExtensionApplication, { storage: "listed", instances: 3 });
 const ORDER = { orderId: "o-1" };
 const THREAD = { threadId: "remind-sqlite" };
 const manager = { actor: { id: "manager-17" } };

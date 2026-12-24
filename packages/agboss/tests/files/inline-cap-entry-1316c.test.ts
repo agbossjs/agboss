@@ -47,7 +47,7 @@ const keptOf = async (file: FileDto, ownerId: string) => {
 };
 
 describe("app.execute: a start's input", () => {
-  testWith(withStore.Application)(
+  testWith(withStore.Application, { storage: "listed" })(
     "a file over 64 KB is offloaded to the store under the run, its descriptor names it",
     async ({ app, mockModel }) => {
       mockModel(withStore.Agent).thenReturn(replyWith("ok"));
@@ -64,16 +64,19 @@ describe("app.execute: a start's input", () => {
     },
   );
 
-  testWith(withStore.Application)("a file of 64 KB stays inline", async ({ app, mockModel }) => {
-    mockModel(withStore.Agent).thenReturn(replyWith("ok"));
-    const small = inlineOf(textOf(64));
+  testWith(withStore.Application, { storage: "listed" })(
+    "a file of 64 KB stays inline",
+    async ({ app, mockModel }) => {
+      mockModel(withStore.Agent).thenReturn(replyWith("ok"));
+      const small = inlineOf(textOf(64));
 
-    const out = await execute(app, withStore.Start, { document: small });
+      const out = await execute(app, withStore.Start, { document: small });
 
-    expect(await keptOf(small, out.executionId)).toBeUndefined();
-  });
+      expect(await keptOf(small, out.executionId)).toBeUndefined();
+    },
+  );
 
-  testWith(withStore.Application)(
+  testWith(withStore.Application, { storage: "listed" })(
     "files together over 256 KB: the largest leave until it fits",
     async ({ app, mockModel }) => {
       mockModel(withStore.Agent).thenReturn(replyWith("ok"));
@@ -96,7 +99,7 @@ describe("app.execute: a start's input", () => {
     },
   );
 
-  testWith(noStore.Application)(
+  testWith(noStore.Application, { storage: "listed" })(
     "with no store a file over 64 KB is refused: FileError.Refused, InlineTooLarge, before the run",
     async ({ app }) => {
       const failure = await execute(app, noStore.Start, {
@@ -108,7 +111,7 @@ describe("app.execute: a start's input", () => {
     },
   );
 
-  testWith(noStore.Application)(
+  testWith(noStore.Application, { storage: "listed" })(
     "with no store a file under the caps still rides inline",
     async ({ app, mockModel }) => {
       mockModel(noStore.Agent).thenReturn(replyWith("ok"));
@@ -121,7 +124,7 @@ describe("app.execute: a start's input", () => {
 });
 
 describe("a tool's output", () => {
-  testWith(withStore.Application)(
+  testWith(withStore.Application, { storage: "listed" })(
     "a file over 64 KB in a tool's result is offloaded under the root execution",
     async ({ app, mockModel }) => {
       const big = inlineOf(textOf(70, "t"), "tool.txt");
@@ -134,7 +137,7 @@ describe("a tool's output", () => {
     },
   );
 
-  testWith(noStore.Application)(
+  testWith(noStore.Application, { storage: "listed" })(
     "with no store the call is a tool error the model reads, never the bytes",
     async ({ app, mockModel }) => {
       FETCHABLE.set("big2", inlineOf(textOf(70, "u"), "tool.txt"));

@@ -22,12 +22,18 @@ afterAll(() => {
 beforeEach(resetSeen);
 
 describe("#1614 erasure of queued roots: in-memory stores", () => {
-  const test = testWith(sealedJobSearchApplication("memory"), { instances: ERASURE_INSTANCES });
+  const test = testWith(sealedJobSearchApplication("memory"), {
+    storage: "listed",
+    instances: ERASURE_INSTANCES,
+  });
   enqueueErasureCases(() => test);
 });
 
 describe("#1614 erasure of queued roots: SQLite stores", () => {
   enqueueErasureCases(() =>
-    testWith(sealedJobSearchApplication("sqlite"), { instances: ERASURE_INSTANCES }),
+    testWith(sealedJobSearchApplication("sqlite"), {
+      storage: "listed",
+      instances: ERASURE_INSTANCES,
+    }),
   );
 });

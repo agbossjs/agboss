@@ -31,7 +31,7 @@ const storedBy = (
     .join("\n");
 
 describe("#1401: a checkpoint is sealed in a running application", () => {
-  testWith(KeyedApplication)(
+  testWith(KeyedApplication, { storage: "listed" })(
     "with a piiSecret the saver is given ciphertext, and the run finishes on the checkpoints it sealed",
     async ({ app, mockModel }) => {
       const puts = vi.spyOn(SqliteCheckpointSaver.prototype, "put");
@@ -50,7 +50,7 @@ describe("#1401: a checkpoint is sealed in a running application", () => {
     },
   );
 
-  testWith(KeyedApplication)(
+  testWith(KeyedApplication, { storage: "listed" })(
     "an application that declares piiSecret is sealed under testWith's fallback key when its variable is unset",
     async ({ app, mockModel }) => {
       vi.stubEnv("PII_APP_KEY", undefined);
@@ -70,7 +70,7 @@ describe("#1401: a checkpoint is sealed in a running application", () => {
     },
   );
 
-  testWith(UnkeyedApplication)(
+  testWith(UnkeyedApplication, { storage: "listed" })(
     "without one nothing is sealed: the checkpoint holds what it held before",
     async ({ app, mockModel }) => {
       const puts = vi.spyOn(MemorySaver.prototype, "put");

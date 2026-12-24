@@ -31,8 +31,8 @@ import {
 } from "./fixtures/writes-window.application.js";
 
 sqliteFilePerTest();
-const memory = testWith(WritesWindowMemoryApplication, { instances: 2 });
-const sqlite = testWith(WritesWindowSqliteApplication, { instances: 2 });
+const memory = testWith(WritesWindowMemoryApplication, { storage: "listed", instances: 2 });
+const sqlite = testWith(WritesWindowSqliteApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetWindow();

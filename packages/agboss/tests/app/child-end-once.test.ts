@@ -44,9 +44,9 @@ import {
 } from "./fixtures/remote-child-yield.workflow.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 
-const test = testWith(ChildEndOnceApplication, { instances: 2 });
-const test3 = testWith(ChildEndOnceApplication, { instances: 3 });
-const testWindow = testWith(ChildEndWindowApplication, { instances: 2 });
+const test = testWith(ChildEndOnceApplication, { storage: "listed", instances: 2 });
+const test3 = testWith(ChildEndOnceApplication, { storage: "listed", instances: 3 });
+const testWindow = testWith(ChildEndWindowApplication, { storage: "listed", instances: 2 });
 
 /** Where the child runs: queued for any instance, or in its parent's step. */
 const PLACEMENTS = [

@@ -20,8 +20,8 @@ import { sqliteFilePerTest } from "./sqlite/fixtures/sqlite.workflow.js";
 import { SqlitePlannedIdsApplication } from "./sqlite/fixtures/sqlite-minted-ids.application.js";
 
 const file = sqliteFilePerTest();
-const test = testWith(SqlitePlannedIdsApplication);
-const twice = testWith(SqlitePlannedIdsApplication, { instances: 2 });
+const test = testWith(SqlitePlannedIdsApplication, { storage: "listed" });
+const twice = testWith(SqlitePlannedIdsApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetMinting();

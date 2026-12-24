@@ -19,7 +19,7 @@ import { approvedRecipients, MailerAgent, MailStart, SendApprovedEmail } from ".
 
 const file = sqliteFilePerTest();
 const approve = { approved: true };
-const test = testWith(HeldInputApplication);
+const test = testWith(HeldInputApplication, { storage: "listed" });
 
 beforeEach(() => {
   approvedRecipients.length = 0;

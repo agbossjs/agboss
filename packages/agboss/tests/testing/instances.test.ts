@@ -24,7 +24,7 @@ import {
   OrderWorkflowStart,
 } from "../infrastructure/fixtures/lease.workflow.js";
 
-const test = testWith(LeaseApplication, { instances: 2 });
+const test = testWith(LeaseApplication, { storage: "listed", instances: 2 });
 
 /** Options a JavaScript caller could pass, typed as `TestWithOptions`. */
 const untypedOptions = (value: unknown): TestWithOptions => value as TestWithOptions;
@@ -48,7 +48,7 @@ describe("testWith(App, { instances: 2 })", () => {
     expect(cancelled).toEqual({ cancelled: true });
   });
 
-  testWith(LeaseApplication, { instances: 0 }).fails(
+  testWith(LeaseApplication, { storage: "listed", instances: 0 }).fails(
     "instances must be a whole number ≥ 1",
     async ({ apps }) => {
       expect(apps).toHaveLength(0);
@@ -59,6 +59,7 @@ describe("testWith(App, { instances: 2 })", () => {
 
 describe("#831 AC3: instances: [{ clockSkew, meterProvider }] — one entry per instance", () => {
   const skewed = testWith(LeaseApplication, {
+    storage: "listed",
     instances: [{}, { clockSkew: ClockSkew.ahead(seconds(300)) }],
   });
 

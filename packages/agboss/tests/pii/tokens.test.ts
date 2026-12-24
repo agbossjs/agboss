@@ -14,7 +14,7 @@ import {
 } from "./tokens.fixture.js";
 
 const approve = { approved: true };
-const test = testWith(MailApplication);
+const test = testWith(MailApplication, { storage: "listed" });
 
 describe("#120: tokens survive a pause, a resume and a recovery", () => {
   test("the tool after the approval and the reply after the recovery get the real email", async ({

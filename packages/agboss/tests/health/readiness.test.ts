@@ -19,8 +19,8 @@ import {
   stores,
 } from "./fixtures/health.application.js";
 
-const test = testWith(ProbeApplication);
-const plain = testWith(PlainProbeApplication);
+const test = testWith(ProbeApplication, { storage: "listed" });
+const plain = testWith(PlainProbeApplication, { storage: "listed" });
 
 beforeEach(resetHealth);
 afterEach(resetHealth);

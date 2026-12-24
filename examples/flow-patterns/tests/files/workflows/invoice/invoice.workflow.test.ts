@@ -8,7 +8,7 @@ import { InvoiceWorkflowStart } from "../../../../src/files/workflows/invoice/in
 
 /** #899: an invoice PDF reaches the model as a content part and its CSV as text; a request shows a file as { kind, mediaType, sizeBytes, sha256 }, never its bytes. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const inline = (bytes: Uint8Array, mediaType: string, filename: string) => ({

@@ -28,7 +28,7 @@ import {
 
 sqliteFilePerTest();
 
-const test = testWith(SqliteNoticesApplication, { instances: 2 });
+const test = testWith(SqliteNoticesApplication, { storage: "listed", instances: 2 });
 const approve = { approved: true };
 const KEYS = ["listener:crash-pause-listener"];
 

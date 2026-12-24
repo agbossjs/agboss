@@ -17,7 +17,7 @@ import {
 } from "../channels/fixtures/pauses.workflow.js";
 import { logged, recordingLog, resetLogged } from "../helpers/log.js";
 
-const live = testWith(PausesApplication);
+const live = testWith(PausesApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetPauses();

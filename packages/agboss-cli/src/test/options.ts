@@ -1,6 +1,6 @@
 import { flagOption, textOption, type OptionValues } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
-import { CHAOS_VARIABLE, FUZZ_VARIABLE, SEED_VARIABLE } from "./summaries.js";
+import { CHAOS_VARIABLE, FUZZ_VARIABLE, PROFILE_VARIABLE, SEED_VARIABLE } from "./summaries.js";
 
 /** The options of `agboss test` (#1625), checked, and the environment they make for the tests. */
 
@@ -12,7 +12,7 @@ export interface TestOptions {
   readonly chaos: boolean;
   /** `--timeout`, in milliseconds. */
   readonly timeout: number | undefined;
-  /** `--profile`: what the direct proofs run on, instead of `test`. */
+  /** `--profile`: what the tests that name none, and the direct proofs, run on instead of `test`. */
   readonly profile: string | undefined;
 }
 
@@ -45,18 +45,6 @@ function seedOf(text: string | undefined): number | undefined {
   return seed;
 }
 
-/** The `--profile` of the proofs: a usage error where there is none to run, since a test chooses its own. */
-function profileOf(values: OptionValues): string | undefined {
-  const profile = textOption(values, "profile");
-  if (profile === undefined || flagOption(values, "fuzz") || flagOption(values, "chaos"))
-    return profile;
-  throw usageError(
-    "test",
-    "usage.option-value",
-    "option --profile is for the proofs of --fuzz and --chaos: a test chooses its own (testWith(App, { profile }))",
-  );
-}
-
 export const testOptionsOf = (values: OptionValues): TestOptions => ({
   vcr: textOption(values, "vcr"),
   node: textOption(values, "vcr-node"),
@@ -64,13 +52,13 @@ export const testOptionsOf = (values: OptionValues): TestOptions => ({
   fuzz: flagOption(values, "fuzz"),
   chaos: flagOption(values, "chaos"),
   timeout: timeoutOf(textOption(values, "timeout")),
-  profile: profileOf(values),
+  profile: textOption(values, "profile"),
 });
 
 /** The environment of the runner: the caller's, with what the options set. */
 export function testEnvOf(
   env: NodeJS.ProcessEnv,
-  { vcr, node, seed, fuzz, chaos }: TestOptions,
+  { vcr, node, seed, fuzz, chaos, profile }: TestOptions,
 ): NodeJS.ProcessEnv {
   const made: NodeJS.ProcessEnv = {
     ...env,
@@ -79,6 +67,7 @@ export function testEnvOf(
     ...(fuzz ? { [FUZZ_VARIABLE]: "1" } : {}),
     ...(seed === undefined ? {} : { [SEED_VARIABLE]: String(seed) }),
     ...(chaos ? { [CHAOS_VARIABLE]: "1" } : {}),
+    ...(profile === undefined ? {} : { [PROFILE_VARIABLE]: profile }),
   };
   // replay answers every call from the cassettes: no component is recorded anew, whatever the environment says
   if (vcr === "replay") delete made.AGBOSS_VCR_TARGETS;

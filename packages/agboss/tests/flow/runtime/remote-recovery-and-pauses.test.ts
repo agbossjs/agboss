@@ -46,7 +46,7 @@ import {
 } from "./fixtures/remote-recovery.workflow.js";
 import { passLive } from "../../helpers/live-time.js";
 
-const test = testWith(RemoteRecoveryApplication, { instances: 2 });
+const test = testWith(RemoteRecoveryApplication, { storage: "listed", instances: 2 });
 const who = { tenant: { tenantId: "acme", plan: "pro" }, execution: { userId: "u1" } };
 const approve = { approved: true };
 

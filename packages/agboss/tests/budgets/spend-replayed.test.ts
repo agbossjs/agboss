@@ -26,6 +26,7 @@ import {
 } from "./fixtures/spend-in-flight.workflow.js";
 
 const test = testWith(SpendInFlightInstancesApplication, {
+  storage: "listed",
   instances: 2,
   concurrency: TestConcurrency.Real,
 });

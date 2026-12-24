@@ -24,7 +24,7 @@ const Storage = temporaryFileDatabaseStorage();
 })
 class StorageHealthApplication {}
 
-const test = testWith(StorageHealthApplication);
+const test = testWith(StorageHealthApplication, { storage: "listed" });
 
 describe("#1321: one ping per storage component", () => {
   test("the stores of one storage component are one component in the report, under its name", async ({

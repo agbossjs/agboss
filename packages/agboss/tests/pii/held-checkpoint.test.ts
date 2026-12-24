@@ -19,7 +19,7 @@ import { approvedRecipients, MailerAgent, MailStart, SendApprovedEmail } from ".
 
 const file = sqliteFilePerTest();
 const approve = { approved: true };
-const test = testWith(HeldMailApplication);
+const test = testWith(HeldMailApplication, { storage: "listed" });
 
 afterEach(() => {
   vi.unstubAllEnvs();

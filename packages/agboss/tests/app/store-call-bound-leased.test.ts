@@ -28,7 +28,7 @@ import {
 } from "./fixtures/store-bound-leased.application.js";
 import { causeOf, isGivingBack, settledFlag } from "./fixtures/store-bound-helpers.js";
 
-const one = testWith(StoreBoundLeasedApplication);
+const one = testWith(StoreBoundLeasedApplication, { storage: "listed" });
 
 const operations: string[] = [];
 let stop: () => void = () => undefined;

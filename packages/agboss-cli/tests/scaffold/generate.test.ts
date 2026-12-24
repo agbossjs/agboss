@@ -107,6 +107,11 @@ describe("#268 AC8: generators take full names", () => {
     expect(test?.content).toContain(
       'import { DeskApplication } from "../../../src/desk.application.js";',
     );
+    // only the new workflow: what the application's others inject (its database, say) is not in its test (#1625)
+    expect(test?.content).toContain(
+      'import { CheckoutWorkflow } from "../../../src/workflows/checkout/checkout.workflow.js";',
+    );
+    expect(test?.content).toContain("testWith(DeskApplication, { only: [CheckoutWorkflow] })");
     const [application, packageJson] = modify;
     expect(application?.path).toBe("src/desk.application.ts");
     expect(application?.content).toContain("workflows: [Desk, CheckoutWorkflow],");

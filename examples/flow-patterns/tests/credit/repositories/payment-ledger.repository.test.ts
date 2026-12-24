@@ -10,7 +10,7 @@ import { FlowPatternsApplication } from "../../../src/flow-patterns.application.
  * transaction (a `runOnce`'s in the application; here the connection's own `held`, #1317c).
  */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 describe("#500: PaymentLedgerRepository", () => {
   test("recordCharge outside a runOnce is refused: it writes only in an effect's transaction", async ({

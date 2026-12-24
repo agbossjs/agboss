@@ -23,7 +23,11 @@ import {
   SiblingSpendApplication,
 } from "./fixtures/sibling-spend.workflow.js";
 
-const two = testWith(SiblingSpendApplication, { instances: 2, concurrency: TestConcurrency.Real });
+const two = testWith(SiblingSpendApplication, {
+  storage: "listed",
+  instances: 2,
+  concurrency: TestConcurrency.Real,
+});
 
 let release = (): void => undefined;
 

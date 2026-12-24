@@ -21,7 +21,7 @@ import { KeptUnwindRecoveryApplication } from "../flow/runtime/fixtures/unwind-r
  * `onExecutionError` event does.
  */
 
-const pair = testWith(KeptUnwindRecoveryApplication, { instances: 2 });
+const pair = testWith(KeptUnwindRecoveryApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetRecovery();

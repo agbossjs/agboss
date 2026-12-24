@@ -13,7 +13,7 @@ import { HelplineWorkflowStart } from "../../../../src/helpline/workflows/helpli
  * tests/desk/a2a/desk.a2a-expose.test.ts.
  */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 test("the helpline's tool calls the desk through its contract", async ({
   app,

@@ -202,7 +202,7 @@ test("saving waits for approval; after it the agent's answer ends the turn", asy
 
 Components are referenced **by class** everywhere; strings only for data.
 
-## `testWith(Application, { real?, allowNetwork?, instances?, concurrency?, overrides?, profile? })`
+## `testWith(Application, { real?, allowNetwork?, seal?, storage?, instances?, concurrency?, overrides?, profile? })`
 
 A Vitest `test` whose fixtures are:
 
@@ -212,7 +212,7 @@ A Vitest `test` whose fixtures are:
 | `mockModel` | the script of an agent or a router: `mockModel(Scout).thenReturn(…)`                            |
 | `mockService`  | a typed mock injected instead of a component (a budget too: `mockService(TenantDailyBudget).maxSpend`) |
 | `mockMcp`   | the stub of an MCP server                                                                  |
-| `apps`    | with `testWith(App, { instances: 2 })`: every instance of the application (`apps[0]` is `app`), each its own container and instance id, over one set of stores and one clock — listed SQLite stores only through a file, not `:memory:` ([Several instances](Several-instances#testing-several-instances)) |
+| `apps`    | with `testWith(App, { instances: 2 })`: every instance of the application (`apps[0]` is `app`), each its own container and instance id, over one set of stores and one clock (on [`storage: "listed"`](#stores-in-a-test) SQLite only through a file, not `:memory:`) ([Several instances](Several-instances#testing-several-instances)) |
 | `clock`   | the test's [`VirtualClock`](#the-clock) — the application's `Clock`, shared by its instances: `await clock.advance(seconds(31))` |
 | `leases`  | a frozen process (#471): `leases.freeze(apps[0])` holds that instance's lease store calls and lease timers while its steps run on, `leases.thaw(apps[0])` lets them go ([Several instances](Several-instances#testing-several-instances)) |
 | `recoverApp` | `await recoverApp()` closes the current app (its `onStop` hooks run, as on a real stop) and returns a new one over the same test state (the infrastructure the first app created — checkpoints, records, ledger, paused executions — the clock, the ids); the closed app fails every call with `test.app-closed` |
@@ -221,9 +221,32 @@ The whole application is assembled when the test starts: a broken workflow fails
 the file before it runs, the message naming it.
 
 **Isolation.** Each test gets a new container, new instances of every provider and new
-infrastructure: the implementations the application lists (`@Application({ providers })`), else
-the built-in in-memory defaults — nothing is substituted, and nothing one test leaves is seen by
-the next.
+infrastructure: the application's own clock, ids and logger when it lists them, and
+[stores in memory](#stores-in-a-test) whatever it lists. Nothing one test leaves is seen by the next.
+
+### Stores in a test
+
+A test runs on **fresh stores in memory** (#1625). Before anything is constructed, every store the application lists is taken out:
+its `storage` (database, cluster and objects) and each store in `providers`. The TTLs, keys and compression of its
+`@DatabaseStorage` still apply. No connection string is read and no database is opened. What the listed
+drivers themselves must hold is checked by `agboss check`, not by such a test.
+
+| The test needs | Write |
+| --- | --- |
+| its own rows, shared with no other test | nothing: that is the default, for two tests of one file too |
+| to close the application and open it again on the same rows (recovery) | `await recoverApp()`: it returns a new app over the test's stores, clock and ids |
+| two instances on the same rows | `testWith(App, { instances: 2 })` |
+| the database itself | `testWith(App, { storage: "listed" })` |
+| one store of its own (a fake, a spy) | `testWith(App, { services: [SpyLedgerRepository] })` |
+
+- **A profile opens no store.** `testWith(App, { profile: "prod" })` runs on the models, the limits and the TTLs of `prod`, in memory, also when `prod.config.ts`
+  names a `storage`. To test on a database of a profile, write both: `testWith(App, { profile: "test-database", storage: "listed" })` opens the storage
+  `test-database.config.ts` names, in the place of the one `@Application` lists.
+- **What cannot be replaced is refused by name** (`test.setup`), before any connection: a component that injects a store by its own class
+  instead of its contract, a repository on the connection of the listed storage (`SqliteConnection`), and a child with
+  `ChildPlacement.IsolatedWorker`, whose process opens the listed database itself.
+- `createApp` in a test is not `testWith`: it opens what the application lists. `testModule` runs on the stores its test lists.
+- On `storage: "listed"` the rows stay after the test and the ids start again in each one, so give every test a database of its own.
 
 ### Everything external is replaced
 
@@ -241,6 +264,13 @@ the next.
   test is unknown — two `test.concurrent` bodies at once, a timer a finished test left — is blocked
   unless a loopback server the test started opened its host.
 
+- **Raw sockets, processes and threads** → open, unless the test is sealed. The guard above sees `fetch` and `node:http(s)`. A
+  client that opens a socket itself (a database driver, Redis, Kafka, SMTP, gRPC), a child process, a worker thread and `module.register` get
+  through, so replace such a client with `mockService` or `services`. `testWith(App, { seal: true })` refuses them (#1625): a TCP,
+  TLS or local socket to a host outside `allowNetwork`, a datagram, `child_process`, `Worker` and `module.register`. A refused socket ends with its
+  `error` event, the others throw, and the test fails even when the code swallows it. Files and name lookups stay open, and so
+  does what a process started before the test does. While two sealed tests run at once, an attempt whose test is unknown is refused.
+
 A blocked call fails with **`test.live-call-blocked`** and a message naming the class, the server
 tool or the host — even when the run swallowed it (a tool error the agent read): the call that ran
 it (`app.execute`, `app.resume`, a slice) throws it.
@@ -251,7 +281,9 @@ it (`app.execute`, `app.resume`, a slice) throws it.
 workflows too, on the profiles of `src/config/` next to the application file
 (`scout-low-thinking.config.ts|yaml`, over `base.config.*`; several: `"a,b"`, `"a+b"` or `["a", "b"]`,
 layered left to right), as `createApp(App, { profile })` does, with the models still scripted and no
-keys (#895, #1318). Without a `profile` a test runs on `test` — never on dev's values — and no
+keys (#895, #1318). Without a `profile` a test runs on the one `agboss test --profile <list>` names (`AGBOSS_TEST_PROFILE`; a test with
+`storage: "listed"` is refused there until it names its own: a run does not choose the database a test opens),
+else on `test` — never on dev's values — and no
 `test.config.*` is no layer. The read-only `app.settings` (by workflow name) is what the profiles
 applied: `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toEqual({ budgetTokens: 2000 })`; its
 `version` is the profile's. An unknown profile is a `ProfileError` listing the profiles that exist,
@@ -1064,7 +1096,7 @@ Every thread id and execution id the framework mints comes from the application'
 children, in the order they are made — counted from 1 in every test and shared by its instances
 (`instances: 2`, `recoverApp()`), so a test names them. A caller's own `threadId` is used as given.
 An application that lists an `IdGenerator` keeps it in its tests too. The ids start again in every
-test, so two tests on one kept database (a SQLite file shared by tests) mint `execution-1` twice:
+test, so two tests on one kept database (`storage: "listed"` on a SQLite file they share) mint `execution-1` twice:
 the second is `ExecutionError.DuplicateExecutionId` (#591) — give each test a store of its own. A `pauseId` never comes from
 it: it stays a random 128-bit token (32 hex characters) — read it from `result.pending`.
 
@@ -1558,10 +1590,10 @@ proved it, the application is loaded in a process of its own and the workflow is
 `test.missing` stays for every other component, and for a workflow without the flags.
 
 - On the `test` profile, or the one `--profile <list>` names (`test,strict` layers both), with the models scripted; `result.profile` says which. A
-  suite chooses its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
-  directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is a usage error. **Every store the application lists is replaced by the in-memory one before anything
-  is constructed**: its `storage`, and each provider that implements an infrastructure contract. (`testWith` keeps the listed ones, since
-  a test chooses them.)
+  suite may choose its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
+  directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is the profile of the tests that name none ([A profile in a test](#a-profile-in-a-test)). **Every store the application lists is replaced by the in-memory one before anything
+  is constructed**: its `storage`, and each provider that implements an infrastructure contract. ([`testWith`](#stores-in-a-test) replaces the stores too,
+  but a test can ask for the listed ones; a proof cannot.)
 - A repository of your own on the framework's `SqliteConnection` works: a workflow that reaches one runs on a SQLite database in memory,
   a new one for each run, which the instances of a recovery share; the application's file is never opened. It has the tables a component
   makes when it is constructed (`connection.ensureSchema(…)`, `connection.startupWork(…)`), as at every start. A migration run outside the

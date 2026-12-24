@@ -116,6 +116,8 @@ function workflowTest(
       ),
       finishFrom: importPath(path, `${dir}/text.workflow-finish.ts`),
       startFrom: importPath(path, `${dir}/text.workflow-start.ts`),
+      workflow: `${workflow.pascal}Workflow`,
+      workflowFrom: importPath(path, `${dir}/${workflow.kebab}.workflow.ts`),
       application: at.application.className,
       applicationFrom: importPath(path, at.application.path),
     }),

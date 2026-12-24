@@ -64,7 +64,7 @@ class PagerChannel {
 class HoldPolicyMailApplication {}
 
 const file = sqliteFilePerTest();
-const test = testWith(HoldPolicyMailApplication);
+const test = testWith(HoldPolicyMailApplication, { storage: "listed" });
 
 beforeEach(() => {
   vi.stubEnv(KEY, "key-one");

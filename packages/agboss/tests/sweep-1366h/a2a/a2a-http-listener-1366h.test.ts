@@ -153,7 +153,7 @@ describe("#1366: the listener's URL checks", () => {
 });
 
 describe("#1366: the card's URL", () => {
-  const orders = testWith(OrdersApplication);
+  const orders = testWith(OrdersApplication, { storage: "listed" });
 
   orders("is the publicUrl without trailing slashes plus the base", async ({ a2aServer }) => {
     const { url } = await a2aServer({

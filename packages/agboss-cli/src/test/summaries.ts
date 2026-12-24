@@ -10,6 +10,8 @@ import { field } from "../mcp-cli/record.js";
 export const FUZZ_VARIABLE = "AGBOSS_FUZZ";
 export const SEED_VARIABLE = "AGBOSS_FUZZ_SEED";
 export const CHAOS_VARIABLE = "AGBOSS_CHAOS";
+/** The profiles of the tests that name none: `testWith` of `@agboss/core/testing` reads it. */
+export const PROFILE_VARIABLE = "AGBOSS_TEST_PROFILE";
 export const SUMMARY_FILE_VARIABLE = "AGBOSS_TEST_SUMMARY_FILE";
 
 export interface Summaries {

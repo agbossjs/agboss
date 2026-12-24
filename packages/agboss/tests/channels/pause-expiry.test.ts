@@ -31,7 +31,7 @@ import {
   resetExpiry,
 } from "../flow/fixtures/expiry.fixture.js";
 
-const test = testWith(ExpiryApplication);
+const test = testWith(ExpiryApplication, { storage: "listed" });
 const ORDER = { orderId: "o-1" };
 const THREAD = { threadId: "expiry-1" };
 const AT = (clock: { now(): Date }, delay: number): Date => new Date(clock.now().getTime() + delay);
@@ -243,7 +243,7 @@ describe("#941 AC2: the channel decides on expiry", () => {
 });
 
 describe("#941 (#933's scope note): the shipped toQuestion starters take expiresIn", () => {
-  const edge = testWith(PublicExpiryApplication);
+  const edge = testWith(PublicExpiryApplication, { storage: "listed" });
 
   edge(
     ".toExternalTask(Manager, { expiresIn }).onError(StepError.PauseExpired, toExternalTask(Director, { expiresIn })…): the manager's pause expires, the director is asked with his own deadline, the answer goes on the path",

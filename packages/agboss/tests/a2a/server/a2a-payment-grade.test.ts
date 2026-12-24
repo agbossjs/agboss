@@ -50,8 +50,8 @@ import {
   type RpcAnswer,
 } from "./rpc.js";
 
-const one = testWith(OrdersApplication);
-const two = testWith(OrdersApplication, { instances: 2 });
+const one = testWith(OrdersApplication, { storage: "listed" });
+const two = testWith(OrdersApplication, { storage: "listed", instances: 2 });
 const listener = { endpoint: OrdersA2AExpose, authenticator: BearerAuthenticator };
 const done = replyWith(ReceiptDto, { text: "Done." });
 const go = (messageId: string, value = "go") => ({

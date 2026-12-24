@@ -37,8 +37,8 @@ const KEYED = {
 };
 
 const applications = [
-  ["in memory", testWith(CheckoutApplication)],
-  ["on SQLite", testWith(SqliteCheckoutApplication)],
+  ["in memory", testWith(CheckoutApplication, { storage: "listed" })],
+  ["on SQLite", testWith(SqliteCheckoutApplication, { storage: "listed" })],
 ] as const;
 
 describe.each(applications)(
@@ -100,7 +100,7 @@ describe("#1471: the stores an actor key is told to", () => {
 });
 
 describe("#1471: the knowledge bases of the application", () => {
-  const test = testWith(RefundDeskApplication);
+  const test = testWith(RefundDeskApplication, { storage: "listed" });
 
   test("are named to the engine with their class, so a tenant's erasure refuses one that cannot delete", async ({
     app,
@@ -116,7 +116,7 @@ describe("#1471: the knowledge bases of the application", () => {
 });
 
 describe("#1471: the recovery sweep finishes what nobody runs", () => {
-  const test = testWith(CheckoutApplication);
+  const test = testWith(CheckoutApplication, { storage: "listed" });
 
   test("takes an unfinished request after its runner's lease is over, and asks for no job while there is none", async ({
     app,

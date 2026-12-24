@@ -65,7 +65,7 @@ const partsOf = (request: { kind: string; parts?: readonly { sha256: string }[] 
   request.kind === "chat" ? (request.parts ?? []) : [];
 
 describe("AC2: the files of the turns the agent remembers", () => {
-  testWith(reader.Application)(
+  testWith(reader.Application, { storage: "listed" })(
     "AC2: a file of an earlier turn of the thread reaches the model, under its heading",
     async ({ app, mockModel }) => {
       const agent = mockModel(reader.Agent).thenReturn(replyWith("first"), replyWith("second"));
@@ -82,7 +82,7 @@ describe("AC2: the files of the turns the agent remembers", () => {
     },
   );
 
-  testWith(reader.Application)(
+  testWith(reader.Application, { storage: "listed" })(
     "AC2: another thread's file, and another tenant's, are never read: they render as removed",
     async ({ app, mockModel }) => {
       const agent = mockModel(reader.Agent).thenReturn(replyWith("first"), replyWith("second"));
@@ -98,7 +98,7 @@ describe("AC2: the files of the turns the agent remembers", () => {
     },
   );
 
-  testWith(reader.Application)(
+  testWith(reader.Application, { storage: "listed" })(
     "AC2: a file retention removed is its descriptor, (removed): the visit goes on",
     async ({ app, mockModel }) => {
       const agent = mockModel(reader.Agent).thenReturn(replyWith("first"), replyWith("second"));
@@ -128,7 +128,7 @@ describe("AC2: a history file handed back in an answer is a copy this execution 
     output: MaybeFileDto,
   });
 
-  testWith(answering.Application)(
+  testWith(answering.Application, { storage: "listed" })(
     "AC2: the answer's file is read under the answering execution, same bytes and digest",
     async ({ app, mockModel }) => {
       mockModel(answering.Agent).thenReturn(

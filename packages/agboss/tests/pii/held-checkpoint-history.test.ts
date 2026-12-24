@@ -14,7 +14,7 @@ import { HeldMailApplication, HOLD_KEY } from "./held-checkpoint.fixture.js";
 import { approvedRecipients, MailerAgent, MailStart, SendApprovedEmail } from "./tokens.fixture.js";
 
 const file = sqliteFilePerTest();
-const test = testWith(HeldMailApplication);
+const test = testWith(HeldMailApplication, { storage: "listed" });
 
 beforeEach(() => {
   vi.stubEnv(HOLD_KEY, "key-one");

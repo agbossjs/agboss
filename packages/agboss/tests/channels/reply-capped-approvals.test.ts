@@ -38,7 +38,7 @@ import {
 } from "../flow/fixtures/replies.fixture.js";
 import { execute } from "../helpers/flow.js";
 
-const test = testWith(TreasuryApplication);
+const test = testWith(TreasuryApplication, { storage: "listed" });
 
 beforeEach(resetReplyDesk);
 

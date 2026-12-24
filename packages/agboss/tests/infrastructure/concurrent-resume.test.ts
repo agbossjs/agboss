@@ -26,7 +26,7 @@ import {
 import type { TestApp } from "../../src/testing/test-app.js";
 
 const approve = { approved: true };
-const test = testWith(LeaseApplication, { instances: 2 });
+const test = testWith(LeaseApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetLease);
 

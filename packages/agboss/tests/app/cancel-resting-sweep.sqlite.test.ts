@@ -12,7 +12,7 @@ import {
 import { cancelRestingCases } from "./cancel-resting-sweep.cases.js";
 
 sqliteFilePerTest();
-const test = testWith(SqliteRecoveryApplication, { instances: 2 });
+const test = testWith(SqliteRecoveryApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetRecovery);
 

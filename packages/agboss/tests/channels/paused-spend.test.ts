@@ -24,7 +24,7 @@ import {
 import { BatchWorkflowStart } from "./fixtures/pauses.workflow.js";
 import { answerFor, manager, orderOf } from "./fixtures/pause-scripts.js";
 
-const test = testWith(PricedPausesApplication);
+const test = testWith(PricedPausesApplication, { storage: "listed" });
 const ORDERS = [{ orderId: "A" }, { orderId: "B" }];
 
 beforeEach(resetPauses);

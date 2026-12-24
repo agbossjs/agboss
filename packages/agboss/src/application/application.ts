@@ -14,6 +14,7 @@ import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { ApplicationDeploymentOptions } from "./deployment.js";
 import type { HoldPolicy } from "./hold-policy.js";
 import type { RetentionOptions } from "./retention.js";
+import type { Placements } from "../flow/analyse/child-placements.js";
 import { withStorageProviders, type ApplicationStorage } from "../storage/storage-assembly.js";
 
 /**
@@ -230,8 +231,17 @@ export interface ApplicationDeclaration {
   readonly amend?: OptionsAmendment;
 }
 
+/** What the selected profiles say of what an amendment changes. */
+export interface AmendedProfiles {
+  /** The placements they give the child workflows. */
+  readonly placements: Placements | undefined;
+}
+
 /** Options made of others: the last word on them, over the profiles'. */
-export type OptionsAmendment = (options: ApplicationOptions) => ApplicationOptions;
+export type OptionsAmendment = (
+  options: ApplicationOptions,
+  profiles: AmendedProfiles,
+) => ApplicationOptions;
 
 const applications = new WeakMap<Class, ApplicationDeclaration>();
 

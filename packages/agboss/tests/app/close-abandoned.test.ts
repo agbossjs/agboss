@@ -24,7 +24,10 @@ import {
   resetHung,
 } from "./fixtures/hung-store.application.js";
 
-const test = testWith(HungStoreApplication, { concurrency: TestConcurrency.Real });
+const test = testWith(HungStoreApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 
 beforeEach(() => {
   resetHung();
@@ -102,7 +105,10 @@ describe("#954 AC3: no execute() or resume() outlives close()", () => {
 });
 
 describe("#954 AC3: an abandoned resume() settles with a typed error", () => {
-  const resumeTest = testWith(HungCheckoutApplication, { concurrency: TestConcurrency.Real });
+  const resumeTest = testWith(HungCheckoutApplication, {
+    storage: "listed",
+    concurrency: TestConcurrency.Real,
+  });
 
   resumeTest(
     "AC3: resume() blocked in a lease release nobody answers rejects ApplicationStoppingError",

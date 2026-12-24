@@ -29,7 +29,7 @@ import {
 } from "./fixtures/pauses.workflow.js";
 import { answerFor, approve, manager, orderOf, refunder, until } from "./fixtures/pause-scripts.js";
 
-const test = testWith(PausesApplication, { instances: 2 });
+const test = testWith(PausesApplication, { storage: "listed", instances: 2 });
 const ORDERS = [{ orderId: "A" }, { orderId: "B" }, { orderId: "C" }];
 
 beforeEach(resetPauses);

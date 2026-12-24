@@ -186,7 +186,7 @@ suppression budget, and a project made by `npx agboss create` lints with the sam
   SQLite storage provides it, and the repository is a service listed in a workflow's `providers`) and uses `sqliteConnection.database` (never an internal helper of `@agboss/core`), and a write
   transaction is `sqliteConnection.transaction(() => …)` — synchronous, no `await` inside: two
   instances on one event loop (`testWith(App, { instances: 2 })`) would wait on each other's lock
-  (reference 09).
+  (reference 09). Its tests run on the real storage: `testWith(App, { storage: "listed" })`, `:memory:` by the storage's variable.
 - Every snippet of these references is one file at its path in this layout (`file=` above its code):
   copy its folders and names as they are.
 - Imports only from the public entries: `agboss`, `@agboss/core/dto`, `@agboss/core/units`, `@agboss/core/models`,

@@ -75,7 +75,7 @@ describe("#720 twin (hold-points): a held answer, never released, is bounded", (
   });
 });
 
-const test = testWith(LostAnswerApplication, { instances: 2 });
+const test = testWith(LostAnswerApplication, { storage: "listed", instances: 2 });
 
 describe("#720 twin (lost-claim-reclaim): claims never answered", () => {
   test("a child whose claim answers are held for ever, twice, is still run, once: the claims time out at 15 s, the reclaim runs it, the batch ends", async ({
