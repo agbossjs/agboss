@@ -2295,6 +2295,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/infrastructure/schedule-store-types.ts"],
   ),
   ...reviewed(
+    "the store authors' entry to the rules of a schedule's row (#1615): exports under their public names, no code; the steps and transitions behind it are mutated by the shard `schedules`; covered by tests/infrastructure/schedule-store-steps.test.ts",
+    ["src/infrastructure/schedule-store-steps.ts"],
+  ),
+  ...reviewed(
     "the rows of the in-memory fenced effects (#500), interfaces alone, moved out of in-memory-database.ts for its line limit: no code to mutate; the repository that writes and reads them is mutated by the shard `fencing`; covered by tests/infrastructure/store-conformance.in-memory.test.ts",
     ["src/infrastructure/in-memory-fenced-effect-rows.ts"],
   ),

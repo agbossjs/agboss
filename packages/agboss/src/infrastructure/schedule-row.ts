@@ -13,8 +13,8 @@ import type {
 /**
  * How a schedule's row moves (#1615), as pure functions both built-in stores apply inside their one atomic step: what a
  * claim, a reservation, a commit, a pause and an erasure make of a row; a declaration is in `schedule-declared-row.ts`.
- * Whoever writes a row moves its token, but for the holder of the claim until its commit: so a write that names the token it
- * read never undoes another one, an operator's pause least of all.
+ * Whoever writes a row moves its token, but for the holder of the claim until its commit: so a holder whose token is no longer
+ * the row's writes nothing over a pause. A reservation and its giving up do not move it: the token is no revision of the row.
  */
 
 /** A row: the record and whose turn it is to evaluate it. */

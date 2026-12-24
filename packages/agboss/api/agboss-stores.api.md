@@ -594,6 +594,9 @@ export interface ClaimedSchedule {
 export function claimPollChange(pause: PauseRecord, at: Date, claim: PollClaim): PauseTransition | undefined;
 
 // @public
+export const claimSchedulesStep: (tables: ScheduleTables, application: string, options: ScheduleClaimOptions, now: Date) => readonly ClaimedSchedule[];
+
+// @public
 export const closedAtOf: (pause: PauseRecord) => Date | undefined;
 
 // @public
@@ -777,6 +780,9 @@ export interface CodecBlocked {
 export type CommitEvaluationOutcome = "committed" | "claim-lost"
 /** A fire is reserved, and the evaluation neither fired its slot nor gave it up: nothing was written. */
 | "reservation-open";
+
+// @public
+export function commitScheduleStep(tables: ScheduleTables, claim: ScheduleClaim, evaluation: ScheduleEvaluation): CommitEvaluationOutcome;
 
 // @public
 export interface Compacted {
@@ -1057,6 +1063,9 @@ export function dataMapProblemOf(declared: unknown): string | undefined;
 export function decideChange(pause: PauseRecord, answer: PauseAnswer, at: Date, seen: PauseSeen): PauseTransition | undefined;
 
 // @public
+export function declareSchedulesStep(tables: ScheduleTables, declarer: ScheduleDeclarer, definitions: readonly ScheduleDefinition[]): ScheduleDeclareOutcome;
+
+// @public
 export const DEFAULT_TENANT_ID = "default";
 
 // @public
@@ -1233,6 +1242,9 @@ export const erasedOnSqlite: (connection: {
     transaction<T>(work: () => T): T;
     serve<T>(work: () => T): Promise<Awaited<T>>;
 }, map: DataMap, target: ErasureTarget) => Promise<StoreErasure>;
+
+// @public
+export function erasedScheduleRow(input: ScheduleRow, tenantId: string, erasedAt: Date): ScheduleRow | undefined;
 
 // @public
 export const erasedWriteOf: (tree: WrittenTree, writer: string) => ExecutionError.Erased;
@@ -1846,6 +1858,14 @@ export enum FingerprintProblem {
 }
 
 // @public
+export interface FiredSlot {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
 export interface FireToReserve extends ReservedFire {
     readonly next?: ScheduleNext | undefined;
     readonly skipped?: SkippedSlotCounts | undefined;
@@ -1855,6 +1875,9 @@ export interface FireToReserve extends ReservedFire {
 
 // @public
 export type GiveUpReservationOutcome = "given-up" | "claim-lost" | "nothing-reserved";
+
+// @public
+export function giveUpScheduleStep(tables: ScheduleTables, claim: ScheduleClaim): GiveUpReservationOutcome;
 
 // @public
 export interface GuardrailDecisionRecord {
@@ -1934,6 +1957,9 @@ export function holdReasonOfWord(word: string): ReadHoldReason;
 
 // @public
 export type HoldReservationOutcome = "held" | "claim-lost" | "nothing-to-hold";
+
+// @public
+export function holdScheduleStep(tables: ScheduleTables, claim: ScheduleClaim): HoldReservationOutcome;
 
 // @public
 export type HoldsDataOfEach = (trees: readonly ProbedTree[]) => Promise<readonly boolean[]>;
@@ -2099,6 +2125,12 @@ export const isOpenAt: (pause: PauseRecord, at: Date) => boolean;
 export const isPollDueAt: (pause: PauseRecord, at: Date) => pause is PauseRecord & {
     readonly nextPollAt: Date;
 };
+
+// @public
+export const isScheduleClaimable: (input: ScheduleRow, input2: Pick<ScheduleClaimOptions, "build" | "except">, now: Date) => boolean;
+
+// @public
+export function isScheduleWaiting(record: ScheduleRecord, now: Date): boolean;
 
 // @public
 export const isSeenAs: typeof isAsSeen;
@@ -3162,6 +3194,9 @@ export interface PauseScanAfter {
 export type PauseScheduleOutcome = "updated" | "unknown" | "erased";
 
 // @public
+export function pauseScheduleStep(tables: ScheduleTables, key: ScheduleKey, reason: string | undefined): PauseScheduleOutcome;
+
+// @public
 export interface PauseSeen extends PauseAssignment {
     readonly expiresAt?: Date;
     readonly isSent: boolean;
@@ -3637,6 +3672,9 @@ export type ReserveFireOutcome = {
 };
 
 // @public
+export function reserveScheduleStep(tables: ScheduleTables, claim: ScheduleClaim, fire: FireToReserve): ReserveFireOutcome;
+
+// @public
 export function resolveChange(pause: PauseRecord, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen): PauseTransition | undefined;
 
 // @public
@@ -3651,6 +3689,9 @@ export function resolveOnPollChange(pause: PauseRecord, token: string, answer: P
 
 // @public
 export type ResumeScheduleOutcome = "updated" | "not-paused" | "unknown" | "erased";
+
+// @public
+export function resumeScheduleStep(tables: ScheduleTables, key: ScheduleKey, catchesUp: boolean, now: Date): ResumeScheduleOutcome;
 
 // @public
 export interface ResumeVersions {
@@ -3794,6 +3835,16 @@ export interface ScheduleDeclareOutcome {
 }
 
 // @public
+export interface ScheduleDeclarer {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly build: ScheduleBuild | undefined;
+    readonly now: Date;
+    readonly rolledBack: readonly ScheduleBuild[];
+}
+
+// @public
 export interface ScheduleDefinition extends ScheduleNext {
     readonly cadence: string;
     readonly calendar: string;
@@ -3903,9 +3954,32 @@ export interface ScheduleResumption {
 }
 
 // @public
+export interface ScheduleRow {
+    // (undocumented)
+    readonly claimedBy?: string | undefined;
+    // (undocumented)
+    readonly claimedUntil?: Date | undefined;
+    // (undocumented)
+    readonly record: ScheduleRecord;
+    readonly token: number;
+}
+
+// @public
 export interface ScheduleSearch {
     readonly slotAt: Date;
     readonly until: Date;
+}
+
+// @public
+export interface ScheduleTables {
+    firedAt(key: ScheduleKey, slotAt: Date): FiredSlot | undefined;
+    isErasedTenant(tenantId: string): boolean;
+    isErasedTree(tenantId: string, executionId: string): boolean;
+    // (undocumented)
+    rowAt(key: ScheduleKey): ScheduleRow | undefined;
+    rowsOf(application: string): readonly ScheduleRow[];
+    save(row: ScheduleRow): void;
+    saveFire(key: ScheduleKey, tenantId: string, fired: NonNullable<ScheduleEvaluation["fired"]>): void;
 }
 
 // @public
@@ -5352,6 +5426,14 @@ export interface WrittenTree {
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/schedule-ownership.ts - (ae-undocumented) Missing documentation for "application".
+// src/infrastructure/schedule-ownership.ts - (ae-undocumented) Missing documentation for "build".
+// src/infrastructure/schedule-row.ts - (ae-undocumented) Missing documentation for "record".
+// src/infrastructure/schedule-row.ts - (ae-undocumented) Missing documentation for "claimedBy".
+// src/infrastructure/schedule-row.ts - (ae-undocumented) Missing documentation for "claimedUntil".
+// src/infrastructure/schedule-steps.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/schedule-steps.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/schedule-steps.ts - (ae-undocumented) Missing documentation for "rowAt".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "application".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "schedule".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "buildId".
