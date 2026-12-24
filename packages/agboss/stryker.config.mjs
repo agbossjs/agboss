@@ -68,9 +68,10 @@ export const SHARDS = {
   // #1244: the A2A file fetch (SSRF guard, own connection, HTTP/1.1 parser: #1138), the files' options and scrub
   "a2a-files": ranges.a2aFilesShard(),
   // #1269: the files for models (#899) — views, the redacted copy and its cache, the redactor's values and
-  // regions, answer and tool files, the start rules — and the PII key hierarchy: tokens, the policy set's
-  // hash, the redaction and mask cache keys
-  "files-pii": ranges.filesPiiShard(),
+  // regions, answer and tool files, the start rules; and the PII key hierarchy: tokens, the policy set's
+  // hash, the redaction and mask cache keys. One shard `files-pii` until #1696: it outgrew the four-hour job.
+  files: ranges.filesShard(),
+  pii: ranges.piiShard(),
   // #1466, #1467: the approval ledger, the signers' registry, SSHSIG and the protected surfaces: a forged approval is a gate turned green
   trust: ranges.trustShard(),
   // #1461: the build manifest, its attestation and what start verifies; the guard of a served model snapshot
@@ -181,6 +182,8 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
+  // #1626: the remote control plane's authentication and RBAC: the lattice, the principal's admission, the OIDC verifier, the static bearer
+  "control-plane": models.controlPlaneAuthShard(),
   "models-bedrock": models.bedrockShard(),
   "models-azure": models.azureShard(),
   // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
@@ -213,6 +216,8 @@ export const SHARDS = {
       "src/metrics/guarded-metric.ts",
       "src/models/calls/call-outcome.ts",
       "src/models/calls/metered-call.ts",
+      "src/models/calls/metered-chat.ts",
+      "src/models/late-model.ts",
       "src/models/calls/operation-scope.ts",
       "src/metrics/delivery-timing.ts",
       "src/rag/metered-retrieval.ts",
