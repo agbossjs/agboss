@@ -8,6 +8,10 @@ import {
   ExecutionRecordRepository,
   type InMemoryExecutionRecordRepository,
 } from "../../src/infrastructure/execution-record.repository.js";
+import { definedOf } from "../../src/infrastructure/clock.js";
+import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { REFUSED_BY_FAILURE } from "../../src/infrastructure/wake-refusal-waits.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { testWith } from "../../src/testing/index.js";
@@ -123,6 +127,34 @@ describe("#786: the wake demand gauges", () => {
       await queue.enqueue(queuedRoot("root-lost-2", { targetBuildId: "build-gone" }));
       await collect(meter);
       expect(warned()).toHaveLength(2);
+    },
+  );
+
+  failingStore(
+    "work a worker refused is counted by kind and reason beside the demand it is hidden from",
+    async ({ app }) => {
+      await app.ready();
+      const [meter] = failing;
+      if (meter === undefined) throw new Error("no meter");
+      const leases = app.resolve(ExecutionLeaseRepository);
+      await app
+        .resolve(RootExecutionQueueRepository)
+        .enqueue(queuedRoot("root-left", { threadId: "thread-left" }));
+      const refusedOf = (collected: Awaited<ReturnType<typeof collect>>) =>
+        collected.get("agboss.cluster.work.refused")?.points ?? [];
+      expect(refusedOf(await collect(meter))).toEqual([]);
+
+      const row = { kind: WakeRefusalKind.QueuedRoot, tenantId: "default", rowId: "root-left" };
+      const version = definedOf(await leases.wakeVersionOf?.(row), "the row's version");
+      await leases.refuseWake?.({
+        ...{ ...row, rootExecutionId: "root-left", application: "", version },
+        ...{ reason: WakeRefusalReason.Failed, wait: REFUSED_BY_FAILURE },
+      });
+      const collected = await collect(meter);
+
+      expect(refusedOf(collected).map(({ attributes, value }) => [attributes, value])).toEqual([
+        [{ kind: WakeRefusalKind.QueuedRoot, reason: WakeRefusalReason.Failed }, 1],
+      ]);
     },
   );
 
