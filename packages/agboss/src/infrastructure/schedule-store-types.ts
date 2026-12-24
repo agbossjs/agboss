@@ -73,6 +73,11 @@ export interface OpenReservation extends ReservedFire {
   readonly tenantId: string;
   /** It was looked at during a pause and its execution was not queued: whoever lifts the pause decides on the slot. */
   readonly isHeld: boolean;
+  /**
+   * A claimer decided that it does not fire (`giveUpReservation`): whoever claims it next cancels the execution as well and
+   * fires nothing under its id, whatever became of the schedule since.
+   */
+  readonly isGivenUp: boolean;
 }
 
 /** How a row came to a build of a lower sequence (#1615): the newer build that declared it had no live worker left. */
@@ -152,6 +157,8 @@ export interface ClaimedSchedule {
   readonly claim: ScheduleClaim;
   /** The store's time of the claim: what the evaluation takes for now, whatever the claimer's own clock says. */
   readonly claimedAt: Date;
+  /** The store's time at which the claim is over: nothing this claimer started may take effect after it. */
+  readonly claimedUntil: Date;
 }
 
 export interface ScheduleClaimOptions {
@@ -215,5 +222,8 @@ export type ResumeScheduleOutcome = "updated" | "not-paused" | "unknown" | "eras
 
 export type PauseScheduleOutcome = "updated" | "unknown" | "erased";
 
-/** `nothing-to-hold`: it is not paused, or has no reservation; nothing was written. */
+/** `nothing-reserved`: there is no reservation to give up, and nothing was written. */
+export type GiveUpReservationOutcome = "given-up" | "claim-lost" | "nothing-reserved";
+
+/** `nothing-to-hold`: it is not paused, or has no reservation that may still fire; nothing was written. */
 export type HoldReservationOutcome = "held" | "claim-lost" | "nothing-to-hold";

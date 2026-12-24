@@ -148,7 +148,7 @@ function standing({ record, options }: SchedulePlanInput): Come {
 }
 
 /** What is told of the way to the next slot: the closed ones, or that there is none. */
-const aheadOf = (
+export const aheadOf = (
   skipped: SkippedSlots,
   next: NextSlot | undefined,
 ): Pick<SchedulePlan, "skipped" | "dormant"> => {
@@ -227,34 +227,4 @@ export async function schedulePlanOf(input: SchedulePlanInput): Promise<Schedule
     dropped,
   );
   return { ...choice, ...come.at, lastSlotAt: come.lastSlotAt, ...aheadOf(told, come.next) };
-}
-
-/** The slot when it is newer than the reserved one. */
-const newerThan = (slotAt: number, at: Date | undefined): number | undefined =>
-  at !== undefined && at.getTime() > slotAt ? at.getTime() : undefined;
-
-/**
- * What comes of a schedule once its reserved slot is settled: its own next slot, or the first past the settled one. Without
- * `options` — the schedule is stopped, or not this build's to plan — the row's own stands.
- */
-export async function planPastReserved(
-  record: ScheduleRecord,
-  options: NextDueOptions | undefined,
-  slotAt: number,
-  now: number,
-): Promise<SchedulePlan> {
-  const own = nextOfRow(record);
-  const kept = {
-    lastSlotAt: Math.max(slotAt, record.lastSlotAt?.getTime() ?? slotAt),
-    bufferedSlotAt: newerThan(slotAt, record.bufferedSlotAt),
-    passedSlotAt: newerThan(slotAt, record.passedSlotAt),
-  };
-  const { nextSlotAt } = own;
-  // a buffered slot fires after the schedule has gone on: what is due next stands
-  if (options === undefined || nextSlotAt === undefined || nextSlotAt > slotAt)
-    return { ...own, ...kept, skipped: {} };
-  const next = await nextDueSlot(options, slotAt);
-  const between = options.slots.within(nextSlotAt - 1, slotAt - 1).count;
-  const told = added({}, ScheduleSkipReason.Misfire, between);
-  return { ...plannedNextOf(next, now), ...kept, ...aheadOf(told, next) };
 }

@@ -7,11 +7,11 @@ import { inScopeOf } from "./in-memory-erase.js";
 import { stepOf } from "./in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "./schedule-data-map.js";
 import { erasedRow, isWaiting } from "./schedule-row.js";
+import { giveUpStep, holdStep } from "./schedule-reservation-steps.js";
 import {
   claimStep,
   commitStep,
   declareStep,
-  holdStep,
   pauseStep,
   reserveStep,
   resumeStep,
@@ -21,6 +21,7 @@ import {
   ScheduleRepository,
   type ClaimedSchedule,
   type CommitEvaluationOutcome,
+  type GiveUpReservationOutcome,
   type HoldReservationOutcome,
   type PauseScheduleOutcome,
   type ReservedFire,
@@ -123,6 +124,10 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     evaluation: ScheduleEvaluation,
   ): Promise<CommitEvaluationOutcome> {
     return stepOf(() => commitStep(this.#tables, claim, evaluation));
+  }
+
+  giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome> {
+    return stepOf(() => giveUpStep(this.#tables, claim));
   }
 
   holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome> {

@@ -70,7 +70,14 @@ export interface FiringTrial {
 const CALLS: readonly (readonly [Parameters<TestApp["resolve"]>[0], readonly string[]])[] = [
   [
     ScheduleRepository,
-    ["claimDue", "reserveFire", "commitEvaluation", "holdReservation", "declare"],
+    [
+      "claimDue",
+      "reserveFire",
+      "commitEvaluation",
+      "holdReservation",
+      "giveUpReservation",
+      "declare",
+    ],
   ],
   [RootExecutionQueueRepository, ["enqueue", "withdrawQueuedByExecutionId"]],
   [ExecutionLeaseRepository, ["requestCancel"]],

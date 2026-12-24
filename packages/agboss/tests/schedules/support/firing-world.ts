@@ -9,9 +9,11 @@ import type { ScheduleFiringParts } from "../../../src/schedules/schedule-evalua
 import { slotKeyOf } from "../../../src/schedules/schedule-fire.js";
 import type { ScheduleReport } from "../../../src/schedules/schedule-report.js";
 import { queuedRoot } from "../../../src/testing/contracts/queued-root.js";
+import type { Milliseconds } from "../../../src/units/index.js";
 import { recordingLog, type SeenLogEntry } from "../../helpers/log.js";
 import {
   APPLICATION,
+  HOLD,
   KEY,
   WorldInstance,
   type Gate,
@@ -40,6 +42,10 @@ export class FiringWorld {
   /** The trees asked to end, and the erased ones. */
   readonly cancelled = new Set<string>();
   readonly erasedTrees = new Set<string>();
+  /** The executions that were cancelled after they had been written down as started. */
+  readonly wronglyCancelled = new Set<string>();
+  /** The executions a claimer was told are given up: none of them ever starts. */
+  readonly givenUp = new Set<string>();
   readonly #log = recordingLog();
   #ids = 0;
 
@@ -93,8 +99,9 @@ export class FiringWorld {
     }
   }
 
-  /** The retention of the queue and of the ledger: everything that ended, or is of a slot, before `cutoff`. */
-  async sweeps(cutoff = this.clock.now()): Promise<void> {
+  /** The retention at its shortest, or `after` so long: no row goes that ended less long ago than a claim holds. */
+  async sweeps(after: Milliseconds = HOLD): Promise<void> {
+    const cutoff = new Date(this.clock.now().getTime() - after);
     const { queue, schedules } = this.stores;
     await queue.deleteExpiredBefore(cutoff, await schedules.findReservedRoots());
     await schedules.deleteFiresBefore(APPLICATION, cutoff);
@@ -130,6 +137,8 @@ export class FiringWorld {
         commitEvaluation: (...args) =>
           gate("commitEvaluation", () => store.commitEvaluation(...args)),
         holdReservation: (...args) => gate("holdReservation", () => store.holdReservation(...args)),
+        giveUpReservation: (...args) =>
+          gate("giveUpReservation", () => store.giveUpReservation(...args)),
       },
       roots: {
         of: () => Promise.resolve(roots),
@@ -150,11 +159,21 @@ export class FiringWorld {
   #roots(gate: Gate): ScheduledRoots {
     const { queue, leases } = this.stores;
     return {
-      open: async ({ slotKey, tenant, executionId = `e-${String((this.#ids += 1))}` }) => {
+      open: async ({
+        slotKey,
+        tenant,
+        enqueueUntil,
+        executionId = `e-${String((this.#ids += 1))}`,
+      }) => {
         const tenantId = (tenant as { tenantId?: string } | undefined)?.tenantId ?? "default";
         const threadId = `th-${executionId}`;
         await leases.claimExecutionId({ executionId, tenantId, threadId, ownerId: undefined });
-        const row = queuedRoot(executionId, { tenantId, threadId, scheduleSlotKey: slotKey });
+        const row = queuedRoot(executionId, {
+          tenantId,
+          threadId,
+          scheduleSlotKey: slotKey,
+          enqueueUntil,
+        });
         return { tenantId, executionId, threadId, row } as OpenedRoot;
       },
       enqueue: (root) =>
@@ -163,18 +182,30 @@ export class FiringWorld {
           const outcome = await queue.enqueue(root.row);
           if (outcome.kind === "slot-taken")
             return { kind: "taken", executionId: outcome.executionId };
-          return outcome.kind === "erased" ? outcome : { kind: "queued" };
+          return outcome.kind === "erased" || outcome.kind === "late"
+            ? outcome
+            : { kind: "queued" };
         }),
       drop: () => Promise.resolve(),
-      giveUp: async ({ tenantId, executionId }) => {
-        await gate("mark", () => Promise.resolve(this.cancelled.add(executionId)));
-        const row = await this.#rowOf({ tenantId, executionId });
-        if (row === undefined || row.status === Cancelled) return "given-up";
-        const isWithdrawn = await gate("withdraw", () =>
-          queue.withdrawQueuedByExecutionId(tenantId, executionId),
-        );
-        return isWithdrawn ? "given-up" : "queued";
+      giveUp: async (root) => {
+        const outcome = await this.#givesUp(gate, root);
+        if (outcome === "given-up") this.givenUp.add(root.executionId);
+        return outcome;
       },
     };
+  }
+
+  async #givesUp(gate: Gate, { tenantId, executionId }: NamedRoot): Promise<"given-up" | "queued"> {
+    await gate("mark", () => {
+      const isStarted = this.reports.some(({ fired }) => fired?.executionId === executionId);
+      if (isStarted && !this.cancelled.has(executionId)) this.wronglyCancelled.add(executionId);
+      return Promise.resolve(this.cancelled.add(executionId));
+    });
+    const row = await this.#rowOf({ tenantId, executionId });
+    if (row === undefined || row.status === Cancelled) return "given-up";
+    const isWithdrawn = await gate("withdraw", () =>
+      this.stores.queue.withdrawQueuedByExecutionId(tenantId, executionId),
+    );
+    return isWithdrawn ? "given-up" : "queued";
   }
 }

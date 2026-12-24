@@ -14,7 +14,7 @@ import { ScheduleRepository } from "../../src/infrastructure/schedule.repository
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteScheduleRepository } from "../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
-import { days, minutes, seconds } from "../../src/units/index.js";
+import { days, minutes, seconds, type Milliseconds } from "../../src/units/index.js";
 import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
 import {
   EVERY_FIVE,
@@ -50,7 +50,10 @@ const scheduleStoreOf = {
 const rowIn = async (app: TestApp | undefined) =>
   (await app?.resolve(ScheduleRepository).list(APPLICATION))?.[0];
 
-/** Holds the first enqueue the store is asked for until `release`: the instance that asked for it is frozen there. */
+/** How often an instance asks the store to queue one root: again after a lost answer, then no more (`savedRow`). */
+const TRIES = 2;
+
+/** Holds both tries of the first instance that queues a root until `release`: it is frozen there. The instances share the store. */
 function frozenEnqueue(app: TestApp) {
   const queue = app.resolve(RootExecutionQueueRepository);
   const real = queue.enqueue.bind(queue);
@@ -58,15 +61,21 @@ function frozenEnqueue(app: TestApp) {
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let tries = 0;
+  let isAsked = (): void => undefined;
+  const asked = new Promise<void>((resolve) => {
+    isAsked = resolve;
+  });
   const frozen = { id: "", answer: undefined as Promise<unknown> | undefined };
   vi.spyOn(queue, "enqueue").mockImplementation((root) => {
-    if (frozen.id !== "") return real(root);
+    if ((tries += 1) > TRIES) return real(root);
     frozen.id = root.executionId;
+    isAsked();
     const answer = gate.then(() => real(root));
     frozen.answer = answer;
     return answer;
   });
-  return { frozen, release };
+  return { frozen, release, asked };
 }
 
 const pair = (apps: readonly TestApp[]): readonly [TestApp, TestApp] => {
@@ -78,18 +87,11 @@ const pair = (apps: readonly TestApp[]): readonly [TestApp, TestApp] => {
 for (const on of ["memory", "sqlite"] as const)
   describe(`#1615: a reserved slot (${on})`, () => {
     const options = { every: minutes(30), overlapPolicy: ScheduleOverlapPolicy.Skip };
-    const patient = scheduledApplication(
-      on,
-      [scheduleWith({ ...options, misfireGrace: minutes(15) })],
-      [RecordingLogger],
-    );
-    const strict = scheduledApplication(
-      on,
-      [scheduleWith({ ...options, misfireGrace: seconds(20) })],
-      [RecordingLogger],
-    );
+    /** An application of its own for each test: those of one class share its database. */
+    const within = (misfireGrace: Milliseconds) =>
+      scheduledApplication(on, [scheduleWith({ ...options, misfireGrace })], [RecordingLogger]);
 
-    testWith(patient, WORKERS)(
+    testWith(within(minutes(15)), WORKERS)(
       "in time it is finished by another instance under the same id, and the stalled one adds no second run",
       async ({ apps, clock }) => {
         const [first, second] = pair(apps);
@@ -110,7 +112,7 @@ for (const on of ["memory", "sqlite"] as const)
       },
     );
 
-    testWith(strict, WORKERS)(
+    testWith(within(seconds(20)), WORKERS)(
       "too late it is given up, its execution cancelled first: the late enqueue starts nothing, months later too",
       async ({ apps, clock }) => {
         const [first, second] = pair(apps);
@@ -124,7 +126,9 @@ for (const on of ["memory", "sqlite"] as const)
 
         await pass(clock, minutes(1));
 
-        expect(logged.filter(({ level }) => level === "error")).toEqual([]);
+        // the stalled one gave its enqueue up, and left the slot to its claim's end
+        const errors = logged.filter(({ level }) => level === "error");
+        expect(errors.map(({ code }) => code)).toEqual(["schedule.evaluation-failed"]);
         const given = commits.mock.calls.findIndex(([, { givenUp }]) => givenUp !== undefined);
         expect(commits.mock.calls[given]?.[1].givenUp?.executionId).toBe(frozen.id);
         const marked = marks.mock.invocationCallOrder[0] ?? 0;
@@ -147,20 +151,23 @@ for (const on of ["memory", "sqlite"] as const)
           frozen.id,
         );
         expect(runs.began.map(({ executionId }) => executionId)).not.toContain(frozen.id);
+        // the queue refused it: it came after its claim, however long ago the cancelled tree was swept
+        expect(await frozen.answer).toEqual({ kind: "late" });
         const record = await second
           .resolve(ExecutionRecordRepository)
           .findByTenantIdAndRunId("default", frozen.id);
-        expect(record?.status).toBe("cancelled");
+        expect(record).toBeUndefined();
       },
     );
 
-    testWith(patient, WORKERS)(
+    testWith(within(minutes(15)), WORKERS)(
       "an instance that stops after the reservation queues its root first",
       async ({ apps, clock }) => {
         const [first, second] = pair(apps);
         await first.ready();
-        const { frozen, release } = frozenEnqueue(first);
+        const { frozen, release, asked } = frozenEnqueue(first);
         await pass(clock, minutes(30) + seconds(5));
+        await asked;
 
         const commits = vi.spyOn(first.resolve(ScheduleRepository), "commitEvaluation");
         const closing = first.close();

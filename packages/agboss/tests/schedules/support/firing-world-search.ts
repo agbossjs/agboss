@@ -7,6 +7,7 @@ import type { ScheduleMeta } from "../../../src/schedules/schedule.decorator.js"
 import { hours, minutes, ms, seconds } from "../../../src/units/index.js";
 import type { Draws } from "../../app/support/root-queue-search-stores.js";
 import {
+  HOLD,
   KEY,
   settled,
   type HeldCall,
@@ -29,6 +30,7 @@ const CALLS: readonly HeldCall[] = [
   "reserveFire",
   "commitEvaluation",
   "holdReservation",
+  "giveUpReservation",
   "enqueue",
   "mark",
   "withdraw",
@@ -88,10 +90,11 @@ export class WorldTrial {
     if (drawn < 30) await this.#timePasses();
     else if (drawn < 62) await this.#looks();
     else if (drawn < 74) await this.#works();
-    else if (drawn < 82) await this.#runEnds();
+    else if (drawn < 82) await this.#endsAndIsSwept();
     else if (drawn < 88) await this.#letsGo();
     else if (drawn < 92) await this.#pausesOrResumes();
-    else if (drawn < 95) await this.#sweeps();
+    else if (drawn < 94) await this.#sweeps();
+    else if (drawn < 95) await this.#runIsOverBeforeItIsWrittenDown();
     else if (this.kind === "changing") await this.#changes();
   }
 
@@ -104,19 +107,49 @@ export class WorldTrial {
 
   /** An instance looks; it may stop at a call of the fire, and a new one of its build takes its place. */
   async #looks(): Promise<void> {
+    if (!this.draws.chance(0.35)) return this.#looksAndStops(undefined);
+    // a report that is lost with its instance leaves the count of a steady trial short
+    const sides = ["before", "after"] as const;
+    const drawn: Moment = `${this.#one(sides)} ${this.#one(CALLS)}`;
+    await this.#looksAndStops(
+      drawn === "after commitEvaluation" ? "before commitEvaluation" : drawn,
+    );
+  }
+
+  async #looksAndStops(moment: Moment | undefined): Promise<void> {
     const index = this.draws.pick(this.#instances.length);
     const one = this.#instances[index];
     if (one === undefined) return;
-    if (this.draws.chance(0.35)) {
-      // a report that is lost with its instance leaves the count of a steady trial short
-      const sides = ["before", "after"] as const;
-      const drawn: Moment = `${this.#one(sides)} ${this.#one(CALLS)}`;
-      const moment = drawn === "after commitEvaluation" ? "before commitEvaluation" : drawn;
+    if (moment !== undefined) {
       this.#held.push(one.holds(moment));
       this.#tell(`instance ${String(index)} stops ${moment}`);
       this.#instances[index] = this.#instance(index);
     }
     if (await one.looks()) this.#tell(`instance ${String(index)} looked`);
+  }
+
+  /** What chance alone leads to once in a thousand trials: the queue would forget the run that nobody wrote down yet. */
+  async #runIsOverBeforeItIsWrittenDown(): Promise<void> {
+    await this.world.clock.advance(EVERY);
+    await this.#looksAndStops("after enqueue");
+    await this.#works();
+    await this.#runEnds();
+    await this.#sweeps();
+    await this.#looks();
+  }
+
+  /** As rare by chance: a claimer stalls while it gives a slot up, and the schedule that was disabled fires in time again. */
+  async #isDisabledForAMoment(): Promise<void> {
+    await this.world.clock.advance(EVERY);
+    await this.#looksAndStops(this.#one(["after reserveFire", "before enqueue"]));
+    await this.#deploys({ enabled: false });
+    const moments = ["before giveUpReservation", "after giveUpReservation", "before mark"] as const;
+    await this.#looksAndStops(this.draws.chance(0.3) ? undefined : this.#one(moments));
+    await this.#deploys({ enabled: true });
+    await this.#looks();
+    await this.#works();
+    await this.#letsGo();
+    await this.#works();
   }
 
   async #letsGo(): Promise<void> {
@@ -142,6 +175,12 @@ export class WorldTrial {
     return this.#meta.overlapPolicy === ScheduleOverlapPolicy.AllowParallel;
   }
 
+  /** A run ends; now and then the retention is right behind it. */
+  async #endsAndIsSwept(): Promise<void> {
+    await this.#runEnds();
+    if (this.draws.chance(0.2)) await this.#sweeps();
+  }
+
   async #runEnds(): Promise<void> {
     const [run] = this.#running.splice(this.draws.pick(this.#running.length), 1);
     if (run === undefined) return;
@@ -158,20 +197,22 @@ export class WorldTrial {
   }
 
   async #sweeps(): Promise<void> {
+    // the shortest retention, and a run that ended just now is as old as it: what an open reservation names must stay
+    await this.world.clock.advance(ms(HOLD + 1));
     this.#tell("the retention sweeps");
-    const { clock } = this.world;
-    await this.world.sweeps(new Date(clock.now().getTime() - this.#one([0, minutes(10)])));
+    await this.world.sweeps(this.#one([HOLD, minutes(10)]));
   }
 
   async #changes(): Promise<void> {
-    const drawn = this.draws.pick(12);
+    const drawn = this.draws.pick(13);
     if (drawn < 2) return this.#deploys({ every: this.#one([EVERY, minutes(1), minutes(10)]) });
     if (drawn < 4) return this.#deploys({ enabled: this.draws.chance(0.5) });
     if (drawn < 6) return this.#moves();
     if (drawn < 7) return this.#deploys("none");
     if (drawn < 9) this.#clockGoesBack();
     else if (drawn < 11) await this.#threadErased();
-    else await this.#tenantErased();
+    else if (drawn < 12) await this.#tenantErased();
+    else await this.#isDisabledForAMoment();
   }
 
   async #moves(): Promise<void> {
@@ -250,6 +291,11 @@ export class WorldTrial {
     const slots = this.world.started.map(({ slotAt }) => slotAt);
     for (const slot of new Set(slots.filter((one, index) => slots.indexOf(one) !== index)))
       this.problems.push(`the slot ${new Date(slot).toISOString()} was started twice`);
+    for (const id of this.world.wronglyCancelled)
+      this.problems.push(`${id} was cancelled after it had been written down as started`);
+    for (const { executionId } of this.world.started)
+      if (this.world.givenUp.has(executionId))
+        this.problems.push(`${executionId} was started although it had been given up`);
     if (row.reserved !== undefined) this.problems.push("a reservation is still open");
     if (row.bufferedSlotAt !== undefined) this.problems.push("a slot is still buffered");
     if (this.kind === "steady") this.#counted(slots.length, row.lastSlotAt);

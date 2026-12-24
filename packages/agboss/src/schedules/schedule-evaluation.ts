@@ -24,7 +24,10 @@ import type { EvaluationTime } from "./schedule-timeout.js";
 
 export interface ScheduleFiringParts {
   readonly application: string;
-  readonly store: Pick<ScheduleRepository, "reserveFire" | "commitEvaluation" | "holdReservation">;
+  readonly store: Pick<
+    ScheduleRepository,
+    "reserveFire" | "commitEvaluation" | "holdReservation" | "giveUpReservation"
+  >;
   readonly schedules: ReadonlyMap<string, DeclaredSchedule>;
   readonly roots: {
     /** The calls of a workflow; for one the build no longer has, those of another: enough to give a root up. */

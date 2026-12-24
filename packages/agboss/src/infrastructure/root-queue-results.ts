@@ -9,6 +9,8 @@ export type EnqueueRootOutcome =
   | { readonly kind: "replayed"; readonly row: QueuedRootExecution }
   | { readonly kind: "conflict" }
   | SlotTaken
+  /** It came after its `enqueueUntil`, and no row of it is there: nothing was written. */
+  | { readonly kind: "late" }
   | { readonly kind: "erased" };
 
 /**
@@ -20,6 +22,10 @@ export interface SlotTaken {
   /** The root that has the slot; `undefined` when it is another tenant's. */
   readonly executionId: string | undefined;
 }
+
+/** Whether the save of `root` comes too late at `now`: at the very instant it already does. */
+export const isLate = ({ enqueueUntil }: QueuedRootExecution, now: Date): boolean =>
+  enqueueUntil !== undefined && enqueueUntil.getTime() <= now.getTime();
 
 /** A root whose row outlives the retention: a schedule still has to learn that it was queued (#1615). */
 export interface KeptRoot {

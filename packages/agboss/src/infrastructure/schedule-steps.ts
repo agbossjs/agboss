@@ -2,7 +2,6 @@ import type {
   ClaimedSchedule,
   CommitEvaluationOutcome,
   DroppedSlot,
-  HoldReservationOutcome,
   PauseScheduleOutcome,
   ReservedFire,
   ReserveFireOutcome,
@@ -16,13 +15,13 @@ import type {
   ScheduleKey,
   ScheduleNext,
 } from "./schedule-store-types.js";
+import { heldBy } from "./schedule-reservation-steps.js";
 import { declaredRow, isLeftOpen, removedRow, type DeclaredRow } from "./schedule-declared-row.js";
 import { takenFrom, type Declarer } from "./schedule-ownership.js";
 import {
   byDueTime,
   claimedRow,
   evaluatedRow,
-  heldRow,
   isClaimable,
   openReservation,
   pausedRow,
@@ -143,14 +142,9 @@ export const claimStep = (
       tables.save(claimed);
       const { schedule } = row.record;
       const claim = { application, schedule, token: claimed.token };
-      return { record: row.record, claim, claimedAt: now };
+      const claimedUntil = new Date(now.getTime() + options.holdFor(schedule));
+      return { record: row.record, claim, claimedAt: now, claimedUntil };
     });
-
-/** The claim's row while the claim holds it. */
-function heldBy(tables: ScheduleTables, claim: ScheduleClaim): ScheduleRow | undefined {
-  const row = tables.rowAt(claim);
-  return row?.token === claim.token ? row : undefined;
-}
 
 /** `ScheduleRepository.reserveFire`. */
 export function reserveStep(
@@ -195,16 +189,6 @@ export function commitStep(
   }
   tables.save(evaluatedRow(row, evaluation));
   return "committed";
-}
-
-/** `ScheduleRepository.holdReservation`. */
-export function holdStep(tables: ScheduleTables, claim: ScheduleClaim): HoldReservationOutcome {
-  const row = heldBy(tables, claim);
-  if (row === undefined) return "claim-lost";
-  const next = heldRow(row);
-  if (next === undefined) return "nothing-to-hold";
-  tables.save(next);
-  return "held";
 }
 
 /** `ScheduleRepository.pause`. */

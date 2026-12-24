@@ -2,6 +2,7 @@ import type { ErasureTarget, StoreErasure } from "./execution-erasure.js";
 import type {
   ClaimedSchedule,
   CommitEvaluationOutcome,
+  GiveUpReservationOutcome,
   HoldReservationOutcome,
   PauseScheduleOutcome,
   ReservedFire,
@@ -30,7 +31,7 @@ export type * from "./schedule-store-types.js";
  * reservation, and the next claimer finishes that same slot with that same execution id.
  *
  * Every method is one atomic step on the store's own time (`StoreClock`): of two instances whose clocks differ neither sees a
- * claim end early. Every row has a token, and whatever writes the row moves it, but for `reserveFire`: a write that names the
+ * claim end early. Every row has a token, and whatever writes the row moves it, but for `reserveFire` and `giveUpReservation`: a write that names the
  * token it read — `replaceOne({ …, claim_token })`, `UPDATE … WHERE claim_token = ?` — undoes no other one, and a pause that
  * comes between a claimer's read and its write wins. An instant that is an invalid `Date` is refused, nothing written.
  */
@@ -90,6 +91,13 @@ export abstract class ScheduleRepository {
     claim: ScheduleClaim,
     evaluation: ScheduleEvaluation,
   ): Promise<CommitEvaluationOutcome>;
+
+  /**
+   * Writes that the reserved fire never will be, under the claim and before its execution is cancelled; the claim goes on. From
+   * here on every claimer may only cancel that execution and commit: `reserveFire` refuses its id, a pause does not keep it. So
+   * a claimer that stalls between the two, and cancels when others have long gone on, cancels nothing that fired.
+   */
+  abstract giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome>;
 
   /**
    * Leaves the reserved fire of a paused schedule to whoever lifts the pause, and releases the claim: the claimer found that

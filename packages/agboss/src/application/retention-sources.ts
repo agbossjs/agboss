@@ -8,6 +8,7 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record-status
 import type { FileOwner } from "../infrastructure/file.repository.js";
 import { fileExpiryOf } from "./file-expiry.js";
 import { a2aExpiriesOf } from "./a2a-expiries.js";
+import { claimHoldOf } from "../schedules/schedule-policies.js";
 import type { AssembledApplication } from "./assemble.js";
 
 /**
@@ -80,6 +81,23 @@ const fileOwnerIsLive =
     }
   };
 
+/**
+ * How long the root queue remembers an ended root: as long as the pause records stay, and never shorter than a claim of a schedule
+ * holds (#1615). Until its claim is over, an enqueue that stalled is accepted; the row says that its run was there already.
+ */
+const endedRootRetentionOf = ({
+  pauseRecordRetention,
+  schedules,
+  componentOptions,
+}: AssembledApplication): Milliseconds =>
+  ms(
+    Math.max(
+      pauseRecordRetention,
+      claimHoldOf(undefined),
+      ...schedules.map((cls) => claimHoldOf(componentOptions.scheduleMetaOf(cls)?.timeout)),
+    ),
+  );
+
 export const retentionSourcesOf = (
   infrastructure: Infrastructure,
   assembled: AssembledApplication,
@@ -113,7 +131,7 @@ export const retentionSourcesOf = (
           cutoff,
           await infrastructure.schedules.findReservedRoots(),
         ),
-      retention: assembled.pauseRecordRetention,
+      retention: endedRootRetentionOf(assembled),
     },
     {
       what: "the fired slots of the schedules",

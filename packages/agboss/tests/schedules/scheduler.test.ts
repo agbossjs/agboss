@@ -11,13 +11,13 @@ import type {
   ScheduleRepository,
 } from "../../src/infrastructure/schedule.repository.js";
 import {
-  CLAIM_MARGIN,
   NO_SCHEDULES_EVERY,
   SCHEDULES_AT_ONCE,
   SCHEDULES_EVERY,
   startScheduler,
   type SchedulerParts,
 } from "../../src/schedules/scheduler.js";
+import { CLAIM_MARGIN } from "../../src/schedules/schedule-policies.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import {
   APPLICATION,

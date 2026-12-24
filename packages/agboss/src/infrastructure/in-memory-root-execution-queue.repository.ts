@@ -1,6 +1,6 @@
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
-import { Clock, RUNTIME_CLOCK } from "./clock.js";
+import { StoreClock } from "./clock.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import { erasing } from "./in-memory-erase.js";
 import { erasedRootQueue } from "./in-memory-erase-root-queue.js";
@@ -39,13 +39,13 @@ import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
  * The built-in default: the queue in this instance's memory — every operation is one synchronous step, so it is atomic.
  * The instances of one test share it (`testWith(App, { instances: 2 })`).
  */
-@Injectable({ deps: [RUNTIME_CLOCK, ApplicationContext, IN_MEMORY_DATABASE] })
+@Injectable({ deps: [StoreClock, ApplicationContext, IN_MEMORY_DATABASE] })
 export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap = ROOT_EXECUTION_QUEUE_DATA_MAP;
 
   constructor(
-    private readonly clock: Clock,
+    private readonly clock: Pick<StoreClock, "now">,
     private readonly applicationContext: ApplicationContext,
     private readonly database: InMemoryDatabase,
   ) {

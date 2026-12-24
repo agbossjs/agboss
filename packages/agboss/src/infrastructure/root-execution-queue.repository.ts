@@ -64,6 +64,8 @@ export interface QueuedRootExecution {
   readonly idempotencyExpiresAt?: Date | null | undefined;
   /** The slot of a `@Schedule` this root is the run of (#1615): of two roots of one key, whoever their tenants are, one is queued. */
   readonly scheduleSlotKey?: string | undefined;
+  /** Until when, by the store's time, the root may be queued: a save that comes later writes nothing (`late`). Compared, never stored. */
+  readonly enqueueUntil?: Date | undefined;
   /** Optional `#1665` (`ADR-0048`) online experiment and canary build affinity fields. */
   readonly targetBuildId?: string | undefined;
   readonly targetProfile?: string | undefined;
@@ -109,7 +111,8 @@ export abstract class RootExecutionQueueRepository {
    * `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
    * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
    * fingerprint is the same, `conflict` when the fingerprint differs, `slot-taken` when another root has its `scheduleSlotKey`
-   * (named only to its own tenant, `erased` when that one is), else `enqueued`. A key that ran out is no key.
+   * (named only to its own tenant, `erased` when that one is), `late` when the store's time has reached its `enqueueUntil` (read in the transaction, after its
+   * locks), else `enqueued`. A key that ran out is no key.
    */
   abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
   /** The root by its tenant and id; `undefined` when it is not (or no longer) kept. */

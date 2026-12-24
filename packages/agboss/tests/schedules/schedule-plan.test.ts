@@ -7,8 +7,8 @@ import type { ScheduleRecord } from "../../src/infrastructure/schedule.repositor
 import { everySlots } from "../../src/schedules/interval-slots.js";
 import type { RawSlots } from "../../src/schedules/raw-slots.js";
 import { CalendarProbes } from "../../src/schedules/calendar-probes.js";
+import { planPastReserved } from "../../src/schedules/schedule-past-reserved.js";
 import {
-  planPastReserved,
   schedulePlanOf,
   type SchedulePlan,
   type SchedulePlanInput,
@@ -216,6 +216,24 @@ describe("#1615: the plan past a reserved slot", () => {
     const older = { ...dueAt(20), bufferedSlotAt: at(11), passedSlotAt: at(12) };
     const plan = await past(older, 12);
     expect([plan.bufferedSlotAt, plan.passedSlotAt]).toEqual([undefined, undefined]);
+  });
+
+  it("a slot that was kept before the reserved one is told, as the look that reserved it would have", async () => {
+    const row = { ...dueAt(14), lastSlotAt: at(13), bufferedSlotAt: at(13) };
+    expect((await past(row, 14)).skipped).toEqual({ overlap: 1 });
+    const goneOn = { ...row, ...dueAt(20) };
+    expect((await past(goneOn, 14)).skipped).toEqual({ overlap: 1 });
+    const resumed = { at: at(15), catchesUp: false };
+    expect((await past({ ...row, resumed }, 14)).skipped).toEqual({ paused: 1 });
+  });
+
+  it("a slot a changed definition passed over before the reserved one is told, with those after it", async () => {
+    const row = { ...dueAt(13), lastSlotAt: at(9) };
+    expect((await past({ ...row, passedSlotAt: at(10) }, 14)).skipped).toEqual({ misfire: 4 });
+    const other = { ...row, passedSlotAt: at(10.5) };
+    expect((await past(other, 14)).skipped).toEqual({ misfire: 2 });
+    const goneOn = { ...dueAt(20), passedSlotAt: at(10) };
+    expect((await past(goneOn, 14)).skipped).toEqual({ misfire: 1 });
   });
 
   it("a cadence with no next slot stays over, and a search keeps its place", async () => {

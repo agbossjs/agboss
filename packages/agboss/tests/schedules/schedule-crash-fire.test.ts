@@ -112,43 +112,46 @@ describe.each(STORE_KINDS)("#1615: an instance dies on the way of a fire (%s)", 
     expect(world.started).toMatchObject([{ executionId: "e-1", slotAt: slot("09:05") }]);
   });
 
-  it("17, Q3: the late enqueue lands between the cancel mark and the withdrawal — the slot stays taken", async () => {
-    const { world, first, second } = await dueWorld(kind);
+  /** The slot is reserved, its enqueue stalls, and the schedule is disabled: another instance gives the slot up while the claim it was reserved under would still hold. */
+  async function givenUpInTime(moment: Moment) {
+    const { world, first } = await dueWorld(kind);
     const enqueues = first.holds("before enqueue");
     await first.looks();
-    await world.clock.advance(minutes(16));
-    const withdraws = second.holds("before mark");
-    await second.looks();
+    const off = world.instance({ build: V1, meta: { enabled: false } }, "off");
+    await off.declares();
+    const goesOn = off.holds(moment);
+    await off.looks();
+    return { world, enqueues, goesOn, off };
+  }
 
+  it("17, Q3: the enqueue lands between the decision and the cancel mark — the root is withdrawn, the slot stays taken", async () => {
+    const { world, enqueues, goesOn } = await givenUpInTime("before mark");
     enqueues();
     await settled();
-    withdraws();
+    goesOn();
     await settled();
 
     const row = await world.stores.queue.findByTenantIdAndExecutionId("default", "e-1");
     expect([row?.status, row?.payload]).toEqual(["cancelled", null]);
     await world.worksOff();
     expect(world.started).toEqual([]);
+    expect(world.skipped()).toEqual({ dropped: 1 });
   });
 
-  it("17: a worker claims the late root before the withdrawal — it is written down, and ends cancelled", async () => {
-    const { world, first, second } = await dueWorld(kind);
-    const enqueues = first.holds("before enqueue");
-    await first.looks();
-    await world.clock.advance(minutes(16));
-    const withdraws = second.holds("before withdraw");
-    const marks = second.holds("before mark");
-    await second.looks();
+  it("17: a worker claims that root before the withdrawal — it is written down, and ends cancelled", async () => {
+    const { world, enqueues, goesOn, off } = await givenUpInTime("before mark");
+    const withdraws = off.holds("before withdraw");
     enqueues();
     await settled();
-    marks();
+    goesOn();
     await settled();
 
     expect(await world.works()).toBeUndefined();
     withdraws();
     await settled();
     expect(world.started).toEqual([]);
-    expect((await world.row()).reserved).toBeUndefined();
+    const row = await world.row();
+    expect([row.reserved, row.activeExecutionId]).toEqual([undefined, "e-1"]);
   });
 
   it("6: of two that look at once one has the schedule", async () => {

@@ -8,13 +8,8 @@ import {
   type ScheduleFiringParts,
 } from "./schedule-evaluation.js";
 import { firedSlot } from "./schedule-fire.js";
-import {
-  isInTime,
-  isSlotOf,
-  planPastReserved,
-  ScheduleSkipReason,
-  type SchedulePlan,
-} from "./schedule-plan.js";
+import { planPastReserved } from "./schedule-past-reserved.js";
+import { isInTime, isSlotOf, ScheduleSkipReason, type SchedulePlan } from "./schedule-plan.js";
 import { ScheduleCalendarPolicy } from "./schedule-policies.js";
 
 /** Why a reserved slot may not fire any more; `undefined` while it may. */
@@ -65,6 +60,11 @@ export async function settledReservation(
   const at = slotAt.getTime();
   const options = record.isEnabled ? evaluation?.plan.options : undefined;
   const plan = await planPastReserved(record, options, at, claimedAt.getTime());
+  if (reserved.isGivenUp) {
+    // decided by a claimer that did not get to the end of it: whatever the schedule is now, its execution never fires
+    await givenUp(parts, claimed, evaluation, plan, { reserved, late: ScheduleSkipReason.Dropped });
+    return;
+  }
   if (await parts.roots.isThere(reserved)) {
     await committedFire(parts, claimed, plan, reserved);
     return;
@@ -88,7 +88,11 @@ export async function settledReservation(
     });
 }
 
-/** The execution cancelled first, then the slot given up: a late enqueue of the instance that reserved it starts nothing. */
+/**
+ * The decision written under the claim, the execution cancelled, then the slot given up. In this order: the cancel asks nobody,
+ * so a claimer that lost its claim — and with it the right to decide — must not get to it; and a late enqueue of the instance
+ * that reserved the slot starts nothing.
+ */
 async function givenUp(
   parts: ScheduleFiringParts,
   claimed: ClaimedSchedule,
@@ -98,6 +102,7 @@ async function givenUp(
 ): Promise<void> {
   const { record } = claimed;
   const { tenantId, executionId, slotAt } = reserved;
+  if ((await parts.store.giveUpReservation(claimed.claim)) !== "given-up") return;
   const roots = await parts.roots.of(record.workflow);
   if ((await roots.giveUp({ tenantId, executionId })) === "queued") {
     await committedFire(parts, claimed, plan, reserved);

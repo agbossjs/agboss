@@ -60,7 +60,7 @@ export const FIRE = { slotAt: at(0), executionId: "e-1" } as const;
 export const LATER_FIRE = { slotAt: at(1), executionId: "e-2" } as const;
 
 /** What the row says of `FIRE` once it is reserved. */
-export const RESERVED = { ...FIRE, tenantId: "t-1", isHeld: false } as const;
+export const RESERVED = { ...FIRE, tenantId: "t-1", isHeld: false, isGivenUp: false } as const;
 
 /** An evaluation that goes on at `minute` and leaves nothing behind. */
 export const goingOn = (

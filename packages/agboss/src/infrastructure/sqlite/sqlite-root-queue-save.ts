@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { slotTakenBy, type EnqueueRootOutcome } from "../root-queue-results.js";
+import { isLate, slotTakenBy, type EnqueueRootOutcome } from "../root-queue-results.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import { INSERT_SQL, rootOf, valuesOf } from "./sqlite-root-queue-rows.js";
 
@@ -97,6 +97,7 @@ export function savedRoot(
   if (outcome !== undefined) return outcome;
   const taken = slotOutcome(database, root);
   if (taken !== undefined) return taken;
+  if (isLate(root, new Date(now))) return { kind: "late" };
   database.prepare(INSERT_SQL).run(...valuesOf(root));
   return {
     kind: "enqueued",

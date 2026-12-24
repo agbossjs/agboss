@@ -28,9 +28,18 @@ import type { WorldStores } from "./firing-world-stores.js";
 export const APPLICATION = "firing-world";
 export const KEY: ScheduleKey = { application: APPLICATION, schedule: "five-schedule" };
 
+/** How long a claim holds: no sweep removes a row that ended less long ago (`retention-sources.ts`). */
+export const HOLD = seconds(30);
+
 /** The calls of a fire a test may hold. */
 export type HeldCall =
-  "reserveFire" | "commitEvaluation" | "holdReservation" | "enqueue" | "mark" | "withdraw";
+  | "reserveFire"
+  | "commitEvaluation"
+  | "holdReservation"
+  | "giveUpReservation"
+  | "enqueue"
+  | "mark"
+  | "withdraw";
 
 export type Moment = `${"before" | "after"} ${HeldCall}`;
 
@@ -136,7 +145,7 @@ export class WorldInstance {
   async looks(): Promise<boolean> {
     const claimed = await this.world.stores.schedules.claimDue(APPLICATION, {
       ...{ instanceId: this.name, build: this.version.build, limit: 1 },
-      holdFor: () => seconds(30),
+      holdFor: () => HOLD,
     });
     for (const one of claimed) {
       work.running += 1;

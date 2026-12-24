@@ -22,10 +22,27 @@ const SABOTAGES: readonly (readonly [string, TrialKind, RegExp, Sabotage])[] = [
   ],
   [
     "a reservation is given up without the cancel mark",
-    "steady",
-    /slots, .* started/,
+    "changing",
+    /although it had been given up/,
     ({ cancelled }) => {
       cancelled.add = () => cancelled;
+    },
+  ],
+  [
+    "a reservation is given up without a word in the store",
+    "changing",
+    /was cancelled after/,
+    ({ stores }) => {
+      stores.schedules.giveUpReservation = () => Promise.resolve("given-up");
+    },
+  ],
+  [
+    "an enqueue is taken however late it comes",
+    "changing",
+    /started twice/,
+    ({ stores: { queue } }) => {
+      const real = queue.enqueue.bind(queue);
+      queue.enqueue = (root) => real({ ...root, enqueueUntil: undefined });
     },
   ],
   [

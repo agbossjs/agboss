@@ -5,7 +5,8 @@ import type {
   ScheduleBuild,
   ScheduleRepository,
 } from "../infrastructure/schedule.repository.js";
-import { minutes, ms, seconds, type Milliseconds } from "../units/index.js";
+import { minutes, seconds, type Milliseconds } from "../units/index.js";
+import { claimHoldOf } from "./schedule-policies.js";
 
 /**
  * The scheduler of one instance (#1615): every few seconds it brings the store's rows in line with its build and evaluates
@@ -21,8 +22,6 @@ export const SCHEDULES_EVERY: Milliseconds = seconds(5);
 export const NO_SCHEDULES_EVERY: Milliseconds = minutes(1);
 /** How many schedules one instance evaluates at once. */
 export const SCHEDULES_AT_ONCE = 8;
-/** What a claim outlasts the schedule's own `timeout` by: the store's part of an evaluation. */
-export const CLAIM_MARGIN: Milliseconds = seconds(15);
 
 export interface SchedulerParts {
   readonly application: string;
@@ -103,7 +102,7 @@ class Loop implements Scheduler {
     if (own === undefined) return [];
     return store.claimDue(application, {
       ...{ instanceId, build: own, limit, except },
-      holdFor: (schedule) => ms((timeouts.get(schedule) ?? 0) + CLAIM_MARGIN),
+      holdFor: (schedule) => claimHoldOf(timeouts.get(schedule)),
     });
   }
 

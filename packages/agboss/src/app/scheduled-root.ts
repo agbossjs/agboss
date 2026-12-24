@@ -31,6 +31,8 @@ export interface ScheduledRequest {
   readonly slotKey: string;
   /** The id a reservation names already: the fire of an instance that died is finished under it. */
   readonly executionId?: string | undefined;
+  /** The end of the claim it is opened under, by the store's time: queued later it might start a slot that others finished. */
+  readonly enqueueUntil: Date;
 }
 
 export interface NamedRoot {
@@ -44,6 +46,8 @@ export type ScheduledOutcome =
   | { readonly kind: "queued" }
   /** Another root started it; `undefined`: one of another tenant, which the schedule belonged to before. */
   | { readonly kind: "taken"; readonly executionId: string | undefined }
+  /** The claim was over before the queue had the root: it is not queued, and the slot is the next claimer's. */
+  | { readonly kind: "late" }
   /** The root's tree was erased: it never runs. */
   | { readonly kind: "erased" };
 
@@ -99,7 +103,7 @@ export async function isRootLive(
 
 async function openedScheduled(
   parts: ScheduledRootParts,
-  { start, input, tenant, slotKey, executionId }: ScheduledRequest,
+  { start, input, tenant, slotKey, executionId, enqueueUntil }: ScheduledRequest,
 ): Promise<OpenedRoot> {
   const call = (tenant === undefined ? {} : { tenant }) as EnqueueOptions;
   const requested = requestOf(call);
@@ -107,7 +111,7 @@ async function openedScheduled(
   const own =
     executionId === undefined ? parts : { ...parts, newRunId: () => Promise.resolve(executionId) };
   const root = await openedRoot(own, call, checked, requested);
-  return { ...root, row: { ...root.row, scheduleSlotKey: slotKey } };
+  return { ...root, row: { ...root.row, scheduleSlotKey: slotKey, enqueueUntil } };
 }
 
 async function enqueuedScheduled(
@@ -128,6 +132,9 @@ async function enqueuedScheduled(
     case "slot-taken":
       await droppedBlobs(parts, root);
       return { kind: "taken", executionId: outcome.executionId };
+    case "late":
+      // its files stay: they are the execution's, and the next claimer may be starting it under this very id
+      return { kind: "late" };
     case "erased":
       await droppedBlobs(parts, root);
       return { kind: "erased" };

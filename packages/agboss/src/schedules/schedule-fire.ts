@@ -26,7 +26,7 @@ export const slotKeyOf = (application: string, schedule: string, slotAt: Date): 
 /** The slot's root with its input made, its id claimed and its budgets asked: nothing is reserved or queued yet. */
 async function openedFor(
   parts: ScheduleFiringParts,
-  { declared, claimedAt, time }: Evaluation,
+  { declared, claimedAt, claimedUntil: enqueueUntil, time }: Evaluation,
   roots: ScheduledRoots,
   { slotAt, isBufferedCatchUp, executionId }: SlotToFire,
 ): Promise<OpenedRoot> {
@@ -38,7 +38,7 @@ async function openedFor(
   };
   const input = await time.run(() => declared.inputOf(tick));
   return roots.open({
-    ...{ start: meta.start, input, tenant: meta.tenant, executionId },
+    ...{ start: meta.start, input, tenant: meta.tenant, executionId, enqueueUntil },
     slotKey: slotKeyOf(parts.application, meta.name, slotAt),
   });
 }
@@ -88,6 +88,8 @@ async function queued(
     await committedFire(parts, evaluation, plan, { slotAt, executionId });
   else if (outcome.kind === "taken")
     await firedElsewhere(parts, evaluation, plan, opened, outcome.executionId);
+  // the claim was over: the reservation names the slot, and the next claimer decides on it
+  else if (outcome.kind === "late") return;
   // the tree was erased under the evaluation: nothing of it will run, and the slot is not tried again
   else
     await committed(parts, evaluation, withSkipped(plan, ScheduleSkipReason.Erased), {
@@ -103,8 +105,8 @@ const resumedAfter = ({ record }: Evaluation) =>
 
 /**
  * The slot was started by another root: `by`, or — `undefined` — one of the tenant the schedule belonged to, which is not named
- * and leaves nothing to wait for. This one is cancelled first when it was reserved: an instance that stalled before its
- * enqueue must start nothing once the queue has forgotten the other root.
+ * and leaves nothing to wait for. This one, when it was reserved, is given up under the claim and cancelled: an instance that
+ * stalled before its enqueue must start nothing once the queue has forgotten the other root.
  */
 async function firedElsewhere(
   parts: ScheduleFiringParts,
@@ -114,8 +116,14 @@ async function firedElsewhere(
   by: string | undefined,
 ): Promise<void> {
   const { tenantId, executionId } = root;
-  const isThis = by === executionId || (await roots.giveUp({ tenantId, executionId })) === "queued";
-  const started = isThis ? executionId : by;
+  let started = by;
+  if (by !== executionId) {
+    const outcome = await parts.store.giveUpReservation(evaluation.claim);
+    if (outcome === "claim-lost") return;
+    // nothing reserved: nobody else knows the id. Else it is there after all when its late enqueue came first
+    if (outcome === "given-up" && (await roots.giveUp({ tenantId, executionId })) === "queued")
+      started = executionId;
+  }
   if (started !== undefined) {
     await committedFire(parts, evaluation, plan, { slotAt, executionId: started });
     return;

@@ -15,7 +15,7 @@ export const SCHEDULES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_schedules (
   overlap_policy TEXT NOT NULL, is_enabled INTEGER NOT NULL, is_paused INTEGER NOT NULL, pause_reason TEXT,
   next_fire_at INTEGER, next_slot_at INTEGER, search_slot_at INTEGER, search_until INTEGER, passed_slot_at INTEGER,
   last_slot_at INTEGER, dropped_slot_at INTEGER, last_fired_at INTEGER, active_execution_id TEXT, buffered_slot_at INTEGER,
-  reserved_slot_at INTEGER, reserved_execution_id TEXT, reserved_tenant_id TEXT, reserved_is_held INTEGER,
+  reserved_slot_at INTEGER, reserved_execution_id TEXT, reserved_tenant_id TEXT, reserved_is_held INTEGER, reserved_is_given_up INTEGER,
   build_id TEXT, build_sequence INTEGER,
   takeover_build_id TEXT, takeover_build_sequence INTEGER, takeover_at INTEGER,
   resumed_at INTEGER, resumed_catches_up INTEGER,
@@ -67,6 +67,7 @@ const StoredSchedule = z.object({
   reserved_execution_id: text,
   reserved_tenant_id: text,
   reserved_is_held: z.number().nullable(),
+  reserved_is_given_up: z.number().nullable(),
   build_id: text,
   build_sequence: z.number().nullable(),
   takeover_build_id: text,
@@ -116,6 +117,7 @@ function openOf(
         ? undefined
         : {
             ...{ slotAt, executionId, isHeld: row.reserved_is_held === 1 },
+            isGivenUp: row.reserved_is_given_up === 1,
             tenantId: row.reserved_tenant_id ?? row.tenant_id,
           },
   };
@@ -190,7 +192,8 @@ export const scheduleColumnsOf = ({
   reserved_slot_at: ms(record.reserved?.slotAt),
   reserved_execution_id: record.reserved?.executionId,
   reserved_tenant_id: record.reserved?.tenantId,
-  reserved_is_held: record.reserved === undefined ? undefined : bit(record.reserved.isHeld),
+  reserved_is_held: record.reserved && bit(record.reserved.isHeld),
+  reserved_is_given_up: record.reserved && bit(record.reserved.isGivenUp),
   build_id: record.build?.buildId,
   build_sequence: record.build?.buildSequence,
   takeover_build_id: record.takeover?.from.buildId,

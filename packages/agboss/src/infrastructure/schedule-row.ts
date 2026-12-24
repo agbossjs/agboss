@@ -91,12 +91,14 @@ export const claimedRow = (
 const isSameFire = (a: ReservedFire, b: ReservedFire): boolean =>
   a.executionId === b.executionId && a.slotAt.getTime() === b.slotAt.getTime();
 
-/** The reserved fire that `fire` is not: it has to be finished or given up first. */
+/** The reserved fire that keeps `fire` from being reserved: another one, or this very one once it was given up. */
 export const openReservation = (
   { record: { reserved } }: ScheduleRow,
   fire: ReservedFire,
 ): OpenReservation | undefined =>
-  reserved === undefined || isSameFire(reserved, fire) ? undefined : reserved;
+  reserved === undefined || (isSameFire(reserved, fire) && !reserved.isGivenUp)
+    ? undefined
+    : reserved;
 
 /** The row with the slot about to fire; `undefined` when it may fire nothing. */
 export const reservedRow = (
@@ -106,7 +108,7 @@ export const reservedRow = (
   const { record } = row;
   if (!isActive(record)) return undefined;
   const reserved = record.reserved ?? {
-    ...{ slotAt, executionId, tenantId: record.tenantId, isHeld: false },
+    ...{ slotAt, executionId, tenantId: record.tenantId, isHeld: false, isGivenUp: false },
   };
   return { ...row, record: { ...record, reserved } };
 };
@@ -157,9 +159,17 @@ export const pausedRow = (
   record: { ...record, isPaused: true, pauseReason },
 });
 
+/** The row whose reserved fire was given up: the claim goes on, for its holder has the execution to cancel. */
+export const givenUpRow = (row: ScheduleRow): ScheduleRow | undefined => {
+  const { record } = row;
+  return record.reserved === undefined
+    ? undefined
+    : { ...row, record: { ...record, reserved: { ...record.reserved, isGivenUp: true } } };
+};
+
 /** The row of a paused schedule whose reserved fire waits for the pause to end; `undefined` when there is none to hold. */
 export const heldRow = ({ record, token }: ScheduleRow): ScheduleRow | undefined =>
-  record.isPaused && record.reserved !== undefined
+  record.isPaused && record.reserved?.isGivenUp === false
     ? { token: token + 1, record: { ...record, reserved: { ...record.reserved, isHeld: true } } }
     : undefined;
 

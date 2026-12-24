@@ -13,6 +13,7 @@ import type {
 import {
   isKeptWithdrawn,
   isKeyExpired,
+  isLate,
   sameFingerprint,
   sameKey,
   slotTakenBy,
@@ -78,12 +79,14 @@ export function enqueuedIn(
   if (found !== undefined) return found;
   const taken = slotTakenIn(database, root);
   if (taken !== undefined) return taken;
+  if (isLate(root, now)) return { kind: "late" };
   const row: QueuedRootExecution = {
     ...root,
     status: ExecutionRecordStatus.Queued,
     instanceId: undefined,
     claimedAt: undefined,
     endedAt: undefined,
+    enqueueUntil: undefined,
   };
   rootQueue.set(key, row);
   for (const wake of database.rootQueueWatchers) wake();

@@ -5,11 +5,11 @@ import { ErasureKind, type ErasureTarget, type StoreErasure } from "../execution
 import { stepOf } from "../in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "../schedule-data-map.js";
 import { erasedRow, isClaimable, isWaiting } from "../schedule-row.js";
+import { giveUpStep, holdStep } from "../schedule-reservation-steps.js";
 import {
   claimStep,
   commitStep,
   declareStep,
-  holdStep,
   pauseStep,
   reserveStep,
   resumeStep,
@@ -19,6 +19,7 @@ import {
   ScheduleRepository,
   type ClaimedSchedule,
   type CommitEvaluationOutcome,
+  type GiveUpReservationOutcome,
   type HoldReservationOutcome,
   type PauseScheduleOutcome,
   type ReservedFire,
@@ -114,6 +115,10 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     evaluation: ScheduleEvaluation,
   ): Promise<CommitEvaluationOutcome> {
     return this.#step((tables) => commitStep(tables, claim, evaluation));
+  }
+
+  giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome> {
+    return this.#step((tables) => giveUpStep(tables, claim));
   }
 
   holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome> {
