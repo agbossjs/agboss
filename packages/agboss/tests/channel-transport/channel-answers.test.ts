@@ -107,21 +107,21 @@ describe.each(STORES)("an answer refused on the $store store", ({ application })
     await until(() => world.shipped.length === 1);
   });
 
-  test("a click on a closed pause by a person it was never for: they learn no more than that it is not theirs", async ({
+  test("a click on a closed pause by a person it was not for: closed and how, never by whom or with what", async ({
     app,
   }) => {
     const pauseId = await reviewedOn(app, ["U-ANN"]);
     await app.enqueueResume({ pauseId, decision: APPROVED }, ANN);
 
-    for (const call of [
-      app.enqueueResume({ pauseId, decision: APPROVED }, BOB),
-      app.resume({ pauseId, reply: "yes" }, BOB),
-    ])
-      expect(await refusalOf(call)).toEqual({ reason: "wrong-person" });
-    expect(await refusalOf(app.enqueueResume({ pauseId, decision: APPROVED }, ANN))).toEqual({
-      reason: "closed",
-      closedAs: PauseClosedReason.Answered,
-    });
+    // the id is the right to ask (#946): who moved a pause learns by the old id that it moved
+    for (const by of [ANN, BOB]) {
+      const call = app.enqueueResume({ pauseId, decision: APPROVED }, by);
+      expect(await refusalOf(call)).toEqual({
+        reason: "closed",
+        closedAs: PauseClosedReason.Answered,
+      });
+      await expect(call).rejects.not.toThrow("U-ANN");
+    }
   });
 
   test("a transport that names nobody, or in the wrong field: its fault, never told as the person's", async ({
