@@ -65,7 +65,7 @@ export async function keptEntries(
     const open = mirrored.filter((entry) => entry.status === CompensationEntryStatus.Open);
     deps.log.error(
       "execution.undo-not-kept",
-      `execution ${state.runId} is held, and its checkpoint did not take what is left to undo (${errorRecordOf(error).code ?? "no code"}): check ${open.map((entry) => entry.action).join(", ")} by hand — a step cut off by the cancel may never be undone`,
+      `execution ${state.runId} is held, and its checkpoint did not take what is left to undo (${errorRecordOf(error).code}): check ${open.map((entry) => entry.action).join(", ")} by hand — a step cut off by the cancel may never be undone`,
       { executionId: state.runId, tenantId: state.tenantId },
     );
   }

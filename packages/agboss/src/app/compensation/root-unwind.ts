@@ -1,13 +1,9 @@
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
-import { errorRecordOf } from "../../core/error-record.js";
 import type { FrameLease } from "../../flow/context/frame.js";
 import { meterOf } from "../../budgets/execution-budgets.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import {
-  CompensationEntryStatus,
-  CompensationReason,
-  CompensationStatus,
   compensationRecordsOf,
   hasUndoableActions,
   type CompensationEntry,
@@ -20,7 +16,6 @@ import {
   markUnwinding,
   reasonOfCause,
   unwindingMarkOf,
-  unwindingOf,
   UNWINDING_KEY,
   withUndoneMarks,
   type UnwindingMark,
@@ -69,8 +64,14 @@ export interface TreeUnwound<TCause> {
   readonly compensations: readonly CompensationRecord[];
 }
 
-/** Every entry the tree's checkpoint holds (its root's and its descendants'), with their namespaces. */
-async function checkpointOf(deps: AppDeps, state: TreeState) {
+/** Every entry a tree's checkpoint holds (its root's and its descendants'), with their namespaces. */
+interface StoredEntries {
+  readonly entries: readonly CompensationEntry[];
+  readonly namespaces: ReadonlyMap<string, string>;
+}
+
+/** The entries of the tree's checkpoint; none without a saver. */
+export async function checkpointOf(deps: AppDeps, state: TreeState): Promise<StoredEntries> {
   const namespaces = new Map<string, string>();
   const saver = deps.pause?.checkpointer;
   if (saver === undefined) return { entries: [], namespaces };
@@ -117,7 +118,7 @@ function recordsOf(
 }
 
 /** The tree's marks (none kept when the application has no tree keys). */
-const marksOf = (deps: AppDeps, state: TreeState): UnwindMarks => ({
+export const marksOf = (deps: AppDeps, state: TreeState): UnwindMarks => ({
   trees: deps.compensation?.trees,
   tree: treeOf(state),
   key: UNWINDING_KEY,
@@ -165,64 +166,6 @@ export async function markDeferredEnd(
   cause: unknown,
 ): Promise<void> {
   await markUnwinding(marksOf(deps, state), await rootMarkOf(deps, state, cause));
-}
-
-/** The record of an undo a stop cut off: its step may still hold its side effect, as after an undo that threw. */
-const cutOffRecordOf = (
-  entry: CompensationEntry,
-  reason: CompensationReason,
-  at: string,
-): CompensationRecord => ({
-  compensated: entry.compensated,
-  compensator: {
-    name: entry.compensator,
-    kind: ComponentKind.Action,
-    promptHash: undefined,
-    schemaHash: undefined,
-  },
-  reason,
-  status: CompensationStatus.Failed,
-  error: errorRecordOf(
-    new ExecutionError.HoldUndoBlocked({
-      message: `${entry.action} is not undone: the execution was stopped while its undo was held`,
-    }),
-  ),
-  startedAt: at,
-  endedAt: at,
-});
-
-/**
- * What a stop leaves of an undo under way (#1763), newest first: the undos done, and each step still open as a failed one
- * with `execution.hold-undo-blocked`. Entries that cannot be read are told and left out: they never keep a stop from ending
- * the tree.
- */
-export async function leftUndone(
-  deps: AppDeps,
-  state: TreeState,
-): Promise<readonly CompensationRecord[]> {
-  try {
-    const marks = marksOf(deps, state);
-    const { entries } = await checkpointOf(deps, state);
-    const known = await withUndoneMarks(marks, entries);
-    const mark = marks.trees && (await unwindingOf(marks.trees, marks.tree, UNWINDING_KEY));
-    const reason = mark?.reason ?? CompensationReason.ExecutionFailed;
-    const at = (deps.clock ?? systemClock).now().toISOString();
-    const mirrored = deps.compensation?.registry.entriesOf(marks.tree, () => true) ?? [];
-    return [...mergedEntries(known, mirrored)]
-      .sort((first, second) => second.sequence - first.sequence)
-      .flatMap((entry) =>
-        entry.status === CompensationEntryStatus.Open
-          ? cutOffRecordOf(entry, reason, at)
-          : (entry.undo ?? []),
-      );
-  } catch (error) {
-    deps.log.warn(
-      "execution.record-incomplete",
-      `execution ${state.runId} is stopped, and what its undo left cannot be named: ${errorRecordOf(error).code}`,
-      { executionId: state.runId, tenantId: state.tenantId },
-    );
-    return [];
-  }
 }
 
 /** Undoes the tree's open entries; what its end raises. */

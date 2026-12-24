@@ -186,10 +186,7 @@ function runTask(
     let held: unknown = task.args;
     const guarded = await inToolCallFrame(
       task.callId,
-      {
-        ...{ reportUsage, reportRetrieval: found.report, meshCall: mesh.services },
-        held: () => held,
-      },
+      { reportUsage, reportRetrieval: found.report, meshCall: mesh.services, held: () => held },
       () =>
         guardedCall(deps, tool, task, (args) => {
           held = args;
@@ -200,9 +197,8 @@ function runTask(
       call.signal,
     ).finally(call.release);
     const ended = await withFiles(deps, tool, task, guarded);
-    const { closed } = ended;
     const record = recordOf(tool, task, ended, { startedAt, endedAt: runCtx.clock.now() }, mesh);
-    await reportCallEnd(deps, { tool, task, event }, closed);
+    await reportCallEnd(deps, { tool, task, event }, ended.closed);
     return endedTaskOf(tool, task, ended, { record, usage, searches: found.searches });
   };
 }

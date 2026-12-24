@@ -14,9 +14,7 @@ import type { ExecutionObserverManager } from "../../../core/observer-manager.js
 import type { Class } from "../../../components/injection.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { Clock } from "../../../infrastructure/clock.js";
-import { timeoutOn } from "../../../infrastructure/clock.js";
-import { outcomeUnknown } from "../runners/action.js";
-import { racedWith, undoTimeoutOf } from "./undo-timeout.js";
+import { cleanUpSignalOf, racedWith } from "./undo-timeout.js";
 import type { Milliseconds } from "../../../units/index.js";
 import type { ResolvedField } from "../../analyse/fields.js";
 import { undoOf } from "../../analyse/compensation.js";
@@ -101,32 +99,6 @@ const fieldsOf = (undo: ActionDeclaration): readonly ResolvedField[] =>
     // Stryker disable next-line BooleanLiteral: `readInput` never reads `isPassThrough` (the assembly's checks do)
     isPassThrough: false,
   }));
-
-/** The clean-up signal: the bound, a lost lease, the app's stop — never the execution's cancel. */
-function cleanUpSignalOf(
-  site: UndoSite,
-  entry: CompensationEntry,
-  declaration: ActionDeclaration,
-): { readonly signal: AbortSignal; readonly expired: AbortSignal; release: () => void } {
-  const bound = undoTimeoutOf(site.timeout, declaration);
-  const timeout = timeoutOn(site.clock, bound, () => outcomeUnknown(entry.compensator, bound));
-  const handedOver = new AbortController();
-  const run = site.execution.signal;
-  const watch = (): void => {
-    const reason = handedOverReason(run);
-    if (reason !== undefined) handedOver.abort(reason);
-  };
-  if (run.aborted) watch();
-  else run.addEventListener("abort", watch);
-  return {
-    signal: AbortSignal.any([timeout.signal, handedOver.signal]),
-    expired: timeout.signal,
-    release: (): void => {
-      timeout.release();
-      run.removeEventListener("abort", watch);
-    },
-  };
-}
 
 /** The undo action's class and declaration, named by the compensated action's own. */
 function undoActionOf(site: UndoSite, entry: CompensationEntry): [Class, ActionDeclaration] {

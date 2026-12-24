@@ -201,7 +201,7 @@ async function endedUnderLease(
   if (stored?.run.runId === state.runId) await paused.drop(state, state.runId, end.cause);
   const ended = await undoneOrHeld(parts, state, end);
   if (isUndoCut) {
-    const { leftUndone } = await lazyLoad(import("./compensation/root-unwind.js"));
+    const { leftUndone } = await lazyLoad(import("./compensation/left-undone.js"));
     end.undo.compensations = await leftUndone(deps, state);
   }
   const isEnded = record !== undefined && (await failedRecord(deps, record, ended));

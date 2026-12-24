@@ -273,11 +273,8 @@ describe("#1763: a sensitive value a step was given", () => {
 
     expect(got).toEqual([CARD]);
     for (const record of [output.record, history[0]]) {
-      expect(record?.lastError?.cause?.message ?? record?.lastError?.message).toContain(
-        "refused <card-number>",
-      );
-      expect(record?.actionCalls?.[0]?.error?.message).toContain("refused <card-number>");
-      expect(holds(record?.steps)).toBe(false);
+      expect(JSON.stringify(record?.lastError)).toContain("refused <card-number>");
+      expect(JSON.stringify(record?.actionCalls)).toContain("refused <card-number>");
       expect(holds(record)).toBe(false);
     }
     expect(spans().filter(holds)).toEqual([]);

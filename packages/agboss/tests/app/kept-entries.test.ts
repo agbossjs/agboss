@@ -59,7 +59,7 @@ describe("#1763: the undo of a step cancelled in flight, met by a hold", () => {
   test("the checkpoint refuses the write: held all the same, and what may be lost is told", async ({
     app,
   }) => {
-    const { putWrites } = SqliteCheckpointSaver.prototype;
+    const putWrites = Reflect.get(SqliteCheckpointSaver.prototype, "putWrites");
     vi.spyOn(SqliteCheckpointSaver.prototype, "putWrites").mockImplementation(function (
       this: SqliteCheckpointSaver,
       ...args: Parameters<SqliteCheckpointSaver["putWrites"]>
