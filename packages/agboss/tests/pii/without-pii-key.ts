@@ -16,6 +16,6 @@ export async function createAppWithoutPiiKey(
   options: BuildApplicationOptions = {},
 ): Promise<AnyTenantApp> {
   const withTestKeys = { withoutIdempotencyKeys: true as const, ...options };
-  const seams = { idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS };
+  const seams = { registersBuild: true, idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS };
   return (await builtApplicationOf(application, withTestKeys, seams)).app;
 }

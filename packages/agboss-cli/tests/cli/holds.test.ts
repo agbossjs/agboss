@@ -34,7 +34,10 @@ interface Listed {
 
 /** Holds two trees on the file, as an instance that met a checkpoint no key opens would have. */
 async function seeded(): Promise<void> {
-  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+  const app = await createAppWith(SqliteCheckoutApplication, {
+    registersBuild: true,
+    processEnv: ENV,
+  });
   try {
     const leases = app.resolve(ExecutionLeaseRepository);
     await leases.raiseFrameworkHold(
@@ -140,7 +143,10 @@ interface Group {
 
 /** Holds of all five reasons on one file: two trees on one build for one reason, one with no build. */
 async function seededAllReasons(): Promise<void> {
-  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: GROUP_ENV });
+  const app = await createAppWith(SqliteCheckoutApplication, {
+    registersBuild: true,
+    processEnv: GROUP_ENV,
+  });
   try {
     const leases = app.resolve(ExecutionLeaseRepository);
     const rows: readonly [string, HoldReason, string | undefined][] = [

@@ -48,6 +48,7 @@ describe("#1324b: an override reaches the storage's options", () => {
 
     await book(
       await createAppWith(OverrideApplication, {
+        registersBuild: true,
         profile: "prod",
         processEnv: { OVERRIDE_IDEMPOTENCY: "process-secret" },
         handleSignals: false,
@@ -82,6 +83,7 @@ describe("#1324b: an override reaches the storage's options", () => {
 describe("#1324b: a secret comes from the process, never from a profile", () => {
   it("a profile that sets one is refused at its load, the value never printed", async () => {
     const failure = await createAppWith(OverrideApplication, {
+      registersBuild: true,
       profile: "leaky",
       processEnv: { OVERRIDE_IDEMPOTENCY: "process-secret" },
       handleSignals: false,

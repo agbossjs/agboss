@@ -32,7 +32,10 @@ const BASE = ["--application", APPLICATION] as const;
 
 /** A thread with a paused execution `runId` on the file, as a parked tree leaves it. */
 async function pausedThread(runId: string, threadId: string, ownerId?: string): Promise<void> {
-  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+  const app = await createAppWith(SqliteCheckoutApplication, {
+    registersBuild: true,
+    processEnv: ENV,
+  });
   try {
     const records = app.resolve(ExecutionRecordRepository);
     await records.createThread({
@@ -66,7 +69,10 @@ async function pausedThread(runId: string, threadId: string, ownerId?: string): 
 
 /** What the file says of a tree's pending directive, and of the thread's steer rows. */
 async function storedOf(runId: string, threadId: string) {
-  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+  const app = await createAppWith(SqliteCheckoutApplication, {
+    registersBuild: true,
+    processEnv: ENV,
+  });
   try {
     const pending = await app
       .resolve(ExecutionLeaseRepository)
@@ -143,7 +149,10 @@ describe("#1529: agboss steer", () => {
 
   it("a held thread and another owner's are a conflict (exit 4, steer.refused): nothing written", async () => {
     await pausedThread("run-c", "thread-c", "alice");
-    const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+    const app = await createAppWith(SqliteCheckoutApplication, {
+      registersBuild: true,
+      processEnv: ENV,
+    });
     try {
       await app
         .resolve(ExecutionLeaseRepository)

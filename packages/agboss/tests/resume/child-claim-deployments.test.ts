@@ -34,6 +34,7 @@ async function deploy(options: QueuedOptions = {}) {
     build.app,
     { processEnv: {}, gateway: createScriptedGateway(new ScriptBook()) },
     {
+      registersBuild: true,
       database,
       quiet: true,
       instanceId,

@@ -22,7 +22,12 @@ export async function builtForPlan(
       processEnv: context.io.env,
       ...(role === undefined ? {} : { role }),
     },
-    state === undefined ? {} : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare },
+    {
+      registersBuild: true,
+      ...(state === undefined
+        ? {}
+        : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare }),
+    },
   );
   const verifyState = state?.verify ?? ((): void => undefined);
   const releaseState = state?.release ?? ((): void => undefined);

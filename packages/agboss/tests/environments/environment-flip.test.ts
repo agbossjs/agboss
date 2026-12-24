@@ -89,7 +89,10 @@ describe("#1324b: a missing secret fails the start closed", () => {
         Object.entries(PROCESS).filter(([name]) => name !== missing),
       );
 
-      const failure = await createAppWith(FlipApplication, { processEnv }).then(
+      const failure = await createAppWith(FlipApplication, {
+        registersBuild: true,
+        processEnv,
+      }).then(
         () => undefined,
         (error: unknown) => error,
       );
@@ -106,6 +109,7 @@ describe("#1324b: a missing secret fails the start closed", () => {
 
   it("an empty variable is unset too", async () => {
     const failure = await createAppWith(FlipApplication, {
+      registersBuild: true,
       processEnv: { ...PROCESS, FLIP_PII: "" },
     }).then(
       () => undefined,
@@ -129,7 +133,11 @@ describe("#1324b: no secret value in what is shown", () => {
   });
 
   it("the start log, the framework's log and an ErrorRecord of a failed resolve hold none", async () => {
-    const app = await createAppWith(FlipApplication, { processEnv: PROCESS, handleSignals: false });
+    const app = await createAppWith(FlipApplication, {
+      registersBuild: true,
+      processEnv: PROCESS,
+      handleSignals: false,
+    });
     try {
       expect(leaksOf(JSON.stringify(logged))).toEqual([]);
       expect(leaksOf(JSON.stringify(app.warnings))).toEqual([]);

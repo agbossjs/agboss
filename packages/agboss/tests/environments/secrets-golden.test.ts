@@ -74,7 +74,10 @@ describe("#1324b golden: the stored fingerprint of a real application", () => {
       GOLDEN_PREVIOUS_IDEMPOTENCY: PREVIOUS,
     };
 
-    const failure = await createAppWith(GoldenApplication, { processEnv }).then(
+    const failure = await createAppWith(GoldenApplication, {
+      registersBuild: true,
+      processEnv,
+    }).then(
       () => undefined,
       (error: unknown) => error,
     );
@@ -146,6 +149,7 @@ describe("#1324b golden: the production path, piiSecret and idempotencySecret un
   it("`order:42` and `{ amountUsd: 10 }` are stored under the digests main stores for these secrets, never the test's keys", async () => {
     const file = join(folder, "production.sqlite");
     const app = await createAppWith(ProductionApplication, {
+      registersBuild: true,
       processEnv: {
         GOLDEN_PROD_SQLITE_PATH: file,
         GOLDEN_PROD_IDEMPOTENCY: "probe-idem",

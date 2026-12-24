@@ -144,7 +144,10 @@ describe("#1471: the key of an actor request, by what the application names", ()
   test_(
     "the storage's own anonymisationSecret is the key, and a request runs under it",
     async () => {
-      const app = await createAppWith(SqliteActorApplication, { processEnv: env({}) });
+      const app = await createAppWith(SqliteActorApplication, {
+        registersBuild: true,
+        processEnv: env({}),
+      });
       try {
         const report = await app.eraseData({ actorId: ACTOR });
         expect(report.status).toBe(EraseStatus.Completed);
@@ -160,6 +163,7 @@ describe("#1471: the key of an actor request, by what the application names", ()
       for (const value of ["", undefined] as const)
         await expect(
           createAppWith(SqliteActorApplication, {
+            registersBuild: true,
             processEnv: env({ AGBOSS_SQLITE_TEST_ANONYMISATION: value ?? "" }),
           }),
         ).rejects.toThrow(

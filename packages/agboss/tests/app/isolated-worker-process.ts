@@ -75,7 +75,10 @@ function ledger(): Record<string, number> {
 }
 
 const item = (name: string) => ({ name, delay: 0, outcome: "ok" });
-const app = await createAppWith(IsolatedProcessApplication, { processEnv: process.env });
+const app = await createAppWith(IsolatedProcessApplication, {
+  registersBuild: true,
+  processEnv: process.env,
+});
 const here = app.resolve(ApplicationContext).instanceId;
 const startedBy = (phase: string): Line | undefined => lines().find((one) => one.phase === phase);
 
