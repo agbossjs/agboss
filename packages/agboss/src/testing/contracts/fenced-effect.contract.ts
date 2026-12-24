@@ -7,6 +7,7 @@ import { cancelEdgeCases } from "./fenced-effect-cancel-edges.cases.js";
 import { cancelPermanentCases } from "./fenced-effect-cancel-permanent.cases.js";
 import { cancelRaceCases } from "./fenced-effect-cancel-race.cases.js";
 import { businessKeyCases } from "./fenced-effect-business.cases.js";
+import { effectRolloutCases } from "./fenced-effect-rollout.cases.js";
 import type { FencedEffectTarget } from "./fenced-effect-data.js";
 import { expiryCases } from "./fenced-effect-expiry.cases.js";
 import { fingerprintCases } from "./fenced-effect-fingerprint.cases.js";
@@ -60,6 +61,7 @@ export function registerFencedEffectContract(
       housekeepingCases(),
       textCases(),
       businessKeyCases(),
+      effectRolloutCases(),
       fingerprintCases(),
       keyTextCases(),
       zombieCases(),

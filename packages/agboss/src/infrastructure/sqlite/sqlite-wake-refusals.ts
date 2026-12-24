@@ -23,9 +23,9 @@ export const WAKE_REFUSALS_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_wake_refu
   PRIMARY KEY (tenant_id, kind, row_id, application_name, build_id));
 CREATE INDEX IF NOT EXISTS agboss_wake_refusals_tree ON agboss_wake_refusals (tenant_id, root_execution_id);`;
 
-/** An ISO instant in a column, as its ms in text. */
+/** An ISO instant in a column, as its ms in text: whole numbers, since the texts are compared. */
 const msOf = (column: string): string =>
-  `CAST(CAST(ROUND((julianday(${column}) - 2440587.5) * 86400000.0) AS INTEGER) AS TEXT)`;
+  `CAST(CAST(strftime('%s', ${column}) AS INTEGER) * 1000 + CAST(substr(strftime('%f', ${column}), 4) AS INTEGER) AS TEXT)`;
 
 /** The version of a row, over the alias its source has in the demand's queries. */
 export const VERSION_SQL: Readonly<Record<WakeRefusalKind, string>> = {

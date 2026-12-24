@@ -87,7 +87,10 @@ describe("#1617: where a stamp stands", () => {
 
   it.each([
     ["a table", "DROP TABLE root_execution_queue"],
-    ["a column", "ALTER TABLE execution_ids DROP COLUMN fence_collected"],
+    [
+      "a column",
+      "DROP INDEX execution_ids_fence_marks; ALTER TABLE execution_ids DROP COLUMN fence_collected",
+    ],
     ["the refused work", "DROP TABLE agboss_wake_refusals"],
     ["a hold's next act", "ALTER TABLE agboss_tree_fences DROP COLUMN hold_action_at"],
     ["a step of the Turn tables", "PRAGMA user_version = 3"],
@@ -107,6 +110,19 @@ describe("#1617: where a stamp stands", () => {
       });
     },
   );
+
+  it("is current without an index: tables, columns and indexes are made in one transaction, so no killed migration leaves only an index out, and the next open makes it", () => {
+    const database = wholeFile("DROP INDEX execution_ids_fence_marks");
+    expect(standingOf(database, SQLITE_SCHEMA_VERSION).rollout).toBe("current");
+
+    ensureBaselineSchema(database);
+
+    expect(
+      database
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .get("execution_ids_fence_marks"),
+    ).toBeDefined();
+  });
 
   it("a newer stamp is current while its min reader is at most this build's, too-new above", () => {
     const newer = SQLITE_SCHEMA_VERSION + 1;
