@@ -39,7 +39,9 @@ import type {
   OutboundCallFailure,
   OutboundCallIntent,
   OutboundCallRecord,
+  OutboundCallSettling,
   OutboundCallState,
+  StalePendingCalls,
 } from "./outbound-call-record.js";
 
 /**
@@ -70,6 +72,9 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
    * module budget): long loaded by the first change.
    */
   readonly #changes = lazyLoad(import("./outbound-call-changes.js"));
+
+  /** What settles a call outside its lease, loaded as `#changes` is. */
+  readonly #settling = lazyLoad(import("./in-memory-outbound-call-settle.js"));
 
   /** The store's time as a record keeps it (#658: when a read by key read). */
   #now(): string {
@@ -155,6 +160,24 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
       false,
       expiresAt?.getTime() ?? null,
     );
+  }
+
+  async findByTenantIdAndIdempotencyKey(
+    tenantId: string,
+    idempotencyKey: string,
+  ): Promise<OutboundCallRecord | undefined> {
+    const { inMemorySentWith } = await this.#settling;
+    return structuredClone(inMemorySentWith(this.database, tenantId, idempotencyKey)?.record);
+  }
+
+  async settle(settling: OutboundCallSettling): Promise<boolean> {
+    const { inMemorySettled } = await this.#settling;
+    return inMemorySettled(this.database, settling, this.#now());
+  }
+
+  async pendingSince(before: Date): Promise<StalePendingCalls> {
+    const { inMemoryPendingSince } = await this.#settling;
+    return inMemoryPendingSince(this.database, before);
   }
 
   findAllByTenantIdAndRootExecutionId(

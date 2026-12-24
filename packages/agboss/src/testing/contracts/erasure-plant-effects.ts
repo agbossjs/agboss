@@ -5,10 +5,11 @@ import { effectKeyForTesting } from "./effect-key.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
 import { keyOf } from "./fenced-effect-data.js";
 import { intentOf } from "./outbound-call-data.js";
+import { settlingOf } from "./outbound-call-settle.cases.js";
 
 /**
  * What the erasure contract plants through the effect stores and the checkpoint saver (#1472): a fenced effect's result and
- * its business result's facts, an outbound call's request, result and failure, the agent loop's checkpoint and its writes.
+ * its business result's facts, an outbound call's request, result, failure and settlement, the agent loop's checkpoint and its writes.
  */
 
 const scopedOf = (subject: Subject) => ({
@@ -46,7 +47,7 @@ export async function plantFencedEffects(
   }));
 }
 
-/** The outbound call rows of `subject`: one completed and one failed. */
+/** The outbound call rows of `subject`: one completed, one failed and one settled by an operator. */
 export async function plantOutboundCalls(
   stores: ErasureStores,
   subject: Subject,
@@ -81,6 +82,18 @@ export async function plantOutboundCalls(
     "owner-1",
     { name: "Error", code: "declined", message: ledger.of(subject, "outboundCalls.failure") },
     null,
+  );
+  const settled = effectKeyForTesting(keyOf(lease, "settled"), scopedOf(subject));
+  await calls.saveIfAbsent(settled, intentOf(settled));
+  await calls.settle(
+    settlingOf(settled, {
+      settlement: {
+        outcome: "not-executed",
+        settledAt: "2026-01-01T00:00:00.000Z",
+        actor: { id: ledger.of(subject, "outboundCalls.settledBy") },
+        reason: ledger.of(subject, "outboundCalls.settledFor"),
+      },
+    }),
   );
 }
 

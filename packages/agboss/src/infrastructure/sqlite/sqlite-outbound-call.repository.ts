@@ -18,7 +18,9 @@ import {
   type OutboundCallRecord,
   type OutboundCallClaim,
   type OutboundCallEnding,
+  type OutboundCallSettling,
   type OutboundCallState,
+  type StalePendingCalls,
 } from "../outbound-call.repository.js";
 import { pendingOutboundCallOf } from "../fenced-effect-key.js";
 import { sqlitePageOf } from "./sqlite-outbound-call-pages.js";
@@ -58,6 +60,9 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
    * module budget): long loaded by the first change.
    */
   readonly #changes = lazyLoad(import("../outbound-call-changes.js"));
+
+  /** What reads and ends a call outside its lease (#1843), loaded so too. */
+  readonly #settling = lazyLoad(import("./sqlite-outbound-call-settle.js"));
 
   /** The store's time as a record keeps it (#658: when a read by key read). */
   #now(): string {
@@ -156,6 +161,30 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
         expiresAt?.getTime() ?? null,
       ),
     );
+  }
+
+  async findByTenantIdAndIdempotencyKey(
+    tenantId: string,
+    idempotencyKey: string,
+  ): Promise<OutboundCallRecord | undefined> {
+    const { sentWith } = await this.#settling;
+    return this.connection.serve(
+      () => sentWith(this.connection.database, tenantId, idempotencyKey)?.record,
+    );
+  }
+
+  async settle(settling: OutboundCallSettling): Promise<boolean> {
+    const { settledInFile } = await this.#settling;
+    return this.connection.serve(() =>
+      this.connection.transaction(() =>
+        settledInFile(this.connection.database, settling, this.#now()),
+      ),
+    );
+  }
+
+  async pendingSince(before: Date): Promise<StalePendingCalls> {
+    const { pendingInFile } = await this.#settling;
+    return this.connection.serve(() => pendingInFile(this.connection.database, before));
   }
 
   findAllByTenantIdAndRootExecutionId(

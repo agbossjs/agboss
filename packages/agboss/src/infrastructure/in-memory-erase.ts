@@ -208,14 +208,16 @@ export function tombstonedFencedEffects(
   return { ...none(), tombstoned: { fenced_effect_results: count } };
 }
 
-/** The record without its result. */
+/** The record without its result, and without who settled it and why: the settlement's outcome and time stay. */
 const withoutResult = (record: OutboundCallRecord): OutboundCallRecord => {
   const copy = { ...record };
   Reflect.deleteProperty(copy, "result");
-  return copy;
+  if (copy.settlement === undefined) return copy;
+  const { outcome, settledAt } = copy.settlement;
+  return { ...copy, settlement: { outcome, settledAt } };
 };
 
-/** The outbound calls: the key and the mark stay, the request, the result and the failure's text go. */
+/** The outbound calls: the key and the mark stay, the request, the result, the failure's text and a settlement's person go. */
 export function tombstonedOutboundCalls(
   database: InMemoryDatabase,
   scope: ErasureScope,

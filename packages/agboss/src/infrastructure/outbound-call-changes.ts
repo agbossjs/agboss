@@ -2,6 +2,7 @@ import type {
   OutboundCallClaim,
   OutboundCallEnding,
   OutboundCallRecord,
+  OutboundCallSettling,
   OutboundCallState,
 } from "./outbound-call-record.js";
 import { OutboundCallStatus } from "./outbound-call-status.js";
@@ -40,12 +41,13 @@ export const claimedOf = (
       }
     : undefined;
 
-/** A record without its last ending (`result`, `failure`, `endedAt`): sent again, or ending now. */
+/** A record without its last ending (`result`, `failure`, `endedAt`, `settlement`): sent again, or ending now. */
 export function withoutEnd(found: OutboundCallRecord): OutboundCallRecord {
   const record = { ...found };
   delete record.result;
   delete record.failure;
   delete record.endedAt;
+  delete record.settlement;
   return record;
 }
 
@@ -59,3 +61,26 @@ export const endedOf = (
   found.attemptOwner === attemptOwner && found.status === PENDING
     ? { ...withoutEnd(found), ...ending, endedAt }
     : undefined;
+
+/**
+ * `found` ended as `settling` says, at `endedAt`, outside its lease: only while it is as its caller read
+ * it — its status, attempt, attempt owner and what an operator had said of it. Its lease and token stay
+ * those of its last write by a step; a settlement it has stays unless a new one is given.
+ */
+export const settledOf = (
+  found: OutboundCallRecord,
+  { expected, ending, settlement = found.settlement }: OutboundCallSettling,
+  endedAt: string,
+): OutboundCallRecord | undefined =>
+  isInState(found, expected) && found.settlement?.outcome === expected.settledAs
+    ? {
+        ...withoutEnd(found),
+        ...ending,
+        endedAt,
+        ...(settlement === undefined ? {} : { settlement }),
+      }
+    : undefined;
+
+/** When `call`'s current attempt started, for how long it has been pending; one written without: when it was recorded. */
+export const pendingFrom = (call: OutboundCallRecord): string =>
+  call.attemptStartedAt ?? call.recordedAt;

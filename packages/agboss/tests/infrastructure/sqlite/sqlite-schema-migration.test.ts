@@ -14,6 +14,7 @@ import {
   MIGRATED_FROM,
   stampOf,
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
+import { PENDING_FROM, SENT_KEY } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 
 const TREE = { tenantId: "default", rootExecutionId: "root-1" } as const;
@@ -46,7 +47,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(109);
+    expect(SQLITE_SCHEMA_VERSION).toBe(112);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -133,5 +134,28 @@ describe("#1689: root_execution_queue.payload_codec is added to a file that lack
       .get();
     expect(declared).toEqual({ type: "TEXT" });
     connection.onDestroy();
+  });
+});
+
+describe("#1843: a 0.1.3 file gains the indexes a call is settled and watched by", () => {
+  it("opens stamped as this build, both indexes made and used, its calls kept", () => {
+    const path = releasedFile(109);
+    const old = openSqliteDatabase(path);
+    old.exec("DROP INDEX outbound_calls_by_sent_key; DROP INDEX outbound_calls_pending_from;");
+    old.close();
+
+    const { database } = connectionTo(path);
+    const planOf = (sql: string): string =>
+      JSON.stringify(database.prepare(`EXPLAIN QUERY PLAN ${sql}`).all());
+
+    expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
+    expect(
+      planOf(`SELECT seq FROM outbound_calls WHERE tenant_id = 't' AND ${SENT_KEY} = 'k'`),
+    ).toContain("outbound_calls_by_sent_key");
+    expect(
+      planOf(
+        `SELECT COUNT(*) FROM outbound_calls WHERE status = 'pending' AND erased = 0 AND ${PENDING_FROM} < 'x'`,
+      ),
+    ).toContain("outbound_calls_pending_from");
   });
 });

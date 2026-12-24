@@ -43,6 +43,31 @@ export interface OutboundCallIntent {
    */
   readonly attemptOwner: string;
   readonly step: OutboundCallStep;
+  /**
+   * How long the call is kept once it ended, in milliseconds; `null` for good (`Ttl.Forever`). An end
+   * made outside the call — an operator's, a late answer's — reads it here; none recorded: kept for good.
+   */
+  readonly ttl?: number | null;
+}
+
+/** What an operator says became of a call whose outcome nobody knew. */
+export type OutboundCallSettledAs = "executed" | "not-executed";
+
+/** Who acts on a call: an operator, in an organisation. */
+export interface OutboundCallActor {
+  readonly id: string;
+  readonly orgId?: string;
+}
+
+/** An operator's word on a call left pending (`app.settleOutboundCall`), kept with the call. */
+export interface OutboundCallSettlement {
+  readonly outcome: OutboundCallSettledAs;
+  /** When it was settled (ISO 8601, the application's `Clock`). */
+  readonly settledAt: string;
+  /** Who settled it; gone once the call was erased. */
+  readonly actor?: OutboundCallActor;
+  /** Why, masked by the calling workflow's PII policies; gone once the call was erased. */
+  readonly reason?: string;
 }
 
 /** One call that left the system, as the store keeps it. */
@@ -69,6 +94,8 @@ export interface OutboundCallRecord extends OutboundCallIntent {
   readonly recordedAt: string;
   /** When it last ended — `Completed` or `Failed`; none while `Pending`. */
   readonly endedAt?: string;
+  /** An operator's word on how it ended; none when the call ended by itself, or was sent again since. */
+  readonly settlement?: OutboundCallSettlement;
   /**
    * When its current attempt started (#658: claimed by `saveIfAbsent` or `markPending`, before it
    * was sent), ISO 8601 on the store's clock — the database's own where it has one; none on an
@@ -108,3 +135,27 @@ export interface OutboundCallState {
 export type OutboundCallEnding =
   | { readonly status: OutboundCallStatus.Completed; readonly result: string }
   | { readonly status: OutboundCallStatus.Failed; readonly failure: OutboundCallFailure };
+
+/** An end of a call made outside its lease, as `OutboundCallRepository.settle` takes it. */
+export interface OutboundCallSettling {
+  readonly tenantId: string;
+  /** The key the call was sent with (`OutboundCallRecord.idempotencyKey`). */
+  readonly idempotencyKey: string;
+  /** The call as its caller read it: anything else is left as it is. */
+  readonly expected: OutboundCallState & {
+    /** What an operator had said of it by then; none: nobody had. */
+    readonly settledAs?: OutboundCallSettledAs;
+  };
+  readonly ending: OutboundCallEnding;
+  /** The operator's word, when this is one; left out, the call keeps the one it has. */
+  readonly settlement?: OutboundCallSettlement;
+  /** When the ended call may be removed; `null`: never. */
+  readonly expiresAt: Date | null;
+}
+
+/** The calls left pending too long, over every tenant (`OutboundCallRepository.pendingSince`). */
+export interface StalePendingCalls {
+  readonly count: number;
+  /** The one whose current attempt started first; none when there is none. */
+  readonly oldest?: OutboundCallRecord;
+}
