@@ -750,6 +750,7 @@ export interface ApplicationOptions {
 // @public
 export interface ApplicationQueueFairnessOptions {
     readonly balancing?: QueueBalancingStrategy;
+    readonly lookAgainAfter?: Milliseconds;
     readonly maxConcurrentPerTenant?: number;
     readonly maxConcurrentPerTenantOnInstance?: number;
 }
