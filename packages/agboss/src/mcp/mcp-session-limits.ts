@@ -9,7 +9,7 @@ import type { McpCaller } from "./mcp-service-helpers.js";
  * How many MCP sessions a listener keeps open, and for how long (#1319): a session is kept in memory
  * (a server and a transport) until its client closes it, so an idle lifetime, a cap per caller and a
  * cap in all bound what a crashed or hostile client leaves behind. When its instance stops (#1617) none is opened, and each open one
- * loses its notification stream at once and closes with its last call.
+ * loses its notification stream at once.
  */
 
 /** The limits of a listener's sessions; every field has a default (`mcpHttpListener`'s options). */
@@ -85,8 +85,6 @@ export class McpSessions {
   readonly #open = new Map<string, TrackedSession>();
   /** The sessions opened by a request still being served: counted, so a burst cannot pass the caps together. */
   readonly #opening = new Map<string, string>();
-  /** The sessions whose opening request is not answered yet. */
-  readonly #unanswered = new Set<string>();
   #isDraining = false;
   readonly #idleTimeout: number;
   readonly #perCaller: number;
@@ -132,11 +130,8 @@ export class McpSessions {
   /** Counts a session being opened until its request is over (it is then open, or never was). */
   opening(id: string, callerKey: string, res: ServerResponse): void {
     this.#opening.set(id, callerKey);
-    this.#unanswered.add(id);
     res.once("close", () => {
       this.#opening.delete(id);
-      this.#unanswered.delete(id);
-      if (this.#isDraining) this.#closeIdle();
     });
   }
 
@@ -162,29 +157,27 @@ export class McpSessions {
     // a session removed meanwhile is not re-armed: `#arm` refuses a closed one
     res.once("close", () => {
       session.inFlight -= 1;
-      if (this.#isDraining) this.#closeIdle();
-      else this.#arm(session);
+      this.#arm(session);
     });
   }
 
   /**
    * The instance stops: the notification stream of every session is ended, whatever else the session does — the answers of its
-   * calls, and what the server says of a call, go over the call's own request — and a session closes once no request of it is left.
+   * calls, and what the server says of a call, go over the call's own request. No session is closed, not even an idle one: a close
+   * aborts the signal of every call that still runs, also one whose client is gone, and so would cancel a run that `app.close`
+   * finishes or hands over. An open session holds nothing: only its requests do.
    */
   drain(): void {
     this.#isDraining = true;
-    for (const { transport } of this.#open.values()) transport.closeStandaloneSSEStream();
-    this.#closeIdle();
-  }
-
-  #closeIdle(): void {
-    for (const [id, session] of [...this.#open])
-      if (session.inFlight === 0 && !this.#unanswered.has(id)) void session.transport.close();
+    for (const session of this.#open.values()) {
+      session.release?.();
+      session.transport.closeStandaloneSSEStream();
+    }
   }
 
   #arm(session: TrackedSession): void {
     session.release?.();
-    if (session.closed === true || session.inFlight > 0) return;
+    if (this.#isDraining || session.closed === true || session.inFlight > 0) return;
     const released = new AbortController();
     void this.clock.sleep(this.#idleTimeout as Milliseconds, released.signal).then(() => {
       if (!released.signal.aborted) void session.transport.close();
