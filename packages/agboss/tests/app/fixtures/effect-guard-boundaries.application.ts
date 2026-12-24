@@ -22,7 +22,10 @@ import {
 } from "../../../src/index.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { Clock, StoreClock } from "../../../src/infrastructure/clock.js";
-import { CostLedgerRepository, InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
+import {
+  CostLedgerRepository,
+  InMemoryCostLedgerRepository,
+} from "../../../src/infrastructure/cost-ledger.repository.js";
 import {
   ExecutionLeaseRepository,
   InMemoryExecutionLeaseRepository,
@@ -295,15 +298,9 @@ class BoundaryFinish {}
   historyTtl: Ttl.Forever,
   defaults: { actions: { timeout: seconds(30) } },
   flow: [
-    onStart(BoundaryStart)
-      .toAction(BoundaryAction)
-      .toFinish(BoundaryFinish),
-    onStart(LooseBoundaryStart)
-      .toAction(LooseBoundaryAction)
-      .toFinish(BoundaryFinish),
-    onStart(DecidingBoundaryStart)
-      .toAction(DecidingBoundaryAction)
-      .toFinish(BoundaryFinish),
+    onStart(BoundaryStart).toAction(BoundaryAction).toFinish(BoundaryFinish),
+    onStart(LooseBoundaryStart).toAction(LooseBoundaryAction).toFinish(BoundaryFinish),
+    onStart(DecidingBoundaryStart).toAction(DecidingBoundaryAction).toFinish(BoundaryFinish),
   ],
 })
 class BoundaryWorkflow {}
