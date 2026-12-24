@@ -1,0 +1,22 @@
+---
+section: Added
+issue: 1843
+---
+
+**An operator settles a call of unknown outcome** (#1843): `app.settleOutboundCall({ tenantId, id, outcome:
+"executed" | "not-executed", result?, actor, reason })` and `agboss executions settle-outbound <id>`. Nothing
+ends such a call on its own; now a person who looked it up in the other system does. One winner of a settlement,
+a reconciliation, a new attempt and another operator; the other system is never asked, nothing is sent, an ended
+run is not started again. The step that made the call goes on with `result`, or fails with
+`OutboundCallError.ResultNotStored` (none given) or `OutboundCallError.NotExecuted`. New errors
+`OutboundCallError.NotExecuted`, `.NotPending`, `.NotFound`. The audit log gets an `OutboundCallSettled` row (a
+pseudonym of the actor, never the reason), and an answer that comes after the settlement is kept, told
+(`AnsweredAfterSettlement`) and logged. A call that waits longer than `@Application({ pendingCallWarningAfter })`
+(default `hours(24)`) is the warning `outbound-call.unsettled`; two gauges,
+`agboss.cluster.outbound_calls.pending` and `agboss.cluster.outbound_calls.oldest_pending.age`, count them over
+the whole application.
+
+**For a store of your own:** `OutboundCallRepository` has three new abstract methods,
+`findByTenantIdAndIdempotencyKey`, `settle` and `pendingSince`, and it names an actor now: it needs
+`bindActorKeyring` and `anonymiseActor`, or an actor's anonymisation is refused. The outbound-call and the erasure
+contracts test them. A SQLite file is brought to schema 112 when it is opened.

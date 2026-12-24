@@ -17,6 +17,8 @@ export default defineConfig({
     // #1242: the in-memory explorer one step less deep than the regular suite's 10 (see the test)
     env: { AGBOSS_MUTATION_EXPLORER_DEPTH: "9" },
     include: [
+      // #1843: the operator who settled a call, anonymised
+      "tests/infrastructure/outbound-call-actors.test.ts",
       "tests/app/{execution-fence*,fenced-effect*,finished-work-takeover,held-lease*,lease-*,outbound-call*,outbound-calls-read,pending-calls-paging,fingerprint-required}.test.ts",
       "tests/infrastructure/{in-memory-fenced-effect*,lease-fencing,lease-supersede,execution-lease-*-bites,store-conformance.in-memory,fenced-key-helpers,outbound-call-naive-store,system-clock,lazy-loads,live-lease-sqlite,in-memory-store-edges,fenced-effect-join-fingerprint,minted-id-key-text,repeated-execution-id,execution-ids,execution-id-store-token,fence-fingerprint,outbound-call-pages}.test.ts",
       "tests/application/{store-descriptor,key-fields}.test.ts",

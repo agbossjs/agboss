@@ -21,6 +21,7 @@ export default defineConfig({
       "tests/resume/build-commands.test.ts",
       "tests/infrastructure/data-map.test.ts",
       "tests/infrastructure/actor-*.test.ts",
+      "tests/infrastructure/outbound-call-actors.test.ts",
       "tests/infrastructure/erase*.test.ts",
       "tests/infrastructure/erasure-*.test.ts",
       "tests/infrastructure/turn-store-erase.test.ts",
