@@ -22,7 +22,7 @@ const DELETE_PLAIN = `DELETE FROM root_execution_queue WHERE rowid IN (${rootsOf
 const TOMBSTONE_KEYED = `UPDATE root_execution_queue SET ${tombstoneOf("root_execution_queue")}
   WHERE rowid IN (${rootsOf("IS NOT NULL")})`;
 
-// CROSS JOIN: from the stored streams to each one's fence by its key, never through the fences, which no sweep removes
+// CROSS JOIN: from the stored streams to each one's fence by its key, never through the fences: an erased tree's row stays for good
 const MARKED_STREAMS = `SELECT h.tenant_id, h.root_execution_id, h.thread_id, h.owner_id
   FROM execution_stream_heads h CROSS JOIN agboss_tree_fences f
     ON f.tenant_id = h.tenant_id AND f.root_execution_id = h.root_execution_id AND f.erased_at IS NOT NULL
