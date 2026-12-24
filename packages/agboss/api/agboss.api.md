@@ -717,6 +717,7 @@ export interface ApplicationDeploymentOptions {
 export interface ApplicationExecutionLimits {
     readonly childClaimTimeout?: Milliseconds;
     readonly compensationTimeout?: Milliseconds;
+    readonly maxAnswerTakes?: number;
     readonly maxConcurrentSteps?: number;
     readonly shutdownTimeout?: Milliseconds;
 }
@@ -4772,7 +4773,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {

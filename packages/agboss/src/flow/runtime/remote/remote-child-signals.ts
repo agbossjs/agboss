@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { treeKeyOf } from "../../../infrastructure/in-memory-database.js";
 import type { QueuedChildExecution } from "../../../infrastructure/child-execution-queue.repository.js";
 
 /**
@@ -139,6 +140,21 @@ export const remoteChildSignals = {
    */
   parentWaits(key: string, holder: object, isWaiting: boolean): void {
     current().parentWaits(key, holder, isWaiting);
+  },
+
+  /** What `holder`, the holder of a tree's lease, says of its wait (`parentWaits`): over by itself once the lease is `lost`. */
+  waitOf(
+    holder: { readonly tenantId: string; readonly rootExecutionId: string },
+    lost: AbortSignal,
+  ): (isWaiting: boolean) => void {
+    const waits = (isWaiting: boolean): void => {
+      const key = treeKeyOf(holder.tenantId, holder.rootExecutionId);
+      current().parentWaits(key, holder, isWaiting);
+    };
+    lost.addEventListener("abort", () => {
+      waits(false);
+    });
+    return waits;
   },
 
   /** Whether the run of `key` only waits for its remote children, in this process (#1616): it is not at work. */

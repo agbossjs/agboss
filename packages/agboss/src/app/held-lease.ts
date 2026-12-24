@@ -56,6 +56,8 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   #current: ExecutionLease | undefined;
   /** Whether `#current` is yielded in the store now (#516). */
   #isYieldedNow = false;
+  /** This process knows whether the tree only waits for its remote children: then it takes no step slot next (#1614). */
+  readonly #waits: (isWaiting: boolean) => void;
   /** The renewals and reclaims of the store, one after another (#516). */
   readonly #turns = new LeaseTurns();
   /** When the lease is yielded: never under a running step of the tree (#471). */
@@ -100,9 +102,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     // the abort event fires once (`forget` is the same either way)
     // Stryker disable next-line StringLiteral: its holder is forgotten at the release as well; a fenced write of a lost holder's token only aborts what is aborted already
     this.#lost.signal.addEventListener("abort", this.#holder.forget);
-    this.#lost.signal.addEventListener("abort", () => {
-      this.#waits(false);
-    });
+    this.#waits = remoteChildSignals.waitOf(this, this.#lost.signal);
     const working = AbortSignal.any([this.#stopped.signal, this.#lost.signal]);
     taking.heldLeases?.hold(working);
     void renewInBackground(this.clock, working, () => this.renew());
@@ -226,11 +226,6 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
       await (isRetired ? this.repository.retire(held) : this.repository.release(held));
     }
     leaseReleases.notify(treeKeyOf(this.tenantId, this.rootExecutionId));
-  }
-
-  /** This process knows whether the tree only waits for its remote children: then it takes no step slot next (#1614). */
-  #waits(isWaiting: boolean): void {
-    remoteChildSignals.parentWaits(treeKeyOf(this.tenantId, this.rootExecutionId), this, isWaiting);
   }
 
   /**
