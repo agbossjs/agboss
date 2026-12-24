@@ -29,7 +29,6 @@ means that there is no public page for it yet.
 | [A run three workflows deep can stay paused](#a-run-three-workflows-deep-can-stay-paused) | core 0.1.3 | [#1846](https://github.com/agbossjs/agboss/pull/1846) |
 | [An MCP call is cancelled some time after its client left](#an-mcp-call-is-cancelled-some-time-after-its-client-left) | core 0.1.1 to 0.1.3 | [#1856](https://github.com/agbossjs/agboss/issues/1856) |
 | [The list of pending outbound calls can miss calls](#the-list-of-pending-outbound-calls-can-miss-calls) | postgres 0.1.1 to 0.1.3, mysql 0.1.3 | [agbossjs/postgres#161](https://github.com/agbossjs/postgres/pull/161), [agbossjs/mysql#13](https://github.com/agbossjs/mysql/pull/13) |
-| [The cost of a reply is counted twice](#the-cost-of-a-reply-is-counted-twice) | core 0.1.1 to 0.1.3 | [#1847](https://github.com/agbossjs/agboss/pull/1847) |
 | **Data protection** | | |
 | [Personal data inside JSON text is not always masked](#personal-data-inside-json-text-is-not-always-masked) | core 0.1.1 to 0.1.3 | [#1813](https://github.com/agbossjs/agboss/pull/1813) |
 | [An erasure of files in S3 can report success too early](#an-erasure-of-files-in-s3-can-report-success-too-early) | core 0.1.1 to 0.1.3 | [#1858](https://github.com/agbossjs/agboss/pull/1858) |
@@ -82,8 +81,11 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   there is no error at all: the call returns `cancelled`.
 - **Who is affected.** Applications with a PII policy on any workflow, when an action's `compensateWith` step sends through
   `Idempotency.sendOnce`. The undo after a failed join works, and so does an undo that uses `Idempotency.runOnce`.
-- **Until 0.1.4.** After a run failed or was cancelled, compare `app.outboundCallsOf` for that run with what should have been undone, and make the missing
-  call by hand. For runs with child workflows, do this also when the run ended `cancelled` without an error. Do not remove the PII policies.
+- **Until 0.1.4.** After a run failed or was cancelled, read its calls with `app.outboundCallsOf`. The undo of a call has the same `idempotencyKey` with
+  `:compensation` at the end. A `completed` call without such a partner may still need its undo: check it in the outside system,
+  and make the missing call by hand. For runs with child workflows, do this also when the run ended `cancelled` without an error.
+  The list also shows calls that need no undo or were undone in another way, for example with `runOnce`. It does not show calls
+  whose `ttl` has passed. Calls with a business key of your own have to be compared by hand. Do not remove the PII policies.
 - **After the upgrade.** Check the earlier failed and cancelled runs in the same way. The upgrade does not send the missing calls.
 
 ### Pause and stop do not reach a queued child in time
@@ -213,13 +215,6 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   Only the list is wrong: no call is lost, sent again or delayed. SQLite, MongoDB and the in-memory store are not affected.
 - **Until 0.1.4.** Ask for all calls in one page, with a `limit` above the number of pending calls (for example 1000).
 - **After the upgrade.** Read the list once more if you used it to settle payments.
-
-### The cost of a reply is counted twice
-
-- **What you see.** A budget is used up earlier than the spend of the runs explains. The `spend` of the run itself is right.
-- **Who is affected.** Runs where a child workflow waits for free-text replies that a model reads (`@ChannelInterpreter` with a model).
-- **Until 0.1.4.** Answer with a decision instead of a text, or put the question in the root workflow. No budget is exceeded because of this defect.
-- **After the upgrade.** Wrong amounts stay in a budget until its period ends. They cannot be told from right ones.
 
 ## Data protection
 
