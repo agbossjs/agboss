@@ -162,7 +162,7 @@ export interface ErasureLeft {
   readonly reason: WakeRefusalReason;
   /** The actor is sealed under a key this instance does not hold: one that holds it may finish the job at once. */
   readonly isKeyMissing?: boolean;
-  /** How long this look leaves the job alone after each failure; none: as long as any erasure's refusal lasts. */
+  /** How long this look leaves the job alone after each failure; without it, for the time of any refused erasure. */
   readonly wait?: RefusalWait;
 }
 
