@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defined } from "../../../src/testing/defined.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
+import { StepError } from "../../../src/core/error-families/step-errors.js";
 import {
   EdgeKind,
   edgeKey,
@@ -8,10 +9,11 @@ import {
   type FlowLaunch,
 } from "../../../src/flow/analyse/flow-graph.js";
 import type { Class } from "../../../src/components/injection.js";
-import type { ErrorClass } from "../../../src/flow/ast.js";
+import { QuorumKind, type ErrorClass, type Quorum } from "../../../src/flow/ast.js";
 import type { RuntimeGraph } from "../../../src/flow/runtime/graph-model.js";
 import { TestEnvironment } from "../../../src/testing/environment.js";
 import { FuzzRng } from "../../../src/testing/fuzz/fuzz-rng.js";
+import { failingBranchesOf } from "../../../src/testing/fuzz/failing-launch.js";
 import { PathDirector } from "../../../src/testing/fuzz/path-director.js";
 import { CodeReviewApplication } from "../fixtures/code-review.workflow.js";
 import {
@@ -257,5 +259,28 @@ describe("PathDirector over a launch's bounds", () => {
   it("passes a strict maxItems for LimitError.Items, and never a bound that only slices", () => {
     expect(orderOfLauncher(LimitError.Items, { maxItems: 5 })).toEqual({ kind: "give", items: 6 });
     expect(orderOfLauncher(LimitError.Items, { takeFirst: 5 })).toEqual({ kind: "give" });
+  });
+});
+
+describe("failingBranchesOf a launch per item under a quorum", () => {
+  /** How many branches run, the last failing, when `error` is caught over at most three items joined by `quorum`. */
+  const countOf = (error: ErrorClass, quorum: Quorum): number | undefined => {
+    const cut = launchGraphOf(error, { maxItems: 3 });
+    const { graph } = cut.analysis;
+    const joinError = defined(graph.edges[0]);
+    const launch = defined(joinError.launch);
+    const joined = edgeOf(shop, "list-lines-action", "seal-box-action", EdgeKind.Join);
+    const join = { ...defined(joined.join), launch, quorum };
+    const edges = [joinError, { ...joined, launch, join }];
+    const under = { ...cut, analysis: { ...cut.analysis, graph: { ...graph, edges } } };
+    return failingBranchesOf(under, joinError, new Set())?.count;
+  };
+
+  it("fails one that needs every item, by the error of the quorum itself", () => {
+    const { QuorumNotReached } = StepError;
+    expect(countOf(QuorumNotReached, { kind: QuorumKind.Count, min: 3 })).toBe(3);
+    expect(countOf(QuorumNotReached, { kind: QuorumKind.Count, min: 2 })).toBeUndefined();
+    expect(countOf(QuorumNotReached, { kind: QuorumKind.Groups, groups: [] })).toBeUndefined();
+    expect(countOf(PackingError, { kind: QuorumKind.Count, min: 3 })).toBeUndefined();
   });
 });

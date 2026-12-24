@@ -4,6 +4,7 @@ import { EdgeKind, type FlowEdge, type FlowLaunch } from "../../flow/analyse/flo
 import { QuorumKind, type ErrorClass, type Quorum } from "../../flow/ast.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
 import { isSkippedBranch, skipCodesOf } from "../../flow/runtime/launch/branch-skip.js";
+import { ComponentKind } from "../../flow/runtime/records.js";
 import { defined } from "../defined.js";
 import { fuzzedErrorOf } from "./fuzzed-errors.js";
 import { DRIVEN } from "./path-checks.js";
@@ -21,12 +22,25 @@ export interface FailingBranches {
   readonly count: number;
 }
 
+/** What the runtime throws for the failure of a driven component's code, the original its cause. */
+const STEP_FAILURE: ReadonlyMap<string, ErrorClass> = new Map<string, ErrorClass>([
+  [ComponentKind.Action, StepError.Action],
+  [ComponentKind.Agent, StepError.Agent],
+  [ComponentKind.Router, StepError.Router],
+]);
+
 /** The most items a launch whose join fails gets (its last branch throws, two finished before it). */
 const BRANCHES_OF_FAILED_JOIN = 3;
 
 /** Whether an `.onError` of one of `classes` catches `thrown`, as the runtime matches it. */
 const isCaught = (classes: readonly ErrorClass[], thrown: Error): boolean =>
   isSkippedBranch({ skip: skipCodesOf(classes) }, thrown);
+
+/** Whether a branch of `kind` that throws `error` drops out of the join: its `skip` catches it, or the step failure around it. */
+function isDropped(skip: readonly ErrorClass[], kind: string, error: ErrorClass): boolean {
+  const thrown = [error, defined(STEP_FAILURE.get(kind))];
+  return thrown.some((one) => isCaught(skip, fuzzedErrorOf(one)));
+}
 
 /** How many of the branches in `listed` run: a fixed launch has the ones it lists, one per item as few as show the undos. */
 function launchedOf(launch: FlowLaunch, listed: readonly string[]): number {
@@ -57,13 +71,14 @@ export function failingBranchesOf(
   const { edges } = graph.analysis.graph;
   const quorum = edges.find((one) => one.kind === EdgeKind.Join && one.launch === launch)?.join
     ?.quorum;
-  const isSkipped = (id: string): boolean =>
-    isCaught(launch.branches.find((one) => one.node === id)?.skip ?? [], fuzzedErrorOf(error));
+  const skipOf = (id: string): readonly ErrorClass[] =>
+    launch.branches.find((one) => one.node === id)?.skip ?? [];
   const listed = launch.listed.filter((id) => {
     const { component, declaration } = defined(graph.nodes.get(id));
+    const { kind } = declaration;
+    if (!DRIVEN.has(kind) || real.has(component)) return false;
     // a quorum counts a skipped branch as any other that gave no answer
-    const isDriven = DRIVEN.has(declaration.kind) && !real.has(component);
-    return isDriven && (quorum !== undefined || !isSkipped(id));
+    return quorum !== undefined || !isDropped(skipOf(id), kind, error);
   });
   const count = launchedOf(launch, listed);
   if (count === 0) return undefined;

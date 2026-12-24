@@ -10,6 +10,7 @@ import {
   pairByAction,
   pairByStart,
   skippedBranch,
+  skippedStepError,
   sparingQuorum,
   tripleByStart,
   twoErrorsByStart,
@@ -26,6 +27,7 @@ describe("a join a branch of which fails", () => {
     ["a branch for each item of a start's list, or too many of them", itemsByStart, 3],
     ["an action beside a child workflow, which is given no order", childBesideAction, 2],
     ["a branch beside one that skips the error", skippedBranch, 2],
+    ["a branch beside one that skips the step's failure", skippedStepError, 2],
     ["a quorum that needs every branch", wholeQuorum, 2],
   ])("takes its error path: %s", async (_, application, ways) => {
     for (const seed of [1, 2, 3]) {

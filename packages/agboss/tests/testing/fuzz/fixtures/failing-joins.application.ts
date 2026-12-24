@@ -225,6 +225,11 @@ const CheckOutAction = action(
   { flight: FlightDto, car: optional(CarDto) },
   FlightDto,
 );
+const CarTripAction = action(
+  "car-trip-action",
+  { flight: FlightDto, car: optional(CarDto) },
+  TripDto,
+);
 const ChooseAction = action("choose-action", { flights: listOf(FlightDto) }, TripDto);
 const HotelsAction = action("hotels-action", { hotels: listOf(HotelDto) }, FlightDto);
 
@@ -246,6 +251,17 @@ export const skippedBranch = joinsApplication("skipped-branch", [
     .onError(BookingError, toFinish(FailedFinish))
     .toAction(CheckOutAction)
     .toFinish(BookedFinish),
+]);
+
+/** The runtime wraps what an action throws: the skip of the wrapper drops it too. The two ways meet at one step. */
+export const skippedStepError = joinsApplication("skipped-step-error", [
+  onStart(TripStart)
+    .inParallel([toAction(FlightAction), toAction(CarAction).onError(StepError.Action, skip())])
+    .join()
+    .onError(BookingError, toAction(NotifyAction))
+    .toAction(CarTripAction)
+    .toAction(NotifyAction)
+    .toFinish(NotifiedFinish),
 ]);
 
 /** A quorum of `min` of three, whose error path starts at the step the way through ends at. */
