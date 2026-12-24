@@ -48,6 +48,21 @@ const shipped = (): Files => {
 const blocksOf = (text: string): string[] =>
   [...text.matchAll(/^```question\n([\s\S]*?)^```$/gm)].map((m) => m[1] ?? "");
 
+const lineOf = (lines: readonly string[], at: number | undefined): string => lines[at ?? 0] ?? "";
+
+/** What is wrong with the options of one question template: 2-4, each with its price, the first one recommended. */
+function optionProblems(options: readonly string[]): string[] {
+  const [first = "", ...rest] = options;
+  const isRecommended = (option: string): boolean => option.includes("(Recommended)");
+  const rules: readonly (readonly [boolean, string])[] = [
+    [options.length < 2 || options.length > 4, "needs 2-4 options"],
+    [!isRecommended(first), "the first option is not (Recommended)"],
+    [rest.some(isRecommended), "two options are (Recommended)"],
+    [options.some((o) => !o.includes("👍") || !o.includes("👎")), "an option has no price"],
+  ];
+  return rules.filter(([isBroken]) => isBroken).map(([, problem]) => problem);
+}
+
 /** What is wrong with one question template (AC4): context, terms, consequence, one question, priced options. */
 function questionProblems(body: string): string[] {
   const lines = body.trimEnd().split("\n");
@@ -55,75 +70,97 @@ function questionProblems(body: string): string[] {
   const problems = LABELS.filter((_, i) => (at[i] ?? -1) <= (at[i - 1] ?? -1)).map(
     (label) => `${label} is missing or out of order`,
   );
-  if (/^[`[]/.test(lines[0] ?? "")) problems.push("starts with a code, not a sentence");
-  if (!(lines[at[4] ?? 0] ?? "").trimEnd().endsWith("?"))
-    problems.push("Question: is not one question");
+  if (/^[`[]/.test(lineOf(lines, 0))) problems.push("starts with a code, not a sentence");
+  if (!lineOf(lines, at[4]).trimEnd().endsWith("?")) problems.push("Question: is not one question");
   const options = lines.slice((at[5] ?? 0) + 1).filter((l) => /^\d\./.test(l));
-  if (options.length < 2 || options.length > 4) problems.push("needs 2-4 options");
-  if (!(options[0] ?? "").includes("(Recommended)"))
-    problems.push("the first option is not (Recommended)");
-  if (options.slice(1).some((o) => o.includes("(Recommended)")))
-    problems.push("two options are (Recommended)");
-  if (options.some((o) => !o.includes("👍") || !o.includes("👎")))
-    problems.push("an option has no price");
-  return problems;
+  return [...problems, ...optionProblems(options)];
 }
 
-/** Every way the skills break the quiz-first protocol. */
-function problemsOf(files: Files): string[] {
-  const problems: string[] = [];
-  const text = (name: string): string => files[name] ?? "";
-  for (const name of ENTRIES)
-    if (!text(name).includes("00-quiz-protocol.md"))
-      problems.push(`${name}: does not link the protocol`);
-  if (!text("agboss/SKILL.md").includes("Ask, never guess policy defaults"))
-    problems.push("agboss/SKILL.md: no Invariant 11");
-  for (const section of ["Context first", "The language of the person", "never block"])
-    if (!text(PROTOCOL).toLowerCase().includes(section.toLowerCase()))
-      problems.push(`${PROTOCOL}: no "${section}"`);
-  for (const [gate, words] of Object.entries(GATES)) {
-    const part =
-      text(PROTOCOL)
-        .split(new RegExp(`\\*\\*${gate} `))[1]
-        ?.split(/\n\n## |- \*\*G/)[0] ?? "";
-    for (const word of words)
-      if (!part.includes(word)) problems.push(`${PROTOCOL}: ${gate} lacks ${word}`);
-  }
-  const day0 = text(DAY0);
+const textIn = (files: Files, name: string): string => files[name] ?? "";
+
+/** The entries link the protocol, and Invariant 11 is there (AC1). */
+function entryProblems(files: Files): string[] {
+  const unlinked = ENTRIES.filter(
+    (name) => !textIn(files, name).includes("00-quiz-protocol.md"),
+  ).map((name) => `${name}: does not link the protocol`);
+  return textIn(files, "agboss/SKILL.md").includes("Ask, never guess policy defaults")
+    ? unlinked
+    : [...unlinked, "agboss/SKILL.md: no Invariant 11"];
+}
+
+/** The protocol has its rules, and each gate names the settings it decides. */
+function protocolProblems(files: Files): string[] {
+  const protocol = textIn(files, PROTOCOL);
+  const partOf = (gate: string): string =>
+    protocol.split(new RegExp(`\\*\\*${gate} `))[1]?.split(/\n\n## |- \*\*G/)[0] ?? "";
+  return [
+    ...["Context first", "The language of the person", "never block"]
+      .filter((section) => !protocol.toLowerCase().includes(section.toLowerCase()))
+      .map((section) => `${PROTOCOL}: no "${section}"`),
+    ...Object.entries(GATES).flatMap(([gate, words]) =>
+      words
+        .filter((word) => !partOf(gate).includes(word))
+        .map((word) => `${PROTOCOL}: ${gate} lacks ${word}`),
+    ),
+  ];
+}
+
+/** The Day-0 quiz comes before the first `agboss create`. */
+function dayZeroProblems(files: Files): string[] {
+  const day0 = textIn(files, DAY0);
   const quiz = day0.indexOf("Step 0.5");
   const create = day0.indexOf("npx agboss create");
-  if (quiz < 0 || (create >= 0 && quiz > create))
-    problems.push(`${DAY0}: Step 0.5 is not before agboss create`);
-  for (const [name, words] of [
-    [
-      DAY0,
-      [
-        "Compression",
-        "runTtl",
-        'observability: "summary"',
-        "@PiiPolicy",
-        "@Budget",
-        "ExecutionRole",
-      ],
-    ],
-    [REF09, ["Compression", "runTtl", 'observability: "summary"']],
-  ] as const)
-    for (const word of words)
-      if (!text(name).includes(word)) problems.push(`${name}: lacks ${word}`);
-  for (const name of EVOLVE)
-    if (!text(name).includes("00-quiz-protocol.md")) problems.push(`${name}: no quiz checkpoint`);
-  for (const [name, body] of Object.entries(files))
-    for (const block of blocksOf(body))
-      for (const problem of questionProblems(block)) problems.push(`${name}: question ${problem}`);
-  for (const folder of ["agboss", "agboss-pipeline", "agboss-evolve"])
-    if (
-      !Object.entries(files).some(
-        ([n, body]) => n.startsWith(`${folder}/`) && blocksOf(body).length > 0,
-      )
-    )
-      problems.push(`${folder}: no question template`);
-  return problems;
+  return quiz < 0 || (create >= 0 && quiz > create)
+    ? [`${DAY0}: Step 0.5 is not before agboss create`]
+    : [];
 }
+
+const SETTINGS: Readonly<Record<string, readonly string[]>> = {
+  [DAY0]: [
+    "Compression",
+    "runTtl",
+    'observability: "summary"',
+    "@PiiPolicy",
+    "@Budget",
+    "ExecutionRole",
+  ],
+  [REF09]: ["Compression", "runTtl", 'observability: "summary"'],
+};
+
+/** The pages name the settings a gate decides, and the Day-2 playbooks have a quiz checkpoint. */
+const pageProblems = (files: Files): string[] => [
+  ...Object.entries(SETTINGS).flatMap(([name, words]) =>
+    words
+      .filter((word) => !textIn(files, name).includes(word))
+      .map((word) => `${name}: lacks ${word}`),
+  ),
+  ...EVOLVE.filter((name) => !textIn(files, name).includes("00-quiz-protocol.md")).map(
+    (name) => `${name}: no quiz checkpoint`,
+  ),
+];
+
+/** Every question template is whole, and each skill has one. */
+const templateProblems = (files: Files): string[] => [
+  ...Object.entries(files).flatMap(([name, body]) =>
+    blocksOf(body)
+      .flatMap(questionProblems)
+      .map((problem) => `${name}: question ${problem}`),
+  ),
+  ...["agboss", "agboss-pipeline", "agboss-evolve"]
+    .filter(
+      (folder) =>
+        !Object.entries(files).some(
+          ([name, body]) => name.startsWith(`${folder}/`) && blocksOf(body).length > 0,
+        ),
+    )
+    .map((folder) => `${folder}: no question template`),
+];
+
+/** Every way the skills break the quiz-first protocol. */
+const problemsOf = (files: Files): string[] =>
+  [entryProblems, protocolProblems, dayZeroProblems, pageProblems, templateProblems].flatMap(
+    (rule) => rule(files),
+  );
 
 const withText = (name: string, edit: (text: string) => string): Files => {
   const files = shipped();
