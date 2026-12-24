@@ -4,6 +4,7 @@ import { ExecutionRecordStatus } from "../../infrastructure/execution-record.rep
 import { ErasureKind, type ErasureTarget } from "../../infrastructure/execution-erasure.js";
 import { hours, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
+import { rootQueueSlotCases } from "./root-execution-queue-slot.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
 
 /** A root under business key digest `key` with fingerprint `print`, living until `until`. */
@@ -212,5 +213,8 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
   },
 ];
 
-export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRepository>[] =>
-  ROOT_QUEUE_KEY_CASES;
+/** The keys a root is queued once under: its caller's business key and the slot of its schedule. */
+export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
+  ...ROOT_QUEUE_KEY_CASES,
+  ...rootQueueSlotCases(),
+];
