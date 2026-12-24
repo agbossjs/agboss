@@ -62,6 +62,8 @@ export const TIMEOUTS_MS = {
   resume: 120_000,
   "effect-guard": 120_000,
   "dry-run": 120_000,
+  // #1621: the floor; the first run of the shard (deferred to the release) sets it from its overhead
+  fork: 120_000,
   "flow-compensation": 120_000,
   "scope-runtime": 120_000,
   dto: 120_000,
