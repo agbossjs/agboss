@@ -517,13 +517,13 @@ export interface ChildExecutionQueueCounts {
 // @public
 export abstract class ChildExecutionQueueRepository {
     abstract claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
-    abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     countActiveTenants?(): Promise<number>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
-    abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
+    abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
     hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
     markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean): Promise<boolean>;
     abstract ping(): Promise<void>;
