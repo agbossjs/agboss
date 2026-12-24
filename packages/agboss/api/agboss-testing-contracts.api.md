@@ -47,6 +47,7 @@ export interface ChannelTransportHarness {
     isReplaced(pauseId: string): boolean;
     natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
     natFreeAgain(): Promise<TransportPollOutcome | undefined>;
+    redelivery(request: TransportWebhookRequest): TransportWebhookRequest | Promise<TransportWebhookRequest>;
     told(): readonly string[];
     upstreamEdits(pauseId: string): number;
     webhookRequest(answer: TransportAnswer): TransportWebhookRequest | Promise<TransportWebhookRequest>;
@@ -233,6 +234,7 @@ export class FakeTransportApp implements ChannelTransportApp {
     get recorded(): readonly SeenResume[];
     recordExternalRef(externalRef: string): void;
     refuse(actorId: string): void;
+    renameChannelFrom(former: string): void;
     resolve<T>(token: Class<T>): T;
     get seen(): readonly SeenResume[];
 }

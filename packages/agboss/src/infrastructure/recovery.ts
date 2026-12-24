@@ -79,15 +79,18 @@ export interface RecoverySources extends RetentionSources {
   readonly erasures?: { readonly resume: ErasureResume } | undefined;
 }
 
+/** A recovery this instance started: the tree, and its end. */
+interface RecoveryAtWork {
+  readonly tenantId: string;
+  readonly executionId: string;
+  readonly done: Promise<void>;
+}
+
 /** One instance's sweep: its look-ups, the recoveries it started, the problems it logged. */
 class Sweeper implements RecoverySweep {
   readonly #stopped = new AbortController();
-  readonly #inFlight = new Map<string, Promise<void>>();
-  /** The trees of the recoveries in flight: one that holds no step slot yet is about to take one. */
-  readonly #recovering = new Map<
-    string,
-    { readonly tenantId: string; readonly executionId: string }
-  >();
+  /** The recoveries at work, by record: one whose tree holds no step slot yet is about to take one. */
+  readonly #inFlight = new Map<string, RecoveryAtWork>();
   readonly #logged = new Set<string>();
   readonly #loop: Promise<void>;
   #lastSweptAt: Date;
@@ -104,7 +107,7 @@ class Sweeper implements RecoverySweep {
       parked: parked === undefined ? undefined : { wakes: parked, list: sources.records },
     };
     this.#orphans = orphanLookOf(looked, (text) => {
-      this.#log({ code: "recovery.failed", text, isBroken: true });
+      this.#failed(text);
     });
     this.#wakes = new RootWakes({
       ...{ records: sources.records, clock: sources.clock, wakes: sources.wakes },
@@ -134,7 +137,7 @@ class Sweeper implements RecoverySweep {
     this.#stopped.abort();
     await this.#loop;
     await this.#wakes.settled();
-    await Promise.allSettled([...this.#inFlight.values()]);
+    await Promise.allSettled([...this.#inFlight.values()].map(({ done }) => done));
   }
 
   async #run(): Promise<void> {
@@ -158,11 +161,7 @@ class Sweeper implements RecoverySweep {
       await this.#sweep();
       return true;
     } catch (error) {
-      this.#log({
-        code: "recovery.failed",
-        text: `recovery could not list the running executions: ${String(error)}`,
-        isBroken: true,
-      });
+      this.#failed(`recovery could not list the running executions: ${String(error)}`);
       return false;
     }
   }
@@ -172,14 +171,10 @@ class Sweeper implements RecoverySweep {
     if (this.sources.erasures === undefined || this.#stopped.signal.aborted) return;
     try {
       await this.sources.erasures.resume((text) => {
-        this.#log({ code: "recovery.failed", text, isBroken: true });
+        this.#failed(text);
       });
     } catch (error) {
-      this.#log({
-        code: "recovery.failed",
-        text: `recovery could not finish an unfinished erasure: ${String(error)}`,
-        isBroken: true,
-      });
+      this.#failed(`recovery could not finish an unfinished erasure: ${String(error)}`);
     }
   }
 
@@ -188,7 +183,7 @@ class Sweeper implements RecoverySweep {
     const { clock, observer } = this.sources;
     const at = clock.now();
     const swept = await removeExpired(this.sources, (text) => {
-      this.#log({ code: "recovery.failed", text, isBroken: true });
+      this.#failed(text);
     });
     if (observer === undefined || swept.length === 0) return;
     await observer.onTtlSweep({
@@ -239,11 +234,11 @@ class Sweeper implements RecoverySweep {
   /** The recovery of a root woken by its answer: the one at work, or one started within the free step slots, less the recoveries that take one next. */
   #recoveryOf(record: Turn): StartedRecovery | undefined {
     const atWork = this.#inFlight.get(record.id);
-    if (atWork !== undefined) return { done: atWork, isJoined: true };
-    if (claimRoomOf(this.sources.capacity, this.#recovering.values()) <= 0) return undefined;
+    if (atWork !== undefined) return { done: atWork.done, isJoined: true };
+    if (claimRoomOf(this.sources.capacity, this.#inFlight.values()) <= 0) return undefined;
     this.#recover(record);
-    const done = this.#inFlight.get(record.id);
-    return done === undefined ? undefined : { done, isJoined: false };
+    const started = this.#inFlight.get(record.id);
+    return started && { done: started.done, isJoined: false };
   }
 
   /** Starts the record's recovery; `false` when it is not this instance's to start now. */
@@ -251,18 +246,22 @@ class Sweeper implements RecoverySweep {
     const recoverRoot = this.sources.workflows.get(record.workflow);
     // another application's record on a shared store, or one already being continued here
     if (recoverRoot === undefined || this.#inFlight.has(record.id)) return false;
-    const recovery = recoverRoot(record, this.sources.signal)
+    const done = recoverRoot(record, this.sources.signal)
       .catch((error: unknown) => {
         if (isHandedOver(error)) return;
         this.#log(problemOf(record, error));
       })
       .finally(() => {
         this.#inFlight.delete(record.id);
-        this.#recovering.delete(record.id);
       });
-    this.#inFlight.set(record.id, recovery);
-    this.#recovering.set(record.id, { tenantId: record.tenantId, executionId: record.runId });
+    const { tenantId, runId } = record;
+    this.#inFlight.set(record.id, { tenantId, executionId: runId ?? record.id, done });
     return true;
+  }
+
+  /** A look of the sweep that failed: logged, and tried again at the next one. */
+  #failed(text: string): void {
+    this.#log({ code: "recovery.failed", text, isBroken: true });
   }
 
   /** Each problem once per instance (an incompatible root is seen again every sweep). */

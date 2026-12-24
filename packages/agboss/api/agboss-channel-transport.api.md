@@ -5,7 +5,17 @@
 ```ts
 
 // @public
+export const ANSWER_RETRY_FOR: Milliseconds;
+
+// @public
 export function assertTakesChannelAnswers(app: object): void;
+
+// @public
+export interface ChannelAnswerAge {
+    readonly answeredAt: Date;
+    readonly now: Date;
+    readonly retryFor?: Milliseconds;
+}
 
 // @public
 export interface ChannelPause {
@@ -45,7 +55,7 @@ export interface ChannelRefusal {
 }
 
 // @public
-export function channelRefusalOf(error: unknown): ChannelRefusal | undefined;
+export function channelRefusalOf(error: unknown, age: ChannelAnswerAge): ChannelRefusal | undefined;
 
 // @public
 export enum ChannelRefusalReason {
