@@ -68,8 +68,8 @@ export async function assertNotParked(
   const pause = pauseOf(error, signal);
   if (pause === undefined) return;
   await markFailedBefore(parent, identity);
-  // the spend an interrupted step's error carries is lost with that error: in the ledger first
-  if (pause !== error)
-    await parent.undo.budgets?.record(takeSpend(error, executionScopeOf(identity.executionId)));
+  // the spend an interrupted step's error carries (the pause itself too, #899) is in no state: in the ledger first
+  const spent = takeSpend(error, executionScopeOf(identity.executionId));
+  if (pause !== error || spent.length > 0) await parent.undo.budgets?.record(spent);
   throw pause;
 }
