@@ -35,7 +35,10 @@ export function routesOf(
   ): Promise<BuiltApp | undefined> => {
     // refused by the workflow: a caller key or a thread id that is no key's text names no row
     if (keyTextRuleOf(threadId) !== undefined) return undefined;
-    if (ownerId !== undefined && keyTextRuleOf(ownerId) !== undefined) return undefined;
+    // a JavaScript caller's owner may be no text at all (#589)
+    const given: unknown = ownerId;
+    if (given !== undefined && (typeof given !== "string" || keyTextRuleOf(given) !== undefined))
+      return undefined;
     const roots = { tenantId, threadId, ownerId, ...(anyOwner === true ? { anyOwner } : {}) };
     for (const workflow of workflows) {
       const open = await rootQueue.findOpenByThread({
