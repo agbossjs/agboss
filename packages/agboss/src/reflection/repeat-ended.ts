@@ -66,6 +66,6 @@ export async function repeatEndedRuns(parts: RepeatParts): Promise<number> {
     }
     await recorder.written(signal);
     cursor = page.nextCursor;
-  } while (cursor !== undefined && !signal.aborted);
+  } while (cursor !== undefined);
   return repeated;
 }
