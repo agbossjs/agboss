@@ -10,6 +10,7 @@ import {
   SWEEP_EVERY,
   type RecoverySweep,
 } from "../../src/infrastructure/recovery.js";
+import { UnreadableRecords } from "../../src/infrastructure/unreadable-records.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { hours } from "../../src/units/index.js";
 
@@ -24,7 +25,7 @@ afterEach(async () => {
 const problem = (text: string, about?: string) => ({
   code: "recovery.failed",
   text,
-  about,
+  ...(about === undefined ? {} : { about: [about] }),
   isBroken: true,
 });
 
@@ -55,6 +56,19 @@ describe("#1400: the problems of the recovery sweep, each told once", () => {
     expect(log.debug.mock.calls.map((call) => call[1] as string)).toEqual(["d"]);
   });
 
+  it("a problem is told again when one of its records is new", () => {
+    const log = logged();
+    const problems = new ProblemLog(log);
+    const of = (...about: string[]) => ({ ...problem(about.join()), about });
+
+    problems.tell(of("a", "b"));
+    problems.tell(of("b"));
+    problems.tell(of("b", "a"));
+    problems.tell(of("b", "c"));
+
+    expect(log.error.mock.calls.map((call) => call[1] as string)).toEqual(["a,b", "b,c"]);
+  });
+
   it("with no subject its text is one, and past the most the one unseen for longest is forgotten", () => {
     const log = logged();
     const problems = new ProblemLog(log, 2);
@@ -73,46 +87,54 @@ describe("#1400: the problems of the recovery sweep, each told once", () => {
   });
 });
 
-describe("#1400: many sweeps over files the store refuses, other ones each time", () => {
-  it("are logged once, and a new kind of failure once more", async () => {
+/** A sweep whose files are removed by `remove`. */
+function sweeping(clock: VirtualClock, remove: () => Promise<number>) {
+  const log = logged();
+  sweep = startRecoverySweep({
+    records: { findByStatus: () => Promise.resolve({ items: [] }) } as never,
+    workflows: new Map(),
+    log: log as never,
+    signal: new AbortController().signal,
+    clock,
+    pauseRecordRetention: hours(24),
+    expiries: [{ what: "the files", remove, retention: 0 }],
+    pauses: {
+      setAsideStaleNoticesBefore: () => Promise.resolve([]),
+      deleteByResolvedAtBefore: () => Promise.resolve(),
+    } as never,
+  });
+  return log;
+}
+
+describe("#1400: many sweeps over files the store refuses", () => {
+  it("each refused file is named once, whatever count and time the text holds; a new kind of failure once more", async () => {
     const clock = new VirtualClock();
-    const log = logged();
     let looks = 0;
     let isDown = false;
+    /** The same file at every look, and from the tenth on a second one. */
     const remove = (): Promise<number> => {
       looks += 1;
-      const ids = `file-${String(looks)}; the next try after ${clock.now().toISOString()}`;
-      return Promise.reject(
-        isDown
-          ? new Error(`down at ${ids}`)
-          : new StoreError.UnreadableRecord({ record: "a2a file", ids, fields: "body" }),
-      );
+      if (isDown) return Promise.reject(new StoreError.Unavailable({ message: "down" }));
+      const met = new UnreadableRecords();
+      for (const id of looks < 10 ? ["file-a"] : ["file-a", "file-b"])
+        met.add(new StoreError.UnreadableRecord({ record: "a2a file", ids: id, fields: "body" }));
+      return Promise.resolve().then(() => {
+        met.check(`look ${String(looks)}, the next try after ${clock.now().toISOString()}`);
+        return 0;
+      });
     };
-    sweep = startRecoverySweep({
-      records: { findByStatus: () => Promise.resolve({ items: [] }) } as never,
-      workflows: new Map(),
-      log: log as never,
-      signal: new AbortController().signal,
-      clock,
-      pauseRecordRetention: hours(24),
-      expiries: [{ what: "the files", remove, retention: 0 }],
-      pauses: {
-        setAsideStaleNoticesBefore: () => Promise.resolve([]),
-        deleteByResolvedAtBefore: () => Promise.resolve(),
-      } as never,
-    });
+    const log = sweeping(clock, remove);
 
     for (let n = 0; n < 20; n += 1) await clock.advance(SWEEP_EVERY);
     expect(looks).toBeGreaterThan(15);
-    expect(log.error).toHaveBeenCalledOnce();
-    expect(log.error).toHaveBeenCalledWith(
-      "recovery.failed",
-      expect.stringContaining("file-1;"),
-      expect.anything(),
-    );
+    const texts = () => log.error.mock.calls.map((call) => call[1] as string);
+    expect(texts()).toEqual([
+      expect.stringContaining("file-a; look 1,"),
+      expect.stringContaining("file-a, file-b; look 10,"),
+    ]);
 
     isDown = true;
-    for (let n = 0; n < 20; n += 1) await clock.advance(SWEEP_EVERY);
-    expect(log.error).toHaveBeenCalledTimes(2);
+    for (let n = 0; n < 5; n += 1) await clock.advance(SWEEP_EVERY);
+    expect(texts()).toHaveLength(3);
   });
 });

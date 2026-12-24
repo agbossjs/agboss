@@ -1,10 +1,25 @@
 import { StoreError } from "../core/error-families/store-errors.js";
+import { observedFailureOf } from "../flow/observers/failure.js";
 
 /** How many records one failure names: a bucket may refuse every file of a tenant, and the text goes to the log. */
 const MOST_NAMED = 100;
 
 /** The failures of looks that read nothing: every record they stand for was named by an earlier one. */
 const untried = new WeakSet<Error>();
+
+/** The records a failure stands for, whose text holds a count or the time of the next try beside them. */
+const recordsOf = new WeakMap<Error, readonly string[]>();
+
+/** What a failure is about, each the same at every look: its `kind` and code, with every record it names when it names any. */
+export function subjectsOf(kind: string, failure: unknown): readonly string[] {
+  const { code, name } = observedFailureOf(failure);
+  const about = `${kind}: ${code ?? name}`;
+  const one = failure instanceof StoreError.UnreadableRecord ? [failure.ids] : [];
+  const records = failure instanceof Error ? (recordsOf.get(failure) ?? one) : [];
+  return isUntried(failure) || records.length === 0
+    ? [about]
+    : records.map((record) => `${about}: ${record}`);
+}
 
 /** Whether a failure names nothing new: a look that tried none of the records it stands for (#1400). */
 export const isUntried = (failure: unknown): boolean =>
@@ -73,6 +88,10 @@ export class UnreadableRecords {
       cause: errors.length === 1 ? first : new AggregateError(errors),
     });
     if (errors.every((error) => untried.has(error))) untried.add(failure);
+    recordsOf.set(
+      failure,
+      errors.flatMap((error) => recordsOf.get(error) ?? [error.ids]),
+    );
     throw failure;
   }
 }

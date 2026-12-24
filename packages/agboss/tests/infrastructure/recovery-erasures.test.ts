@@ -32,7 +32,10 @@ afterEach(async () => {
 });
 
 /** A sweep whose erasures are `resume`, on a store whose crashed root appears when `crash` is called. */
-function sweeping(resume: (look: ErasureLook) => Promise<number>) {
+function sweeping(
+  resume: (look: ErasureLook) => Promise<number>,
+  erasures = { resume, lookTimeout: seconds(10) },
+) {
   const clock = new VirtualClock();
   const running: Turn[] = [];
   const recover = vi.fn(() => Promise.resolve());
@@ -43,7 +46,7 @@ function sweeping(resume: (look: ErasureLook) => Promise<number>) {
     log: log as never,
     signal: new AbortController().signal,
     clock,
-    erasures: { resume, lookTimeout: seconds(10) },
+    erasures,
   } as never);
   return { clock, recover, log, crash: () => running.push(CRASHED), sweep };
 }
@@ -78,6 +81,20 @@ describe("#1400: an erasure that takes long beside the recovery of crashed runs"
     for (let n = 0; n < 5; n += 1) await clock.advance(seconds(10));
     expect(recover.mock.calls.length).toBeGreaterThan(1);
     expect(resume).toHaveBeenCalledOnce();
+  });
+
+  it("the application gives the sweep its erasures after it started: the next look runs those", async () => {
+    const placeholder = vi.fn(() => Promise.resolve(0));
+    const erasures = { resume: placeholder, lookTimeout: seconds(10) };
+    const { clock } = sweeping(placeholder, erasures);
+    await clock.advance(seconds(1));
+    const real = vi.fn(() => Promise.resolve(0));
+    erasures.resume = real;
+
+    await clock.advance(SWEEP_EVERY);
+
+    expect(placeholder).toHaveBeenCalledOnce();
+    expect(real).toHaveBeenCalledOnce();
   });
 
   it("is asked for again once it ended", async () => {

@@ -22,7 +22,7 @@ import type { Milliseconds } from "../units/index.js";
 import { observedFailureOf, type ObservedFailure } from "../flow/observers/failure.js";
 import { endedTreeExpiries, type EndedTreeSources } from "./ended-tree-gc.js";
 import { budgetOf, drained, noteLook } from "./retention-drain.js";
-import { isUntried } from "./unreadable-records.js";
+import { isUntried, subjectsOf } from "./unreadable-records.js";
 import type { FailedRemoval } from "./problem-log.js";
 
 /**
@@ -233,7 +233,7 @@ export async function removeExpired(
       swept.push({ what, removed: done.removed });
     } catch (error) {
       const failure = observedFailureOf(error);
-      const about = `${what}: ${failure.code ?? failure.name}`;
+      const about = subjectsOf(what, error);
       report(`${what} could not be removed: ${String(error)}`, {
         about,
         isKnown: isUntried(error),

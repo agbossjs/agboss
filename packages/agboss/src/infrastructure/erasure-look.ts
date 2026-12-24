@@ -3,8 +3,8 @@ import type { Clock } from "./clock.js";
 
 /** What a look of the recovery sweep at the erasures nobody runs is told, and tells. */
 export interface ErasureLook {
-  /** Told, per job it could not finish, in words; `about` is the job and the kind of failure, the same at every look. */
-  readonly onFailure: (text: string, about: string) => void;
+  /** Told, per job it could not finish, in words; `about` is the job with the kind of failure and its records, the same at every look. */
+  readonly onFailure: (text: string, about: readonly string[]) => void;
   /** Whether the instance stops: no further job is begun then. */
   readonly isStopped: () => boolean;
 }
@@ -21,10 +21,10 @@ export class ErasureLooks {
 
   constructor(
     private readonly parts: {
-      readonly resume: ErasureResume;
-      readonly lookTimeout: Milliseconds;
+      /** Read at each look: the sweep starts before the application is there, which gives it its `resume` then. */
+      readonly erasures: { readonly resume: ErasureResume; readonly lookTimeout: Milliseconds };
       readonly clock: Pick<Clock, "sleep">;
-      readonly failed: (text: string, about?: string) => void;
+      readonly failed: (text: string, about?: readonly string[]) => void;
     },
   ) {}
 
@@ -36,8 +36,8 @@ export class ErasureLooks {
       this.#erasing = undefined;
       hasEnded.abort();
     });
-    const { clock, lookTimeout } = this.parts;
-    await clock.sleep(lookTimeout, AbortSignal.any([hasEnded.signal, stopped]));
+    const { clock, erasures } = this.parts;
+    await clock.sleep(erasures.lookTimeout, AbortSignal.any([hasEnded.signal, stopped]));
   }
 
   /** The look at work has ended. */
@@ -47,9 +47,9 @@ export class ErasureLooks {
 
   /** The unfinished erasures taken and finished; a failure is told and asked again at the next look. */
   async #finish(stopped: AbortSignal): Promise<void> {
-    const { resume, failed } = this.parts;
+    const { erasures, failed } = this.parts;
     try {
-      await resume({ onFailure: failed, isStopped: () => stopped.aborted });
+      await erasures.resume({ onFailure: failed, isStopped: () => stopped.aborted });
     } catch (error) {
       failed(`recovery could not finish an unfinished erasure: ${String(error)}`);
     }

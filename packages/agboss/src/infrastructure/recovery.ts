@@ -132,7 +132,7 @@ class Sweeper implements RecoverySweep {
     this.#erasures =
       erasures &&
       new ErasureLooks({
-        ...{ ...erasures, clock },
+        ...{ erasures, clock },
         failed: (text, about) => {
           this.#failed(text, { about });
         },
