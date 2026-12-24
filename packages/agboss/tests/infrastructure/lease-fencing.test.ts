@@ -29,7 +29,7 @@ import {
   Step,
 } from "./fixtures/recovery.workflow.js";
 
-const test = testWith(RecoveryApplication, { instances: 2 });
+const test = testWith(RecoveryApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetRecovery);
 

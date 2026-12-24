@@ -19,7 +19,7 @@ import { canaries, useCanary } from "./canary.js";
 
 useCanary();
 beforeEach(resetReplyDesk);
-const test = testWith(TreasuryApplication);
+const test = testWith(TreasuryApplication, { storage: "listed" });
 
 describe("#1004: the reply interpreter is silent", () => {
   test("AC1: the interpreter's canary is not heard; the agent's answer after the approval is", async ({

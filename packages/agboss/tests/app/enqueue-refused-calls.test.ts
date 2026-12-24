@@ -82,7 +82,10 @@ for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: what a refused, a resent and a cancelled enqueue leave (${storage})`, () => {
     // one application, and on SQLite one file, per case
     const test = () =>
-      testWith(sealedJobSearchApplication(storage), { instances: ERASURE_INSTANCES });
+      testWith(sealedJobSearchApplication(storage), {
+        storage: "listed",
+        instances: ERASURE_INSTANCES,
+      });
 
     test()(
       "S2: a save that commits and loses both answers while a worker runs the root to its end: the call is answered that root",

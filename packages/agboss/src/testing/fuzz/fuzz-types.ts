@@ -1,4 +1,5 @@
 import type { ExecutionStatus } from "../../app/types.js";
+import type { ModelFileLimit } from "../../files/model-files.js";
 import type { CompensationReason } from "../../flow/compensation.js";
 
 /**
@@ -38,6 +39,11 @@ export interface ExploredFuzzPath {
   readonly finish?: string;
   /** The code of the error a failed run rejected with. */
   readonly errorCode?: string;
+  /**
+   * The path gave its agents a file they refuse, by this limit of their `files`: the refusal is what it expects, so a
+   * run that ends with it (`step.model-file-limit`) is no violation.
+   */
+  readonly refusedFile?: ModelFileLimit.MediaType | ModelFileLimit.MaxFileSize;
   /** The undos it ran, in the order they ended. */
   readonly compensations: readonly FuzzedCompensation[];
 }
@@ -47,6 +53,7 @@ export type GraphFuzzViolationCode =
   | "fuzz.compensation-order-violated"
   | "fuzz.dangling-compensation"
   | "fuzz.unexpected-runtime-error"
+  | "fuzz.refused-file-read"
   | "fuzz.uncovered-edges";
 
 /** One violation: where, and the seed and path index that reproduce it. */

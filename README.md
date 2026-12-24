@@ -1278,7 +1278,7 @@ export default defineConfig({ test: agbossVitest({ include: ["tests/**/*.test.ts
 ### How do I script models in an AGBoss application test?
 
 `testWith(Application)` from `@agboss/core/testing` runs the whole AGBoss application in each test: its
-real container and infrastructure, models by script, MCP servers stubbed, the network blocked, a
+real container, fresh stores in memory whatever it lists (`storage: "listed"` runs on its own), models by script, MCP servers stubbed, the network blocked, a
 `VirtualClock` and deterministic ids (`thread-1`, `execution-1`, … per test, [#313](https://github.com/agbossjs/agboss/issues/313); an application that
 lists its own `IdGenerator` keeps it). Scripts are typed by the generated `.agboss/types.d.ts`
 (`agboss check`, [#262](https://github.com/agbossjs/agboss/issues/262)).

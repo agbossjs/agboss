@@ -23,7 +23,7 @@ import {
 } from "./fixtures/children.workflow.js";
 import { ChildrenWindowApplication } from "./fixtures/children-window.application.js";
 
-const test = testWith(ChildrenWindowApplication, { instances: 2 });
+const test = testWith(ChildrenWindowApplication, { storage: "listed", instances: 2 });
 const who = { tenant: { tenantId: "acme", plan: "pro" }, execution: { userId: "u1" } };
 const item: ItemDto = { name: "b", delay: 0, outcome: "ok" };
 

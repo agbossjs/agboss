@@ -62,7 +62,7 @@ describe.each([
   ["on SQLite", ParkedOrderSqliteApplication],
 ] as const)("an erasure of a parked tree, %s", (_store, application) => {
   describe.each([1, 2])("with %i instance(s)", (instances) => {
-    const test = testWith(application, { instances });
+    const test = testWith(application, { storage: "listed", instances });
 
     test("sends the refund once, before the data goes", async ({ apps, clock }) => {
       const [first, last] = await ends(apps);

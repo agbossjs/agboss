@@ -34,7 +34,7 @@ import {
   trackOf,
 } from "./fixtures/lease-scope-bound.helpers.js";
 
-const two = testWith(LeaseScopeBoundApplication, { instances: 2 });
+const two = testWith(LeaseScopeBoundApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetScopeBound);
 afterEach(releaseHolds);
@@ -110,7 +110,7 @@ describe("#928 AC1 lease scopes: the cleanup after the terminal record stays out
   });
 });
 
-const single = testWith(LeaseScopeAuditApplication);
+const single = testWith(LeaseScopeAuditApplication, { storage: "listed" });
 
 describe("#928 AC1 lease scopes: an audit row", () => {
   single(

@@ -17,7 +17,7 @@ import { OfferWorkflowStart } from "../../../../src/offer/workflows/offer/offer.
 
 /** The review loop: draft → reviewer, reviewer → editor → reviewer until it approves. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const draft = (text: string) => replyWith(OfferDraftDto, { text });
 const changes = (notes: string) => replyWith(ChangesRequestedDto, { notes });

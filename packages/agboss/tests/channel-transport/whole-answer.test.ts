@@ -58,7 +58,7 @@ const statusOf = async (app: TestApp, pauseId: string) =>
     ?.status;
 
 describe.each(STORES)("a misspelt key on the $store store", ({ application }) => {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   test("of an external task's decision is refused by name, and the pause waits for the right one", async ({
     app,

@@ -195,6 +195,7 @@ for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: what a queued root spent before its first checkpoint (${storage})`, () => {
     const test = (budgets?: Parameters<typeof sealedJobSearchApplication>[2]) =>
       testWith(sealedJobSearchApplication(storage, [NotesDeskWorkflow], budgets), {
+        storage: "listed",
         instances: ROOT_WORKER_INSTANCES,
       });
 

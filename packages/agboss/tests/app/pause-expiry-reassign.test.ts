@@ -25,7 +25,7 @@ import {
 /** The milliseconds of a time a record may not have: NaN when it has none. */
 const ms = (at: Date | undefined): number => at?.getTime() ?? Number.NaN;
 
-const test = testWith(ExpiryApplication);
+const test = testWith(ExpiryApplication, { storage: "listed" });
 
 beforeEach(resetExpiry);
 

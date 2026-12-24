@@ -35,8 +35,8 @@ import {
 import { ChargeWorkflowStart, resetRuns, runs } from "./fixtures/outbound-call.workflow.js";
 import { gateway, letChargesGo, resetGateway } from "./fixtures/payment-gateway.js";
 
-const two = testWith(OutboundCallBoundApplication, { instances: 2 });
-const keyed = testWith(OutboundCallBoundKeyedApplication);
+const two = testWith(OutboundCallBoundApplication, { storage: "listed", instances: 2 });
+const keyed = testWith(OutboundCallBoundKeyedApplication, { storage: "listed" });
 
 const KEY = "ck1UbYR5__kMqLRyhGpWwpKf5iAQLJJ-r52_O7pIlEo";
 const TREE = { tenantId: "default", rootExecutionId: "execution-1" };

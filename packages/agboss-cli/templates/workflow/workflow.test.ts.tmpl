@@ -4,10 +4,12 @@ import { {{agent}}Agent } from "{{agentFrom}}";
 import { {{routerClass}} } from "{{routerFrom}}";
 import { TextWorkflowFinish } from "{{finishFrom}}";
 import { TextWorkflowStart } from "{{startFrom}}";
+import { {{workflow}} } from "{{workflowFrom}}";
 import { {{application}} } from "{{applicationFrom}}";
 
-// models answer by script, MCP servers are stubs, the network is blocked: this test runs offline
-const test = testWith({{application}});
+// models answer by script, MCP servers are stubs, the network is blocked and the stores are in memory,
+// whatever the application lists (`storage: "listed"` runs on its own): this test runs offline
+const test = testWith({{application}}, { only: [{{workflow}}] });
 
 test("the main router sends the text to {{agentName}}, whose answer finishes the run", async ({
   app,

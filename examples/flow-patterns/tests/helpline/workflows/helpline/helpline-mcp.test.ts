@@ -12,7 +12,7 @@ import { HelplineWorkflowStart } from "../../../../src/helpline/workflows/helpli
  * tools.
  */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 test("the policy is read through the MCP server's read_text_file", async ({
   app,

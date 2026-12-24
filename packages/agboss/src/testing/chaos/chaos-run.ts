@@ -4,7 +4,7 @@ import { TestEnvironment } from "../environment.js";
 import { testLeasesOf, type TestLeases } from "../leases.js";
 import { createTestApp, type TestApp } from "../test-app.js";
 import { ChaosObserver } from "./chaos-observer.js";
-import type { CrashRecoveryContext, VerifyCrashRecoveryOptions } from "./chaos-types.js";
+import type { ChaosRunOptions, CrashRecoveryContext } from "./chaos-types.js";
 import { SeamInterceptor } from "./seam-interceptor.js";
 
 /**
@@ -27,16 +27,14 @@ export interface ChaosRun {
 }
 
 /** Opens a run: built, both instances ready (the primary first), `setup` done. */
-export async function openRun(
-  application: Class,
-  options: VerifyCrashRecoveryOptions,
-): Promise<ChaosRun> {
+export async function openRun(application: Class, options: ChaosRunOptions): Promise<ChaosRun> {
   const interceptor = new SeamInterceptor(PRIMARY);
   const observer = new ChaosObserver();
   // `instances` needs no count: each `createTestApp` builds one more instance over the same stores
   const environment = await TestEnvironment.of(application, options.testOptions, {
     onCreate: (instance) => {
       interceptor.patch(instance);
+      options.onCreate?.(instance);
     },
     observers: [observer],
   });

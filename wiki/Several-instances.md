@@ -1759,15 +1759,15 @@ secret("DATABASE_URL") })` — and the stores it creates, with a connection of t
 `testWith(App, { instances: 2 })` runs two application instances in one test — `apps[0]` (= `app`)
 and `apps[1]`, each with its own container and instance id — over one set of stores and one clock
 (`clock`, shared). With the in-memory defaults the instances share their rows, so the framework's
-own implementations are tested across instances; nothing is substituted, so an application that
-lists its own implementations is tested on those (against Testcontainers, or with its injected
-client replaced by `mockService(…)`).
+own implementations are tested across instances. A test runs on those whatever the application lists
+([Stores in a test](Testing#stores-in-a-test)); with `storage: "listed"` it runs on the listed ones (against
+Testcontainers, or with their injected client replaced by `mockService(…)`).
 
-**SQLite stores are shared only through a file** (#458). Each instance opens its own connection
+**With `storage: "listed"`, SQLite stores are shared only through a file** (#458). Each instance opens its own connection
 ([above](#sqlite--several-instances-on-one-machine)), and SQLite's `:memory:` is one database per connection: with
-`SqliteDriver.inMemory()` or `:memory:` — the usual test setup — the two instances of
-`testWith(App, { instances: 2 })` each get an empty database of their own, and a pause made on
-`app` is not found on `apps[1]`. A multi-instance test runs on a storage whose path is
+`SqliteDriver.inMemory()` or `:memory:` the two instances of
+`testWith(App, { instances: 2, storage: "listed" })` each get an empty database of their own, and a pause made on
+`app` is not found on `apps[1]`. Such a test runs on a storage whose path is
 a file, a fresh one per test, as flow-patterns' `instancesFilePerTest()` does — it sets the variable the
 storage's driver reads (`SqliteDriver({ path: env("AGBOSS_SQLITE_PATH") })`) before each test:
 
@@ -1776,7 +1776,7 @@ beforeEach(() => {
   process.env.AGBOSS_SQLITE_PATH = join(mkdtempSync(join(tmpdir(), "app-instances-")), "stores.sqlite");
 });
 
-const test = testWith(App, { instances: 2 });
+const test = testWith(App, { instances: 2, storage: "listed" });
 ```
 
 ```ts no-check: the application and its workflow are a project's own (see Testing)

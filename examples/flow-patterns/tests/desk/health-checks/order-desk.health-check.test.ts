@@ -6,7 +6,7 @@ import { FlowPatternsApplication } from "../../../src/flow-patterns.application.
 
 /** The desk's readiness: its health check, and whether the instance is busy (#1343: `isBusy` replaces the step-slots component). */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 describe("readiness: the order system's health check and the busy flag", () => {
   test("healthy when the order system answers", async ({ app }) => {

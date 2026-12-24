@@ -120,6 +120,7 @@ const drivingOf = (
   rng: new FuzzRng(3),
   dto: { seed: 3, cursor: 0 },
   graphs,
+  picking: new Set(),
 });
 
 /** An instance of `component` patched under `driving`. */
@@ -201,7 +202,7 @@ describe("patchInstance", () => {
 describe("scriptedTurnOf", () => {
   it("answers a text agent with a reply", () => {
     const textAgent = nodeOf(note, "family-note-agent");
-    expect(scriptedTurnOf(textAgent, drivingOf(undefined))).toEqual({
+    expect(scriptedTurnOf(textAgent, drivingOf(undefined), {})).toEqual({
       kind: "reply",
       text: "a reply the path fuzzer gave (#1623)",
       details: {},
@@ -212,12 +213,14 @@ describe("scriptedTurnOf", () => {
     const turn = scriptedTurnOf(
       nodeOf(shop, "triage-agent"),
       drivingOf({ kind: "give", variant: "LargeOrderDto" }),
+      {},
     );
     const [first] = generateDtoValues(LargeOrderDto, { seed: 3 });
     expect(turn).toEqual({ kind: "answer", dto: LargeOrderDto, value: first, details: {} });
     const small = scriptedTurnOf(
       nodeOf(shop, "triage-agent"),
       drivingOf({ kind: "give", variant: "SmallOrderDto" }),
+      {},
     );
     expect(small).toMatchObject({ kind: "answer", dto: SmallOrderDto });
   });
@@ -226,6 +229,7 @@ describe("scriptedTurnOf", () => {
     const turn = scriptedTurnOf(
       nodeOf(review, "review-gate-router"),
       drivingOf(undefined, [review]),
+      {},
     );
     expect(turn).toMatchObject({ kind: "route" });
   });
@@ -234,6 +238,7 @@ describe("scriptedTurnOf", () => {
     const route = scriptedTurnOf(
       nodeOf(review, "review-gate-router"),
       drivingOf({ kind: "route", target: "coder-agent" }, [review]),
+      {},
     );
     expect(route).toEqual({
       kind: "route",
@@ -244,10 +249,11 @@ describe("scriptedTurnOf", () => {
       scriptedTurnOf(
         nodeOf(review, "coder-agent"),
         drivingOf({ kind: "throw", error: PaymentDeclinedError }, [review]),
+        {},
       ),
     ).toThrow(PaymentDeclinedError);
     expect(
-      scriptedTurnOf(nodeOf(review, "coder-agent"), drivingOf(undefined, [review])),
+      scriptedTurnOf(nodeOf(review, "coder-agent"), drivingOf(undefined, [review]), {}),
     ).toMatchObject({
       kind: "answer",
       dto: CodeDto,

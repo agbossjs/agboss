@@ -93,6 +93,7 @@ export const handle: CommandHandler = async (context): Promise<CommandOutcome> =
   const app = await createAppWith(application, {
     profile: textOption(context.values, "profile"),
     processEnv: context.io.env,
+    registersBuild: true,
   });
   try {
     const output = await app.steer(threadId, options);

@@ -25,7 +25,7 @@ import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.work
 import { SqliteDrainStreamApplication } from "./sqlite-drain-stream.application.js";
 
 sqliteFilePerTest();
-const test = testWith(SqliteDrainStreamApplication, { instances: 3 });
+const test = testWith(SqliteDrainStreamApplication, { storage: "listed", instances: 3 });
 
 beforeEach(resetRecovery);
 

@@ -6,7 +6,7 @@ import {
   type ValueShape,
 } from "../../flow/dto-wrappers.js";
 import type { WorkflowStartInput } from "../../flow/decorators/workflow-start.js";
-import { dtoValuesWith, type FuzzDtoOptions } from "./dto-generator.js";
+import { dtoValuesWith, type GeneratorOptions } from "./dto-generator.js";
 import type { FuzzRng } from "./fuzz-rng.js";
 
 /**
@@ -32,7 +32,7 @@ const isClass = (shape: unknown): shape is DtoClass => typeof shape === "functio
  * How a path picks among a DTO's generated values: `cursor` — the path's index — walks them in
  * order, so the paths of a run meet every boundary value in turn.
  */
-export interface ValueOptions extends FuzzDtoOptions {
+export interface ValueOptions extends GeneratorOptions {
   readonly cursor: number;
 }
 
@@ -69,13 +69,15 @@ function fieldValueOf(shape: ValueShape, rng: FuzzRng, options: ValueOptions): u
   return outputValueOf(shape, rng, options).value;
 }
 
-/** A start's input: a DTO, a list of one, or a map of fields. */
+/** A start's input: a DTO, a list of one (of `items`), or a map of fields. */
 export function startInputOf(
   input: WorkflowStartInput,
   rng: FuzzRng,
   options: ValueOptions,
+  items?: number,
 ): unknown {
-  if (isClass(input) || isListWrapper(input)) return outputValueOf(input, rng, options).value;
+  if (isClass(input) || isListWrapper(input))
+    return outputValueOf(input, rng, options, { items }).value;
   return Object.fromEntries(
     Object.entries(input).map(([name, shape]) => [
       name,

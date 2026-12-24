@@ -14,7 +14,6 @@ import { startOf } from "./start-at.js";
 import { assemblyOf, tracingOf, type TestWithSeams } from "./test-with-seams.js";
 import type { NetworkPolicy } from "./network-guard.js";
 import { SkewedClock } from "./clock-skew.js";
-import { onlyWorkflows } from "./only-workflows.js";
 import { branchSchedulerOf } from "./branch-scheduler.js";
 import { runtimeOptionsOf, testInstancesOf, type TestInstanceOptions } from "./instances.js";
 import { StoreClock, StoreTimeSource, type Clock } from "../infrastructure/clock.js";
@@ -27,6 +26,7 @@ import type { ModelTarget } from "./scripted-gateway.js";
 import { ModelTargets, scriptKeyOf } from "./model-targets.js";
 import { mcpServersOf, usedComponentsOf } from "./workflow-parts.js";
 import { TestMocks } from "./test-mocks.js";
+import { testStoresOf } from "./test-stores.js";
 import { reusableInfrastructure } from "../infrastructure/contracts.js";
 import { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import { gatewaySeamOf } from "./gateway-seam.js";
@@ -66,6 +66,12 @@ export interface TestWithOptions extends TestWithSeams {
   readonly real?: readonly Class[];
   /** Hosts a test may reach (`localhost` covers every loopback address); everything else is blocked. */
   readonly allowNetwork?: readonly string[];
+  /**
+   * Refuses what `allowNetwork` does not see (#1625): a socket the code opens itself (a database driver's, a broker's) to a
+   * host that is not allowed, a datagram, another process and a worker thread. Each is `test.live-call-blocked` and fails the
+   * test, even when the code swallows it. Default `false`: they are open. Files and name lookups are not sealed.
+   */
+  readonly seal?: boolean;
   /**
    * Models answer from a recorded cassette instead of scripts: recorded once with real models,
    * replayed in every later run (REPLAY by default under `CI`: no key, no network).
@@ -109,9 +115,17 @@ export interface TestWithOptions extends TestWithSeams {
    * The profiles layered on the application, its child workflows too (#895, #1318): as
    * `createApp(App, { profile })` applies them — `src/config/<name>.config.ts|yaml` next to the
    * application file, over `base.config.*` — but with the models scripted and no keys. Default
-   * `test`: a test never runs on dev's values. `app.settings` shows what they applied.
+   * the one `agboss test --profile` names (`AGBOSS_TEST_PROFILE`), else `test`: a test never runs on dev's values. `app.settings` shows what they applied.
    */
   readonly profile?: ProfileSelection | undefined;
+  /**
+   * The stores the test runs on (#1625). Left out: every store the application lists (`storage`: database, cluster and
+   * objects, and each store in `providers`) is replaced by a fresh one in memory, before anything is constructed; the
+   * instances of the test and `recoverApp()` share it, no other test does. `"listed"`: the ones the application lists, for
+   * a test of the database itself — or the one the selected profile names in its place. A profile alone opens no store, and the one of `agboss test --profile` is refused here: the test names its own. What
+   * nothing in memory can stand in for is refused by name.
+   */
+  readonly storage?: "listed" | undefined;
 }
 
 /** The process env as the tests see it: a copy, so no test writes through to the process. (Tests never export traces: tracing is on only with a `tracerProvider`.) */
@@ -119,9 +133,9 @@ const testEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
 
 /**
  * Everything one test owns: scripts, mocks, MCP stubs, a controllable clock and deterministic ids —
- * and the application's infrastructure (the implementations it lists, else the in-memory
- * defaults), created by the first app of the test and kept by every later one, so an execution
- * resumed after `recoverApp()` continues; never shared between tests.
+ * and its stores (in memory whatever the application lists, unless the test asks for the listed ones),
+ * created by the first app of the test and kept by every later one, so an execution resumed after
+ * `recoverApp()` continues; never shared between tests.
  */
 export class TestEnvironment {
   readonly book = new ScriptBook();
@@ -205,9 +219,9 @@ export class TestEnvironment {
     options: TestWithOptions = {},
     hooks: EnvironmentHooks = {},
   ): Promise<TestEnvironment> {
-    const assembled = await applicationOf(application, assemblyOf(options), "testWith");
-    const restricted =
-      options.only === undefined ? assembled : onlyWorkflows(assembled, options.only);
+    const stores = testStoresOf(application, options);
+    const assembly = { ...assemblyOf(options, hooks), ...stores.assembly };
+    const restricted = stores.checked(await applicationOf(application, assembly, "testWith"));
     const env = vcrEnvOf(options.vcr, testEnv());
     return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, env), hooks);
   }

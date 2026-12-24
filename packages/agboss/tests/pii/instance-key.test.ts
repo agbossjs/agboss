@@ -34,8 +34,11 @@ const MESSAGE = { text: "who is this? zoe-7" };
 const EXECUTION = { execution: { userId: AUTHOR } };
 const APPROVE = { approved: true };
 
-const instanceKeyed = testWith(InstanceKeyApplication, withInstancePiiKeys({ instances: 2 }));
-const testKeyed = testWith(InstanceKeyApplication);
+const instanceKeyed = testWith(
+  InstanceKeyApplication,
+  withInstancePiiKeys({ storage: "listed", instances: 2 }),
+);
+const testKeyed = testWith(InstanceKeyApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetRecovery();

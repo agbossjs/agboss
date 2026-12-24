@@ -64,7 +64,7 @@ async function diedBeforeItsThread(app: TestApp, options: ExecutionOptions): Pro
 
 const applications = [
   ["in memory", testWith(CheckoutApplication)],
-  ["on SQLite", testWith(SqliteCheckoutApplication)],
+  ["on SQLite", testWith(SqliteCheckoutApplication, { storage: "listed" })],
 ] as const;
 
 describe.each(applications)("#1471: a tree with a claimed id and no thread (%s)", (_name, test) => {

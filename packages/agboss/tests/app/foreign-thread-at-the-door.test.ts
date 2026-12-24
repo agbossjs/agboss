@@ -66,7 +66,8 @@ async function opened(apps: WorkflowFixtures["apps"], ownerId?: string) {
 
 for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: a thread id of another workflow at the door (${storage})`, () => {
-    const test = () => testWith(twoSearchesApplication(storage), { instances: INSTANCES });
+    const test = () =>
+      testWith(twoSearchesApplication(storage), { storage: "listed", instances: INSTANCES });
 
     for (const [whose, ownerId] of [
       ["the caller's own", "me"],

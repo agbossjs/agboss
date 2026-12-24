@@ -1,4 +1,5 @@
 import type { Class } from "../components/injection.js";
+import type { OptionsAmendment } from "./application.js";
 import type { ProfileSelection } from "../config/profile-names.js";
 
 /** How an application is assembled: the profiles layered on it (`src/config/<name>.config.ts|yaml`). */
@@ -22,6 +23,8 @@ export interface ApplicationAssembly {
    * `channels` replace them, never merged.
    */
   readonly replacements?: AssemblyReplacements | undefined;
+  /** What a test makes of the options once the profiles are applied (#1625: its stores in place of the listed ones). */
+  readonly amend?: OptionsAmendment | undefined;
   /**
    * The assembly is an eval attempt's (#884, decisions 54 and 61): a virtual worker runs the children of every
    * placement in place, so an `IsolatedWorker` child needs no fork entry, no shared queue and no temporary

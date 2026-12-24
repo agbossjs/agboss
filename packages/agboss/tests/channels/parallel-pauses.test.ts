@@ -21,7 +21,7 @@ import {
 } from "./fixtures/pauses.workflow.js";
 import { answerFor, manager, orderOf, refunder } from "./fixtures/pause-scripts.js";
 
-const test = testWith(PausesApplication);
+const test = testWith(PausesApplication, { storage: "listed" });
 const ORDERS = [{ orderId: "A" }, { orderId: "B" }, { orderId: "C" }];
 
 beforeEach(resetPauses);

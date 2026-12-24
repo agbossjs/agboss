@@ -19,7 +19,7 @@ beforeEach(resetOutbound);
 const THREAD = "t-undo";
 const TREE = { tenantId: "default", rootExecutionId: "execution-1" };
 const { application, starts } = undoApplicationOf("two", "none", true);
-const test = testWith(application, { instances: 2 });
+const test = testWith(application, { storage: "listed", instances: 2 });
 
 /** Runs the queued child on the second instance for the first, cancelled once its charge was made: how the call ended. */
 async function cancelledFar(apps: readonly TestApp[], clock: VirtualClock): Promise<unknown> {

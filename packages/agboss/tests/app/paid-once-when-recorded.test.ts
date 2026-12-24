@@ -157,7 +157,7 @@ class ParentWorkflow {}
   retention: { executionRecords: hours(24) },
 })
 class PaidOnceApplication {}
-const test = testWith(PaidOnceApplication);
+const test = testWith(PaidOnceApplication, { storage: "listed" });
 afterEach(() => {
   paid.length = 0;
   answer.text = "ok";

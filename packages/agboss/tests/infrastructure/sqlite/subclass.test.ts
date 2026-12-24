@@ -23,7 +23,7 @@ import { sqliteFilePerTest } from "./fixtures/sqlite.workflow.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 sqliteFilePerTest();
-const test = testWith(AuditedRecordsApplication);
+const test = testWith(AuditedRecordsApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetRecovery();

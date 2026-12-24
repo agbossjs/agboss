@@ -25,8 +25,8 @@ import {
   StoreBoundListeningApplication,
 } from "./fixtures/store-bound-listening.application.js";
 
-const deaf = testWith(StoreBoundApplication);
-const listens = testWith(StoreBoundListeningApplication);
+const deaf = testWith(StoreBoundApplication, { storage: "listed" });
+const listens = testWith(StoreBoundListeningApplication, { storage: "listed" });
 
 const contracts = [...BOUNDED_CONTRACTS];
 

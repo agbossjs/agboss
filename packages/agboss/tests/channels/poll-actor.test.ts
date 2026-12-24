@@ -34,8 +34,8 @@ process.env.AGBOSS_SQLITE_TEST_ANONYMISATION = "poll-actor-anonymisation-secret-
 afterAll(() => {
   delete process.env.AGBOSS_SQLITE_TEST_ANONYMISATION;
 });
-const one = testWith(PollActorApplication);
-const two = testWith(PollActorApplication, { instances: 2 });
+const one = testWith(PollActorApplication, { storage: "listed" });
+const two = testWith(PollActorApplication, { storage: "listed", instances: 2 });
 
 const OCTOCAT = { id: "github:octocat", orgId: "github-org:agbossjs" };
 /** The rows an actor may be named in (#1471 decision 118): the pause and history stores and their index. */

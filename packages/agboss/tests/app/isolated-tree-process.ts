@@ -38,7 +38,10 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 const item = (name: string) => ({ name, delay: 0, outcome: "ok" });
-const app = await createAppWith(IsolatedTreesApplication, { processEnv: process.env });
+const app = await createAppWith(IsolatedTreesApplication, {
+  registersBuild: true,
+  processEnv: process.env,
+});
 
 if (mode === "nested") {
   const out = await execute(app, IsolatedNestedRootWorkflowStart, item("a"));

@@ -22,7 +22,7 @@ import {
 import { answerFor, approve, manager, orderOf, refunder } from "./fixtures/pause-scripts.js";
 import { ConfirmOrderTool, RefundDoneDto, resetPauses, seen } from "./fixtures/pauses.workflow.js";
 
-const test = testWith(ChildPausesApplication);
+const test = testWith(ChildPausesApplication, { storage: "listed" });
 const ORDERS = [{ orderId: "A" }, { orderId: "B" }, { orderId: "C" }];
 
 beforeEach(resetPauses);

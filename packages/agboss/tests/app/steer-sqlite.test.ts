@@ -12,7 +12,7 @@ import { parkedAtGate, scripted } from "./fixtures/steer-steps.js";
 import { SqliteSteerApplication, steerSeen, SummaryAgent } from "./fixtures/steer.workflow.js";
 
 const file = sqliteFilePerTest();
-const test = testWith(SqliteSteerApplication);
+const test = testWith(SqliteSteerApplication, { storage: "listed" });
 const ACTOR = { id: "ops-lead-7" } as const;
 const EMAIL = "jane.roe@example.com";
 const RAW = `write to ${EMAIL} and answer in bullet points`;

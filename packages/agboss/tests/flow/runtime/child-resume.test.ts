@@ -29,8 +29,8 @@ import {
  * `childExecutionId`, no second `onExecutionStart`, finished siblings not run again.
  */
 
-const test = testWith(ChildrenApplication);
-const instances = testWith(ChildRecoveryApplication, { instances: 2 });
+const test = testWith(ChildrenApplication, { storage: "listed" });
+const instances = testWith(ChildRecoveryApplication, { storage: "listed", instances: 2 });
 const who = { tenant: { tenantId: "acme", plan: "pro" }, execution: { userId: "u1" } };
 const approve = { approved: true };
 /** The answer to the one pause a paused execution lists (a thread owner's: its id is listed). */

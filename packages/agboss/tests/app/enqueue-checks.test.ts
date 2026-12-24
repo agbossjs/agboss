@@ -35,7 +35,7 @@ import {
 import { AnswerDto, rejections, resetEvents } from "./fixtures/run-events.workflow.js";
 import { Redeem, VoucherClerk, VouchersApplication } from "./fixtures/run-rejected.workflow.js";
 
-const api = { instances: [{ role: ExecutionRole.Api }] };
+const api = { storage: "listed" as const, instances: [{ role: ExecutionRole.Api }] };
 
 /** A bundle input whose document is `kilobytes` of inline bytes (the digest is the caller's claim, never trusted). */
 const bundle = (kilobytes: number, note = "n") => {
@@ -453,7 +453,7 @@ class RecordsWithoutBuilds extends InMemoryExecutionRecordRepository {
 
 const legacy = readerApplication({ providers: [RecordsWithoutBuilds, EnqueueFiles] });
 const legacyTest = testWith(legacy.Application, api);
-const legacyRuns = testWith(legacy.Application);
+const legacyRuns = testWith(legacy.Application, { storage: "listed" });
 
 describe("#1614 AC2: an instance whose record store keeps no builds", () => {
   legacyTest("AC2: queues a root with no build to name, and stamps none", async ({ app }) => {

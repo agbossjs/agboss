@@ -40,8 +40,8 @@ import { StoreBoundOutboundApplication } from "./fixtures/store-bound-outbound.a
 const WINDOW = waitOf(EXECUTION_LEASE + RENEW_EVERY);
 const EARLY = waitOf((EXECUTION_LEASE * 2) / 3);
 
-const one = testWith(StoreBoundLeasedApplication);
-const outbound = testWith(StoreBoundOutboundApplication);
+const one = testWith(StoreBoundLeasedApplication, { storage: "listed" });
+const outbound = testWith(StoreBoundOutboundApplication, { storage: "listed" });
 
 const operations: string[] = [];
 let stop: () => void = () => undefined;

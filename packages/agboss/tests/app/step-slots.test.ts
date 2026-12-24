@@ -33,7 +33,7 @@ import {
  * the instance's queue at its stop are interrupted with the running ones and recovered elsewhere.
  */
 
-const REAL = { concurrency: TestConcurrency.Real };
+const REAL = { storage: "listed" as const, concurrency: TestConcurrency.Real };
 const test = testWith(StepCapApplication, REAL);
 const single = testWith(SingleStepApplication, REAL);
 const instances = testWith(StepCapRecoveryApplication, { ...REAL, instances: 2 });

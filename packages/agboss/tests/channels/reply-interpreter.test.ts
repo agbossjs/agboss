@@ -37,7 +37,7 @@ import {
 import { execute } from "../helpers/flow.js";
 import { requestText } from "../pii/boundary.helpers.js";
 
-const test = testWith(TreasuryApplication);
+const test = testWith(TreasuryApplication, { storage: "listed" });
 
 beforeEach(resetReplyDesk);
 

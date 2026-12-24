@@ -36,6 +36,7 @@ import { storeClockOf } from "../../helpers/store-clock.js";
 
 const { path } = sqliteFilePerTest();
 const test = testWith(RemoteSqliteApplication, {
+  storage: "listed",
   instances: 2,
   concurrency: TestConcurrency.Real,
 });

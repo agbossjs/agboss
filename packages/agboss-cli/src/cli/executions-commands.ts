@@ -83,7 +83,9 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
         "agboss executions get <executionId> [--output <file>] [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<executionId>",
       options: [
-        text("output", "<file>", "write the record here (JSON) and print only { output, bytes }"),
+        text("output", "<file>", "write the record here (JSON) and print only { output, bytes }", {
+          writes: true,
+        }),
         TENANT,
         ...OPERATOR_REMOTE,
       ],

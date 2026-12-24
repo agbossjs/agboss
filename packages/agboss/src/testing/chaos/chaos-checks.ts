@@ -5,7 +5,7 @@ import { isFenced, type ZombieEnd } from "./chaos-scenario.js";
 import type { RootEnd } from "./chaos-observer.js";
 import type { SeamCounts } from "./seam-interceptor.js";
 import type { ExecutionLeaseTakeoverEvent } from "../../flow/observers/audit-log.js";
-import type { RecoveredOutput, SeamFaultReport } from "./chaos-types.js";
+import type { RecoveredOutput, SeamFaultReport } from "./chaos-report.js";
 import type { ArmedSeam } from "./seam-gate.js";
 import { defined } from "../defined.js";
 

@@ -184,14 +184,9 @@ export { startInputIssuesOf } from "./flow/runtime/start-input-issues.js";
 // public in `@agboss/core/testing` too (#818); the CLI's `agboss studio` takes it from here
 export { studioOf, studioOfWith, type StudioGraphs, type StudioOptions } from "./studio.js";
 export type { KnowledgeRetrieval, KnowledgeRetrieve, KnowledgeSource } from "./rag/types.js";
-export {
-  cassetteFilesUnder,
-  checkCassettes,
-  type CassetteCheck,
-  type StaleCassette,
-} from "./testing/vcr-check.js";
 export * from "./internal-a2a.js";
 export * from "./internal-run.js";
+export * from "./internal-proofs.js";
 export * from "./internal-routers.js";
 export * from "./internal-surface.js";
 // assembly internals (#834): an app's and a workflow's dependencies, the observers' manager

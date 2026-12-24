@@ -4,6 +4,7 @@ import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
 import * as a2a from "../../src/a2a/index.js";
 import * as channelTransport from "../../src/channel-transport.js";
+import * as cloud from "../../src/cloud/index.js";
 import * as dto from "../../src/dto/index.js";
 import * as evals from "../../src/eval/index.js";
 import * as http from "../../src/http/index.js";
@@ -31,6 +32,7 @@ const ENTRIES: Readonly<Record<string, object>> = {
   "./http": http,
   "./eval": evals,
   "./stores": stores,
+  "./cloud": cloud,
   "./channel-transport": channelTransport,
   "./internal": internal,
 };

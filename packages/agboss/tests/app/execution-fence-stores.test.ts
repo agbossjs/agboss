@@ -53,7 +53,7 @@ afterAll(() => {
 });
 
 describe("#471 AC2: one transaction — the fence and the idempotency key", () => {
-  const test = testWith(FenceSqliteApplication, { services: sqliteLedger });
+  const test = testWith(FenceSqliteApplication, { storage: "listed", services: sqliteLedger });
 
   test("a release writes its row and raises the scope's mark; the same key again is deduplicated", async ({
     app,
@@ -83,7 +83,7 @@ describe.each([
   { name: "AGBoss's SQLite stores", application: FenceSqliteApplication },
   { name: "a project's own lease store", application: FenceOwnLeasesApplication },
 ])("#471 AC3 / AC5: a stalled writer over $name", ({ application }) => {
-  const two = testWith(application, { instances: 2, services: sqliteLedger });
+  const two = testWith(application, { storage: "listed", instances: 2, services: sqliteLedger });
 
   two(
     "its write after the takeover is refused in the ledger's transaction; one row, B's",

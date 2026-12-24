@@ -23,7 +23,7 @@ import {
 } from "./fixtures/pauses.workflow.js";
 import { answerFor, askFor, manager, until } from "./fixtures/pause-scripts.js";
 
-const test = testWith(PausesApplication);
+const test = testWith(PausesApplication, { storage: "listed" });
 
 beforeEach(resetPauses);
 

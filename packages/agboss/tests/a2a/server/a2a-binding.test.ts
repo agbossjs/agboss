@@ -24,7 +24,7 @@ import {
 import { OrdersA2AExpose, OrdersApplication } from "../fixtures/task.application.js";
 import { errorInfoOf, errorOf, post, rpc, rpcBody, sseEvents, text, userMessage } from "./rpc.js";
 
-const test = testWith(OrdersApplication);
+const test = testWith(OrdersApplication, { storage: "listed" });
 const listener = { endpoint: OrdersA2AExpose, authenticator: BearerAuthenticator };
 const done = replyWith(ReceiptDto, { text: "Done." });
 const send = (messageId: string) => ({ message: userMessage(messageId, [text("go")]) });

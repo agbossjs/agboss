@@ -18,7 +18,7 @@ import { TopicResearchWorkflowStart } from "../../../../src/topic/workflows/topi
 
 /** Recursion (#264): each subtopic researched by the workflow itself, at most three levels deep. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const textOf = (request: ModelRequest): string =>
   typeof request.input === "string" ? request.input : JSON.stringify(request.input);

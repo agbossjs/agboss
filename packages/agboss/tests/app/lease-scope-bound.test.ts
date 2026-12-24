@@ -47,7 +47,7 @@ import {
   THREAD,
 } from "./fixtures/lease-scope-bound.helpers.js";
 
-const two = testWith(LeaseScopeBoundApplication, { instances: 2 });
+const two = testWith(LeaseScopeBoundApplication, { storage: "listed", instances: 2 });
 
 let stop: () => void = () => undefined;
 

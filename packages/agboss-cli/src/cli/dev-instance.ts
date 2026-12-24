@@ -24,7 +24,12 @@ export async function startedInstance(
   const built = await builtApplicationOf(
     application,
     { profile: textOption(context.values, "profile"), processEnv: context.io.env, role },
-    state === undefined ? {} : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare },
+    {
+      registersBuild: true,
+      ...(state === undefined
+        ? {}
+        : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare }),
+    },
   );
   return {
     app: built.app,

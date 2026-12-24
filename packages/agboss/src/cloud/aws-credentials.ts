@@ -1,5 +1,6 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { Milliseconds } from "../units/index.js";
 import {
   checkedKeys,
@@ -19,7 +20,6 @@ import {
 } from "./credential-fetch.js";
 import { readTokenFile } from "./token-file.js";
 import { lastLinkOf } from "./credentials-unavailable.js";
-import type { FrameworkLog } from "../infrastructure/logger.js";
 import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
 
 /**
@@ -37,8 +37,6 @@ import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
 export type ResolvedAwsAuth =
   | {
       readonly kind: "iam";
-      /** The driver's `auth` was left out: `AwsAuth.iam()` by default (review 0.1.4 M-5). */
-      readonly defaulted?: true | undefined;
       readonly roleArn?: string | undefined;
       readonly externalId?: string | undefined;
       readonly roleSessionName?: string | undefined;
@@ -50,7 +48,6 @@ export type ResolvedAwsAuth =
   | {
       readonly kind: "credentials";
       readonly keys: AwsTemporaryCredentials;
-      readonly defaulted?: undefined;
       /** Keys given are used as they are: no role is assumed over them. */
       readonly roleArn?: undefined;
       readonly externalId?: undefined;
@@ -71,10 +68,16 @@ export interface AwsCredentialSourceOptions {
    */
   readonly fetch: typeof fetch;
   readonly clock?: Clock | undefined;
-  /** The framework's log: where having no credentials at all is said, once (review 0.1.4 M-5). */
-  readonly log?: FrameworkLog | undefined;
   /** Reads a token file (`token-file.ts` by default). */
   readonly readFile?: ((path: string, setting: string) => Promise<string>) | undefined;
+}
+
+/** What a model driver gives beside them (review 0.1.4 M-5), for the end of its chain. No public option: `@agboss/core/cloud` does not name it. */
+export interface DriverCredentialSourceOptions extends AwsCredentialSourceOptions {
+  /** The driver's `auth` was left out: `AwsAuth.iam()` by default. */
+  readonly isAuthDefaulted?: boolean | undefined;
+  /** The framework's log: where having no credentials at all is said, once. */
+  readonly log?: FrameworkLog | undefined;
 }
 
 /** An `iam` auth that names a role to assume. */
@@ -102,7 +105,7 @@ const ADVICE =
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
 
 export class AwsCredentialSource {
-  readonly #options: AwsCredentialSourceOptions;
+  readonly #options: DriverCredentialSourceOptions;
   readonly #clock: Clock;
   /** The keys the chain finds. */
   readonly #base: RefreshingCache<AwsTemporaryCredentials>;
@@ -191,8 +194,8 @@ export class AwsCredentialSource {
       throw refused("AWS_WEB_IDENTITY_TOKEN_FILE is set without AWS_ROLE_ARN");
     if (isSet(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI))
       return this.#fresh(await ecsCredentials(io, env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI));
-    const { auth, log } = this.#options;
-    const end = { defaulted: auth.defaulted === true, environment: env, log, advice: ADVICE };
+    const { isAuthDefaulted, log } = this.#options;
+    const end = { defaulted: isAuthDefaulted === true, environment: env, log, advice: ADVICE };
     return this.#fresh(await lastLinkOf(() => instanceCredentials(io), end));
   }
 

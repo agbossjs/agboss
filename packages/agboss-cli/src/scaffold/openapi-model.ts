@@ -90,6 +90,24 @@ export interface OpenApiModel {
     { readonly variable: string; readonly key: string; readonly default: string } | undefined;
 }
 
+/**
+ * When some operation says its own `security`, every operation names the schemes it uses: the document's by default. The
+ * scheme `--auth <kind>` puts in the place of the document's (`forced`) is the one of every operation that is not public.
+ */
+function withSecurity(
+  chosen: readonly OperationModel[],
+  document: OpenAPIV3.Document,
+  forced: readonly AuthModel[] | undefined,
+): readonly OperationModel[] {
+  if (chosen.every((op) => op.security === undefined)) return chosen;
+  const shared = forced?.map((one) => one.scheme) ?? schemesOf(document.security);
+  return chosen.map((op) => ({
+    ...op,
+    security:
+      op.security === undefined || (forced && op.security.length > 0) ? shared : op.security,
+  }));
+}
+
 /** The model of the document at `source` for the client `name`. */
 export async function modelOf(
   root: string,
@@ -101,11 +119,14 @@ export async function modelOf(
   const withEnv = existsSync(join(root, dir, "config/app.env.ts"));
   const document = await loadDocument(root, source);
   const chosen = selected(operationsOf(document, options.idempotencyHeader), options.operations);
-  // when some operation says its own `security`, every operation names the schemes it uses (the document's, by default)
-  const shared = schemesOf(document.security);
-  const operations = chosen.some((op) => op.security !== undefined)
-    ? chosen.map((op) => ({ ...op, security: op.security ?? shared }))
-    : chosen;
+  const forced = options.auth ?? "auto";
+  const auth = authOf(
+    document,
+    name,
+    chosen.flatMap((op) => op.security ?? []),
+    forced,
+  );
+  const operations = withSecurity(chosen, document, forced === "auto" ? undefined : auth);
   if (operations.length === 0) throw new ScaffoldError(`${source}: the document has no operations`);
   const baseUrl = baseUrlOf(document, source);
   const base = namesOf(name).snake.toUpperCase();
@@ -115,12 +136,7 @@ export async function modelOf(
     source,
     document,
     operations,
-    auth: authOf(
-      document,
-      name,
-      operations.flatMap((op) => op.security ?? []),
-      options.auth ?? "auto",
-    ),
+    auth,
     settings: {
       baseUrl,
       baseUrlKey: withEnv ? key : undefined,

@@ -351,15 +351,17 @@ describe("#1317b: the test's idempotency keys are for tests only", () => {
     })
     class NoSecretApplication {}
 
-    await expect(createAppWith(NoSecretApplication)).rejects.toThrow(/idempotency-key-required/u);
+    await expect(createAppWith(NoSecretApplication, { registersBuild: true })).rejects.toThrow(
+      /idempotency-key-required/u,
+    );
   });
 
   it("createAppWith with a declared secret whose variable is not set fails the start — no fallback key", async () => {
     const { TestKeysApplication } = await keyedApplication();
 
-    await expect(createAppWith(TestKeysApplication, { processEnv: {} })).rejects.toThrow(
-      "KEYS_TEST_IDEMPOTENCY is not set",
-    );
+    await expect(
+      createAppWith(TestKeysApplication, { registersBuild: true, processEnv: {} }),
+    ).rejects.toThrow("KEYS_TEST_IDEMPOTENCY is not set");
   });
 
   it("the keys of a test: a declared secret's unset variable gets them in the test's environment; the variable set is used as it is", async () => {

@@ -79,7 +79,7 @@ async function keptOf(app: TestApp, threads: readonly string[]): Promise<readonl
 
 const applications = [
   ["in memory", testWith(CheckoutApplication)],
-  ["on SQLite", testWith(SqliteCheckoutApplication)],
+  ["on SQLite", testWith(SqliteCheckoutApplication, { storage: "listed" })],
 ] as const;
 
 describe.each(applications)("#1471: a start that goes on after its erasure (%s)", (_name, test) => {

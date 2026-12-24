@@ -140,6 +140,7 @@ for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609 gap 3: an accept that stops between the task's id and its root's row (${storage})`, () => {
     const test = () =>
       testWith(storage === "memory" ? ServedPausesApplication : servedPausesSqliteApplication(), {
+        storage: "listed",
         instances: INSTANCES,
         allowNetwork: ["127.0.0.1"],
       });

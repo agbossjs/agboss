@@ -480,7 +480,7 @@ describe("what start, the log and the health report say", () => {
     const { app } = await builtApplicationOf(
       HelpApplication,
       { handleSignals: false, processEnv: env(built) },
-      { entry: entryFile(built) },
+      { registersBuild: true, entry: entryFile(built) },
     );
     try {
       const components = (await app.checkLiveness()).components.filter(

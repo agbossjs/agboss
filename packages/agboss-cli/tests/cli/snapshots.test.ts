@@ -60,7 +60,10 @@ describe("#1465 AC7: agboss snapshots export", () => {
   });
 
   it("a store with a build exports its snapshot and the build by rank, and registers nothing", async () => {
-    const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+    const app = await createAppWith(SqliteCheckoutApplication, {
+      registersBuild: true,
+      processEnv: ENV,
+    });
     await app.close();
 
     const call = await agboss(["snapshots", "export", ...BASE, "--json"], CWD, ENV);

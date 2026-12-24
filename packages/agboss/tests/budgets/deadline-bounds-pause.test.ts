@@ -44,9 +44,9 @@ import {
 } from "../flow/fixtures/expiry.fixture.js";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 
-const manager = testWith(ExpiryApplication);
-const agent = testWith(AgentExpiryApplication);
-const child = testWith(ChildPausesApplication);
+const manager = testWith(ExpiryApplication, { storage: "listed" });
+const agent = testWith(AgentExpiryApplication, { storage: "listed" });
+const child = testWith(ChildPausesApplication, { storage: "listed" });
 const ORDER = { orderId: "o-1" };
 const THREAD = { threadId: "deadline-1" };
 

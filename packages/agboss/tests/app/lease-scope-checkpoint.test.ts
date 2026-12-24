@@ -36,7 +36,7 @@ import {
   trackOf,
 } from "./fixtures/lease-scope-bound.helpers.js";
 
-const pair = testWith(LeaseScopeAuditApplication, { instances: 2 });
+const pair = testWith(LeaseScopeAuditApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetScopeBound);
 afterEach(releaseHolds);

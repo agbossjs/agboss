@@ -1,3 +1,4 @@
+import { DATABASE_CODES } from "./cli-codes-db.js";
 import type { CliCode } from "./cli-codes.js";
 import type { CliErrorKind } from "./errors.js";
 
@@ -74,32 +75,7 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "stop the instances, or pass --allow-live-leases",
     ],
   ]),
-  ...of("compatibility", [
-    [
-      "db.migration-pending",
-      "the database is behind this build: a migration is pending",
-      "agboss db migrate, or agboss db check --online-only when every pending step may run beside the previous build",
-    ],
-    [
-      "db.stop-required",
-      "a pending migration step needs the instances stopped (--online-only refuses it)",
-      "stop the instances, then agboss db migrate",
-    ],
-    [
-      "db.schema-too-new",
-      "a newer build migrated the database: deploy that build, a migration is not rolled back",
-    ],
-    [
-      "db.schema-incompatible",
-      "the database's schema is not one this build can migrate",
-      "recreate or restore it",
-    ],
-    [
-      "db.migration-incomplete",
-      "a migration stopped half way",
-      "agboss db migrate finishes it where the driver can, else repair it by hand",
-    ],
-  ]),
+  ...DATABASE_CODES,
   ...of("usage", [
     [
       "remote.url-invalid",

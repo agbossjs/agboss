@@ -36,7 +36,7 @@ for (const policies of ["none", "all", "another workflow"] as const)
     const { application, starts } = undoApplicationOf(name, policies, store === "sqlite");
 
     describe(`policies listed by: ${policies}; ${store}`, () => {
-      const test = testWith(application, { concurrency: TestConcurrency.Real });
+      const test = testWith(application, { storage: "listed", concurrency: TestConcurrency.Real });
       const request = JSON.stringify({ order: 42, email: policies === "all" ? "<email>" : PAYER });
 
       for (const part of PARTS)

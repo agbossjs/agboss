@@ -48,16 +48,19 @@ export async function handleJob(
       `agboss erase cancel releases the block of request ${jobId}: add --dry-run to see it, or --yes`,
       { nextCommand: `agboss erase cancel ${jobId} --dry-run` },
     );
+  const isRead = subcommand === "status" || dryRun;
   const { application } = await loadCliApplication(context);
   const app = await createAppWith(application, {
     profile: textOption(context.values, "profile"),
     processEnv: context.io.env,
+    // the status and a dry run only read: a build would sweep, claim queued executions and resume erasures, this one too
+    registersBuild: !isRead,
   });
   try {
     const known = await app.erasureStatus(jobId);
     if (known === undefined)
       throw new CliError("language", "erase.unknown-job", "no erasure request has this id");
-    if (subcommand === "status" || dryRun) {
+    if (isRead) {
       context.say(`request ${jobId}: ${known.status}`);
       return { result: known };
     }

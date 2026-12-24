@@ -35,7 +35,7 @@ import {
 } from "./fixtures/unsealed-call.workflow.js";
 
 const file = sqliteFilePerTest();
-const test = testWith(UnsealedCallApplication);
+const test = testWith(UnsealedCallApplication, { storage: "listed" });
 
 afterEach(() => {
   paid.length = 0;

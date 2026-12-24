@@ -15,7 +15,7 @@ import { closeOnStopSignals } from "./stop-signals.js";
 import { oldLeasesLapsed, sourcesOf } from "./instance-sources.js";
 import { applicationOf, type AssembledApplication } from "./assemble.js";
 import { productionOptionsOf } from "./app-options.js";
-import type { InstanceSeams } from "./instance-seams.js";
+import type { InstanceDuty, InstanceSeams } from "./instance-seams.js";
 
 export type { InstanceSeams } from "./instance-seams.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
@@ -227,7 +227,9 @@ export async function createApp<TApplication extends Class>(
   options: CreateAppOptions = {},
 ): Promise<App<InstanceType<TApplication>>> {
   // the instance enforces the tenant at run time; the type asks for it per the application's brand
-  return (await builtApplicationOf(application, productionOptionsOf(options))).app;
+  return (
+    await builtApplicationOf(application, productionOptionsOf(options), { registersBuild: true })
+  ).app;
 }
 
 /**
@@ -245,9 +247,9 @@ export interface BuildApplicationOptions extends CreateAppOptions, BuildOptions 
  */
 export async function createAppWith(
   application: Class,
-  options: BuildApplicationOptions = {},
+  { registersBuild, ...options }: BuildApplicationOptions & InstanceDuty,
 ): Promise<AnyTenantApp> {
-  return (await builtApplicationOf(application, options)).app;
+  return (await builtApplicationOf(application, options, { registersBuild })).app;
 }
 
 /**
@@ -257,8 +259,8 @@ export async function createAppWith(
  */
 export async function builtApplicationOf(
   application: Class,
-  options: BuildApplicationOptions = {},
-  seams: InstanceSeams = {},
+  options: BuildApplicationOptions,
+  seams: InstanceSeams & InstanceDuty,
 ): Promise<BuiltApplication> {
   const assembled = await applicationOf(application, options);
   const built = await buildApplication(assembled, options, seams);

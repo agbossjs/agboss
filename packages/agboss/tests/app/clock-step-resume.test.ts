@@ -39,8 +39,8 @@ function stepTheClockBackAtTheLookUp(back: number): void {
 }
 
 const applications = [
-  ["in memory", testWith(CheckoutApplication)],
-  ["on SQLite", testWith(SqliteCheckoutApplication)],
+  ["in memory", testWith(CheckoutApplication, { storage: "listed" })],
+  ["on SQLite", testWith(SqliteCheckoutApplication, { storage: "listed" })],
 ] as const;
 
 describe.each(applications)(
@@ -68,7 +68,7 @@ describe.each(applications)(
 );
 
 describe("#682: a resume on a restarted instance after the wall clock stepped back, on SQLite", () => {
-  const test = testWith(SqliteCheckoutApplication);
+  const test = testWith(SqliteCheckoutApplication, { storage: "listed" });
 
   test("the new instance reads the thread's mark: the approved charge runs, once", async ({
     app,

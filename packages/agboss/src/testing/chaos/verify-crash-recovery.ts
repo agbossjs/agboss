@@ -3,6 +3,7 @@ import { ExecutionStatus } from "../../app/types.js";
 import type { Class } from "../../components/injection.js";
 import { withTestNetwork } from "../network-guard.js";
 import { checkScenario, type Baseline } from "./chaos-checks.js";
+import { recordChaosSummary, recordChaosViolation } from "./chaos-summary.js";
 import { CrashRecoveryViolationError } from "./chaos-errors.js";
 import { openRun } from "./chaos-run.js";
 import { runScenario } from "./chaos-scenario.js";
@@ -11,8 +12,8 @@ import type {
   DiscoveredSeam,
   SeamFaultPhase,
   SeamFaultReport,
-  VerifyCrashRecoveryOptions,
-} from "./chaos-types.js";
+} from "./chaos-report.js";
+import type { ChaosRunOptions, VerifyCrashRecoveryOptions } from "./chaos-types.js";
 import type { ArmedSeam } from "./seam-gate.js";
 
 /**
@@ -32,10 +33,11 @@ const phasesOf = (seam: DiscoveredSeam): readonly SeamFaultPhase[] =>
     ? ["after-fenced-write-zombie-takeover"]
     : ["after-intent-before-send-takeover", "after-send-before-complete-takeover"];
 
-/** The clean run: its output (from its root's end event) and the seams it reached. */
+/** The clean run: its output (from its root's end event) and the seams it reached; `started` is told its root workflows, however it ends. */
 async function baselineOf(
   application: Class,
-  options: VerifyCrashRecoveryOptions,
+  options: ChaosRunOptions,
+  started: Set<string>,
 ): Promise<Baseline> {
   const run = await openRun(application, options);
   try {
@@ -46,15 +48,13 @@ async function baselineOf(
     const output = end === undefined ? undefined : { status: ExecutionStatus.Finished, ...end };
     return { output, status: result.status, run };
   } finally {
+    run.observer.started.forEach((name) => started.add(name));
     await run.environment.close();
   }
 }
 
 /** The seams to hold: the clean run's, filtered by `seams`; none fails closed. */
-function seamsOf(
-  baseline: Baseline,
-  options: VerifyCrashRecoveryOptions,
-): readonly DiscoveredSeam[] {
+function seamsOf(baseline: Baseline, options: ChaosRunOptions): readonly DiscoveredSeam[] {
   const all = baseline.run.interceptor.discovered;
   const wanted = options.seams;
   const chosen = wanted === undefined ? all : all.filter((seam) => wanted.includes(seam.name));
@@ -66,12 +66,34 @@ function seamsOf(
   return chosen;
 }
 
-/** Verifies the execution's recovery at every seam it reaches; the report, or the first violation thrown. */
-export async function verifyCrashRecovery<TApplication extends Class>(
+/** Verifies the execution's recovery at every seam it reaches; the report, or the first violation thrown. Either is told to `agboss test --chaos` (#1625). */
+export const verifyCrashRecovery = <TApplication extends Class>(
   application: ApplicationClass<TApplication>,
   options: VerifyCrashRecoveryOptions,
+): Promise<CrashRecoveryReport> => verifyRecovery(application, options);
+
+/** `verifyCrashRecovery`, for a run nobody wrote a scenario for as well. */
+export async function verifyRecovery<TApplication extends Class>(
+  application: ApplicationClass<TApplication>,
+  options: ChaosRunOptions,
 ): Promise<CrashRecoveryReport> {
-  const baseline = await baselineOf(application, options);
+  const started = new Set<string>();
+  try {
+    const report = await verifiedRecovery(application, options, started);
+    recordChaosSummary(report, [...started]);
+    return report;
+  } catch (error) {
+    if (error instanceof CrashRecoveryViolationError) recordChaosViolation(error, [...started]);
+    throw error;
+  }
+}
+
+async function verifiedRecovery<TApplication extends Class>(
+  application: ApplicationClass<TApplication>,
+  options: ChaosRunOptions,
+  started: Set<string>,
+): Promise<CrashRecoveryReport> {
+  const baseline = await baselineOf(application, options, started);
   const seams = seamsOf(baseline, options);
   const scenarios: SeamFaultReport[] = [];
   for (const seam of seams)

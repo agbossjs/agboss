@@ -131,6 +131,9 @@ const checksForeignKeys = (db: DatabaseSync): boolean =>
   z.object({ foreign_keys: z.number() }).parse(db.prepare("PRAGMA foreign_keys").get())
     .foreign_keys === 1;
 
+/** The `user_version` of a file whose Turn tables are this build's. */
+export const TURN_SCHEMA_VERSION = MIGRATIONS.length;
+
 /**
  * The migrations not yet applied, in one `BEGIN IMMEDIATE` transaction (two connections may open
  * one file). Foreign keys are off while a migration rebuilds tables (SQLite's own procedure; the

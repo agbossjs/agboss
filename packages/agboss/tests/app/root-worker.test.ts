@@ -8,12 +8,15 @@ import { JobSearchApplication, resetSeen } from "./fixtures/run-input.workflow.j
 beforeEach(resetSeen);
 
 describe("#1614 root worker: in-memory stores", () => {
-  const test = testWith(JobSearchApplication, { instances: ROOT_WORKER_INSTANCES });
+  const test = testWith(JobSearchApplication, {
+    storage: "listed",
+    instances: ROOT_WORKER_INSTANCES,
+  });
   rootWorkerCases(() => test);
 });
 
 describe("#1614 root worker: SQLite stores", () => {
   rootWorkerCases(() =>
-    testWith(jobSearchSqliteApplication(), { instances: ROOT_WORKER_INSTANCES }),
+    testWith(jobSearchSqliteApplication(), { storage: "listed", instances: ROOT_WORKER_INSTANCES }),
   );
 });

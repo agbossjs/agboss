@@ -11,7 +11,7 @@ import { KycWorkflowStart } from "../../../../src/files/workflows/kyc/kyc.workfl
 
 /** #899: an ID photo reaches the model as a redacted copy made by the built-in redactor (scripted: mockModel(FileRedactor)), never as the original; an SSN found in it refuses it. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const inline = (bytes: Uint8Array, mediaType: string, filename: string) => ({

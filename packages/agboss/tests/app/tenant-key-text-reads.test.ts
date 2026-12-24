@@ -25,7 +25,7 @@ import {
 } from "./fixtures/key-echo.application.js";
 
 sqliteFilePerTest();
-const sqlite = testWith(SqliteOutboundCallApplication);
+const sqlite = testWith(SqliteOutboundCallApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetGateway();
@@ -101,7 +101,7 @@ describe("#552 acceptance: a tenant id at the operator's reads", () => {
   });
 });
 
-const echo = testWith(KeyEchoApplication);
+const echo = testWith(KeyEchoApplication, { storage: "listed" });
 
 describe("#552 acceptance, #568: the rejection event of a tenant id that is no key's text", () => {
   echo.for(REFUSED_KEYS.filter(([, , text]) => text.length >= 3))(

@@ -37,8 +37,8 @@ const KEYED = {
 };
 
 const applications = [
-  ["in memory", testWith(CheckoutApplication)],
-  ["on SQLite", testWith(SqliteCheckoutApplication)],
+  ["in memory", testWith(CheckoutApplication, { storage: "listed" })],
+  ["on SQLite", testWith(SqliteCheckoutApplication, { storage: "listed" })],
 ] as const;
 
 describe.each(applications)(
@@ -100,7 +100,7 @@ describe("#1471: the stores an actor key is told to", () => {
 });
 
 describe("#1471: the knowledge bases of the application", () => {
-  const test = testWith(RefundDeskApplication);
+  const test = testWith(RefundDeskApplication, { storage: "listed" });
 
   test("are named to the engine with their class, so a tenant's erasure refuses one that cannot delete", async ({
     app,
@@ -116,7 +116,7 @@ describe("#1471: the knowledge bases of the application", () => {
 });
 
 describe("#1471: the recovery sweep finishes what nobody runs", () => {
-  const test = testWith(CheckoutApplication);
+  const test = testWith(CheckoutApplication, { storage: "listed" });
 
   test("takes an unfinished request after its runner's lease is over, and asks for no job while there is none", async ({
     app,
@@ -144,7 +144,10 @@ describe("#1471: the key of an actor request, by what the application names", ()
   test_(
     "the storage's own anonymisationSecret is the key, and a request runs under it",
     async () => {
-      const app = await createAppWith(SqliteActorApplication, { processEnv: env({}) });
+      const app = await createAppWith(SqliteActorApplication, {
+        registersBuild: true,
+        processEnv: env({}),
+      });
       try {
         const report = await app.eraseData({ actorId: ACTOR });
         expect(report.status).toBe(EraseStatus.Completed);
@@ -160,6 +163,7 @@ describe("#1471: the key of an actor request, by what the application names", ()
       for (const value of ["", undefined] as const)
         await expect(
           createAppWith(SqliteActorApplication, {
+            registersBuild: true,
             processEnv: env({ AGBOSS_SQLITE_TEST_ANONYMISATION: value ?? "" }),
           }),
         ).rejects.toThrow(

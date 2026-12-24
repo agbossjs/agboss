@@ -30,7 +30,7 @@ import { passLive } from "../../helpers/live-time.js";
  */
 
 /** The tree's slots are about branches running at once: real concurrency, not the default order. */
-const REAL = { concurrency: TestConcurrency.Real };
+const REAL = { storage: "listed" as const, concurrency: TestConcurrency.Real };
 const test = testWith(TreeCapApplication, REAL);
 const instances = testWith(TreeCapRecoveryApplication, { ...REAL, instances: 2 });
 

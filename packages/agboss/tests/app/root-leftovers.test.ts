@@ -144,7 +144,10 @@ describe("#1609: the look at the records left queued", () => {
 });
 
 for (const storage of ["memory", "sqlite"] as const)
-  testWith(sealedJobSearchApplication(storage), { instances: ROOT_WORKER_INSTANCES })(
+  testWith(sealedJobSearchApplication(storage), {
+    storage: "listed",
+    instances: ROOT_WORKER_INSTANCES,
+  })(
     `#1609: a canceller that died between the row and the record (${storage}): the record ends cancelled, a root that waits is untouched, no step runs`,
     async ({ apps, clock }) => {
       const [ingress, worker] = apps;

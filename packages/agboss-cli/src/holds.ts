@@ -134,6 +134,8 @@ export const handle: CommandHandler = async (context) => {
   const app = await createAppWith(application, {
     profile: textOption(context.values, "profile"),
     processEnv: context.io.env,
+    // a list and a dry run only read: a build would sweep, claim queued executions and resume erasures
+    registersBuild: subcommand !== "list" && !flagOption(context.values, "dry-run"),
   });
   try {
     return await run(context, app, { subcommand, selection, limit });
