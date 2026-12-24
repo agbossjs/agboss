@@ -258,6 +258,9 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * answer it, its decision validated, then recorded (`Pending → Resolved`, atomic; a second
    * answer → `PauseError.Closed`) and the tree moved under its lease. With other pauses left the
    * execution pauses again with the rest. The result carries `threadId` and `executionId`.
+   *
+   * A rejection with a store's error does not say that the answer was refused: once recorded it is
+   * durable, and the next take of the tree carries it out, on any instance. Do not act on it another way.
    */
   resume(
     request: ResumeRequest,

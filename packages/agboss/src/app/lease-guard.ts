@@ -14,7 +14,11 @@ export async function releasedWith(
   lease: Pick<HeldExecutionLease, "release">,
   error: unknown,
 ): Promise<never> {
-  await lease.release().catch((): undefined => undefined);
+  try {
+    await lease.release();
+  } catch {
+    // `error` is the caller's: the first failure, and the one that says what to do
+  }
   throw error;
 }
 
