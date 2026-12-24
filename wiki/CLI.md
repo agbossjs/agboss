@@ -510,7 +510,7 @@ without one `@Application`, an assembly problem: `agboss check`) · 4 conflict (
 file) · 5 quality (`agboss eval run`: a case regressed against its baseline, `eval.regressed`, #396) ·
 6 compatibility (`agboss check --against`) · 7 project gate (`agboss gate check` and `gate run`, a warning
 the policy promoted, an invalid `gates.yaml`; `eval run --save-baseline` when the baseline would not match
-the protected surfaces, #864) · 9 unverified (`agboss deploy check`, `agboss check --deployment`: no rule is broken, but the
+the protected surfaces, #864) · 10 unverified (`agboss deploy check`, `agboss check --deployment`: no rule is broken, but the
 manifests leave open something a rule needs — not a pass, #1617) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
 that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; a judge that changed since the baseline was measured: `eval.judge-changed`, #871, at $0 before the Judge Gate and any agent call; fixtures nobody approved are
@@ -765,7 +765,7 @@ proves the manifests of a file or folder against the application, offline. Exit 
 `[deploy.probe-path-mismatch]`, `[deploy.probe-missing]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.sqlite-without-volume]`, `[deploy.sqlite-path-relative]`,
 `[deploy.sqlite-rolling-update]`, `[deploy.request-billing-on-worker]`, `[deploy.scale-to-zero-without-app-flag]`,
 `[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. Exit 0 is only for
-manifests it understood: when no rule is broken and something a rule needs is left open the verdict is `unverified`, **exit 9** — `[deploy.role-not-verified]`,
+manifests it understood: when no rule is broken and something a rule needs is left open the verdict is `unverified`, **exit 10** — `[deploy.role-not-verified]`,
 `[deploy.replicas-not-verified]`, `[deploy.grace-not-verified]`, `[deploy.pre-stop-not-timed]`, `[deploy.sqlite-path-unknown]`, `[deploy.probe-not-checked]`,
 `[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
 `agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, a worker's missing probe) keeps exit 0;

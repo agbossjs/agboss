@@ -58,14 +58,14 @@ describe("#1494: every command documents itself", () => {
     }
   });
 
-  it("every leaf has examples, exit codes from the table 0-9, and no duplicate exit code", () => {
+  it("every leaf has examples, exit codes from the table 0-10, and no duplicate exit code", () => {
     for (const [name, leaf] of leaves()) {
       expect(leaf.examples.length, name).toBeGreaterThan(0);
       const codes = leaf.exitCodes.map((one) => one.code);
       expect(codes, name).toContain(0);
       expect(new Set(codes).size, name).toBe(codes.length);
       for (const code of codes)
-        expect(code >= 0 && code <= 9, `${name} ${String(code)}`).toBe(true);
+        expect(code >= 0 && code <= 10, `${name} ${String(code)}`).toBe(true);
     }
   });
 

@@ -44,7 +44,7 @@ const isUnverified = ({ severity }: DeployProblem): boolean =>
   severity === DeploySeverity.Unverified;
 const isWarning = ({ severity }: DeployProblem): boolean => severity === DeploySeverity.Warning;
 
-/** Why the manifests are no pass: a rule that is broken (exit 3) before a point that is not established (exit 9); `undefined` for a pass. */
+/** Why the manifests are no pass: a rule that is broken (exit 3) before a point that is not established (exit 10); `undefined` for a pass. */
 function failureOf(problems: readonly DeployProblem[]): CliError | undefined {
   const broken = problems.filter(isError);
   const open = problems.filter(isUnverified);
