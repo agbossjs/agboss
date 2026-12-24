@@ -28,14 +28,28 @@ import {
 const NO_WAIT = 0 as Milliseconds;
 
 /** The trees whose cancel failed, by root, each with what it failed on: cancelled again in every round of the drain. */
-type Uncancelled = Map<string, { readonly tree: ScopedTree; readonly error: unknown }>;
+type Uncancelled = Map<
+  string,
+  {
+    readonly tree: ScopedTree;
+    readonly error: unknown;
+    /** Its end failed after the drain went on: it is among the cancelled trees already. */
+    readonly isCounted?: true | undefined;
+  }
+>;
 
 /**
  * Phase 1 for one tree: its cancel mark and the cancel of its run, wherever it runs. `false` when there was nothing to
  * cancel: a tree already erased (#1604: another erasure marked it since the page was read, so either call is refused with
  * `ExecutionError.Erased`), and one that never started (its id claimed, its start refused or lost before it had a thread).
+ * A tree at rest is ended here (#1863); an undo longer than `POLL` goes on while the other trees are cancelled, and is waited
+ * for with them: one that hangs is given up when the request's time has passed, as one on another instance.
  */
-async function cancelled(surface: EraseSurface, tree: ScopedTree): Promise<boolean> {
+async function cancelled(
+  surface: EraseSurface,
+  tree: ScopedTree,
+  onLateFailure: (error: unknown) => void,
+): Promise<boolean> {
   const mark = { tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId };
   try {
     await surface.leases.requestCancel(mark);
@@ -43,10 +57,14 @@ async function cancelled(surface: EraseSurface, tree: ScopedTree): Promise<boole
       ...mark,
       threadId: tree.threadId,
       ownerId: tree.ownerId,
+      endsWithin: POLL,
+      onLateFailure,
     });
     return outcome !== ExecutionCancelOutcome.AwaitingStart;
   } catch (error) {
     if (error instanceof ExecutionError.Erased) return false;
+    // its undo was tried and failed: the tree is over, there is nothing left to cancel
+    if (error instanceof ExecutionError.CompensationFailed) return true;
     throw error;
   }
 }
@@ -86,11 +104,17 @@ async function cancelledOf(
   for (const tree of trees) {
     if (tree.isErased) continue;
     await lease.renewed();
+    const isCounted = failed.get(tree.rootExecutionId)?.isCounted;
+    // before the call: an end that fails as the call returns puts it back
+    failed.delete(tree.rootExecutionId);
     try {
-      if (await cancelled(surface, tree)) count += 1;
-      failed.delete(tree.rootExecutionId);
+      const isCancelled = await cancelled(surface, tree, (error) => {
+        if (error instanceof ExecutionError.CompensationFailed) return;
+        failed.set(tree.rootExecutionId, { tree, error, isCounted: true });
+      });
+      if (isCancelled && isCounted !== true) count += 1;
     } catch (error) {
-      failed.set(tree.rootExecutionId, { tree, error });
+      failed.set(tree.rootExecutionId, { tree, error, isCounted });
     }
   }
   return count;

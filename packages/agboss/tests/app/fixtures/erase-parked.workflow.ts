@@ -25,6 +25,8 @@ export const refunds = {
   shipped: [] as string[],
   /** What the coming refunds wait for; none: they answer at once. */
   hang: undefined as Promise<void> | undefined,
+  /** What the coming refunds fail with. */
+  failWith: undefined as Error | undefined,
 };
 
 export function resetRefunds(): void {
@@ -32,6 +34,18 @@ export function resetRefunds(): void {
   refunds.sent.length = 0;
   refunds.shipped.length = 0;
   refunds.hang = undefined;
+  refunds.failWith = undefined;
+}
+
+/** The coming refunds hang until the returned call. */
+export function hangRefunds(): () => void {
+  let letGo = (): void => undefined;
+  refunds.hang = new Promise((resolve) => {
+    letGo = resolve;
+  });
+  return () => {
+    letGo();
+  };
 }
 
 export class PaymentDto {
@@ -50,6 +64,7 @@ export class RefundParkedOrderAction {
   async execute({ payment }: { readonly payment: Tracked<PaymentDto> }): Promise<void> {
     refunds.begun.push(payment.paymentId);
     await refunds.hang;
+    if (refunds.failWith !== undefined) throw refunds.failWith;
     refunds.sent.push(payment.paymentId);
   }
 }

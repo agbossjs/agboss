@@ -5,19 +5,16 @@
  */
 import { afterEach, beforeEach, describe, expect } from "vitest";
 import { EraseStatus } from "../../src/app/erase-types.js";
-import { InterruptMode } from "../../src/app/interrupt-types.js";
-import { ExecutionStatus } from "../../src/app/types.js";
 import { ExecutionRecordRepository } from "../../src/index.js";
 import type { VirtualClock } from "../../src/testing/clock.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { seconds, type Milliseconds } from "../../src/units/index.js";
-import { execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
   ParkedOrderApplication,
   ParkedOrderSqliteApplication,
-  ParkedOrderStart,
+  hangRefunds,
   refunds,
   resetRefunds,
 } from "./fixtures/erase-parked.workflow.js";
@@ -27,6 +24,7 @@ import {
   letAllGo,
   resetFencedEffect,
 } from "./fixtures/fenced-effect.workflow.js";
+import { ANN, ends, parked } from "./erase-parked.fixture.js";
 import { settle } from "./fixtures/fence-takeover.js";
 
 sqliteFilePerTest();
@@ -36,38 +34,23 @@ beforeEach(() => {
 });
 afterEach(letAllGo);
 
-const ANN = { ownerId: "ann" } as const;
 /** Well below the 30 s between two looks of the sweep: whoever waits for it gives the undo up. */
 const WAIT = seconds(5);
 const ABANDON = { abandonUndo: true, undoDrainTimeout: WAIT };
 
-/** An order of Ann's that was paid for and parked before it shipped: at rest, the refund open. */
-async function parked(app: TestApp, order: string): Promise<string> {
-  gates.before = 1;
-  const frozen = gates.frozen.length;
-  const call = execute(app, ParkedOrderStart, { text: order }, { threadId: `t-${order}`, ...ANN });
-  call.catch(() => undefined);
-  await frozenRuns(frozen + 1);
-  await app.pause(`t-${order}`, { mode: InterruptMode.Immediate, ...ANN });
-  letAllGo();
-  const rested = await call;
-  expect(rested).toMatchObject({ status: ExecutionStatus.Paused, isExternallyPaused: true });
-  return rested.executionId;
-}
-
 /** `work` while the clock goes on by up to `time`, second by second. */
 async function during<T>(clock: VirtualClock, time: Milliseconds, work: Promise<T>): Promise<T> {
-  let isOver = false;
+  const state = { isOver: false };
   const over = () => {
-    isOver = true;
+    state.isOver = true;
   };
   work.then(over, over);
   await settle();
-  for (let at = 0; at < time && !isOver; at += seconds(1)) {
+  for (let at = 0; at < time && !state.isOver; at += seconds(1)) {
     await clock.advance(seconds(1));
     await settle();
   }
-  expect(isOver, "the request waits longer than it was given").toBe(true);
+  expect(state.isOver, "the request waits longer than it was given").toBe(true);
   return work;
 }
 
@@ -82,9 +65,10 @@ describe.each([
     const test = testWith(application, { instances });
 
     test("sends the refund once, before the data goes", async ({ apps, clock }) => {
-      for (const app of apps) await app.ready();
-      const [first, last] = [apps[0]!, apps.at(-1)!];
+      const [first, last] = await ends(apps);
       await parked(first, "o-1");
+      // the step in flight at the pause ended with it
+      const shipped = [...refunds.shipped];
 
       const report = await during(clock, seconds(10), last.eraseData(ANN, ABANDON));
 
@@ -98,20 +82,16 @@ describe.each([
       await clock.advance(seconds(65));
       await settle();
       expect(refunds.begun).toEqual(["payment-o-1"]);
-      expect(refunds.shipped).toEqual([]);
+      expect(refunds.shipped).toEqual(shipped);
     });
 
     test("gives up a refund that hangs, by name, and writes nothing back when it ends", async ({
       apps,
       clock,
     }) => {
-      for (const app of apps) await app.ready();
-      const [first, last] = [apps[0]!, apps.at(-1)!];
+      const [first, last] = await ends(apps);
       const root = await parked(first, "o-1");
-      let letGo = (): void => undefined;
-      refunds.hang = new Promise((resolve) => {
-        letGo = resolve;
-      });
+      const letGo = hangRefunds();
 
       const report = await during(clock, seconds(10), last.eraseData(ANN, ABANDON));
 
@@ -132,13 +112,9 @@ describe.each([
       apps,
       clock,
     }) => {
-      for (const app of apps) await app.ready();
-      const [first, last] = [apps[0]!, apps.at(-1)!];
+      const [first, last] = await ends(apps);
       const root = await parked(first, "o-1");
-      let letGo = (): void => undefined;
-      refunds.hang = new Promise((resolve) => {
-        letGo = resolve;
-      });
+      const letGo = hangRefunds();
       const wait = { undoDrainTimeout: WAIT };
 
       const blocked = await during(clock, seconds(10), last.eraseData(ANN, wait));
@@ -152,18 +128,41 @@ describe.each([
       expect(refunds.sent).toEqual(["payment-o-1"]);
     });
 
+    test("a refund that fails was tried: the request goes on without abandonUndo", async ({
+      apps,
+      clock,
+    }) => {
+      const [first, last] = await ends(apps);
+      await parked(first, "o-1");
+      refunds.failWith = new Error("the bank refused");
+
+      const report = await during(
+        clock,
+        seconds(10),
+        last.eraseData(ANN, { undoDrainTimeout: WAIT }),
+      );
+
+      expect(refunds.begun.length).toBeGreaterThan(0);
+      expect(refunds.sent).toEqual([]);
+      expect(report).toMatchObject({
+        status: EraseStatus.Completed,
+        trees: { total: 1, cancelled: 1 },
+        unfinishedUndo: [],
+      });
+    });
+
     test("one refund that hangs holds no other tree's", async ({ apps, clock }) => {
-      for (const app of apps) await app.ready();
-      const [first, last] = [apps[0]!, apps.at(-1)!];
+      const [first, last] = await ends(apps);
       await parked(first, "o-1");
       await parked(first, "o-2");
-      refunds.hang = new Promise(() => undefined);
+      const letGo = hangRefunds();
 
       const report = await during(clock, seconds(12), last.eraseData(ANN, ABANDON));
 
       expect([...refunds.begun].sort()).toEqual(["payment-o-1", "payment-o-2"]);
       expect(report.unfinishedUndo).toHaveLength(2);
       expect(report.trees.cancelled).toBe(2);
+      letGo();
     });
   });
 });

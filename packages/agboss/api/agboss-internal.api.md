@@ -1621,6 +1621,8 @@ export enum ExecutionCancelOutcome {
 
 // @public
 export interface ExecutionCancelRequest extends ExecutionTreeOfThread {
+    readonly endsWithin?: Milliseconds | undefined;
+    readonly onLateFailure?: ((error: unknown) => void) | undefined;
     // (undocumented)
     readonly ownerId?: string | undefined;
 }
