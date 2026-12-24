@@ -9,8 +9,14 @@ import { InMemoryExecutionHistoryRepository } from "../../src/infrastructure/exe
 import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryReflectionRollupRepository } from "../../src/infrastructure/in-memory-reflection-rollup.repository.js";
 import { ReflectionRecorder } from "../../src/reflection/recorder.js";
-import { callTool, replyWith, routeTo, testWith } from "../../src/testing/index.js";
-import { hours } from "../../src/units/index.js";
+import {
+  callTool,
+  replyWith,
+  replyWithInvalidAnswer,
+  routeTo,
+  testWith,
+} from "../../src/testing/index.js";
+import { hours, usd } from "../../src/units/index.js";
 import { HistoryTreasuryApplication } from "../flow/fixtures/execution-history.fixture.js";
 import {
   PayOutTool,
@@ -94,7 +100,7 @@ describe("the node a run failed in (#1664)", () => {
   );
 
   testWith(SpinApplication)(
-    "a run a tool spin ended counts the spin, the visit and its tokens on the agent",
+    "a run a tool spin ended counts the spin and the visit on the agent",
     async ({ app, mockModel }) => {
       mockModel(SpinAgent).thenReturn(
         callTool(SearchTool, { query: "x" }),
@@ -109,12 +115,29 @@ describe("the node a run failed in (#1664)", () => {
       expect(kept).toMatchObject({ toolSpinRuns: 1, failedRuns: 1 });
       // the start is a visit of its own, and spends nothing
       expect(Object.keys(kept?.nodes ?? {}).sort()).toEqual(["spin-agent", "spin-workflow-start"]);
-      const agent = kept?.nodes["spin-agent"];
-      expect(agent).toMatchObject({ visits: 1, errors: 1, toolSpins: 1 });
-      expect(agent?.inputTokens).toBeGreaterThan(0);
-      // the run's tokens are the nodes': the failed visit is in the total, and in it once
-      expect(kept?.totalInputTokens).toBe(agent?.inputTokens);
-      expect(kept?.totalOutputTokens).toBe(agent?.outputTokens);
+      expect(kept?.nodes["spin-agent"]).toMatchObject({ visits: 1, errors: 1, toolSpins: 1 });
+    },
+  );
+
+  testWith(EditApplication)(
+    "what the failed visit spent is on its node, and in the run's total once",
+    async ({ app, mockModel }) => {
+      mockModel(GateRouter).thenReturnAlways(routeTo(EditorAgent));
+      const editor = mockModel(EditorAgent);
+      // no answer fits the output: the visit asks again until its repairs are used up, and fails with all it paid
+      editor.thenReturnAlways(replyWithInvalidAnswer(DraftDto, { body: 7 }, { cost: usd(0.002) }));
+
+      await expect(execute(app, EditStart, { text: "a poem" })).rejects.toThrow();
+
+      const kept = await bucket();
+      const paid = editor.requests.length * 2_000;
+      expect(paid).toBeGreaterThan(0);
+      expect(kept?.nodes["editor-agent"]).toMatchObject({
+        visits: 1,
+        errors: 1,
+        spendMicros: paid,
+      });
+      expect(kept).toMatchObject({ failedRuns: 1, totalSpendMicros: paid });
     },
   );
 });
