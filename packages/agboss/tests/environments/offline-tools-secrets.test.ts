@@ -28,7 +28,11 @@ import {
   secret,
   SqliteDriver,
 } from "../../src/index.js";
-import { defineStorageDriver, StorageRole } from "../../src/storage/storage-driver.js";
+import {
+  defineStorageDriver,
+  StorageRole,
+  type StorageSchemaReport,
+} from "../../src/storage/storage-driver.js";
 import { inspectedDatabaseOf, migratedDatabaseOf } from "../../src/storage/storage-migrate.js";
 import { hours, seconds } from "../../src/units/index.js";
 import { BookOrderWorkflow } from "../app/fixtures/rotation/rotation.application.js";
@@ -51,6 +55,19 @@ const own: SecretSourceProvider = {
 const urlOf = (settings: { readonly url?: unknown }): string =>
   settings.url instanceof Secret ? settings.url.reveal() : String(settings.url);
 
+/** What the driver reports: a database nothing was applied to yet. */
+const NEW_DATABASE: StorageSchemaReport = {
+  backend: "fake",
+  target: "fake",
+  appliedVersion: 0,
+  expectedVersion: 1,
+  applied: [],
+  pending: [],
+  liveLeases: 0,
+  liveInstances: 0,
+  rollout: "uninitialized",
+};
+
 @DatabaseStorage({
   name: "offline-storage",
   auditLogTtl: hours(1),
@@ -64,7 +81,7 @@ const urlOf = (settings: { readonly url?: unknown }): string =>
     providers: [],
     inspectSchema: (settings: { url?: unknown }) => {
       opened.push(urlOf(settings));
-      return Promise.resolve(undefined);
+      return Promise.resolve(NEW_DATABASE);
     },
     migrate: (settings: { url?: unknown }) => {
       opened.push(urlOf(settings));
@@ -193,7 +210,7 @@ const fakeDriver = <TRole extends StorageRole>(role: TRole, url: unknown) =>
     leaseStore: SqliteExecutionLeaseRepository,
     inspectSchema: (settings: { url?: unknown }) => {
       opened.push(urlOf(settings));
-      return Promise.resolve(undefined);
+      return Promise.resolve(NEW_DATABASE);
     },
     migrate: (settings: { url?: unknown }) => {
       opened.push(urlOf(settings));

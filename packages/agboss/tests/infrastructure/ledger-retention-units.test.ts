@@ -29,6 +29,8 @@ const sourcesOf = (changes: Partial<RetentionSources> = {}) => {
   const pauses = {
     deleteByResolvedAtBefore: vi.fn(() => Promise.resolve(0)),
     setAsideStaleNoticesBefore: vi.fn(() => Promise.resolve([])),
+    // the pauses of an ended tree (#1876): none is open
+    findAllByTenantIdAndRootExecutionId: vi.fn(() => Promise.resolve([])),
   };
   const ledgerOwn = {
     marker: "ledger",

@@ -13,6 +13,7 @@ import type { Clock } from "../../src/infrastructure/clock.js";
 import { MIN_TREE_METADATA_HORIZON } from "../../src/infrastructure/ended-tree-gc.js";
 import { hours } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
+import { IN_MEMORY_STORES } from "../helpers/in-memory-stores.js";
 import {
   Clerk,
   KeptRecoveryApplication,
@@ -114,7 +115,7 @@ const POINTS = [
 ] as const;
 
 const STORES = [
-  ["in memory", testWith(KeptRecoveryApplication)],
+  ["in memory", testWith(KeptRecoveryApplication, { ...IN_MEMORY_STORES })],
   ["SQLite", testWith(KeptRecoverySqliteApplication, { storage: "listed" })],
 ] as const;
 

@@ -110,6 +110,9 @@ describe("#1286 D9: the claim timeout of an OtherWorker child", () => {
 });
 
 describe("#1614: the snapshot a queued child names", () => {
+  /** What the child runs with: its tenant's weight goes into the row (#1616). */
+  const run = { initial: { contexts: { tenant: { weight: 1 } } } } as never;
+
   /** A child's site whose queue and snapshot tell the order they are asked in. */
   const asked = (isQueued: boolean, keepSnapshot?: RemoteChildren["keepSnapshot"]) => {
     const calls: string[] = [];
@@ -141,17 +144,17 @@ describe("#1614: the snapshot a queued child names", () => {
   it("is looked after once the row is there, never before it", async () => {
     const { calls, site } = asked(true, () => Promise.resolve());
 
-    expect(await savedChild(site, {} as never)).toBe(true);
+    expect(await savedChild(site, run)).toBe(true);
     expect(calls).toEqual(["row", "snapshot"]);
   });
 
   it("is looked after for a child that was queued before too; an instance with no build looks after none", async () => {
     const before = asked(false, () => Promise.resolve());
-    expect(await savedChild(before.site, {} as never)).toBe(false);
+    expect(await savedChild(before.site, run)).toBe(false);
     expect(before.calls).toEqual(["row", "snapshot"]);
 
     const plain = asked(true);
-    expect(await savedChild(plain.site, {} as never)).toBe(true);
+    expect(await savedChild(plain.site, run)).toBe(true);
     expect(plain.calls).toEqual(["row"]);
   });
 
