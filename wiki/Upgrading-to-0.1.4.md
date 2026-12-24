@@ -319,6 +319,52 @@ await this.idempotency.runOnce({
 await this.app.enqueue(NotifyStart, { orderId }, { idempotencyKey: `notify:${orderId}` });
 ```
 
+#### A test moves the clock for an erasure
+
+`app.eraseData` takes a lease's length (30 s) more when it reaches at least one execution (#1689). In a test this is the test's clock, so a
+test that only awaits the call waits for ever.
+
+```ts no-check: 0.1.3
+await app.eraseData({ ownerId });
+```
+
+```ts no-check: a fragment
+const erasing = app.eraseData({ ownerId });
+await clock.advance(seconds(31));
+await erasing;
+```
+
+#### Tenants take turns in the queues
+
+With a `tenantContext` the workers now claim queued roots and children in turn between tenants, not in the order they came (#1616). To keep the
+order of 0.1.3:
+
+```ts no-check: a fragment
+@Application({ queueFairness: { balancing: QueueBalancingStrategy.Fifo } })
+```
+
+You need this line when a queue store of yours, or of a package, does not claim fairly yet: the start is refused with
+`[application.fair-queue-required]`. A tenant's `weight` is a whole number from 1 to 1000.
+
+#### Say which A2A agents are AGBoss applications, and sign
+
+After a timeout, a 5xx or a `401` a message is sent again only to an agent that you declare, and only when the mesh signs it (#1619). Without
+both, the message goes out once and the call ends as `OutboundCallError.Unreconciled`.
+
+```ts no-check: a fragment
+@A2AAgent({ target: { application: "billing-application" } })
+@Mesh({ signingKey })
+```
+
+The agent has to take part in the mesh. `mesh: A2AMesh.IfSupported` lifts that, but a call that is not signed is never sent again
+([A2A](A2A#7-declared-contracts-398-pr-3)).
+
+#### An S3 prefix or endpoint that a URL would change
+
+`S3Driver` refuses at the start a `prefix` with `#`, `?`, `%`, `\` or a `.` segment, and an `endpoint` with a user, a password or a query (#1400). A
+prefix with `%20` worked and kept its files under the decoded name: write `my app/` for `my%20app/`. Move a user and a password to
+`accessKeyId` and `secretAccessKey`, or to `auth`.
+
 #### New cases in a `switch`
 
 A `switch` that covers every value of one of these no longer compiles, or falls through:
@@ -519,6 +565,25 @@ Nothing here breaks your build. Read it before somebody asks why.
 - An answer to `app.resume` that ends in a store error may have been recorded all the same. Look at the pause before you ask the person again.
 - `app.resume` of an execution that ended meanwhile is `PauseError.Closed`.
 
+**Erasures**
+
+- `app.eraseData` and `agboss erase` answer about 30 s later. Give an HTTP client a timeout longer than `undoDrainTimeout` and these 30 s together, and
+  finish a rollout before you ask for an erasure (#1689).
+- `app.resume`, `app.unpause` and `app.cancel` reject with `ExecutionError.Erased` when the tree is erased while they wait for it.
+- An erasure that meets a record it cannot read erases everything else, fails with `StoreError.UnreadableRecord` that names the record, and is tried
+  again after 5 minutes, then ever later, up to `maxErasureRetryPause` (6 hours). When you have removed the cause, ask for it again: that runs at once
+  (#1400).
+- `S3FileRepository` fails the erasure when the bucket only hides what it deletes (S3 Versioning). Keep the files in a bucket that never had versioning on, and
+  allow the role to put an object: the erasure asks with an empty one (#1400).
+
+**Children on other instances**
+
+- A child workflow stops once its root has ended, and the recovery sweep removes rows that were left behind (#1892).
+- A child that waits for its own children leaves its slot to them. An instance claims at most as many children of one depth as it has slots (#1616).
+- The process of an `IsolatedWorker` child that hangs is ended and replaced. One that needs more than a minute to start needs
+  `isolatedWorker: { startTimeout }` (#1616).
+- `app.resume` of an execution that ended long ago rejects at once with `ExecutionError.AlreadyTerminal`; it could wait without end (#1876).
+
 **Models and money**
 
 - More calls are recorded: answers that could not be used, attempts that were billed and made again, providers of a fallback chain that failed
@@ -561,6 +626,9 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | Contract | Required | What it guarantees |
 | --- | --- | --- |
 | `ExecutionLeaseRepository` | `treeGoneOf(execution)` | says whether a tree was erased or collected, for any execution id of the tree |
+| | `isLeaseRemoved(tree)`, with `deleteEndedTreeMetadataBefore` | says that the lease of an ended tree was removed for good, so nobody waits for it. An ended tree with an open pause keeps its lease and its record |
+| `ChildExecutionQueueRepository` | `requeueIfClaimed(tenantId, executionId, claimedAt, queuedAt)` | one conditional update: the row is queued again only while it is `running` with this `claimedAt`. Never an insert |
+| | `findOpen(limit, after?)` | the ids of the queued and running children of every tenant, a page at a time |
 | `ExecutionRecordRepository` | `appendIfRunAbsent(turn, context?)` | the record of a run is written once, however many instances try |
 | | `pruneThreadTurns(tenantId, threadId, keepLatest, …)` | removes finished turns past the window, never a running, paused, queued or pinned one, and what hangs on them |
 | | `append(turn, context?, expected?)` | refuses the write when the thread's owner is not the `expected` one |
@@ -600,6 +668,13 @@ sure that the slot still fires at most once, and is not lost in silence. Each is
 | `RootExecutionQueueRepository.withdrawQueuedByExecutionId(…)` | keeps a row with a `scheduleSlotKey` as `Cancelled`, without its payload | the slot stays taken |
 
 More on [Your own store](Your-own-store).
+
+### A queue that claims fairly
+
+Optional. A queue store that declares `static readonly claimsFairly = true` keeps the turns and the caps of `queueFairness`: the choice of the tenant, the cap
+and the tenant's virtual time are one atomic step of the claim. Without it an application with a `tenantContext` starts on your store only with
+`balancing: QueueBalancingStrategy.Fifo`. The rules, step by step, and the four contracts are on
+[Your own store](Your-own-store#a-queue-that-claims-fairly-1616).
 
 ### Rules for every store
 
