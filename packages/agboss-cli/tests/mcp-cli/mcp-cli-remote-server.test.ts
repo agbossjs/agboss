@@ -25,13 +25,22 @@ interface Reply {
   readonly error?: { readonly message: string };
 }
 
-/** `agboss mcp-cli <argv>` from the empty directory, asked `input`: how it ended, what it wrote and its replies. */
+/**
+ * `agboss mcp-cli <argv>` from the empty directory, asked `input`: how it ended, what it wrote and its replies. The input stays
+ * open until every request is answered: a call still waiting for its turn when it closes is not run (`mcp-cli.input-ended`).
+ */
 async function serve(argv: string[], env: NodeJS.ProcessEnv, input: unknown[]) {
   let stdout = "";
   let stderr = "";
   const stdin = new PassThrough();
+  const answered = Promise.withResolvers<undefined>();
   const done = runCli(["mcp-cli", ...argv], {
-    stdout: { write: (text: string) => (stdout += text) },
+    stdout: {
+      write: (text: string) => {
+        stdout += text;
+        if (stdout.split("\n").length > input.length) answered.resolve(undefined);
+      },
+    },
     stderr: { write: (text: string) => (stderr += text) },
     env,
     cwd: plane.cwd,
@@ -39,6 +48,8 @@ async function serve(argv: string[], env: NodeJS.ProcessEnv, input: unknown[]) {
     stdin,
   });
   for (const line of input) stdin.write(`${JSON.stringify(line)}\n`);
+  // a server that does not start answers nothing
+  await Promise.race([answered.promise, done]);
   stdin.end();
   const code = await done;
   const lines = code === 0 ? stdout.split("\n").filter((line) => line !== "") : [];

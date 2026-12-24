@@ -95,7 +95,7 @@ for (const [store, application] of [
   ["in memory", AnotherTreeApplication],
   ["on SQLite", SqliteAnotherTreeApplication],
 ] as const) {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   describe(`#1894: a step calls the application about another execution, ${store}`, () => {
     test("an unpause finishes the other execution, and nothing is undone", async ({ app }) => {
