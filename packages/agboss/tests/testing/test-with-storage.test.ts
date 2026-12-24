@@ -1,0 +1,323 @@
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { Application, type ApplicationOptions } from "../../src/application/application.js";
+import type { ExecutionOutput } from "../../src/app/types.js";
+import type { Class } from "../../src/components/injection.js";
+import {
+  Action,
+  ChildPlacement,
+  Injectable,
+  Ttl,
+  Workflow,
+  WorkflowFinish,
+  WorkflowStart,
+} from "../../src/index.js";
+import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
+import { FileRepository } from "../../src/infrastructure/file.repository.js";
+import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
+import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
+import { databaseStorageOf } from "../../src/storage/storage-decorators.js";
+import { TestEnvironment, type TestWithOptions } from "../../src/testing/environment.js";
+import { TestSetupError } from "../../src/testing/errors.js";
+import {
+  fuzzWorkflowPaths,
+  testWith,
+  verifyCrashRecovery,
+  type TestApp,
+} from "../../src/testing/index.js";
+import { days, hours, seconds } from "../../src/units/index.js";
+import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
+import { execute, onStart } from "../helpers/flow.js";
+import { ListedStoresApplication } from "./fixtures/listed-stores/listed-stores.application.js";
+import { ListedOnBaseApplication } from "./fixtures/listed-stores/on-base/listed-on-base.application.js";
+import { ProductionStorage, storesFolder } from "./fixtures/listed-stores/stores.js";
+import {
+  StampDto,
+  StampedWorkflowFinish,
+  StampOrderAction,
+  StampWorkflow,
+  StampWorkflowStart,
+  stamps,
+} from "./fixtures/listed-stores/workflow.js";
+
+/**
+ * #1625: `testWith` runs on fresh stores in memory, whatever `@Application` lists; the listed ones come back only when
+ * the test says so. Each listed store is a file, so opening one is seen on the disk.
+ */
+
+const opened = (): string[] => readdirSync(storesFolder).sort();
+const run = (app: TestApp, orderId: string, threadId = orderId): Promise<ExecutionOutput> =>
+  execute(app, StampWorkflowStart, { orderId }, { threadId });
+
+beforeEach(() => {
+  stamps.length = 0;
+});
+
+describe("by default no listed store is opened", () => {
+  const test = testWith(ListedStoresApplication);
+
+  test("a run keeps its rows in memory, and a file store is one in memory", async ({ app }) => {
+    const done = await run(app, "o-1");
+
+    expect(done).toFinishWith(StampedWorkflowFinish, { orderId: "o-1" });
+    expect(app.get(FileRepository)).toBeInstanceOf(InMemoryFileRepository);
+    expect(opened()).toEqual([]);
+  });
+
+  test("the same order in the next test is a new one: nothing is shared", async ({ app }) => {
+    await run(app, "o-1");
+
+    expect(stamps).toEqual(["o-1"]);
+  });
+
+  test("recoverApp keeps the test's stores: what was done before the restart is not done again", async ({
+    app,
+    recoverApp,
+  }) => {
+    await run(app, "o-1");
+
+    const again = await recoverApp();
+    await run(again, "o-1", "another");
+
+    expect(stamps).toEqual(["o-1"]);
+    expect(opened()).toEqual([]);
+  });
+
+  testWith(ListedStoresApplication, { instances: 2 })(
+    "the instances of one test share them",
+    async ({ apps }) => {
+      for (const [index, app] of apps.entries()) await run(app, "o-1", `thread-${String(index)}`);
+
+      expect(stamps).toEqual(["o-1"]);
+      expect(opened()).toEqual([]);
+    },
+  );
+
+  testWith(ListedStoresApplication, { profile: "models-only" })(
+    "a profile that names no storage does not bring it back; what it sets of the storage still applies",
+    async ({ app }) => {
+      await run(app, "o-1");
+
+      const { assembled } = await TestEnvironment.of(ListedStoresApplication, {
+        profile: "models-only",
+      });
+      expect(opened()).toEqual([]);
+      expect(assembled.storage?.database?.meta).toMatchObject({
+        name: "shop-database-storage",
+        auditLogTtl: hours(5),
+        ledgerEntriesTtl: hours(9),
+      });
+    },
+  );
+
+  testWith(ListedOnBaseApplication)(
+    "a storage of base.config is every environment's default, not the test's choice",
+    async ({ app }) => {
+      await run(app, "o-1");
+
+      expect(opened()).toEqual([]);
+    },
+  );
+
+  it("the suites of --fuzz and --chaos run on them too", async () => {
+    await fuzzWorkflowPaths(ListedStoresApplication, { seed: 1 });
+    await verifyCrashRecovery(ListedStoresApplication, {
+      execute: ({ app }) => run(app, "o-1"),
+    });
+
+    expect(opened()).toEqual([]);
+  });
+
+  it("the declared application is not changed", async () => {
+    await TestEnvironment.of(ListedStoresApplication);
+    const { assembled } = await TestEnvironment.of(ListedStoresApplication, { storage: "listed" });
+
+    expect(assembled.storage?.database?.cls).toBe(ProductionStorage);
+    expect(databaseStorageOf(ProductionStorage)).toMatchObject({ ledgerEntriesTtl: hours(7) });
+  });
+});
+
+const applicationOf = (options: Partial<ApplicationOptions>): Class => {
+  @Application({
+    name: "own-stores-application",
+    version: "1.0.0",
+    workflows: [StampWorkflow],
+    budgets: TEST_BUDGETS,
+    ...options,
+  })
+  class OwnStoresApplication {}
+  return OwnStoresApplication;
+};
+
+const made: string[] = [];
+
+@Injectable()
+class LedgerConnection {
+  constructor() {
+    made.push("connection");
+  }
+}
+@Injectable({ deps: [LedgerConnection] })
+class OwnLedger extends InMemoryCostLedgerRepository {
+  constructor(readonly connection: LedgerConnection) {
+    super();
+    made.push("ledger");
+  }
+}
+
+/** Assembles the application for a test, then builds it. */
+async function built(application: Class, options: TestWithOptions = {}) {
+  const environment = await TestEnvironment.of(application, options);
+  try {
+    return (await environment.newApp()).infrastructure.costLedger;
+  } finally {
+    await environment.close();
+  }
+}
+
+/** A workflow whose step injects `dep`, with a start of its own. */
+function workflowInjecting(dep: Class): Class {
+  @Action({
+    name: "archive-order-action",
+    description: "Archives",
+    input: { order: StampDto },
+    output: StampDto,
+    timeout: seconds(10),
+    effect: "read-only",
+    deps: [dep],
+  })
+  class ArchiveOrderAction {
+    execute(input: { readonly order: StampDto }): StampDto {
+      return input.order;
+    }
+  }
+  @WorkflowStart({ name: "archive-workflow-start", description: "An order", input: StampDto })
+  class ArchiveWorkflowStart {}
+  @WorkflowFinish({ name: "archived-workflow-finish", description: "Kept", output: StampDto })
+  class ArchivedWorkflowFinish {}
+  @Workflow({
+    name: "archive-workflow",
+    version: "1.0.0",
+    runTtl: days(7),
+    historyTtl: Ttl.Forever,
+    flow: [
+      onStart(ArchiveWorkflowStart).toAction(ArchiveOrderAction).toFinish(ArchivedWorkflowFinish),
+    ],
+  })
+  class ArchiveWorkflow {}
+  return ArchiveWorkflow;
+}
+
+describe("a store listed in providers", () => {
+  beforeEach(() => {
+    made.length = 0;
+  });
+
+  it("is replaced as well, with what only it needs", async () => {
+    const ledger = await built(applicationOf({ providers: [LedgerConnection, OwnLedger] }));
+
+    expect(ledger).not.toBeInstanceOf(OwnLedger);
+    expect(made).toEqual([]);
+  });
+
+  it("is the listed one with storage: listed, and the test's own when `services` gives it", async () => {
+    const application = applicationOf({ providers: [LedgerConnection, OwnLedger] });
+    @Injectable()
+    class TestLedger extends InMemoryCostLedgerRepository {}
+
+    expect(await built(application, { storage: "listed" })).toBeInstanceOf(OwnLedger);
+    expect(await built(application, { services: [TestLedger] })).toBeInstanceOf(TestLedger);
+  });
+
+  it("one a component injects by its own class is refused by name before anything is constructed", async () => {
+    const application = applicationOf({
+      workflows: [workflowInjecting(OwnLedger)],
+      providers: [LedgerConnection, OwnLedger],
+    });
+
+    const refused = TestEnvironment.of(application);
+    await expect(refused).rejects.toBeInstanceOf(TestSetupError);
+    await expect(refused).rejects.toThrow(
+      /ArchiveOrderAction .*OwnLedger.*CostLedgerRepository.*storage: "listed"/su,
+    );
+    expect(made).toEqual([]);
+    // the test's own stand-in, and a test of another workflow, need no refusal
+    @Injectable({ deps: [LedgerConnection] })
+    class FakeLedger extends OwnLedger {}
+    await expect(
+      TestEnvironment.of(application, { services: [FakeLedger] }),
+    ).resolves.toBeDefined();
+  });
+
+  it("a repository on the connection of the listed storage is refused by name as well; a profile's storage has one", async () => {
+    const application = applicationOf({
+      workflows: [workflowInjecting(SqliteConnection)],
+      storage: ProductionStorage,
+    });
+
+    await expect(TestEnvironment.of(application)).rejects.toThrow(
+      /ArchiveOrderAction injects SqliteConnection.*services: \[Fake\].*storage: "listed"/su,
+    );
+    await expect(TestEnvironment.of(application, { storage: "listed" })).resolves.toBeDefined();
+  });
+
+  it("an isolated child runs in a process of its own, on the listed database: refused by name", async () => {
+    const child = workflowInjecting(LedgerConnection);
+    const parent = (() => {
+      @Workflow({
+        name: "parent-workflow",
+        version: "1.0.0",
+        runTtl: days(7),
+        historyTtl: Ttl.Forever,
+        flow: [onStart(StampWorkflowStart).toWorkflow(child).toFinish(StampedWorkflowFinish)],
+      })
+      class ParentWorkflow {}
+      return ParentWorkflow;
+    })();
+    const options = {
+      workflows: [parent],
+      defaults: { workflows: { placement: ChildPlacement.IsolatedWorker } },
+      isolatedWorker: { entry: import.meta.url },
+    } as const;
+
+    await expect(
+      TestEnvironment.of(applicationOf({ ...options, storage: ProductionStorage })),
+    ).rejects.toThrow(/ArchiveWorkflow.*IsolatedWorker.*storage: "listed"/su);
+    // nothing listed: a temporary file of its own for each test
+    const pathOf = async (): Promise<unknown> => {
+      const { assembled } = await TestEnvironment.of(applicationOf(options));
+      return assembled.storage?.database?.cls;
+    };
+    expect(await pathOf()).not.toBe(await pathOf());
+  });
+});
+
+describe("the way back", () => {
+  testWith(ListedStoresApplication, { profile: "with-storage" })(
+    "a profile that names the storage is the test's choice",
+    async ({ app }) => {
+      await run(app, "o-1");
+
+      expect(opened()).toContain("profile.sqlite");
+      expect(existsSync(join(storesFolder, "production.sqlite"))).toBe(false);
+    },
+  );
+
+  testWith(ListedStoresApplication, { storage: "listed" })(
+    'storage: "listed" runs on what the application lists',
+    async ({ app }) => {
+      await run(app, "o-1");
+
+      expect(opened()).toContain("production.sqlite");
+    },
+  );
+
+  it("any other value is refused", async () => {
+    const options = { storage: "real" } as object as TestWithOptions;
+
+    await expect(TestEnvironment.of(ListedStoresApplication, options)).rejects.toThrow(
+      /storage: "real".*"listed"/su,
+    );
+  });
+});

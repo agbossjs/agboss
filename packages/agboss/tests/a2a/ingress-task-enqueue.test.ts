@@ -83,6 +83,7 @@ const sendDesk = (messageId: string) => ({
 });
 
 const roles = testWith(ServedPausesApplication, {
+  storage: "listed",
   instances: [{ role: ExecutionRole.Ingress }, { role: ExecutionRole.Worker }],
   allowNetwork: ["127.0.0.1"],
 });
@@ -166,7 +167,10 @@ describe("#1614 AC3: A2A task intake on an Ingress instance", () => {
 });
 
 describe("#1614 AC3: a direct-reply skill on an Ingress instance", () => {
-  const direct = testWith(DirectApplication, { instances: [{ role: ExecutionRole.Ingress }] });
+  const direct = testWith(DirectApplication, {
+    storage: "listed",
+    instances: [{ role: ExecutionRole.Ingress }],
+  });
 
   direct(
     "AC3: A2AReply.Message is refused when the listener is created, with a configuration error",

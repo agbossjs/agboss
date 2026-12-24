@@ -27,7 +27,7 @@ import {
 } from "./fixtures/pauses.workflow.js";
 import { until } from "./fixtures/pause-scripts.js";
 
-const desk = testWith(PausesApplication);
+const desk = testWith(PausesApplication, { storage: "listed" });
 const manager = { actor: { id: "manager-17" } };
 const isAnswered = (request: ModelRequest): boolean =>
   request.kind === "chat" && request.messages.some((line) => line.role === "tool");

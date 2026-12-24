@@ -37,7 +37,7 @@ import {
 } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 
 sqliteFilePerTest();
-const test = testWith(SqliteRecoveryApplication, { instances: 2 });
+const test = testWith(SqliteRecoveryApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetRecovery);
 afterEach(() => {

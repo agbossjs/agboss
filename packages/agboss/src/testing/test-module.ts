@@ -33,7 +33,8 @@ export type TestModuleApplicationOptions = Partial<
 >;
 
 /** What a module is assembled from: its components, the application's options, the test's. */
-export interface TestModuleOptions extends TestWithOptions, TestModuleApplicationOptions {
+export interface TestModuleOptions
+  extends Omit<TestWithOptions, "storage">, TestModuleApplicationOptions {
   /**
    * The workflows of the slice and the infrastructure and services they use (`@Injectable`, stores,
    * model providers): a workflow goes to the application's `workflows`, every other class to its `providers`.
@@ -153,7 +154,11 @@ function ApplicationOptionsOf(options: Omit<TestModuleOptions, "components">) {
  * the end of the test (`afterEach`): scripts nothing used fail it then.
  */
 export async function testModule(options: TestModuleOptions): Promise<TestModule> {
-  const environment = await TestEnvironment.of(applicationOf(options), options);
+  const environment = await TestEnvironment.of(applicationOf(options), {
+    ...options,
+    // what a module lists is what the test itself wrote: its stores are the test's choice
+    storage: "listed",
+  });
   const app = createTestApp(environment);
   return {
     clock: environment.clock,

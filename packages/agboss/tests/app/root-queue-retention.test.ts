@@ -31,6 +31,7 @@ afterAll(() => {
 beforeEach(resetSeen);
 
 const test = testWith(sealedJobSearchApplication("memory"), {
+  storage: "listed",
   instances: [{ role: ExecutionRole.Ingress }, { role: ExecutionRole.Worker }],
 });
 

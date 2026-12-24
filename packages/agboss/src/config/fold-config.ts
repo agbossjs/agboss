@@ -4,6 +4,7 @@ import type { EnvContract } from "../environments/env-ref.js";
 import type { Class } from "../components/injection.js";
 import type { LoadedProfile } from "./config-files.js";
 import { deepMerge } from "./deep-merge.js";
+import { BASE_PROFILE } from "./profile-names.js";
 import { replacementsOf } from "./fold-replacements.js";
 import { TYPESCRIPT_ONLY_WORKFLOW_KEYS } from "./define-config.js";
 import type { BudgetOverlay } from "../budgets/budget-overlay.js";
@@ -101,6 +102,8 @@ export interface FoldedConfig {
   /** Each profile's workflow overlays in layering order: a later profile's wins, `"*"` before the workflow's own within one. */
   readonly layers: readonly FoldedLayer[];
   readonly replacements: ApplicationReplacements;
+  /** The selected profile that names a `storage` itself, the last one; `base` is every selection's, so it chooses none. */
+  readonly storageChosenBy?: string | undefined;
 }
 
 /** The config of a selection no file backs: nothing changes. */
@@ -213,6 +216,7 @@ export function foldedConfigOf(
 ): FoldedConfig {
   let defaults: unknown;
   for (const layer of layers) defaults = deepMerge(defaults, layer.spec.defaults);
+  const chosen = layers.findLast(({ name, spec }) => name !== BASE_PROFILE && spec.storage);
   return {
     profiles,
     env: envOf(layers),
@@ -232,5 +236,6 @@ export function foldedConfigOf(
     componentModels: componentModelsOf(layers),
     layers: layers.map(layerOf),
     replacements: replacementsOf(layers),
+    ...(chosen === undefined ? {} : { storageChosenBy: chosen.name }),
   };
 }

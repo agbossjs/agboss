@@ -34,7 +34,7 @@ import {
   stores,
 } from "../infrastructure/fixtures/recovery.workflow.js";
 
-const test = testWith(RecoveryApplication, { instances: 2 });
+const test = testWith(RecoveryApplication, { storage: "listed", instances: 2 });
 const THREAD = "t-1";
 
 beforeEach(resetRecovery);
@@ -155,7 +155,7 @@ describe("#860: a run no recovery continues", () => {
   });
 });
 
-const kept = testWith(KeptRecoveryApplication, { instances: 2 });
+const kept = testWith(KeptRecoveryApplication, { storage: "listed", instances: 2 });
 
 /** The kept record of the one root the test ran, read on `app` (what `executions export` writes). */
 async function keptRecordOn(app: TestApp) {

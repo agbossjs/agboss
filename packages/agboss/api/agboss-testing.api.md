@@ -1751,7 +1751,7 @@ export function testModule(options: TestModuleOptions): Promise<TestModule>;
 export type TestModuleApplicationOptions = Partial<Omit<ApplicationOptions, "name" | "version" | "workflows" | "providers" | "services">>;
 
 // @public
-export interface TestModuleOptions extends TestWithOptions, TestModuleApplicationOptions {
+export interface TestModuleOptions extends Omit<TestWithOptions, "storage">, TestModuleApplicationOptions {
     readonly components: readonly Class[];
 }
 
@@ -1806,8 +1806,10 @@ export interface TestWithOptions extends TestWithSeams {
     readonly only?: readonly Class[];
     readonly profile?: ProfileSelection | undefined;
     readonly real?: readonly Class[];
+    readonly seal?: boolean;
     readonly services?: readonly ServiceEntry[];
     readonly simulateChannels?: boolean | readonly Class[];
+    readonly storage?: "listed" | undefined;
     readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
     readonly vcr?: VcrConfig;
 }

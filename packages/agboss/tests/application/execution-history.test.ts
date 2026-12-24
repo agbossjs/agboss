@@ -70,7 +70,7 @@ const historyOf = (app: Pick<App, "resolve">): ExecutionHistoryRepository =>
   app.resolve(ExecutionHistoryRepository);
 
 describe("#401 PR 1: the history of root executions", () => {
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "a finished execution: its record with who and what it was, masked",
     async ({ app, mockModel }) => {
       mockModel(DeskAgent).thenReturn(...refundScript);
@@ -104,7 +104,7 @@ describe("#401 PR 1: the history of root executions", () => {
     },
   );
 
-  testWith(EvalDeskApplication)(
+  testWith(EvalDeskApplication, { storage: "listed" })(
     "without retention.executionRecords nothing is kept",
     async ({ app, mockModel }) => {
       mockModel(DeskAgent).thenReturn(...refundScript);
@@ -116,7 +116,7 @@ describe("#401 PR 1: the history of root executions", () => {
     },
   );
 
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "a failed execution is kept failed, with its error",
     async ({ app, mockModel }) => {
       mockModel(DeskAgent).thenReturnAlways(failWith(ModelFailure.Timeout));
@@ -136,7 +136,7 @@ describe("#401 PR 1: the history of root executions", () => {
     },
   );
 
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "the sweep removes a record once it ended longer ago than its retention",
     async ({ app, clock, mockModel }) => {
       mockModel(DeskAgent).thenReturn(...refundScript);
@@ -151,7 +151,7 @@ describe("#401 PR 1: the history of root executions", () => {
   );
 });
 
-testWith(BrokenHistoryDeskApplication)(
+testWith(BrokenHistoryDeskApplication, { storage: "listed" })(
   "#401 PR 1: a history that cannot be saved is a warning, never the execution's failure",
   async ({ app, mockModel }) => {
     mockModel(DeskAgent).thenReturn(...refundScript);
@@ -163,7 +163,7 @@ testWith(BrokenHistoryDeskApplication)(
   },
 );
 
-testWith(HistorySensitiveApplication)(
+testWith(HistorySensitiveApplication, { storage: "listed" })(
   "#401 PR 1: a context field marked sensitive is hidden in the history",
   async ({ app, mockModel }) => {
     mockModel(DeskRouter).thenReturn(routeTo(HandOverFinish));
@@ -190,7 +190,7 @@ describe("#401 PR 1: a paused tree's history", () => {
     return ask.pauseId;
   };
 
-  testWith(HistoryTreasuryApplication)(
+  testWith(HistoryTreasuryApplication, { storage: "listed" })(
     "kept paused while it rests (no end, never swept), then finished with who answered",
     async ({ app, clock, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(
@@ -221,7 +221,7 @@ describe("#401 PR 1: a paused tree's history", () => {
     },
   );
 
-  testWith(HistoryTreasuryApplication)(
+  testWith(HistoryTreasuryApplication, { storage: "listed" })(
     "a paused tree cancelled is kept cancelled",
     async ({ app, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(
@@ -238,7 +238,7 @@ describe("#401 PR 1: a paused tree's history", () => {
   );
 });
 
-testWith(EndOrderDeskApplication)(
+testWith(EndOrderDeskApplication, { storage: "listed" })(
   "#699: a tree's kept record is saved before the tree is forgotten — a pod killed in the cleanup keeps it",
   async ({ app, mockModel }) => {
     endOrder.length = 0;
@@ -260,7 +260,7 @@ testWith(EndOrderDeskApplication)(
   },
 );
 
-testWith(EndOrderTreasuryApplication)(
+testWith(EndOrderTreasuryApplication, { storage: "listed" })(
   "#699: a tree ended without a pass (a paused tree cancelled) keeps its record before it is forgotten",
   async ({ app, mockModel }) => {
     mockModel(TreasurerAgent).thenReturn(callTool(PayOutTool, { payee: "ann", amountCents: 1000 }));

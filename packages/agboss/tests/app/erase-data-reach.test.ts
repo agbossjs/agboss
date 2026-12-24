@@ -25,8 +25,8 @@ import { CheckoutApplication } from "./fixtures/run-context.workflow.js";
 sqliteFilePerTest();
 
 const applications = [
-  ["in memory", testWith(CheckoutApplication)],
-  ["on SQLite", testWith(SqliteCheckoutApplication)],
+  ["in memory", testWith(CheckoutApplication, { storage: "listed" })],
+  ["on SQLite", testWith(SqliteCheckoutApplication, { storage: "listed" })],
 ] as const;
 
 const WORKFLOW = "checkout-workflow";

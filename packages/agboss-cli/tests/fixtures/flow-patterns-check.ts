@@ -12,7 +12,7 @@ import { RefundTool } from "../src/tools/refund.tool.js";
 import { TextWorkflowFinish } from "../src/workflows/onboarding/text.workflow-finish.js";
 import { TextWorkflowStart } from "../src/workflows/onboarding/text.workflow-start.js";
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 test("the generated agent is a route of the router and calls its generated tool", async ({
   app,

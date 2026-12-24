@@ -61,10 +61,12 @@ async function closesOf(meter: InstanceMeter): Promise<Record<string, number>> {
 
 const quorumMeter = instanceMeter();
 const quorum = testWith(QuorumExpiryApplication, {
+  storage: "listed",
   instances: [{ meterProvider: quorumMeter.provider }],
 });
 const joinMeter = instanceMeter();
 const join = testWith(JoinExpiryApplication, {
+  storage: "listed",
   instances: [{ meterProvider: joinMeter.provider }],
 });
 

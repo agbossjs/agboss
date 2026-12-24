@@ -29,8 +29,8 @@ import {
   yieldSeen,
 } from "./fixtures/remote-child-yield.workflow.js";
 
-const test2 = testWith(EndOnceMatrixApplication, { instances: 2 });
-const test3 = testWith(EndOnceMatrixApplication, { instances: 3 });
+const test2 = testWith(EndOnceMatrixApplication, { storage: "listed", instances: 2 });
+const test3 = testWith(EndOnceMatrixApplication, { storage: "listed", instances: 3 });
 
 beforeEach(() => {
   resetYield();

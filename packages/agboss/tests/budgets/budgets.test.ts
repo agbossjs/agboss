@@ -46,8 +46,8 @@ import {
 } from "../flow/runtime/fixtures/edit.workflow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 
-const shop = testWith(ShopApplication);
-const cheap = testWith(CheapEditApplication);
+const shop = testWith(ShopApplication, { storage: "listed" });
+const cheap = testWith(CheapEditApplication, { storage: "listed" });
 
 const acme = { tenantId: "acme", dailyBudgetUsd: 0.05 };
 const draft = (cost: number) => replyWith(DraftDto, { text: "a draft" }, { cost: usd(cost) });

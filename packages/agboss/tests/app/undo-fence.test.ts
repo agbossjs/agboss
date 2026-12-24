@@ -33,7 +33,7 @@ import {
   UndoObserverGateApplication,
 } from "./fixtures/undo-observer-gate.application.js";
 
-const test = testWith(UndoObserverGateApplication, { instances: 2 });
+const test = testWith(UndoObserverGateApplication, { storage: "listed", instances: 2 });
 
 // #928: the hold at the done mark's read stands for a stall of the holder itself, which the
 // check under test must stop; a held store call would be given up by the store calls' bound

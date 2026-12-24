@@ -90,7 +90,10 @@ describe("#928 AC1: an unleased call held for ever", () => {
   );
 });
 
-const hungOnApp = testWith(HungStoreApplication, { concurrency: TestConcurrency.Real });
+const hungOnApp = testWith(HungStoreApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 100));
 
 describe("#928 AC1: the sweep runs again next period", () => {

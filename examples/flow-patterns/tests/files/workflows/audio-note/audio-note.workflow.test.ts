@@ -8,7 +8,7 @@ import { AudioNoteWorkflowStart } from "../../../../src/files/workflows/audio-no
 
 /** #899: a voice note reaches the model as an audio part. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const inline = (bytes: Uint8Array, mediaType: string, filename: string) => ({

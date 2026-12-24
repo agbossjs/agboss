@@ -57,7 +57,7 @@ const historyOf = (app: Pick<App, "resolve">): ExecutionHistoryRepository =>
   app.resolve(ExecutionHistoryRepository);
 
 describe("#1030: the header row of a starting execution", () => {
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "a Running row with its identity and nothing it has not done is saved before the first step; the end record keeps its start",
     async ({ app, mockModel }) => {
       mockModel(DeskAgent).thenReturn(...refundScript);
@@ -87,7 +87,7 @@ describe("#1030: the header row of a starting execution", () => {
 });
 
 describe("#1030: the header row on SQLite", () => {
-  testWith(SqliteHistoryApplication)(
+  testWith(SqliteHistoryApplication, { storage: "listed" })(
     "the header row and the end record read back from the file, and feedback given between them is kept",
     async ({ app, mockModel }) => {
       mockModel(DeskAgent).thenReturn(...refundScript);
@@ -130,7 +130,7 @@ describe("#1030: the header row on SQLite", () => {
 });
 
 describe("#1030: app.recordFeedback", () => {
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "feedback given while the execution runs is kept when it finishes",
     async ({ app, mockModel }) => {
       mockModel(DeskAgent).thenReturn(...refundScript);
@@ -160,7 +160,7 @@ describe("#1030: app.recordFeedback", () => {
     },
   );
 
-  testWith(HistoryTreasuryApplication)(
+  testWith(HistoryTreasuryApplication, { storage: "listed" })(
     "feedback on a resting execution survives its resume and finish",
     async ({ app, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(
@@ -182,7 +182,7 @@ describe("#1030: app.recordFeedback", () => {
     },
   );
 
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "its comment and tags are masked by the workflow's PII policies; kind and outcome are labels",
     async ({ app, mockModel }) => {
       mockModel(DeskAgent).thenReturn(...refundScript);
@@ -213,7 +213,7 @@ describe("#1030: app.recordFeedback", () => {
     },
   );
 
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "an execution the history does not hold is false, and no row is made; a tenant is required",
     async ({ app }) => {
       expect(
@@ -226,7 +226,7 @@ describe("#1030: app.recordFeedback", () => {
     },
   );
 
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "a request that is not valid is refused naming its field, before any store is read",
     async ({ app }) => {
       const refused = async (request: object): Promise<string> => {
@@ -253,7 +253,7 @@ describe("#1030: app.recordFeedback", () => {
     },
   );
 
-  testWith(EvalDeskApplication)(
+  testWith(EvalDeskApplication, { storage: "listed" })(
     "where no history is kept it fails with history.not-configured",
     async ({ app }) => {
       const error = await app
@@ -268,7 +268,7 @@ describe("#1030: app.recordFeedback", () => {
     },
   );
 
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "concurrent feedback on one execution all lands",
     async ({ app, mockModel }) => {
       mockModel(DeskAgent).thenReturn(...refundScript);
@@ -302,7 +302,7 @@ const orphanHeader = (id: string, startedAt: string): ExecutionHistoryRecord => 
 };
 
 describe("#1030: the sweep reconciles a header row a crash left behind", () => {
-  testWith(HistoryDeskApplication)(
+  testWith(HistoryDeskApplication, { storage: "listed" })(
     "a Running row whose root has no record is pruned once it is older than the grace; a recent one stays",
     async ({ app, clock }) => {
       await app.ready();

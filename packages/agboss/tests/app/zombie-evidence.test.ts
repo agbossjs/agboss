@@ -39,11 +39,11 @@ import {
   ThrowingLeaseObserverApplication,
 } from "./fixtures/audit-log.application.js";
 
-const test = testWith(AuditLogApplication);
-const two = testWith(AuditLogApplication, { instances: 2 });
-const throwing = testWith(ThrowingLeaseObserverApplication);
-const down = testWith(DownLeaseLogApplication);
-const kept = testWith(KeptAuditLogApplication, { instances: 2 });
+const test = testWith(AuditLogApplication, { storage: "listed" });
+const two = testWith(AuditLogApplication, { storage: "listed", instances: 2 });
+const throwing = testWith(ThrowingLeaseObserverApplication, { storage: "listed" });
+const down = testWith(DownLeaseLogApplication, { storage: "listed" });
+const kept = testWith(KeptAuditLogApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetFence();

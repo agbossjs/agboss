@@ -41,7 +41,7 @@ import {
 } from "../infrastructure/sqlite/fixtures/sqlite-outbound-call.application.js";
 
 sqliteFilePerTest();
-const two = testWith(SqliteOutboundCallApplication, { instances: 2 });
+const two = testWith(SqliteOutboundCallApplication, { storage: "listed", instances: 2 });
 const TREE = { tenantId: "default", rootExecutionId: "execution-1" };
 
 beforeEach(() => {
@@ -132,7 +132,7 @@ describe("#505, #526: [application.store-backend-mismatch] for the outbound-call
 });
 
 describe("#505: the unlisted default beside SQLite leases", () => {
-  testWith(UnlistedOutboundCallStoreApplication)(
+  testWith(UnlistedOutboundCallStoreApplication, { storage: "listed" })(
     "is not an assembly error; the first call fails with IdempotencyError.StoreMismatch, nothing sent",
     async ({ app }) => {
       const error = await execute(app, ChargeWorkflowStart, { text: "order-1" }).catch(

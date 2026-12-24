@@ -47,8 +47,14 @@ async function holdThenSpend(apps: readonly TestApp[], charge: number): Promise<
 }
 
 const STORES = [
-  { stores: "the in-memory stores", two: testWith(PaidStepsApplication, { instances: 2 }) },
-  { stores: "one SQLite file", two: testWith(SqlitePaidStepsApplication, { instances: 2 }) },
+  {
+    stores: "the in-memory stores",
+    two: testWith(PaidStepsApplication, { storage: "listed", instances: 2 }),
+  },
+  {
+    stores: "one SQLite file",
+    two: testWith(SqlitePaidStepsApplication, { storage: "listed", instances: 2 }),
+  },
 ];
 
 describe.each(STORES)(

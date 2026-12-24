@@ -35,7 +35,7 @@ vi.mock("../../../src/a2a/server/a2a-admitted.js", async (original) => {
   };
 });
 
-const test = testWith(OrdersApplication);
+const test = testWith(OrdersApplication, { storage: "listed" });
 const listener = { endpoint: OrdersA2AExpose, authenticator: BearerAuthenticator };
 
 beforeEach(() => {

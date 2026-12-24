@@ -59,9 +59,9 @@ import {
   RiskAgent,
 } from "./fixtures/refund-panel.workflow.js";
 
-const panel = testWith(RefundPanelApplication);
-const desk = testWith(PausesApplication);
-const twoInstances = testWith(PausesApplication, { instances: 2 });
+const panel = testWith(RefundPanelApplication, { storage: "listed" });
+const desk = testWith(PausesApplication, { storage: "listed" });
+const twoInstances = testWith(PausesApplication, { storage: "listed", instances: 2 });
 const score = (value: number) => replyWith(RefundScoreDto, { score: value });
 const ACME = { tenant: { tenantId: "acme" }, threadId: "refund-thread" };
 const REFUND = { text: "refund order 7" };
@@ -193,7 +193,7 @@ describe("#940 AC2: cancel / FailFast / quorum / tree end: one notice each with 
     },
   );
 
-  testWith(ChildPausesApplication)(
+  testWith(ChildPausesApplication, { storage: "listed" })(
     "AC2: app.cancel of a pause inside a child: told in the child's execution",
     async ({ app, mockModel }) => {
       mockModel(ChildRefundAgent).thenReturn(callTool(RefundTool, { orderId: "A" }));
@@ -358,7 +358,7 @@ describe("#940 AC4: a failing receiver changes nothing else", () => {
     ]);
   });
 
-  testWith(PayoutsApplication)(
+  testWith(PayoutsApplication, { storage: "listed" })(
     "AC4: .onError goes on: the failed branch's handler finishes the execution",
     async ({ app, clock, mockModel }) => {
       hooks.closeFailure = new Error("the customer's app is offline");

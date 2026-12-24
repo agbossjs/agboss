@@ -18,7 +18,7 @@ import {
   resetExpiry,
 } from "../flow/fixtures/expiry.fixture.js";
 
-const test = testWith(ExpiryApplication);
+const test = testWith(ExpiryApplication, { storage: "listed" });
 const THREAD = { threadId: "late-1" };
 const ANSWER = { approved: true };
 const manager = { actor: { id: "manager-17" } };

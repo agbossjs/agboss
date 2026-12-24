@@ -169,6 +169,7 @@ describe("#1324b: the profile selects, defineEnv holds the variables", () => {
   });
 
   const test = testWith(FlipApplication, {
+    storage: "listed",
     env: configureEnv(appEnv, { apiUrl: "https://api.test.example.com" }),
   });
 

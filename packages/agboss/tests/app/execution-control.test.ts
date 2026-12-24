@@ -37,7 +37,7 @@ import {
 } from "../infrastructure/fixtures/recovery.workflow.js";
 import { MemorySaver } from "../../src/langchain-adapter/index.js";
 
-const test = testWith(RecoveryApplication, { instances: 2 });
+const test = testWith(RecoveryApplication, { storage: "listed", instances: 2 });
 const THREAD = "t-1";
 const TASK = "task-1";
 const tree = (rootExecutionId = TASK) => ({

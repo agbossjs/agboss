@@ -20,7 +20,7 @@ vi.mock("../../src/flow/runtime/scope.js", async (original) => ({
 }));
 
 const file = sqliteFilePerTest();
-const test = testWith(HeldInputApplication);
+const test = testWith(HeldInputApplication, { storage: "listed" });
 
 describe("#1458 sabotage: the presence check is what holds the tree", () => {
   test("without it the resting step runs on a missing input: not held", async ({

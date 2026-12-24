@@ -23,7 +23,7 @@ import {
 } from "./fixtures/router-spend.workflow.js";
 import { resetWindow, window } from "./fixtures/writes-window.application.js";
 
-const test = testWith(RouterSpendApplication, { instances: 2 });
+const test = testWith(RouterSpendApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetWindow();

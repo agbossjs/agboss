@@ -23,7 +23,7 @@ import {
   ReceiptDto,
 } from "../infrastructure/fixtures/recovery.workflow.js";
 
-const test = testWith(RecoveryApplication);
+const test = testWith(RecoveryApplication, { storage: "listed" });
 const THREAD = "t-1";
 const TASK = "task-1";
 const tree = { tenantId: "default", rootExecutionId: TASK, threadId: THREAD };

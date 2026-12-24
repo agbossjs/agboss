@@ -39,7 +39,7 @@ import { FlowPatternsApplication } from "../../../../src/flow-patterns.applicati
  * `agboss gate run pull-request` (`npm run check`) proves the side path complete.
  */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const REQUEST = { candidateId: "ada", role: "SRE" };
 

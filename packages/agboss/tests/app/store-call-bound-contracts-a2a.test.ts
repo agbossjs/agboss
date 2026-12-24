@@ -29,8 +29,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const orders = testWith(OrdersApplication);
-const quotes = testWith(DirectApplication);
+const orders = testWith(OrdersApplication, { storage: "listed" });
+const quotes = testWith(DirectApplication, { storage: "listed" });
 const QUOTE = { [A2A_SKILLS_EXTENSION]: { skill: "quote-workflow-start" } };
 const quote = (messageId: string) => ({
   message: userMessage(messageId, [text("price of sku-1?")], { metadata: QUOTE }),

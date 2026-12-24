@@ -39,7 +39,10 @@ async function countedOf(meter: InstanceMeter, name: string): Promise<Record<str
 }
 
 const meter = instanceMeter();
-const desk = testWith(PausesApplication, { instances: [{ meterProvider: meter.provider }] });
+const desk = testWith(PausesApplication, {
+  storage: "listed",
+  instances: [{ meterProvider: meter.provider }],
+});
 
 describe("#946 with #943: a reassignment is counted", () => {
   desk(

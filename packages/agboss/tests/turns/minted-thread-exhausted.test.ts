@@ -24,7 +24,7 @@ import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.work
 import { SqlitePlannedIdsApplication } from "../infrastructure/sqlite/fixtures/sqlite-minted-ids.application.js";
 
 const file = sqliteFilePerTest();
-const sqlite = testWith(SqlitePlannedIdsApplication);
+const sqlite = testWith(SqlitePlannedIdsApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetMinting();

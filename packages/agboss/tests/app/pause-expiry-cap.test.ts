@@ -20,7 +20,7 @@ import {
   resetExpiry,
 } from "../flow/fixtures/expiry.fixture.js";
 
-const test = testWith(CappedExpiryApplication);
+const test = testWith(CappedExpiryApplication, { storage: "listed" });
 
 beforeEach(resetExpiry);
 afterEach(() => {

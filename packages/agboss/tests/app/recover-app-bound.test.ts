@@ -15,7 +15,7 @@ import {
   RecoverBoundApplication,
 } from "./fixtures/recover-bound.application.js";
 
-const test = testWith(RecoverBoundApplication);
+const test = testWith(RecoverBoundApplication, { storage: "listed" });
 
 beforeEach(resetRecover);
 afterEach(() => {

@@ -24,8 +24,8 @@ import {
 import { PauseResolution } from "../../src/index.js";
 import { logged, resetLogged } from "../helpers/log.js";
 
-const one = testWith(PausesApplication);
-const two = testWith(PausesApplication, { instances: 2 });
+const one = testWith(PausesApplication, { storage: "listed" });
+const two = testWith(PausesApplication, { storage: "listed", instances: 2 });
 const ACME = { tenant: { tenantId: "acme" }, threadId: "refund-thread" };
 const REFUND = { text: "refund order 7" };
 

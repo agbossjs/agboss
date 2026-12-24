@@ -7,7 +7,7 @@ import { OrderStatusTool } from "../../../../src/desk/tools/order-status.tool.js
 import { DeskWorkflowStart } from "../../../../src/desk/workflows/desk/desk.workflow-start.js";
 import { FlowPatternsApplication } from "../../../../src/flow-patterns.application.js";
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 test("testUnit: a code judge on the tool calls of a real (scripted) visit", async ({
   app,

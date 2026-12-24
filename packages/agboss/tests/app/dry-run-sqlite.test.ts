@@ -10,7 +10,7 @@ import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.work
 import { DryRunSqliteApplication, live, resetLive, starts } from "./fixtures/dry-run.workflow.js";
 
 const file = sqliteFilePerTest();
-const test = testWith(DryRunSqliteApplication);
+const test = testWith(DryRunSqliteApplication, { storage: "listed" });
 const input = { orderId: "7" };
 
 /** The row count of every table of the file. */

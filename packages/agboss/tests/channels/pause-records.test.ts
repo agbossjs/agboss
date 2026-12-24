@@ -62,7 +62,7 @@ function payoutPauseId(): string {
 }
 
 describe("#267 S107: ExecutionRecord.pauses — who answered each pause, and how", () => {
-  testWith(TreasuryApplication)(
+  testWith(TreasuryApplication, { storage: "listed" })(
     "a pause answered through its channel: Replied, its responder and times, the decision masked, no id",
     async ({ app, clock, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(
@@ -114,7 +114,7 @@ describe("#267 S107: ExecutionRecord.pauses — who answered each pause, and how
     },
   );
 
-  testWith(TreasuryApplication)(
+  testWith(TreasuryApplication, { storage: "listed" })(
     "a pending pause is not in the record: it is in result.pending",
     async ({ app, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(callTool(PayOutTool, { payee: "ann", amountCents: 1 }));
@@ -131,7 +131,7 @@ describe("#267 S107: ExecutionRecord.pauses — who answered each pause, and how
     },
   );
 
-  testWith(TreasuryApplication)(
+  testWith(TreasuryApplication, { storage: "listed" })(
     "a thread owner's pause answered with a reply: its id and the owner; the interpreter's decision",
     async ({ app, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(
@@ -166,6 +166,7 @@ describe("#267 S107: ExecutionRecord.pauses — who answered each pause, and how
   );
 
   testWith(TreasuryApplication, {
+    storage: "listed",
     services: [AutoApproveChannel.for(TransferToolApproval)],
   })(
     "a pause its channel decided at once: Decided, no responder, the channel's decision",
@@ -195,7 +196,7 @@ describe("#267 S107: ExecutionRecord.pauses — who answered each pause, and how
     },
   );
 
-  testWith(PayoutsApplication)(
+  testWith(PayoutsApplication, { storage: "listed" })(
     "a FailFast sibling failed: the paused branch's pause is Withdrawn, the failed one's TreeEnded with the tree (a failure, not a cancel) — no decision",
     async ({ app, clock, mockModel }) => {
       hooks.refusals = new Map([["7", new PaymentDeclinedError("the card was declined")]]);
@@ -228,7 +229,7 @@ describe("#267 S107: ExecutionRecord.pauses — who answered each pause, and how
     },
   );
 
-  testWith(TreasuryApplication)(
+  testWith(TreasuryApplication, { storage: "listed" })(
     "app.cancel of a paused thread: its pause is Cancelled",
     async ({ app, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(callTool(PayOutTool, { payee: "ann", amountCents: 1 }));
@@ -248,7 +249,7 @@ describe("#267 S107: ExecutionRecord.pauses — who answered each pause, and how
 });
 
 describe("#267 S107: resolved pause records are kept retention.pauseRecords, then removed", () => {
-  testWith(BriefTreasuryApplication)(
+  testWith(BriefTreasuryApplication, { storage: "listed" })(
     "within it a late answer is PauseError.Closed, after it PauseError.UnknownPause; a pending pause stays",
     async ({ app, clock, mockModel }) => {
       mockModel(TreasurerAgent)
@@ -272,7 +273,7 @@ describe("#267 S107: resolved pause records are kept retention.pauseRecords, the
     },
   );
 
-  testWith(BriefTreasuryApplication)(
+  testWith(BriefTreasuryApplication, { storage: "listed" })(
     "the record keeps a pause whose record the retention removed: record.pauses is the permanent log",
     async ({ app, clock, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(
@@ -308,7 +309,7 @@ describe("#267 S107: resolved pause records are kept retention.pauseRecords, the
 });
 
 describe("#939: an unconsumed Resolved pause of an ended tree is closed not taken, then swept", () => {
-  testWith(BriefTreasuryApplication)(
+  testWith(BriefTreasuryApplication, { storage: "listed" })(
     "a pause answered while a cancel wins is Cancelled, its answer kept, the log says not taken, and it is removed after retention.pauseRecords",
     async ({ app, clock, mockModel }) => {
       mockModel(TreasurerAgent).thenReturn(callTool(BookExpenseTool, { purpose: "lunch" }));

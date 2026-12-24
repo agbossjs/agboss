@@ -10,7 +10,7 @@ import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { levers, PlainProbeApplication, resetHealth } from "./fixtures/health.application.js";
 
-const test = testWith(PlainProbeApplication);
+const test = testWith(PlainProbeApplication, { storage: "listed" });
 
 beforeEach(resetHealth);
 afterEach(resetHealth);

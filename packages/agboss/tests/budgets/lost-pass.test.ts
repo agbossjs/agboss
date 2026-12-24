@@ -39,11 +39,12 @@ import {
   WriterAgent,
 } from "./fixtures/lost-pass.application.js";
 
-const one = testWith(LostPassApplication);
-const two = testWith(LostPassApplication, { instances: 2 });
-const three = testWith(LostPassApplication, { instances: 3 });
+const one = testWith(LostPassApplication, { storage: "listed" });
+const two = testWith(LostPassApplication, { storage: "listed", instances: 2 });
+const three = testWith(LostPassApplication, { storage: "listed", instances: 3 });
 const meters = instanceMeters(2);
 const meteredTwo = testWith(LostPassApplication, {
+  storage: "listed",
   instances: meters.map((meter) => ({ meterProvider: meter.provider })),
 });
 

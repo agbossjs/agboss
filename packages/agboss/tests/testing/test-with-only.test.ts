@@ -5,13 +5,13 @@ import { TestSetupError, testWith } from "../../src/testing/index.js";
 import { OpenWorkflow, PiiApplication } from "../pii/pii.fixture.js";
 
 describe("#1328b: testWith({ only })", () => {
-  const only = testWith(PiiApplication, { only: [OpenWorkflow] });
+  const only = testWith(PiiApplication, { storage: "listed", only: [OpenWorkflow] });
 
   only("the application has just the listed workflow", async ({ app }) => {
     expect(Object.keys(app.settings)).toEqual(["open-workflow"]);
   });
 
-  const all = testWith(PiiApplication);
+  const all = testWith(PiiApplication, { storage: "listed" });
 
   all("without only every workflow is assembled", async ({ app }) => {
     expect(Object.keys(app.settings).sort()).toEqual(["open-workflow", "pii-workflow"]);
@@ -22,8 +22,8 @@ describe("#1328b: testWith({ only })", () => {
       readonly note = "not a workflow";
     }
 
-    await expect(TestEnvironment.of(PiiApplication, { only: [Stranger] })).rejects.toThrow(
-      TestSetupError,
-    );
+    await expect(
+      TestEnvironment.of(PiiApplication, { storage: "listed", only: [Stranger] }),
+    ).rejects.toThrow(TestSetupError);
   });
 });

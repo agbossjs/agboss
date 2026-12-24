@@ -41,7 +41,7 @@ import {
 /** The milliseconds of a time a record may not have: NaN when it has none. */
 const ms = (at: Date | undefined): number => at?.getTime() ?? Number.NaN;
 
-const test = testWith(QuorumExpiryApplication);
+const test = testWith(QuorumExpiryApplication, { storage: "listed" });
 const score = (value: number) => replyWith(RefundScoreDto, { score: value });
 const ORDER = { orderId: "7" };
 

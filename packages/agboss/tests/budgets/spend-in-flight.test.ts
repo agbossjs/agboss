@@ -21,7 +21,10 @@ import {
   SpendInFlightApplication,
 } from "./fixtures/spend-in-flight.workflow.js";
 
-const test = testWith(SpendInFlightApplication, { concurrency: TestConcurrency.Real });
+const test = testWith(SpendInFlightApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 
 let release = (): void => undefined;
 

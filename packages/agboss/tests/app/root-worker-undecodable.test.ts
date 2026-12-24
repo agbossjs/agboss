@@ -51,9 +51,7 @@ const foreign: PayloadCompressor = {
 const appOf = () =>
   testWith(
     compressingJobSearchApplication({ on: "memory", isSealed: false, compression: strict }),
-    {
-      instances: INSTANCES,
-    },
+    { storage: "listed", instances: INSTANCES },
   );
 
 describe("#1689: a payload past the limit is refused at the enqueue", () => {

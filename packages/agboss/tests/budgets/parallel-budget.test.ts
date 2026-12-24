@@ -45,6 +45,7 @@ import { LedgerState } from "../../src/finops/ledger-mark.js";
 
 /** The spender's answer completes first, the waiter's (stopped) second: one order on every run. */
 const SPENDER_FIRST = {
+  storage: "listed" as const,
   concurrency: TestConcurrency.inOrder([step(SpenderAgent), step(WaiterAgent)]),
 };
 
@@ -107,6 +108,7 @@ describe("AC1: a budget crossed in a launch aborts the in-flight siblings", () =
   );
 
   testWith(TasksBudgetApplication, {
+    storage: "listed",
     concurrency: TestConcurrency.inOrder([
       step(TaskWorkflow, { "task-workflow-start": { name: "spend" } }),
       step(TaskWorkflow, { "task-workflow-start": { name: "wait" } }),
@@ -129,6 +131,7 @@ describe("AC1: a budget crossed in a launch aborts the in-flight siblings", () =
   );
 
   testWith(TaskActionsBudgetApplication, {
+    storage: "listed",
     concurrency: TestConcurrency.inOrder([
       step(TaskAction, { task: { name: "spend" } }),
       step(TaskAction, { task: { name: "wait" } }),
@@ -218,7 +221,7 @@ describe("regressions", () => {
     },
   );
 
-  testWith(ParallelBudgetApplication, { concurrency: TestConcurrency.Real })(
+  testWith(ParallelBudgetApplication, { storage: "listed", concurrency: TestConcurrency.Real })(
     "a launch under its budget is unchanged: both branches finish, nothing aborted",
     async ({ app, mockModel }) => {
       mockModel(SpenderAgent).thenReturn(replyWith(NoteDto, { text: "a" }, { cost: usd(0.01) }));

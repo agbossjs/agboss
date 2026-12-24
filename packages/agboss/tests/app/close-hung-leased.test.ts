@@ -15,7 +15,7 @@ import { ChargeWorkflowStart } from "./fixtures/fenced-effect.workflow.js";
 import { StoreBoundApplication } from "./fixtures/store-bound.application.js";
 import { rejectionOf } from "./fixtures/fence-takeover.js";
 
-const test = testWith(StoreBoundApplication);
+const test = testWith(StoreBoundApplication, { storage: "listed" });
 
 afterEach(() => {
   processHoldPoints.releaseAll();

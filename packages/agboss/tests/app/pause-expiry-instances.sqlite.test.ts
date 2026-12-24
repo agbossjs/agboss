@@ -25,7 +25,7 @@ import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.work
 
 sqliteFilePerTest();
 
-const test = testWith(SqliteExpiryApplication, { instances: 3 });
+const test = testWith(SqliteExpiryApplication, { storage: "listed", instances: 3 });
 const THREAD = { threadId: "expiry-sqlite" };
 
 beforeEach(() => {

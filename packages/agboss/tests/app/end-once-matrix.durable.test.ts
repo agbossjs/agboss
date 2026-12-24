@@ -37,7 +37,7 @@ import {
   YieldOneWorkflowStart,
 } from "./fixtures/remote-child-yield.workflow.js";
 
-const test = testWith(EndOnceMatrixApplication, { instances: 2 });
+const test = testWith(EndOnceMatrixApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetYield();

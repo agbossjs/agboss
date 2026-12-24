@@ -108,7 +108,7 @@ describe("#500, #526: the fenced-effect store beside its lease store", () => {
 });
 
 describe("#500: the unlisted default beside SQLite leases", () => {
-  testWith(UnlistedFencedEffectStoreApplication)(
+  testWith(UnlistedFencedEffectStoreApplication, { storage: "listed" })(
     "is not an assembly error; the first call fails with IdempotencyError.StoreMismatch",
     async ({ app }) => {
       resetFencedEffect();

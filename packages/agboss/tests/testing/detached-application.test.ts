@@ -154,14 +154,14 @@ describe("the proofs replace every store an application lists", () => {
     expect(made).toContain("service");
   });
 
-  it("the declared application itself is not changed: a test of it runs on what it lists", async () => {
+  it("the declared application itself is not changed: a test that asks for what it lists runs on it", async () => {
     const file = join(dir, "own.sqlite");
     const application = applicationOf({ storage: sqliteAt(file) });
     await proofs.fuzzWorkflow(application, OrderWorkflow, 3);
     expect(existsSync(file)).toBe(false);
 
     const { TestEnvironment } = await import("../../src/testing/environment.js");
-    const { assembled } = await TestEnvironment.of(application);
+    const { assembled } = await TestEnvironment.of(application, { storage: "listed" });
 
     expect(assembled.storage?.database).toBeDefined();
   });

@@ -27,7 +27,7 @@ import { instance, rejectionOf } from "./fixtures/fence-takeover.js";
 import { causeOf } from "./fixtures/store-bound-helpers.js";
 
 sqliteFilePerTest();
-const two = testWith(SqliteFencedEffectApplication, { instances: 2 });
+const two = testWith(SqliteFencedEffectApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetFencedEffect();
