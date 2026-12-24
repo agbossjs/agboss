@@ -139,6 +139,8 @@ export interface FrameServices extends CallRecorders {
    * `when(…)` script binds a model call to (#262). Absent in a tool call's frame.
    */
   readonly input?: () => Readonly<Record<string, unknown>>;
+  /** What a tool call or an undo was given (#1763): it has no `input`, and its log entries may quote it. */
+  readonly held?: () => unknown;
   /** Where a child execution the step launched is recorded when it ends (#263). */
   readonly recordChild?: (record: EndedChildRecord) => void;
   /**

@@ -1,5 +1,6 @@
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { GraphDeps } from "../graph/deps.js";
+import { treeRulesOf, type TreeRules } from "../pii/tree-rules.js";
 import { hiddenLaterOr, NOT_HIDDEN } from "../pii/hidden-on-failure.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../pii/observability-mask.js";
 
@@ -62,6 +63,9 @@ export function treeDepsOf(deps: TreeDeps): readonly TreeDeps[] {
   visit(deps);
   return [...seen];
 }
+
+/** What hides the `sensitive` fields of the tree below `root` in its spans and its log entries (#1763). */
+export const rulesOfTree = (root: TreeDeps): TreeRules => treeRulesOf(() => treeDepsOf(root));
 
 /** Every workflow's mask of the tree below `deps`, each once; no policies: still no file bytes (#899 §0). */
 const treeMasksOf = (deps: TreeDeps): readonly ObservabilityMask[] =>

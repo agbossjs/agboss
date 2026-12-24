@@ -145,6 +145,7 @@ function historyRecordOf(
     feedback: [],
     anomalies: [],
   };
+  rememberQuoted(end.error, hide);
   // its calls that left the system are added to it later (`maskedRecordOf`)
   rememberQuoted(record, hide);
   return record;

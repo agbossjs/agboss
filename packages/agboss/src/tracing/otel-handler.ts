@@ -10,6 +10,7 @@ import {
   usageOf,
 } from "./span-values.js";
 import { endSpan, settleSpan, type RunEnd } from "./span-end.js";
+import { knownIn } from "./span-known.js";
 import type { TraceOrigin } from "./trace-origin.js";
 import { linksOptionOf, onceOf, startContextOf } from "./otel-origin.js";
 import type { TraceContext } from "./types.js";
@@ -75,7 +76,8 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
   }
 
   private start(start: RunStart): void {
-    const parent = this.app.open.get(start.parentRunId ?? "")?.span;
+    const around = this.app.open.get(start.parentRunId ?? "");
+    const parent = around?.span;
     const origin = parent === undefined ? this.takeOrigin() : undefined;
     const { workflow, chain } = chainOf(start.metadata);
     const masks = this.app.masksOf(chain);
@@ -92,11 +94,13 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
       },
       parent === undefined ? startContextOf(origin) : trace.setSpan(context.active(), parent),
     );
-    const open: OpenSpan = { span, ready: Promise.resolve(), masks };
+    const known = knownIn(around, masks, start.input);
+    const open: OpenSpan = { span, ready: Promise.resolve(), masks, known };
     this.app.open.set(start.runId, open);
+    this.app.live.set(span.spanContext().spanId, open);
     const texts = startTexts(start, parent === undefined ? this.run : undefined);
     settleSpan(this.app, open, async () => {
-      span.setAttributes(await maskedAttributes(texts, masks));
+      span.setAttributes(await maskedAttributes(texts, masks, known));
     });
   }
 

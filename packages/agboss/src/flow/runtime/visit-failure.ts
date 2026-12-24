@@ -1,5 +1,5 @@
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
-import { errorRecordOf } from "../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../pii/known-records.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
 import { errorHandlerOf, type RuntimeNode } from "./graph-model.js";
@@ -31,7 +31,7 @@ export function caught(
   // goes on (#265, #471) — a fenced error behind the failure first, rethrown as it is
   const handedOver = handedOverOf(error, signal);
   if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Step, visit.frame);
-  const record = errorRecordOf(error);
+  const record = quotedErrorRecordOf(error);
   const handler = errorHandlerOf(node.exits, record);
   const usage = [...unrecordedSpendOf(error), ...reported.usage];
   if (handler === undefined) throw failureCarryingStep(visit, error, usage);

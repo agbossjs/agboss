@@ -161,6 +161,7 @@ export async function finishRun<TName extends string>(
     status: paused ? ExecutionStatus.Paused : ExecutionStatus.Finished,
     start: state.start,
     startInput: state.startInput,
+    contexts: state.contexts,
     path: pathOf(state, pending),
     budgetUsd: ctx.budgetUsd,
     cost: CostReport.fromUsage(usage),

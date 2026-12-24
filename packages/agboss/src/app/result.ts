@@ -8,6 +8,7 @@ import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { AGBossError } from "../core/errors.js";
 import { errorRecordOf } from "../core/error-record.js";
 import type { ComponentRecord } from "../flow/runtime/records.js";
+import { ownValuesHidden, shownEntriesOf, shownErrorOf } from "../pii/known-records.js";
 import { NO_OBSERVABILITY_MASK } from "../pii/observability-mask.js";
 import { maskedEntries, maskedTreeRecordOf, treeMasksFor, type TreeDeps } from "./record-masks.js";
 import { pendingPauseOf, type PendingPause, type WaitingPause } from "../pause/index.js";
@@ -86,11 +87,13 @@ export function runResultOf(
 
 /**
  * The result with its record masked (#120 AC7): the root's own fields by its workflow's
- * observability policies, each child's record by its own chain's (#1150).
+ * observability policies, each child's record by its own chain's (#1150). `given` is what the execution was started with:
+ * its input and its contexts, whose `sensitive` values its texts may quote (#1763).
  */
 export async function maskedRecordOf(
   result: ExecutionOutput,
   deps: TreeDeps | undefined,
+  given?: unknown,
 ): Promise<ExecutionOutput> {
   const { record } = result;
   if (record === undefined) return result;
@@ -98,9 +101,13 @@ export async function maskedRecordOf(
   if (deps === undefined)
     return { ...result, record: (await NO_OBSERVABILITY_MASK.value(record)) as typeof record };
   const masks = treeMasksFor(deps, result.executionId, record.children);
+  const { scope, outdatedValues, compensations, toolCalls, retrievals, steps } = record;
+  const { actionCalls, a2aCalls, lastError } = record;
+  // the `sensitive` values it holds; those of a child were hidden when its error came to this execution
+  const held = [given, result.output, scope, outdatedValues, actionCalls, a2aCalls, toolCalls];
+  const hide = ownValuesHidden(deps, held);
   // its own data as the history keeps it (#1763), `result.output` as the flow gave it: the sensitive fields of its DTOs
   // and of its A2A peers' contracts hidden; a child's were when it ended
-  const { scope, outdatedValues, actionCalls, a2aCalls } = record;
   const own = maskedOwnRecords(
     deps,
     {
@@ -108,14 +115,27 @@ export async function maskedRecordOf(
       outdatedValues,
       ...(actionCalls === undefined ? {} : { actionCalls }),
       ...(a2aCalls === undefined ? {} : { a2aCalls }),
+      toolCalls,
+      retrievals,
+      steps,
     },
     result.tenantId,
+    hide,
   );
+  const errors = {
+    compensations: shownEntriesOf(compensations, hide),
+    ...(lastError === undefined ? {} : { lastError: shownErrorOf(lastError, hide) }),
+  };
   // the mask keeps the record's shape: every string masked, nothing else changed; no policies,
   // still no file bytes (#899 §0)
   return {
     ...result,
-    record: await maskedTreeRecordOf({ ...record, ...own }, masks, result.executionId, "value"),
+    record: await maskedTreeRecordOf(
+      { ...record, ...own, ...errors },
+      masks,
+      result.executionId,
+      "value",
+    ),
   };
 }
 
@@ -141,9 +161,10 @@ type ReportingDeps = TreeDeps & Pick<AgentExecutionDeps<string>, "pause" | "log"
 export async function reportedResultOf(
   result: ExecutionOutput,
   deps: ReportingDeps,
+  given?: unknown,
 ): Promise<ExecutionOutput> {
   try {
-    return await maskedRecordOf(result, deps);
+    return await maskedRecordOf(result, deps, given);
   } catch (error) {
     partMissing(deps, result, "its record, which could not be masked", error);
     const { record, ...rest } = result;

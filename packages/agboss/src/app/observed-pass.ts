@@ -52,7 +52,7 @@ export function observedPass(
       const result = runResultOf(run, call.includeRecord === true, (name) =>
         nodeRecordIn(deps, name),
       );
-      return await reportedResultOf(result, deps);
+      return await reportedResultOf(result, deps, [run.startInput, run.contexts]);
     } catch (error) {
       // the framework cannot continue the tree safely (#1458): it is held, no step ran, nothing undone
       const holdReason = holdReasonOf(error);

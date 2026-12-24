@@ -10,7 +10,7 @@ import { maskedSensitiveValue } from "../../pii/sensitive-parts.js";
 import { hiddenOr, NOT_HIDDEN } from "../../pii/hidden-on-failure.js";
 import { recordDtosOf } from "../../pii/record-dtos.js";
 import { ownValuesHidden, shownEntriesOf, type HideOwn } from "../../pii/known-records.js";
-import type { RecordNamesDeps } from "../../pii/sensitive-names.js";
+import { toolDtoMapOf, type RecordNamesDeps } from "../../pii/sensitive-names.js";
 
 /**
  * The records a child that ended keeps of its own run (#263, #395, #1586): from its state and from what its
@@ -74,7 +74,7 @@ type Own = Partial<ReturnType<typeof ownRecordsOf>>;
  * The one mask of a record's own data, for a root's history record and for a child's ended record alike: the scope's
  * and outdated values' values and each action's `input` and `output` with the `sensitive` fields of `graph`'s DTOs and of
  * its A2A peers' contract DTOs (`recordDtosOf`, review-014 B2) through the stored field mask of `pii`; each A2A call by
- * the fields' names alone (`maskedA2ACallOf`, #1763). The scope's and the actions' values were checked against their DTOs,
+ * the fields' names alone (`maskedA2ACallOf`, #1763), a tool call's by its tools' own DTOs. The scope's and the actions' values were checked against their DTOs,
  * which keeps no undeclared field at any depth. Without a PII runtime every such field is its placeholder. Then `hideOwn`: a
  * value the execution holds in such a field is hidden wherever another text of its records quotes it.
  */
@@ -87,31 +87,33 @@ export function maskedOwnRecords<T extends Own>(
   const mask = storedFieldMask(deps.pii);
   const summaryScope = summaryScopeOf(deps, tenantId);
   const dtos = recordDtosOf(deps.graph);
-  const hide = (value: unknown): unknown =>
+  const hideIn = (classes: typeof dtos, value: unknown): unknown =>
     hiddenOr(
-      () => maskedSensitiveValue(dtos, value, mask, summaryScope),
+      () => maskedSensitiveValue(classes, value, mask, summaryScope),
       () => NOT_HIDDEN,
     );
+  const hide = (value: unknown): unknown => hideIn(dtos, value);
+  const toolDtos = toolDtoMapOf(deps.graph);
   const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),
   });
-  const fieldsOf = <V extends { readonly input: unknown; readonly output?: unknown }>(
-    call: V,
-  ): V => ({
-    ...call,
-    input: hide(call.input),
-    ...("output" in call ? { output: hide(call.output) } : {}),
-  });
+  const fieldsOf =
+    (classes: typeof dtos) =>
+    <V extends { readonly input: unknown; readonly output?: unknown }>(call: V): V => ({
+      ...call,
+      input: hideIn(classes, call.input),
+      ...("output" in call ? { output: hideIn(classes, call.output) } : {}),
+    });
   const { scope, outdatedValues, actionCalls, a2aCalls, toolCalls, retrievals, steps } = own;
   const shown = <V extends object>(entries: readonly V[]): V[] => shownEntriesOf(entries, hideOwn);
   return {
     ...own,
     ...(scope && { scope: shown(scope.map(valueOf)) }),
     ...(outdatedValues && { outdatedValues: shown(outdatedValues.map(valueOf)) }),
-    ...(actionCalls && { actionCalls: shown(actionCalls.map(fieldsOf)) }),
+    ...(actionCalls && { actionCalls: shown(actionCalls.map(fieldsOf(dtos))) }),
     ...(a2aCalls && { a2aCalls: shown(a2aCalls.map(maskedA2ACallOf(deps, tenantId))) }),
-    ...(toolCalls && { toolCalls: shown(toolCalls) }),
+    ...(toolCalls && { toolCalls: shown(toolCalls.map(fieldsOf(toolDtos))) }),
     ...(retrievals && { retrievals: shown(retrievals) }),
     ...(steps && { steps: shown(steps) }),
   };

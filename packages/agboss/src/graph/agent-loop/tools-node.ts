@@ -182,13 +182,21 @@ function runTask(
     agentStreamOf(config)?.toolCall(task.tool, task.turn ?? 1);
     const startedAt = runCtx.clock.now();
     const mesh = toolMeshCallOf(tool, deps.budgets, startedAt); // its remote calls' (#398)
+    // what the tool is given, its tokens read back: its log entries may quote it (#1763)
+    let held: unknown = task.args;
     const guarded = await inToolCallFrame(
       task.callId,
-      { reportUsage, reportRetrieval: found.report, meshCall: mesh.services },
+      {
+        ...{ reportUsage, reportRetrieval: found.report, meshCall: mesh.services },
+        held: () => held,
+      },
       () =>
-        guardedCall(deps, tool, task, (args) =>
-          readingAgent(deps, task, () => offloadedOutput(deps, callOf(tool, task, context, args))),
-        ),
+        guardedCall(deps, tool, task, (args) => {
+          held = args;
+          return readingAgent(deps, task, () =>
+            offloadedOutput(deps, callOf(tool, task, context, args)),
+          );
+        }),
       call.signal,
     ).finally(call.release);
     const ended = await withFiles(deps, tool, task, guarded);

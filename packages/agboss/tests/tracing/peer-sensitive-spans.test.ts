@@ -36,10 +36,10 @@ import { days, hours, seconds, usd } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { placedSecretOf } from "../pii/support/placed-secret.js";
 import { asFixture } from "../helpers/as-fixture.js";
-import { spanFieldsOf } from "../../src/pii/span-fields.js";
-import { AppTrace } from "../../src/tracing/app-trace.js";
+import { treeRulesOf } from "../../src/pii/tree-rules.js";
+import { AppTrace, MASK_FAILED } from "../../src/tracing/app-trace.js";
 import { OtelCallbackHandler } from "../../src/tracing/otel-handler.js";
-import type { TraceContext } from "../../src/tracing/types.js";
+import type { TraceContext, TraceMask } from "../../src/tracing/types.js";
 import { call } from "./callbacks.js";
 import { execute, onStart } from "../helpers/flow.js";
 import { sqliteTestStorage } from "../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
@@ -214,13 +214,16 @@ beforeEach(() => {
 });
 
 /** A handler of LangChain's callbacks whose spans are masked by the fields of the peer's request. */
-function handlerOf(dtos: readonly DtoClass[] = [ChargeAskDto]) {
+function handlerOf(
+  dtos: readonly DtoClass[] = [ChargeAskDto],
+  traceData: TraceMask["traceData"] = (data) => Promise.resolve(data),
+) {
   const app = new AppTrace(
     new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
   );
   const graph = { nodes: new Map(), dtos: new Map(dtos.map((dto) => [dto.name, dto])) };
-  const hidden = spanFieldsOf({ graph });
-  app.join("w", { traceData: (data) => Promise.resolve(data), ...(hidden && { hidden }) });
+  const rules = treeRulesOf(() => [{ graph }]);
+  app.join("w", { traceData, rules });
   const run = asFixture<TraceContext>({ bundle: "w", threadId: "t", tenantId: "default" });
   return { app, handler: new OtelCallbackHandler(app, app.provider.getTracer("test"), run) };
 }
@@ -282,24 +285,74 @@ describe("#1763: an A2A peer's sensitive fields in what leaves the run", () => {
     expect(leaking()).toEqual([]);
   });
 
+  const refused = new Error(`refused ${CARD}`);
   it.each([
-    ["an error of a chain", "Chain", new Error(`refused ${CARD}`)],
-    ["an error of a tool", "Tool", new Error(`refused ${CARD}`)],
-    ["an error of a retriever", "Retriever", new Error(`refused ${CARD}`)],
-    ["an error made of another", "Chain", new Error("failed", { cause: new Error(CARD) })],
-    ["errors together", "Chain", new AggregateError([new Error(CARD)], `both ${CARD}`)],
-    ["a thrown object", "Chain", { reason: `refused ${CARD}` }],
-    ["a thrown text", "Chain", `refused ${CARD}`],
-  ])("are in no exception of a run LangChain reports: %s", async (_, kind, thrown) => {
+    ["an error of a chain", "Chain", refused, "refused <card-number>"],
+    ["an error of a tool", "Tool", refused, "refused <card-number>"],
+    ["an error of a retriever", "Retriever", refused, "refused <card-number>"],
+    [
+      "an error made of another",
+      "Chain",
+      new Error(`failed: ${refused.message}`, { cause: refused }),
+      "failed: refused <card-number>",
+    ],
+    [
+      "errors together",
+      "Chain",
+      new AggregateError([refused], `both ${CARD}`),
+      "both <card-number>",
+    ],
+    ["a thrown object", "Chain", { reason: refused.message }, '{"reason":"refused <card-number>"}'],
+    ["a thrown text", "Chain", refused.message, "refused <card-number>"],
+  ])("a value the run was given is hidden in %s, the rest of its text stays", async (...one) => {
+    const [, kind, thrown, message] = one;
     const { app, handler } = handlerOf();
+    const given = { cardNumber: CARD };
 
-    call(handler, `handle${kind}Start`, {}, "a request", "run-1");
+    call(
+      handler,
+      `handle${kind}Start`,
+      {},
+      kind === "Chain" ? given : JSON.stringify(given),
+      "run-1",
+    );
     call(handler, `handle${kind}Error`, thrown, "run-1");
     await app.leave();
 
-    expect(exported()).toHaveLength(1);
-    expect(exported()[0]?.text).toContain("exception.message");
+    expect(exporter.getFinishedSpans()[0]?.status.message).toBe(message);
     expect(leaking()).toEqual([]);
+  });
+
+  it.each([
+    ["the run around it", "run-1", "run-2"],
+    ["a run inside it, whose error it throws on in its own", "run-2", "run-1"],
+  ])("a value given to %s is hidden too", async (_, holder, thrower) => {
+    const { app, handler } = handlerOf();
+    const givenTo = (run: string) => (run === holder ? { cardNumber: CARD } : { note: "x" });
+    const outer = thrower === "run-1" ? new Error(`failed: ${CARD}`, { cause: refused }) : refused;
+
+    call(handler, "handleChainStart", {}, givenTo("run-1"), "run-1");
+    call(handler, "handleChainStart", {}, givenTo("run-2"), "run-2", "run-1");
+    call(handler, "handleChainError", refused, "run-2");
+    call(handler, "handleChainError", outer, "run-1");
+    await app.leave();
+
+    const messages = exporter.getFinishedSpans().map(({ status }) => status.message);
+    expect(messages).toHaveLength(2);
+    expect(messages.every((message) => message?.includes("<card-number>"))).toBe(true);
+    expect(leaking()).toEqual([]);
+  });
+
+  it("an error in a run's output is told with the values the run holds hidden", async () => {
+    const { app, handler } = handlerOf();
+    const lastError = { name: "Error", code: "Error", message: `refused ${CARD}` };
+
+    call(handler, "handleChainStart", {}, { note: "x" }, "run-1");
+    call(handler, "handleChainEnd", { scope: [{ cardNumber: CARD }], lastError }, "run-1");
+    await app.leave();
+
+    expect(leaking()).toEqual([]);
+    expect(exported()[0]?.text).toContain("refused <card-number>");
   });
 
   it("are in no exception when the run's input holds them below a field shown as its summary", async () => {
@@ -313,19 +366,57 @@ describe("#1763: an A2A peer's sensitive fields in what leaves the run", () => {
     expect(leaking()).toEqual([]);
   });
 
-  it("an error is told by its class and its code", async () => {
-    const { app, handler } = handlerOf();
-    const refused = Object.assign(new TypeError(`refused ${CARD}`), { code: "card-refused" });
+  class CardRefused extends Error {
+    static readonly code = "card.refused";
+    override readonly name = `Refused ${CARD}`;
+    readonly code = `refused-${CARD}`;
+  }
+  const failing = () => Promise.reject(new Error("the detector is down"));
+  it.each([
+    ["the mask fails", failing, new CardRefused("refused"), "CardRefused (card.refused)"],
+    [
+      "the mask gives up in time",
+      () => Promise.resolve(MASK_FAILED),
+      new CardRefused("refused"),
+      "CardRefused (card.refused)",
+    ],
+    ["its class has no code", failing, new TypeError("refused"), "TypeError"],
+    ["it is no error", failing, "refused", "a thrown value that is no Error"],
+  ])("where %s an error is told by its class and its class's code", async (...one) => {
+    const [, traceData, thrown, message] = one;
+    const { app, handler } = handlerOf([ChargeAskDto], traceData);
 
     call(handler, "handleChainStart", {}, {}, "run-1");
-    call(handler, "handleChainError", refused, "run-1");
+    call(handler, "handleChainError", thrown, "run-1");
     await app.leave();
 
     const [span] = exporter.getFinishedSpans();
-    expect(span?.status.message).toBe("TypeError (card-refused)");
+    expect(span?.status.message).toBe(message);
+    expect(span?.events[0]?.attributes?.["exception.message"]).toBe(message);
+    expect(leaking()).toEqual([]);
+  });
+
+  it("an error's text that names the field is hidden whole: its class and code are told", async () => {
+    const { app, handler } = handlerOf();
+
+    call(handler, "handleChainStart", {}, {}, "run-1");
+    call(handler, "handleChainError", new CardRefused("card number 12 refused"), "run-1");
+    await app.leave();
+
+    expect(exporter.getFinishedSpans()[0]?.status.message).toBe("CardRefused (card.refused)");
+  });
+
+  it("a name given to an error at run time is hidden like its text", async () => {
+    const { app, handler } = handlerOf();
+
+    call(handler, "handleChainStart", {}, { cardNumber: CARD }, "run-1");
+    call(handler, "handleChainError", new CardRefused("refused"), "run-1");
+    await app.leave();
+
+    const [span] = exporter.getFinishedSpans();
     expect(span?.events[0]?.attributes).toEqual({
-      "exception.type": "TypeError",
-      "exception.message": "TypeError (card-refused)",
+      "exception.type": "Refused <card-number>",
+      "exception.message": "refused",
     });
   });
 

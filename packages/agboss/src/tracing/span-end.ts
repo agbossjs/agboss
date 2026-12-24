@@ -1,11 +1,16 @@
 import { SpanStatusCode } from "@opentelemetry/api";
-import type { AppTrace, OpenSpan } from "./app-trace.js";
+import type { Class } from "../components/injection.js";
+import { codeOfErrorClass } from "../core/error-record.js";
+import { MASK_FAILED, type AppTrace, type OpenSpan } from "./app-trace.js";
+import { NOT_HIDDEN } from "../pii/hidden-on-failure.js";
+import { HIDDEN_TEXT } from "../pii/text-reading.js";
+import { errorValuesHidden, heldHidden, rememberEnded } from "./span-known.js";
 import { maskedAttributes, textOf } from "./span-values.js";
 
 /**
- * How every span of the framework ends: the one way for a run LangChain reports and for a call that is none. An error's
- * text may quote anything its run or a child's held, so in an application with a `sensitive` field anywhere a span shows an
- * error's class and code only (#1763); the history keeps its masked text.
+ * How every span of the framework ends: the one way for a run LangChain reports and for a call that is none. An error is
+ * told by its masked text, as the history keeps it (#1763): the `sensitive` values its run, the runs around it and the
+ * children it came from held are hidden, then the policies applied. Where that could not be done, by its class and code.
  */
 
 /** How a run ended: its output, or its error; the numbers a model call reports. */
@@ -18,32 +23,51 @@ export interface RunEnd {
 /** What a thrown value that is no error is told by. */
 const NO_ERROR = "a thrown value that is no Error";
 
-/** An error by its class and its code, without its text. */
+/** An error's class: its `name` may be set at run time, as its text is. */
+const classOf = (error: Error): string => error.constructor.name;
+
+/** An error by its class and the code its class declares: a `code` set at run time may hold anything. */
 function classAndCodeOf(error: unknown): string {
   if (!(error instanceof Error)) return NO_ERROR;
-  const { code } = error as { code?: unknown };
-  return typeof code === "string" ? `${error.name} (${code})` : error.name;
+  const code = codeOfErrorClass(error.constructor as Class);
+  const name = classOf(error);
+  return code === undefined || code === name ? name : `${name} (${code})`;
 }
 
 const textOfError = (error: unknown): string =>
   error instanceof Error ? error.message : textOf(error);
 
+/** What a text is that says nothing: its mask failed or ran out of time, or it names a sensitive field, so it is hidden whole. */
+const EMPTY_TEXTS: readonly unknown[] = [MASK_FAILED, NOT_HIDDEN, HIDDEN_TEXT];
+const isEmpty = (shown: unknown): boolean => EMPTY_TEXTS.includes(shown);
+
 /** Sets what a run ended with on its span — its texts masked like every other — before it ends. */
-async function recordEnd(app: AppTrace, { span, masks }: OpenSpan, end: RunEnd): Promise<void> {
+async function recordEnd({ span, masks, known }: OpenSpan, end: RunEnd): Promise<void> {
   if (end.numbers !== undefined) span.setAttributes(end.numbers);
-  if (end.output !== undefined)
-    span.setAttributes(await maskedAttributes({ "output.value": textOf(end.output) }, masks));
-  const { error } = end;
+  const { error, output } = end;
+  if (output !== undefined) {
+    const own = heldHidden(masks, output);
+    const texts = { "output.value": textOf(output) };
+    span.setAttributes(await maskedAttributes(texts, masks, (value) => known(own(value))));
+  }
   if (error === undefined) return;
+  const quoted = errorValuesHidden(error);
   const shown = await maskedAttributes(
     {
       "exception.type": error instanceof Error ? error.name : "Error",
-      "exception.message": app.hasSensitiveField ? classAndCodeOf(error) : textOfError(error),
+      "exception.message": textOfError(error),
     },
     masks,
+    (value) => known(quoted(value)),
   );
-  span.addEvent("exception", shown);
-  span.setStatus({ code: SpanStatusCode.ERROR, message: String(shown["exception.message"]) });
+  const type = shown["exception.type"];
+  const text = shown["exception.message"];
+  const message = isEmpty(text) ? classAndCodeOf(error) : String(text);
+  span.addEvent("exception", {
+    "exception.type": isEmpty(type) && error instanceof Error ? classOf(error) : String(type),
+    "exception.message": message,
+  });
+  span.setStatus({ code: SpanStatusCode.ERROR, message });
 }
 
 /** Runs `work` after what the span waits for, never rejecting; its end waits for it too. */
@@ -54,7 +78,10 @@ export function settleSpan(app: AppTrace, open: OpenSpan, work: () => Promise<vo
 
 /** Ends the span once everything before it is set. */
 export function endSpan(app: AppTrace, open: OpenSpan, end: RunEnd): void {
-  settleSpan(app, open, () => recordEnd(app, open, end));
+  app.live.delete(open.span.spanContext().spanId);
+  // now, not when its texts are masked: the span around it may end with the same error first
+  rememberEnded(end.error, open.known);
+  settleSpan(app, open, () => recordEnd(open, end));
   settleSpan(app, open, () => {
     open.span.end();
     return Promise.resolve();

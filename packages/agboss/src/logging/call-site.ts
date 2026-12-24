@@ -1,4 +1,9 @@
-import { currentFrame, rootFactsOf, type Frame } from "../flow/context/frame.js";
+import {
+  currentFrame,
+  executionsFromRootOf,
+  rootFactsOf,
+  type Frame,
+} from "../flow/context/frame.js";
 import type { FrameTrace } from "../flow/context/frame-trace.js";
 import type { ApplicationContext } from "../flow/context/application-context.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
@@ -7,6 +12,9 @@ import type { LogPlace } from "../infrastructure/logger.js";
 import { BuildStatus, type StartedBuild } from "../manifest/build-status.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import { PiiPolicySet } from "../pii/policy-set.js";
+import type { HideOwn } from "../pii/known-records.js";
+import type { TreeRules } from "../pii/tree-rules.js";
+import type { LogHides } from "./log-payload.js";
 import { sensitiveValuesOf } from "../pii/sensitive-values.js";
 import { otelSeam } from "./otel-logs.js";
 
@@ -25,6 +33,8 @@ export interface CallSiteParts {
   /** The mask outside any step: the union of every policy of the application and its workflows (fail closed). */
   readonly mask: ObservabilityMask;
   readonly contexts: RuntimeContexts;
+  /** What hides the `sensitive` fields of a workflow's tree (#1763). */
+  readonly rulesOf?: ((workflow: string) => TreeRules | undefined) | undefined;
   /** The root the sensitive values' tokens are made under. */
   readonly fieldKey: string;
 }
@@ -36,6 +46,8 @@ export interface CallSite {
   readonly mask: ObservabilityMask;
   /** The step's `sensitive` context values, masked wherever they appear. */
   readonly sensitive: PiiPolicySet | undefined;
+  /** What hides the `sensitive` fields of the step's workflows by name, and the values the step was given (#1763). */
+  readonly hides: LogHides | undefined;
 }
 
 /** The step's place, from its frame. */
@@ -113,6 +125,28 @@ function sensitiveSetOf(parts: CallSiteParts, frame: Frame | undefined): PiiPoli
   return new PiiPolicySet([], parts.fieldKey).withValues(values);
 }
 
+const through =
+  (hides: readonly HideOwn[]): HideOwn =>
+  (value) =>
+    hides.reduce<unknown>((shown, hide) => hide(shown), value);
+
+/** What hides the `sensitive` fields of the workflows from the frame's root down to its own, and what its step was given. */
+function hidesOf({ rulesOf }: CallSiteParts, frame: Frame | undefined): LogHides | undefined {
+  if (frame === undefined || rulesOf === undefined) return undefined;
+  const { services, execution } = frame;
+  const names = new Set(executionsFromRootOf(execution).map(({ workflow }) => workflow.name));
+  const rules = [...names].flatMap((name) => rulesOf(name) ?? []);
+  return {
+    named: through(rules.map(({ named }) => named)),
+    // read when an entry is hidden: an input that cannot be read fails the entry, never the step's call
+    known: () => {
+      const { tenant, values } = execution;
+      const given = [services.input?.(), services.held?.(), tenant, values];
+      return through(rules.map(({ known }) => known(given)));
+    },
+  };
+}
+
 /** Where and when a log call is made now. */
 export function callSiteOf(parts: CallSiteParts): CallSite {
   const frame = openFrame();
@@ -121,5 +155,6 @@ export function callSiteOf(parts: CallSiteParts): CallSite {
     place: framePlaceOf(frame),
     mask: frame?.execution.observability ?? parts.mask,
     sensitive: sensitiveSetOf(parts, frame),
+    hides: hidesOf(parts, frame),
   };
 }

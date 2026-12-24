@@ -58,6 +58,8 @@ import { ownNoticesOf } from "./own-notices.js";
 import { startedOwn } from "./own-start.js";
 import { historyKeeperOf, type ExecutionHistoryKeeper } from "./execution-history.js";
 import { piiFor } from "./pii-parts.js";
+import { rulesOfTree } from "./record-masks.js";
+import type { TreeRules } from "../pii/tree-rules.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
@@ -84,6 +86,8 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   /** The application's log (its `Logger`, stamped by its clock). */
   readonly log: FrameworkLog;
   readonly evaluation: EvalDeps;
+  /** What hides the `sensitive` fields of the workflow's tree in what is told outside its records (#1763). */
+  readonly treeRules: TreeRules;
   /** Startup warnings, e.g. a config changed without a version bump. */
   readonly warnings: readonly string[];
   /**
@@ -266,7 +270,10 @@ export async function createWorkflowDeps(
   const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts));
   throwIfViolated(redactorValuesViolations(bundle, config, contexts));
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
-  const tracing = await tracingFor(options, { bundle, pii, contexts }, config.name, parts);
+  const chained = withChainedChildren(parts, pii); // #1150
+  const { childDepsOf } = chained;
+  const treeRules = rulesOfTree({ config, graph: bundle.graph, contexts, pii, childDepsOf });
+  const tracing = await tracingFor(options, { pii, rules: treeRules }, config.name, parts);
   const { components, budgets } = await componentsAndBudgetsOf(bundle, services, parts);
   const own = ownNoticesOf(parts.notices);
   const deps = {
@@ -287,11 +294,12 @@ export async function createWorkflowDeps(
     turns,
     evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway, pricing),
     tracing,
+    treeRules,
     contexts,
     ...runPartsOf(parts.infrastructure),
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
     ...observedBy(parts.observer, parts.infrastructure, pii.observability),
-    ...treeDepsOf(parts.infrastructure, withChainedChildren(parts, pii)), // #1150
+    ...treeDepsOf(parts.infrastructure, chained),
     ...historyKeeperOf(historySourcesOf(parts, bundle), { clock, contexts, pii, answers: turns }),
     close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, tracing),
   };

@@ -1,5 +1,6 @@
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
-import { errorRecordOf, RecordedError, type ErrorRecord } from "../../../core/error-record.js";
+import { RecordedError, type ErrorRecord } from "../../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import { valueWrite, type FlowEdge } from "../../analyse/flow-graph.js";
 import {
   compensationsOfFailedJoin,
@@ -200,7 +201,7 @@ export async function failedQuorum(
     readonly records: readonly BranchOutcomeRecord[];
   },
 ): Promise<ExecutionStateUpdate> {
-  const record = errorRecordOf(error);
+  const record = quotedErrorRecordOf(error);
   await noticeJoinFailed(launchPausesOf(site.deps.pauses, site.state, site.config), {
     ticket: site.ticket,
     records: site.records,

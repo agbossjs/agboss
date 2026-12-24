@@ -2,6 +2,7 @@ import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import type { TracerProvider } from "@opentelemetry/api";
 import type { SpanEmitter } from "./internal-spans.js";
 import type { TraceOrigin } from "./trace-origin.js";
+import type { TreeRules } from "../pii/tree-rules.js";
 
 /** What a trace is about: the workflow, the conversation thread, the run and its tenant (#261). */
 export interface TraceContext {
@@ -69,6 +70,6 @@ export interface ExecutionTracing {
 /** What every exported span's input, output and metadata go through (the PII policies, #120 AC7). */
 export interface TraceMask {
   traceData(data: unknown): Promise<unknown>;
-  /** `text` with the workflow's `sensitive` fields hidden by name (#1763), before `traceData`; none declared, none here. */
-  readonly hidden?: (text: string) => string;
+  /** What hides the `sensitive` fields of the workflow's tree (#1763), before `traceData`. */
+  readonly rules?: TreeRules;
 }

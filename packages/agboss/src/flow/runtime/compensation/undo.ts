@@ -4,7 +4,12 @@ import { inComponent } from "../../../app/effect-guard.js";
 import { handedOverOf, handedOverReason, recordedHandOver } from "../../../app/handed-over.js";
 import { assertUndoing, enteredUndo } from "./undo-lease.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
-import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
+import type { ErrorRecord } from "../../../core/error-record.js";
+import {
+  ownValuesHidden,
+  quotedErrorRecordOf,
+  rememberQuoted,
+} from "../../../pii/known-records.js";
 import type { ExecutionObserverManager } from "../../../core/observer-manager.js";
 import type { Class } from "../../../components/injection.js";
 import type { UsageRecord } from "../../../finops/usage.js";
@@ -190,7 +195,10 @@ async function ranUndo(
     if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Compensation);
     // a hold (#1763): the entry stays open, its undo runs once the hold is lifted
     if (holdErrorOf(thrown) !== undefined) throw thrown;
-    error = errorRecordOf(thrown);
+    // what it undoes is at hand here only (#1763): neither its record nor a log line quotes a `sensitive` value of it
+    const { tenant, values } = site.execution;
+    rememberQuoted(thrown, ownValuesHidden(site, [entry.input, tenant, values]));
+    error = quotedErrorRecordOf(thrown);
   }
   const status = error === undefined ? CompensationStatus.Compensated : CompensationStatus.Failed;
   const ended = { compensated, reason, status, ...(error === undefined ? {} : { error }) };
@@ -210,6 +218,7 @@ export async function undone(entry: CompensationEntry, site: UndoSite): Promise<
   const frame: FrameSpec = {
     ...frameOf(site, entry, cleanUp.signal),
     services: {
+      held: () => entry.input,
       reportUsage: (record: UsageRecord): void => {
         usage.push({ ...record, caller: `action:${entry.compensator}` });
       },

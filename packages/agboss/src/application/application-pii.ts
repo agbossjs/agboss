@@ -11,6 +11,7 @@ import { recordDtosOf } from "../pii/record-dtos.js";
 import { toolDtosOf } from "../pii/sensitive-names.js";
 import { policiesTokenizing, tokenizeFieldsOf } from "../pii/tokenize-use.js";
 import type { DtoClass } from "../dto/types.js";
+import type { TreeRules } from "../pii/tree-rules.js";
 import { newPiiKey } from "../pii/tokens.js";
 import type { AssembledApplication } from "./assemble.js";
 import { variableOfSecretRef } from "../environments/secret.js";
@@ -112,7 +113,12 @@ const noDetection = (): ModelDetection => () =>
  */
 export interface ApplicationPiiMask extends ObservabilityMask {
   /** The union grows by a built workflow's observability policies. */
-  readonly withWorkflow: (pii: Pick<PiiRuntime, "observed"> | undefined) => void;
+  readonly withWorkflow: (
+    pii: Pick<PiiRuntime, "observed"> | undefined,
+    tree?: { readonly name: string; readonly rules: TreeRules },
+  ) => void;
+  /** What hides the `sensitive` fields of the tree of the built workflow `name` (#1763); none for a name it does not know. */
+  readonly rulesOf: (name: string) => TreeRules | undefined;
 }
 
 /** One set of every policy of `sets`, each once (by name), on the first set's field key. */
@@ -163,6 +169,7 @@ export function applicationPiiMaskOf(
     ...(parts.clock === undefined ? {} : { clock: parts.clock }),
   });
   const sets: PiiPolicySet[] = [own.observed];
+  const rules = new Map<string, TreeRules>();
   let mask = own.observability;
   return {
     value: (data) => mask.value(data),
@@ -176,7 +183,9 @@ export function applicationPiiMaskOf(
     },
     valueNow: (data) => (mask.valueNow === undefined ? data : mask.valueNow(data)),
     traceData: (data) => mask.traceData(data),
-    withWorkflow: (workflow) => {
+    rulesOf: (name) => rules.get(name),
+    withWorkflow: (workflow, tree) => {
+      if (tree !== undefined) rules.set(tree.name, tree.rules);
       if (workflow === undefined) return;
       // its observability set: never less for a workflow's excludes (#1150)
       sets.push(workflow.observed);

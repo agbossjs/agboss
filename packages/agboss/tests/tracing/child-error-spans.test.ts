@@ -25,9 +25,7 @@ import {
   WorkflowStart,
 } from "../../src/index.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
-import { HIDDEN_ERROR_TEXT } from "../../src/pii/sensitive-names.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
-import { ERROR_RECORDS_MASK } from "../../src/tracing/error-records.js";
 import { days, hours, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import {
@@ -336,28 +334,4 @@ describe("#1763: a child's error in the spans of parents with no sensitive field
     }
     expectNoCard("asked-workflow");
   });
-});
-
-describe("#1763: the errors a run's state keeps, in a span's texts", () => {
-  const record = { name: "E", code: "e", message: `refused ${CARD}`, details: { said: CARD } };
-  const shown = { ...record, message: HIDDEN_ERROR_TEXT, details: HIDDEN_ERROR_TEXT };
-
-  it.each([
-    ["a record with its cause", { ...record, cause: record }, { ...shown, cause: shown }],
-    ["records in a list", { steps: [{ error: record }] }, { steps: [{ error: shown }] }],
-    [
-      "one in a JSON text",
-      { kept: JSON.stringify({ error: record }) },
-      { kept: JSON.stringify({ error: shown }) },
-    ],
-  ])("%s: hidden, its class and code kept", (_, value, expected) => {
-    expect(JSON.parse(ERROR_RECORDS_MASK.hidden?.(JSON.stringify(value)) ?? "")).toEqual(expected);
-  });
-
-  it.each(['{"message":"hello","code":7}', '{"code":"a"}', "a message", '{"message":'])(
-    "%j is no error's record: as it is",
-    (text) => {
-      expect(ERROR_RECORDS_MASK.hidden?.(text)).toBe(text);
-    },
-  );
 });

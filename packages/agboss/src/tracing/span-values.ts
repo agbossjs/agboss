@@ -1,16 +1,24 @@
 import { summarisedForObservers } from "../dto/summary.js";
 import type { AttributeValue } from "@opentelemetry/api";
 import { MASK_FAILED } from "./app-trace.js";
+import type { HideOwn } from "../pii/known-records.js";
 import type { TraceMask } from "./types.js";
 import { chainNamesOf } from "./workflow-chain.js";
 
 /** What a span carries beyond what its start names: texts (and lists of texts) a run produced. */
 export type SpanTexts = Readonly<Record<string, string | readonly string[]>>;
 
-async function maskedText(text: string, masks: readonly TraceMask[]): Promise<string> {
+async function maskedText(
+  text: string,
+  masks: readonly TraceMask[],
+  known: HideOwn,
+): Promise<string> {
   try {
-    // the sensitive fields first (#1763): the policies' masks read what is left, and may rewrite a field's name
-    let shown: unknown = masks.reduce((left, mask) => mask.hidden?.(left) ?? left, text);
+    // the sensitive fields first (#1763), then the values the run holds: the policies' masks read what is left, and may
+    // rewrite a field's name
+    let shown: unknown = known(
+      masks.reduce<unknown>((left, { rules }) => rules?.named(left) ?? left, text),
+    );
     for (const mask of masks) shown = await mask.traceData(shown);
     return typeof shown === "string" ? shown : MASK_FAILED;
   } catch {
@@ -22,23 +30,26 @@ async function maskedText(text: string, masks: readonly TraceMask[]): Promise<st
 async function maskedValue(
   value: string | readonly string[],
   masks: readonly TraceMask[],
+  known: HideOwn,
 ): Promise<string | string[]> {
-  if (typeof value === "string") return maskedText(value, masks);
+  if (typeof value === "string") return maskedText(value, masks, known);
   const shown: string[] = [];
-  for (const item of value) shown.push(await maskedText(item, masks));
+  for (const item of value) shown.push(await maskedText(item, masks, known));
   return shown;
 }
 
 /**
  * `values` with every text masked — the only way a run's value gets onto a span: a mask that throws
- * or answers with anything but text leaves `MASK_FAILED`, never the value.
+ * or answers with anything but text leaves `MASK_FAILED`, never the value. `known` hides the `sensitive` values its run holds.
  */
 export async function maskedAttributes(
   values: SpanTexts,
   masks: readonly TraceMask[],
+  known: HideOwn,
 ): Promise<Record<string, AttributeValue>> {
   const shown: Record<string, AttributeValue> = {};
-  for (const [key, value] of Object.entries(values)) shown[key] = await maskedValue(value, masks);
+  for (const [key, value] of Object.entries(values))
+    shown[key] = await maskedValue(value, masks, known);
   return shown;
 }
 

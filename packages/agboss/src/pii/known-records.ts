@@ -1,4 +1,4 @@
-import type { ErrorRecord } from "../core/error-record.js";
+import { errorRecordOf, type ErrorRecord } from "../core/error-record.js";
 import { storedFieldMask } from "./final-output-mask.js";
 import { hiddenOr, NOT_HIDDEN } from "./hidden-on-failure.js";
 import { knownValuesOf, type HideKnown } from "./known-values.js";
@@ -39,9 +39,11 @@ const shownDetailsOf = (
   return typeof shown === "object" ? { details: shown as NonNullable<ErrorRecord["details"]> } : {};
 };
 
-/** An error's record with its text and its details, and its causes', through `hide`; its class and code stay. */
+/** An error's record with its name, its text and its details, and its causes', through `hide`; its class's code stays. */
 export const shownErrorOf = ({ details, ...error }: ErrorRecord, hide: HideOwn): ErrorRecord => ({
   ...error,
+  // an error may be given a name at run time, as it is given its text
+  name: String(hide(error.name)),
   message: String(hide(error.message)),
   ...shownDetailsOf(details, hide),
   ...(error.cause === undefined ? {} : { cause: shownErrorOf(error.cause, hide) }),
@@ -65,29 +67,46 @@ export const shownEntriesOf = <T extends object>(entries: readonly T[], hide: Hi
     };
   });
 
-/** What an error may quote, by the error: the executions that threw it on, in this process. */
-const quotedBy = new WeakMap<object, HideOwn>();
-
-/** Remembers that `error` left an execution whose values `hide` hides: a parent has none of them. */
-export function rememberQuoted(error: unknown, hide: HideOwn): void {
-  if (typeof error !== "object" || error === null) return;
-  const before = quotedBy.get(error);
-  quotedBy.set(error, before === undefined ? hide : (value) => hide(before(value)));
+/** What errors may quote, by the error: what hides the values of every place one has left. */
+export interface QuoteMemory {
+  /** Remembers that `error` left a place whose values `hide` hides: whoever gets it has none of them. */
+  readonly remember: (error: unknown, hide: HideOwn) => void;
+  /** What hides the values of every place `error`, a cause of it or an error it gathers has left. */
+  readonly hidden: (error: unknown) => HideOwn;
 }
 
-/** What hides the values of every execution `error`, a cause of it or an error it gathers has left. */
-export function quotedValuesHidden(error: unknown): HideOwn {
-  const found: HideOwn[] = [];
-  const seen = new Set<unknown>();
+/** An error, its causes and the errors it gathers, each once. */
+function errorsIn(error: unknown): readonly object[] {
+  const seen = new Set<object>();
   const left: unknown[] = [error];
   while (left.length > 0) {
     const at = left.pop();
     if (typeof at !== "object" || at === null || seen.has(at)) continue;
     seen.add(at);
-    const hide = quotedBy.get(at);
-    if (hide !== undefined) found.push(hide);
     if ("cause" in at) left.push(at.cause);
     if ("errors" in at && Array.isArray(at.errors)) left.push(...(at.errors as unknown[]));
   }
-  return (value) => found.reduce<unknown>((shown, hide) => hide(shown), value);
+  return [...seen];
 }
+
+export function quoteMemory(): QuoteMemory {
+  const quotedBy = new WeakMap<object, HideOwn>();
+  return {
+    remember: (error, hide) => {
+      if (typeof error !== "object" || error === null) return;
+      const before = quotedBy.get(error);
+      quotedBy.set(error, before === undefined ? hide : (value) => hide(before(value)));
+    },
+    hidden: (error) => {
+      const found = errorsIn(error).flatMap((at) => quotedBy.get(at) ?? []);
+      return (value) => found.reduce<unknown>((shown, hide) => hide(shown), value);
+    },
+  };
+}
+
+/** What errors that left an execution of this process may quote: a parent holds none of its child's values. */
+export const { remember: rememberQuoted, hidden: quotedValuesHidden } = quoteMemory();
+
+/** The record of an error in an execution it came to from another: without the values it holds of the other's. */
+export const quotedErrorRecordOf = (error: unknown): ErrorRecord =>
+  shownErrorOf(errorRecordOf(error), quotedValuesHidden(error));

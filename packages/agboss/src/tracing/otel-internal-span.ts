@@ -19,6 +19,7 @@ import {
 import { otelLinksOf } from "./otel-origin.js";
 import { chainOfFrame } from "./workflow-chain.js";
 import { endSpan, settleSpan } from "./span-end.js";
+import { knownIn } from "./span-known.js";
 import { maskedAttributes, textOf } from "./span-values.js";
 import { formatTraceparent } from "./w3c-trace-context.js";
 import { WORKFLOW_ATTRIBUTE, WORKFLOW_CHAIN_ATTRIBUTE, OPERATION } from "./otel-handler.js";
@@ -100,7 +101,14 @@ function startedSpan(
     },
     parent,
   );
-  return { span, ready: Promise.resolve(), masks: app.masksOf(chain) };
+  const masks = app.masksOf(chain);
+  const around = app.live.get(frame.trace?.spanId ?? "");
+  const open = {
+    ...{ span, masks, ready: Promise.resolve() },
+    known: knownIn(around, masks, spec.input),
+  };
+  app.live.set(span.spanContext().spanId, open);
+  return open;
 }
 
 /**
@@ -120,8 +128,8 @@ export async function runInternalSpan<T>(
   const open = startedSpan(app, tracer, frame, spec, parent);
   if (spec.input !== undefined)
     settleSpan(app, open, async () => {
-      const shown = await maskedAttributes({ "input.value": textOf(spec.input) }, open.masks);
-      open.span.setAttributes(shown);
+      const texts = { "input.value": textOf(spec.input) };
+      open.span.setAttributes(await maskedAttributes(texts, open.masks, open.known));
     });
   const inner = frameTraceOfSpan(open.span);
   const told: Told = {};

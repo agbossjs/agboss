@@ -78,6 +78,7 @@ export function instancePiiOf(
     application: sources.contexts.application,
     build: sources.build,
     mask,
+    rulesOf: mask.rulesOf,
     contexts: sources.contexts,
     fieldKey: piiKey.key,
     otel: sources.otel,

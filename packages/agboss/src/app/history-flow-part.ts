@@ -78,8 +78,9 @@ export const recordPartOf = (
 
 /** What hides the `sensitive` values the root holds, and those of a child whose error ended it, in its record's texts (#1763). */
 export function heldValuesHidden(deps: AppDeps, values: RecordedState, error: unknown): HideOwn {
-  const { startInput, contexts, scope, outdatedValues, actionCalls, a2aCalls, output } = values;
-  const held = [startInput, contexts, Object.values(scope)];
+  const { startInput, contexts, scope, outdatedValues, output } = values;
+  const { actionCalls, a2aCalls, toolCalls } = values;
+  const held = [startInput, contexts, Object.values(scope), toolCalls];
   const own = ownValuesHidden(deps, [held, outdatedValues, actionCalls, a2aCalls, output]);
   const quoted = quotedValuesHidden(error);
   return (value) => quoted(own(value));

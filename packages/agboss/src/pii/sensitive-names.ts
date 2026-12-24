@@ -33,6 +33,16 @@ export const toolDtosOf = (graph: Pick<RuntimeGraph, "nodes">): readonly DtoClas
     });
   });
 
+/** The same by their place, once per graph: what a record's tool calls are masked by. */
+const toolDtosOfGraph = new WeakMap<object, ReadonlyMap<string, DtoClass>>();
+export function toolDtoMapOf(graph: Pick<RuntimeGraph, "nodes">): ReadonlyMap<string, DtoClass> {
+  const known = toolDtosOfGraph.get(graph);
+  if (known !== undefined) return known;
+  const dtos = new Map(toolDtosOf(graph).map((dto, at) => [String(at), dto] as const));
+  toolDtosOfGraph.set(graph, dtos);
+  return dtos;
+}
+
 /** What hides a name that two DTOs hide in two ways: the whole of it, so neither shows what the other keeps back. */
 const strongerOf = (known: MaskingPiiAction | undefined, action: MaskingPiiAction) =>
   known === undefined || isSameAction(known, action) ? action : PiiAction.mask();
@@ -68,6 +78,13 @@ export interface RecordNamesDeps {
 const namesOfGraph = new WeakMap<object, WeakMap<object, SensitiveNames>>();
 const NO_CONTEXTS = {};
 
+/** The classes whose `sensitive` fields a workflow's records are searched for. */
+export const recordNameDtosOf = ({ graph, contexts }: RecordNamesDeps): readonly DtoClass[] => [
+  ...recordDtosOf(graph).values(),
+  ...toolDtosOf(graph),
+  ...(contexts === undefined ? [] : [contexts.tenantContext, contexts.executionContext]),
+];
+
 /** The sensitive names of a workflow: of its paths' DTOs, its A2A peers' contracts, its tools and its contexts. */
 export function recordNamesOf({ graph, contexts }: RecordNamesDeps): SensitiveNames {
   const dtos = recordDtosOf(graph);
@@ -75,9 +92,7 @@ export function recordNamesOf({ graph, contexts }: RecordNamesDeps): SensitiveNa
   namesOfGraph.set(dtos, ofDtos);
   const known = ofDtos.get(contexts ?? NO_CONTEXTS);
   if (known !== undefined) return known;
-  const ofContexts: readonly DtoClass[] =
-    contexts === undefined ? [] : [contexts.tenantContext, contexts.executionContext];
-  const names = sensitiveNamesOf([...dtos.values(), ...toolDtosOf(graph), ...ofContexts]);
+  const names = sensitiveNamesOf(recordNameDtosOf({ graph, contexts }));
   ofDtos.set(contexts ?? NO_CONTEXTS, names);
   return names;
 }

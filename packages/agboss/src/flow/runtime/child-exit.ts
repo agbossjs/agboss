@@ -8,7 +8,7 @@ import { recordOfNode, type ComponentRecords } from "./workflow-keys.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
-import { errorRecordOf, RecordedError } from "../../core/error-record.js";
+import { RecordedError } from "../../core/error-record.js";
 import { ExecutionCancelledError } from "../../core/errors.js";
 import { CostReport, type UsageRecord } from "../../finops/usage.js";
 import type { WorkflowRecord } from "../context/execution-context.js";
@@ -21,7 +21,7 @@ import {
 import type { ExecutionStateType } from "./state.js";
 import type { CarriedRecords } from "./carried-records.js";
 import { childValuesHidden, maskedOwnOf, ownRecordsOf } from "./child-own.js";
-import { quotedValuesHidden, rememberQuoted, shownErrorOf } from "../../pii/known-records.js";
+import { quotedErrorRecordOf, rememberQuoted } from "../../pii/known-records.js";
 import { unrecordedSpendOf } from "./node-runner.js";
 
 /**
@@ -94,9 +94,7 @@ export function childRecordOf(
           ),
         }
       : {}),
-    ...(end.error === undefined
-      ? {}
-      : { error: shownErrorOf(errorRecordOf(end.error), quotedValuesHidden(end.error)) }),
+    ...(end.error === undefined ? {} : { error: quotedErrorRecordOf(end.error) }),
     spend: CostReport.fromUsage(end.usage),
     ...maskedOwnOf(child, own, hideOwn),
   };
