@@ -1,6 +1,6 @@
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
-import { erasing, erasedChildQueue } from "./in-memory-erase.js";
+import { erasing, erasedChildQueue, childQueueProbe } from "./in-memory-erase.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import { ChildPlacement } from "../flow/child-placement.js";
 import { Injectable } from "../components/decorators.js";
@@ -56,7 +56,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   }
 
   #saved(child: QueuedChildExecution): boolean {
-    refusedIfErasedInMemory(this.database, child, "saveQueuedChild");
+    refusedIfGoneInMemory(this.database, child, "saveQueuedChild");
     const key = treeKeyOf(child.tenantId, child.executionId);
     const stored = this.database.childQueue.get(key);
     if (stored !== undefined && !canRequeue(stored, child)) return false;
@@ -167,4 +167,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedChildQueue);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = childQueueProbe(() => this.database);
 }

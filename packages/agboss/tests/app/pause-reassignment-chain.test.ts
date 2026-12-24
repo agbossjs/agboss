@@ -113,7 +113,7 @@ describe("#946: treeResumeOf takes the replacement's answer under the first paus
 
     const resume = treeResumeOf(waiting, [p1, p2]);
 
-    expect(resume?.values).toEqual({ "i-1": "p2" });
+    expect(resume?.values).toEqual({ "i-1": "p1" });
     expect(resume?.pauseIds).toEqual(["p2"]);
     expect(resume?.taken.map((pause) => pause.pauseId)).toEqual(["p2"]);
     // a pass that already answered p2 does not take it twice

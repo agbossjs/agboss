@@ -185,22 +185,18 @@ const protocol = (fields: Partial<ConstructorParameters<typeof A2AError.Protocol
   new A2AError.Protocol({ agent: "a", operation: A2AClientOperation.SendMessage, ...fields });
 
 describe("which failed sends did nothing", () => {
-  it("a refused caller, a JSON-RPC error but -32603, a 4xx but 408 are definite", () => {
-    expect(
-      isDefiniteSendFailure(
-        new A2AError.CallerRejected({
-          httpStatus: 403,
-          wireCode: "a2a.caller-forbidden",
-        }),
-      ),
-    ).toBe(true);
-    expect(isDefiniteSendFailure(protocol({ rpcCode: -32602 }))).toBe(true);
-    expect(isDefiniteSendFailure(protocol({ rpcCode: -32603 }))).toBe(false);
-    expect(isDefiniteSendFailure(protocol({ httpStatus: 400 }))).toBe(true);
-    expect(isDefiniteSendFailure(protocol({ httpStatus: 499 }))).toBe(true);
-    expect(isDefiniteSendFailure(protocol({ httpStatus: 408 }))).toBe(false);
-    expect(isDefiniteSendFailure(protocol({ httpStatus: 399 }))).toBe(false);
-    expect(isDefiniteSendFailure(protocol({ httpStatus: 500 }))).toBe(false);
+  it("#1619: only what never left, or an answer that proves it: no status, no code, no refused caller", () => {
+    expect(isDefiniteSendFailure(new A2AError.Unavailable({ sent: false }))).toBe(true);
+    expect(isDefiniteSendFailure(protocol({ rpcCode: -32602, isNotExecuted: true }))).toBe(true);
+    expect(isDefiniteSendFailure(protocol({ rpcCode: -32602, isNotExecuted: false }))).toBe(false);
+    for (const httpStatus of [401, 403]) {
+      const refused = new A2AError.CallerRejected({ httpStatus, wireCode: "a2a.caller-forbidden" });
+      expect(isDefiniteSendFailure(refused)).toBe(false);
+    }
+    for (const rpcCode of [-32700, -32602, -32603, -32001, -32004])
+      expect(isDefiniteSendFailure(protocol({ rpcCode }))).toBe(false);
+    for (const httpStatus of [399, 400, 401, 403, 404, 408, 409, 422, 425, 429, 499, 500])
+      expect(isDefiniteSendFailure(protocol({ httpStatus }))).toBe(false);
     expect(isDefiniteSendFailure(protocol({}))).toBe(false);
     expect(isDefiniteSendFailure(new A2AError.Unavailable({ sent: true }))).toBe(false);
     expect(isDefiniteSendFailure(new Error("x"))).toBe(false);
@@ -213,7 +209,9 @@ describe("which failed sends did nothing", () => {
     expect(isAmbiguous(new A2AError.Unavailable({ sent: false }))).toBe(false);
     expect(isAmbiguous(protocol({ httpStatus: 503 }))).toBe(true);
     expect(isAmbiguous(protocol({ rpcCode: -32603 }))).toBe(true);
-    expect(isAmbiguous(protocol({ rpcCode: -32602 }))).toBe(false);
+    expect(isAmbiguous(protocol({ httpStatus: 401 }))).toBe(true);
+    expect(isAmbiguous(protocol({ rpcCode: -32602 }))).toBe(true);
+    expect(isAmbiguous(protocol({ rpcCode: -32602, isNotExecuted: true }))).toBe(false);
     expect(
       isAmbiguous(new A2AError.CallerRejected({ httpStatus: 401, wireCode: "a2a.caller-x" })),
     ).toBe(false);
@@ -312,6 +310,12 @@ describe("wireErrorOf: codes only", () => {
     expect(translated).toBeInstanceOf(A2AError.Protocol);
     expect(translated).toMatchObject({ rpcCode: undefined, httpStatus: undefined });
     expect(String(translated)).not.toMatch(/secret/);
+  });
+
+  it("#1619: says that nothing ran only when the answer proved it", () => {
+    const proven = wireErrorOf(new HttpStatusError(413), "a", op, undefined, true);
+    expect(proven).toMatchObject({ httpStatus: 413, isNotExecuted: true });
+    expect(wireErrorOf(new HttpStatusError(413), "a", op)).not.toHaveProperty("isNotExecuted");
   });
 
   it("a cause chain that loops ends", () => {

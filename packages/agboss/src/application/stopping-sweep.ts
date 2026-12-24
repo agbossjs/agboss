@@ -14,4 +14,7 @@ export const stoppingOf = (
     ),
   lastSweptAt: () => sweep.lastSweptAt(),
   isStopped: () => sweep.isStopped(),
+  wake: (root) => {
+    sweep.wake(root);
+  },
 });

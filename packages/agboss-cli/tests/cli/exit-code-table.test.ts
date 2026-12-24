@@ -15,6 +15,7 @@ describe("#1464: the unified exit codes 0–10", () => {
       compatibility: 6,
       gate: 7,
       "eval-blocked": 8,
+      "outcome-unknown": 9,
       unverified: 10,
     });
     expect(new Set(Object.values(EXIT_CODES)).size).toBe(Object.keys(EXIT_CODES).length);
@@ -40,6 +41,7 @@ describe("#1464: the unified exit codes 0–10", () => {
       | "compatibility"
       | "gate"
       | "eval-blocked"
+      | "outcome-unknown"
       | "unverified"
     >();
     // @ts-expect-error "project" was 0.1.1's name of exit 3: the layer is called the language
@@ -57,6 +59,7 @@ describe("#1464: the unified exit codes 0–10", () => {
     expect(call.stdout).toContain("6 compatibility (agboss check --against)");
     expect(call.stdout).toContain("7 project gate (agboss gate check / gate run)");
     expect(call.stdout).toContain("8 eval blocked");
+    expect(call.stdout).toContain("9 outcome unknown");
     expect(call.stdout).toContain("10 unverified (agboss deploy check");
   });
 });

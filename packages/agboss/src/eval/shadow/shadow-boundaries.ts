@@ -6,16 +6,17 @@ import { componentOf } from "../../components/metadata.js";
 import { nameOf } from "../../components/name-of.js";
 import { declarationOf, type InputFields } from "../../flow/decorators/declaration.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
-import { ToolRefusal } from "../../tools/index.js";
 import { maskedDtoValue } from "../../dto/redact.js";
 import { FileDto } from "../../dto/standard/file.js";
 import { maskedShapeValue } from "../../pii/field-masks.js";
 import { FileTranscriber, ModelFileTranscriber } from "../../files/file-transcriber.js";
 import type { FileContent } from "../../files/file-bytes.js";
 import type { ModelBinding } from "../../llm/registry.js";
+import type { A2AClientCall } from "../../a2a/client/a2a-client-options.js";
+import { currentSearch } from "../../rag/search-identity.js";
 import { MCP_SEPARATOR } from "./shadow-calls.js";
-import { ShadowBoundaryError } from "./shadow-boundary-error.js";
-import type { ShadowAnswer, ShadowInputShape } from "./shadow-cassette.js";
+import type { ShadowInputShape } from "./shadow-cassette.js";
+import { answered, refused, replace, type Patch } from "./shadow-frozen-call.js";
 import { ShadowBoundary } from "./shadow-kinds.js";
 import { currentShadowScope } from "./shadow-scope.js";
 
@@ -27,43 +28,6 @@ import { currentShadowScope } from "./shadow-scope.js";
  * kept decision), its notices do nothing. The class is still created — its `deps`, its pipeline run on the answer — but
  * the call that leaves the process is never made. Each call is answered for the replay whose scope it runs in.
  */
-
-/** The answer of a call, or the refusal outside any replay (a boundary may not run unscoped). */
-function answered(
-  boundary: ShadowBoundary,
-  name: string,
-  input: unknown,
-  shape?: ShadowInputShape,
-): Promise<unknown> {
-  const scope = currentShadowScope();
-  if (scope === undefined)
-    return Promise.reject(new ShadowBoundaryError({ miss: { boundary, name } }));
-  try {
-    return settled(scope.cassette.take(boundary, name, input, shape));
-  } catch (error) {
-    return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-  }
-}
-
-function settled(answer: ShadowAnswer): Promise<unknown> {
-  if (answer.kind === "returns") return Promise.resolve(answer.value);
-  if (answer.kind === "refuses") return Promise.resolve(ToolRefusal.of({ reason: answer.reason }));
-  return Promise.reject(new Error(`the kept call failed (${answer.code})`));
-}
-
-/** A call that must never leave the process during a replay: a leak of its replay, refused. */
-function refused(boundary: ShadowBoundary, name: string): Promise<never> {
-  const scope = currentShadowScope();
-  const error =
-    scope === undefined
-      ? new ShadowBoundaryError({ miss: { boundary, name } })
-      : scope.tripwire.trip({ boundary, name });
-  return Promise.reject(error);
-}
-
-const replace = (instance: object, method: string, value: unknown): void => {
-  Object.defineProperty(instance, method, { value, configurable: true });
-};
 
 const CHANNEL_NOTICES = [
   "onPauseClosed",
@@ -83,10 +47,21 @@ const patchChannel: Patch = (instance) => {
 /** A knowledge base's writes, replaced only where the class has them (their presence is read by the framework). */
 const RAG_WRITES = ["index", "deleteScope"] as const;
 
-type Patch = (instance: object, name: string) => void;
-
 const patchRag: Patch = (instance, name) => {
-  replace(instance, "retrieve", (query: unknown) => answered(ShadowBoundary.Rag, name, query));
+  const kept = (query: unknown): Promise<unknown> => {
+    const search = currentSearch();
+    // a read of the source outside a search is no kept one
+    return search === undefined
+      ? refused(ShadowBoundary.Rag, name)
+      : answered(ShadowBoundary.Rag, name, query, { options: search });
+  };
+  replace(instance, "retrieve", kept);
+  // what a search kept is its fused list: given as both arms, their fusion keeps its order
+  if (typeof Reflect.get(instance, "retrieveArms") === "function")
+    replace(instance, "retrieveArms", async (query: unknown) => {
+      const found = await kept(query);
+      return { lexical: found, dense: found };
+    });
   for (const write of RAG_WRITES)
     if (typeof Reflect.get(instance, write) === "function")
       replace(instance, write, () => refused(ShadowBoundary.Rag, name));
@@ -99,12 +74,21 @@ const patchA2A =
     const answer = (
       operation: string,
       input: unknown,
+      call?: A2AClientCall,
       shape?: ShadowInputShape,
-    ): Promise<unknown> => answered(ShadowBoundary.A2A, `${name}.${operation}`, input, shape);
-    replace(instance, "execute", (input: unknown) => answer("execute", input, executeShape));
-    replace(instance, "send", (message: unknown) => answer("send", message));
-    replace(instance, "reply", (taskId: unknown, reply: unknown) =>
-      answer("reply", { taskId, answer: reply }),
+    ): Promise<unknown> =>
+      answered(ShadowBoundary.A2A, `${name}.${operation}`, input, {
+        shape,
+        options: call?.contextId === undefined ? undefined : { contextId: call.contextId },
+      });
+    replace(instance, "execute", (input: unknown, call?: A2AClientCall) =>
+      answer("execute", input, call, executeShape),
+    );
+    replace(instance, "send", (message: unknown, call?: A2AClientCall) =>
+      answer("send", message, call),
+    );
+    replace(instance, "reply", (taskId: unknown, reply: unknown, call?: A2AClientCall) =>
+      answer("reply", { taskId, answer: reply }, call),
     );
     replace(instance, "getTask", (taskId: unknown) => answer("getTask", { taskId }));
     replace(instance, "cancel", (taskId: unknown) => answer("cancel", { taskId }));
@@ -118,7 +102,7 @@ const patchTool =
   (shape: ShadowInputShape): Patch =>
   (instance, name) => {
     replace(instance, "execute", (input: unknown) =>
-      answered(ShadowBoundary.Tool, name, input, shape),
+      answered(ShadowBoundary.Tool, name, input, { shape }),
     );
   };
 
@@ -150,7 +134,7 @@ const patchAction =
   (instance, name) => {
     const shape = actionShapeOf(fields);
     replace(instance, "execute", (input: unknown) =>
-      answered(ShadowBoundary.Action, name, input, shape),
+      answered(ShadowBoundary.Action, name, input, { shape }),
     );
   };
 

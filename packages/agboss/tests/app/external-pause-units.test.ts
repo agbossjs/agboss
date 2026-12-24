@@ -12,6 +12,7 @@ import {
   heldWhileFrozen,
   isExternallyPaused,
 } from "../../src/app/external-pause.js";
+import type * as CurrentOutput from "../../src/app/current-output.js";
 import type { ExecutionOutput } from "../../src/app/types.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import type { ExecutionLeases, HeldExecutionLease } from "../../src/app/execution-leases.js";
@@ -28,7 +29,10 @@ import { asFixture } from "../helpers/as-fixture.js";
 
 const mocks = vi.hoisted(() => ({ currentOutputOf: vi.fn() }));
 
-vi.mock("../../src/app/current-output.js", () => ({ currentOutputOf: mocks.currentOutputOf }));
+vi.mock("../../src/app/current-output.js", async (actual) => ({
+  ...(await actual<typeof CurrentOutput>()),
+  currentOutputOf: mocks.currentOutputOf,
+}));
 
 const TREE = asFixture<ExecutionTree>({ tenantId: "acme", rootExecutionId: "root-1" });
 const STATE = { tenantId: "acme", threadId: "thread-1", runId: "root-1", startedVersion: "1.0.0" };
@@ -148,8 +152,8 @@ describe("#1341c, #1458: an answer to a frozen tree is refused before it is reco
 });
 
 /** The turns of a lease just taken: the root's record, and the compare-and-set that moves it. */
-function partsOf(marks: Marks, hasRecord = true) {
-  const record = hasRecord ? { id: "turn-1", status: "running" } : undefined;
+function partsOf(marks: Marks, hasRecord = true, stored: Readonly<Record<string, string>> = {}) {
+  const record = hasRecord ? { id: "turn-1", status: "running", ...stored } : undefined;
   const release = vi.fn(() => Promise.resolve());
   const completeIfStatus = vi.fn((..._args: unknown[]) => Promise.resolve(true));
   const findByTenantIdAndRunId = vi.fn((_tenantId: string, _runId: string) =>
@@ -174,6 +178,42 @@ describe("#1341c, #1458: a lease just taken for a frozen tree", () => {
     expect(completeIfStatus).not.toHaveBeenCalled();
     expect(release).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ExecutionRecordStatus.Cancelled,
+    ExecutionRecordStatus.Stopped,
+    ExecutionRecordStatus.Failed,
+    ExecutionRecordStatus.Guarded,
+  ])(
+    "#1609: a tree that ended as %s is not frozen, though its mark outlived the end: false, its lease left to the caller",
+    async (status) => {
+      for (const marks of [PAUSE, HOLD]) {
+        const { parts, lease, release, completeIfStatus } = partsOf(marks, true, {
+          threadId: STATE.threadId,
+          status,
+        });
+
+        expect(await heldWhileFrozen(parts, STATE, lease)).toBe(false);
+
+        expect(completeIfStatus).not.toHaveBeenCalled();
+        expect(release).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each([
+    ["an answered record", { threadId: STATE.threadId, status: "answered" }],
+    ["a record of another thread", { threadId: "thread-2", status: "cancelled" }],
+  ])(
+    "#1609: %s is no such end: the tree is frozen, its lease given back",
+    async (_label, stored) => {
+      const { parts, lease, release } = partsOf(PAUSE, true, stored);
+
+      expect(await heldWhileFrozen(parts, STATE, lease)).toBe(true);
+
+      expect(release).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("under an operator's pause: the record goes from running to paused as a business rest does, the lease is given back", async () => {
     const { parts, lease, release, completeIfStatus, findByTenantIdAndRunId } = partsOf(PAUSE);

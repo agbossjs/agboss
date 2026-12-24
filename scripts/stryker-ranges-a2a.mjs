@@ -96,6 +96,11 @@ export function a2aClientShard() {
       // #1320: what a client signs and to whom — never across an origin
       "src/mesh/outbound-http.ts",
       "src/tools/mcp/signed-fetch.ts",
+      // #1619: which answers prove that nothing ran, A2A and MCP alike
+      "src/mesh/remote-answer.ts",
+      "src/mesh/remote-answer-watch.ts",
+      "src/mesh/request-trace.ts",
+      "src/tools/mcp/call-failure.ts",
     ],
   };
 }

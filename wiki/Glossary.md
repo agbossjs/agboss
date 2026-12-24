@@ -60,7 +60,7 @@ layer: a script or an agent reads it first.
 | `6` | compatibility | `check --against` |
 | `7` | project gate | `gate check`; promoted warnings; the `models`, `supply-chain`, `tests.command`, `build` and `attest` failures inside `gate run` |
 | `8` | eval-blocked | `judge-unreliable`, `judge-changed`, `budget-exceeded`, `holdout-unavailable`, `eval.simulator-invalid`, `Inconclusive` |
-| `9` | — | kept for `remote.outcome-unknown` (#1626): no command of this release ends with it |
+| `9` | outcome unknown | `remote.outcome-unknown`: a change sent with `--remote` whose answer was lost, or that failed where it may have run — read the state before asking again |
 | `10` | unverified | `deploy check`, `check --deployment`: no rule is broken, but the manifests leave open something a rule needs — not a pass (#1617) |
 
 Inside `gate run <trigger>` the stages run fail-fast and keep each layer's own code (decisions 58 and 66):

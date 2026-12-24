@@ -1,10 +1,7 @@
 /** #1613: the tap that gives a run's text and tool calls to the recording of its tree, in order, masked, and never without the tree's identity. */
 import { describe, expect, it, vi } from "vitest";
-import {
-  BUFFER_LIMIT,
-  StreamRecording,
-  type RecordedTree,
-} from "../../src/app/stream-recording.js";
+import type { RecordedTree } from "../../src/app/stream-recorder.js";
+import { BUFFER_LIMIT, StreamRecording } from "../../src/app/stream-recording.js";
 import { ResumeReason } from "../../src/core/observability.js";
 import { StreamRetention } from "../../src/application/retention.js";
 import { StreamDiscardReason } from "../../src/run/types.js";

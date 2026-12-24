@@ -8,15 +8,15 @@ import type { QueuedRootExecution } from "../infrastructure/root-execution-queue
 import { runningOutcome, failedOutcome } from "../run/execute.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
-import { checkThreadOwner } from "../run/thread.js";
 import { StatusTrigger } from "../turns/index.js";
 import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
-import { isCancelMarked } from "./cancel-marks.js";
+import { isCancelMarked, isCancelMarkedAtTake } from "./cancel-marks.js";
 import { endCancelled, type CancelParts } from "./cancel-requests.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
-import { queuedTurnOf } from "./queued-record.js";
+import { ensuredQueuedRecord } from "./queued-record.js";
+import { releasedKeyOf, type RefusedRootParts } from "./refused-root.js";
 import { openedQueuedPayload } from "./root-queue-payload.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
@@ -30,6 +30,7 @@ import { ExecutionStatus } from "./types.js";
  *   2. the thread and the `queued` record exist, idempotently — the ingress may have died after the queue row, or the worker
  *      may be faster than the ingress; a thread of another owner is never adopted;
  *   3. the tree's lease, taken at once or not at all: a taken one puts the row back in the queue;
+ *      a cancel or stop mark is read under it, and one that cannot be read is no proof of none: the row goes back too (#1609);
  *   4. the record moves `queued → running` by compare-and-set under the lease (never an append: one record per run);
  *   5. a cancel or a stop that landed while the row was queued or claimed ends the root before its first step;
  *   6. otherwise the first pass runs through `moves.first` under that lease, on the id the ingress claimed.
@@ -42,6 +43,8 @@ export type QueuedRootEnd =
   | { readonly kind: "ended"; readonly status: ExecutionRecordStatus }
   /** The tree's lease is another's: the row goes back to the queue. */
   | { readonly kind: "locked" }
+  /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
+  | { readonly kind: "unstarted" }
   /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
   | { readonly kind: "unreadable" };
 
@@ -50,7 +53,7 @@ export interface QueuedRootParts {
   readonly deps: AppDeps;
   readonly moves: TreeMoves;
   /** What ending a root by a mark needs: its leases are the ones the root's tree is held with. */
-  readonly cancel: CancelParts;
+  readonly cancel: CancelParts & Pick<RefusedRootParts, "rootQueue">;
 }
 
 /** Runs one claimed root; `undefined` when it was handed over mid-run: the row stays `Running`, the recovery sweep continues the tree. */
@@ -165,23 +168,18 @@ async function preparedRoot(
     await failedStart(parts, state, error);
     return failed;
   }
-  await deps.turns.createThread({ workflow: deps.config.name, tenantId, threadId, ownerId });
   try {
-    await checkThreadOwner(deps.turns, deps.config.name, { tenantId, threadId, ownerId });
+    const root = { executionId, threadId, tenantId, ownerId, start: row.start, input };
+    const turn = await ensuredQueuedRecord(deps, root);
+    return { state, contexts, input, turnId: turn.id };
   } catch (error) {
     // another owner's thread is never adopted (two owners raced one id): the root is refused
-    if (error instanceof ExecutionError.ThreadOwnerMismatch) return failed;
-    throw error;
+    if (!(error instanceof ExecutionError.ThreadOwnerMismatch)) throw error;
+    // it can never run: its business key is given back (#1609), as the ingress that queued it would have
+    if (row.idempotencyKeyDigest !== undefined)
+      await releasedKeyOf({ ...parts.cancel, cancel: parts.cancel }, row);
+    return failed;
   }
-  const queued = await queuedTurnOf(deps, {
-    executionId,
-    threadId,
-    tenantId,
-    start: row.start,
-    input,
-  });
-  const { turn } = await deps.turns.appendIfRunAbsent(queued);
-  return { state, contexts, input, turnId: turn.id };
 }
 
 /** Steps 4 to 6 under the held lease: the record moved, a mark found, or the first pass run. */
@@ -195,6 +193,8 @@ async function runUnderLease(
   const { leases } = parts.cancel;
   const { state, contexts, input, turnId } = run;
   const { executionId, threadId, ownerId } = row;
+  const markedAtTake = await isCancelMarkedAtTake(leases, treeOf(state)).catch(() => undefined);
+  if (markedAtTake === undefined) return { kind: "unstarted" };
   const budgets = await openExecutionBudgets(deps, {
     executionId,
     threadId,
@@ -213,7 +213,9 @@ async function runUnderLease(
   // a cancel or the recovery moved it first: what they made of it is the row's end
   if (!moved) return endOfMoved(parts, state);
   await deps.observer.onExecutionStart(executionEventAt(state, deps));
-  if (await isCancelMarked(leases, treeOf(state))) return endedByMark(parts, state, lease);
+  // one that landed since the take; where this look fails, the tree's fence stops the pass before its first step
+  if (markedAtTake || (await isCancelMarked(leases, treeOf(state))))
+    return endedByMark(parts, state, lease);
   const begun = { start: row.start, input, threadId };
   const options = { ownerId, executionId, contexts, queuedTurn: turnId };
   const result = await parts.moves.first(

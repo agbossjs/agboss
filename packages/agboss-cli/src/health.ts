@@ -1,7 +1,7 @@
 import { HealthStatus } from "@agboss/core";
 import { flagOption, textOption, type CommandHandler } from "./cli/context.js";
 import { CliError } from "./cli/errors.js";
-import { openLocalOperatorSurface } from "./operator/local-surface.js";
+import { openOperatorSurface } from "./operator/open-surface.js";
 
 /**
  * `agboss health [--probe readiness|liveness] [--fail-on-degraded]` (#1624): the application booted as an
@@ -13,7 +13,7 @@ import { openLocalOperatorSurface } from "./operator/local-surface.js";
 export const handle: CommandHandler = async (context) => {
   const probe = textOption(context.values, "probe") === "liveness" ? "liveness" : "readiness";
   const failOnDegraded = flagOption(context.values, "fail-on-degraded");
-  const surface = await openLocalOperatorSurface(context, { registersBuild: false });
+  const surface = await openOperatorSurface(context, { registersBuild: false });
   try {
     const report = await surface.checkHealth(probe);
     context.say(`${probe}: ${report.status}${report.isBusy ? " (busy)" : ""}`);

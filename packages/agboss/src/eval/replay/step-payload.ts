@@ -1,10 +1,10 @@
+import { StoredRagCall } from "../../infrastructure/stored-rag-call.js";
 import { z } from "zod";
 import { canonicalDigest } from "../../trust/canonical.js";
 import { CostReport } from "../../finops/cost-report.js";
 import {
   StoredGuardrailDecision,
   StoredJudgeVerdict,
-  StoredRagCall,
   StoredToolCall,
 } from "../../infrastructure/stored-record-parts.js";
 import type { NodeOutcome } from "../../flow/runtime/node-runner.js";

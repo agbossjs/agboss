@@ -1,4 +1,5 @@
 import { erasedFencedOf } from "../app/cancel-fenced.js";
+import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
 import { ErasureInProgressError } from "../core/erasure-errors.js";
 import {
   ErasureKind,
@@ -68,6 +69,8 @@ export function claimedInMemoryWithKeys(
 ): boolean {
   const root = identity.rootExecutionId ?? identity.executionId;
   const { tenantId, ownerId, threadId } = identity;
+  // #1689 re-review: a collected tree is over and holds nothing — no claim under it writes its fence row again
+  if (isInMemoryFenceCollected(database, { tenantId, rootExecutionId: root })) return false;
   const fence = database.treeFences.get(treeKeyOf(tenantId, root));
   if (fence?.erasedAt !== undefined)
     throw erasedFencedOf({

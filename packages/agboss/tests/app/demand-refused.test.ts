@@ -17,19 +17,14 @@ import { definedOf } from "../../src/infrastructure/clock.js";
 import { execute } from "../helpers/flow.js";
 import { logged, resetLogged } from "../helpers/log.js";
 import { settle } from "./fixtures/fence-takeover.js";
-import {
-  Apply,
-  JobSearchApplication,
-  Searcher,
-  SearchStart,
-  ShortlistDto,
-} from "./fixtures/run-input.workflow.js";
+import { LoggedJobSearchApplication } from "./fixtures/logged-job-search.application.js";
+import { Apply, Searcher, SearchStart, ShortlistDto } from "./fixtures/run-input.workflow.js";
 
 const TENANT = "default";
 const INPUT = { text: "apply", limit: 7 };
 type Apps = readonly [api: TestApp, ingress: TestApp, worker: TestApp];
 
-const test = testWith(JobSearchApplication, {
+const test = testWith(LoggedJobSearchApplication, {
   instances: [
     { role: ExecutionRole.Api },
     { role: ExecutionRole.Ingress },

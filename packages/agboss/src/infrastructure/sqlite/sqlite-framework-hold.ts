@@ -1,4 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
+import { isFenceCollected } from "./sqlite-erasure-trees.js";
+import { erasedWriteOf } from "../erasure-write.js";
 import { z } from "zod";
 import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js";
 import {
@@ -49,6 +51,8 @@ function raisedHold(
 ): FrameworkHold {
   // an erased tree takes no hold and no history row (#1604)
   refusedIfErased(database, tree, "raiseFrameworkHold");
+  // #1689 re-review: a collected tree is over: no hold writes its fence row again (at epoch 1, its fence lost)
+  if (isFenceCollected(database, tree)) throw erasedWriteOf(tree, "raiseFrameworkHold");
   const wasHeld = pauseMarksOf(database, tree).hold !== undefined;
   const lease = database
     .prepare(

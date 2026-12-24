@@ -1,5 +1,6 @@
 import type { DeferredItem } from "./check-approvals-source.js";
 import type { CommandContext, CommandOutcome } from "./context.js";
+import { problemsOf } from "./gate-problems.js";
 import { CliError, EXIT_CODES, type CliErrorKind } from "./errors.js";
 import { gateCheck, gateFailure, printGateProblems } from "./gate-check.js";
 import type { Stop } from "./gate-stop.js";
@@ -43,6 +44,9 @@ export function outcomeOf(
         : {
             failedStage: stop.failedStage,
             ...(stop.promoted === true ? { promoted: true } : {}),
+            ...(stop.problems === undefined || stop.problems.length === 0
+              ? {}
+              : { problems: stop.problems }),
           }),
     },
     warnings: pending.map(pendingWarning),
@@ -86,6 +90,7 @@ export async function gateStop(
           `${String(checked.problems.length)} problem(s) in ${checked.file}`,
         ),
         failedStage: "language",
+        problems: problemsOf(checked.problems),
       },
     };
   if (checked.problems.length === 0)
@@ -99,7 +104,11 @@ export async function gateStop(
   const stage = checked.failedStage ?? "gate";
   return {
     stages: [...before, failed(stage, "gate")],
-    stop: { failure: gateFailure(checked.problems.length, stage), failedStage: stage },
+    stop: {
+      failure: gateFailure(checked.problems.length, stage),
+      failedStage: stage,
+      problems: problemsOf(checked.problems),
+    },
     deferred: checked.deferred,
     deferredItems: checked.deferredItems,
   };

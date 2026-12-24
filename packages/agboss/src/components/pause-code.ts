@@ -21,7 +21,16 @@ export function hookOf(
   name: keyof PauseTarget,
   bound: CodeBound,
 ): ((ctx: never) => Promise<unknown>) | undefined {
-  const hook: unknown = Reflect.get(cls.prototype as object, name);
+  return boundHookOf(cls, holder, Reflect.get(cls.prototype as object, name), bound);
+}
+
+/** `hook` called on `holder` against the cascade's timeout, for the target `cls`; `undefined` when it is no function. */
+export function boundHookOf(
+  cls: Class,
+  holder: unknown,
+  hook: unknown,
+  bound: CodeBound,
+): ((ctx: never) => Promise<unknown>) | undefined {
   if (typeof hook !== "function") return undefined;
   return (ctx) =>
     boundedCode(

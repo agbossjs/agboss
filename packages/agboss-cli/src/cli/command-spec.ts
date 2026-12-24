@@ -107,6 +107,11 @@ export const EXIT = {
     code: 8,
     meaning: "eval blocked: a judge, a budget, a holdout or a simulator stopped it",
   },
+  outcomeUnknown: {
+    code: 9,
+    meaning:
+      "outcome unknown: remote.outcome-unknown, a change sent with --remote whose answer was lost — it may have run (nextCommand reads the state)",
+  },
   unverified: {
     code: 10,
     meaning:

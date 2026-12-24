@@ -90,7 +90,20 @@ const pause = (length: number): Promise<void> =>
 /** The calls of the Turn store's own writes (each one `BEGIN IMMEDIATE` of its own, or one write statement). */
 const CALLS: readonly [string, (given: Fixture) => Promise<unknown>][] = [
   ["createThread", ({ records }) => records.createThread({ workflow: "wf", tenantId: "t" })],
+  [
+    "createThread (for a tree, its erased mark read first)",
+    ({ records }) =>
+      records.createThread({ workflow: "wf", tenantId: "t", rootExecutionId: "run-2" }),
+  ],
   ["append", ({ records, thread }) => records.append(turn(thread))],
+  [
+    "append (its thread checked first)",
+    ({ records, thread }) => records.append(turn(thread), undefined, { ownerId: "owner-1" }),
+  ],
+  [
+    "appendIfRunAbsent",
+    ({ records, thread }) => records.appendIfRunAbsent({ ...turn(thread), runId: "run-2" }),
+  ],
   ["complete", ({ records, running }) => records.complete(running.id, outcome)],
   [
     "completeIfStatus",

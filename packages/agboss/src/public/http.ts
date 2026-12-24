@@ -43,6 +43,14 @@ export {
   OidcJwtControlPlaneAuthenticator,
   type OidcJwtControlPlaneOptions,
 } from "../http/control-plane/oidc-jwt.js";
+export {
+  ControlPlaneAuthenticator,
+  type ControlPlaneAuthenticatorMeta,
+  type ControlPlaneAuthenticatorOptions,
+} from "../http/control-plane/authenticator.decorator.js";
+export { controlPlaneHttpListener } from "../http/control-plane/listener.js";
+export type { ControlPlaneHttpOptions } from "../http/control-plane/options.js";
+export type { ControlPlaneRateLimit } from "../http/control-plane/rate-limit.js";
 export { effectiveCapabilitiesOf } from "../http/control-plane/rbac.js";
 export type {
   ControlPlaneCapability,

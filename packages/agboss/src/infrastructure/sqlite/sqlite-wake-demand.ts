@@ -1,7 +1,9 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
+import type { Clock } from "../clock.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { ChildDemandCounts, DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
+import { stepOf } from "../in-memory-step.js";
 import { RESEND_WAIT } from "../wake-demand-waits.js";
 import { WakeRefusalKind } from "../wake-refusals.js";
 import {
@@ -17,6 +19,7 @@ import {
   ROOT_MOVABLE,
   type Clause,
 } from "./sqlite-wake-clauses.js";
+import type { SqliteConnection } from "./sqlite-connection.js";
 import { CHILDREN, waitingOf } from "./sqlite-wake-queues.js";
 import { notRefused } from "./sqlite-wake-refusals.js";
 
@@ -211,3 +214,11 @@ export function unfinishedErasuresOf(database: DatabaseSync, now: number): numbe
     [now, ...left.values],
   );
 }
+
+/** `unleasedRootsOf` as one synchronous step, by this process's clock: its lease rows are written by it. */
+export const unleasedRootsRead = (
+  connection: Pick<SqliteConnection, "database">,
+  clock: Pick<Clock, "now">,
+  query?: DemandQuery,
+): Promise<UnleasedRootCounts> =>
+  stepOf(() => unleasedRootsOf(connection.database, clock.now().getTime(), query));

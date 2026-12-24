@@ -75,11 +75,14 @@ export interface UnreconciledOptions extends OutboundCallFacts {
   readonly detail: string;
 }
 
-/** An intent left pending could not be reconciled (#505): nothing was sent; an operator decides. */
+/**
+ * An intent left pending could not be reconciled (#505): the call may have been carried out, which its
+ * reader (a model among them) must know before it makes another one; an operator decides.
+ */
 export const unreconciledError = (options: UnreconciledOptions): OutboundCallError.Unreconciled => {
   const { call, target, operation, idempotencyKey, reason, detail, cause } = options;
   return new OutboundCallError.Unreconciled({
-    message: `outbound call "${call}" (${operation} on ${target}, key ${idempotencyKey}) is left pending and could not be reconciled (${reason}): ${detail} — nothing was sent; an operator decides (app.listOutboundCalls)`,
+    message: `outbound call "${call}" (${operation} on ${target}, key ${idempotencyKey}) is left pending and could not be reconciled (${reason}): ${detail} — it may have been carried out, so it must not be made again before its effect is checked; an operator decides (app.pendingOutboundCallsOf)`,
     call,
     target,
     operation,

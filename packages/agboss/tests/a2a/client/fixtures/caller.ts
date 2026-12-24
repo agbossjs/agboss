@@ -62,6 +62,8 @@ export interface CallerParts {
   readonly errors: unknown[];
   /** What each call gave. */
   readonly replies: ReplyDto[];
+  /** The last request the model got: what it read of the calls. */
+  readonly modelRead: () => string;
 }
 
 export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
@@ -174,5 +176,6 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
       .thenReturn(callTool(Ask, { question }), replyWith("done"));
     return execute(app, Start, { text: question });
   };
-  return { app, Start, Ask, ask, errors, replies };
+  const modelRead = () => JSON.stringify(book.scriptOf(`agent:${name}-desk-agent`).requests.at(-1));
+  return { app, Start, Ask, ask, errors, replies, modelRead };
 }

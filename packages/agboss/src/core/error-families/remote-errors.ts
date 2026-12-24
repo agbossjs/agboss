@@ -20,8 +20,16 @@ export type McpError = McpError.Unavailable | McpError.Contract | McpError.Metho
 
 /** The variants of `McpError`, each with the facts it carries. */
 export declare namespace McpError {
-  /** The MCP server cannot be reached. */
-  export type Unavailable = ErrorVariant<McpErrorKind.Unavailable, "mcp.unavailable">;
+  /** The MCP server cannot be reached, or failed the call. */
+  export type Unavailable = ErrorVariant<McpErrorKind.Unavailable, "mcp.unavailable"> & {
+    /**
+     * `true`: the call certainly did not run — it was never sent (no connection
+     * could be made, a header failed), or the server answered that it could not read the request —, so it may be made again
+     * (`Idempotency.sendOnce({ isDefiniteFailure })`). Not said: it may have run, whatever the status
+     * or the code — after a 401, a 5xx or a `-32602` too — so only an idempotent call may be repeated.
+     */
+    readonly isNotExecuted?: boolean | undefined;
+  };
   /** The MCP server answered against its contract. */
   export type Contract = ErrorVariant<McpErrorKind.Contract, "mcp.contract">;
   /** The tool called is not declared on the MCP server's class. */

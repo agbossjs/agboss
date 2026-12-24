@@ -1,5 +1,6 @@
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { ExecutionLeases } from "./execution-leases.js";
+import { checkedInterruptMode } from "./interrupt-mode.js";
 import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { frameworkLogOf } from "../infrastructure/logger.js";
@@ -27,10 +28,15 @@ export const leaseMarksOf = (
 > => ({
   requestCancel: (...args) => repository.requestCancel(...args),
   isCancelRequested: (tree) => repository.isCancelRequested(tree),
-  requestStop: (tree, mode, transition) => repository.requestStop(tree, mode, transition),
+  // whatever store the application lists: a mode no store can read back never reaches it (#1626)
+  requestStop: async (tree, mode, transition) =>
+    repository.requestStop(tree, checkedInterruptMode("StopOptions", mode), transition),
   stopOf: (tree) => repository.stopOf(tree),
   markedOf: (tree) => repository.markedOf(tree),
-  requestPause: (tree, request, transition) => repository.requestPause(tree, request, transition),
+  requestPause: async (tree, request, transition) => {
+    checkedInterruptMode("PauseExecutionOptions", request.mode);
+    return repository.requestPause(tree, request, transition);
+  },
   unpause: (tree, transition) => repository.unpause(tree, transition),
   pauseOf: (tree) => repository.pauseOf(tree),
   raiseFrameworkHold: (tree, request, transition) =>

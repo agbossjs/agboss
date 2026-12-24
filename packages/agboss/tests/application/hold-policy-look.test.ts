@@ -1007,7 +1007,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
   );
 
   it(
-    "#786: a notice whose channel failed stays due until it is told or given up",
+    "#786: a notice whose channel failed is due again a while later, until it is told or given up",
     withTarget(target, async ({ clock, first }) => {
       await first.leases.raiseFrameworkHold(ROOT, { reason: HoldReason.NoCompatibleBuild });
       const heldAt = clock.now().getTime();
@@ -1022,7 +1022,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
       });
 
       await one.look.run();
-      expect(await nextActionOf(first.leases)).toBe(heldAt);
+      expect(await nextActionOf(first.leases)).toBe(heldAt + minutes(5));
       // the fifth try is the last: from then on the notice is the log's and the operator's
       for (let look = 0; look < 5; look += 1) await one.look.run();
       expect(await nextActionOf(first.leases)).toBe(heldAt + hours(1));

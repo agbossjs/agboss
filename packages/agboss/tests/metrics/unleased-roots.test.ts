@@ -122,7 +122,7 @@ describe("#786: the wake demand gauges", () => {
       expect(warned()).toHaveLength(1);
       expect(warned()[0]?.message).toContain("1 queued execution(s)");
 
-      await queue.withdrawQueuedByThread("default", "thread-1");
+      await queue.withdrawQueuedByExecutionId("default", "root-lost");
       expect(stateOf(await collect(meter))?.[0]?.[1]).toBe(0);
       await queue.enqueue(queuedRoot("root-lost-2", { targetBuildId: "build-gone" }));
       await collect(meter);

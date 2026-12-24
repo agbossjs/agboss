@@ -1,22 +1,18 @@
-import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
-import type { Clock } from "../../infrastructure/clock.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
-import type { FrameworkLog } from "../../infrastructure/logger.js";
-import { claimCodecsOf, type RootClaimEligibility } from "../../infrastructure/root-claim.js";
-import type { PayloadCodec } from "../../storage/payload-codec.js";
-import type {
-  QueuedRootExecution,
-  RootExecutionQueueRepository,
-} from "../../infrastructure/root-execution-queue.repository.js";
+import { claimCodecsOf } from "../../infrastructure/root-claim.js";
+import type { QueuedRootExecution } from "../../infrastructure/root-execution-queue.repository.js";
 import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { WakeRefusalReason } from "../../infrastructure/wake-refusals.js";
 import { seconds } from "../../units/index.js";
-import type { QueuedRootEnd, RunQueuedRoot } from "../run-queued-root.js";
-import { claimRoomOf, type StepCapacity } from "../step-slots.js";
+import type { QueuedRootEnd } from "../run-queued-root.js";
+import { claimRoomOf } from "../step-slots.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
 import { skipsLogged } from "./root-skips.js";
-import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
+import { requeuedStuckRoots } from "./root-stuck.js";
+import type { RootWorkerParts } from "./root-worker-parts.js";
+
+export type { RootWorkerParts } from "./root-worker-parts.js";
 
 /**
  * The root claims of one application instance (#1614, ADR-0045): it claims queued roots (`depth = 1`) while it has a free step
@@ -30,34 +26,6 @@ import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
 
 /** How soon the claim looks again after it yielded to a queued child. */
 const YIELD_RECHECK = seconds(1);
-
-export interface RootWorkerParts {
-  readonly queue: RootExecutionQueueRepository;
-  /** Where the children wait: a root is claimed only while none does. */
-  readonly childQueue: Pick<ChildExecutionQueueRepository, "countByStatus">;
-  /** Where a root's record is: the look at a stuck `Running` row reads it. */
-  readonly records: StuckRootParts["records"];
-  readonly clock: Clock;
-  readonly log: FrameworkLog;
-  readonly capacity?: StepCapacity | undefined;
-  readonly interruption: AbortSignal;
-  /** The runner of each workflow of the instance, by its name. */
-  readonly runners: ReadonlyMap<string, RunQueuedRoot>;
-  /**
-   * What this instance's build may claim (#1465 R11, ADR-0043), read at each claim: the allowlist of `(snapshotHash,
-   * "${workflow}:${start}")` and its rank, which the store's atomic claim keeps to. Absent: no filter.
-   */
-  readonly eligibility?: (() => Promise<RootClaimEligibility>) | undefined;
-  /**
-   * What this instance reads of a queued payload (#1689): the claim skips a row whose compression codec it has no decoder for,
-   * and the later rows of that row's thread, until the codec's `unknownWait` has passed; every look logs what it skipped.
-   */
-  readonly codec?: PayloadCodec | undefined;
-  /** Called of a root this instance claimed and could not run (#786), once it waits again. */
-  readonly onLeft?:
-    ((root: QueuedRootExecution, reason: WakeRefusalReason) => Promise<void>) | undefined;
-  // TODO(#1616): the tenant-fair claim (`fairness`) — until then the longest-waiting eligible root goes first
-}
 
 export interface RootWorkers {
   stop(): Promise<void>;
@@ -221,6 +189,10 @@ class Workers implements RootWorkers {
         return;
       case "locked":
         this.#pacing.refused(key);
+        await this.#requeue(row);
+        return;
+      case "unstarted":
+        this.#refused(row, key, `a store did not answer before root ${executionId} began`);
         await this.#requeue(row);
         return;
       case "unreadable":

@@ -16,6 +16,9 @@ import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import { lazyLoad } from "../clock.js";
 import type { EndedTreeCursor } from "./sqlite-ended-tree-gc.js";
+import type { FenceGcCursor } from "./sqlite-fence-gc.js";
+import type { IsSweepOver } from "../expiry.js";
+import type { HoldsDataOfEach } from "../tree-data-probe.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
 import { actorRewriteById } from "./sqlite-erasure-actors.js";
@@ -28,7 +31,8 @@ import {
   savedJobState,
   unfinishedJobs,
 } from "./sqlite-erasure.js";
-import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
+import type { TreeGone } from "../tree-gone.js";
+import { markedErased, scopedTrees, treeGoneIn } from "./sqlite-erasure-trees.js";
 import { forgetErasureRefusals, forgetTreeRefusals } from "./sqlite-wake-refusals.js";
 import { unfinishedErasuresOf } from "./sqlite-wake-demand.js";
 
@@ -38,15 +42,41 @@ import { unfinishedErasuresOf } from "./sqlite-wake-demand.js";
  */
 export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   readonly #endedCursor: EndedTreeCursor = {};
+  readonly #fenceCursor: FenceGcCursor = {};
 
   override deleteEndedTreeMetadataBefore(
     cutoff: Date,
     limit: number,
     isEnded: EndedTree,
+    isOver?: IsSweepOver,
   ): Promise<readonly ExecutionTree[]> {
     // the loaded function serves each of its groups of statements itself (`connection.serve`)
     return lazyLoad(import("./sqlite-ended-tree-gc.js")).then(({ deleteEndedTrees }) =>
-      deleteEndedTrees(this.connection, { cutoff, limit, isEnded, cursor: this.#endedCursor }),
+      deleteEndedTrees(this.connection, {
+        cutoff,
+        limit,
+        isEnded,
+        isOver,
+        cursor: this.#endedCursor,
+      }),
+    );
+  }
+
+  /** The GC of ended trees' fence rows on the file (#1689, `sqlite-fence-gc.ts`), going on where the last look stopped. */
+  override deleteCollectableFencesBefore(
+    cutoff: Date,
+    limit: number,
+    holdsData: HoldsDataOfEach,
+    isOver?: IsSweepOver,
+  ): Promise<readonly ExecutionTree[]> {
+    return lazyLoad(import("./sqlite-fence-gc.js")).then(({ deleteCollectableFences }) =>
+      deleteCollectableFences(this.connection, {
+        cutoff,
+        limit,
+        holdsData,
+        isOver,
+        cursor: this.#fenceCursor,
+      }),
     );
   }
 
@@ -135,6 +165,13 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
         return markedErased(this.connection.database, tree, now);
       }),
     );
+  }
+
+  treeGoneOf(execution: {
+    readonly tenantId: string;
+    readonly executionId: string;
+  }): Promise<TreeGone | undefined> {
+    return this.connection.serve(() => treeGoneIn(this.connection.database, execution));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

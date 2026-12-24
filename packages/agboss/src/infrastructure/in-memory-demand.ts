@@ -1,6 +1,8 @@
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
-import type { DemandRecord } from "./in-memory-demand-records.js";
+import type { Clock } from "./clock.js";
+import { demandRecordsOn, type DemandRecord } from "./in-memory-demand-records.js";
+import { stepOf } from "./in-memory-step.js";
 import {
   demandRecordsOf,
   fenceOf,
@@ -26,7 +28,7 @@ import { RESEND_WAIT } from "./wake-demand-waits.js";
 import { isUnfinishedErasure } from "./execution-erasure.js";
 import { isRefused } from "./in-memory-wake-refusals.js";
 import { WakeRefusalKind } from "./wake-refusals.js";
-import { StatusTrigger, ThreadStatus } from "../turns/index.js";
+import { StatusTrigger, ThreadStatus, type TurnStore } from "../turns/index.js";
 
 /**
  * The wake demand (#786) of the in-memory defaults: the same rules as `sqlite/sqlite-wake-demand.ts`, over the maps of
@@ -192,3 +194,13 @@ export const unfinishedErasuresIn = (database: InMemoryDatabase, now: Date): num
         now,
       ),
   ).length;
+
+/** `countUnleasedRunningRoots` over `database`, whose root records are from now on read from the Turn store beside it. */
+export function countingUnleasedRoots(
+  database: InMemoryDatabase,
+  clock: Pick<Clock, "now">,
+  { onDatabase }: Pick<TurnStore, "onDatabase">,
+): (query?: DemandQuery) => Promise<UnleasedRootCounts> {
+  if (onDatabase !== undefined) database.demandRecords = demandRecordsOn(onDatabase);
+  return (query = {}) => stepOf(() => unleasedRootsIn(database, clock.now(), query));
+}

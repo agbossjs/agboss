@@ -25,12 +25,13 @@ const pauseOf = (pauseId: string, fields: Partial<PauseRecord> = {}): PauseRecor
 const DUE = pauseOf("p-1");
 
 const incompatible = () =>
-  new ExecutionError.IncompatibleResume(
-    asFixture<ConstructorParameters<typeof ExecutionError.IncompatibleResume>[0]>({
-      ...{ threadId: "t", executionId: "root-1", problems: ["changed"] },
-      ...{ paused: { workflowVersion: "1" }, current: { workflowVersion: "2" } },
-    }),
-  );
+  new ExecutionError.IncompatibleResume({
+    threadId: "t",
+    executionId: "root-1",
+    paused: { workflowVersion: "1.0.0", configHash: "hash-1" },
+    current: { workflowVersion: "2.0.0", configHash: "hash-2" },
+    problems: ["[resume.incompatible-scope] a node"],
+  });
 
 /** One look at `DUE`, whose workflow does `work`; what was left, as `[pause, kind, reason]`. */
 type Work = () => Promise<unknown>;

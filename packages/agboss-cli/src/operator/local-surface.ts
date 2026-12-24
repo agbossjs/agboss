@@ -1,3 +1,4 @@
+import { assignmentShown } from "../cli/assignment.js";
 import {
   PauseStatus,
   ThreadStatus,
@@ -8,7 +9,7 @@ import {
   type PausesQuery,
   type StopOptions,
 } from "@agboss/core";
-import { builtApplicationOf } from "@agboss/core/internal";
+import { builtApplicationOf, fenceGcBlockersOfInstance } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import { cliStateOf } from "../cli/cli-sqlite.js";
 import { textOption, type CommandContext } from "../cli/context.js";
@@ -94,7 +95,7 @@ const dryRunOf = (
   tenantId: pause.tenantId,
   target: pause.target,
   ...(pause.channel === undefined ? {} : { channel: pause.channel }),
-  ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+  ...assignmentShown(pause),
   ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
   wouldChange,
 });
@@ -196,5 +197,8 @@ export async function openLocalOperatorSurface(
     state?.release();
     throw error;
   }
-  return surfaceOn(built.app, release);
+  return {
+    ...surfaceOn(built.app, release),
+    fenceGcBlockers: () => fenceGcBlockersOfInstance(built.infrastructure),
+  };
 }
