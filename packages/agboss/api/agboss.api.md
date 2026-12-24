@@ -374,6 +374,7 @@ export interface AgentExecutionOutput {
     // (undocumented)
     readonly budgetUsd: number;
     readonly compacted?: readonly Compacted[];
+    readonly contexts?: unknown;
     // (undocumented)
     readonly cost: CostReport;
     // (undocumented)

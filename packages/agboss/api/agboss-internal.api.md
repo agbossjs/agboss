@@ -94,6 +94,7 @@ export interface AppDeps extends AgentExecutionDeps<string> {
     readonly observer: ExecutionObserverManager;
     readonly replies: ReplyReaderParts;
     readonly steering: SteerSeam;
+    readonly treeRules: TreeRules;
     readonly warnDrift: (drift: readonly BuildDrift[]) => void;
     readonly warnings: readonly string[];
 }
