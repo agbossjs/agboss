@@ -1,4 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
+import { currentFrame } from "../flow/context/frame.js";
 import { ModelCallError } from "./circuit-breaker.js";
 import { originalErrorOf } from "./transport/failed-call.js";
 import { ModelProviderFailureError } from "./transport/failure-error.js";
@@ -85,6 +86,13 @@ function isNetworkFailure(error: unknown): boolean {
 }
 
 /**
+ * Whether who asked has left: by the call's own signal, or by the execution's (`app.cancel`) — a client may call the
+ * request that was given up a broken connection, and nobody waits for a fallback's answer.
+ */
+export const hasCallerLeft = (caller: AbortSignal | undefined): boolean =>
+  caller?.aborted === true || currentFrame()?.execution.signal.aborted === true;
+
+/**
  * Whether a failed call is the provider's to answer for — and so goes to the fallback: its breaker
  * open, or the call failed after its retries with a provider-side failure (a timeout, a 429, a 5xx,
  * a broken connection, a refused credential or quota). Never the caller's own cancel, an input the
@@ -93,7 +101,7 @@ function isNetworkFailure(error: unknown): boolean {
  * class.
  */
 export function isFailoverError(error: unknown, caller: AbortSignal | undefined): boolean {
-  if (caller?.aborted === true) return false;
+  if (hasCallerLeft(caller)) return false;
   for (const cause of causesOf(error)) {
     if (cause instanceof ModelCallError) return cause.code === "model.circuit-open";
     // a transport says it itself: a timeout, a 429, a server error or the network, all the provider's

@@ -857,9 +857,12 @@ structure and cost; `rateLimitPolicy` governs the provider API's capacity.
   required (omit `retryPolicy` for no retries), delays with units (`seconds()`, `minutes()`: a bare number does not compile). Only the
   listed `ModelFailure`s (`Timeout`, `RateLimited`, `ServerError`, `NetworkError`) are retried; a
   client error (4xx) is the answer. `jitter` makes each wait a random point of its upper half.
+- A cancel (the call's signal, or `app.cancel`) ends the wait at once, however long: no attempt follows, no fallback is
+  asked.
 - `Retry-After` is honoured; one longer than the policy's longest wait (`maxDelay`, or `delay`) ends
   the retries with the provider's answer — never an early retry, never an unbounded wait.
-- Retries are one call: one answer, one usage record, paid once. A wait between attempts **holds no
+- Retries are one call with one answer. An attempt its provider billed before it failed (a 2xx whose body broke off) is
+  a usage record of its own, an estimate; any other failed attempt costs nothing. A wait between attempts **holds no
   `maxConcurrentCalls` slot**: the slot is released when an attempt ends and taken again before the
   next one, which queues on equal terms — a sleeping retry never blocks other executions.
 - Timeouts and retries are the provider's — LangChain's own retries are off.

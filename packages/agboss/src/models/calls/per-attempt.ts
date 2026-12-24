@@ -4,7 +4,7 @@
  */
 
 /** What a signal aborted with, as an error (a `TimeoutError` stays the one it is). */
-const abortErrorOf = (signal: AbortSignal): Error =>
+export const abortErrorOf = (signal: AbortSignal): Error =>
   signal.reason instanceof Error ? signal.reason : new Error("the request was aborted");
 
 /** `promise`, or what `signal` aborted with, whichever comes first. */

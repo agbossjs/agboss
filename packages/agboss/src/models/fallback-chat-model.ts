@@ -11,7 +11,7 @@ import type { CallbackManagerForLLMRun, Runnable } from "../langchain-adapter/ru
 import type { AIMessageChunk, BaseMessage } from "../langchain-adapter/messages.js";
 import { ModelCallError, type CircuitBreaker } from "./circuit-breaker.js";
 import type { ModelCost } from "./cost.js";
-import { isFailoverError } from "./failover-error.js";
+import { hasCallerLeft, isFailoverError } from "./failover-error.js";
 import { markedFallbackMessage, messagesForDialect } from "./fallback.js";
 import { withFailoverTrace, type EarlierShare } from "./transport/stream-partial.js";
 import { failedChainOf, sharesOf, streamedSharesOf } from "./fallback-shares.js";
@@ -234,7 +234,7 @@ export class FallbackChatModel extends BaseChatModel {
       } catch (error) {
         // a failure that opened the breaker is answered by the fallback, whether text went out or
         // not (#1311b): before any text it is transparent, after it the text is retracted below
-        const opened = signal?.aborted !== true && (isCircuitOpen(error) || (await this.#isOpen()));
+        const opened = !hasCallerLeft(signal) && (isCircuitOpen(error) || (await this.#isOpen()));
         if (!opened) throw error;
         if (told.text) await discardStreamedText(runManager, errorText(error));
         // the primary billed what it streamed before it died: its shares, recorded under it (#1399)

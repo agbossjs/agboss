@@ -6,7 +6,14 @@ import { ModelCallError, type CircuitBreaker } from "../circuit-breaker.js";
 import { ModelFailure } from "../model-failure.js";
 import { tellRetried } from "../transport/billed-answer.js";
 import { delayBefore, isRetried, longestWaitOf, type RetryPolicy } from "../retry-policy.js";
-import { attemptOnce, UnpreparedAttempt, type Attempt, type AttemptCarrier } from "./model-call.js";
+import {
+  attemptOnce,
+  callerSignalOf,
+  UnpreparedAttempt,
+  type Attempt,
+  type AttemptCarrier,
+} from "./model-call.js";
+import { abortErrorOf } from "./per-attempt.js";
 import type { ProviderGate } from "./provider-gate.js";
 
 /**
@@ -129,6 +136,15 @@ async function outcomeOf<T>(
   return { wait };
 }
 
+/**
+ * The wait before the next attempt. A caller that leaves (its own signal, or `app.cancel`) ends it at once, however
+ * long a `Retry-After` it is: the call fails with what it was aborted with, and no attempt is made.
+ */
+async function waitToRetry(clock: Clock, wait: number, caller: AbortSignal): Promise<void> {
+  await clock.sleep(waitOf(wait), caller);
+  if (caller.aborted) throw abortErrorOf(caller);
+}
+
 /** One call through its carrier: open breaker → `model.circuit-open`, else attempts until an end. */
 export async function runModelCall<T>(
   options: ResilienceOptions,
@@ -162,6 +178,6 @@ export async function runModelCall<T>(
       });
     const outcome = await outcomeOf(attempt, tries, options, carrier);
     if (!("wait" in outcome)) return outcome.answer;
-    await clock.sleep(waitOf(outcome.wait));
+    await waitToRetry(clock, outcome.wait, callerSignalOf(caller));
   }
 }
