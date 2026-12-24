@@ -15,6 +15,12 @@ export interface VitestEnd extends ChildEnd {
 const textOf = (file: string): string | undefined =>
   existsSync(file) ? readFileSync(file, "utf8") : undefined;
 
+/**
+ * A filter the runner cannot take for an option of its own: `--update` is the folder `./--update`. Not by a `--` before
+ * the filters: vitest drops what follows one, and runs every test.
+ */
+const asFile = (filter: string): string => (filter.startsWith("-") ? `./${filter}` : filter);
+
 /** Runs the project's vitest with the JSON reporter; its console goes to `forward`. */
 export async function runVitest(
   root: string,
@@ -31,7 +37,7 @@ export async function runVitest(
     const vitest = createRequire(join(root, "package.json")).resolve("vitest/package.json");
     const bin = join(vitest, "..", "vitest.mjs");
     end = await runChild({
-      argv: [bin, "run", "--reporter=json", `--outputFile=${outputFile}`, ...filters],
+      argv: [bin, "run", "--reporter=json", `--outputFile=${outputFile}`, ...filters.map(asFile)],
       cwd: root,
       env: { ...env, [SUMMARY_FILE_VARIABLE]: summaryFile },
       timeoutMs,
