@@ -642,6 +642,7 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
     readonly clearSteer: ExecutionIdStore["clearSteer"];
     // (undocumented)
     protected readonly database: ExecutionIdStore;
+    databaseBackend(): string | undefined;
     databaseDataMap(): DataMap | undefined;
     // (undocumented)
     readonly erasureJobOf: ExecutionIdStore["erasureJobOf"];
