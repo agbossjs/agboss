@@ -5504,6 +5504,9 @@ export interface ForkStepTarget {
 }
 
 // @public
+export type ForkWorkflowVersion = Pick<WorkflowRecord, "version" | "configHash">;
+
+// @public
 export function formatLogEntry(entry: LogEntry): string;
 
 // @public
