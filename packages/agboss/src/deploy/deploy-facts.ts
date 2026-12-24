@@ -35,11 +35,12 @@ function sqliteFileOf(settings: Settings): SqliteFile | undefined {
 /** The wake query of a database driver that has one (#786). */
 function wakeQueryOf(
   driver: StorageDriver | undefined,
+  application: string,
   primaryBuildId?: string,
 ): KedaWakeQuery | undefined {
   const kedaWakeQuery = driver?.kedaWakeQuery;
   if (driver === undefined || kedaWakeQuery === undefined) return undefined;
-  return kedaWakeQueryOf({ ...driver, kedaWakeQuery }, { primaryBuildId });
+  return kedaWakeQueryOf({ ...driver, kedaWakeQuery }, { application, primaryBuildId });
 }
 
 /** What the HTTP runtime of the application is given that its manifests must agree with; the rest is the runtime's default. */
@@ -71,7 +72,7 @@ export function deployFactsOf(
     poolSize: poolSizeOf(driver?.backend, settings),
     sqliteFile: sqliteFileOf(settings),
     buildId,
-    wakeQuery: wakeQueryOf(driver, buildId),
-    wholeWakeQuery: wakeQueryOf(driver),
+    wakeQuery: wakeQueryOf(driver, assembled.name, buildId),
+    wholeWakeQuery: wakeQueryOf(driver, assembled.name),
   };
 }

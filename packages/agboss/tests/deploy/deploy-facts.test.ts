@@ -77,9 +77,9 @@ describe("#1617: deployFactsOf", () => {
       describes: "a shared database",
       settings: { kind: "shared-sql" },
       providers: [],
-      kedaWakeQuery: (_settings, { buildId, primaryBuildId }) => ({
+      kedaWakeQuery: (_settings, { buildId, primaryBuildId, application }) => ({
         scaler: "postgresql",
-        query: `SELECT ${String(buildId)}, ${String(primaryBuildId)}`,
+        query: `SELECT ${String(buildId)}, ${String(primaryBuildId)}, ${String(application)}`,
       }),
     });
     @DatabaseStorage({ driver, auditLogTtl: days(1), ledgerEntriesTtl: days(1) })
@@ -92,17 +92,22 @@ describe("#1617: deployFactsOf", () => {
       const { buildId, wakeQuery, wholeWakeQuery } = deployFactsOf(assembled, { build });
       return [buildId, wakeQuery?.query, wholeWakeQuery?.query];
     };
-    const whole = "SELECT undefined, undefined";
+    // the schedules of this application alone, whatever the build
+    const whole = `SELECT undefined, undefined, ${assembled.name}`;
 
     expect(queriesOf()).toEqual([undefined, whole, whole]);
     expect(queriesOf({ status: BuildStatus.Attested, buildId: "build-7" })).toEqual([
       "build-7",
-      "SELECT undefined, build-7",
+      `SELECT undefined, build-7, ${assembled.name}`,
       whole,
     ]);
     // unattested: the name an instance registers itself by
     const own = buildIdentityOf(assembled, UNATTESTED_BUILD).buildId;
-    expect(queriesOf(UNATTESTED_BUILD)).toEqual([own, `SELECT undefined, ${own}`, whole]);
+    expect(queriesOf(UNATTESTED_BUILD)).toEqual([
+      own,
+      `SELECT undefined, ${own}, ${assembled.name}`,
+      whole,
+    ]);
   });
 
   it("an application with no database storage has no backend", async () => {
