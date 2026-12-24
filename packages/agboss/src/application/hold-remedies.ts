@@ -35,6 +35,11 @@ const REMEDIES: Readonly<Record<HoldReason, HoldRemedy>> = {
       "re-attest the build so that it seals the model snapshot the provider serves (agboss build), or roll the provider back, then lift it",
     command: "agboss holds lift --reason model-snapshot-mismatch --dry-run",
   },
+  [HoldReason.AnswerNotTaken]: {
+    action:
+      "look at the warning pause.answer-not-taken in the log and deploy a build that gives the answer to its step, then lift it: the answer is kept and tried once more",
+    command: "agboss holds lift --reason answer-not-taken --dry-run",
+  },
 };
 
 /** The remedy of a reason. */

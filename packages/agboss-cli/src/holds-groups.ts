@@ -34,6 +34,8 @@ const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
     "deploy the fix of the graph that produces the missing input, then lift them",
   [HoldReason.ModelSnapshotMismatch]:
     "re-attest the build that seals the served model snapshot (`agboss build`) or roll the provider snapshot back, then lift them",
+  [HoldReason.AnswerNotTaken]:
+    "look at the warning pause.answer-not-taken in the log and deploy a build that gives the answer to its step, then lift them: each answer is kept and tried once more",
 };
 
 const ORDER: readonly HoldReason[] = Object.values(HoldReason);

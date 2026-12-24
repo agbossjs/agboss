@@ -20,7 +20,7 @@ import { deferredEndOf } from "./deferred-end.js";
 import { assertRestoredValuesFitOf } from "./restored-check.js";
 import { heldOutputOf, raisedHold } from "./framework-hold.js";
 import { holdReasonOf } from "./hold-reason.js";
-import type { HoldReason } from "../infrastructure/execution-hold.js";
+import { HoldReason } from "../infrastructure/execution-hold.js";
 
 /** What the passes of a drain call back on: the announcement. */
 export interface DrainSteps {
@@ -104,6 +104,26 @@ async function heldAfter(
 }
 
 /**
+ * The answers a pass took, marked and kept as passed; whether it moved none of them (`markTaken`). A tree frozen from
+ * outside or held stopped before its steps: its lift continues it with the answers it had.
+ */
+async function answersTaken(
+  parts: TreeMoveParts,
+  resume: TreeResume | undefined,
+  result: ExecutionOutput,
+  passed: Set<string>,
+): Promise<boolean> {
+  if (resume === undefined) return false;
+  const rests =
+    result.status === ExecutionStatus.Paused &&
+    !result.isExternallyPaused &&
+    result.isHeld !== true;
+  const isUnmoved = await markTaken(parts.deps, resume, rests);
+  for (const pauseId of resume.pauseIds) passed.add(pauseId);
+  return isUnmoved;
+}
+
+/**
  * The passes of a drain (Q58): each pass, the answers it took marked `Taken`, a cancel found at rest,
  * and the next answers or the due pauses' expiry (#941, I6), until the tree finishes, is stopped or cancelled, or rests with none left — its result.
  * A checkpoint no key opens (#1401) at any of those reads holds the tree (#1458) instead of ending it.
@@ -141,17 +161,15 @@ async function passesLoop(
     // (`not taken`), never marked `Taken` as a pass that returned (#1341, as the throw it was)
     if (result.status === ExecutionStatus.Cancelled || result.status === ExecutionStatus.Stopped)
       return result;
-    if (planned.resume !== undefined) {
-      // a tree frozen from outside stopped before its steps: `app.unpause` continues it with the answers it had
-      const rests = result.status === ExecutionStatus.Paused && !result.isExternallyPaused;
-      await markTaken(parts.deps, planned.resume, rests);
-      for (const pauseId of planned.resume.pauseIds) track.passed.add(pauseId);
-    }
+    const isUnmoved = await answersTaken(parts, planned.resume, result, track.passed);
     const ended = await endedAtRest(parts, state, { ...run, result });
     if (ended !== undefined) return ended;
     const isPaused = result.status === ExecutionStatus.Paused;
     // a pass never rests on a due pause (#941, I6): the holder expires it before it lets go
     const next = isPaused ? await restedPassOf(parts, state, call, track) : undefined;
+    // every look would run this pass again, tell the observers and write its rows: held for an operator instead (#333)
+    if (next === undefined && isUnmoved)
+      return heldAfter(parts, state, run.held, HoldReason.AnswerNotTaken);
     planned = next?.planned;
     if (next !== undefined) await steps.announce(next.reason, next.planned.resume, state);
   } while (planned !== undefined);
