@@ -399,3 +399,75 @@ describe("the names of a run are checked where the delta is built (#1664, Q5)", 
       expect(made.delta.metrics.durationBuckets).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 });
+
+describe("the pauses of an ended run (#1664)", () => {
+  const pause = (nodeId: string, more: object = {}) => ({
+    nodeId,
+    isOpened: true,
+    isAbandoned: false,
+    isCorrected: false,
+    ...more,
+  });
+
+  it("counts at each node the pauses opened, the ones nobody answered and the approvals a person corrected", () => {
+    const { delta } = rollupOf([visit("clerk", 100)], {
+      pauses: [
+        pause("clerk"),
+        pause("clerk", { isCorrected: true }),
+        pause("clerk", { isAbandoned: true }),
+        pause("clerk", { isOpened: false }),
+        pause("manager-external-task", { isAbandoned: true }),
+      ],
+    });
+
+    expect(delta.metrics.nodes.clerk).toMatchObject({
+      visits: 1,
+      pauseOpened: 3,
+      pauseExpiredOrAbandoned: 1,
+      toolApprovalsDeclinedOrEdited: 1,
+    });
+    // the run's own: the four that waited, all closed with it
+    expect(delta.metrics).toMatchObject({ pausesOpened: 4, pausesClosed: 4 });
+    expect(delta.metrics.nodes["manager-external-task"]).toMatchObject({
+      visits: 0,
+      pauseOpened: 1,
+      pauseExpiredOrAbandoned: 1,
+    });
+  });
+
+  it("refuses a pause at a node no rollup may key by", () => {
+    expect(runRollupOf(runOf([], { pauses: [pause("__proto__")] }), SETTINGS)).toEqual({
+      refused: "a node has a name no rollup may key by",
+    });
+  });
+
+  it("samples a corrected approval before any error, at the node that asked", () => {
+    const { anomaly } = rollupOf([visit("triage", 1, { error: errorOf("limit.tool-spin") })], {
+      status: ExecutionHistoryStatus.Failed,
+      pauses: [pause("clerk", { isCorrected: true })],
+    });
+
+    expect(anomaly).toMatchObject({
+      bucketKind: "tool-approval-intervention",
+      primaryNode: "clerk",
+      errorCode: undefined,
+    });
+  });
+
+  it("samples a pause nobody answered when the run has no worse sign, at the node that asked", () => {
+    const pauses = [pause("triage"), pause("clerk", { isAbandoned: true })];
+
+    expect(rollupOf([visit("triage", 1)], { pauses }).anomaly).toMatchObject({
+      bucketKind: "incident-or-abandoned-pause",
+      primaryNode: "clerk",
+      errorCode: undefined,
+    });
+    expect(
+      rollupOf([visit("triage", 1, { error: errorOf("limit.tool-spin") })], { pauses }).anomaly,
+    ).toMatchObject({ bucketKind: "tool-spin", primaryNode: "triage" });
+  });
+
+  it("an answered pause leaves no sample", () => {
+    expect(rollupOf([visit("a", 1)], { pauses: [pause("a")] }).anomaly).toBeUndefined();
+  });
+});

@@ -11,6 +11,17 @@ export type ReflectedStep = Pick<
   "step" | "error" | "judgeVerdicts" | "guardrailDecisions" | "spend" | "startedAt" | "endedAt"
 >;
 
+/** One pause of an ended run's tree, as its node counts it: the root's node that asked, or the one that launched the child that asked. */
+export interface RunPause {
+  readonly nodeId: string;
+  /** Whether it waited for somebody; `false`: its channel decided at once, or it was handed to a pause that is counted itself. */
+  readonly isOpened: boolean;
+  /** Whether nobody answered it: its deadline passed, or the run ended while it waited. */
+  readonly isAbandoned: boolean;
+  /** Whether a person declined the tool call it asked about, or edited it. */
+  readonly isCorrected: boolean;
+}
+
 /** The facts of one run that ended (or rests at a pause), as the history record and the instance tell them. */
 export interface EndedRunFacts {
   readonly tenantId: string;
@@ -34,6 +45,8 @@ export interface EndedRunFacts {
   /** `claimedAt - queuedAt`; absent when it is not known, and then in no histogram. */
   readonly queueWaitMs?: number | undefined;
   readonly steps: readonly ReflectedStep[];
+  /** The pauses of its whole tree; absent when they are not known (a feedback's kept record, a store that failed). */
+  readonly pauses?: readonly RunPause[] | undefined;
   readonly path: readonly string[];
   readonly spend: CostReport;
   /** What ended it; absent when it finished. */
@@ -42,7 +55,7 @@ export interface EndedRunFacts {
 
 /** The facts read after the run's caller was answered. */
 export type LateRunFacts = Partial<
-  Pick<EndedRunFacts, "ownerId" | "isOwnerUnknown" | "durationMs">
+  Pick<EndedRunFacts, "ownerId" | "isOwnerUnknown" | "durationMs" | "pauses">
 >;
 
 /** The settings of the rollups, resolved: milliseconds and a ring size. */

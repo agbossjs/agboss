@@ -3,7 +3,7 @@ import { addedNode, NO_NODE } from "../infrastructure/reflection-rollup-merge.js
 import type { NodeRollupMetrics } from "../infrastructure/reflection-rollup-types.js";
 import { latencyBucketsOf } from "./histogram.js";
 import { nameOf } from "./names.js";
-import type { ReflectedStep } from "./run-facts.js";
+import type { ReflectedStep, RunPause } from "./run-facts.js";
 import { blocksOf, visitJudgingOf } from "./verdicts.js";
 
 /** What each node of a run counted: its visits, retries, errors, tokens, spend and latency (#1664). */
@@ -42,15 +42,28 @@ function visitOf(step: ReflectedStep): NodeRollupMetrics {
   };
 }
 
-/** The nodes of a run by name, or the first name no store may key by. */
+/** One pause as its node's metrics. */
+const pauseMetricsOf = (pause: RunPause): NodeRollupMetrics => ({
+  ...NO_NODE,
+  pauseOpened: pause.isOpened ? 1 : 0,
+  pauseExpiredOrAbandoned: pause.isAbandoned ? 1 : 0,
+  toolApprovalsDeclinedOrEdited: pause.isCorrected ? 1 : 0,
+});
+
+/** The nodes of a run by name — their visits and the pauses they asked — or the first name no store may key by. */
 export function nodesOf(
   steps: readonly ReflectedStep[],
+  pauses: readonly RunPause[] = [],
 ): { readonly nodes: Record<string, NodeRollupMetrics> } | { readonly refused: string } {
   const nodes = new Map<string, NodeRollupMetrics>();
-  for (const step of steps) {
-    const name = nameOf(step.step.nodeId);
+  const parts = [
+    ...steps.map((step) => ({ nodeId: step.step.nodeId, metrics: visitOf(step) })),
+    ...pauses.map((pause) => ({ nodeId: pause.nodeId, metrics: pauseMetricsOf(pause) })),
+  ];
+  for (const { nodeId, metrics } of parts) {
+    const name = nameOf(nodeId);
     if (name === undefined) return { refused: "a node has a name no rollup may key by" };
-    nodes.set(name, addedNode(nodes.get(name) ?? NO_NODE, visitOf(step)));
+    nodes.set(name, addedNode(nodes.get(name) ?? NO_NODE, metrics));
   }
   return { nodes: Object.fromEntries(nodes) };
 }

@@ -4,6 +4,7 @@ import { errorRecordOf } from "../../src/core/error-record.js";
 import { reflectEnded } from "../../src/app/reflection-hook.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import type { LateFactsRead } from "../../src/reflection/recorder.js";
+import { PauseResolution } from "../../src/infrastructure/pause-record.js";
 import type { EndedRunFacts } from "../../src/reflection/run-facts.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { errorOf, visit } from "./run-facts.js";
@@ -49,6 +50,7 @@ const values = (steps = [visit("triage", 2000)]) =>
     path: ["triage"],
     usage: [],
     stepRecords: steps,
+    children: [],
   });
 
 describe("what an ended run hands the reflection recorder (#1664)", () => {
@@ -99,22 +101,23 @@ describe("what an ended run hands the reflection recorder (#1664)", () => {
     expect(recorded[0]?.run.error).toEqual(errorRecordOf(failed));
   });
 
-  it("records a run that rests at a pause as held, a run without a start time as one that lasted nothing", async () => {
+  it("records a run that rests at a pause as held, a run without a start time as one that began now", async () => {
     const recorded: Recorded[] = [];
 
     reflectEnded(
       depsOf({ recorded }),
       state,
-      asFixture<never>({ startedAt: "", path: [], usage: [], stepRecords: [] }),
+      asFixture<never>({ startedAt: "", path: [], usage: [], stepRecords: [], children: [] }),
       { status: ExecutionHistoryStatus.Paused },
       NOW,
     );
 
     expect((await wholeOf(recorded))[0]).toMatchObject({
       status: ExecutionHistoryStatus.Paused,
-      durationMs: 0,
       startedAt: NOW,
     });
+    // how long it runs is known when it ends
+    expect((await wholeOf(recorded))[0]?.durationMs).toBeUndefined();
   });
 
   it("keeps a run of a thread with no owner, and of an instance with no identity", async () => {
@@ -132,37 +135,6 @@ describe("what an ended run hands the reflection recorder (#1664)", () => {
       buildId: "unknown",
       profile: "base",
     });
-  });
-
-  it("leaves the time somebody was asked out, and nobody knows the time when the pauses cannot be read", async () => {
-    const recorded: Recorded[] = [];
-    const asked = {
-      askedAt: new Date("2026-12-23T10:00:01.000Z"),
-      resolvedAt: new Date("2026-12-23T10:00:06.000Z"),
-    };
-    const finished = { status: ExecutionHistoryStatus.Finished };
-    const withAnswers = (find: () => Promise<unknown>) =>
-      asFixture<never>({
-        ...asFixture<object>(depsOf({ recorded })),
-        pause: { answers: { findPauseAnswersByTenantIdAndRootExecutionId: find } },
-      });
-
-    reflectEnded(
-      withAnswers(() => Promise.resolve([asked])),
-      state,
-      values(),
-      finished,
-      NOW,
-    );
-    reflectEnded(
-      withAnswers(() => Promise.reject(new Error("down"))),
-      state,
-      values(),
-      finished,
-      NOW,
-    );
-
-    expect((await wholeOf(recorded)).map((run) => run.durationMs)).toEqual([2000, undefined]);
   });
 
   it("says that the owner could not be read, never that there is none", async () => {
@@ -184,5 +156,75 @@ describe("what an ended run hands the reflection recorder (#1664)", () => {
     reflectEnded(deps, state, values(), { status: ExecutionHistoryStatus.Finished }, NOW);
 
     expect(threadOwner).not.toHaveBeenCalled();
+  });
+
+  const NO_PAUSES = { findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]) };
+  const pausing = (recorded: Recorded[], find: () => Promise<readonly object[]>, warn = vi.fn()) =>
+    asFixture<never>({
+      ...asFixture<object>(depsOf({ recorded })),
+      log: { warn },
+      pause: {
+        answers: { findPauseAnswersByTenantIdAndRootExecutionId: find },
+        pauses: NO_PAUSES,
+      },
+    });
+  const expired = {
+    pauseId: "pause-1",
+    executionId: "run-1",
+    step: { nodeId: "triage" },
+    resolution: PauseResolution.Expired,
+    askedAt: new Date("2026-12-23T10:00:01.000Z"),
+    resolvedAt: new Date("2026-12-23T10:00:05.000Z"),
+  };
+
+  it("hands over the tree's pauses and leaves the time they waited out of the run's duration", async () => {
+    const recorded: Recorded[] = [];
+    const deps = pausing(recorded, () => Promise.resolve([expired]));
+
+    reflectEnded(deps, state, values(), { status: ExecutionHistoryStatus.Finished }, NOW);
+
+    expect((await wholeOf(recorded))[0]).toMatchObject({
+      durationMs: 3000,
+      pauses: [{ nodeId: "triage", isAbandoned: true }],
+    });
+  });
+
+  it("counts the run without its pauses and its time when they cannot be read, and says so without the error's text", async () => {
+    const recorded: Recorded[] = [];
+    const warn = vi.fn();
+    const down = () => Promise.reject(new Error("postgres://user:secret@db"));
+
+    reflectEnded(
+      pausing(recorded, down, warn),
+      state,
+      values(),
+      { status: ExecutionHistoryStatus.Finished },
+      NOW,
+    );
+
+    const [run] = await wholeOf(recorded);
+    expect(run?.durationMs).toBeUndefined();
+    expect(run?.pauses).toBeUndefined();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "reflection.failed",
+      "the pauses of execution run-1 could not be read: its rollup counts none",
+      { executionId: "run-1", tenantId: "acme" },
+    );
+  });
+
+  it("does not read the pauses of a run that rests at one", async () => {
+    const recorded: Recorded[] = [];
+    const find = vi.fn();
+
+    reflectEnded(
+      pausing(recorded, find),
+      state,
+      values(),
+      { status: ExecutionHistoryStatus.Paused },
+      NOW,
+    );
+    await wholeOf(recorded);
+
+    expect(find).not.toHaveBeenCalled();
   });
 });

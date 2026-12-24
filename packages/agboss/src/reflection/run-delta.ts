@@ -80,10 +80,18 @@ function judgingOf(
 const observedOf = (ms: number | undefined): LatencyBuckets =>
   ms === undefined ? NO_METRICS.durationBuckets : latencyBucketsOf(ms);
 
+/** The pauses of the ended run that waited for somebody; its end closed the last of them. */
+function pausesIn({
+  pauses = [],
+}: EndedRunFacts): Pick<ReflectionBucketMetrics, "pausesOpened" | "pausesClosed"> {
+  const waited = pauses.filter((pause) => pause.isOpened).length;
+  return { pausesOpened: waited, pausesClosed: waited };
+}
+
 /** The counters of the run: its status, tokens, spend, histograms, nodes and error codes, or why it is refused. */
 function metricsOf(facts: EndedRunFacts): ReflectionBucketMetrics | { readonly refused: string } {
   if (facts.status === ExecutionHistoryStatus.Paused) return { ...NO_METRICS, heldRuns: 1 };
-  const nodes = nodesOf(facts.steps);
+  const nodes = nodesOf(facts.steps, facts.pauses);
   if ("refused" in nodes) return nodes;
   const errorCodeCounts = errorCodesOf(facts);
   if (errorCodeCounts === undefined)
@@ -95,6 +103,7 @@ function metricsOf(facts: EndedRunFacts): ReflectionBucketMetrics | { readonly r
     ...(counter === undefined ? {} : { [counter]: 1 }),
     ...limitsHitBy(facts),
     ...judgingOf(facts),
+    ...pausesIn(facts),
     totalInputTokens: facts.spend.inputTokens,
     totalCachedInputTokens: facts.spend.cacheReadTokens,
     totalOutputTokens: facts.spend.outputTokens,

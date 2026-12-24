@@ -1,7 +1,8 @@
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history-types.js";
 import type { EndedRunFacts } from "./run-facts.js";
+import { closedPausesOf, launchNodesOf } from "./run-pauses.js";
 
-/** What a feedback needs of the run it is about, read from the run's history record (#1664). */
+/** What a feedback, or a repeat after a crash, needs of a run, read from the run's history record (#1664). */
 
 const UNKNOWN = { buildId: "unknown", profile: "base" };
 
@@ -31,6 +32,7 @@ export function factsOfRecord(
     endedAt,
     durationMs: record.treeSummary?.activeDurationMs ?? wallMs,
     steps: record.steps,
+    pauses: closedPausesOf(record.pauses, launchNodesOf(record.children)),
     path: record.path,
     spend: record.spend,
     error: record.error,

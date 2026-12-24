@@ -12,8 +12,32 @@ import type { EndedRunFacts, ReflectionSettings } from "./run-facts.js";
 /** The names of a path a summary keeps. */
 const PATH_LIMIT = 200;
 
-/** The kind of anomaly a run is, `undefined` for one that went well; a tool spin ranks before a saturated cycle before an incident. */
-function kindOf(facts: EndedRunFacts): { kind: AnomalyBucketKind; code: string } | undefined {
+/** What a sample is of: its kind, the code that shows it and the node, when a pause names it. */
+interface FoundAnomaly {
+  readonly kind: AnomalyBucketKind;
+  readonly code: string;
+  readonly nodeId?: string | undefined;
+}
+
+/**
+ * The kind of anomaly a run is, `undefined` for one that went well. One run leaves one sample, of the first kind that fits: a tool
+ * approval a person declined or edited, a tool spin, a saturated cycle, an incident or a pause nobody answered.
+ */
+function kindOf(facts: EndedRunFacts): FoundAnomaly | undefined {
+  const corrected = facts.pauses?.find((pause) => pause.isCorrected);
+  if (corrected !== undefined)
+    return { kind: "tool-approval-intervention", code: "", nodeId: corrected.nodeId };
+  return kindOfErrors(facts) ?? kindOfAbandoned(facts);
+}
+
+/** The run whose pause nobody answered. */
+function kindOfAbandoned(facts: EndedRunFacts): FoundAnomaly | undefined {
+  const abandoned = facts.pauses?.find((pause) => pause.isAbandoned);
+  return abandoned && { kind: "incident-or-abandoned-pause", code: "", nodeId: abandoned.nodeId };
+}
+
+/** The kind the run's errors make it. */
+function kindOfErrors(facts: EndedRunFacts): FoundAnomaly | undefined {
   const errors = [
     ...facts.steps.flatMap((step) => (step.error === undefined ? [] : [step.error])),
     ...(facts.error ? [facts.error] : []),
@@ -78,7 +102,7 @@ export function anomalyOf(
     isShadowDryRun: facts.isShadowDryRun,
     bucketKind: found.kind,
     recordedAt: facts.endedAt,
-    primaryNode: nodeOf(facts, found.code),
+    primaryNode: found.nodeId ?? nodeOf(facts, found.code),
     errorCode,
     spendMicros,
     durationMs: durationOf(facts.durationMs),

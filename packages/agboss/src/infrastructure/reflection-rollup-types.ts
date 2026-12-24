@@ -93,9 +93,12 @@ export interface ReflectionBucketMetrics {
   readonly durationBuckets: LatencyBuckets;
   /** The queue and cold-start wait (`claimedAt - queuedAt`). */
   readonly queueWaitBuckets: LatencyBuckets;
-  /** Pauses that opened in the bucket; with `pausesClosed` two counters that only grow, never the number open now. */
+  /**
+   * The pauses the runs that ended in the bucket had opened: with `pausesClosed` two counters that only grow, never the number open
+   * now — the pause store knows that one, and `heldRuns` counts the runs that rested.
+   */
   readonly pausesOpened: number;
-  /** Pauses that closed in the bucket: answered, expired or abandoned, whenever they opened. */
+  /** The pauses of those runs that closed: answered, expired, or left waiting when the run ended. */
   readonly pausesClosed: number;
   /** Runs found to have had a pause open longer than the limit, each counted once: a count that only grows, not the runs stalled now. */
   readonly stalledPauseRuns: number;

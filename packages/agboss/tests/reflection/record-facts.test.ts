@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { recordFeedbackIn } from "../../src/application/execution-feedback.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
+import { PauseResolution } from "../../src/infrastructure/pause-record.js";
 import type { FeedbackFacts } from "../../src/reflection/feedback-delta.js";
 import type { LateFactsRead } from "../../src/reflection/recorder.js";
 import type { EndedRunFacts } from "../../src/reflection/run-facts.js";
@@ -43,6 +44,29 @@ describe("the facts of a kept run (#1664)", () => {
       durationMs: 3200,
       path: ["triage"],
     });
+  });
+
+  it("reads the pauses of its whole tree, a child's at the node that launched it", () => {
+    const pause = (executionId: string, nodeId: string, resolution: PauseResolution) => ({
+      executionId,
+      step: { nodeId },
+      resolution,
+      decision: undefined,
+    });
+    const record = recordOf("run-1", {
+      pauses: asFixture<[]>([
+        pause("run-1", "clerk", PauseResolution.Replied),
+        pause("child-1", "critic", PauseResolution.Expired),
+      ]),
+      children: asFixture<[]>([
+        { executionId: "child-1", launchedBy: { nodeId: "review-workflow" }, children: [] },
+      ]),
+    });
+
+    expect(factsOfRecord(record, HERE).pauses).toEqual([
+      { nodeId: "clerk", isOpened: true, isAbandoned: false, isCorrected: false },
+      { nodeId: "review-workflow", isOpened: true, isAbandoned: true, isCorrected: false },
+    ]);
   });
 
   it("falls back to its wall time and to an unknown build when an ended record has no summary", () => {

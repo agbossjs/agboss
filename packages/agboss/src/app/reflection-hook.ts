@@ -3,13 +3,15 @@ import { CostReport } from "../finops/usage.js";
 import { carriedRecordsOf } from "../flow/runtime/carried-records.js";
 import { unrecordedSpendOf } from "../flow/runtime/node-runner.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
+import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import type { EndedRunFacts, LateRunFacts, ReflectedStep } from "../reflection/run-facts.js";
+import { launchNodesOf } from "../reflection/run-pauses.js";
 import type { AppDeps } from "./app-deps.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
-import { pausesOf } from "./ended-expectations.js";
 import type { HistoryEnd } from "./execution-history.js";
 import type { RecordedState } from "./recorded-state.js";
 import { executionEventAt } from "./run-events.js";
+import { treePausesOf } from "./run-pauses.js";
 import type { TreeState } from "./tree-move-types.js";
 import { pauseWaitOf } from "./tree-summary.js";
 
@@ -68,25 +70,32 @@ export async function ownerFactsOf(
   }
 }
 
-/** How long the run ran, the time somebody was asked left out; `undefined` when its pauses could not be read. */
-async function activeMsOf(
+/** The pauses of a tree that ended and the time it ran without them; a run that rests, or whose pauses cannot be read, has neither. */
+async function pauseFactsOf(
   deps: AppDeps,
-  state: TreeState,
-  times: { readonly startedAt: Date; readonly endedAt: Date },
-): Promise<number | undefined> {
-  const window = { startMs: times.startedAt.getTime(), endMs: times.endedAt.getTime() };
+  state: Pick<TreeState, "tenantId" | "runId">,
+  run: Pick<EndedRunFacts, "startedAt" | "endedAt">,
+  launched: ReadonlyMap<string, string>,
+): Promise<LateRunFacts> {
+  const window = { startMs: run.startedAt.getTime(), endMs: run.endedAt.getTime() };
+  const wallMs = window.endMs - window.startMs;
+  if (deps.pause === undefined) return { durationMs: wallMs };
   try {
-    const pauses = await pausesOf(deps, state, deps.executionHistory);
-    return window.endMs - window.startMs - pauseWaitOf(pauses, window);
+    const { pauses, intervals } = await treePausesOf(deps.pause, state, launched);
+    return { pauses, durationMs: wallMs - pauseWaitOf(intervals, window) };
   } catch {
-    return undefined;
+    // the run still counts; never the error's text (a connection string is not a log line)
+    const text = `the pauses of execution ${state.runId} could not be read: its rollup counts none`;
+    const { tenantId, runId: executionId } = state;
+    deps.log.warn("reflection.failed", text, { executionId, tenantId });
+    return {};
   }
 }
 
 /**
  * Hands the reflection recorder (#1664) the facts of a root that ended or rests at a pause: its checkpoint's steps and spend,
- * those of the visit that ended it, the instance's build and profile. A no-op when the instance does not record, and for a dry run (#1620). Nothing here
- * waits for a store: the thread's owner and the time of the pauses are read by the recorder, in the background.
+ * those of the visit that ended it, the instance's build and profile. A no-op when the instance does not record, and for a dry run
+ * (#1620). Nothing here waits for a store: the thread's owner and the tree's pauses are read by the recorder, in the background.
  */
 export function reflectEnded(
   deps: AppDeps,
@@ -119,8 +128,10 @@ export function reflectEnded(
     tenantId: state.tenantId,
     threadId: state.threadId,
   };
+  const isResting = end.status === ExecutionHistoryStatus.Paused;
+  const launched = launchNodesOf(values.children);
   reflection.recordEnded(run, async () => ({
     ...(await ownerFactsOf(deps, thread)),
-    durationMs: await activeMsOf(deps, state, { startedAt, endedAt: now }),
+    ...(isResting ? {} : await pauseFactsOf(deps, state, run, launched)),
   }));
 }

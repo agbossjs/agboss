@@ -552,8 +552,10 @@ and with no CORS header. It follows an execution you name, or one picked from th
 An application counts its own runs, at no model cost, and keeps the counters after `historyTtl` took the runs' records: per hour,
 workflow, build and profile the runs that succeeded, failed or were cancelled, feedback, judge verdicts, tokens, cached tokens, spend,
 a duration histogram and the error codes, and per node its visits, errors, judge retries, tool spins, `maxVisits` hits and guardrail
-blocks. Beside them it keeps a few **samples** of the runs that went wrong (a tool spin, a saturated cycle, an incident, a negative feedback, a
-judge a person disagreed with): the names on the run's path, its status and its codes — no input, no answer, no free text.
+blocks, the pauses it opened, the ones nobody answered (their deadline passed, or the run ended while they waited) and the tool approvals a
+person declined or edited. The pauses are counted once the run has ended; a child workflow's count at the node that launched it, and the
+time they waited is not in the run's duration. Beside them it keeps a few **samples** of the runs that went wrong (a tool spin, a saturated cycle, an incident, a pause nobody
+answered, a declined or edited tool approval, a negative feedback, a judge a person disagreed with): the names on the run's path, its status and its codes — no input, no answer, no free text.
 
 It is on by default. `@Application({ reflection })` changes or stops it:
 
