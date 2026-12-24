@@ -48,11 +48,15 @@ function insertedChild(database: DatabaseSync, child: QueuedChildExecution): boo
 export function savedChildOf(database: DatabaseSync, child: QueuedChildExecution): boolean {
   if (insertedChild(database, child)) return true;
   if (child.claimedAt !== undefined)
-    givenBack(database, "child_execution_queue", {
-      tenantId: child.tenantId,
-      executionId: child.executionId,
-      claimedAt: child.claimedAt.getTime(),
-    });
+    givenBack(
+      database,
+      { queue: "child", depth: child.depth },
+      {
+        tenantId: child.tenantId,
+        executionId: child.executionId,
+        claimedAt: child.claimedAt.getTime(),
+      },
+    );
   const updated = database
     .prepare(
       `UPDATE child_execution_queue

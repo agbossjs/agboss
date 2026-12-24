@@ -34,8 +34,7 @@ const viewOf = (
   systemTime = 0,
 ): FairView => ({
   fairness,
-  systemTime,
-  stateOf: (tenantId) => states[tenantId],
+  startOf: (tenantId) => virtualStartOf(states[tenantId], systemTime),
   activeOf: (tenantId) => active[tenantId] ?? 0,
 });
 
@@ -160,6 +159,16 @@ describe("which row goes first", () => {
       { tenantId: "b", depth: 2, index: 2 },
     ];
     expect(fairlyFirst(candidates, (row) => row.depth, view)?.index).toBe(1);
+  });
+
+  it("two rows of one depth by where their tenants start at that depth", () => {
+    const view: FairView = {
+      ...viewOf({ strategy: TenantRoundRobin }),
+      startOf: (tenantId, depth) => (tenantId === "a" ? depth : 3 - depth),
+    };
+    const at = (depth: number) => ["a", "b"].map((tenantId, index) => ({ tenantId, depth, index }));
+    expect(fairlyFirst(at(1), (row) => row.depth, view)?.index).toBe(0);
+    expect(fairlyFirst(at(2), (row) => row.depth, view)?.index).toBe(1);
   });
 
   it("skips a tenant at its cap or excluded, however deep its row, and answers nothing when every tenant is", () => {

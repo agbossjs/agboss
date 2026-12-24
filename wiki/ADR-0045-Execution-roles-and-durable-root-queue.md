@@ -81,14 +81,21 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 13. **Observability and the CLI.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` (cluster gauges: aggregate
     with `max`); `agboss run --enqueue` and `agboss dev --role <all|ingress|api|worker>`.
 
-14. **Fairness between tenants (#1616).** The claims of both durable queues are start-time fair queueing. A tenant's claim starts at
-    `max(virtualTime, V)`, the least start goes first and the longest waiting row on a tie; it costs the tenant `1 000 000 / weight`, and moves the
-    system's virtual time to `V = max(start, V + 1 000 000 / W)`, `W` the weights of the tenants that wait. No clock is read.
+14. **Fairness between tenants (#1616).** The claims of both durable queues are start-time fair queueing, by itself at each *level*: the root
+    queue is one, and each depth of the child queue is one, since a claim always serves the deepest level it may. A level keeps its own system
+    virtual time `V`, and of each tenant a virtual time. A tenant's claim starts at `max(virtualTime, V)`, the least start goes first and the
+    longest waiting row on a tie; it costs the tenant `1 000 000 / weight`, and moves `V` to `max(start, V + 1 000 000 / W)`, `W` the weights of the
+    tenants with a row waiting at the level. No clock is read.
+    - *Why a level has all three to itself.* With one `V` for both queues, one child claim of a third tenant between two root claims lifted it past the
+      tenant just charged for a root: that one was level again, its rows older, and its 200 roots all went before another's 5. The same happened
+      between two depths. A `V` for each level with one virtual time per tenant is no way out: a tenant with many children would be shut out of the
+      root queue. A tenant with rows at several levels has a share at each; `maxConcurrentPerTenant` bounds the sum.
     - *Why `V` moves by `W`.* With `V` the start of the last claim, one new tenant before each claim held it still: a tenant with 50 queued rows got
       1 of 300 claims, at weight 1000 too, and no state of a tenant that came once was ever behind `V` and pruned. Now it gets 23 of 300.
-    - *The bound*, with its conditions: for the claims of one queue at one depth, among tenants with room under their cap, the sum of `w / W` over the claims
+    - *The bound*, with its conditions: for the claims of one level, among tenants with room under their cap, the sum of `w / W` over the claims
       a tenant of weight `w` waits stays within `N + 1` and two claims' shares, `N` the tenants whose rows were older when it began to wait. `W` may change
-      at every claim. Proof: until `V` reaches the tenant's virtual time, `V` moves by at least `1 000 000 / W` a claim and has at most
+      at every claim. Claims of other levels are not counted and change nothing the proof reads: `V`, `W`, the virtual times and the order are the
+      level's own. Proof, all of it at one level: until `V` reaches the tenant's virtual time, `V` moves by at least `1 000 000 / W` a claim and has at most
       `1 000 000 / w` to go. From then on only older rows go before it, each by a claim that starts at `V`; let `c` of an older tenant of weight `u` be
       `min(0, u (V - virtualTime) / 1 000 000)`, 0 at first and never below -1. A claim lowers the sum of the `c` by 1 and raises it by at most the older
       tenants' share of `W`, at most `1 - w / W`; so after `N` in the sum of `w / W` none of them is level with `V`, and the tenant is served.
@@ -97,7 +104,11 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
     - *Rounding.* The step of `V` is rounded to the nearest whole number, at least 1. Rounded up, it would overtake a tenant of weight 1000 at its own charge
       (999.0 to 1000), and one of weight 1 beside it would wait for a thousand of its older rows. For `W` up to 10 000 the rounding is within half a percent;
       near `W = 700 000` a wait can be half as long again as the bound.
-    - *`W` in the core's SQLite queues* is exact below 128 waiting tenants, and counted anew once in `tenants / 64` claims above.
+    - *`W` in the core's SQLite queues* is exact below 128 waiting tenants of a level, and counted anew once in `tenants / 64` claims above. When many
+      tenants leave at once `V` moves too slowly until the next count, so a tenant can wait longer than the bound by at most the tenants last counted
+      divided by 64, once: 157 claims, not 3, after 10 000 tenants left together. When many come at once one claim moves `V` too far.
+    - *The end of a level.* The retention of the root queue deletes a level nobody claimed from since its cutoff and nothing waits at, its tenants with it:
+      no one is owed a turn there, and all start level again. A claim given back after that returns nothing, which costs its tenant one turn at most.
 
 ## Consequences
 

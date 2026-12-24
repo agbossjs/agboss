@@ -46,11 +46,18 @@ class History {
   }
 
   next(): Step {
-    const kind = this.#draw(12);
+    const kind = this.#draw(13);
+    if (kind === 12) return this.#retention;
     if (kind < 4) return this.#queued();
     if (kind < 9) return this.#claim();
     return this.#moved();
   }
+
+  /** The retention, of all that is over by now: what it leaves of the levels decides the turns after it. */
+  readonly #retention: Step = async ({ clock, roots, statesKept, levelsKept }) => {
+    const count = await roots.deleteExpiredBefore(clock.now());
+    return `${String(count)} deleted, ${String(statesKept())} of ${String(levelsKept())} levels kept`;
+  };
 
   #tenant = (): string => `t-${String(this.#draw(4))}`;
 

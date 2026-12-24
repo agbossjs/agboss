@@ -50,6 +50,9 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
 
   readonly clearSteer: ExecutionIdStore["clearSteer"] = (t, s) => this.database.clearSteer(t, s);
 
+  /** The database's word: the marks an erasure sets are its rows, and the cluster's store collects none. */
+  readonly treeGoneOf: ExecutionIdStore["treeGoneOf"] = (e) => this.database.treeGoneOf(e);
+
   openErasure(request: ErasureOpen): Promise<ErasureJob> {
     return this.database.openErasure(request);
   }

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { MAX_TENANT_WEIGHT } from "../../flow/context/tenant-context.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
-import type { QueueClaimFairness } from "../tenant-fairness.js";
+import { ROOT_LEVEL, type QueueClaimFairness, type QueueLevel } from "../tenant-fairness.js";
 
 /** The tenants with something queued in a SQLite queue (#1616), found by one index seek each, and the sum of their shares. */
 
@@ -26,73 +26,81 @@ export const WAITING_CHILDREN = `waiting (depth, tenant_id) AS (
 
 /** `waiting (depth, tenant_id)` of the root queue: each tenant once, all of one depth. */
 export const WAITING_ROOTS = `waiting (depth, tenant_id) AS (
-  SELECT 0, n.tenant_id FROM root_execution_queue n WHERE n.rowid = ${seek(ROOTS, "f.tenant_id")}
+  SELECT ${String(ROOT_LEVEL.depth)}, n.tenant_id FROM root_execution_queue n WHERE n.rowid = ${seek(ROOTS, "f.tenant_id")}
   UNION ALL
-  SELECT 0, n.tenant_id FROM waiting w JOIN root_execution_queue n ON n.rowid =
+  SELECT ${String(ROOT_LEVEL.depth)}, n.tenant_id FROM waiting w JOIN root_execution_queue n ON n.rowid =
     ${seek(`${ROOTS} AND f.tenant_id > w.tenant_id`, "f.tenant_id")})`;
+
+/** The queued rows of one level. */
+const rowsAt = ({ queue, depth }: QueueLevel): string =>
+  queue === "root" ? ROOTS : `${CHILDREN} AND f.depth = ${String(depth)}`;
 
 /** Of how many waiting tenants on a sum is kept for more than one claim: one claim in `tenants / KEPT_FROM` counts them anew. */
 const KEPT_FROM = 64;
 
-/** Counts the tenants with a queued row and adds up their shares: one seek each, one more for `TenantWeighted`. */
+/** Counts the tenants with a row queued at the level and adds up their shares: one seek each, one more for `TenantWeighted`. */
 function counted(
   database: DatabaseSync,
-  table: "child_execution_queue" | "root_execution_queue",
+  level: QueueLevel,
   isWeighted: boolean,
 ): { readonly tenants: number; readonly shares: number } {
-  const isChild = table === "child_execution_queue";
-  const first = seek(
-    `${isChild ? `${CHILDREN} AND f.depth = w.depth` : ROOTS} AND f.tenant_id = w.tenant_id`,
-    "f.queued_at, f.execution_id",
-  );
+  const table = `${level.queue}_execution_queue`;
+  const rows = rowsAt(level);
+  const first = seek(`${rows} AND f.tenant_id = w.tenant_id`, "f.queued_at, f.execution_id");
   const share = isWeighted
     ? `SUM((SELECT MIN(MAX(COALESCE(q.tenant_weight, 1), 1), ${String(MAX_TENANT_WEIGHT)}) FROM ${table} q WHERE q.rowid = ${first}))`
     : "COUNT(*)";
   const row = database
     .prepare(
-      `WITH RECURSIVE ${isChild ? WAITING_CHILDREN : WAITING_ROOTS}
-       SELECT COUNT(*) AS tenants, ${share} AS shares
-       FROM ${isChild ? "(SELECT MAX(depth) AS depth, tenant_id FROM waiting GROUP BY tenant_id)" : "waiting"} w`,
+      `WITH RECURSIVE waiting (tenant_id) AS (
+         SELECT n.tenant_id FROM ${table} n WHERE n.rowid = ${seek(rows, "f.tenant_id")}
+         UNION ALL
+         SELECT n.tenant_id FROM waiting w JOIN ${table} n ON n.rowid =
+           ${seek(`${rows} AND f.tenant_id > w.tenant_id`, "f.tenant_id")})
+       SELECT COUNT(*) AS tenants, ${share} AS shares FROM waiting w`,
     )
     .get();
   return { tenants: Number(row?.tenants), shares: Number(row?.shares) };
 }
 
-/** How many tenants waited in `table` when they were last counted; 0 before the first count. */
-export const lastCountOf = (
-  database: DatabaseSync,
-  table: "child_execution_queue" | "root_execution_queue",
-): number =>
-  Number(
-    database
-      .prepare("SELECT MAX(tenants) AS n FROM queue_waiting_shares WHERE queue = ?")
-      .get(table)?.n ?? 0,
-  );
+/** How many tenants waited at the deepest level of the queue with a row when they were last counted; 0 before the first count. */
+export function lastCountOf(database: DatabaseSync, queue: QueueLevel["queue"]): number {
+  const depth =
+    queue === "root"
+      ? String(ROOT_LEVEL.depth)
+      : `(SELECT n.depth FROM child_execution_queue n WHERE n.rowid = ${seek(CHILDREN, "f.depth DESC")})`;
+  const row = database
+    .prepare(
+      `SELECT MAX(tenants) AS n FROM queue_waiting_shares WHERE queue = '${queue}' AND depth = ${depth}`,
+    )
+    .get();
+  return Number(row?.n ?? 0);
+}
 
 /**
- * `W` (`waitingShares`): the shares of the tenants with a queued row, each one's by its first row; also of the tenants the claim passes
- * over, at their cap or with rows of another build. Exact at every claim below `2 * KEPT_FROM` tenants. Above, the sum is kept for a
- * 64th as many claims as there are tenants, so it is off by the tenants that left in those claims (one in 64) and by those that came;
- * a claim beside very many waiting tenants then reads none of them. Call it in the claim's transaction.
+ * `W` of a level (`waitingShares`): the shares of the tenants with a row queued at it, each one's by its first row there; also of the
+ * tenants the claim passes over, at their cap or with rows of another build. Exact at every claim below `2 * KEPT_FROM` tenants. Above, the
+ * sum is kept for a 64th as many claims as there are tenants, so it is off by the tenants that left in those claims and by those that
+ * came; a claim beside very many waiting tenants then reads none of them. Call it in the claim's transaction.
  */
 export function waitingSharesOf(
   database: DatabaseSync,
-  table: "child_execution_queue" | "root_execution_queue",
+  level: QueueLevel,
   { strategy }: Pick<QueueClaimFairness, "strategy">,
 ): number {
   const isWeighted = strategy === QueueBalancingStrategy.TenantWeighted;
-  const key = [table, isWeighted ? 1 : 0] as const;
+  const key = [level.queue, level.depth, isWeighted ? 1 : 0] as const;
   const kept = database
     .prepare(
       `UPDATE queue_waiting_shares SET claims_left = claims_left - 1
-       WHERE queue = ? AND is_weighted = ? AND claims_left > 0 RETURNING shares`,
+       WHERE queue = ? AND depth = ? AND is_weighted = ? AND claims_left > 0 RETURNING shares`,
     )
     .get(...key);
   if (kept !== undefined) return Number(kept.shares);
-  const { tenants, shares } = counted(database, table, isWeighted);
+  const { tenants, shares } = counted(database, level, isWeighted);
   database
     .prepare(
-      "INSERT OR REPLACE INTO queue_waiting_shares (queue, is_weighted, tenants, shares, claims_left) VALUES (?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO queue_waiting_shares (queue, depth, is_weighted, tenants, shares, claims_left) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .run(...key, tenants, shares, Math.max(0, Math.floor(tenants / KEPT_FROM) - 1));
   return shares;

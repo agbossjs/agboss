@@ -75,18 +75,19 @@ CREATE INDEX IF NOT EXISTS root_execution_queue_oldest
   ON root_execution_queue (queued_at, execution_id) WHERE status = 'queued' AND erased = 0;`;
 
 /**
- * What the two queues keep of each tenant for the fair claim (#1616): its virtual time and how many claims it made;
- * and the one virtual time of the queues themselves, in a table of its own that no tenant id can name, with the sums of the waiting tenants' shares it moves by. Pure additions
+ * What each level of the two queues keeps for the fair claim (#1616) — a level is a queue and a depth, `root` always 1 —: of each tenant
+ * its virtual time and how many claims it made; and the level's own virtual time, in a table of its own that no tenant id can name, with
+ * the sums of the waiting tenants' shares it moves by. Pure additions
  * to a file a 0.1.3 build opens — `CREATE … IF NOT EXISTS`, no stamp change — and a build that does not know it never reads it.
  */
 export const TENANT_QUEUE_STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS tenant_queue_state (
-  tenant_id TEXT NOT NULL PRIMARY KEY, virtual_time INTEGER NOT NULL,
-  claimed_total INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+  tenant_id TEXT NOT NULL, queue TEXT NOT NULL, depth INTEGER NOT NULL, virtual_time INTEGER NOT NULL,
+  claimed_total INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (tenant_id, queue, depth));
 CREATE TABLE IF NOT EXISTS queue_system_time (
-  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1), virtual_time INTEGER NOT NULL);
+  queue TEXT NOT NULL, depth INTEGER NOT NULL, virtual_time INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (queue, depth));
 CREATE TABLE IF NOT EXISTS queue_waiting_shares (
-  queue TEXT NOT NULL, is_weighted INTEGER NOT NULL, tenants INTEGER NOT NULL, shares INTEGER NOT NULL, claims_left INTEGER NOT NULL,
-  PRIMARY KEY (queue, is_weighted));`;
+  queue TEXT NOT NULL, depth INTEGER NOT NULL, is_weighted INTEGER NOT NULL, tenants INTEGER NOT NULL, shares INTEGER NOT NULL,
+  claims_left INTEGER NOT NULL, PRIMARY KEY (queue, depth, is_weighted));`;
 
 /**
  * The execution streams (#1613): a head per tree (the ring buffer's first and last sequence, whether the tree ended, when its
@@ -192,5 +193,6 @@ CREATE INDEX IF NOT EXISTS fenced_effect_business_results_expiry
  * resolves every execution of a tree from it.
  */
 export const EXECUTION_IDS_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_ids (
-  execution_id TEXT NOT NULL PRIMARY KEY, tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL);
+  execution_id TEXT NOT NULL PRIMARY KEY, tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL,
+  ended_token INTEGER, fence_collected INTEGER);
 CREATE INDEX IF NOT EXISTS execution_ids_tree ON execution_ids (tenant_id, root_execution_id);`;

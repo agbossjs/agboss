@@ -25,10 +25,8 @@ import {
   checkInMemoryFence,
   raiseInMemoryMark,
 } from "../../../src/infrastructure/in-memory-fenced-effect.repository.js";
-import {
-  checkInMemoryCancel,
-  prunedFencedAt,
-} from "../../../src/infrastructure/in-memory-database.js";
+import { checkInMemoryCancel } from "../../../src/infrastructure/in-memory-database.js";
+import { prunedFencedAt } from "../../../src/infrastructure/in-memory-expiry.js";
 import type { FencedEffectTarget } from "../../../src/testing/contracts/index.js";
 import {
   sharedInMemory,

@@ -1,6 +1,16 @@
 import type { IdempotencyRunReport, HandOverReport, OutboundCallReport } from "./audit-log.js";
-import type { AuditLogWriter } from "./execution-leases.js";
+import type { AuditLogWriter, LeaseTake } from "./execution-leases.js";
+import type { sentAtOf } from "./lease-fence.js";
 import { AuditLogReports, CancelFoundHooks } from "./lease-yields.js";
+
+/**
+ * How a held lease began: when it was asked for (`sentAt`, on both of the clock's counts, #533) and why
+ * it was taken (#501).
+ */
+export interface HeldLeaseStart {
+  readonly sentAt: ReturnType<typeof sentAtOf>;
+  readonly take?: LeaseTake | undefined;
+}
 
 /**
  * What a held lease records of its steps (#501, #505): their hand-overs, fenced effects and
