@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { withBuild } from "../../../src/application/instance-own-build.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { ChildPlacement } from "../../../src/flow/child-placement.js";
+import type { RemoteChildren } from "../../../src/flow/runtime/remote/remote-child.js";
 import { lostToClaim, savedChild } from "../../../src/flow/runtime/remote/remote-claim.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 
@@ -154,9 +155,8 @@ describe("#1614: the snapshot a queued child names", () => {
 
   it("is the instance's own build's to keep", async () => {
     const keepSnapshot = vi.fn(() => Promise.resolve());
-    const parts = withBuild({ ownBuild: { keepSnapshot } as never }, {
-      remoteChildren: {},
-    } as never);
+    const remoteChildren = {} as RemoteChildren;
+    const parts = withBuild({ ownBuild: { keepSnapshot } as never }, { remoteChildren });
 
     await parts.remoteChildren.keepSnapshot?.();
 
