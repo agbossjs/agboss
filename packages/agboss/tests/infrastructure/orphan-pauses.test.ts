@@ -218,7 +218,9 @@ describe("#1892: the look at the open children", () => {
       records: {
         findByTenantIdAndRunId: (_tenant, runId) => {
           const status = statusOf(runId);
-          return Promise.resolve(status === undefined ? undefined : turnOf(runId, status, bundleOf(runId)));
+          return Promise.resolve(
+            status === undefined ? undefined : turnOf(runId, status, bundleOf(runId)),
+          );
         },
       },
       orphans: new Map([

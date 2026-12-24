@@ -836,7 +836,11 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await seedTrees(backend, { "run-1": "u-1" });
       const files = new Counting(
         1,
-        new StoreError.UnreadableRecord({ record: "file", ids: "key files/a", fields: "(the text)" }),
+        new StoreError.UnreadableRecord({
+          record: "file",
+          ids: "key files/a",
+          fields: "(the text)",
+        }),
       );
       const rows = new Counting(2);
       const marked = backend.clock.now().getTime();
