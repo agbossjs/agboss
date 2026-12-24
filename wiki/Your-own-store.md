@@ -730,7 +730,9 @@ cleared by a claim (`fair_charge` is then set), a requeue and an end, and `waiti
    row is at work when it is not `is_waiting`, its tree has no framework hold (`agboss_tree_fences.hold_reason IS NULL`), and its lease
    lives (`execution_leases.released = 0 AND expires_at > now`): a `running` row, or a `paused` one an answer resumed. A `running` row also
    counts for 30 s after `claimed_at`, before its worker took the lease; after that a row without a lease row is a dead worker's. With
-   `fairness.areLeasesElsewhere` no lease row will ever say so: a `running` row without one then counts until it ends.
+   `fairness.areLeasesElsewhere` no lease row will ever say so: a `running` row without one then counts until it ends. The
+   core sets it unless both queues and the lease store declare one backend (`static store = { backend: "postgres" }`); leases on a cluster
+   are compared by the database they are mirrored into.
 3. The order is `depth DESC` (children only), then `GREATEST(virtual_time, V)`, then `queued_at`, `execution_id`; `TenantLeastInFlight` puts
    the number of rows at work before the virtual time, `Fifo` leaves the virtual time out.
 4. The claim starts at `start = GREATEST(virtual_time, V)`: `virtual_time = start + charge`, `claimed_total + 1`, `fair_charge = charge`. The

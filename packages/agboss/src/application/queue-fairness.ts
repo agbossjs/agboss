@@ -2,6 +2,7 @@ import type { Class, Provider } from "../components/injection.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
 import { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
+import { countsRowsAtWork } from "../infrastructure/tenant-fairness.js";
 import { QueueBalancingStrategy } from "../models/policies/rate-limit-policy.js";
 import type { ApplicationOptions } from "./application.js";
 
@@ -58,6 +59,10 @@ export function queueFairnessOf(options: ApplicationOptions): QueueFairness {
       : { maxConcurrentPerTenantOnInstance: declared.maxConcurrentPerTenantOnInstance }),
   };
 }
+
+/** Whether the claims count what a tenant runs: only then do the runs mark their rows while they wait for their children. */
+export const marksWaits = ({ balancing, maxConcurrentPerTenant }: QueueFairness): boolean =>
+  countsRowsAtWork(balancing, maxConcurrentPerTenant);
 
 const isWhole = (value: unknown): boolean => Number.isInteger(value) && Number(value) >= 1;
 

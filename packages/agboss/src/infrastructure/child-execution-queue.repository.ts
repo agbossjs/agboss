@@ -1,3 +1,4 @@
+import type { StoreDescriptor } from "./execution-lease.repository.js";
 import { stepOf } from "./in-memory-step.js";
 import { erasing } from "./in-memory-erase.js";
 import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
@@ -168,6 +169,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
   static readonly claimsFairly = true;
+  static readonly store: StoreDescriptor = { backend: "in-memory" };
 
   constructor(
     private readonly clock: Clock,

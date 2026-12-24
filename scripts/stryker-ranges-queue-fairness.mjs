@@ -10,6 +10,7 @@ export function queueFairnessShard() {
     mutate: [
       "src/application/queue-fairness.ts",
       "src/infrastructure/tenant-fairness.ts",
+      "src/infrastructure/lease-place.ts",
       "src/infrastructure/in-memory-tenant-queue.ts",
       "src/infrastructure/in-memory-waiting-rows.ts",
       "src/infrastructure/in-memory-root-queue-claims.ts",

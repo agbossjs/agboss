@@ -36,6 +36,16 @@ export interface QueueClaimFairness {
   readonly areLeasesElsewhere?: boolean | undefined;
 }
 
+/**
+ * Whether a claim counts the rows at work: with a cap over the cluster, and for `TenantLeastInFlight`. Only then does a queue need to know
+ * which runs merely wait for their children (`markWaitingForChildren`): an application without either writes no mark.
+ */
+export const countsRowsAtWork = (
+  strategy: QueueBalancingStrategy,
+  maxConcurrentPerTenant: number | undefined,
+): boolean =>
+  maxConcurrentPerTenant !== undefined || strategy === QueueBalancingStrategy.TenantLeastInFlight;
+
 /** What a store keeps of one tenant for the fair claim. */
 export interface TenantQueueState {
   /** Where the tenant's next claim starts, unless `V` is past it. */

@@ -11,8 +11,7 @@ import {
   YieldReviewsWorkflow,
 } from "./remote-child-yield.workflow.js";
 
-/** #1616: trees whose children run on any instance, one run of a tenant at work at a time, in the cluster and on an instance. */
-@Application({
+const OPTIONS = {
   name: "capped-trees-application",
   modelProvider: TestModelProvider,
   version: "1.0.0",
@@ -20,11 +19,20 @@ import {
   observers: [YieldLog],
   channels: [RecordingChannel],
   providers: [RecordingLogger],
+  budgets: TEST_BUDGETS,
+};
+
+/** #1616: trees whose children run on any instance, one run of a tenant at work at a time, in the cluster and on an instance. */
+@Application({
+  ...OPTIONS,
   queueFairness: {
     balancing: QueueBalancingStrategy.TenantRoundRobin,
     maxConcurrentPerTenant: 1,
     maxConcurrentPerTenantOnInstance: 1,
   },
-  budgets: TEST_BUDGETS,
 })
 export class CappedTreesApplication {}
+
+/** The same trees with no `queueFairness` and no tenants. */
+@Application(OPTIONS)
+export class PlainTreesApplication {}

@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 describe("#1616 AC2: a tenant with a backlog never starves a tenant that came later", () => {
-  it("one slot, round-robin: the later tenant is served on the very next free slot, then in turn", async () => {
+  it("one slot, round-robin: the later tenant is served within two free slots of its first root, then in turn", async () => {
     const fair = await made({ balancing: TenantRoundRobin }, 1, 1);
     // the worker's slot is taken by A-0 before anything else is queued
     await fair.queue("a", "A-0", 0);
@@ -39,11 +39,12 @@ describe("#1616 AC2: a tenant with a backlog never starves a tenant that came la
     await fair.queue("b", "B-1", 10);
     await fair.queue("b", "B-2", 11);
 
-    for (const id of ["A-0", "B-1", "A-1", "B-2", "A-2"]) {
+    // A-0 took a slot nobody else wanted and owes nothing for it: `a` is level with `b`, and its A-1 waits longer than B-1
+    for (const id of ["A-0", "A-1", "B-1", "A-2", "B-2"]) {
       expect(fair.started.at(-1)).toBe(id);
       await fair.end(id);
     }
-    expect(fair.started).toEqual(["A-0", "B-1", "A-1", "B-2", "A-2", "A-3"]);
+    expect(fair.started).toEqual(["A-0", "A-1", "B-1", "A-2", "B-2", "A-3"]);
   });
 
   it("fifo is the order of 0.1.3: the later tenant waits behind the whole backlog", async () => {

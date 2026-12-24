@@ -1,3 +1,4 @@
+import type { StoreDescriptor } from "../execution-lease.repository.js";
 import { refusedIfErased } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
@@ -40,6 +41,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
   static readonly claimsFairly = true;
+  static readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(
     private readonly connection: SqliteConnection,

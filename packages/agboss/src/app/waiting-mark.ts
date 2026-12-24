@@ -16,13 +16,17 @@ const RETRY_EVERY = seconds(1);
 /**
  * The mark on a run's queue row that says it only waits for its remote children (#1616): such a row leaves its tenant's place in
  * `maxConcurrentPerTenant` to its child, so a cap of 1 never deadlocks a tree. Written when the run's lease is yielded and taken
- * back, one write after another, the latest state last; a write the store did not take is tried again, or a child would wait for a
+ * back, one write after another, the latest state last, each with the token of the lease it was made under: the queue refuses one that
+ * comes late (`markWaitingForChildren`). The run waits under the token it yields and goes on under the next, which its reclaim gives, so
+ * `true` and then `false` are never written under one token but at the holder's end, just before its release. A write the store did not take is tried again, or a child would wait for a
  * place its own parent holds. It never delays the run and never fails it. A run nobody queued has no row: the write finds none.
  */
 export class WaitingMark {
   readonly #key: string;
   readonly #closed = new AbortController();
   #wanted = false;
+  /** The token of the lease the wanted state is of. */
+  #token: number;
   /** What the row says; `undefined` when that is not known: a write failed, or a dead holder left it. */
   #written: boolean | undefined = false;
   #isWriting = false;
@@ -39,23 +43,25 @@ export class WaitingMark {
   ) {
     this.rows = waitingRows;
     this.clock = clock;
+    this.#token = lease.token;
     this.#key = treeKeyOf(lease.tenantId, lease.rootExecutionId);
-    lost.addEventListener("abort", () => void this.close(false), { once: true });
+    lost.addEventListener("abort", () => void this.close(), { once: true });
     if (lease.takenOverFrom === undefined) return;
     this.#written = undefined;
     this.#write();
   }
 
-  /** The run waits for its remote children, or goes on. */
-  set(isWaiting: boolean): void {
+  /** The run waits for its remote children under the lease `token`, or goes on under it. */
+  set(isWaiting: boolean, token: number): void {
     if (this.#closed.signal.aborted) return;
+    this.#token = token;
     this.#wanted = isWaiting;
     remoteChildSignals.parentWaits(this.#key, this, isWaiting);
     this.#write();
   }
 
   /** The holder stops: nothing is tried again. With `isOurs` (the lease is still this holder's) a row left as waiting is set back, once. */
-  async close(isOurs: boolean): Promise<void> {
+  async close(isOurs = false): Promise<void> {
     this.#closed.abort();
     remoteChildSignals.parentWaits(this.#key, this, false);
     await this.#writes;
@@ -85,7 +91,7 @@ export class WaitingMark {
     const { tenantId, rootExecutionId } = this.lease;
     try {
       await outsideLease(async () =>
-        this.rows?.markWaitingForChildren?.(tenantId, rootExecutionId, isWaiting),
+        this.rows?.markWaitingForChildren?.(tenantId, rootExecutionId, isWaiting, this.#token),
       );
       this.#written = isWaiting;
       return true;
