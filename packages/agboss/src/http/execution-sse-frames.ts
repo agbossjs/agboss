@@ -3,8 +3,9 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { SequencedExecutionEvent } from "../infrastructure/execution-stream.repository.js";
 import { seconds } from "../units/index.js";
-import { KEEP_ALIVE_COMMENT, SSE_KEEP_ALIVE } from "../a2a/server/a2a-sse-write.js";
+import { awaitedStep, KEEP_ALIVE_COMMENT } from "../a2a/server/a2a-sse-write.js";
 import type { AnyTenantApp } from "../app/types.js";
+import { RETRY_FRAME } from "./stream-drain.js";
 
 /** What a stream is served from: an app's `watchExecution`. */
 export type SseApp = Pick<AnyTenantApp, "watchExecution">;
@@ -25,9 +26,6 @@ export const sseHeaders = (): Readonly<Record<string, string>> => ({
   connection: "keep-alive",
   "x-accel-buffering": "no",
 });
-
-/** The first frame: a client that lost the connection reconnects after a second. */
-const RETRY_FRAME = "retry: 1000\n\n";
 
 /** One event as a frame: the cursor a client resumes from, what kind it is, and the event. */
 export const frameOf = (event: SequencedExecutionEvent): string =>
@@ -126,25 +124,38 @@ export async function openedSse(
   return { refusal };
 }
 
-/** The frames of an opened stream: the retry hint, each event, a keep-alive comment when it idles; an error ends it as a frame. */
+/** When a stream's instance stops: the signal that it does, and what lets go of the stream's watch. */
+export interface SseDrain {
+  readonly signal: AbortSignal;
+  readonly leave: () => void;
+}
+
+/**
+ * The frames of an opened stream: the retry hint, each event, a keep-alive comment when it idles; an error ends it as a frame,
+ * the drain of its instance with the hint again (#1617).
+ */
 export async function* framesOf(
   opened: Exclude<OpenedSse, { refusal: SseRefusal }>,
   clock: Clock,
+  drain?: SseDrain,
 ): AsyncGenerator<string> {
   yield RETRY_FRAME;
   let pending = opened.first;
   try {
     for (;;) {
-      const tick = new AbortController();
-      const idle = clock.sleep(SSE_KEEP_ALIVE, tick.signal).then(() => undefined);
-      const winner = await Promise.race([pending.then((step) => ({ step })), idle]);
-      tick.abort();
-      if (winner === undefined) {
+      const step = await awaitedStep(pending, clock, drain?.signal);
+      if (step === "drained") {
+        // the watch first: its iterator returns only once the read it is in has ended
+        drain?.leave();
+        yield RETRY_FRAME;
+        return;
+      }
+      if (step === "idle") {
         yield KEEP_ALIVE_COMMENT;
         continue;
       }
-      if (winner.step.done === true) return;
-      yield frameOf(winner.step.value);
+      if (step.value.done === true) return;
+      yield frameOf(step.value.value);
       pending = opened.events.next();
     }
   } catch (error) {

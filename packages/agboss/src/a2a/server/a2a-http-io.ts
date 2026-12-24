@@ -7,6 +7,7 @@ import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { Bytes } from "../../units/index.js";
 import { writeRejection } from "../a2a-caller-gate.js";
 import type { ServedAgentCard } from "./a2a-card.js";
+import { cutAfterDrain, RETRY_FRAME } from "../../http/stream-drain.js";
 import { nextWithKeepAlive, writeSse } from "./a2a-sse-write.js";
 import { A2AInternalError } from "./a2a-wire-errors.js";
 
@@ -98,19 +99,33 @@ export function bodyWithin(
   });
 }
 
-/** Writes each event until the stream ends or the connection is gone; an error as an error event. */
+/** What a stream's answer is written with. */
+interface EventsAnswer {
+  readonly id: unknown;
+  readonly log: BindingLog;
+  readonly clock: Clock;
+  /** Aborts when the instance stops serving its streams (#1617). */
+  readonly drain: AbortSignal;
+}
+
+/**
+ * Writes each event until the stream ends or the connection is gone; an error as an error event. When the instance stops it is
+ * ended with a retry hint, before its next event is waited for any longer: the client knows the task and subscribes to it again.
+ */
 async function writeEvents(
   res: ServerResponse,
   iterator: AsyncIterator<unknown>,
   first: IteratorResult<unknown>,
-  answer: { readonly id: unknown; readonly log: BindingLog; readonly clock: Clock },
+  answer: EventsAnswer,
 ): Promise<void> {
   try {
     let next: IteratorResult<unknown> | undefined = first;
     while (next !== undefined && next.done !== true) {
       if (!(await writeSse(res, formatSSEEvent(next.value), answer.clock))) break;
-      next = await nextWithKeepAlive(res, iterator.next(), answer.clock);
+      next = await nextWithKeepAlive(res, iterator.next(), answer.clock, answer.drain);
     }
+    if (next === undefined && answer.drain.aborted && !res.destroyed)
+      res.end(Buffer.from(RETRY_FRAME));
   } catch (error) {
     const event = errorAnswerOf(answer.id, error, answer.log);
     if (!res.writableEnded && !res.destroyed) res.write(Buffer.from(formatSSEErrorEvent(event))); // bytes, as every SSE write (#1232)
@@ -121,12 +136,7 @@ async function writeEvents(
 export async function sendEvents(
   res: ServerResponse,
   events: AsyncIterable<unknown>,
-  answer: {
-    readonly id: unknown;
-    readonly log: BindingLog;
-    readonly clock: Clock;
-    readonly headers: AnswerHeaders;
-  },
+  answer: EventsAnswer & { readonly headers: AnswerHeaders },
 ): Promise<void> {
   const { headers } = answer;
   const iterator = events[Symbol.asyncIterator]();
@@ -138,9 +148,11 @@ export async function sendEvents(
     return;
   }
   res.writeHead(HTTP_OK, { ...SSE_HEADERS, ...headers });
+  const release = cutAfterDrain(answer.drain, answer.clock, res);
   try {
     await writeEvents(res, iterator, first, answer);
   } finally {
+    release();
     await iterator.return?.();
     if (!res.writableEnded) res.end();
   }

@@ -11,6 +11,7 @@ export function httpAdapterShard() {
     mutate: [
       "src/http/app-fetch-{bridge,handler,request,sink}.ts",
       "src/http/app-http-{connections,drain,endpoints,handler,paths,probes,routes,serve,server,types,webhook}.ts",
+      "src/http/stream-drain.ts",
       "src/http/index.ts",
     ],
   };

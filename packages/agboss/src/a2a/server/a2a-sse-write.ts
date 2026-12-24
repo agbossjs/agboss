@@ -52,24 +52,50 @@ export async function writeSse(res: ServerResponse, chunk: string, clock: Clock)
   return drained;
 }
 
+/** What a stream waited for: its next step, or `idle` when `SSE_KEEP_ALIVE` passed without it, or `drained` when its instance stops. */
+export type SseStep<T> = { readonly value: T } | "idle" | "drained";
+
+/** The stream's next step within `SSE_KEEP_ALIVE`, unless `drain` aborts first. */
+export async function awaitedStep<T>(
+  pending: Promise<T>,
+  clock: Clock,
+  drain?: AbortSignal,
+): Promise<SseStep<T>> {
+  // a step nobody waits for any more may still fail: the stream was ended before it
+  pending.catch(() => undefined);
+  if (drain?.aborted === true) return "drained";
+  const tick = new AbortController();
+  const wake = (): void => {
+    tick.abort();
+  };
+  drain?.addEventListener("abort", wake, { once: true });
+  const idle = clock.sleep(SSE_KEEP_ALIVE, tick.signal).then(
+    () => undefined,
+    () => undefined,
+  );
+  try {
+    const step = await Promise.race([pending.then((value) => ({ value })), idle]);
+    return step ?? (drain?.aborted === true ? "drained" : "idle");
+  } finally {
+    drain?.removeEventListener("abort", wake);
+    tick.abort();
+  }
+}
+
 /**
  * The stream's next event: while it is not there, a keep-alive comment every `SSE_KEEP_ALIVE`.
- * `undefined` when the connection went while it waited.
+ * `undefined` when the connection went while it waited, or its instance began to stop (`drain`).
  */
 export async function nextWithKeepAlive<T>(
   res: ServerResponse,
   pending: Promise<T>,
   clock: Clock,
+  drain?: AbortSignal,
 ): Promise<T | undefined> {
   for (;;) {
-    const tick = new AbortController();
-    const idle = clock.sleep(SSE_KEEP_ALIVE, tick.signal).then(
-      () => undefined,
-      () => undefined,
-    );
-    const winner = await Promise.race([pending.then((value) => ({ value })), idle]);
-    tick.abort();
-    if (winner !== undefined) return winner.value;
+    const step = await awaitedStep(pending, clock, drain);
+    if (step === "drained") return undefined;
+    if (step !== "idle") return step.value;
     if (!(await writeSse(res, KEEP_ALIVE_COMMENT, clock))) return undefined;
   }
 }
