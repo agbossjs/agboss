@@ -8,7 +8,10 @@ import type { ProviderConnection } from "../../../src/models/handler.js";
 import { PromptCaching } from "../../../src/models/prompt-caching.js";
 import { Reasoning } from "../../../src/models/reasoning.js";
 import { GeminiApiError } from "../../../src/models/gemini/gemini-api.js";
-import { AI_STUDIO, GeminiHandler, VERTEX } from "../../../src/models/gemini/gemini-handler.js";
+import { GcpAuth } from "../../../src/cloud/auth-descriptors.js";
+import { secret } from "../../../src/environments/secret.js";
+import { AI_STUDIO, GeminiHandler } from "../../../src/models/gemini/gemini-handler.js";
+import { vertexFlavourOf } from "../../../src/models/gemini/vertex-flavour.js";
 import { methodUrlOf } from "../../../src/models/gemini/gemini-transport.js";
 import {
   answer,
@@ -21,6 +24,9 @@ import {
   type Scripted,
 } from "./gemini.fixture.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
+
+/** Vertex AI with a service-account key, as `credentials` of the driver is. */
+const VERTEX = vertexFlavourOf(GcpAuth.serviceAccount(secret("KEY")));
 
 const BASE = "https://api.test/v1";
 const API = "https://api.test/v1/models/gemini-2.5-flash:generateContent";
@@ -209,7 +215,7 @@ describe("#1518: Vertex's token endpoint", () => {
 
     const error = await failureOf(() => chat(new GeminiHandler(VERTEX), connection));
 
-    expect(error.message).toBe("VertexGeminiDriver: the token endpoint must be an https URL");
+    expect(error.message).toBe("GCP credentials: the token endpoint must be an https URL");
     expect(stub.seen).toHaveLength(0);
   });
 
