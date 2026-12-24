@@ -5,6 +5,14 @@ import type { ServerResponse } from "node:http";
  * message a fixed text of the plane's own, never a value of the request, a token or a store's error.
  */
 
+/** The erasure request a failure is about, for a caller who may erase in its tenant: what `/erase/:jobId` is asked with. */
+export interface FailedErasure {
+  readonly jobId: string;
+  /** The executions it failed at, the first ones, and how many there are. */
+  readonly executionIds?: readonly string[];
+  readonly total?: number;
+}
+
 /** What a refusal carries besides its status, code and text. */
 export interface RefusalFacts {
   /** The change was asked for and failed later: it may have been made, in whole or in part. The client is told. */
@@ -13,22 +21,26 @@ export interface RefusalFacts {
   readonly cause?: unknown;
   /** The open pauses in the way, for a caller who may hold a pause's id: it is the right to answer it. */
   readonly pauseIds?: readonly string[] | undefined;
+  /** The unfinished erasure request, for a caller who may erase in its tenant. */
+  readonly erasure?: FailedErasure | undefined;
 }
 
 /** A request the plane refuses, with the status, code and text it answers. */
 export class ControlPlaneRefusal extends Error {
   readonly mayHaveRun: boolean;
   readonly pauseIds: readonly string[] | undefined;
+  readonly erasure: FailedErasure | undefined;
 
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
-    { mayHaveRun = false, cause, pauseIds }: RefusalFacts = {},
+    { mayHaveRun = false, cause, pauseIds, erasure }: RefusalFacts = {},
   ) {
     super(message, cause === undefined ? {} : { cause });
     this.mayHaveRun = mayHaveRun;
     this.pauseIds = pauseIds;
+    this.erasure = erasure;
     this.name = "ControlPlaneRefusal";
   }
 }
@@ -66,15 +78,16 @@ export const sendError = (
   sendJson(res, status, { ok: false, error: { code, message } }, headers);
 };
 
-/** The answer of a refusal: a change that may have run says so, and the pauses in the way are named to who may answer them. */
+/** The answer of a refusal: a change that may have run says so; the pauses in the way are named to who may answer them, an unfinished erasure to who may erase. */
 export const sendRefusal = (res: ServerResponse, refusal: ControlPlaneRefusal): void => {
-  const { status, code, message, mayHaveRun, pauseIds } = refusal;
+  const { status, code, message, mayHaveRun, pauseIds, erasure } = refusal;
   sendJson(res, status, {
     ok: false,
     error: {
       ...{ code, message },
       ...(mayHaveRun ? { mayHaveRun } : {}),
       ...(pauseIds === undefined ? {} : { pauseIds }),
+      ...erasure,
     },
   });
 };

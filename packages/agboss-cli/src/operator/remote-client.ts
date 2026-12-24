@@ -6,6 +6,7 @@ import {
   bareRefusalOf,
   envelopeOf,
   failureOf,
+  openErasureOf,
   type Envelope,
 } from "./remote-answer.js";
 import { IdleLimit, linesOf } from "./remote-lines.js";
@@ -46,6 +47,8 @@ export interface RemoteCall {
   readonly command?: "stop";
   /** The application's codes the command words itself: they reach it as an `ApplicationRefusal`. */
   readonly ownCodes?: ReadonlySet<string>;
+  /** Those of `ownCodes` that leave a request open: with its id in the answer the outcome is known. */
+  readonly openCodes?: ReadonlySet<string>;
   /** A `POST` that writes nothing in the application (the export): when its answer is lost, nothing was changed. */
   readonly isRead?: true;
 }
@@ -155,7 +158,7 @@ export class RemoteClient {
     if (isChange(call)) {
       // a page that is not the control plane's says nothing of the change, unless its status is a refusal
       if (envelope === undefined && status < 400) return outcomeUnknown(this.target, call);
-      if (mayHaveRun(status, envelope?.error))
+      if (mayHaveRun(status, envelope?.error) && !namesOpenRequest(call, envelope))
         return outcomeUnknown(this.target, call, answeredOf(status, envelope));
     }
     return failureOf(status, envelope, call);
@@ -171,6 +174,11 @@ export class RemoteClient {
     }
   }
 }
+
+/** Whether a change that failed on its way names the request it left open: its outcome is known then, and can be asked about. */
+const namesOpenRequest = (call: RemoteCall, envelope: Envelope | undefined): boolean =>
+  call.openCodes?.has(envelope?.error?.code ?? "") === true &&
+  openErasureOf(envelope).jobId !== undefined;
 
 /** The answer's body as text; an answer over the bound or one that stalls is an unreachable control plane. */
 async function boundedText(response: Response): Promise<string> {

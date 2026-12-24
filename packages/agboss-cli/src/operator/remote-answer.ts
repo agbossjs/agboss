@@ -27,6 +27,10 @@ export interface Envelope {
     readonly mayHaveRun?: boolean;
     /** The open pauses in the way of an erasure, when the token may hold their ids. */
     readonly pauseIds?: unknown;
+    /** The erasure request a failure left open, when the token may erase in its tenant: its id, the first executions it failed at and how many. */
+    readonly jobId?: unknown;
+    readonly executionIds?: unknown;
+    readonly total?: unknown;
   };
 }
 
@@ -39,23 +43,47 @@ const REMOTE_CODES: ReadonlyMap<string, readonly [CliError["kind"], string]> = n
   ["control.audit-unavailable", ["internal", "remote.audit-unavailable"]],
 ]);
 
+/** The erasure request an answer names; empty when it names none. */
+export interface OpenErasure {
+  readonly jobId?: string;
+  readonly executionIds?: readonly string[];
+  readonly total?: number;
+}
+
 /** A refusal of the application under its own code, for a command that words it itself: what a local call would have thrown. */
 export class ApplicationRefusal extends Error {
   override name = "ApplicationRefusal";
+  readonly jobId: string | undefined;
+  readonly executionIds: readonly string[] | undefined;
+  readonly total: number | undefined;
   constructor(
     readonly code: string,
     message: string,
     readonly pauseIds?: readonly string[],
+    erasure: OpenErasure = {},
   ) {
     super(message);
+    this.jobId = erasure.jobId;
+    this.executionIds = erasure.executionIds;
+    this.total = erasure.total;
   }
 }
 
-/** The pause ids an answer names; none for a caller who may not hold them, or an answer that is no list of texts. */
-const pauseIdsOf = (envelope: Envelope | undefined): readonly string[] | undefined => {
-  const ids = envelope?.error?.pauseIds;
-  return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? ids : undefined;
-};
+/** A list of ids an answer names; none for a caller who may not hold them, or an answer that is no list of texts. */
+const idsOf = (ids: unknown): readonly string[] | undefined =>
+  Array.isArray(ids) && ids.every((id) => typeof id === "string") ? ids : undefined;
+
+/** The erasure request an answer names, for a caller who may erase in its tenant. */
+export function openErasureOf(envelope: Envelope | undefined): OpenErasure {
+  const { jobId, executionIds, total } = envelope?.error ?? {};
+  if (typeof jobId !== "string" || jobId === "") return {};
+  const ids = idsOf(executionIds);
+  return {
+    jobId,
+    ...(ids === undefined ? {} : { executionIds: ids }),
+    ...(typeof total === "number" ? { total } : {}),
+  };
+}
 
 /** A code of the control plane or the application as a terminal may be shown it: the ones this vocabulary writes, nothing else. */
 const SAFE_CODE = /^[a-z0-9][a-z0-9.-]{0,63}$/u;
@@ -84,6 +112,10 @@ const unauthenticated = (): CliError =>
     hint: "check AGBOSS_REMOTE_TOKEN: it may have expired or be for another instance",
   });
 
+/** A refusal the command words itself, with the ids the answer names. */
+const ownRefusalOf = (code: string, text: string, envelope: Envelope | undefined) =>
+  new ApplicationRefusal(code, text, idsOf(envelope?.error?.pauseIds), openErasureOf(envelope));
+
 /** The CLI's error for an answer that is not `200`: by the control plane's code, else by the application's, else by the status. */
 export function failureOf(
   status: number,
@@ -96,7 +128,7 @@ export function failureOf(
   if (known !== undefined) return new CliError(known[0], known[1], text);
   if (status === 401) return unauthenticated();
   if (code === "records.not-kept" || code === "history.not-configured") return notKept();
-  if (ownCodes?.has(code) === true) return new ApplicationRefusal(code, text, pauseIdsOf(envelope));
+  if (ownCodes?.has(code) === true) return ownRefusalOf(code, text, envelope);
   return operatorErrorByCode(code, text, command) ?? failureByStatus(status, code, text);
 }
 

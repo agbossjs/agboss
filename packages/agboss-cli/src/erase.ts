@@ -172,7 +172,7 @@ async function run(
         },
       )
       .catch((error: unknown) => {
-        throw erasureFailure(error, [...selectionParts(selection), ...remotePartsOf(context)]);
+        throw erasureFailure(error, selectionParts(selection), remotePartsOf(context));
       });
     return finished(context, report);
   } finally {

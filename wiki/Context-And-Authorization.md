@@ -461,6 +461,9 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
 find — with the error's code and a fixed text: nothing was changed. An error that is not known to come before the change — a step that failed after
 the answer that woke it, an undo that failed in a cancel — is `500` with the error's code and `"mayHaveRun": true` next to it.
+An erasure that stopped at some executions (`500 erasure.trees-failed`) stays open: the error also has its `jobId`, the first 100 `executionIds` it
+failed at and their `total`, so a caller who may erase in that tenant can ask for it at `/erase/:job` or call it off. `409 erasure.abandon-not-kept`
+(another instance runs the request, and `abandonUndo` was not added to it) has the `jobId`. Neither says what an execution failed on: the instance's log does.
 `dryRun` of a cancel or a stop does not say whether the thread is the named owner's; the change itself does. A pause change never names an `ownerId`: the operator is always the one recorded.
 
 Each change writes two `control.audit` entries under one `requestId` (the `x-request-id` of the answer): `attempted` before the application is

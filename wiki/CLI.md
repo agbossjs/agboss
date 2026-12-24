@@ -556,7 +556,8 @@ directory. The answers are the same envelope and the same exit codes as a local 
 - **A change whose answer was lost may have run.** When the connection breaks, the call times out or a gateway answers in the instance's
   place, a changing command ends with `remote.outcome-unknown` (exit 9). So does one the instance answers with `mayHaveRun` or any server
   error (`500`): an answer to a pause was recorded and a later step failed, an undo of a cancel failed. A code of its own (`execution.held`,
-  `pause.closed`, `remote.refused`) means the change was refused and nothing was changed. The CLI sent it once and never sends it again by itself; its
+  `pause.closed`, `remote.refused`) means the change was refused and nothing was changed. An erasure that stopped at some executions is
+  `erase.trees-failed` (exit 4), as it is locally: its request is open, and `nextCommand` asks for it by its id. The CLI sent it once and never sends it again by itself; its
   `nextCommand` is the read-only command that shows the state (`agboss threads history --remote … <id>`, `agboss executions get --remote …
   <id>`, `agboss pauses list --remote …`). `remote.unreachable` (exit 1) means nothing was changed: no connection was made, or it was a
   read or a `--dry-run`; a connection that broke while in use is of unknown outcome. What asking again would do ([ADR-0047](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)):

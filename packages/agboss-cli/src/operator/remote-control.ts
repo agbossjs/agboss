@@ -83,7 +83,10 @@ const ERASE_REFUSALS: ReadonlySet<string> = new Set([
   "erasure.abandon-not-kept",
   "erasure.blocked-by-open-pauses",
   "erasure.no-anonymisation-key",
+  "erasure.trees-failed",
 ]);
+/** The one that leaves its request open, with some executions done. */
+const ERASE_OPEN: ReadonlySet<string> = new Set(["erasure.trees-failed"]);
 
 function eraseCall(selection: Selection, options: EraseOptions): RemoteCall {
   const { undoDrainTimeout, provenanceManifest, ...given } = options;
@@ -93,6 +96,7 @@ function eraseCall(selection: Selection, options: EraseOptions): RemoteCall {
     path: "/erase",
     check: dryRunOf(selection),
     ownCodes: ERASE_REFUSALS,
+    openCodes: ERASE_OPEN,
     body: bodyOf({
       ...given,
       selection: bodyOf(selection),

@@ -25,7 +25,12 @@ async function asked(argv: readonly string[]): Promise<Asked> {
     const headers = new Headers(init?.headers);
     const expected = ["actor", "org"].map((who) => headers.get(`x-agboss-expected-${who}`) ?? "");
     sent.push(
-      [init?.method, decodeURIComponent(String(url)), ...expected, String(init?.body)].join(" "),
+      [
+        init?.method,
+        decodeURIComponent(typeof url === "string" ? url : JSON.stringify(url)),
+        ...expected,
+        typeof init?.body === "string" ? init.body : JSON.stringify(init?.body),
+      ].join(" "),
     );
     return Promise.resolve(new Response("{}", { status: 500 }));
   };

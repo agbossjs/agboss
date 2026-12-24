@@ -62,7 +62,7 @@ describe("#1471: the executions an erasure failed at", () => {
     expect(failure.message).toContain("the option was not kept");
   });
 
-  it("a control plane's refusal of it names no request: none is made up", () => {
+  it("an answer that names no request: none is made up", () => {
     const engine = Object.assign(new Error("open"), { code: "erasure.abandon-not-kept" });
     const failure = erasureFailure(engine, []) as CliError;
     expect(failure).toMatchObject({ code: "erase.running", kind: "conflict" });

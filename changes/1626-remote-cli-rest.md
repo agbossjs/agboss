@@ -19,3 +19,6 @@ may have been made (`mayHaveRun`), and the messages of `app.eraseData` and `app.
 A remote's URL with credentials, a query or a fragment, by `--remote` or `AGBOSS_REMOTE_URL`, is refused before the command says or asks
 anything, and is not repeated; so is a `--token-env` that is no variable's name. A suggested command names the remote and where its
 token is, never the token.
+An erasure that stops at some executions names its open request to a caller who may erase in the tenant: the control plane's error has `jobId`,
+the first 100 `executionIds` and their `total`, and `agboss erase … --remote` ends with `erase.trees-failed` (exit 4) and the command that asks for
+the request, as a local call does.

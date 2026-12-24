@@ -284,6 +284,40 @@ describe("#1626 AC5: agboss erase --remote", () => {
     expect(stdout + stderr).not.toContain("undefined");
   });
 
+  const answeredTrees = (named: object) => {
+    plane.answerWith = (_req, res) => {
+      const error = { code: "erasure.trees-failed", message: "x", mayHaveRun: true, ...named };
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error }));
+    };
+    return plane.run(["erase", "owner", "--owner", "o1", "--tenant", "acme", "--yes"]);
+  };
+
+  it("an erasure that stopped at some executions is exit 4, as locally, and names its request in quoted commands to the same remote", async () => {
+    const { exit, body } = await answeredTrees({
+      jobId: "job 1;x",
+      executionIds: ["e1", "e2"],
+      total: 120,
+    });
+    expect([exit, body.error?.code]).toEqual([4, "erase.trees-failed"]);
+    expect(body.error?.details).toEqual({
+      jobId: "job 1;x",
+      executionIds: ["e1", "e2"],
+      total: 120,
+    });
+    expect(body.error?.nextCommand).toBe(`agboss erase status 'job 1;x' --remote ${plane.origin}`);
+    expect(body.error?.hint).toContain(`agboss erase cancel 'job 1;x' --remote ${plane.origin}`);
+    expect(body.error?.hint).not.toContain("undefined");
+  });
+
+  it.each([
+    ["no request", {}],
+    ["a request that is no text", { jobId: 7, executionIds: ["e1"], total: 1 }],
+  ])("an answer that names %s leaves the outcome unknown", async (_what, named) => {
+    const { exit, body } = await answeredTrees(named);
+    expect([exit, body.error?.code]).toEqual([9, "remote.outcome-unknown"]);
+  });
+
   it("--provenance-manifest-out: each tree and thread is a line of the local file, as a local call writes it", async () => {
     plane.outcomes.set(
       "eraseData",
