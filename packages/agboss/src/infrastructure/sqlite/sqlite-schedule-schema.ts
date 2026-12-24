@@ -25,3 +25,12 @@ CREATE TABLE IF NOT EXISTS agboss_schedule_fires (
 CREATE INDEX IF NOT EXISTS agboss_schedule_fires_tree ON agboss_schedule_fires (tenant_id, execution_id);
 CREATE TABLE IF NOT EXISTS agboss_schedule_erased_tenants (
   tenant_id TEXT PRIMARY KEY, erased_at INTEGER NOT NULL);`;
+
+/** The columns the firing of the schedules added to a table that was made without them; empty in the rows of before. */
+export const SCHEDULES_ADDED: readonly (readonly [table: string, column: string, type: string])[] =
+  [
+    ["agboss_schedules", "cadence_since", "INTEGER"],
+    ["agboss_schedules", "passed_since", "INTEGER"],
+    ["agboss_schedules", "reserved_is_given_up", "INTEGER"],
+    ["agboss_schedules", "reserved_uncounted", "TEXT"],
+  ];

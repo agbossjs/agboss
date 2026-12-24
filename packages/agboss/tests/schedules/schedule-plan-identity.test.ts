@@ -196,6 +196,13 @@ describe("#1615: a slot that had come under another definition", () => {
     expect([again.fire?.slotAt, again.skipped]).toEqual([110 * MINUTE, {}]);
   });
 
+  it("a row without the time of its change goes on from the slot it names, and tells nothing before it", async () => {
+    const plan = await look(100, dueAt(100), every(10));
+    expect([plan.fire?.slotAt, plan.skipped]).toEqual([100 * MINUTE, {}]);
+    const waited = await look(100, dueAt(70, 100), waiting());
+    expect([waited.fire?.slotAt, waited.skipped]).toEqual([98 * MINUTE, { misfire: 4 }]);
+  });
+
   it("one its calendar closed is why the row names a later slot: nothing was missed", async () => {
     const closed = calendarOf((minute) => (minute >= 85 && minute < 95 ? 95 : minute));
     const plan = await look(
