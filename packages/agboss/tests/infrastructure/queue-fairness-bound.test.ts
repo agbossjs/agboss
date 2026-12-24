@@ -4,6 +4,7 @@
  * tenants that wait at each claim, which change all the time, `N` the tenants whose rows were older when it began to wait. The bound is
  * a level's own: it holds at the root queue and at each depth of the child queue whatever is claimed at the others in between (r3, R1).
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
@@ -190,11 +191,14 @@ describe.each([
       [TenantRoundRobin, 3],
       [TenantWeighted, 3],
     ])("%s over %i level(s)", async (strategy, depths) => {
-      for (let seed = 1; seed <= seeds; seed += 1)
+      for (let seed = 1; seed <= seeds; seed += 1) {
         expect(
           await new Search(seed, open()(), strategy, depths).run(),
           `seed ${String(seed)}`,
         ).toBeLessThanOrEqual(ROUNDING);
+        // the stores answer without leaving the thread: a worker held for 60 s loses its report to vitest
+        await nextTurn();
+      }
     });
   },
 );
