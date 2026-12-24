@@ -6,6 +6,8 @@ import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { handedOverOf, recordedHandOver } from "../../../app/handed-over.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
 import { ExecutionCancelledError } from "../../../core/errors.js";
+import { ExecutionStoppedError } from "../../../app/lease-stopped.js";
+import { drainedBy } from "../drained.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import { isFailedUndo } from "../failed-undo.js";
 import { isSkippedBranch } from "./branch-skip.js";
@@ -82,6 +84,17 @@ export function passThroughStops(
     throw new ExecutionCancelledError({
       message: "the execution was cancelled during a parallel launch",
     });
+}
+
+/**
+ * An `AfterStep` pause or stop (#1341b, #1341c) aborts no signal: it refused the branch's next step
+ * (`FrameLease.enterStep`), so nothing of the branch failed. It ends the pass, once the branches in
+ * flight beside it ended their steps and saved them — unless the launch was aborted first: the branch
+ * is cancelled then, like every branch still running.
+ */
+export function passThroughRefused(live: LiveLaunch, error: unknown): void {
+  if (error instanceof ExecutionStoppedError && !live.controller.signal.aborted)
+    throw drainedBy(error);
 }
 
 /** How a branch ended, as its record keeps it. */

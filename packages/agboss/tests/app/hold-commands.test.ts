@@ -19,6 +19,7 @@ import { StoreClock, StoreTimeSource } from "../../src/infrastructure/clock.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { applicationOn } from "../infrastructure/contracts/store-kinds.js";
 
@@ -40,6 +41,7 @@ function surfaceOf(records: Records) {
   const surface: HoldSurface = {
     leases,
     pauses: new InMemoryPausedExecutionRepository(),
+    trees: new InMemoryExecutionTreeRepository(new InMemoryDatabase()),
     records: {
       findByTenantIdAndRunId: (_tenant, root) => {
         const threadId = records.threadOf(root);

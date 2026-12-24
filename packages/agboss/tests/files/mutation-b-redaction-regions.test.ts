@@ -31,7 +31,13 @@ describe("the answer's JSON: bare, or in a code fence", () => {
     expect(regionsOf(`\`\`\`\n${answerOf(BOX)}\n\`\`\``, KNOWN)).toEqual([BOX]);
     expect(regionsOf(`\`\`\`json${answerOf(BOX)}\`\`\``, KNOWN)).toEqual([BOX]);
     expect(regionsOf(`\`\`\`${answerOf(BOX)}\`\`\``, KNOWN)).toEqual([BOX]);
-    expect(regionsOf(`text\n\`\`\`json\n${answerOf(BOX)}\n\`\`\`\nmore`, KNOWN)).toEqual([BOX]);
+  });
+
+  it("a fence with text around it is refused: only the whole answer is read", () => {
+    const fenced = `\`\`\`json\n${answerOf(BOX)}\n\`\`\``;
+    const refused = "the answer is not one regions list and nothing else";
+    expect(refusal(`text\n${fenced}`)).toBe(refused);
+    expect(refusal(`${fenced}\nmore`)).toBe(refused);
   });
 
   it("surrounding white space that JSON itself does not allow is trimmed", () => {
@@ -39,18 +45,24 @@ describe("the answer's JSON: bare, or in a code fence", () => {
     expect(regionsOf(`\`\`\`json\n${answerOf(BOX)}${NBSP}\`\`\``, KNOWN)).toEqual([BOX]);
   });
 
-  it("an answer that is no JSON is refused as having no regions list, never with the parser's words", () => {
-    expect(refusal("card 4242 is here")).toBe("the answer has no regions list");
+  it("an answer that is no JSON is refused as no regions list, never with the parser's words", () => {
+    expect(refusal("card 4242 is here")).toBe(
+      "the answer is not one regions list and nothing else",
+    );
   });
 });
 
 describe("what is a regions list", () => {
   it("anything but an object with a list is refused", () => {
-    expect(refusal('"regions"')).toBe("the answer has no regions list");
-    expect(refusal("null")).toBe("the answer has no regions list");
-    expect(refusal(JSON.stringify([BOX]))).toBe("the answer has no regions list");
-    expect(refusal('{"regions":"all"}')).toBe("the answer has no regions list");
-    expect(refusal("{}")).toBe("the answer has no regions list");
+    expect(refusal('"regions"')).toBe("the answer is not one regions list and nothing else");
+    expect(refusal("null")).toBe("the answer is not one regions list and nothing else");
+    expect(refusal(JSON.stringify([BOX]))).toBe(
+      "the answer is not one regions list and nothing else",
+    );
+    expect(refusal('{"regions":"all"}')).toBe(
+      "the answer is not one regions list and nothing else",
+    );
+    expect(refusal("{}")).toBe("the answer is not one regions list and nothing else");
   });
 
   it("an empty list is no region", () => {

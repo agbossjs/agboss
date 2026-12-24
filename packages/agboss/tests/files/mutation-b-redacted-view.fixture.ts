@@ -3,10 +3,11 @@ import { PiiError } from "../../src/core/error-families/limit-errors.js";
 import type { FileContent } from "../../src/files/file-bytes.js";
 import { sha256Of } from "../../src/files/file-bytes.js";
 import type { FileMask } from "../../src/files/file-mask.js";
-import type { RedactionResult, RedactionPlan } from "../../src/files/file-redactor.js";
+import type { RedactedCopy, RedactionPlan, RedactionSite } from "../../src/files/file-redactor.js";
 import { resolvedFilesOf } from "../../src/files/file-settings.js";
 import { FileView, ModelFiles } from "../../src/files/model-files.js";
 import { NO_FILES, type FileBatch, type FileRuntime } from "../../src/files/visit-files.js";
+import type { UsageRecord } from "../../src/finops/usage.js";
 import type { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { InlineFileRepository } from "../../src/infrastructure/file.repository.js";
 import { PiiKind } from "../../src/pii/kinds.js";
@@ -36,7 +37,11 @@ export const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 export interface RuntimeOver {
   readonly store?: FileRepository;
   readonly supports?: (mediaType: string) => boolean;
-  readonly redact?: (file: FileContent, plan: RedactionPlan) => Promise<RedactionResult>;
+  readonly redact?: (
+    file: FileContent,
+    plan: RedactionPlan,
+    site: RedactionSite,
+  ) => Promise<RedactedCopy>;
   readonly maxFileSize?: number;
   readonly sendsValues?: boolean;
 }
@@ -113,7 +118,17 @@ export function batchOf(
   cache: Record<string, string> = {},
   beforeModelCall: () => void = () => undefined,
 ): FileBatch {
-  return { runtime, files: [], tally: NO_FILES, cache, first: 1, mask, beforeModelCall };
+  const tallySpend = (records: readonly UsageRecord[]) => records;
+  return {
+    runtime,
+    files: [],
+    tally: NO_FILES,
+    cache,
+    first: 1,
+    mask,
+    beforeModelCall,
+    tallySpend,
+  };
 }
 
 /** What a promise rejects with. */

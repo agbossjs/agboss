@@ -11,4 +11,5 @@ export {
 } from "../flow/runtime/rag-calls.js";
 export type { HistoryTurn } from "../flow/runtime/history.js";
 // a search's passages are `RagSearchResultDto`s: the record names the type, so the root entry does too
+export type { RagSearchIdentity } from "../rag/search-identity.js";
 export type { RagSearchResultDto } from "../rag/dto.js";

@@ -23,6 +23,7 @@ export default defineConfig({
       "tests/logging/log-mutants.test.ts",
       // #1763: what hides a step's sensitive fields and values in its entries
       "tests/app/sensitive-values-told.test.ts",
+      "tests/logging/log-trace.test.ts",
       // the bound a project detector runs under (#1685): `detector-timeout.ts` is in this shard
       "tests/pii/detector-bounds-1685.test.ts",
     ],

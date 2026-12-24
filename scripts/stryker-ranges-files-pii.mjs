@@ -4,7 +4,11 @@
 export function filesShard() {
   return {
     configFile: "vitest.mutation-files.config.ts",
-    mutate: ["src/files/*.ts"],
+    mutate: [
+      "src/files/*.ts",
+      // #899: the files of a tool's results as the model's messages: their limits, their masking and what reading them cost
+      "src/graph/agent-loop/collect-files.ts",
+    ],
   };
 }
 

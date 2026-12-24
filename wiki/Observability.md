@@ -703,7 +703,8 @@ application's `Clock`, never the wall clock) an entry has, where they are known:
 `buildId` (an attested build's manifest hash only), `tenantId`, `rootExecutionId`,
 `parentExecutionId`, `executionId`, `threadId`, `workflow`, `nodeId`, `visitNumber`, `callId`,
 `itemIndex`, `copyNumber`, `leaseToken` (while the step holds its lease), `traceId` / `spanId` /
-`traceFlags` (W3C: 32 and 16 hex, only when non-zero) and `attributes`, a JSON-safe record. Every
+`traceFlags` (W3C: 32 and 16 hex, only when non-zero: the span your code opened in the step, else the
+step's own; none where nothing traces) and `attributes`, a JSON-safe record. Every
 entry of the framework and of a component is stamped with the step it is written in — the framework's
 own entries with the instance and build too. `ConsoleLogger` keeps its human line and adds
 `traceId=…` and `key=json` pairs only when the entry has them.

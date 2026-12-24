@@ -49,6 +49,7 @@ const HOLD_POLICY: Shape = {
     "checkpoint-unreadable",
     "required-input-missing",
     "model-snapshot-mismatch",
+    "answer-not-taken",
   ],
 };
 
@@ -74,6 +75,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "executionLimits",
       "isolatedWorker",
       "deployment",
+      "queueFairness",
       "retention",
       "tenantContext",
       "executionContext",
@@ -87,6 +89,9 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       holdPolicy: HOLD_POLICY,
       deployment: {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
+      },
+      queueFairness: {
+        keys: ["balancing", "maxConcurrentPerTenant", "maxConcurrentPerTenantOnInstance"],
       },
       executionLimits: {
         keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
@@ -113,6 +118,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
               "allowedMediaTypes",
               "answerFiles",
               "guardToolResultFiles",
+              "verifyRedaction",
               "transcriptionModel",
               "redactionModel",
               "redactionValues",
@@ -201,6 +207,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
               "allowedMediaTypes",
               "answerFiles",
               "guardToolResultFiles",
+              "verifyRedaction",
               "transcriptionModel",
               "redactionModel",
               "redactionValues",

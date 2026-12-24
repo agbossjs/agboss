@@ -39,6 +39,8 @@ export enum PiiKeyPurpose {
   RootQueueSeal = "agboss/pii/root-queue-seal/v1",
   /** What seals an outbound call's request and result in its store (#1763): AES-256-GCM, for as long as the call is kept. */
   OutboundCallSeal = "agboss/pii/outbound-call-seal/v1",
+  /** What a kept search's filter and custom scope id are digested under (#1477), bound to the tenant and the `@Rag`: compared, never read. */
+  RagSearch = "agboss/rag/search-identity/v1",
 }
 
 /** The HKDF salt: fixed, the hierarchy's own name (RFC 5869 §3.1 — a salt is optional; a fixed one separates it from other uses of the root). */

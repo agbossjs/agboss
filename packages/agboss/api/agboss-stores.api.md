@@ -3002,6 +3002,7 @@ export enum PiiKeyPurpose {
     OutboundCallSeal = "agboss/pii/outbound-call-seal/v1",
     PolicyHash = "agboss/pii/policy-hash/v2",
     Pseudonym = "agboss/pii/pseudonym/v2",
+    RagSearch = "agboss/rag/search-identity/v1",
     RootQueueSeal = "agboss/pii/root-queue-seal/v1",
     SteerSeal = "agboss/pii/steer-seal/v1"
 }
@@ -3122,6 +3123,14 @@ export interface QueuedRootExecution {
 export interface QuorumGroupRecord {
     readonly priority?: number;
     readonly targets: readonly string[];
+}
+
+// @public
+export enum RagScope {
+    Custom = "custom",
+    Owner = "owner",
+    Shared = "shared",
+    Tenant = "tenant"
 }
 
 // @public

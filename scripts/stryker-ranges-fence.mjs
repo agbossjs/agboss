@@ -62,6 +62,9 @@ export function fenceTreeShard() {
       "src/app/drain-passes.ts",
       "src/application/pause-expiry-look.ts",
       "src/flow/runtime/child-failure.ts",
+      // #1341c: a child met by its tree's pause is parked, not ended; the pause of a branch as LangGraph's drain
+      "src/flow/runtime/child-parked.ts",
+      "src/flow/runtime/drained.ts",
     ],
   };
 }

@@ -24,6 +24,7 @@ import type { ExecutionStateType } from "./state.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
 import { isFailureClaimed } from "./child-reentry.js";
+import { assertNotParked, childEndCauseOf } from "./child-parked.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 
 /**
@@ -135,7 +136,10 @@ async function keptForParent(
   if (isFailedUndo(raised)) await parent.undo.budgets?.record(failure.usage);
 }
 
-/** A child that threw: undone, its record and spend kept, its error event, its failure as the parent sees it. */
+/**
+ * A child that threw: undone, its record and spend kept, its error event, its failure as the parent sees it. An operator's
+ * pause is no end of it: it rises before any of that (`child-parked.ts`).
+ */
 export async function failedChild(
   parent: ChildParent,
   ended: EndedChild,
@@ -148,8 +152,10 @@ export async function failedChild(
   config: RunnableConfig,
 ): Promise<never> {
   const { frame } = parent;
-  const { error, last } = thrown;
+  const { last } = thrown;
   const signal = config.signal ?? new AbortController().signal;
+  const error = childEndCauseOf(thrown.error, signal);
+  await assertNotParked(parent, ended.identity, error, signal);
   const failure = childFailureOf(error, ended, ownUsageOf(last, ended.identity), signal);
   // before anything of it is stored: its undo's mark and its claimed failure are the tree's, which has none of its values
   const own = ownRecordsOf(last, carriedRecordsOf(error));

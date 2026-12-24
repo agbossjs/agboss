@@ -662,7 +662,7 @@ same on every attempt, replay and holder.
   moment: the second is in flight, nothing sent.
 - **Unknown is an error, never a guess:** `OutboundCallError.Unreconciled` (`outbound-call.unreconciled`,
   `call`, `target`, `operation`, `idempotencyKey`, `reason` — a code, #890:
-  `reconcile.unknown`, `reconcile.threw`, `reconcile.no-verdict`, `key-retention.passed` — and
+  `reconcile.unknown`, `reconcile.threw`, `reconcile.no-verdict`, `key-retention.passed`, `earlier-attempt.unknown` — and
   `detail`, what was said, masked) — also when the lookup throws (its error the `cause`) or gives
   no verdict. Nothing is sent; the intent stays `Pending` for an operator or a retry policy;
   `.onError(OutboundCallError.Unreconciled, …)` takes it — agboss-examples' `11-safe-payments` ends
@@ -671,7 +671,10 @@ same on every attempt, replay and holder.
   the call says so: `isDefiniteFailure(error)` returns `true` — the other system answered that it
   did not carry the call out (a validation error, a decline). Then the intent is `Failed` with the
   error's name, code and message, and the next call sends it again under the same key, with no
-  recovery. **Any other error is of unknown outcome** — no predicate, an answer other than
+  recovery. After an earlier attempt of unknown outcome that was only sent again because the other
+  system replays the key (`replayWithin`, `lookupWithin`), it says nothing of that one: the intent stays
+  `Pending`, and the step gets `OutboundCallError.Unreconciled` (`earlier-attempt.unknown`, the failure
+  its `cause`). **Any other error is of unknown outcome** — no predicate, an answer other than
   `true`, a predicate that throws (a warning `outbound-call.classifier-threw`): a 5xx after the
   other system acted, a reset connection, the SDK's own timeout. The intent stays `Pending` (told
   `Ambiguous`, a warning `outbound-call.outcome-unknown` naming the error's code, never its text),
@@ -681,11 +684,12 @@ same on every attempt, replay and holder.
   business key, the pending intent of an execution that still holds its lease is in flight for
   another one (`OutboundCallError.InFlight`, nothing sent) until that lease ends.
 
-  | Error                                                              | `isDefiniteFailure`      | The intent | The next call                                |
-  | ------------------------------------------------------------------ | ------------------------ | ---------- | -------------------------------------------- |
-  | a decline, a validation error the other system answered            | `true`                   | `Failed`   | sends it again, the same key                 |
-  | a 5xx, a reset connection, an SDK timeout, anything not classified | not `true` (the default) | `Pending`  | the `recovery`, then only on `notExecuted()` |
-  | the step's signal aborted it                                       | not asked                | `Pending`  | the `recovery`                               |
+  | Error                                                                                  | `isDefiniteFailure`      | The intent | The next call                                |
+  | -------------------------------------------------------------------------------------- | ------------------------ | ---------- | -------------------------------------------- |
+  | a decline, a validation error the other system answered                                | `true`                   | `Failed`   | sends it again, the same key                 |
+  | the same, of a resend within a replay window, the attempt before it of unknown outcome | `true`                   | `Pending`  | the `recovery`                               |
+  | a 5xx, a bare 401 or 403, a reset connection, an SDK timeout, anything not classified  | not `true` (the default) | `Pending`  | the `recovery`, then only on `notExecuted()` |
+  | the step's signal aborted it                                                           | not asked                | `Pending`  | the `recovery`                               |
 
 - **The key's age (#658).** The lookup is told when the pending attempt started
   (`lookup.attemptStartedAt`, a `Date`) and how old its key is (`lookup.keyAge`, ms from the start

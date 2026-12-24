@@ -1,3 +1,4 @@
+import { undrained } from "../flow/runtime/drained.js";
 import { isPaidError } from "../core/error-families/paid.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { type Usd } from "../units/index.js";
@@ -57,10 +58,12 @@ const errorMessage = (error: unknown): string =>
  * `Immediate` pause aborted it (#1700, `failureBeforePauseOf`) — what it ends with instead.
  */
 export const outcomeError = (
-  error: unknown,
+  thrown: unknown,
   signal: AbortSignal | undefined,
   failedBefore?: unknown,
 ): unknown => {
+  // a pause or a stop met by a branch of a launch, as LangGraph's drain (`drained.ts`)
+  const error = undrained(thrown);
   // a fenced write behind the error first (#471): the moving call rejects with it, as it is
   const handedOver = handedOverOf(error, signal);
   if (handedOver !== undefined) return handedOver;

@@ -68,14 +68,16 @@ const refundRoots = (): unknown[] =>
   );
 /** The refund's row as the older build wrote it: kept, and sealed, under the child as its own root. */
 const keepsUnderTheChild = (): void => {
-  const save = SealingOutboundCallsRepository.prototype.saveIfAbsent;
-  vi.spyOn(SealingOutboundCallsRepository.prototype, "saveIfAbsent").mockImplementation(function (
+  const { prototype } = SealingOutboundCallsRepository;
+  const save: unknown = Reflect.get(prototype, "saveIfAbsent");
+  if (typeof save !== "function") throw new Error("the sealed calls record an intent");
+  vi.spyOn(prototype, "saveIfAbsent").mockImplementation(function (
     this: SealingOutboundCallsRepository,
     key,
     intent,
   ) {
     const root = key.name === "refund" ? { rootExecutionId: "execution-2" } : {};
-    return save.call(this, key, { ...intent, ...root });
+    return Reflect.apply(save, this, [key, { ...intent, ...root }]) as Promise<boolean>;
   });
 };
 const statusOf = async (app: TestApp): Promise<unknown> => {

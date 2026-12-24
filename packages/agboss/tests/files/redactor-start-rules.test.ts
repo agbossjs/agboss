@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
-import { FileRedactor } from "../../src/files/file-redactor.js";
+import { FileRedactor, ModelImageRedactor } from "../../src/files/file-redactor.js";
 import { FileView, ModelFiles } from "../../src/files/model-files.js";
 import {
   Injectable,
@@ -143,5 +143,44 @@ describe("[files.redacted-needs-store]: a copy over 64 KB does not fit the execu
     expect(await codesOf(small)).toEqual([]);
     expect(await codesOf(large)).toEqual(["files.redacted-needs-store"]);
     expect(await codesOf(largeStored)).toEqual([]);
+  });
+});
+
+describe("#899: verifyRedaction needs a redactor that can verify", () => {
+  const VERIFIED = ModelFiles.of({
+    views: [FileView.Redacted],
+    allowedMediaTypes: ["image/png"],
+    verifyRedaction: true,
+  });
+
+  @Injectable()
+  class OwnModelRedactor extends ModelImageRedactor {}
+
+  it("the built-in verifies; a project's own redactor would skip the second look, so the start refuses", async () => {
+    const builtIn = readerApplication({ files: VERIFIED, piiPolicies: [CardsPolicy] });
+    const own = readerApplication({
+      files: VERIFIED,
+      providers: [PngRedactor],
+      piiPolicies: [CardsPolicy],
+    });
+    const ownUnverified = readerApplication({
+      files: REDACTED(["image/png"]),
+      providers: [PngRedactor],
+      piiPolicies: [CardsPolicy],
+    });
+
+    expect(await codesOf(builtIn)).toEqual([]);
+    expect(await codesOf(own)).toEqual(["files.invalid-setting"]);
+    expect(await codesOf(ownUnverified)).toEqual([]);
+  });
+
+  it("a redactor that extends the built-in still verifies", async () => {
+    const extended = readerApplication({
+      files: VERIFIED,
+      providers: [OwnModelRedactor],
+      piiPolicies: [CardsPolicy],
+    });
+
+    expect(await codesOf(extended)).toEqual([]);
   });
 });

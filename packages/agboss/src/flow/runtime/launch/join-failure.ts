@@ -87,10 +87,8 @@ function heldSiteOf(
   const node = deps.graph.nodes.get(ticket.launcher);
   if (node === undefined) throw new TypeError(`${ticket.launcher} is not a node of the graph`);
   const frame = stepFrameAt({ node, visitNumber: ticket.visitNumber }, state, config, deps);
-  const compensations = mergeCompensations(
-    state.compensations,
-    failed.joinUndo.compensations ?? [],
-  );
+  const undone = failed.joinUndo.compensations ?? [];
+  const compensations = mergeCompensations(state.compensations, undone);
   const { clock } = extractRunContext(config, state.runId);
   return { state: { ...state, compensations }, frame, deps, clock, cause };
 }
