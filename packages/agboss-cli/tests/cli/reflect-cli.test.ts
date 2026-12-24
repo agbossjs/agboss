@@ -234,7 +234,7 @@ describe("agboss reflect on an application (#1664)", () => {
     expect(summary.code, summary.call.stderr).toBe(0);
     expect(summary.body.result).toMatchObject({
       totals: { totalRuns: 1, cancelledRuns: 1, heldRuns: 1 },
-      workflows: [{ workflow: "owner-limit-workflow" }],
+      workflows: [{ workflow: "limit-pause-workflow" }],
     });
     expect(hotspots.body.result).toMatchObject({
       hotspots: [],
