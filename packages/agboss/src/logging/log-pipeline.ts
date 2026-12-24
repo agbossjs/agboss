@@ -1,5 +1,6 @@
 import {
   warnLoggerFailed,
+  type LogAttributes,
   type LogEntry,
   type LogLevel,
   type LogPlace,
@@ -23,6 +24,7 @@ import {
 } from "./log-payload.js";
 import { DEFAULT_PII_DETECTOR_TIMEOUT } from "../pii/pii-policy.decorator.js";
 import type { OtelLogSink } from "./otel-logs.js";
+import { MASK_FAILED } from "./log-payload.js";
 
 export { MASK_FAILED, attributeValueOf } from "./log-payload.js";
 
@@ -51,6 +53,11 @@ export interface LogCall {
   readonly code: string;
   readonly message: string;
   readonly attributes?: unknown;
+  /**
+   * Attributes the writer vouches for, written as they are and never shown to a mask (the control plane's audit, #1626: who
+   * acted on what). Names and ids only: a text a person wrote belongs in `attributes`.
+   */
+  readonly own?: LogAttributes;
   /** When, as the writer said it (an entry of a `Logger`); else the application's clock at the call. */
   readonly time?: Date;
   /** The fields the writer already said (an entry of a `Logger`): they stand over the step's. */
@@ -133,13 +140,14 @@ export class LogPipeline {
 
   /**
    * `log`, for a writer that must know what became of its entry (the control plane's audit, #1626): `true` once the
-   * `Logger` took it, `false` when it threw — which `log` only tells the process.
+   * `Logger` took it, `false` when it threw — which `log` only tells the process — or when the entry's mask failed: what was
+   * written then does not say what the writer had to.
    */
   async taken(call: LogCall): Promise<boolean> {
     return this.#queued(call);
   }
 
-  /** The entry written at once, or behind the ones that wait for a detector: whether the `Logger` took it; never rejects. */
+  /** The entry written at once, or behind the ones that wait for a detector: whether it was taken; never rejects. */
   #queued(call: LogCall): boolean | Promise<boolean> {
     const parts = this.#parts;
     if (parts === undefined) return false;
@@ -197,7 +205,9 @@ export class LogPipeline {
     const { given } = call;
     const isOther =
       given?.executionId !== undefined && given.executionId !== site.place.executionId;
-    return this.#emit(parts, {
+    const attributes =
+      call.own === undefined ? masked.attributes : { ...masked.attributes, ...call.own };
+    const isWritten = this.#emit(parts, {
       level: call.level,
       code: call.code,
       message: masked.message,
@@ -205,8 +215,9 @@ export class LogPipeline {
       ...(isOther ? {} : site.place),
       ...identityOf(parts),
       ...given,
-      ...(masked.attributes === undefined ? {} : { attributes: masked.attributes }),
+      ...(attributes === undefined ? {} : { attributes }),
     });
+    return isWritten && masked.message !== MASK_FAILED;
   }
 
   /** Hands the entry to the `Logger` and the OpenTelemetry sink: whether the `Logger` took it. */

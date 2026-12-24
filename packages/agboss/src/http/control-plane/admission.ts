@@ -5,13 +5,14 @@ import {
   type RejectedControlPlaneResult,
   type ControlPlaneAuthenticatorHandler,
 } from "./auth-result.js";
+import { JwksUnavailableError } from "./jwks-cache.js";
 import { sendError } from "./refusal.js";
 import type { KnownCallers } from "./known-callers.js";
 import type { TokenBuckets } from "./rate-limit.js";
 import { reserved, type Reservation, type TryLimits } from "./tries.js";
 import type { ControlPlanePrincipal } from "./types.js";
 
-/** The header a client sends when its user typed `--actor`: the identity it expects to act as. */
+/** The header a client sends when its user typed `--actor`: the identity it expects to act as, percent-encoded. */
 export const EXPECTED_ACTOR_HEADER = "x-agboss-expected-actor";
 /** The organisation that goes with it, when the user typed `--org`. */
 export const EXPECTED_ORG_HEADER = "x-agboss-expected-org";
@@ -48,6 +49,9 @@ const sendLimited = (res: ServerResponse, wait: number): void => {
   sendError(res, 429, "control.rate-limited", "too many requests", { "retry-after": String(wait) });
 };
 
+/** What `judged` answers of a request the built-in OIDC authenticator could not judge: its issuer's keys cannot be read. */
+const ISSUER_DOWN = Symbol("issuer down");
+
 /** What the authenticator says of the request; a throw, told to the host, is no answer. */
 async function judged(
   admission: Admission,
@@ -58,7 +62,7 @@ async function judged(
     return await admission.authenticator.authenticate({ http: req, operation });
   } catch (error) {
     notifyHost(admission.onError, error, req);
-    return undefined;
+    return error instanceof JwksUnavailableError ? ISSUER_DOWN : undefined;
   }
 }
 
@@ -77,11 +81,29 @@ function sendRefused(res: ServerResponse, answer: RejectedControlPlaneResult): v
   );
 }
 
+/** Whether a header is `value`, percent-encoded: a header holds no text outside Latin-1, an id may be one. */
+function names(header: string | string[] | undefined, value: string | undefined): boolean {
+  if (header === undefined) return true;
+  try {
+    return decodeURIComponent(String(header)) === value;
+  } catch {
+    // not percent-encoded text: it names nobody
+    return false;
+  }
+}
+
 /** Whether the principal is who the client expects to act as, when it says so. */
 function isExpected(req: IncomingMessage, { actor }: ControlPlanePrincipal): boolean {
-  const id = req.headers[EXPECTED_ACTOR_HEADER];
-  const orgId = req.headers[EXPECTED_ORG_HEADER];
-  return (id === undefined || id === actor.id) && (orgId === undefined || orgId === actor.orgId);
+  return (
+    names(req.headers[EXPECTED_ACTOR_HEADER], actor.id) &&
+    names(req.headers[EXPECTED_ORG_HEADER], actor.orgId)
+  );
+}
+
+/** An outage of the issuer costs a caller nothing; any other failure may be how an authenticator refuses a bad credential. */
+function settleUnjudged(tried: Reservation, answer: unknown): void {
+  if (answer === ISSUER_DOWN) tried.refund();
+  else tried.failed();
 }
 
 /** The caller the authenticator vouches for, its try settled; `undefined` once the request is answered. */
@@ -94,8 +116,7 @@ async function vouchedFor(
 ): Promise<ControlPlanePrincipal | undefined> {
   const answer = await judged(admission, req, operation);
   if (!isControlPlaneAuthResult(answer)) {
-    // nobody was judged: an outage of the issuer costs a caller nothing
-    tried?.refund();
+    if (tried !== undefined) settleUnjudged(tried, answer);
     sendError(res, 500, "control.authentication-failed", "the caller could not be resolved");
     return undefined;
   }

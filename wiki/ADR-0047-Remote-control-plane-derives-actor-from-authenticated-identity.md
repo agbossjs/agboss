@@ -43,7 +43,7 @@ operator's attribution (`PauseActor`) and the actor guard of #1471 — and a pri
 control.capability-forbidden` otherwise), because a pause id is a capability token.
 
 5. **The server derives the actor.** Every mutating route takes `actor` from the principal, never from the request body; a client
-   that types `--actor` sends it as `X-AGBoss-Expected-Actor`, and a mismatch is `403 control.actor-mismatch` before anything
+   that types `--actor` sends it as `X-AGBoss-Expected-Actor` (percent-encoded: a header holds no text outside Latin-1), and a mismatch is `403 control.actor-mismatch` before anything
    runs. The actor passes through #1471's actor guard like a local one. Erasure routes never log or echo a raw actor id.
 6. **Tenants are scoped on every route.** A request names a tenant the principal's `allowedTenants` reach, or fails with `403`;
    `allTenants` needs `"all"`.
@@ -53,18 +53,31 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
 8. **A change is audited before it runs, and again when it is over; it does not run unaudited.** A changing route reads and checks its whole
    request first, then writes a `control.audit` entry `attempted`, then asks the application, and writes `outcome` once the answer is sent or
    the client is gone. Both carry the request's id (`x-request-id`), the action, the operator, the tenant the request named, the ids of what
-   the change is about and `dryRun`; the outcome adds the status, `succeeded | refused | failed`, the error code and `aborted`. No entry holds
+   the change is about and `dryRun`; the outcome adds the status, `succeeded | refused | failed`, the error code, `mayHaveRun`, `aborted` and
+   what the change reports of itself (an erasure's status, how many held executions matched and changed). No entry holds
    a body, a reason, an instruction or a pause's id (a capability token: the pause's key instead). A request refused before it was attempted
    leaves the outcome alone; an outcome that cannot be written undoes nothing.
    - **Fail closed.** When the application's log does not take `attempted` — its `Logger` throws, a PII detector fails, or nothing is heard
      for five seconds — the change is refused `503 control.audit-unavailable` and the application is never asked.
+   - **Who acted is never masked.** The action, the operator, the request id and the ids of what the change is about are the plane's own
+     words and checked keys, so they are written outside the application's PII policies: an e-mail rule would make two operators
+     one. Whatever else an entry holds is masked, and an entry whose mask failed was not taken.
+   - **An operator's id that is personal data.** A log is out of an erasure's reach (its report says so: `outOfReach.logs`), so an
+     erasure of the operator as an actor replaces the id in the stores and not in these entries. Name operators by an id that is
+     no personal data (a staff number, the provider's `sub`: `actorIdClaim`), or let the retention of the log's sink end the entries.
    - **The emergency exemption.** `POST /threads/:id/stop`, `/pause` and `/cancel`, and nothing else, run all the same, and their answer
      carries `x-agboss-audit-degraded: true`: a log that is down must not keep an operator from stopping a runaway execution.
    - **What it does not prove.** `Logger.write` is synchronous: a logger that buffers has taken an entry it may still lose. A host ships
      `control.audit` to durable storage; it is a log line, not a tamper-evident store. A request refused before it is routed (`401`, `403`
      of a principal, `429`) leaves no entry: the host's access log has it.
    - **It keeps no id that may be forgotten.** An erasure's entries name the operator, and the owner, thread or actor to forget, by keyed,
-     tenant-scoped pseudonyms (`auditKey`, at least 32 bytes; a start warning says when it is left out).
+     tenant-scoped pseudonyms (`auditKey`, at least 32 bytes; a start warning says when it is left out). An erasure refused before its
+     tenant was read names its operator by the pseudonym of the tenant `default`.
+   - **`refused` means that nothing was changed.** An answer, an unpause and a cancel run the workflow inside the call, so an error can
+     come after the change. Only the errors the application raises before it writes are refusals (a list in `failure.ts`: the request, the tenant,
+     the owner, a pause that is closed, an execution that is held or has ended); a listed one that comes after the write is
+     marked by the call that wrote, and any other error is `500` with `error.mayHaveRun: true`, audited as `failed`. A
+     dry run and an export write nothing, so they never say it.
    - A feedback is attributed in these entries only: the record itself has no actor (a structured, anonymisable actor on
      `ExecutionFeedbackEntry` is a store-contract change: #1779, 0.1.5).
 9. **Schema migrations are never served.** `agboss db migrate` stays a deployment Job (ADR-0034).
@@ -72,7 +85,8 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
 10. **A stranger's tries are counted before they are judged (`rateLimit`).** A try takes a token of its (address, credential) bucket
    and of its address's bucket — ten times the burst — in the same turn, before the authenticator is asked: past either the
    answer is `429` and nothing is verified, so a guess costs and parallel guesses cannot overshoot. A try that is accepted gives
-   both back, and an (address, credential) pair accepted within five minutes is never counted, so a known caller is not locked
+   both back, one the authenticator throws at gives back the credential's only (a library may throw for a bad token; an issuer whose keys the
+   built-in authenticator cannot read gives back both), and an (address, credential) pair accepted within five minutes is never counted, so a known caller is not locked
    out by strangers on its address — it has a finite bucket of its own (ten times the burst: what caps its tries in flight), and its
    first refusal charges the credential's and the address's buckets as a stranger's try and evicts the pair, so a revoked credential
    cannot be hammered in parallel for more than that bucket. The credential is the `Authorization` header unless the host names another (`credentialKey`),
@@ -84,11 +98,12 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
 11. **A change takes nothing for granted.** A parameter in the query of a changing route is `400` (it would be ignored, `dryRun` too), and so
     is a field the body does not take. A request that names no tenant passes none on: the application's own gate decides
     (`400 validation.tenant-required` for one of many tenants) and no route fills in `default`. `/erase` always names `selection.tenantId`, and
-    a whole tenant only with `wholeTenant: true`; `/holds/lift` and `/cancel` name a selector or `all: true`; an empty selector is `400`; a
+    exactly one of an owner, a thread and an actor, or the whole tenant with `wholeTenant: true` (`app.eraseData` refuses two selectors as well, and
+    an actor's option without an actor); `/holds/lift` and `/cancel` name a selector or `all: true`; an empty selector is `400`; a
     `mode` is one of the two there are, here, in `app.stop` / `app.pause` and in the stores.
 12. **A change is not repeated by a client, and one whose answer was lost is of unknown outcome.** There is no idempotency key in 0.1.4
     (a durable `Idempotency-Key` across the stores: #1812, 0.1.5), so a client never retries a changing request on a timeout or a broken
-    connection: it says the outcome is unknown and how to read the state. What a second request does:
+    connection: it says the outcome is unknown and how to read the state. So is that of a change that failed with `mayHaveRun: true`. What a second request does:
 
     | Change                                                       | Asked twice                                                                         |
     | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |

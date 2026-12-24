@@ -6,6 +6,8 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { leftByChange } from "../../src/core/made-change.js";
 import { SteerOutcome } from "../../src/core/observability.js";
 import { IdGenerator } from "../../src/infrastructure/clock.js";
 import { steerThread } from "../../src/app/steer-thread.js";
@@ -226,5 +228,24 @@ describe("#1529: steerThread", () => {
     const asked = partsOf([OWN_PAUSED], { paused: true });
     expect((await steerThread(asked.parts, "thread-1", CALL)).unpaused).toBe(false);
     expect(asked.unpause).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1626 G2: what a failed steer left behind", () => {
+  it("a refusal of its unpause comes after the directive was recorded, and is marked so", async () => {
+    const { parts, recorded, unpause } = partsOf([OWN_PAUSED], { paused: true });
+    const error = new PauseError.NotPaused({ message: "lifted by another" });
+    unpause.mockRejectedValue(error);
+    await expect(steerThread(parts, "thread-1", { ...CALL, unpause: true })).rejects.toBe(error);
+    expect(recorded).toHaveLength(1);
+    expect(leftByChange(error)).toBe(true);
+  });
+
+  it("a thread with no live execution refused it before anything was recorded", async () => {
+    const { parts, recorded } = partsOf([]);
+    const error: unknown = await steerThread(parts, "thread-1", CALL).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ExecutionError.AlreadyTerminal);
+    expect(recorded).toEqual([]);
+    expect(leftByChange(error)).toBe(false);
   });
 });

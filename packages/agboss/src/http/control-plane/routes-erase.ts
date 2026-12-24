@@ -14,6 +14,7 @@ import { reachesTenant } from "./rbac.js";
 import {
   pathValue,
   type Change,
+  type ChangeResult,
   type ChangeRoute,
   type ReadRoute,
   type RouteContext,
@@ -74,7 +75,7 @@ function selectionOf(
     return key === undefined ? [] : [{ field, kind, key }];
   });
   const isWhole = flagField(body, "wholeTenant") === true;
-  if (isWhole === narrower.length > 0)
+  if (narrower.length + Number(isWhole) !== 1)
     throw invalidBody(
       "name an ownerId, a threadId or an actorId in the selection, or wholeTenant: true, one of them",
     );
@@ -98,20 +99,37 @@ function optionsOf(body: Body): EraseOptions {
   });
 }
 
+/** An option only an actor's erasure reads is refused of any other: it would be ignored. */
+function assertNoActorOption({ anonymiseOrgId, reassignOpenPausesTo }: EraseOptions): void {
+  if (anonymiseOrgId === true || reassignOpenPausesTo !== undefined)
+    throw invalidBody("anonymiseOrgId and reassignOpenPausesTo need an actorId in the selection");
+}
+
+/** What the audit says of a report: `blocked-by-undo` erased nothing, though the request went through. */
+const resultOf = (report: EraseReport | undefined): ChangeResult =>
+  report === undefined ? {} : { result: report.status };
+
 async function erase(context: RouteContext): Promise<Change> {
   const body = await bodyOf(context.req, context.maxBody, KEYS);
   const { selection, forgets } = selectionOf(context, body);
   const options = optionsOf(body);
+  if (forgets?.kind !== "actor") assertNoActorOption(options);
   const { app, res, clock } = context;
+  let report: EraseReport | undefined;
+  const erased = async (more: EraseOptions = {}): Promise<EraseReport> => {
+    report = await app.eraseData(selection, { ...options, ...more });
+    return report;
+  };
   const streamed = (): Promise<undefined> =>
-    streamOf(res, clock, (write) =>
-      app
-        .eraseData(selection, {
-          ...options,
-          provenanceManifest: ({ kind, tenantId, id }) =>
-            write({ kind: "provenance", entryKind: kind, tenantId, id }),
-        })
-        .then((report) => write({ kind: "report", report })),
+    streamOf(
+      res,
+      clock,
+      async (write) => {
+        const provenanceManifest: EraseOptions["provenanceManifest"] = ({ kind, tenantId, id }) =>
+          write({ kind: "provenance", entryKind: kind, tenantId, id });
+        await write({ kind: "report", report: await erased({ provenanceManifest }) });
+      },
+      options.dryRun === true ? {} : { mayHaveRun: true },
     );
   const isStreamed = flagField(body, "streamProvenance") === true;
   return {
@@ -119,7 +137,8 @@ async function erase(context: RouteContext): Promise<Change> {
     target: { selection: forgets?.kind ?? "tenant" },
     ...(forgets === undefined ? {} : { forgets }),
     isDryRun: options.dryRun === true,
-    run: isStreamed ? streamed : () => app.eraseData(selection, options),
+    result: () => resultOf(report),
+    run: isStreamed ? streamed : () => erased(),
   };
 }
 
@@ -138,10 +157,15 @@ async function cancel(context: RouteContext): Promise<Change> {
   await bodyOf(context.req, context.maxBody, []);
   const { selector } = await reportOf(context);
   const jobId = pathValue(context, "jobId");
+  let report: EraseReport | undefined;
   return {
     tenantId: selector.tenantId,
     target: { jobId },
-    run: () => context.app.cancelErasure(jobId),
+    result: () => resultOf(report),
+    run: async () => {
+      report = await context.app.cancelErasure(jobId);
+      return report;
+    },
   };
 }
 

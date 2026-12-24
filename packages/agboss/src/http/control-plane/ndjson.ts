@@ -43,11 +43,12 @@ function drained(res: ServerResponse, clock: Clock): Promise<void> {
   });
 }
 
-/** Runs `produce`, which writes lines; answers `undefined` (the route has answered itself). */
+/** Runs `produce`, which writes lines; the last line of one that failed says `failure` too. Answers `undefined` (the route has answered itself). */
 export async function streamOf(
   res: ServerResponse,
   clock: Clock,
   produce: (write: (line: unknown) => Promise<void>) => Promise<void>,
+  failure: Readonly<Record<string, unknown>> = {},
 ): Promise<undefined> {
   const write = async (line: unknown): Promise<void> => {
     if (res.destroyed) throw new StreamAbandonedError();
@@ -65,7 +66,8 @@ export async function streamOf(
       res.destroy();
       return undefined;
     }
-    res.write(Buffer.from(`${JSON.stringify({ kind: "error", code: "control.stream-failed" })}\n`));
+    const last = { kind: "error", code: "control.stream-failed", ...failure };
+    res.write(Buffer.from(`${JSON.stringify(last)}\n`));
   }
   if (!res.headersSent) res.writeHead(200, { "content-type": "application/x-ndjson" });
   res.end();

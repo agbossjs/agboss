@@ -34,6 +34,9 @@ export interface ReadRoute extends RoutePlace {
 /** The ids of what a change is about, as its audit entries name it: never a body, a reason or a pause's id. */
 export type ChangeTarget = Readonly<Record<string, string | boolean>>;
 
+/** What a change reports of itself: a status or a count, never a value of a run. */
+export type ChangeResult = Readonly<Record<string, string | number>>;
+
 /** A change read and checked whole, before anything of it runs. */
 export interface Change {
   /** The tenant the request names; absent when it names none: the application's own gate decides, no route makes one up. */
@@ -42,6 +45,8 @@ export interface Change {
   /** What an erasure forgets, by its kind: the audit names it by a pseudonym. */
   readonly forgets?: { readonly kind: string; readonly key: string };
   readonly isDryRun?: boolean;
+  /** What became of it, for the outcome's audit entry (an erasure's status, how many of a bulk changed); none before it ran. */
+  readonly result?: () => ChangeResult;
   /** Asks the application; like a read's handler, `undefined` when it answered itself. */
   readonly run: () => Promise<unknown>;
 }
@@ -53,6 +58,8 @@ export interface ChangeRoute extends RoutePlace {
   readonly action: string;
   /** An erasure's route: its audit entries never name the actor. */
   readonly isErasure?: true;
+  /** It writes nothing in the application (an export, audited like a change): its failure has changed nothing. */
+  readonly isReadOnly?: true;
   /** What stops a runaway execution: it runs even when its audit entry cannot be written, and the answer says so. */
   readonly isEmergency?: true;
   readonly plan: (context: RouteContext) => Promise<Change>;
