@@ -110,8 +110,10 @@ filter, and a standalone `@Tool` call through an `@McpEndpoint` has no `agent`.
 | `onStepHandedOver`                                    | `StepHandedOverEvent` (step, reason, site, scope key, holder, token, observedToken — [below](#hand-overs-501))                                                  |
 | `onIdempotencyRun`                                    | `IdempotencyRunEvent` (step, name, scope key, token, outcome, writtenToken, observedToken — [below](#idempotent-writes-501))                                    |
 
-`onExecutionStart` fires once per execution, at `execute` — a resume does not start it again, so
-the count of starts is the count of executions. One that pauses (an approval on a channel) emits
+`onExecutionStart` fires at `execute` — a resume does not start it again. **It is told at least once**: a root of `app.enqueue`
+whose worker died, or was given no answer by a store, before the root's first checkpoint is begun again by another worker, which
+tells the start again under the same `executionId`. A counter or a billing hook that counts executions deduplicates by
+`executionId`: the count of calls is not the count of executions. One that pauses (an approval on a channel) emits
 `onExecutionPause` (`event.pending`: every pause it waits for, when nothing else can move — [Pauses](Pauses)); `app.resume` emits `onExecutionResume`
 (`event.decision`, `event.reason`: `ResumeReason.Answered`, or `ResumeReason.Recovered` when
 [recovery](Several-instances#recovery) continues an interrupted one). `onExecutionEnd` fires once,

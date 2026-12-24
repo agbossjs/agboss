@@ -109,7 +109,11 @@ function rig(
   const workers = startRootWorkers({
     queue: queue as never,
     childQueue: childQueue as never,
-    records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
+    records: {
+      findByTenantIdAndRunId: () => Promise.resolve(undefined),
+      findByStatus: () => Promise.resolve({ items: [] }),
+      completeIfStatus: () => Promise.resolve(false),
+    },
     clock,
     log: {
       info: () => undefined,
@@ -419,10 +423,7 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     expect(made.warnings).toHaveLength(1);
   });
 
-  it.each([
-    ["unreadable", "the payload of root r-1 cannot be opened by this instance"],
-    ["unstarted", "a store did not answer before root r-1 began"],
-  ] as const)(
+  it.each([["unreadable", "the payload of root r-1 cannot be opened by this instance"]] as const)(
     "AC3: a root that is %s here goes back, told once with its id",
     async (kind, told) => {
       const made = started(
@@ -437,6 +438,82 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
       ]);
     },
   );
+
+  it("#1609: a root no store answered for is kept out of the queue for a growing pause, told at each try; the roots behind it run at once", async () => {
+    const poison = () => rowOf("r-1");
+    const made = started(
+      rig({
+        claims: [poison(), rowOf("r-2"), rowOf("r-3")],
+        runner: (row) =>
+          Promise.resolve(
+            row.executionId === "r-1"
+              ? { kind: "unstarted" }
+              : { kind: "ended", status: ExecutionRecordStatus.Answered },
+          ),
+      }),
+    );
+    const requeued = () => made.queue.requeueIfClaimed.mock.calls.length;
+
+    await vi.waitFor(() => {
+      expect(made.queue.completeByTenantIdAndExecutionId).toHaveBeenCalledTimes(2);
+    });
+    expect(requeued()).toBe(0);
+    const pauses = [1, 2, 4, 8, 16, 16];
+    for (const [index, pause] of pauses.entries()) {
+      await made.clock.advance(ms(pause * 1000 - 1));
+      await flush();
+      expect(requeued()).toBe(index);
+      // the row is back in the queue: the look its return asks for claims it again
+      made.claims.push(poison());
+      await made.clock.advance(ms(1));
+      await flush();
+      expect(requeued()).toBe(index + 1);
+    }
+
+    expect(made.queue.requeueIfClaimed).toHaveBeenLastCalledWith("default", "r-1", T0);
+    expect(made.warnings).toHaveLength(pauses.length + 1);
+    expect(made.warnings[1]).toEqual([
+      "root-queue.unstarted",
+      "a store did not answer before root r-1 began (try 2): it is tried again in 2 s",
+      { executionId: "r-1", tenantId: "default", attributes: { tries: 2, pauseMs: 2000 } },
+    ]);
+  });
+
+  it("#1609: a stop puts a root held back into the queue at once; a store that refuses it is told", async () => {
+    const made = started(
+      rig({
+        claims: [rowOf("r-1"), rowOf("r-2")],
+        runner: () => Promise.resolve({ kind: "unstarted" }),
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(made.warnings).toHaveLength(2);
+    });
+    made.queue.requeueIfClaimed.mockRejectedValueOnce(new Error("down"));
+
+    await made.workers.stop();
+
+    expect(made.queue.requeueIfClaimed).toHaveBeenCalledTimes(2);
+    expect(made.warnings[2]?.slice(0, 2)).toEqual([
+      "root-queue.run-failed",
+      "root r-1 could not be put back: Error: down",
+    ]);
+  });
+
+  it("#1609: with 100 roots held back the worker claims no more until one goes back", async () => {
+    const claims = Array.from({ length: 101 }, (_none, index) => rowOf(`r-${String(index)}`));
+    const made = started(rig({ claims, runner: () => Promise.resolve({ kind: "unstarted" }) }));
+    await vi.waitFor(() => {
+      expect(made.warnings).toHaveLength(100);
+    });
+    await flush();
+    expect(made.claims).toHaveLength(1);
+
+    await made.clock.advance(seconds(1));
+    await vi.waitFor(() => {
+      expect(made.claims).toHaveLength(0);
+    });
+  });
 
   it("AC3: a root whose tree's lease is another's goes back without a word, and a look asked meanwhile waits a second", async () => {
     let wake: () => void = () => undefined;

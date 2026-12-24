@@ -12,8 +12,9 @@ import type { TreeState } from "./tree-move-types.js";
 
 /**
  * A root of the durable queue that never began (#1609): its record says `queued` or `running`, and its tree has no checkpoint.
- * A step runs only after the checkpoint before it is saved (`durability: "sync"`), so no checkpoint is no step. The record alone
- * does not tell: a worker moves it to `running` before the first checkpoint, and may die, or be given no answer by the store, in
+ * A step runs only after the checkpoint before it is saved (`durability: "sync"`), so no checkpoint is no step: no action,
+ * no tool, no agent's call. A memory compaction that is due comes before it, though, and is a model call: a root begun again pays
+ * for it again. The record alone does not tell: a worker moves it to `running` before the first checkpoint, and may die, or be given no answer by the store, in
  * between. Such a root is started, under its tree's lease, by whichever worker claims its row — never failed as a tree with
  * nothing to continue.
  */

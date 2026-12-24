@@ -126,10 +126,25 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
    | A worker stops, or a store call is given up on | What is left | Who goes on |
    | --- | --- | --- |
    | after the claim, before the record's move | row `Running`, record `queued` or none | the sweep requeues the row once the claim is older than a lease |
-   | the move to `running` is given up on, not applied | record `queued` | the worker puts the row back at once |
-   | the move is given up on, applied (or applied later) | record `running`, no checkpoint | the worker puts the row back; the next claimer takes the lease, sees no checkpoint and begins the root |
+   | the move to `running` is given up on, not applied | record `queued` | the worker puts the row back after a pause (below) |
+   | the move is given up on, applied (or applied later) | record `running`, no checkpoint | the worker puts the row back after the pause; the next claimer takes the lease, sees no checkpoint and begins the root |
    | after the move, before the first checkpoint | the same, row `Running` | the recovery sweep takes the free lease and puts the row back; it no longer fails the root as having nothing to continue |
    | the first checkpoint is given up on, applied | record `running`, a checkpoint | the recovery sweep continues the tree |
+
+   **The pause.** A row put back at once is the longest-waiting one: the next claim would take it again, and the roots behind it
+   would wait. So the worker keeps the claim, without a step slot, for 1 s after the first try, doubled at each further one up to
+   16 s, and claims the other roots meanwhile; past 100 roots held back it claims none until one goes back. A root is never
+   dropped or failed for this: its record stays, each try is a warning (`root-queue.unstarted`, with the number of the try) and
+   `agboss.instance.roots.held_back` counts the roots held back now. A cancel meanwhile is written on the tree and read at the
+   next try, by a strict read: a mark that cannot be read is unknown, never "not cancelled".
+
+   **`onExecutionStart` is told at least once.** It is told after the record's move and before the first checkpoint, so a root
+   begun again tells it again under the same `executionId`: whoever counts executions deduplicates by it. A memory compaction
+   that is due runs before the first checkpoint too, and is paid for again.
+
+   **A record left `queued`.** Whoever withdraws a row (a cancel, a stop, an erasure) ends the record after it. When it died in
+   between, the sweep of a root worker ends the record (`cancelled`, or `failed` when the row says so): a `queued` record with no
+   open row, found so by two looks in a row, 100 records a look.
 
    The root is begun only by the holder of its tree's lease, so a row put back never starts it twice. An error that is an answer (a
    refused budget, a store that says no) still ends the root failed.

@@ -38,6 +38,9 @@ export function rootQueueShard() {
       "src/app/remote/root-workers.ts",
       "src/app/remote/root-eligibility.ts",
       "src/app/remote/root-stuck.ts",
+      // #1609: a root no store answers for waits outside the queue; a record nobody ended
+      "src/app/remote/root-hold-back.ts",
+      "src/app/remote/root-leftovers.ts",
       "src/app/remote/newer-format-once.ts",
       "src/application/root-worker-start.ts",
       "src/application/stopped-timers.ts",
