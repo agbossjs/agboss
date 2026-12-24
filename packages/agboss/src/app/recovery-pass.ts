@@ -43,7 +43,7 @@ export async function recoveryPassOf(
   if (await recordEndedOf(deps.turns, interrupted.turnId)()) return undefined;
   // its first pass runs again what the tree's earlier holders lost (#853)
   const call = await callWithLostPasses(parts, interrupted, given);
-  const stored = await paused.find(interrupted);
+  const stored = await paused.find(interrupted, { runId: interrupted.runId });
   const resume = await treeResumeNow(deps, interrupted);
   if (resume !== undefined && stored?.run.runId === interrupted.runId) {
     return { resume, pass: resumePassOf(stored, resume, call, nowOf(deps)) };
@@ -128,7 +128,7 @@ async function answeredRunOf(
   const { deps, paused } = parts;
   const resume = await treeResumeNow(deps, state, passed);
   if (resume === undefined) return undefined;
-  const stored = await paused.find(state);
+  const stored = await paused.find(state, { runId: state.runId });
   if (stored?.run.runId !== state.runId) return undefined;
   return { resume, stored };
 }

@@ -5,6 +5,7 @@ import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { assertUndoReadable, endedWithoutPass, rootRecordOf } from "./ended-tree.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type { ThreadKey } from "./live-runs.js";
+import type { PausedExecution } from "./paused-runs.js";
 import { treeOf } from "./tree-ends.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import { rootTakeOf } from "./execution-leases.js";
@@ -40,6 +41,22 @@ const CANCELLED: string = ExecutionRecordStatus.Cancelled;
 const STOPPED: string = ExecutionRecordStatus.Stopped;
 
 /**
+ * The thread's paused run or, when an execution is named, that one's, though the thread's row is another's (#1889). Without a
+ * row it is read from the checkpoint, so one no key opens is refused first, as below.
+ */
+async function pausedRunOf(
+  { deps, paused }: Pick<CancelParts, "deps" | "paused">,
+  thread: ThreadKey,
+  runId: string | undefined,
+  command: CancelCommand | undefined,
+): Promise<PausedExecution | undefined> {
+  if (runId === undefined) return paused.find(thread);
+  const state = { ...thread, runId, startedVersion: deps.config.version };
+  await assertUndoReadable(deps, state, command);
+  return paused.find(thread, { runId });
+}
+
+/**
  * `app.cancel` of a thread whose tree rests paused on this application (#340 PR 3, Q6): under the
  * tree's lease its paused run is dropped — its pauses withdrawn first (#337) — then its open
  * undoable actions are undone (each bounded by `compensationTimeout`) while its record is `running`
@@ -55,7 +72,7 @@ export async function cancelledPaused(
   command?: CancelCommand,
 ): Promise<boolean> {
   const { deps, paused, leases } = parts;
-  const found = await paused.find(thread);
+  const found = await pausedRunOf(parts, thread, runId, command);
   if (found === undefined) return false;
   // a cancel of one execution (#807) holds that tree's lease and ends that run only — never
   // another run of its thread, paused before the look or since
@@ -77,7 +94,7 @@ export async function cancelledPaused(
     // marks the tree unwinding and moves its record off `paused` first, then drops the run and
     // closes its pauses (#1132) — an instance that dies between any two of these leaves a tree
     // the recovery sweep or a second cancel finishes, never a pause open under a run that is gone
-    const run = (await paused.find(thread))?.run;
+    const run = (await paused.find(thread, { runId: tree.runId }))?.run;
     if (run?.runId !== tree.runId)
       return await endedAsCancelled(parts, { ...tree, startedVersion }, requested);
     const state = { ...tree, startedVersion: run.startedVersion ?? deps.config.version };

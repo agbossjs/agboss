@@ -47,7 +47,7 @@ export async function expiredPassOf(
   },
 ): Promise<PlannedPass | undefined> {
   const { deps, paused, clock } = parts;
-  const stored = await paused.find(state);
+  const stored = await paused.find(state, { runId: state.runId });
   if (stored?.run.runId !== state.runId) return undefined;
   const due = (await duePausesOf(parts, state, (parts.business ?? clock).now())).filter(
     (pause) => !track.tried.has(pause.pauseId),

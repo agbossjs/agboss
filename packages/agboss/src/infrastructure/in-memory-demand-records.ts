@@ -9,6 +9,8 @@ export interface DemandRecord extends ExecutionTree {
   readonly threadId: string;
   readonly workflow: string;
   readonly status: string;
+  /** Its place among the records: a later one has a higher. */
+  readonly place: number;
 }
 
 /**
@@ -38,6 +40,7 @@ const Row = z.object({
   thread_id: z.string(),
   bundle: z.string(),
   status: z.string(),
+  place: z.number(),
 });
 const recordOf = (row: unknown): DemandRecord => {
   const read = Row.parse(row);
@@ -47,9 +50,10 @@ const recordOf = (row: unknown): DemandRecord => {
     threadId: read.thread_id,
     workflow: read.bundle,
     status: read.status,
+    place: read.place,
   };
 };
-const COLUMNS = "SELECT tenant_id, run_id, thread_id, bundle, status FROM terns";
+const COLUMNS = "SELECT tenant_id, run_id, thread_id, bundle, status, rowid AS place FROM terns";
 
 /** The reader over the record store's own database, asked through `onDatabase`. */
 export const demandRecordsOn = (

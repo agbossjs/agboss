@@ -161,6 +161,30 @@ describe("#201 AC2: paused runs survive an app restart with durable stores", () 
   });
 });
 
+describe("#1889: an execution without a stored paused run, for a newer one waits on its thread", () => {
+  it("is refused by a deployment that may not continue it, its question still open; a policy resumes it", async () => {
+    const book = new ScriptBook();
+    const ask = callTool(SendEmail, { to: "boss@example.com" });
+    book.scriptOf("agent:mailer-agent").thenReturn(ask, ask, replyWith("Sent."));
+    const v1 = await createTestAppWith(MailV1Application, deploymentOf(book));
+    const older = await execute(v1, Start, { text: "Email the boss" }, { threadId: "thread-1" });
+    await execute(v1, Start, { text: "Email the boss again" }, { threadId: "thread-1" });
+    await v1.close();
+    const next = await createTestAppWith(MailV2Application, deploymentOf(book));
+
+    const refused = next.resume(answerOf(older, approve));
+
+    await expect(refused).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
+    expect(sent).toEqual([]);
+    await next.close();
+    const migrating = await createTestAppWith(MailV2MigratingApplication, deploymentOf(book));
+    const done = await migrating.resume(answerOf(older, approve));
+    expect(done).toMatchObject({ status: "finished", executionId: older.executionId });
+    expect(sent).toEqual(["boss@example.com"]);
+    await migrating.close();
+  });
+});
+
 describe("#246 AC3: an incompatible resume is the paused run's onError; the run stays paused", () => {
   it("onError(ExecutionError.IncompatibleResume) with the paused run's id and thread, then a policy resumes it", async () => {
     const { paused, next, book } = await pauseThenDeploy(MailV2Application);

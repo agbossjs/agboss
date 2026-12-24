@@ -22,6 +22,9 @@ export function ledgerRunShard() {
       "src/run/continue-agent.ts",
       // the spend a resume starts from: every paused loop's and the free-text replies' (#267)
       "src/run/resume-agent.ts",
+      // the run it starts from when the store keeps none for the execution (#1889)
+      "src/run/rested-run.ts",
+      "src/app/rebuilt-run.ts",
     ],
   };
 }

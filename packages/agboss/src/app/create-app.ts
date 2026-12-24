@@ -17,6 +17,7 @@ import {
   type BuildOptions,
   type WorkflowDepsParts,
 } from "./app-deps.js";
+import { rebuiltRunOf } from "./rebuilt-run.js";
 import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
 import { LiveRuns, runOptionsOf } from "./live-runs.js";
@@ -82,7 +83,8 @@ export async function buildApp(
   const business = businessClockOf(parts.infrastructure);
   // a cancel and an answer write the notices of their sent pauses (#940)
   const marks = { turns: deps.turns, log: deps.log, notices: deps.pause?.notices };
-  const paused = pausedRunBook({ pauses, answers: log, notices: marks.notices }, current, business);
+  const pauseStores = { pauses, answers: log, notices: marks.notices };
+  const paused = pausedRunBook(pauseStores, current, business, rebuiltRunOf(deps));
   const live = new LiveRuns();
   const leasing = leasingOf(parts.infrastructure);
   const leases = executionLeasesOf(leasing.repository, leasing.clock, {

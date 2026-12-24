@@ -33,7 +33,10 @@ export interface PausedExecution extends ResumeVersions {
 
 /** The app's view of its paused runs: settle each run, drop a cancelled one, find one. */
 export interface PausedRunBook {
-  /** Remembers a paused run with the app's versions, forgets a thread whose run ended. */
+  /**
+   * Remembers a paused run with the app's versions, forgets the paused run of one that ended — its own, never a newer
+   * run's (#1889). A tree that ended meanwhile is not remembered (the store's `save`): its holder stops at its fence.
+   */
   readonly settle: (run: AgentExecutionOutput) => Promise<void>;
   /**
    * Forgets the thread's paused run and cancels its pending pauses (a cancel) and returns it;
@@ -44,24 +47,37 @@ export interface PausedRunBook {
     runId?: string,
     cause?: Error,
   ) => Promise<AgentExecutionOutput | undefined>;
-  /** The thread's paused run as stored now (`undefined` when none). */
-  readonly find: (thread: ThreadKey) => Promise<PausedExecution | undefined>;
+  /**
+   * The thread's paused run as stored now (`undefined` when none); `of`: this execution's, never another's — read from its
+   * record and its checkpoint when the thread's row is another execution's (#1889, `rebuilt-run.ts`).
+   */
+  readonly find: (thread: ThreadKey, of?: RunOfThread) => Promise<PausedExecution | undefined>;
+}
+
+/** One execution of a thread, asked for its paused run. */
+export interface RunOfThread {
+  readonly runId: string;
+  /** A caller without the tree's lease: one without a row is read only while its record says `paused`. */
+  readonly isAtRest?: true;
 }
 
 export function pausedRunBook(
   stores: PauseStores,
   current: ResumeVersions,
   clock: Clock,
+  rebuilt: PausedRunBook["find"] = () => Promise.resolve(undefined),
 ): PausedRunBook {
   const ends = { stores };
   const repository = stores.pauses;
-  const find = ({ tenantId, threadId }: ThreadKey): Promise<PausedExecution | undefined> =>
-    repository.findByTenantIdAndThreadId(tenantId, threadId);
+  const find: PausedRunBook["find"] = async (thread, of) => {
+    const stored = await repository.findByTenantIdAndThreadId(thread.tenantId, thread.threadId);
+    return of === undefined || stored?.run.runId === of.runId ? stored : rebuilt(thread, of);
+  };
   return {
     settle: (run) =>
       run.status === ExecutionStatus.Paused
         ? repository.save({ run, ...current })
-        : repository.deleteByTenantIdAndThreadId(run.tenantId, run.threadId),
+        : repository.deleteByTenantIdAndThreadIdAndRunId(run.tenantId, run.threadId, run.runId),
     drop: async (thread, runId, why) => {
       const stored = await find(thread);
       // #807: the run the caller holds the lease of, never one its thread paused since

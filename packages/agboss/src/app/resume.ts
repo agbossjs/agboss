@@ -125,7 +125,8 @@ async function restingRunOf(
   parts: AnswerParts,
   pause: PauseRecord,
 ): Promise<AgentExecutionOutput | undefined> {
-  const stored = await parts.paused.find({ tenantId: pause.tenantId, threadId: pause.threadId });
+  const { tenantId, threadId, rootExecutionId: runId } = pause;
+  const stored = await parts.paused.find({ tenantId, threadId }, { runId, isAtRest: true });
   const run = stored?.run.runId === pause.rootExecutionId ? stored.run : undefined;
   if (stored !== undefined && run !== undefined) {
     await decideResume(parts.ownBuild, {

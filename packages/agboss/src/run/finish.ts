@@ -16,7 +16,8 @@ import { isWaiting, pausedLoopsOf, pausedUsageOf } from "./paused.js";
 import { unrecordedOf } from "../finops/record-stream.js";
 import { openPausesOf, waitingPausesOf } from "./waiting-pauses.js";
 import { standingInterruptOf, writtenTurnOf } from "./written-turn.js";
-import type { AgentExecutionOutput, ExecutionData } from "./types.js";
+import type { ExecutionGraph } from "../flow/runtime/build.js";
+import type { AgentExecutionDeps, AgentExecutionOutput, ExecutionData } from "./types.js";
 import { traceUrlFieldOf } from "../tracing/trace-url.js";
 
 /**
@@ -65,38 +66,39 @@ const pathOf = (state: ExecutionStateType, pending: readonly WaitingPause[]): re
   return first === undefined ? state.path : [...state.path, first.step];
 };
 
-const traceUrlOf = <TName extends string>(ctx: FinishContext<TName>): { traceUrl?: string } =>
-  traceUrlFieldOf(ctx.deps.tracing, {
-    workflow: ctx.deps.config.name,
-    threadId: ctx.base.threadId,
-    runId: ctx.runId,
-    tenantId: ctx.base.tenantId,
-  });
-
-/** Where the execution stopped: paused inside an agent's loop (its spend so far is there), or not. */
-async function stoppedState<TName extends string>(
-  ctx: FinishContext<TName>,
-  state: ExecutionStateType,
-): Promise<{
+/** Where an execution stopped, as its checkpoint and its pauses say. */
+interface Stopped {
   readonly usage: readonly UsageRecord[];
   readonly paused: boolean;
   readonly pending: readonly WaitingPause[];
-}> {
-  const pause = ctx.deps.pause;
-  if (
-    pause === undefined ||
-    !(await isWaiting(ctx.graph, { runId: ctx.runId, tenantId: ctx.base.tenantId }))
-  ) {
-    return { usage: state.usage, paused: false, pending: [] };
-  }
+}
+
+/** Where the execution of `tree` stopped: paused inside an agent's loop (its spend so far is there), or not. */
+export async function stoppedAt(
+  graph: ExecutionGraph,
+  pause: Pick<NonNullable<AgentExecutionDeps<string>["pause"]>, "pauses" | "checkpointer">,
+  tree: { readonly tenantId: string; readonly runId: string },
+  state: ExecutionStateType,
+  taken?: ReadonlySet<string>,
+): Promise<Stopped> {
+  if (!(await isWaiting(graph, tree))) return { usage: state.usage, paused: false, pending: [] };
+  const pending = await waitingPausesOf(graph, pause.pauses, tree);
+  const isOpen = await openPausesOf(pause.pauses, tree, { taken });
+  const loops = await pausedLoopsOf(graph, pause.checkpointer, tree, isOpen);
+  return { usage: pausedUsageOf(state.usage, loops), paused: true, pending };
+}
+
+/** Where this pass stopped; the paused loops' spend goes to the ledger now, not on resume — every loop's, once. */
+async function stoppedState<TName extends string>(
+  ctx: FinishContext<TName>,
+  state: ExecutionStateType,
+): Promise<Stopped> {
+  const { pause } = ctx.deps;
+  if (pause === undefined) return { usage: state.usage, paused: false, pending: [] };
   const tree = { tenantId: ctx.base.tenantId, runId: ctx.runId };
-  const pending = await waitingPausesOf(ctx.graph, pause.pauses, tree);
-  const isOpen = await openPausesOf(pause.pauses, tree, { taken: ctx.takenPauseIds });
-  const loops = await pausedLoopsOf(ctx.graph, pause.checkpointer, tree, isOpen);
-  const usage = pausedUsageOf(state.usage, loops);
-  // the paused loops' spend goes to the ledger now, not on resume — every loop's, once
-  await ctx.record(unrecordedOf(usage, ctx.recorded));
-  return { usage, paused: true, pending };
+  const stopped = await stoppedAt(ctx.graph, pause, tree, state, ctx.takenPauseIds);
+  if (stopped.paused) await ctx.record(unrecordedOf(stopped.usage, ctx.recorded));
+  return stopped;
 }
 
 /** Where its request came from (#398 PR 2): a trusted mesh peer's, kept in its contexts. */
@@ -104,6 +106,26 @@ const originDataOf = (state: ExecutionStateType): Pick<ExecutionData, "origin"> 
   const origin = state.contexts.mesh?.trusted?.origin;
   return origin === undefined ? {} : { origin };
 };
+
+/** What the execution's state holds of its steps and calls. */
+const dataOf = (state: ExecutionStateType): ExecutionData => ({
+  scope: state.scope,
+  outdatedValues: state.outdatedValues,
+  lastError: state.lastError,
+  launches: state.launches,
+  children: state.children,
+  handledErrors: state.handledErrors,
+  compensations: state.compensations,
+  toolCalls: state.toolCalls,
+  retrievals: state.retrievals,
+  actionCalls: state.actionCalls,
+  a2aCalls: state.a2aCalls,
+  ...(Object.keys(state.fileTranscripts).length === 0
+    ? {}
+    : { fileTranscripts: state.fileTranscripts }),
+  steps: state.stepRecords,
+  ...originDataOf(state),
+});
 
 /**
  * Every graph ends at a finish node, which sets `finish`: a graph that stopped without one and is
@@ -120,6 +142,43 @@ function assertEnded(runId: string, state: ExecutionStateType, paused: boolean):
 const maskOf = <TName extends string>(ctx: FinishContext<TName>): ObservabilityMask | undefined =>
   ctx.deps.pii?.observability;
 
+/** The ids an execution's output carries. */
+type OutputIds = Pick<AgentExecutionOutput, "threadId" | "tenantId" | "runId" | "turnId">;
+
+/** What an output says beside the execution's state. */
+interface OutputParts extends Pick<
+  AgentExecutionOutput,
+  "status" | "budgetUsd" | "pending" | "compacted"
+> {
+  readonly usage: readonly UsageRecord[];
+}
+
+/** An execution's output from its state: a finished one's, or a paused one's with what it waits for. */
+export function runOutputOf<TName extends string>(
+  deps: AgentExecutionDeps<TName>,
+  ids: OutputIds,
+  state: ExecutionStateType,
+  { status, budgetUsd, pending, usage, compacted = [] }: OutputParts,
+): AgentExecutionOutput {
+  const { threadId, tenantId, runId } = ids;
+  return {
+    ...ids,
+    status,
+    start: state.start,
+    startInput: state.startInput,
+    contexts: state.contexts,
+    path: pathOf(state, pending),
+    budgetUsd,
+    cost: CostReport.fromUsage(usage),
+    startedVersion: state.startedVersion === "" ? deps.config.version : state.startedVersion,
+    data: dataOf(state),
+    ...endOf(state, status === ExecutionStatus.Paused),
+    pending,
+    ...traceUrlFieldOf(deps.tracing, { workflow: deps.config.name, threadId, runId, tenantId }),
+    ...(compacted.length === 0 ? {} : { compacted }),
+  };
+}
+
 /** Writes (or completes) the Turn and shapes the result: finished or paused. */
 export async function finishRun<TName extends string>(
   ctx: FinishContext<TName>,
@@ -134,40 +193,12 @@ export async function finishRun<TName extends string>(
   const fields = { graph: ctx.deps.graph, mask: storedFieldMask(ctx.deps.pii, state) };
   const outcome = await outcomeOf(state, usage, paused, maskOf(ctx), fields);
   const turnId = await writtenTurnOf(ctx, outcome, { existingTurnId, paused });
-  return {
+  const { threadId, tenantId } = ctx.base;
+  return runOutputOf(ctx.deps, { threadId, tenantId, runId: ctx.runId, turnId }, state, {
     status: paused ? ExecutionStatus.Paused : ExecutionStatus.Finished,
-    start: state.start,
-    startInput: state.startInput,
-    contexts: state.contexts,
-    path: pathOf(state, pending),
     budgetUsd: ctx.budgetUsd,
-    cost: CostReport.fromUsage(usage),
-    threadId: ctx.base.threadId,
-    tenantId: ctx.base.tenantId,
-    turnId,
-    runId: ctx.runId,
-    startedVersion: state.startedVersion === "" ? ctx.deps.config.version : state.startedVersion,
-    data: {
-      scope: state.scope,
-      outdatedValues: state.outdatedValues,
-      lastError: state.lastError,
-      launches: state.launches,
-      children: state.children,
-      handledErrors: state.handledErrors,
-      compensations: state.compensations,
-      toolCalls: state.toolCalls,
-      retrievals: state.retrievals,
-      actionCalls: state.actionCalls,
-      a2aCalls: state.a2aCalls,
-      ...(Object.keys(state.fileTranscripts).length === 0
-        ? {}
-        : { fileTranscripts: state.fileTranscripts }),
-      steps: state.stepRecords,
-      ...originDataOf(state),
-    },
-    ...endOf(state, paused),
+    usage,
     pending,
-    ...traceUrlOf(ctx),
-    ...((ctx.compacted ?? []).length === 0 ? {} : { compacted: ctx.compacted }),
-  };
+    ...(ctx.compacted === undefined ? {} : { compacted: ctx.compacted }),
+  });
 }

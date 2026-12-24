@@ -94,8 +94,9 @@ console.log(result.threadId, result.executionId, result.pending.length);
   channel's `ChannelOutcome.decided(…)` (the step fails). Approved → the tool runs once (with the
   `overrideInput`, if given); rejected → the model reads `Tool error: the call was rejected by
 <who answered>[: <reason>]`.
-- `app.cancel(threadId)` stays by thread — a conversation is cancelled, not a pause: its pauses are
-  withdrawn.
+- `app.cancel(threadId)` stays by thread, not by pause: the execution that waits on the thread is cancelled and its pauses
+  are withdrawn. When two executions wait on one thread, a call ends one of them, usually the newer one, and answers
+  `cancelled: true`; the other one keeps waiting. Call it again to end that one too. `app.stop` does the same.
 
 ## Who may answer a pause that names assignees (#1520)
 

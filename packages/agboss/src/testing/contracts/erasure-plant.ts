@@ -7,7 +7,7 @@ import {
   plantOutboundCalls,
 } from "./erasure-plant-effects.js";
 import { plantRootQueue } from "./erasure-plant-root-queue.js";
-import { plantPauses, plantRecords } from "./erasure-plant-records.js";
+import { plantPausedRun, plantPauses, plantRecords } from "./erasure-plant-records.js";
 import { plantPolledPause } from "./erasure-plant-polls.js";
 import { plantSteer } from "./erasure-plant-steer.js";
 import { plantSchedule } from "./erasure-plant-schedule.js";
@@ -42,6 +42,7 @@ export async function plantSubject(
   await plantFencedEffects(stores, subject, lease, ledger);
   await plantOutboundCalls(stores, subject, lease, ledger);
   await plantCheckpoints(stores, subject, ledger);
+  await plantPausedRun(stores, subject, ledger);
   await plantRecords(stores, subject, ledger);
   await plantSteer(stores, subject, ledger);
   await plantPauses(stores, subject, ledger);

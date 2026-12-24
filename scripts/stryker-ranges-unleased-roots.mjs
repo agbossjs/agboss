@@ -23,6 +23,7 @@ export function unleasedRootsShard() {
       "src/infrastructure/in-memory-wake-clauses.ts",
       "src/infrastructure/in-memory-wake-queues.ts",
       "src/infrastructure/in-memory-wake-refusals.ts",
+      "src/infrastructure/late-paused-run.ts",
       "src/infrastructure/lease-demand-delegates.ts",
       "src/infrastructure/sqlite/sqlite-wake-clauses.ts",
       "src/infrastructure/sqlite/sqlite-wake-demand.ts",
