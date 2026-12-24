@@ -4,6 +4,7 @@ import { summaryOf, type SummaryScope } from "../dto/summary-value.js";
 import type { DtoClass, FieldSpec } from "../dto/types.js";
 import { storedFieldMask, summaryScopeOf } from "./final-output-mask.js";
 import { contractDtosOf, HIDDEN_CALL, mayQuoteContract, recordDtosOf } from "./record-dtos.js";
+import { hiddenOr, NOT_HIDDEN } from "./hidden-on-failure.js";
 import type { PiiRuntime } from "./runtime.js";
 import { nameKeyOf } from "./spoken-names.js";
 import {
@@ -78,7 +79,7 @@ export function maskedA2ACallOf(
     contractDtosOf(deps.graph, agent, "input") === undefined
       ? HIDDEN_CALL
       : hiddenByName(names, value, mask, summarised);
-  return (call) => ({
+  const shownOf = <C extends KeptCall>(call: C): C => ({
     ...call,
     input: sideOf(call.agent, call.input),
     ...("output" in call ? { output: sideOf(call.agent, call.output) } : {}),
@@ -87,4 +88,14 @@ export function maskedA2ACallOf(
       ? { error: hiddenErrorOf(call.error) }
       : {}),
   });
+  return (call) =>
+    hiddenOr(
+      () => shownOf(call),
+      () => ({
+        ...call,
+        input: NOT_HIDDEN,
+        ...("output" in call ? { output: NOT_HIDDEN } : {}),
+        ...(call.error === undefined ? {} : { error: hiddenErrorOf(call.error) }),
+      }),
+    );
 }

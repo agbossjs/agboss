@@ -13,7 +13,7 @@ import { canonicalJsonOf, summaryOf, type SummaryScope } from "../../src/dto/sum
 import { PiiAction } from "../../src/index.js";
 import { maskedOwnOf } from "../../src/flow/runtime/child-own.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
-import { maskedSensitiveValue } from "../../src/pii/final-output-mask.js";
+import { maskedSensitiveValue } from "../../src/pii/sensitive-parts.js";
 import { observabilityMaskOf } from "../../src/pii/observability-mask.js";
 import { NO_OBSERVABILITY_MASK } from "../../src/pii/no-observability-mask.js";
 import { currentTenantId, observerScopeOf } from "../../src/pii/observed-value.js";

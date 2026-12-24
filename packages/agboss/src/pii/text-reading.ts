@@ -17,7 +17,11 @@ const MAX_TEXT_LENGTH = 1_048_576;
 /** How many JSON texts, one inside the other, are read; one deeper is hidden whole. */
 const MAX_NESTED_TEXTS = 8;
 
-/** How many objects and lists, one inside the other, are walked; what is deeper is hidden whole. */
+/**
+ * How many objects and lists, one inside the other, are walked, the ones of a JSON text inside another counted on; what is
+ * deeper is hidden whole. A walk takes a few calls a level: far from the thousands of levels that overflow a stack, also
+ * where the walk begins deep inside one.
+ */
 export const MAX_LEVELS = 200;
 
 /** Whether the JSON `text` opens more objects and lists, one inside the other, than are walked: found without a walk. */

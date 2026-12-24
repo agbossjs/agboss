@@ -2,14 +2,12 @@ import type { EndedChildRecord } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";
 import { carriedRecordsOf, type CarriedRecords } from "./carried-records.js";
 import { currentTenantId } from "../../pii/observed-value.js";
-import {
-  maskedSensitiveValue,
-  storedFieldMask,
-  summaryScopeOf,
-} from "../../pii/final-output-mask.js";
+import { storedFieldMask, summaryScopeOf } from "../../pii/final-output-mask.js";
 import type { EndedChild } from "./child-exit.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
 import { maskedA2ACallOf } from "../../pii/a2a-call-mask.js";
+import { maskedSensitiveValue } from "../../pii/sensitive-parts.js";
+import { hiddenOr, NOT_HIDDEN } from "../../pii/hidden-on-failure.js";
 import { recordDtosOf } from "../../pii/record-dtos.js";
 import { ownValuesHidden, shownEntriesOf, type HideOwn } from "../../pii/known-records.js";
 import type { RecordNamesDeps } from "../../pii/sensitive-names.js";
@@ -89,7 +87,11 @@ export function maskedOwnRecords<T extends Own>(
   const mask = storedFieldMask(deps.pii);
   const summaryScope = summaryScopeOf(deps, tenantId);
   const dtos = recordDtosOf(deps.graph);
-  const hide = (value: unknown): unknown => maskedSensitiveValue(dtos, value, mask, summaryScope);
+  const hide = (value: unknown): unknown =>
+    hiddenOr(
+      () => maskedSensitiveValue(dtos, value, mask, summaryScope),
+      () => NOT_HIDDEN,
+    );
   const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),

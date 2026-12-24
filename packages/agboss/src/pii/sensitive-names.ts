@@ -98,7 +98,7 @@ interface NamesWalk {
   readonly mask: FieldMask;
   readonly summaryOf: SummaryOf;
   readonly depth: number;
-  /** How many objects and lists of the value read now it is inside of. */
+  /** How many objects and lists it is inside of, those of the texts around the one read now too. */
   readonly level: number;
 }
 
@@ -122,7 +122,7 @@ function hiddenField(walk: NamesWalk, name: string, item: unknown): unknown {
 function hiddenText(walk: NamesWalk, text: string): string {
   const read = readText(walk.names.isNamedIn, text, walk.depth);
   if (typeof read === "boolean") return read ? HIDDEN_TEXT : text;
-  const shown = JSON.stringify(hiddenIn({ ...walk, depth: walk.depth + 1, level: 0 }, read.value));
+  const shown = JSON.stringify(hiddenIn({ ...walk, depth: walk.depth + 1 }, read.value));
   // a text the walk changes nothing in keeps its own spelling, but not a value that parsing dropped
   const isWhole = shown === JSON.stringify(read.value) && !hasDroppedKey(text, read.value);
   return isWhole ? text : shown;
@@ -158,14 +158,19 @@ export const hiddenByName = (
     ? value
     : hiddenIn({ names, mask, summaryOf, depth: 0, level: 0 }, value);
 
-function textHoldsNamed(names: SensitiveNames, text: string, depth: number): boolean {
+function textHoldsNamed(
+  names: SensitiveNames,
+  text: string,
+  depth: number,
+  level: number,
+): boolean {
   const read = readText(names.isNamedIn, text, depth);
   if (typeof read === "boolean") return read;
-  return hasDroppedKey(text, read.value) || isNamedIn(names, read.value, depth + 1);
+  return hasDroppedKey(text, read.value) || isNamedIn(names, read.value, depth + 1, level);
 }
 
 function isNamedIn(names: SensitiveNames, value: unknown, depth: number, level = 0): boolean {
-  if (typeof value === "string") return textHoldsNamed(names, value, depth);
+  if (typeof value === "string") return textHoldsNamed(names, value, depth, level);
   if (typeof value !== "object" || value === null) return false;
   if (level >= MAX_LEVELS) return true;
   if (Array.isArray(value))

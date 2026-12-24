@@ -1,6 +1,7 @@
 import type { ErrorRecord } from "../core/error-record.js";
 import { storedFieldMask } from "./final-output-mask.js";
-import { knownValuesOf } from "./known-values.js";
+import { hiddenOr, NOT_HIDDEN } from "./hidden-on-failure.js";
+import { knownValuesOf, type HideKnown } from "./known-values.js";
 import type { PiiRuntime } from "./runtime.js";
 import { recordNamesOf, type RecordNamesDeps } from "./sensitive-names.js";
 
@@ -17,18 +18,32 @@ export function ownValuesHidden(
   deps: RecordNamesDeps & { readonly pii?: PiiRuntime | undefined },
   held: unknown,
 ): HideOwn {
-  const hide = knownValuesOf(recordNamesOf(deps), held);
+  const hide = hiddenOr<HideKnown>(
+    () => knownValuesOf(recordNamesOf(deps), held),
+    () => () => NOT_HIDDEN,
+  );
   const mask = storedFieldMask(deps.pii);
-  return (value) => hide(mask, value);
+  return (value) =>
+    hiddenOr(
+      () => hide(mask, value),
+      () => NOT_HIDDEN,
+    );
 }
 
+/** An error's details through `hide`; none when they could not be hidden: a record keeps an object there. */
+const shownDetailsOf = (
+  details: ErrorRecord["details"],
+  hide: HideOwn,
+): Pick<ErrorRecord, "details"> => {
+  const shown = details === undefined ? undefined : hide(details);
+  return typeof shown === "object" ? { details: shown as NonNullable<ErrorRecord["details"]> } : {};
+};
+
 /** An error's record with its text and its details, and its causes', through `hide`; its class and code stay. */
-export const shownErrorOf = (error: ErrorRecord, hide: HideOwn): ErrorRecord => ({
+export const shownErrorOf = ({ details, ...error }: ErrorRecord, hide: HideOwn): ErrorRecord => ({
   ...error,
   message: String(hide(error.message)),
-  ...(error.details === undefined
-    ? {}
-    : { details: hide(error.details) as NonNullable<ErrorRecord["details"]> }),
+  ...shownDetailsOf(details, hide),
   ...(error.cause === undefined ? {} : { cause: shownErrorOf(error.cause, hide) }),
 });
 

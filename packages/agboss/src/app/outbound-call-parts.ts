@@ -1,3 +1,4 @@
+import { jsonCopyOf } from "../pii/parsed-json.js";
 import type { SpanHandle } from "../tracing/internal-spans.js";
 import { errorRecordOf } from "../core/error-record.js";
 import { shortKeyOrThrow } from "./outbound-call-keys.js";
@@ -246,8 +247,7 @@ export const outcomeOf = <TRequest, TResult>(
   attempt: number,
 ): OutboundCallOutcome<TResult> => ({
   status,
-  // the JSON of a result of this call: what `send` or `reconcile` answered, or what was stored
-  result: JSON.parse(JSON.stringify(result)) as TResult,
+  result: jsonCopyOf(result) as TResult,
   attempt,
   // the call's wire key: an HMAC, never a business key (#1317d)
   idempotencyKey: run.idempotencyKey,

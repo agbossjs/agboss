@@ -1,17 +1,18 @@
 import { ComponentKind } from "../flow/runtime/records.js";
-import { displayMask, hasSensitiveFields, maskedDtoValue, type FieldMask } from "../dto/redact.js";
-import { hasSummaryFields } from "../dto/summary.js";
+import { displayMask, maskedDtoValue, type FieldMask } from "../dto/redact.js";
 import type { SummaryScope } from "../dto/summary-value.js";
 import { FileDto } from "../dto/standard/file.js";
 import { strictMatchOf } from "../dto/schema.js";
 import type { DtoClass } from "../dto/types.js";
 import { outputClassesOf } from "../flow/finish-output.js";
 import { isFieldMap } from "../flow/decorators/declaration.js";
+import type { WorkflowStartInput } from "../flow/decorators/workflow-start.js";
 import { Wrapper, type ValueShape } from "../flow/dto-wrappers.js";
 import { throughKeepingFiles } from "../a2a/files/a2a-file-scrub.js";
 import { startLine } from "../flow/runtime/history.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { tokenFieldMask } from "./field-masks.js";
+import { hiddenOr, NOT_HIDDEN } from "./hidden-on-failure.js";
 import type { PiiRuntime } from "./runtime.js";
 import type { RecordNamesDeps } from "./sensitive-names.js";
 import type { PiiTokenMap } from "./tokens.js";
@@ -80,7 +81,11 @@ export function maskedFinishOutput(
 ): unknown {
   const declaration = graph.nodes.get(finish)?.declaration;
   if (declaration?.kind !== ComponentKind.WorkflowFinish) return output;
-  return maskedOutputOf(outputClassesOf(declaration.options.output), output, mask, summary);
+  const classes = outputClassesOf(declaration.options.output);
+  return hiddenOr(
+    () => maskedOutputOf(classes, output, mask, summary),
+    () => NOT_HIDDEN,
+  );
 }
 
 /** What a workflow's run deps give to mask a stored output: its graph and its PII runtime. */
@@ -163,6 +168,19 @@ export function maskedStartInput(
   const declaration = graph.nodes.get(start)?.declaration;
   if (declaration?.kind !== ComponentKind.WorkflowStart) return input;
   const declared = declaration.options.input;
+  return hiddenOr(
+    () => maskedDeclaredInput(declared, input, mask, summary),
+    () => NOT_HIDDEN,
+  );
+}
+
+/** A start's input as `declared`: one value, or a map of fields. */
+function maskedDeclaredInput(
+  declared: WorkflowStartInput,
+  input: unknown,
+  mask: FieldMask,
+  summary: SummaryScope | undefined,
+): unknown {
   if (!isFieldMap(declared)) return maskedShape(declared, input, mask, summary);
   if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
   return Object.fromEntries(
@@ -211,49 +229,4 @@ export async function storedStartLine(
       ? stored
       : await throughKeepingFiles(stored, (rest) => pii.observability.value(rest)),
   );
-}
-
-/** The classes of a graph with a `sensitive` field, and those that also have a summary field (#1689), once per graph's index. */
-const classesOfGraph = new WeakMap<
-  object,
-  { readonly sensitive: readonly DtoClass[]; readonly summarised: readonly DtoClass[] }
->();
-
-const classesOf = (classes: readonly DtoClass[]) => ({
-  sensitive: classes.filter(hasSensitiveFields),
-  summarised: classes.filter((dto) => hasSensitiveFields(dto) || hasSummaryFields(dto)),
-});
-
-function sensitiveClassesOf(
-  dtos: ReadonlyMap<string, DtoClass>,
-  summary: SummaryScope | undefined,
-): readonly DtoClass[] {
-  const known = classesOfGraph.get(dtos) ?? classesOf([...dtos.values()]);
-  classesOfGraph.set(dtos, known);
-  return summary === undefined ? known.sensitive : known.summarised;
-}
-
-/**
- * A value a record keeps of a run's data (#1586: a child's scope, an action's input and output, an A2A call's
- * input and output) as it is stored: every part of it that is, strictly, a value of a DTO of `dtos` with a `sensitive`
- * field — at any depth, in a list or a field map, a `oneOf` element too — with those fields through `mask`. What no
- * such class accepts stays as it is: the observability policies read it next, as they read the rest of the record.
- * With `summary` the fields marked `observability: "summary"` are shown as their summary too (#1689).
- */
-export function maskedSensitiveValue(
-  dtos: ReadonlyMap<string, DtoClass>,
-  value: unknown,
-  mask: FieldMask,
-  summary?: SummaryScope,
-): unknown {
-  const classes = sensitiveClassesOf(dtos, summary);
-  if (classes.length === 0) return value;
-  const walk = (part: unknown): unknown => {
-    if (Array.isArray(part)) return (part as readonly unknown[]).map(walk);
-    if (typeof part !== "object" || part === null) return part;
-    const dto = strictMatchOf(classes, part);
-    if (dto !== undefined) return maskedDtoValue(dto, part, mask, FileDto, summary);
-    return Object.fromEntries(Object.entries(part).map(([key, item]) => [key, walk(item)]));
-  };
-  return walk(value);
 }

@@ -11,7 +11,12 @@ import {
   shownErrorOf,
 } from "../../src/pii/known-records.js";
 import { knownValuesOf } from "../../src/pii/known-values.js";
-import { HIDDEN_TEXT, hiddenByName, sensitiveNamesOf } from "../../src/pii/sensitive-names.js";
+import {
+  HIDDEN_TEXT,
+  hiddenByName,
+  holdsNamed,
+  sensitiveNamesOf,
+} from "../../src/pii/sensitive-names.js";
 import { parsedJson } from "../../src/pii/parsed-json.js";
 
 const CARD = "4111-1111-1111-1111";
@@ -127,6 +132,21 @@ describe("#1763: data deeper than is walked", () => {
     expect(JSON.stringify(hiddenByName(names, value, displayMask))).toContain(HIDDEN_TEXT);
     expect(JSON.stringify(hidden({ cardNumber: CARD }, value))).toContain(HIDDEN_TEXT);
     expect(hiddenByName(names, deep(100), displayMask)).toBe(deep(100));
+  });
+
+  it("texts inside texts share one count of levels, also when read deep inside a call stack", () => {
+    const nested = (texts: number, levels: number): unknown =>
+      texts === 0 ? "x" : wrapped(JSON.stringify(nested(texts - 1, levels)), levels);
+    const wrapped = (value: unknown, levels: number): unknown =>
+      levels === 0 ? value : [wrapped(value, levels - 1)];
+    const atDepth = <T>(frames: number, run: () => T): T =>
+      frames === 0 ? run() : atDepth(frames - 1, run);
+
+    const shown = atDepth(4_000, () => hiddenByName(names, nested(4, 60), displayMask));
+    expect(JSON.stringify(shown)).toContain(HIDDEN_TEXT);
+    expect(hiddenByName(names, nested(3, 60), displayMask)).toEqual(nested(3, 60));
+    expect(atDepth(4_000, () => holdsNamed(names, nested(4, 60)))).toBe(true);
+    expect(holdsNamed(names, nested(3, 60))).toBe(false);
   });
 
   it("brackets inside a text open nothing", () => {

@@ -22,7 +22,7 @@ export function piiShard() {
       "src/{llm/{decision-media,media-audit},pii/decision-media-guard}.ts",
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value;
       // #1689: what an observer sees of a value — a heavy DTO field as its summary, a file never as its bytes
-      "src/pii/{final-output-mask,observed-value}.ts",
+      "src/pii/{final-output-mask,hidden-on-failure,observed-value,parsed-json,sensitive-parts}.ts",
       "src/app/{history-finish,history-flow-part}.ts",
       // #1401: a checkpoint sealed at rest under the piiSecret, and its infrastructure (the rule `pii-secret-rule.ts` is reviewed as not sharded)
       "src/{app/sealed-checkpointer,application/sealed-infrastructure}.ts",

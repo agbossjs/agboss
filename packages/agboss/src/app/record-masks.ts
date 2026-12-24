@@ -1,5 +1,6 @@
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { GraphDeps } from "../graph/deps.js";
+import { hiddenLaterOr, NOT_HIDDEN } from "../pii/hidden-on-failure.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../pii/observability-mask.js";
 
 /**
@@ -187,7 +188,11 @@ const withNode = (deps: TreeDeps, nodeId: string): readonly TreeDeps[] =>
  * a step not found (fail closed); the root's event mask covers the rest.
  */
 export async function maskedPendingOf<
-  T extends { readonly childExecutionId: string | undefined; readonly step: string },
+  T extends {
+    readonly childExecutionId: string | undefined;
+    readonly step: string;
+    readonly input: Readonly<Record<string, unknown>>;
+  },
 >(deps: TreeDeps, pending: readonly T[]): Promise<T[]> {
   const shown: T[] = [];
   for (const pause of pending) {
@@ -200,7 +205,12 @@ export async function maskedPendingOf<
       owner.pii === undefined ? [] : [owner.pii.observability],
     );
     const mask = masks.length === 0 ? allOf(treeMasksOf(deps)) : allOf(masks);
-    shown.push((await mask.value(pause)) as T);
+    shown.push(
+      await hiddenLaterOr(
+        async () => (await mask.value(pause)) as T,
+        () => ({ ...pause, input: { hidden: NOT_HIDDEN }, trail: [] }),
+      ),
+    );
   }
   return shown;
 }
