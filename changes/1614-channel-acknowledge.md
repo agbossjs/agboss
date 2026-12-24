@@ -14,7 +14,7 @@ acknowledged, and the person is told that nobody could confirm it — never that
 recorded it; the contract has a case for that. An answer whose entry in the answer log cannot be written counts and no longer fails the call
 (`pause.answer-log-failed`). An answer to an open pause whose channel was renamed is no longer dropped in silence: `findChannelPauses` rejects, and
 the log names both channels (a pause of another application on the same store is still not found);
-`assertTakesChannelAnswers(app)` refuses to start a listener on an instance whose recorded answers nobody continues.
+`assertTakesChannelAnswers` refuses to start a listener on an instance whose recorded answers nobody continues.
 `FakeTransportApp` has `enqueueResume`, `failWith`, `recordThenFailWith`, `forgetPause`, `renameChannelFrom` and `lookups`; a harness has `redelivery(request)`. A wake-up of the workers that fails after an
 answer was recorded no longer fails `app.enqueueResume` (`resume.wake-failed` in the log). An error that names a pause whose reply
 could not be read names it by its key, never its id. Migration: only for a package that implements a channel transport.

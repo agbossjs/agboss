@@ -115,7 +115,7 @@ export const ANSWER_CASES: readonly ChannelTransportCase[] = [
     run: async (one: TransportCase): Promise<void> => {
       const app = new FakeTransportApp(one.clock, { unansweredWhy: "no worker shares its stores" });
       expect(() => {
-        assertTakesChannelAnswers(app);
+        assertTakesChannelAnswers(app, { isTenantNamed: true });
       }).toThrow(ConfigError.Option);
       expect(await startErrorOf(one, app)).toBeInstanceOf(ConfigError.Option);
       expect(app.seen).toStrictEqual([]);

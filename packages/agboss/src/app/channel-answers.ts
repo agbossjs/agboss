@@ -134,12 +134,23 @@ function finalRefusalOf(error: unknown): ChannelRefusal | undefined {
  * instance that only reads its stores, or one whose role runs nothing over pauses in the memory of its own process. A
  * listener calls it before it takes its first request, and never falls back to `app.resume`.
  *
+ * It throws too when the application declares a `tenantContext` and the listener does not say whose pauses it looks up
+ * (`scope.isTenantNamed`: it was given a tenant, a way to tell one, or every tenant): `findChannelPauses` would refuse each answer.
+ *
  * **For channel transport packages only.** It reads how the instance is built, not which workers are alive now.
  */
-export function assertTakesChannelAnswers(app: object): void {
-  const { unansweredWhy } = channelSeamOf(app);
-  if (unansweredWhy === undefined) return;
-  throw new ConfigError.Option({
-    message: `[channel.answers-not-continued] the channel cannot take answers on this instance: ${unansweredWhy}`,
-  });
+export function assertTakesChannelAnswers(
+  app: object,
+  scope: { readonly isTenantNamed: boolean },
+): void {
+  const { unansweredWhy, hasTenantContext } = channelSeamOf(app);
+  if (unansweredWhy !== undefined)
+    throw new ConfigError.Option({
+      message: `[channel.answers-not-continued] the channel cannot take answers on this instance: ${unansweredWhy}`,
+    });
+  if (hasTenantContext && !scope.isTenantNamed)
+    throw new ConfigError.Option({
+      message:
+        "[channel.tenant-not-named] the application declares a tenantContext and the listener names no tenant, so no answer could be recorded: set the listener's tenant, or allTenants: true when it serves every one of them",
+    });
 }

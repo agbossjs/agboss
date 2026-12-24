@@ -156,7 +156,7 @@ export function referenceHarness(
   flaws: Flaws = {},
   channelName: string = TRANSPORT_CHANNEL,
 ): ChannelTransportHarness {
-  if (!flaws.skipsStartCheck) assertTakesChannelAnswers(app);
+  if (!flaws.skipsStartCheck) assertTakesChannelAnswers(app, { isTenantNamed: true });
   // the vendor: the messages it holds and how often each was edited, shared by every pod of the channel
   const edits = new Map<string, number>();
   const deliveries = new Set<string>();

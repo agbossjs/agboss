@@ -8,7 +8,9 @@
 export const ANSWER_RETRY_FOR: Milliseconds;
 
 // @public
-export function assertTakesChannelAnswers(app: object): void;
+export function assertTakesChannelAnswers(app: object, scope: {
+    readonly isTenantNamed: boolean;
+}): void;
 
 // @public
 export interface ChannelAnswerAge {

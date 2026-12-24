@@ -22,7 +22,7 @@ import type { VirtualClock } from "../clock.js";
  * What a transport's listener and poller call on the application — an application of `createApp` is one, tenanted or
  * not (`AnyTenantApp` too): a transport takes this type, so the contract's fake application fits it as well. The pause a button
  * or a comment names, its tenant and its message are looked up with `findChannelPauses(app, …)`, and the start of a listener is
- * checked with `assertTakesChannelAnswers(app)`, both of `@agboss/core/channel-transport` (#1520).
+ * checked with `assertTakesChannelAnswers(app, { isTenantNamed })`, both of `@agboss/core/channel-transport` (#1520).
  */
 export interface ChannelTransportApp {
   /**
