@@ -44,21 +44,17 @@ async function drained(
   }
 }
 
-/** The connections whose last scrub met a reader: what was erased is still in the write-ahead log. */
-const unclean = new WeakSet<SqliteConnection>();
-
-/** What was erased goes from the write-ahead log too, as after an erasure; a log that a reader held is scrubbed again by the next sweep. */
+/**
+ * What was erased goes from the write-ahead log too, as after an erasure. Every sweep tries, also one that erased nothing: a reader may have
+ * held the log when this process, or one that is gone, erased.
+ */
 async function finished(
   connection: SqliteConnection,
   count: number,
   of: "rows" | "streams",
   table: string,
 ): Promise<number> {
-  if (count > 0 || unclean.has(connection)) {
-    const { isClean } = await scrubbingOn(() => connection)();
-    if (isClean) unclean.delete(connection);
-    else unclean.add(connection);
-  }
+  await scrubbingOn(() => connection)();
   erasureFinished(count, of, table);
   return count;
 }

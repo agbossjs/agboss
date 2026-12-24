@@ -10,6 +10,9 @@ process is warned with the number of rows and the table (`AGBOSS_ERASURE_FINISHE
 `erasure` target (`rows of erased trees (<name>)`): `deleteExpiredBefore` of a `RootExecutionQueueRepository` and `deleteExpired` of an
 `ExecutionStreamRepository` of your own do the same.
 
+On SQLite the erased text also has to leave the write-ahead log. When a reader holds the log during an erasure or a sweep, or the process is
+killed before the log is emptied, the next retention sweep of any instance empties it, or the next start of a process on the file.
+
 `erasureContract` checks one more rule of an owner's erasure, for each collection that has an owner and a thread key: a row that names no owner
 in a thread the owner holds is erased, and a row in that thread that names another owner stays. The history of another
 owner's execution in the thread stays as well.

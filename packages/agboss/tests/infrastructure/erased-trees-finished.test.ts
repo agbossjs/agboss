@@ -3,6 +3,8 @@
  * core's stores, in memory and on SQLite; a store whose sweep does not fails them. On SQLite more rows than one batch, and what
  * the process is told.
  */
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -120,26 +122,94 @@ describe.each([
 });
 
 describe("the write-ahead log of a sweep that met a reader (SQLite)", () => {
-  it("is cleared by the next sweep, though that one finds nothing to erase", async () => {
-    const path = temporarySqlitePath();
+  const NEEDLE = "NEEDLE-9731";
+  const ERASES_AND_WAITS = `
+    const { DatabaseSync } = require("node:sqlite");
+    const [writer, reader] = [new DatabaseSync(process.argv[1]), new DatabaseSync(process.argv[1])];
+    writer.exec("PRAGMA secure_delete = ON; UPDATE root_execution_queue SET payload = '${NEEDLE}'");
+    reader.exec("BEGIN");
+    reader.prepare("SELECT COUNT(*) FROM root_execution_queue").get();
+    writer.exec("DELETE FROM root_execution_queue; PRAGMA wal_checkpoint(TRUNCATE)");
+    process.stdout.write("erased");
+    setInterval(() => reader, 1000);`;
+  const isInLog = (path: string): boolean => readFileSync(`${path}-wal`).includes(NEEDLE);
+
+  const storesOn = (path: string) => {
     const connection = connectionTo(path);
-    const context = instanceContextOf(new VirtualClock(), "instance-1");
-    const { clock, storeClock, application } = context;
-    const queue = new SqliteRootExecutionQueueRepository(connection, clock, application);
-    const leases = new SqliteExecutionLeaseRepository(connection, storeClock, application);
-    const isInLog = (): boolean => readFileSync(`${path}-wal`).includes("NEEDLE-9731");
-    await queue.enqueue(queuedRoot("root-1", { payload: "NEEDLE-9731" }));
-    await leases.markErased({ tenantId: "default", rootExecutionId: "root-1" });
+    const { clock, storeClock, application } = instanceContextOf(new VirtualClock(), "instance-1");
+    return {
+      connection,
+      queue: new SqliteRootExecutionQueueRepository(connection, clock, application),
+      leases: new SqliteExecutionLeaseRepository(connection, storeClock, application),
+    };
+  };
+
+  /** Another process's connection in the middle of a read: no log can be emptied while it is there. */
+  const readerOf = (path: string): DatabaseSync => {
     const reader = new DatabaseSync(path);
     reader.exec("BEGIN");
     reader.prepare("SELECT COUNT(*) FROM root_execution_queue").get();
+    return reader;
+  };
 
+  /** A sweep that erased the needle's row under a reader. */
+  const sweptUnderReader = async () => {
+    const path = temporarySqlitePath();
+    const { connection, queue, leases } = storesOn(path);
+    await queue.enqueue(queuedRoot("root-1", { payload: NEEDLE }));
+    await leases.markErased({ tenantId: "default", rootExecutionId: "root-1" });
+    const reader = readerOf(path);
     expect(await queue.deleteExpiredBefore(LONG_AGO)).toBe(1);
-    expect(isInLog()).toBe(true);
+    expect(isInLog(path)).toBe(true);
+    return { path, connection, queue, reader };
+  };
+
+  /** Another process erases the needle under its own reader and is killed: neither closes, so nothing empties the log. */
+  const killedAfterErasure = async (): Promise<string> => {
+    const path = temporarySqlitePath();
+    const { connection, queue } = storesOn(path);
+    await queue.enqueue(queuedRoot("root-1"));
+    connection.onDestroy();
+    const child = spawn(process.execPath, ["--no-warnings", "-e", ERASES_AND_WAITS, path], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    await once(child.stdout, "data");
+    const ended = once(child, "exit");
+    child.kill("SIGKILL");
+    await ended;
+    expect(isInLog(path)).toBe(true);
+    return path;
+  };
+
+  it("is cleared by the next sweep, though that one finds nothing to erase", async () => {
+    const { path, connection, queue, reader } = await sweptUnderReader();
     reader.close();
+
     expect(await queue.deleteExpiredBefore(LONG_AGO)).toBe(0);
 
-    expect(isInLog()).toBe(false);
+    expect(isInLog(path)).toBe(false);
+    connection.onDestroy();
+  });
+
+  it("is cleared by the next start when the process was killed before that", async () => {
+    const path = await killedAfterErasure();
+
+    const { connection } = storesOn(path);
+
+    expect(isInLog(path)).toBe(false);
+    connection.onDestroy();
+  });
+
+  it("holds no start up: under a reader it opens, and its first sweep clears the log", async () => {
+    const path = await killedAfterErasure();
+    const reader = readerOf(path);
+
+    const { connection, queue } = storesOn(path);
+
+    expect(isInLog(path)).toBe(true);
+    reader.close();
+    expect(await queue.deleteExpiredBefore(LONG_AGO)).toBe(0);
+    expect(isInLog(path)).toBe(false);
     connection.onDestroy();
   });
 });
