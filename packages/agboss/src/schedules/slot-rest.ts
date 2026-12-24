@@ -9,4 +9,7 @@ import { slotsOfSpec } from "./schedule-cadence.js";
 export const countOfRest = (slotAt: Date, rest: SlotRest | undefined): number | undefined =>
   rest === undefined
     ? 0
-    : slotsOfSpec(rest.cadence)?.within(slotAt.getTime(), rest.until.getTime()).count;
+    : slotsOfSpec(rest.cadence)?.within(
+        Math.max(slotAt.getTime(), rest.since?.getTime() ?? 0),
+        rest.until.getTime(),
+      ).count;

@@ -70,10 +70,18 @@ export interface ReservedRoot {
 /** How many slots started nothing, by the reason the scheduler gives: the store keeps it as it is and reads nothing in it. */
 export type SkippedSlotCounts = Readonly<Partial<Record<string, number>>>;
 
+/** Slots that started nothing and that nobody can count: they are of a cadence the claimer's build cannot read. */
+export interface UncountedSlots {
+  readonly from: Date;
+  readonly until: Date;
+  readonly cadence: string;
+}
+
 /** The fire a claimer reserves, and what its look skipped on the way to it: written down with the reservation, told when it is settled. */
 export interface FireToReserve extends ReservedFire {
   /** None by default. */
   readonly skipped?: SkippedSlotCounts | undefined;
+  readonly uncounted?: UncountedSlots | undefined;
   /**
    * Where the schedule goes on after the slot: written on the row with the reservation, so that a declaration sees the slots
    * that come after it. Absent = where it was: a buffered slot fires beside what is due next.
@@ -88,6 +96,8 @@ export interface OpenReservation extends ReservedFire {
    * reservation tells it; a declaration that drops slots says nothing of those up to the reserved one.
    */
   readonly skipped: SkippedSlotCounts;
+  /** Those of them that have no number: kept and told as `skipped` is. */
+  readonly uncounted?: UncountedSlots | undefined;
   /** Whose execution it is: a schedule that moved to another tenant still settles what it reserved for the first. */
   readonly tenantId: string;
   /** It was looked at during a pause and its execution was not queued: whoever lifts the pause decides on the slot. */
@@ -123,10 +133,21 @@ export interface SlotRest {
   readonly until: Date;
   /** The cadence they are of, as the row had it. */
   readonly cadence: string;
+  /**
+   * Set when the first slot waited for its calendar since before the cadence was the schedule's: the row's `cadenceSince`. The
+   * others came after it.
+   */
+  readonly since?: Date | undefined;
 }
 
 /** A schedule as the store holds it. */
 export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "schedule"> {
+  /**
+   * Since when the row has these slots, by the store's clock: written by a declaration that takes the next slot of an enabled
+   * schedule anew. Up to it the slots are those of the cadence before, whatever the clock of the declaring instance said.
+   * Absent = since the row is there.
+   */
+  readonly cadenceSince?: Date | undefined;
   readonly isPaused: boolean;
   /** An operator's words: cleared by the tenant's erasure. */
   readonly pauseReason?: string | undefined;

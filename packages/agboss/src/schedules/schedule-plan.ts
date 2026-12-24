@@ -1,6 +1,6 @@
-import type { ScheduleRecord } from "../infrastructure/schedule.repository.js";
+import type { ScheduleRecord, UncountedSlots } from "../infrastructure/schedule.repository.js";
 import { dueSlotsOf, type DueLook } from "./due-slots.js";
-import { formerSlotsOf, type FormerSlots, type UncountedSlots } from "./former-slots.js";
+import { slotsToLookAt, type FormerSlots, type SlotsToLookAt } from "./former-slots.js";
 import type { RawSlots } from "./raw-slots.js";
 import {
   isDueSlot,
@@ -137,9 +137,11 @@ async function lookOf(
  * Where the row stands. The slots that had come when a declaration changed the slots are looked at first: the latest the new
  * definition has too with the usual rules, the others are told, and the schedule goes on with the declaration's next.
  */
-function standing({ record }: SchedulePlanInput, former: FormerSlots | undefined): Come {
+function standing({ record }: Pick<SchedulePlanInput, "record">, { former, begins }: SlotsToLookAt): Come {
+  const own = nextOfRow(record);
   const row: Come = {
-    ...{ at: nextOfRow(record), lastSlotAt: record.lastSlotAt?.getTime(), skipped: {} },
+    at: { ...own, nextSlotAt: begins ?? own.nextSlotAt },
+    ...{ lastSlotAt: record.lastSlotAt?.getTime(), skipped: {} },
   };
   if (former === undefined) return row;
   const { kept, last, told } = former;
@@ -166,11 +168,11 @@ const aheadOf = (
 };
 
 /** The slots a pause that was lifted without a catch-up passes over: all that came due by then, a buffered one too. */
-async function pastPause(input: SchedulePlanInput, former: FormerSlots | undefined): Promise<Come> {
+async function pastPause(input: SchedulePlanInput, before: SlotsToLookAt): Promise<Come> {
   const { resumed, bufferedSlotAt } = input.record;
-  const start = standing(input, former);
+  const start = standing(input, before);
   if (resumed === undefined || resumed.catchesUp) return start;
-  const { look, next, ...come } = await comeBy(input.options, start, resumed.at.getTime());
+  const { look, next, ...come } = await comeBy(before.options, start, resumed.at.getTime());
   const missed =
     (look === undefined ? 0 : look.passed - look.closed) + (bufferedSlotAt === undefined ? 0 : 1);
   const { skipped, dormant } = aheadOf(come.skipped, next);
@@ -230,9 +232,9 @@ const lastLookedAt = (
 /** The plan of a schedule without a reserved fire at `now`. */
 export async function schedulePlanOf(input: SchedulePlanInput): Promise<SchedulePlan> {
   const { record, now } = input;
-  const former = formerSlotsOf(record, input.options);
-  const options = former?.options ?? input.options;
-  const come = await comeBy(options, await pastPause({ ...input, options }, former), now);
+  const slots = await slotsToLookAt(record, input.options, now);
+  const { former, options } = slots;
+  const come = await comeBy(options, await pastPause(input, slots), now);
   const { due, missed } = latestOf(input, come.look);
   const isKept = record.resumed === undefined || record.resumed.catchesUp;
   const { dropped, ...choice } = chosen(

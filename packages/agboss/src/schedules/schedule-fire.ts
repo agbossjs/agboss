@@ -65,7 +65,8 @@ export async function firedSlot(
   const { executionId } = root;
   const opened = { roots, root, slotAt };
   // a buffered slot fires beside what else is due: the row still names that, and the next look counts it
-  const look = slot.isBufferedCatchUp ? {} : { skipped: plan.skipped, next: storedNext(plan) };
+  const { skipped, uncounted } = plan;
+  const look = slot.isBufferedCatchUp ? {} : { skipped, uncounted, next: storedNext(plan) };
   const outcome = await parts.store.reserveFire(claim, { slotAt, executionId, ...look });
   if (outcome.kind === "reserved") {
     await queued(parts, evaluation, plan, opened);

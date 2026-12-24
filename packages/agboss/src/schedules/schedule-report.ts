@@ -1,7 +1,7 @@
 import type { FrameworkLog } from "../infrastructure/logger.js";
+import type { UncountedSlots } from "../infrastructure/schedule.repository.js";
 import type { Milliseconds } from "../units/index.js";
 import { durationLabel } from "../units/duration-label.js";
-import type { UncountedSlots } from "./former-slots.js";
 import type { NoDueSlot } from "./schedule-calendar.js";
 import { ScheduleSkipReason, type SkippedSlots } from "./schedule-plan.js";
 
@@ -62,7 +62,7 @@ function toldUncounted(log: FrameworkLog, { schedule, tenantId, uncounted }: Sch
   const { from, until, cadence } = uncounted;
   log.warn(
     "schedule.slots-skipped",
-    `${schedule}: its slots after ${new Date(from).toISOString()} up to ${new Date(until).toISOString()} start nothing: they are of a cadence this build cannot read (${cadence}), so how many is not known`,
+    `${schedule}: its slots after ${from.toISOString()} up to ${until.toISOString()} start nothing: they are of a cadence this build cannot read (${cadence}), so how many is not known`,
     { tenantId, attributes: { schedule } },
   );
 }

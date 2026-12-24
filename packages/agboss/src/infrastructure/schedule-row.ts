@@ -112,14 +112,14 @@ const wholeNextOf = ({ nextFireAt, nextSlotAt, search }: ScheduleNext): WholeSch
 /** The row with the slot about to fire; `undefined` when it may fire nothing. */
 export const reservedRow = (
   row: ScheduleRow,
-  { slotAt, executionId, skipped = {}, next }: FireToReserve,
+  { slotAt, executionId, skipped = {}, uncounted, next }: FireToReserve,
 ): ScheduleRow | undefined => {
   const { record } = row;
   if (!isActive(record)) return undefined;
   // the same fire again: what its first look wrote stands
   if (record.reserved !== undefined) return row;
   const reserved = {
-    ...{ slotAt, executionId, tenantId: record.tenantId, skipped },
+    ...{ slotAt, executionId, tenantId: record.tenantId, skipped, uncounted },
     ...{ isHeld: false, isGivenUp: false },
   };
   const at = next === undefined ? {} : wholeNextOf(next);

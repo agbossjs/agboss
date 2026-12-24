@@ -1,4 +1,5 @@
 import type { OpenReservation, ScheduleRecord } from "../infrastructure/schedule.repository.js";
+import { ownSlotsOf } from "./former-slots.js";
 import { nextDueSlot, type NextDueOptions } from "./schedule-calendar.js";
 import { nextOfRow, plannedNextOf } from "./schedule-next.js";
 import {
@@ -45,14 +46,14 @@ export async function planPastReserved(
     lastSlotAt: Math.max(slotAt, record.lastSlotAt?.getTime() ?? slotAt),
     bufferedSlotAt: newerThan(slotAt, record.bufferedSlotAt),
     passedSlotAt: newerThan(slotAt, record.passedSlotAt),
-    skipped: skippedOf(reserved),
+    ...{ skipped: skippedOf(reserved), uncounted: reserved.uncounted },
   };
   // the reservation moved the schedule on, and a new cadence begins past it: what is due next stands
   const from = own.nextSlotAt ?? own.search?.slotAt;
   if (from === undefined || from > slotAt) return { ...own, ...kept };
   // a declaration by a clock behind put it back to a slot that is settled: the first look that can goes on past that one
   if (options === undefined) return { nextFireAt: now, ...kept };
-  const next = await nextDueSlot(options, slotAt);
+  const next = await nextDueSlot(ownSlotsOf(record, options), slotAt);
   const ahead = { ...plannedNextOf(next, now), ...kept };
   return "none" in next ? { ...ahead, dormant: next } : ahead;
 }
