@@ -5,7 +5,6 @@
 import { Application } from "../../../src/application/application.js";
 import { ExternalTask } from "../../../src/channels/pause-targets.js";
 import { Bool, Text } from "../../../src/dto/index.js";
-import { toExternalTask, toWorkflow } from "../../../src/flow/builder.js";
 import { Action } from "../../../src/flow/decorators/action.js";
 import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js";
@@ -15,7 +14,7 @@ import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { days, hours, seconds, Ttl } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { onStart } from "../../helpers/flow.js";
+import { onStart, toExternalTask, toWorkflow } from "../../helpers/flow.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 import { NestedDoneDto, NestedLeafWorkflow, NestedStartDto } from "./nested-pauses.fixture.js";
 
