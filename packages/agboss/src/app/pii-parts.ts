@@ -9,6 +9,7 @@ import { resolveSettings } from "../llm/registry.js";
 import { modelDetectionOf } from "../pii/detectors/model.js";
 import { piiRuntimeOf, type PiiRuntime } from "../pii/runtime.js";
 import { newPiiKey } from "../pii/tokens.js";
+import { knowSearchKey } from "../rag/search-identity.js";
 import { knowOutsidePolicies } from "../components/embeddings.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
 import type { ApplicationPiiKey } from "../application/application-pii.js";
@@ -87,6 +88,8 @@ export function piiFor(
       );
     },
   });
+  // #1477: what a search is kept by is digested under the application's key
+  knowSearchKey(parts.services, { key: key.key, isInstanceKey: key.isInstanceKey });
   // #1713: the embeddings of these services take the application's policies from now on
   knowOutsidePolicies(parts.services.embed, runtime.applicationPolicies);
   return runtime;

@@ -1,3 +1,4 @@
+import { assignmentShown } from "../cli/assignment.js";
 import {
   PauseStatus,
   ThreadStatus,
@@ -6,9 +7,10 @@ import {
   type ListedPause,
   type PauseCallerOptions,
   type PausesQuery,
+  type SettleOutboundCallRequest,
   type StopOptions,
 } from "@agboss/core";
-import { builtApplicationOf } from "@agboss/core/internal";
+import { builtApplicationOf, fenceGcBlockersOfInstance } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import { cliStateOf } from "../cli/cli-sqlite.js";
 import { textOption, type CommandContext } from "../cli/context.js";
@@ -94,7 +96,7 @@ const dryRunOf = (
   tenantId: pause.tenantId,
   target: pause.target,
   ...(pause.channel === undefined ? {} : { channel: pause.channel }),
-  ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+  ...assignmentShown(pause),
   ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
   wouldChange,
 });
@@ -158,7 +160,8 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     getAuditLog: (tree) => app.auditLogOf(tree),
     getOutboundCalls: (tree) => app.outboundCallsOf(tree),
     getPendingOutboundCalls: (query) => app.pendingOutboundCallsOf(query),
-    settleOutboundCall: (request) => app.settleOutboundCall(request),
+    // the application refuses a request that names no actor
+    settleOutboundCall: (request) => app.settleOutboundCall(request as SettleOutboundCallRequest),
     recordFeedback: (request) => app.recordFeedback(request),
     checkHealth: (probe) => (probe === "liveness" ? app.checkLiveness() : app.checkReadiness()),
     close: release,
@@ -197,5 +200,8 @@ export async function openLocalOperatorSurface(
     state?.release();
     throw error;
   }
-  return surfaceOn(built.app, release);
+  return {
+    ...surfaceOn(built.app, release),
+    fenceGcBlockers: () => fenceGcBlockersOfInstance(built.infrastructure),
+  };
 }

@@ -19,6 +19,7 @@ import {
   toolSlice,
   type TestRunOptions,
 } from "./slices.js";
+import { withSuiteTenant } from "./suite-tenant.js";
 import type { TestApp } from "./test-app.js";
 
 /** `resolve` and `get`: what the built app's container holds for a token (a class, a value, an env dictionary). */
@@ -177,11 +178,13 @@ export const probesOf = (
   | "cancelHeld"
   | "getStatusHistory"
   | "recordFeedback"
+  | "fork"
 > => {
   const asked = <T>(call: (app: AnyTenantApp) => Promise<T>): Promise<T> =>
     checked(environment, async () => call((await probed()).app));
   return {
     recordFeedback: (request) => asked((app) => app.recordFeedback(request)),
+    fork: (request) => asked((app) => app.fork(request)),
     listHeld: (query) => asked((app) => app.listHeld(query)),
     liftHold: (command) => asked((app) => app.liftHold(command)),
     cancelHeld: (command) => asked((app) => app.cancelHeld(command)),
@@ -212,21 +215,3 @@ export const runsOf = (
       remembered(environment, await (await built()).app.resume(request, options)),
     ),
 });
-
-/**
- * The call's options with the test's tenant and execution values (`testWith(App, { tenant, execution })`)
- * where the call names none.
- */
-export function withSuiteTenant<TOptions extends readonly unknown[]>(
-  environment: TestEnvironment,
-  options: TOptions,
-): TOptions {
-  const { tenant, execution } = environment;
-  const [first] = options as readonly (Readonly<Record<string, unknown>> | undefined)[];
-  const defaults = {
-    ...(tenant === undefined || first?.tenant !== undefined ? {} : { tenant }),
-    ...(execution === undefined || first?.execution !== undefined ? {} : { execution }),
-  };
-  if (Object.keys(defaults).length === 0) return options;
-  return [{ ...first, ...defaults }] as unknown as TOptions;
-}

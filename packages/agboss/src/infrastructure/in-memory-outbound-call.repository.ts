@@ -1,3 +1,4 @@
+import { inMemoryProbing, outboundCallRows } from "./in-memory-tree-probe.js";
 import { erasing, tombstonedOutboundCalls } from "./in-memory-erase.js";
 import type { ActorKeyring } from "./actor-keys.js";
 import type { ActorAnonymisation } from "./execution-erasure.js";
@@ -243,4 +244,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, tombstonedOutboundCalls);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, outboundCallRows);
 }

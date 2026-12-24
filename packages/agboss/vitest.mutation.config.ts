@@ -29,6 +29,10 @@ export default defineConfig({
       "tests/infrastructure/pause-fence-units.test.ts",
       // #1336: the tree-fence row, apart from the lease row, on both stores
       "tests/infrastructure/tree-fence-stores.test.ts",
+      // #1689 review: a collected tree's marks — cancel, stop, pause — write no fence row (the GC of fence rows' contract)
+      "tests/infrastructure/ended-tree-contract.test.ts",
+      // #1689: the in-memory fencing stores' tree-data probes
+      "tests/infrastructure/tree-data-probe-contract.test.ts",
       "tests/infrastructure/sqlite/sqlite-hold-same-tick.test.ts",
       "tests/app/{idempotency-*,stop,cancel-tree-units,cancel-requests-units,unwinding-takeover-units}.test.ts",
       "tests/infrastructure/{reclaim-pause-fence,cluster-lease}.test.ts",

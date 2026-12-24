@@ -6,11 +6,12 @@ import {
   isExternalTask,
   type FoundPauseTarget,
 } from "../../channels/pause-targets.js";
-import { validDecisionOf } from "../../channels/decision.js";
+import { givenDecisionOf } from "../../channels/decision.js";
 import type { AssembledReplyInterpreter } from "../../channels/discovery.js";
 import { targetInterpreterOf } from "../../channels/role-interpreter.js";
 import { readReplyBy } from "../../channels/reply-reading.js";
-import { schemaOf, validate } from "../../dto/schema.js";
+import { wholeValueOf } from "../../dto/dropped-keys.js";
+import { schemaOf } from "../../dto/schema.js";
 import { ToolCallApprovalDecisionDto } from "../../dto/standard/framework.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import { currentFrame } from "../../flow/context/frame.js";
@@ -76,14 +77,14 @@ async function interpreterOfRole(role: Class): Promise<RoleInterpreter> {
 /** How the role validates an answer: a question's `answer` DTO, an approval's decision. */
 const validatorOf = ({ options }: FoundPauseTarget): ((decision: unknown) => unknown) =>
   isExternalTask(options)
-    ? (decision) => validate(options.output, decision)
+    ? (decision) => wholeValueOf(options.output, decision)
     : approvalValidatorOf(options.input);
 
 /** An approval's decision: the tool's input when the target names it, the plain decision otherwise. */
 const approvalValidatorOf = (input: DtoClass | undefined): ((decision: unknown) => unknown) =>
   input === undefined
-    ? (decision) => validate(ToolCallApprovalDecisionDto, decision)
-    : (decision) => validDecisionOf(decision, { input: schemaOf(input) });
+    ? (decision) => wholeValueOf(ToolCallApprovalDecisionDto, decision)
+    : (decision) => givenDecisionOf(decision, { input: schemaOf(input) });
 
 /** One call of a runner, without its clock. */
 type ReadReply<TRole> = (

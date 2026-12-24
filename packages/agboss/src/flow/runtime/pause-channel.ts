@@ -4,6 +4,8 @@ import type {
   PermitAnswer,
   PermitReassign,
   PermitTimeoutChange,
+  PauseAssignee,
+  PauseAssignment,
 } from "../../channels/pause-contexts.js";
 import type { ChannelSender } from "../../channels/channel-sender.js";
 import type { PauseCalendar } from "../../calendar/calendar-call.js";
@@ -70,7 +72,7 @@ export interface PauseTarget {
 }
 
 /** A target's `assign` as the runtime calls it. */
-export type AssignHook = (ctx: never) => Promise<readonly string[] | undefined>;
+export type AssignHook = (ctx: never) => Promise<readonly PauseAssignee[] | undefined>;
 /** A target's `resolveTimeout` as the runtime calls it. */
 export type ResolveTimeoutHook = (
   ctx: never,
@@ -79,10 +81,8 @@ export type ResolveTimeoutHook = (
 export type ExpiredHook = (ctx: never) => Promise<unknown>;
 
 /** What a `@ChannelSelector` reads of a pause about to be sent: its deadline and chain of custody so far. */
-export interface PendingOpening {
+export interface PendingOpening extends PauseAssignment {
   readonly expiresAt?: Date;
-  /** Who the pause is for, from the target's `assign`. */
-  readonly assignees?: readonly string[];
   readonly trail: readonly PauseTrailEntry[];
 }
 

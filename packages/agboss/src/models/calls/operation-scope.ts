@@ -16,7 +16,7 @@ const BY_PREFIX: readonly (readonly [string, ModelOperation])[] = [
   ["router:", "router"],
   ["judge:", "judge"],
   ["arbiter:", "arbiter"],
-  ["compaction:", "compaction"],
+  ["memory:", "compaction"],
   ["guardrail:", "guardrail"],
   ["reranker:", "reranker"],
   ["channel-interpreter:", "channel-interpreter"],

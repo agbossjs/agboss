@@ -5,10 +5,12 @@ import {
   type PauseAnswer,
   type PauseRecord,
 } from "./pause-record.js";
+import type { PauseSeen } from "./pause-notices.js";
 import type { PauseRecipients } from "./pause-record.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { MAX_REFUSED_CANDIDATES } from "./pause-poll-fields.js";
 import { unclaimed } from "./pause-poll-state.js";
+import { isSeenAs } from "./pause-seen.js";
 import type { PauseTransition } from "./pause-transitions.js";
 import { closing, isOpenAt, withExternalRef } from "./pause-transitions.js";
 
@@ -130,7 +132,9 @@ export function releasePollChange(pause: PauseRecord, token: string): PauseTrans
  * delegate's mark), its `closed` notice written with it, its poll state cleared. Who gave it is `actor` alone (#1520: the
  * person the channel's system verified, checked by the core before the write; absent: no one) — the answer's own `actor`
  * is never read, so a store that drops the argument writes no one rather than an unchecked id. Only for the holder of the
- * claim's token, and only while the pause is open at `at` (an expiry owns the pause from its deadline: I1, I2).
+ * claim's token, only while the pause is open at `at` (an expiry owns the pause from its deadline: I1, I2), and only while it is
+ * still the one the answer was checked over (`seen`): an in-place reassignment keeps the claim, and its new assignee answered
+ * nothing.
  */
 export function resolveOnPollChange(
   pause: PauseRecord,
@@ -138,10 +142,12 @@ export function resolveOnPollChange(
   answer: PauseAnswer,
   at: Date,
   recipients: PauseRecipients,
-  actor?: PauseActor,
+  actor: PauseActor | undefined,
+  seen: PauseSeen,
 ): PauseTransition | undefined {
   assertValidInstant(at, "at");
-  if (!isClaimedBy(pause, token) || !isOpenAt(pause, at)) return undefined;
+  if (!isClaimedBy(pause, token) || !isOpenAt(pause, at) || !isSeenAs(pause, seen))
+    return undefined;
   const resolved: PauseRecord = {
     ...pause,
     status: PauseStatus.Resolved,

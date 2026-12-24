@@ -1,7 +1,6 @@
 import { StepError } from "../../core/error-families/step-errors.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
-import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { storedOutputOf, type FinalOutputDeps } from "../../pii/final-output-mask.js";
 import { recordOfNode, type ComponentRecords } from "./workflow-keys.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
@@ -20,6 +19,7 @@ import {
 import type { ExecutionStateType } from "./state.js";
 import type { CarriedRecords } from "./carried-records.js";
 import { maskedOwnOf, ownRecordsOf } from "./child-own.js";
+import { isFailedUndo } from "./failed-undo.js";
 import { unrecordedSpendOf } from "./node-runner.js";
 
 /**
@@ -147,10 +147,7 @@ export function childFailureOf(
   if (isRecordedAs(error, LimitError.Budget.code))
     return { thrown: error, status: ChildExecutionStatus.Failed, usage, reported: usage };
   // a failed automatic undo passes the boundary as it is: no side path takes it (#340 S5)
-  if (
-    error instanceof ExecutionError.CompensationFailed ||
-    isRecordedAs(error, ExecutionError.CompensationFailed.code)
-  )
+  if (isFailedUndo(error))
     return { thrown: error, status: ChildExecutionStatus.Failed, usage, reported: [] };
   const identity = { executionId: child.identity.executionId, workflow: child.workflow };
   const thrown = new StepError.Child({

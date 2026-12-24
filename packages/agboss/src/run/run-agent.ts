@@ -18,12 +18,14 @@ import { inStartFrame, openExecutionBudgets, recorder, type PassBudgets } from "
 import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import { streamConfig } from "./stream-config.js";
 import { finishRun } from "./finish.js";
+import { failedOnThread, openedRecord, type RunWriter } from "./append-on-thread.js";
 import { openThread } from "./thread.js";
 import { memoryBeforeRun } from "./compact-before-run.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
 import { executionVersions } from "./versions.js";
 import { failureBeforePauseOf } from "../flow/runtime/run-failure.js";
 import { newPiiKey } from "../pii/tokens.js";
+import { forkRunOf } from "./fork-run.js";
 
 /**
  * Public entry point: validates the input, opens or continues a thread, opens the execution's
@@ -108,22 +110,18 @@ const budgetLeftOf = (meter: { budgetUsd(): number; remainingTokens(): number })
   budgetTokensLeft: meter.remainingTokens(),
 });
 
-/** A root's `running` record, and the build that starts it named on it: a later build tells from this what wrote its checkpoint (#1465). */
-async function openedRecord<TName extends string>(
+/** The state a run starts from: its own values, and a fork's over them (#1621). */
+const initialOf = <TName extends string, TValues extends object>(
   deps: AgentExecutionDeps<TName>,
-  turn: Parameters<AgentExecutionDeps<TName>["turns"]["append"]>[0],
-  runId: string,
-  queued?: string,
-): Promise<string> {
-  // a queued root's record is `running` already (#1614): the run completes it, never appends another — the build that runs it names itself
-  if (queued !== undefined) {
-    await deps.buildStamp?.stamp(turn.tenantId, runId);
-    return queued;
-  }
-  const { id } = await deps.turns.append(turn);
-  await deps.buildStamp?.stamp(turn.tenantId, runId);
-  return id;
-}
+  values: TValues,
+  fork: ReturnType<typeof forkRunOf>,
+) => ({
+  ...values,
+  // no application key: the execution's own, kept in its checkpoint for every instance (#334)
+  piiKey: deps.pii?.isInstanceKey === true ? newPiiKey() : null,
+  startedAt: startedAtOf(deps),
+  ...fork?.initialState(),
+});
 
 async function runOnce<TName extends string>(
   given: unknown,
@@ -132,6 +130,7 @@ async function runOnce<TName extends string>(
   opened?: PassBudgets,
 ): Promise<AgentExecutionOutput> {
   const { start, input: payload, threadId: requested } = RunInputSchema.parse(given);
+  const fork = forkRunOf(options.configurable);
   const input = validStartInput(startNamed(deps.graph, start), payload);
   const contexts = options.contexts ?? DEFAULT_CONTEXT_VALUES;
   const { tenantId } = contexts.tenant;
@@ -148,8 +147,9 @@ async function runOnce<TName extends string>(
   const base = turnBaseOf(
     deps,
     { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
-    options,
+    fork === undefined ? options : { ...options, replayOf: fork.sourceExecutionId },
   );
+  const writer: RunWriter = { ...options, runId, isNewThread: known === undefined };
   let turnId: string | undefined = options.queuedTurn;
   let config: ReturnType<typeof streamConfig> | undefined;
   try {
@@ -162,21 +162,19 @@ async function runOnce<TName extends string>(
     // the compactions due run before the thread is read: a CompactionError fails it here (S132)
     const read = await memoryBeforeRun(deps, before);
     // the record is `running` while the tree moves: what recovery continues (#265 S30)
-    turnId = await openedRecord(deps, { ...base, ...runningOutcome([], usd(0)) }, runId, turnId);
+    const running = { ...base, ...runningOutcome([], usd(0)) };
+    turnId = await openedRecord(deps, running, writer, turnId);
     const graph = executionGraphOf(deps, { budgets: budgets.meter });
     const memory = { history: read.history, memory: read.memory, usage: [...read.usage] };
     const kept = { budgetUsd, budgets: budgets.records, ...memory, runId };
-    // no application key: the execution's own, kept in its checkpoint for every instance (#334)
-    const piiKey = deps.pii?.isInstanceKey === true ? newPiiKey() : null;
-    const startedAt = startedAtOf(deps);
-    const initial = { start, startInput: input, contexts, piiKey, startedAt, ...kept };
+    const initial = initialOf(deps, { start, startInput: input, contexts, ...kept }, fork);
     const state = await drainRun(await graph.stream(initial, config), record, read.usage);
     const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);
   } catch (error) {
     const cause = outcomeError(error, options.signal, failureBeforePauseOf(config, runId, error));
-    throw await failureRecorded(deps, base, cause, { turnId, spent });
+    throw await failureRecorded(deps, base, cause, { turnId, spent, writer });
   }
 }
 
@@ -188,15 +186,19 @@ function failureRecorded<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   base: TurnBase,
   cause: unknown,
-  run: { readonly turnId: string | undefined; readonly spent: readonly UsageRecord[] },
+  run: {
+    readonly turnId: string | undefined;
+    readonly spent: readonly UsageRecord[];
+    readonly writer: RunWriter;
+  },
 ): Promise<unknown> {
-  const { turnId, spent } = run;
+  const { turnId, spent, writer } = run;
   const unwind = turnId === undefined ? undefined : deps.compensation?.rootUnwind;
   return recordFailure(
     cause,
     (ended) =>
       turnId === undefined
-        ? deps.turns.append({ ...base, ...failedOutcome(ended, spent) })
+        ? failedOnThread(deps, { ...base, ...failedOutcome(ended, spent) }, writer)
         : deps.turns.complete(turnId, failedOutcome(ended, spent)),
     unwind,
   );

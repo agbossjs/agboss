@@ -45,7 +45,7 @@ const after = (
     parts,
     options.pause ?? PAUSE,
     { from, to: options.to ?? from },
-    options.assignees,
+    options.assignees === undefined ? {} : { assignees: options.assignees },
     { isExpiry: false, ...ask },
     options.cap,
   );

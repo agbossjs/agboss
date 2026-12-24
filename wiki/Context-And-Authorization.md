@@ -350,3 +350,126 @@ const { tenant } = testExecutionContext({
 });
 const unitName: string = new UnitDirectoryService(tenant).unitName("icu"); // "Intensive care"
 ```
+
+## Who may operate an application remotely (#1626)
+
+The remote control plane (`/control/v1`, [ADR-0047](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)) has no
+anonymous mode: every request is judged by an authenticator that answers with a `ControlPlanePrincipal` — the verified operator
+(`PauseActor`), its roles and the tenants it may act in. The two built-in ones read `Authorization: Bearer …` and need no
+dependency.
+
+<!-- snippet-context
+import { OidcJwtControlPlaneAuthenticator, StaticBearerControlPlaneAuthenticator, secret } from "@agboss/core";
+-->
+
+```ts
+// an identity provider's access tokens: keys from its JWKS, roles and tenants from the token's claims
+const oidc = new OidcJwtControlPlaneAuthenticator({
+  issuer: "https://login.acme.example/",
+  audience: "agboss-control",
+  jwksUri: "https://login.acme.example/.well-known/jwks.json",
+  rolesClaim: "groups",
+  roleMap: { "agboss-sre": "operator", "agboss-dpo": "eraser", "agboss-root": "admin" },
+  tenantsClaim: "tenants", // "*" or a list of tenant ids
+});
+
+// service tokens from the environment, each one fixed principal
+const service = new StaticBearerControlPlaneAuthenticator({
+  tokens: [
+    {
+      token: secret("OPS_BOT_TOKEN"),
+      actor: { id: "ops-bot", orgId: "acme" },
+      roles: ["viewer"],
+      allowedTenants: ["acme"],
+    },
+  ],
+});
+```
+
+The roles add up capabilities: a `viewer` reads (pauses without their ids); an `operator` also answers pauses, steers threads, lifts
+holds and sees pause ids; an `eraser` reads and erases and never operates; an `admin` holds all of them. A token that names no
+role or no tenant is `403`; one that is not valid is `401` with one answer for every cause, so a prober learns nothing of the
+token. An OIDC token is checked for `iss`, `aud`, `exp` (required), `nbf`, within `clockTolerance` (30 s, at most 5 minutes) on the application's clock;
+only asymmetric algorithms verify (RS256/384/512, PS256, ES256/384, EdDSA). The issuer's keys are cached for 15 minutes (`jwksCacheTtl`, at most 24 hours) and renewed
+at most once in ten seconds when a token names a key they do not hold; an issuer that cannot be read answers `500`, not `401`.
+
+### Serving it
+
+`controlPlaneHttpListener(app, { authenticator })` is the listener: a `(req, res)` function for any `node:http` server, serving only
+paths under its `base` (`/control/v1`). The application serves nothing of the control plane until it is mounted, and it cannot be
+mounted without an authenticator. Every request is authenticated before it is routed — a stranger gets `401` even for a route
+that does not exist — then the route's capability and tenant are checked, then it runs.
+
+<!-- snippet-context
+import { createServer } from "node:http";
+import { controlPlaneHttpListener, StaticBearerControlPlaneAuthenticator, secret, type AnyTenantApp } from "@agboss/core";
+declare const app: AnyTenantApp;
+-->
+
+```ts
+const server = createServer(
+  controlPlaneHttpListener(app, {
+    authenticator: new StaticBearerControlPlaneAuthenticator({
+      tokens: [
+        { token: secret("OPS_BOT_TOKEN"), actor: { id: "ops-bot" }, roles: ["viewer"], allowedTenants: "all" },
+      ],
+    }),
+    rateLimit: { burst: 20, perSecond: 5 }, // per caller; none by default
+  }),
+);
+```
+
+An application's own authenticator is a `@ControlPlaneAuthenticator()` class listed in `@Application({ services })` and named by the
+listener's `authenticator`; its `authenticate(request)` answers with `ControlPlaneAuthResult.authenticated({ actor, roles, allowedTenants })`,
+`.unauthenticated(reason)` or `.forbidden(reason)`. Answer `.unauthenticated(…)` for a bad credential, also when your token library throws for
+one: an `authenticate` that throws is `500`, told to `onError`, and with `rateLimit` it counts against the caller's address all the same.
+
+The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` (`includePauseIds=true` and `pauseId=` need an
+`operator` or `admin`: a pause's id is the right to answer it), `/threads/:id/history`, `/holds`, `/executions` (`compact=true`),
+`/executions/stats`, `/executions/pending-outbound`, `/executions/:id`, `/executions/:id/audit`, `/executions/:id/outbound`,
+`/executions/:id/stream` (server-sent events) and `/snapshots` (a caller of every tenant). A request names its tenant with
+`?tenantId=` (`default` when it names none) or `?allTenants=true`, and a tenant the caller's token does not reach is `403
+control.tenant-forbidden`. A parameter a route does not take is `400`,
+and so is a request target that is not a plain path (`//`, a dot segment, an absolute URL: `control.target-invalid`). Every JSON answer is
+`Cache-Control: no-store` and `{ "ok": true, "data": … }` or
+`{ "ok": false, "error": { "code", "message" } }`; the message is the plane's own fixed text. A client that was told `--actor` sends it
+percent-encoded as `X-AGBoss-Expected-Actor` (and `X-AGBoss-Expected-Org`); when it is not the authenticated principal the request is `403 control.actor-mismatch` and nothing runs.
+
+### What an operator may change
+
+Every changing route is a `POST` whose `Content-Type` is `application/json` (else `415`: a cross-site form cannot send it) with a JSON body of at most `maxBodySize` (256 KB); a field the route does not take — above all
+`actor`, or an override or a group membership for a pause (`anyAssignee`, `anyOrg`, `groups`) — is `400`, because the operator is the authenticated principal's and nobody else's. A request names its tenant with
+`tenantId` in the body; one that names none is refused by an application of many tenants (`400 validation.tenant-required`), and no route
+fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` would be ignored.
+
+| Route                                                      | Needs      | Body                                                                        |
+| ---------------------------------------------------------- | ---------- | --------------------------------------------------------------------------- |
+| `POST /pauses/:id/answer`                                  | `operate`  | `decision` or `reply`, `includeRecord?`                                     |
+| `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?`, `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?` |
+| `POST /threads/:id/cancel`, `/stop`, `/pause`, `/unpause`  | `operate`  | `ownerId?`, `anyOwner?`, `reason?`, `mode?` (stop, pause: `after-step` or `immediate`), `dryRun?` (cancel, stop) |
+| `POST /threads/:id/steer`                                  | `operate`  | `instruction`, `agent?`, `unpause?`, `ownerId?`                             |
+| `POST /holds/lift`, `/holds/cancel`                        | `operate`  | `executionId`, `threadId`, `reason` or `heldByBuildId` (all given apply), or `all: true`; `limit?`, `operatorReason?`, `dryRun?`, `allTenants?` |
+| `POST /executions/:id/feedback`                            | `operate`  | `score`, `kind`, `tags?`, `comment?`, `outcome?`                            |
+| `POST /outbound-calls/:id/settle`                          | `operate`  | `outcome` (`executed` or `not-executed`), `reason`, `result?`: a call of unknown outcome (#1843); `:id` is its `idempotencyKey` |
+| `POST /executions/export`                                  | `operate` (one tenant) or `admin` (`allTenants`) | `tenantId` or `allTenants: true`, `since?`, `until?` (ISO 8601, a time with its offset), `includeRunning?`, `workflow?`; answers JSON lines |
+| `POST /snapshots/activate`                                 | `admin`, every tenant | `buildId`, `dryRun?`                                              |
+| `POST /erase`, `GET /erase/:job`, `POST /erase/:job/cancel` | `erase`    | `selection` (`tenantId` and exactly one of `ownerId`, `threadId` and `actorId`; or `wholeTenant: true`), `dryRun?`, `abandonUndo?`, `undoDrainTimeoutMs?`, `anonymiseOrgId?` and `reassignOpenPausesTo?` (with an `actorId` only), `streamProvenance?` |
+
+A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
+find — with the error's code and a fixed text: nothing was changed. An error that is not known to come before the change — a step that failed after
+the answer that woke it, an undo that failed in a cancel — is `500` with the error's code and `"mayHaveRun": true` next to it.
+`dryRun` of a cancel or a stop does not say whether the thread is the named owner's; the change itself does. A pause change never names an `ownerId`: the operator is always the one recorded.
+
+Each change writes two `control.audit` entries under one `requestId` (the `x-request-id` of the answer): `attempted` before the application is
+asked, and `outcome` when the request is over, with the `status`, `succeeded`, `refused` or `failed`, the `errorCode`, `mayHaveRun` when a failure may have come after the change, `aborted` when the
+client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about and `dryRun`; neither
+holds a body, a reason, an instruction or a pause's id (its key instead). These names and ids are not masked by your `piiPolicies`, or two
+operators known by their e-mail would be one: use an actor id that is no personal data, because an erasure does not reach a log. An erasure's entries name the operator and what is forgotten by
+keyed pseudonyms: give the listener an `auditKey`, a `secret("…")` of at least 32 bytes, or they change at every start.
+
+**A change that cannot be audited does not run**: when your `Logger` throws, a PII detector of yours fails, or the entry is not taken within five seconds, the answer is
+`503 control.audit-unavailable`. Stopping, pausing and cancelling a thread are the exception: they run, and the answer says
+`x-agboss-audit-degraded: true`. Ship the entries to durable storage: a logger that buffers can lose what it took.
+
+A change whose answer never came, or whose answer says `mayHaveRun`, may have run. Do not send it again blindly: steering and feedback are recorded once per request, and the rest
+leaves the same state ([the table](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)). Read the state first.

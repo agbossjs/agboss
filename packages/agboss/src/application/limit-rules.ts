@@ -5,6 +5,7 @@ import { providerTimeoutViolations } from "../models/provider-mode-rules.js";
 import type { Provider } from "../components/injection.js";
 import type { ApplicationOptions } from "./application.js";
 import type { SoftLimitOptions } from "./soft-limits.js";
+import { queueFairnessViolations } from "./queue-fairness.js";
 
 /**
  * `shutdownTimeout` and `compensationTimeout` bound a timer: above `MAX_TIMEOUT` (24 hours) Node
@@ -111,6 +112,7 @@ export const softLimitViolations = (
 export const limitViolations = (options: ApplicationOptions): RuleViolation[] => [
   ...softLimitViolations(options.defaults?.softLimits, options.name),
   ...stepCapViolations(options),
+  ...queueFairnessViolations(options),
   ...timerSettingViolations(options),
   ...warningAfterViolations(options),
   ...providerTimeoutViolations(options.name, withNamedModelProvider(options)),

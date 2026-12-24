@@ -14,13 +14,21 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    # In shards, as ci.yml and langchain-matrix.yml run them: one runner held the whole `unit` project (2,475 files on
+    # 2026-12-23, 2,216 ten days before) in 27 to 45 min, by the runner's speed; the slow ones met the limit while
+    # every file was green, and the night ended cancelled. `faults` took up to 36 min of the same 45.
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         node: [22.16.0, 24, 26]
-        project: [unit, faults]
-    name: ${{ matrix.project }} on Node ${{ matrix.node }}
+        part:
+          - { project: unit, shard: 1, of: 3 }
+          - { project: unit, shard: 2, of: 3 }
+          - { project: unit, shard: 3, of: 3 }
+          - { project: faults, shard: 1, of: 2 }
+          - { project: faults, shard: 2, of: 2 }
+    name: ${{ matrix.part.project }} ${{ matrix.part.shard }}/${{ matrix.part.of }} on Node ${{ matrix.node }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -32,8 +40,10 @@ jobs:
       - run: npm run types -w flow-patterns-example
       # Node 22.16 runs a .ts file only with the flag (24 and 26 strip types by default) and warns that node:sqlite is
       # experimental, on a stderr some tests hold empty: the same options as ci.yml's engines-floor, on 22 only.
-      - name: Run the project
+      - name: Run the shard
         env:
           NODE_OPTIONS: ${{ startsWith(matrix.node, '22.') && '--experimental-strip-types --disable-warning=ExperimentalWarning' || '' }}
-        run: ../../node_modules/.bin/vitest run --project ${{ matrix.project }}
+        run: >-
+          ../../node_modules/.bin/vitest run --project ${{ matrix.part.project }}
+          --shard=${{ matrix.part.shard }}/${{ matrix.part.of }}
         working-directory: packages/agboss

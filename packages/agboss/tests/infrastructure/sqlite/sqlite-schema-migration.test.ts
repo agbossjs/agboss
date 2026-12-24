@@ -19,6 +19,7 @@ import {
   SENT_KEY,
 } from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
+import { inspectedSqliteSchema } from "../../../src/storage/sqlite-schema-report.js";
 
 const TREE = { tenantId: "default", rootExecutionId: "root-1" } as const;
 
@@ -117,6 +118,96 @@ describe("#1614 AC2: a 107 and a 108 file gain the root queue at open", () => {
       ).toEqual({ cancel_requested_at: 1 });
     });
   }
+});
+
+describe("#1689: the GC of fence rows' columns and index are added to a file that lacks them", () => {
+  it("a 0.1.3 file opens with lease_ended_at, ended_token, fence_collected (INTEGER) and the lease-end index, its rows kept", () => {
+    const path = temporarySqlitePath();
+    connectionTo(path).onDestroy();
+    const old = openSqliteDatabase(path);
+    old.exec("DROP INDEX agboss_tree_fences_lease_ended");
+    old.exec("DROP INDEX execution_leases_ended");
+    old.prepare("UPDATE agboss_schema SET version = 109 WHERE id = 1").run();
+    old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN lease_ended_at");
+    old.exec("ALTER TABLE execution_ids DROP COLUMN ended_token");
+    old.exec("ALTER TABLE execution_ids DROP COLUMN fence_collected");
+    old
+      .prepare(
+        "INSERT INTO execution_ids (execution_id, tenant_id, root_execution_id) VALUES (?, ?, ?)",
+      )
+      .run("root-1", "default", "root-1");
+    old.close();
+
+    const connection = connectionTo(path);
+
+    const typeOf = (table: string, column: string): unknown =>
+      connection.database
+        .prepare(`SELECT type FROM pragma_table_info('${table}') WHERE name = ?`)
+        .get(column);
+    // a 0.1.3 file is stamped with this build's version at open: a 0.1.3 build then refuses it (it would ignore a collected tree's last token)
+    expect(versionOf(path)).toBe(112);
+    expect(typeOf("agboss_tree_fences", "lease_ended_at")).toEqual({ type: "INTEGER" });
+    expect(typeOf("execution_ids", "ended_token")).toEqual({ type: "INTEGER" });
+    expect(typeOf("execution_ids", "fence_collected")).toEqual({ type: "INTEGER" });
+    const index = connection.database
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+      .get("agboss_tree_fences_lease_ended");
+    expect(String((index as { sql: unknown } | undefined)?.sql)).toMatch(
+      /\(lease_ended_at, tenant_id, root_execution_id\) WHERE lease_ended_at IS NOT NULL/u,
+    );
+    // the lease sweep's own index comes in the same step
+    const swept = connection.database
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+      .get("execution_leases_ended");
+    expect(String((swept as { sql: unknown } | undefined)?.sql)).toMatch(
+      /\(expires_at, tenant_id, root_execution_id\) WHERE released IN \(1, 2\)/u,
+    );
+    expect(
+      connection.database
+        .prepare("SELECT ended_token, fence_collected FROM execution_ids WHERE execution_id = ?")
+        .get("root-1"),
+    ).toEqual({ ended_token: null, fence_collected: null });
+    connection.onDestroy();
+  });
+});
+
+describe("#1689: what a migrated file has still to apply", () => {
+  it("a released 0.1.3 file (108) has the root queue and the trees' ends pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
+    const at = (stamp: number): string => {
+      const path = temporarySqlitePath();
+      connectionTo(path).onDestroy();
+      const file = openSqliteDatabase(path);
+      file.prepare("UPDATE agboss_schema SET version = ? WHERE id = 1").run(stamp);
+      file.close();
+      return path;
+    };
+
+    const of013 = await inspectedSqliteSchema(at(108));
+    expect(of013.rollout).toBe("stop-required");
+    expect(of013.pending.map((step) => [step.name, step.version, step.safety])).toEqual([
+      ["root-execution-queue", 109, "stop-required"],
+      ["schema-min-reader-version", 110, "online-safe"],
+      ["tree-ends-fence-gc", 111, "stop-required"],
+      ["outbound-call-settlement", 112, "stop-required"],
+    ]);
+    // a step for every stamp between, and no older build reads the file after the last one
+    expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([109, 109, 111, 112]);
+    const ofDevelopment = await inspectedSqliteSchema(at(109));
+    expect(ofDevelopment.pending.map((step) => step.name)).toEqual([
+      "schema-min-reader-version",
+      "tree-ends-fence-gc",
+      "outbound-call-settlement",
+    ]);
+    const of012 = await inspectedSqliteSchema(at(107));
+    expect(of012.pending.map((step) => step.name)).toEqual([
+      "tree-fences-pending-steer",
+      "root-execution-queue",
+      "schema-min-reader-version",
+      "tree-ends-fence-gc",
+      "outbound-call-settlement",
+    ]);
+    expect((await inspectedSqliteSchema(at(112))).rollout).toBe("current");
+  });
 });
 
 describe("#1689: root_execution_queue.payload_codec is added to a file that lacks it", () => {

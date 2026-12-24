@@ -1,6 +1,6 @@
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { anonymisingCalls, bindingKeyring } from "./sqlite-actor-stores.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { OUTBOUND_CALL_DATA_MAP } from "../service-data-maps.js";
 import type { StoreDescriptor } from "../execution-lease.repository.js";
@@ -250,6 +250,9 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
   /** The operators who settled a call (#1843) are actors: the key of the write guard, and their anonymisation. */
   readonly bindActorKeyring = bindingKeyring(() => this.connection);
   readonly anonymiseActor = anonymisingCalls(() => this.connection);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, OUTBOUND_CALL_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

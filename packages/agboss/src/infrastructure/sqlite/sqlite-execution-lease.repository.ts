@@ -17,6 +17,7 @@ import {
 } from "../execution-lease.repository.js";
 import type { InterruptMode } from "../../app/interrupt-types.js";
 import { SqliteErasureLeases } from "./sqlite-erasure-leases.js";
+import { isTakeRefused } from "./sqlite-erasure-trees.js";
 import { pauseMarksOf, pausedOn, reclaimedUnderFence, unpausedOn } from "./sqlite-pause.js";
 import { marksOf, stopModeOf, stopRequestedOn } from "./sqlite-stop.js";
 import type { NewStatusTransition } from "../../turns/index.js";
@@ -61,10 +62,6 @@ const LeaseRow = z.object({
   expires_at: z.number(),
   released: z.number(),
 });
-
-/** Whether `acquire` refuses a stored lease: still held, or retired (#520). */
-const isRefused = ({ released, expires_at }: z.infer<typeof LeaseRow>, now: number): boolean =>
-  released === RETIRED || (released === 0 && expires_at > now); // live: expires_at > now (#534)
 
 /**
  * `ExecutionLeaseRepository` on the application's SQLite file (#265, S32): one row per tree with
@@ -114,7 +111,8 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
         .prepare("SELECT * FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?")
         .get(tenantId, rootExecutionId);
       const stored = row === undefined ? undefined : LeaseRow.parse(row);
-      if (stored !== undefined && isRefused(stored, now)) return undefined;
+      // still held, retired (#520) — or (#1689 review) its lease removed by the sweep: never taken again
+      if (isTakeRefused(database, { tenantId, rootExecutionId }, stored, now)) return undefined;
       const next: ExecutionLease = {
         tenantId,
         rootExecutionId,

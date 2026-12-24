@@ -3,6 +3,7 @@ import { flagOption, textOption, type CommandContext } from "./cli/context.js";
 import { usageError } from "./cli/errors.js";
 import { actorOf, idArgument, tenantOf } from "./cli/operator-options.js";
 import { COMMAND, type Plan } from "./executions-shared.js";
+import { isRemote } from "./operator/remote-options.js";
 
 /** `agboss executions settle-outbound` (#1843): an operator's word on a call whose outcome nobody knew. */
 
@@ -43,7 +44,7 @@ export function settleOutbound(context: CommandContext): Plan {
   const outcome = outcomeOf(context);
   const reason = needed(context, "reason", "<text>");
   const actor = actorOf(context, LINE);
-  if (actor === undefined)
+  if (actor === undefined && !isRemote(context))
     throw usageError(LINE, "usage.missing-option", `agboss ${LINE} needs --actor <id>`);
   const result = resultOf(context);
   const tenantId = tenantOf(context, LINE);
@@ -61,7 +62,7 @@ export function settleOutbound(context: CommandContext): Plan {
     id,
     outcome,
     reason,
-    actor,
+    ...(actor === undefined ? {} : { actor }),
     ...result,
     ...(tenantId === undefined ? {} : { tenantId }),
   };

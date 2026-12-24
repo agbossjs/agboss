@@ -16,6 +16,12 @@ export default defineConfig({
     include: [
       // #1843: the operator who settled a call, anonymised
       "tests/infrastructure/outbound-call-actors.test.ts",
+      // #1689: the GC of fence rows — the probes, a collected tree's marks and the holder of a key
+      "tests/infrastructure/tree-data-probe-contract.test.ts",
+      // #1689: the GC of fence rows on SQLite — a collected tree's marks write no fence row
+      "tests/infrastructure/ended-tree-contract.test.ts",
+      // #1689 re-review: the cluster's mirror of a swept key (sqlite-gate)
+      "tests/infrastructure/ended-tree-gc.test.ts",
       // #1166: a stored text that is no JSON is the coded unreadable refusal, at every site
       "tests/infrastructure/sqlite/stored-not-json-sites.test.ts",
       "tests/infrastructure/sqlite/stored-wrong-json-sites.test.ts",

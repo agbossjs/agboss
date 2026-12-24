@@ -53,6 +53,12 @@ class InMemoryFileRepository {
         this.#files.delete(key);
     return Promise.resolve();
   }
+
+  deleteFile(file: FileKey & FileOwner): Promise<void> {
+    if (this.#at(file)?.ownerId === file.ownerId)
+      this.#files.delete(`${file.tenantId}\u0000${file.fileId}`);
+    return Promise.resolve();
+  }
 }
 
 /**
@@ -96,5 +102,9 @@ export class ReadThroughFileRepository extends FileRepository {
 
   deleteByOwner(owner: FileOwner): Promise<void> {
     return this.#own.deleteByOwner(owner);
+  }
+
+  deleteFile(file: FileKey & FileOwner): Promise<void> {
+    return this.#own.deleteFile(file);
   }
 }

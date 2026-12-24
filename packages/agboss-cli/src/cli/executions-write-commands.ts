@@ -2,7 +2,7 @@
 import type { ExitCodeDoc, LeafCommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
-import { ACTOR, OPERATOR_BASE, ORG, TENANT } from "./operator-options.js";
+import { ACTOR, OPERATOR_REMOTE, ORG, TENANT } from "./operator-options.js";
 
 /** What a read of the kept executions exits with: records the application does not keep are a language problem (#401). */
 export const READ_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
@@ -64,7 +64,7 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
       }),
       text("outcome", "<label>", "what came of it for the person, a label like --kind"),
       TENANT,
-      ...OPERATOR_BASE,
+      ...OPERATOR_REMOTE,
     ],
     description:
       "Appends the entry to the execution's history row in one atomic step, while it runs, rests or has ended. Append-only: it changes nothing else. The result is { appended }: false when this tenant has no execution of that id (records.not-found, exit 3).",
@@ -79,7 +79,7 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
     network: "optional",
     mutates: "writes-store",
     interactive: "headless",
-    exitCodes: READ_EXITS,
+    exitCodes: [...READ_EXITS, EXIT.outcomeUnknown],
     seeAlso: ["agboss executions get", "agboss eval mine-traces"],
   },
   "settle-outbound": {
@@ -106,7 +106,7 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
       ORG,
       flag("yes", "settle it: required, because nobody can answer a prompt"),
       TENANT,
-      ...OPERATOR_BASE,
+      ...OPERATOR_REMOTE,
     ],
     description:
       "The id is the idempotencyKey that pending-outbound shows. Settles only a pending call whose attempt can no longer be answered (its timeout has passed); one that ended first is outbound-call.not-pending (exit 4) and nothing changes. Asks and sends nothing. executed: the call is never sent again; without --result its step learns that there is none. not-executed: the step that made it fails. Neither starts an ended execution again.",
@@ -129,6 +129,7 @@ export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>
         meaning:
           "outbound-call.not-pending (it ended first) or outbound-call.in-flight (its attempt may still be answered)",
       },
+      EXIT.outcomeUnknown,
     ],
     seeAlso: ["agboss executions pending-outbound", "agboss executions outbound"],
   },

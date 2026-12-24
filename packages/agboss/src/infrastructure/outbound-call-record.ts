@@ -122,6 +122,8 @@ export interface OutboundCallLease {
   readonly tenantId: string;
   readonly leaseExecutionId: string;
   readonly token: number;
+  /** The lease's holder when the caller names one (#1689): the lease at `token` of another holder is not this one. */
+  readonly holderInstanceId?: string | undefined;
 }
 
 /** A new attempt as its caller claims it: its number and the owner id the caller minted. */

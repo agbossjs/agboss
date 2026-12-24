@@ -62,14 +62,23 @@ const AS_REFUSED: ReadonlySet<string> = new Set([
   "erasure.in-progress",
 ]);
 
+/** The CLI's own error for the application's refusal `code`, as a local or a remote call met it; `undefined` when the table does not know it. */
+export function operatorErrorByCode(
+  code: string,
+  message: string,
+  command?: "stop",
+): CliError | undefined {
+  const refusal = REFUSALS.get(code);
+  if (refusal === undefined) return undefined;
+  const mapped = refusal(message);
+  return command === "stop" && AS_REFUSED.has(mapped.code)
+    ? new CliError("conflict", "thread.refused", message)
+    : mapped;
+}
+
 /** The CLI's own error for a refusal of the application; the error itself when it is none the table knows. */
 export function operatorErrorOf(error: unknown, command?: "stop"): unknown {
   // what is not the application's (a CliError, a plain error, a text) passes as it is, whatever it carries
   if (!(error instanceof AGBossError)) return error;
-  const refusal = REFUSALS.get(error.code);
-  if (refusal === undefined) return error;
-  const mapped = refusal(error.message);
-  return command === "stop" && AS_REFUSED.has(mapped.code)
-    ? new CliError("conflict", "thread.refused", error.message)
-    : mapped;
+  return operatorErrorByCode(error.code, error.message, command) ?? error;
 }

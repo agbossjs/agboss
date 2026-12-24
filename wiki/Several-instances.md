@@ -1103,8 +1103,9 @@ An instance that caps its steps (`@Application({ executionLimits: { maxConcurren
 many recoveries per look as it has free step slots, and none while it is full
 ([An instance's cap on steps](#an-instances-cap-on-steps-332)).
 
-Each recovery is logged (`execution.recovered`, a warning in the application's
-[log](Observability#the-frameworks-log) with its `executionId` and `tenantId`; a root left to a
+Each recovery of an execution somebody lost is logged (`execution.recovered`, a warning in the application's
+[log](Observability#the-frameworks-log) with its `executionId` and `tenantId`; a worker that takes a recorded answer
+from an execution at rest logs nothing, it is ordinary work; a root left to a
 compatible instance is `recovery.incompatible`, a failed one `recovery.failed`) and traced, and
 observers get `onExecutionResume` with `reason: ResumeReason.Recovered` (`decision` when it took a
 recorded one), then `onExecutionEnd` / `onExecutionPause` / `onExecutionError` as for any pass.
@@ -2029,11 +2030,27 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `(tenant, key)` answers the first root's ids with `deduplicated: true` and **its status as it is now** (`cancelled` after a cancel, `running`,
   `answered` …) — it never queues a second root, reopens a cancelled one or leaves its uploaded files behind. Another input is
   `IdempotencyError.KeyConflict`; so is a key reused by another owner or on another named thread. It needs `idempotencySecret` (#825).
+- **When `app.enqueue` rejects.** With an `idempotencyKey` a rejection does not mean that nothing was queued: a failure after the root
+  was saved leaves a root that runs. Retry under the same key until the call is answered — it answers that root, never a second one —
+  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` is final: that root never runs, and its key is free for
+  a retry on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
+  `StoreError.CallTimeout`: the root is marked cancelled, but one whose save landed late and that a worker started before the mark was
+  written runs beside your retry. Use a key where a second run costs.
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
-  `Pending → Resolved`) and wakes the workers; a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance.
+  `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
+  An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its
+  lease and within its free step slots; one whose lease is held or that finds no slot is looked at again a second later, then left to the
+  sweep. An answer recorded on an `Ingress` or `Api` instance waits for a worker's sweep: no store wakes another
+  instance for an answer yet, so let an `All` instance take the clicks where that is too long. A sweep runs every 30 s and starts at most as
+  many executions as step slots are free, and nothing looks for the next answer when one of them ends. So under a step limit up to 30 s is the
+  wait of one batch, not of every answer: a burst of answers larger than the free slots takes several sweeps.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).
+- **Whose queued roots a cancel reaches.** The caller's own: of its owner (or, with none, those of no owner) and of the thread's workflow.
+  Two owners may queue under one thread id before the thread is there; neither reaches the other's root. An operator's `anyOwner`
+  reaches every owner's of the workflow. While there is no thread, a caller with no root under the id gets
+  `ExecutionError.UnknownThread`, whether or not somebody else has one.
 - **Builds.** A worker claims a root only when its own build may start it (the gate of [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)).
 - **A2A.** On an `Ingress` instance `a2aHttpListener` queues each `A2AReply.Task` skill's task under the task's id and a follow-up through
   `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).

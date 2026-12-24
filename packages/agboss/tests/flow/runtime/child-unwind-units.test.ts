@@ -172,6 +172,32 @@ describe("#633: the child's entries and its mark", () => {
     });
   });
 
+  it("#1281b: an entry its finished child moved up, read from that child's own checkpoint, is taken under its node", async () => {
+    const { site } = siteOf();
+    const moved = (key: string, overrides: Partial<CompensationEntry> = {}) =>
+      entryOf(key, { executionId: "grandchild-1", heldBy: CHILD, ...overrides });
+    mocks.entriesInCheckpoint.mockResolvedValue([
+      { namespace: "book:1", executionId: CHILD, entries: [ofChild("own")] },
+      {
+        namespace: "book:1|pay#2:7",
+        executionId: "grandchild-1",
+        entries: [
+          moved("paid"),
+          moved("deeper", { childPath: ["bank"] }),
+          moved("not moved", { heldBy: undefined }),
+        ],
+      },
+    ]);
+
+    await unwoundChild(site, site.error);
+
+    expect(unwindAsked().known.map((entry) => [entry.key, entry.childPath])).toEqual([
+      ["own", undefined],
+      ["paid", ["pay#2"]],
+      ["deeper", ["pay#2", "bank"]],
+    ]);
+  });
+
   it("no checkpointer and no compensation parts: its last state only, the default bound", async () => {
     const { site } = siteOf({ checkpointer: false, withParts: false, last: [ofChild("last")] });
 

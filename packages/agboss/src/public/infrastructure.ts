@@ -21,7 +21,6 @@ export {
   type StepHandedOverRecord,
   type EndedTree,
 } from "../infrastructure/execution-audit-log.repository.js";
-export type { OutboundCallSettledRecord } from "../infrastructure/outbound-call-record.js";
 export {
   routeSignatureOf,
   type ExecutionHistorySearch,
@@ -65,6 +64,7 @@ export {
   type TreeKeys,
 } from "../infrastructure/execution-erasure.js";
 export { ActorKeyring, type ActorKeyRoots } from "../infrastructure/actor-keys.js";
+export * from "./ended-trees.js";
 // the framework's hold on a tree (#1458)
 export {
   heldCursorOf,
@@ -137,6 +137,7 @@ export { InMemoryFencedEffectRepository } from "../infrastructure/in-memory-fenc
 // every type an infrastructure contract's members name (#511 AC4, tests/public-api/contract-types):
 // a store outside the core implements the contract with these, never derives them from the class
 export type {
+  ExpectedThread,
   NewSummary,
   NewTurn,
   PinnedRun,
@@ -171,41 +172,6 @@ export type { WaitingPause } from "../pause/types.js";
 export type { Compacted } from "../run/compaction.js";
 export type { ExecutionData } from "../run/types.js";
 export type { Brand } from "../types/brand.js";
-// calls that leave the system (#505): the store's contract, its in-memory default, the service,
-// its verdicts and outcome, its settings
-// (the rows only its store reads — claim, state, lease, … — are in `@agboss/core/stores`, #890; an
-// intent and its step are what a record an application reads is made of)
-export {
-  OutboundCallRepository,
-  OutboundCallStatus,
-  type OutboundCallFailure,
-  type OutboundCallIntent,
-  type OutboundCallPage,
-  type OutboundCallRecord,
-  type OutboundCallActor,
-  type OutboundCallSettledAs,
-  type OutboundCallSettlement,
-  type OutboundCallStep,
-} from "../infrastructure/outbound-call.repository.js";
-export { InMemoryOutboundCallRepository } from "../infrastructure/in-memory-outbound-call.repository.js";
-export {
-  OutboundCallSendStatus,
-  type OutboundCall,
-  type OutboundCallLookup,
-  type IdempotencySendOptions,
-  type OutboundCallOutcome,
-} from "../app/idempotency.js";
-export type { OutboundCallPart } from "../app/outbound-call-errors.js";
-export {
-  OutboundRecovery,
-  Reconciliation,
-  ReconciliationVerdict,
-  type CompletedReconciliation,
-  type LookupRecovery,
-  type NotExecutedReconciliation,
-  type ReplayRecovery,
-  type UnknownReconciliation,
-} from "../app/outbound-recovery.js";
 // #859, #1316: the files a step keeps and reads (infrastructure, listed in `@Application({ providers })`)
 export {
   FileRepository,

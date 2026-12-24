@@ -1,6 +1,6 @@
 // Lint rule `agboss/no-internal-import` (#818): `@agboss/core/internal` is what the `agboss` CLI is
-// built on — no semver promise, it changes in any release — so a project imports only the public
-// entries. Flags every way a module names it — `import` / `export … from`, `import type`, a dynamic
+// built on — no semver promise, it changes in any release — and `@agboss/core/channel-transport` what the channel
+// packages are (#1520: it gives a message's reference unmasked), so a project imports only the public entries. Flags every way a module names it — `import` / `export … from`, `import type`, a dynamic
 // `import()`, `import x = require()`, `require()` / `require.resolve()`, `import.meta.resolve()`,
 // vitest's `vi.mock()` / `vi.importActual()` and the like, a type's `import("…")` and a
 // triple-slash `reference types` directive — by a string or a template without placeholders, of the entry
@@ -16,15 +16,29 @@ import {
 /** The entry only the CLI imports. */
 export const INTERNAL_ENTRY = "@agboss/core/internal";
 
-const ADVICE =
-  "it is the agboss CLI's, with no semver promise — import from the public entries instead (`@agboss/core`, `@agboss/core/testing`, …; `studioOf` is in `@agboss/core/testing`)";
+/** The entry only a channel transport package imports (#1520). */
+export const CHANNEL_TRANSPORT_ENTRY = "@agboss/core/channel-transport";
+
+/** The entries that are not for projects, each with what to do instead. */
+const ADVICE: ReadonlyMap<string, string> = new Map([
+  [
+    INTERNAL_ENTRY,
+    "it is the agboss CLI's, with no semver promise — import from the public entries instead (`@agboss/core`, `@agboss/core/testing`, …; `studioOf` is in `@agboss/core/testing`)",
+  ],
+  [
+    CHANNEL_TRANSPORT_ENTRY,
+    "it is for channel transport packages (`@agboss/slack`, …) and gives message references unmasked — read pauses with `app.listPauses`",
+  ],
+]);
 
 /** The message of the rule. */
 export type InternalImportMessageId = "internal";
 
-const isInternal = (specifier: unknown): specifier is string =>
-  typeof specifier === "string" &&
-  (specifier === INTERNAL_ENTRY || specifier.startsWith(`${INTERNAL_ENTRY}/`));
+/** Why a project does not import `specifier`; `undefined` for a module it may import. */
+const adviceOn = (specifier: unknown): string | undefined =>
+  typeof specifier === "string"
+    ? [...ADVICE].find(([entry]) => specifier === entry || specifier.startsWith(`${entry}/`))?.[1]
+    : undefined;
 
 /** The module a literal names: a string, or a template without placeholders. */
 function literalOf(node: TSESTree.Node | null | undefined): unknown {
@@ -61,18 +75,18 @@ export const noInternalImport: TSESLint.RuleModule<InternalImportMessageId> = {
   meta: {
     defaultOptions: [],
     type: "problem",
-    docs: { description: "No import of @agboss/core/internal: the public entries only" },
+    docs: {
+      description:
+        "No import of @agboss/core/internal or @agboss/core/channel-transport: the public entries only",
+    },
     messages: { internal: "`{{module}}` is not for projects: {{advice}}." },
     schema: [],
   },
   create(context) {
     const check = (node: TSESTree.Node, specifier: unknown): void => {
-      if (isInternal(specifier))
-        context.report({
-          node,
-          messageId: "internal",
-          data: { module: specifier, advice: ADVICE },
-        });
+      const advice = adviceOn(specifier);
+      if (advice !== undefined)
+        context.report({ node, messageId: "internal", data: { module: specifier, advice } });
     };
     return {
       ImportDeclaration: (node) => {
@@ -100,11 +114,12 @@ export const noInternalImport: TSESLint.RuleModule<InternalImportMessageId> = {
       Program: () => {
         for (const comment of context.sourceCode.getAllComments()) {
           const named = REFERENCE_TYPES.exec(comment.value)?.[1];
-          if (comment.type === AST_TOKEN_TYPES.Line && isInternal(named))
+          const advice = adviceOn(named);
+          if (comment.type === AST_TOKEN_TYPES.Line && advice !== undefined)
             context.report({
               loc: comment.loc,
               messageId: "internal",
-              data: { module: named, advice: ADVICE },
+              data: { module: named, advice },
             });
         }
       },

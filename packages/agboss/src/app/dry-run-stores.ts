@@ -9,7 +9,6 @@ import type {
   PinnedRun,
   NewSummary,
   NewThread,
-  NewTurn,
   StatusContext,
   Summary,
   ThreadStatusTransition,
@@ -91,9 +90,10 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
     await this.overlay.createThread({ workflow, tenantId, threadId, ownerId: owner?.owner });
   }
 
-  async append(turn: NewTurn, context?: StatusContext): Promise<Turn> {
+  async append(...call: Parameters<ExecutionRecordRepository["append"]>): Promise<Turn> {
+    const [turn] = call;
     await this.#claim(turn.workflow, turn.tenantId, turn.threadId);
-    return this.overlay.append(turn, context);
+    return this.overlay.append(...call);
   }
 
   async appendIfRunAbsent(

@@ -4,7 +4,8 @@ issue: 1843
 ---
 
 **An operator settles a call of unknown outcome** (#1843): `app.settleOutboundCall({ tenantId, id, outcome:
-"executed" | "not-executed", result?, actor, reason })` and `agboss executions settle-outbound <id>`. Nothing
+"executed" | "not-executed", result?, actor, reason })`, `agboss executions settle-outbound <id>` (with `--remote` too)
+and the control plane's `POST /outbound-calls/:id/settle` (`operate`; the operator is the token's). Nothing
 ends such a call on its own; now a person who looked it up in the other system does. One winner of a settlement,
 a reconciliation, a new attempt and another operator; the other system is never asked, nothing is sent, an ended
 run is not started again. The step that made the call goes on with `result`, or fails with
@@ -19,4 +20,5 @@ the whole application.
 **For a store of your own:** `OutboundCallRepository` has three new abstract methods,
 `findByTenantIdAndIdempotencyKey`, `settle` and `pendingSince`, and it names an actor now: it needs
 `bindActorKeyring` and `anonymiseActor`, or an actor's anonymisation is refused. The outbound-call and the erasure
-contracts test them. A SQLite file is brought to schema 112 when it is opened.
+contracts test them. A SQLite file is brought to schema 112 when it is
+opened (`agboss db status` shows the step `outbound-call-settlement`, stop-required), and no older build reads it then.

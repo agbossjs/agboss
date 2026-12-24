@@ -19,6 +19,7 @@ import type {
   PausesQuery,
   PauseReassignment,
   PauseTimeoutChangeResult,
+  PauseAssignment,
   ReassignPauseRequest,
   ResumeOptions,
   ResumeRequest,
@@ -44,13 +45,12 @@ export interface TenantScope {
 }
 
 /** What `--dry-run` of a pause change reports: the open pause as it is, and what the call would change. */
-export interface PauseDryRunResult {
+export interface PauseDryRunResult extends PauseAssignment {
   readonly dryRun: true;
   readonly pauseKey: string;
   readonly tenantId: string;
   readonly target: string;
   readonly channel?: string | undefined;
-  readonly assignees?: readonly string[] | undefined;
   readonly expiresAt?: Date | undefined;
   /** The request as given (the pause's id left out): what the call would change. */
   readonly wouldChange: Readonly<Record<string, unknown>>;
@@ -99,9 +99,18 @@ export interface OperatorSurface {
   getOutboundCalls(tree: ExecutionTreeQuery): Promise<readonly OutboundCallRecord[]>;
   getPendingOutboundCalls(query: PendingOutboundCallsQuery): Promise<OutboundCallPage>;
   settleOutboundCall(
-    request: SettleOutboundCallRequest & { readonly tenantId?: string },
+    request: Omit<SettleOutboundCallRequest, "actor"> & {
+      /** Who settles it; a remote control plane knows who by the token. */
+      readonly actor?: SettleOutboundCallRequest["actor"];
+      readonly tenantId?: string;
+    },
   ): Promise<OutboundCallRecord>;
   recordFeedback(request: ExecutionFeedbackRequest): Promise<boolean>;
   checkHealth(probe: "readiness" | "liveness"): Promise<HealthReport>;
+  /**
+   * The stores that stop the GC of ended trees' fence rows (#1689): each one an erasure reaches with no `holdsDataOf`, as
+   * `name (Class)`. Only the local surface knows them (`agboss doctor`).
+   */
+  readonly fenceGcBlockers?: (() => readonly string[]) | undefined;
   close(): Promise<void>;
 }

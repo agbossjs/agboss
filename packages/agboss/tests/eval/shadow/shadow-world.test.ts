@@ -56,6 +56,9 @@ import {
 import { DeskPayoutApprovalChannel, replyDesk } from "../../flow/fixtures/replies.fixture.js";
 import { JobBoardServer } from "../../tool-interceptors/components.fixture.js";
 import { PeerBillingAgent } from "../../config/fixtures/peers-app/peers.application.js";
+import { RagScope } from "../../../src/rag/index.js";
+import { inSearch, type RagSearchIdentity } from "../../../src/rag/search-identity.js";
+import type { KnowledgeRetrieval } from "../../../src/rag/types.js";
 import { countingHttp, type Counted } from "./world.js";
 
 const side = (end: ShadowEnd, extra: Partial<ShadowSide> = {}): ShadowSide => ({
@@ -226,6 +229,11 @@ const instanceOf = (
 ): Record<string, (...args: unknown[]) => unknown> =>
   Object.create(cls.prototype as object) as Record<string, (...args: unknown[]) => unknown>;
 
+/** The search production made: what its kept passages answer. */
+const SEARCH: RagSearchIdentity = { topK: 1, scope: RagScope.Shared };
+const asRetrieval = (given: unknown): Promise<KnowledgeRetrieval> =>
+  given as Promise<KnowledgeRetrieval>;
+
 const scopeOf = (calls: readonly ShadowCall[]) => {
   const tripwire = new ShadowTripwire();
   return { cassette: new ShadowCassette(calls, tripwire), tripwire };
@@ -276,10 +284,13 @@ describe("the frozen boundaries", () => {
         hasInput: false,
         answer: { kind: "returns", value: { ticket: "T" } },
       },
-      kept(ShadowBoundary.Rag, "shadow-handbook-rag", "q", {
-        kind: "returns",
-        value: { results: [] },
-      }),
+      {
+        ...kept(ShadowBoundary.Rag, "shadow-handbook-rag", "q", {
+          kind: "returns",
+          value: { results: [] },
+        }),
+        options: SEARCH,
+      },
       kept(
         ShadowBoundary.Mcp,
         "board__lookup",
@@ -298,7 +309,9 @@ describe("the frozen boundaries", () => {
       await expect(audit.execute?.({ message: { text: "anything" } })).resolves.toEqual({
         ticket: "T",
       });
-      await expect(handbook.retrieve?.("q")).resolves.toEqual({ results: [] });
+      await expect(inSearch(SEARCH, () => asRetrieval(handbook.retrieve?.("q")))).resolves.toEqual({
+        results: [],
+      });
       await expect(board.call?.("lookup", { company: "x" })).resolves.toEqual({ name: "X" });
       await expect(lookup.execute?.({ orderId: "0" })).rejects.toThrow(ShadowBoundaryError);
     });
@@ -307,6 +320,57 @@ describe("the frozen boundaries", () => {
       name: "shadow-lookup-tool",
     });
     expect(scope.cassette.served).toBe(6);
+  });
+
+  it("give a kept search to both arms of a hybrid knowledge base, and none to a search that says nothing", async () => {
+    const handbook = instanceOf(ShadowHandbookRag);
+    Object.defineProperty(handbook, "retrieveArms", { value: () => "live", configurable: true });
+    freezeBoundaries(handbook);
+    const value = { results: [{ text: "kept", source: "handbook.md" }] };
+    const scope = scopeOf([
+      {
+        ...kept(ShadowBoundary.Rag, "shadow-handbook-rag", "q", { kind: "returns", value }),
+        options: SEARCH,
+      },
+    ]);
+
+    await inShadowScope(scope, async () => {
+      await expect(
+        inSearch(SEARCH, () => asRetrieval(handbook.retrieveArms?.("q"))),
+      ).resolves.toEqual({ lexical: value, dense: value });
+      await expect(handbook.retrieveArms?.("q")).rejects.toThrow(ShadowBoundaryError);
+    });
+    expect(scope.tripwire.first).toEqual({
+      boundary: ShadowBoundary.Rag,
+      name: "shadow-handbook-rag",
+    });
+  });
+
+  it("answer an A2A call in the conversation it was made in only", async () => {
+    const billing = instanceOf(PeerBillingAgent);
+    freezeBoundaries(billing);
+    const inContext = (operation: string, input: unknown): ShadowCall => ({
+      ...kept(ShadowBoundary.A2A, `peer-billing.${operation}`, input, {
+        kind: "returns",
+        value: operation,
+      }),
+      options: { contextId: "c-1" },
+    });
+    const scope = scopeOf([
+      inContext("execute", { q: 1 }),
+      inContext("send", { text: "hi" }),
+      inContext("reply", { taskId: "t-1", answer: "yes" }),
+    ]);
+
+    await inShadowScope(scope, async () => {
+      const named = { contextId: "c-1", key: "another-key" };
+      await expect(billing.execute?.({ q: 1 }, { contextId: "c-2" })).rejects.toThrow();
+      await expect(billing.send?.({ text: "hi" })).rejects.toThrow();
+      await expect(billing.reply?.("t-1", "yes", { contextId: "c-2" })).rejects.toThrow();
+      await expect(billing.execute?.({ q: 1 }, named)).resolves.toBe("execute");
+      await expect(billing.send?.({ text: "hi" }, named)).resolves.toBe("send");
+      await expect(billing.reply?.("t-1", "yes", named)).resolves.toBe("reply");
+    });
   });
 
   it("refuse every call outside a replay, and never let an A2A agent or a knowledge base's writes out", async () => {

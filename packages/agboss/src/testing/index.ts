@@ -16,13 +16,14 @@ import "./vitest-types.js";
 export { testWith, ChannelSimulator, type WorkflowFixtures } from "./test-with.js";
 export { TestModelProvider, TestDecisionsModelProvider } from "./test-model-provider.js";
 export type { TestWithOptions } from "./environment.js";
+export type { SimulatedAnswerOptions } from "./channel-simulator-acts.js";
 export type { TestWithSeams } from "./test-with-seams.js";
 export type { TestInstanceOptions } from "./instances.js";
 export type { TestApp } from "./test-app.js";
 export type { A2AServerFixture, A2ATestServer } from "./a2a-server.js";
 export type { McpServerFixture, McpServerFixtureOptions, McpTestServer } from "./mcp-server.js";
 export type { A2AStub, BoundaryStub, RagStub } from "./boundary-stubs.js";
-export type { RouterSlice, ToolSlice, ToolClassOf, TestRunOptions } from "./slices.js";
+export type { ActionSlice, RouterSlice, ToolSlice, ToolClassOf, TestRunOptions } from "./slices.js";
 export type * from "./agent-types.js";
 export {
   replyWith,
@@ -137,7 +138,6 @@ export {
   type TestModuleOptions,
 } from "./test-module.js";
 export * from "./test-agent.js";
-export type { ActionSlice } from "./slices.js";
 export {
   testUnit,
   type FailClosed,

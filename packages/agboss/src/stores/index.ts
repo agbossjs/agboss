@@ -27,6 +27,9 @@ export { SchemaSetup } from "./schema-setup.js";
 // the one paging shape of every listing (#1324e)
 export type { Page, PageQuery } from "../app/page.js";
 
+// the scope a kept search names (`RagCallRecord.search`, #1477): a store reads it back in an execution's row
+export { RagScope } from "../rag/types.js";
+
 // the key of one protected write and the fence of the lease it runs under (#1317): made by
 // `Idempotency` for an application, by `effectKeyOf` in a store's own tests and tools
 export {
@@ -251,8 +254,16 @@ export {
   erasedByMap,
   erasedOnSqlite,
   erasingOn,
+  probingOn,
   type ScopeKeys,
 } from "../infrastructure/sqlite/sqlite-erase-by-map.js";
+// what the GC of ended trees' fence rows asks every store (#1689)
+export type {
+  HoldsDataOfEach,
+  ProbedTree,
+  TreeDataProbe,
+} from "../infrastructure/tree-data-probe.js";
+export type { IsSweepOver } from "../infrastructure/expiry.js";
 export {
   ActorKeyMismatchError,
   ActorKeyMissingError,

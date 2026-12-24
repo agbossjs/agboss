@@ -55,6 +55,7 @@ export const ATOMIC_TEST_OF: Readonly<Record<ComponentKind, AtomicTest>> = {
   [ComponentKind.ObjectStorage]: AtomicTest.Declarative,
   [ComponentKind.Mesh]: AtomicTest.Declarative,
   [ComponentKind.HttpAuthenticator]: AtomicTest.Unit,
+  [ComponentKind.ControlPlaneAuthenticator]: AtomicTest.Unit,
   [ComponentKind.Observer]: AtomicTest.Service,
   [ComponentKind.HealthCheck]: AtomicTest.Unit,
   [ComponentKind.McpServer]: AtomicTest.Application,
