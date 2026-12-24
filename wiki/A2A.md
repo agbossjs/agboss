@@ -441,7 +441,9 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   (`OutboundCallError.Unreconciled`, `earlier-attempt.unknown`). No connection is proved only over the
   platform's own `fetch`, whose requests are watched, so a redirect or a resend inside it cannot hide one
   that was sent. What a custom `fetcher` throws is unknown, `ECONNREFUSED` too, unless it throws
-  `new A2AError.Unavailable({ sent: false })`: it says so only when it sent nothing. A caller the agent refuses
+  `new A2AError.Unavailable({ sent: false })`: it says so only when it sent nothing, and never passes on such an error of another client it calls inside.
+  An application that replaces the global `fetch` must not send a call through something else first (a
+  relay, then directly): its last try would speak for both. A caller the agent refuses
   (`A2AError.CallerRejected`) fails the call at once, its intent `Pending` too: an AGBoss agent is
   sent the same `messageId` by the step's next attempt, a foreign one nothing. Two calls of one step with different
   messages need their own `call.key` (`[a2a.repeated-call]`; 1–40 of `[A-Za-z0-9._-]`). A step of no
