@@ -125,8 +125,8 @@ describe("#899: a step that fails after it spent", () => {
 
       expect(stores.ledgerUsd()).toBe(2);
       expect(result.spend).toMatchObject(spend);
-      expect(result.record.toolCalls).toHaveLength(toolCalls);
-      expect(agentStepOf(result.record.steps)).toEqual([
+      expect(result.record?.toolCalls).toHaveLength(toolCalls);
+      expect(agentStepOf(result.record?.steps ?? [])).toEqual([
         expect.objectContaining({ spend: expect.objectContaining(spend) as unknown }),
       ]);
       expect(stores.record().spend).toMatchObject(spend);

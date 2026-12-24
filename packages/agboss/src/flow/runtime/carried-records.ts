@@ -7,6 +7,7 @@ import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
 import type { ActionCallRecord } from "./action-calls.js";
 import type { A2ACallRecord } from "./a2a-calls.js";
+import { CarriedByScope, currentScope, isObject, type CarryScope } from "./carried-scope.js";
 
 /**
  * What a failed visit carries to where its failure is recorded (#395 S6), the way a failure carries
@@ -16,7 +17,8 @@ import type { A2ACallRecord } from "./a2a-calls.js";
  * the visit's own step record, read by the child execution it ends.
  *
  * Kept beside the error object, never on it: a failure is a public class, its records are not its
- * fields; in this process only, like the error itself.
+ * fields; in this process only, like the error itself. And by the step, then the execution, they are of
+ * (`carried-scope.ts`): an error object two executions throw carries nothing from one to the other.
  */
 export interface CarriedRecords {
   readonly toolCalls: readonly ToolCallRecord[];
@@ -40,21 +42,30 @@ const NOTHING: CarriedRecords = {
   steps: [],
 };
 
-const carried = new WeakMap<object, CarriedRecords>();
+const carried = new CarriedByScope<CarriedRecords>();
 
-const isObject = (value: unknown): value is object =>
-  (typeof value === "object" || typeof value === "function") && value !== null;
-
-/** What a failure carries; nothing for one that carries nothing. */
-export const carriedRecordsOf = (error: unknown): CarriedRecords =>
-  (isObject(error) ? carried.get(error) : undefined) ?? NOTHING;
+/** What a failure carries in a scope, the running step's unless told; nothing for one that carries nothing. */
+export const carriedRecordsOf = (
+  error: unknown,
+  scope: CarryScope = currentScope(),
+): CarriedRecords => carried.get(error, scope) ?? NOTHING;
 
 /** What a failure carries, taken off it: the child execution it ends keeps them, no parent again. */
-export function takeCarriedRecords(error: unknown): CarriedRecords {
-  const records = carriedRecordsOf(error);
-  if (isObject(error)) carried.delete(error);
-  return records;
-}
+export const takeCarriedRecords = (
+  error: unknown,
+  scope: CarryScope = currentScope(),
+): CarriedRecords => carried.take(error, scope) ?? NOTHING;
+
+/** Several failures' records as one's, in their order. */
+export const mergedRecordsOf = (all: readonly CarriedRecords[]): CarriedRecords => ({
+  toolCalls: all.flatMap(({ toolCalls }) => toolCalls),
+  retrievals: all.flatMap(({ retrievals }) => retrievals),
+  actionCalls: all.flatMap(({ actionCalls }) => actionCalls),
+  a2aCalls: all.flatMap(({ a2aCalls }) => a2aCalls),
+  judgeVerdicts: all.flatMap(({ judgeVerdicts }) => judgeVerdicts),
+  guardrailDecisions: all.flatMap(({ guardrailDecisions }) => guardrailDecisions),
+  steps: all.flatMap(({ steps }) => steps),
+});
 
 /** Where records join what a failure carries: after it (later records), or before it (earlier ones). */
 export enum CarriedOrder {
@@ -71,12 +82,13 @@ export function carryRecords(
   error: unknown,
   records: Partial<CarriedRecords>,
   order: CarriedOrder = CarriedOrder.After,
+  scope: CarryScope = currentScope(),
 ): void {
   if (!isObject(error)) return;
-  const known = carriedRecordsOf(error);
+  const known = carriedRecordsOf(error, scope);
   const joined = <TItem>(had: readonly TItem[], added: readonly TItem[] | undefined): TItem[] =>
     order === CarriedOrder.After ? [...had, ...(added ?? [])] : [...(added ?? []), ...had];
-  carried.set(error, {
+  carried.set(error, scope, {
     toolCalls: joined(known.toolCalls, records.toolCalls),
     retrievals: joined(known.retrievals, records.retrievals),
     actionCalls: joined(known.actionCalls, records.actionCalls),

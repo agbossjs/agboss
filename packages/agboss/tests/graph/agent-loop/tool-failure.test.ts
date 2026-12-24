@@ -5,7 +5,7 @@ import { RecordedError } from "../../../src/core/error-record.js";
 import { LedgerState } from "../../../src/finops/ledger-mark.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import { unrecordedSpendOf } from "../../../src/flow/runtime/carried-spend.js";
-import type { ToolTask } from "../../../src/graph/agent-loop/state.js";
+import type { StoredToolCall, ToolTask } from "../../../src/graph/agent-loop/state.js";
 import { failedTaskOf } from "../../../src/graph/agent-loop/tool-failure.js";
 import { storedFailureOf } from "../../../src/graph/agent-loop/tool-stops.js";
 import { usd } from "../../../src/units/index.js";
@@ -43,14 +43,21 @@ const TASK = {
 } as unknown as ToolTask;
 const newCall = (parts: object = {}) => ({
   usage: [],
-  untallied: [],
   searches: [],
   signal: undefined,
   ...parts,
 });
 
+/** The update as plain values: a task never overwrites a channel. */
+const storedBy = (...args: Parameters<typeof failedTaskOf>) =>
+  failedTaskOf(...args) as {
+    readonly usage?: readonly UsageRecord[];
+    readonly results?: Readonly<Record<string, StoredToolCall>>;
+    readonly callRecords?: unknown;
+  };
+
 describe("#899: a tool call whose failure fails the step", () => {
-  it("is stored with its spend, tallied once: the tool's, its masking's, the failure's own", () => {
+  it("is stored with its spend, tallied once: the tool's and the failure's own, nothing left on the error", () => {
     const { written, deps } = meter();
     const error = new StepError.FileMaskingFailed({
       agent: "a",
@@ -58,27 +65,22 @@ describe("#899: a tool call whose failure fails the step", () => {
       usage: [...LOOP, call("files:redactor")],
     });
 
-    const update = failedTaskOf(
-      deps,
-      TASK,
-      error,
-      newCall({ usage: [call("tool:fetch-tool")], untallied: [call("pii:mail")] }),
-    );
+    const update = storedBy(deps, TASK, error, newCall({ usage: [call("tool:fetch-tool")] }));
 
     expect(update.usage?.map(({ caller }) => caller)).toEqual([
       "tool:fetch-tool",
-      "pii:mail",
       "files:redactor",
     ]);
-    expect(written).toEqual(["pii:mail", "files:redactor"]);
-    expect(error.usage.map(({ caller }) => caller)).toEqual(["agent:a", "files:redactor"]);
+    expect(written).toEqual(["files:redactor"]);
+    // the collect node, which throws it, gives it the whole loop's: these are in the loop's state now
+    expect(unrecordedSpendOf(error)).toEqual([]);
     expect(update.results?.["c1"]?.failure).toMatchObject({ code: "step.file-masking-failed" });
     expect(update.callRecords).toBeUndefined();
     expect(storedFailureOf("run-1", "c1", update.results?.["c1"]?.failure as never)).toBe(error);
   });
 
   it("is rebuilt from its record after a restart, when no process holds the error", () => {
-    const update = failedTaskOf(meter().deps, TASK, new Error("the scanner is down"), newCall());
+    const update = storedBy(meter().deps, TASK, new Error("the scanner is down"), newCall());
     const failure = update.results?.["c1"]?.failure;
     if (failure === undefined) throw new Error("nothing was stored");
 
@@ -91,7 +93,7 @@ describe("#899: a tool call whose failure fails the step", () => {
   it("keeps the call's record and its searches", () => {
     const record = { step: { nodeId: "a" } };
     const searches = [{ rag: "docs" }];
-    const update = failedTaskOf(
+    const update = storedBy(
       meter().deps,
       TASK,
       new Error("down"),

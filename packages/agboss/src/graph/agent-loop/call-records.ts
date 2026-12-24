@@ -9,6 +9,11 @@ import { ToolCallStatus, type ToolCallRecord } from "../../flow/runtime/tool-cal
 import { toolRecordOf } from "../../flow/runtime/tool-keys.js";
 import { ToolTimeoutError, type AnyTool, type ToolOutput } from "../../tools/index.js";
 import type { InvalidToolCallRequest } from "./deps.js";
+import type { CallReminders } from "./call-reminders.js";
+import type { StoredToolFiles } from "./state.js";
+import type { ClosedResult } from "./tool-pii.js";
+import type { GuardrailDecisionRecord } from "../../flow/runtime/step-records.js";
+import type { PiiTokenMap } from "../../pii/tokens.js";
 import { ToolCallStopKind, type ToolCallStop } from "./tool-stops.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
 
@@ -48,6 +53,27 @@ export function callStepOf(
     };
   const step = frame.step.callId === callId ? frame.step : toolCallFrameOf(frame, callId).step;
   return { ...stepRecordOf(step), ...progress, component };
+}
+
+/**
+ * A guarded call: its result for the model, how its interceptors ended it (#384) and what the tool
+ * gave — none when it was refused, answered by an interceptor or stopped — and its step (#395).
+ */
+export interface GuardedCall {
+  /** The files of the result its model reads, and the transcriptions made for them (#899). */
+  readonly files?: StoredToolFiles;
+  readonly transcripts?: Readonly<Record<string, string>>;
+  /** The tokens its files' masked transcriptions introduced, and the guardrails' decisions on them. */
+  readonly tokens?: PiiTokenMap;
+  readonly decisions?: readonly GuardrailDecisionRecord[];
+  readonly closed: ClosedResult;
+  readonly step: StepRecord;
+  readonly output?: ToolOutput<unknown>;
+  /** An interceptor's `reply` message: the tool never ran. */
+  readonly replied?: string;
+  readonly stop?: ToolCallStop;
+  /** Its trusted guides and its data's frame (#1527); none for a stopped call (the step fails). */
+  readonly reminders?: CallReminders;
 }
 
 const timesOf = (times: CallTimes): Pick<ToolCallRecord, "startedAt" | "endedAt"> => ({

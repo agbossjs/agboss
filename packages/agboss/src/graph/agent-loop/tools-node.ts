@@ -3,15 +3,12 @@ import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { recordReportedCost, type UsageRecord } from "../../finops/usage.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
 import type { AnyTool, ToolInvocationContext, ToolOutput } from "../../tools/index.js";
-import { readingAgent, type ClosedResult } from "./tool-pii.js";
+import { readingAgent } from "./tool-pii.js";
 import { toolNamed, type AgentLoopDeps } from "./deps.js";
 import { reportCallEnd } from "./call-end-events.js";
-import { callStepOf, endedCallRecordOf, type CallTimes } from "./call-records.js";
+import { callStepOf, endedCallRecordOf, type CallTimes, type GuardedCall } from "./call-records.js";
 import { withFiles } from "../../files/tool-files.js";
-import type { GuardrailDecisionRecord } from "../../flow/runtime/step-records.js";
-import type { PiiTokenMap } from "../../pii/tokens.js";
 import { toolRecordOf } from "../../flow/runtime/tool-keys.js";
-import type { StepRecord } from "../../flow/context/execution-context.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
 import type { RagCallBody } from "../../flow/runtime/rag-calls.js";
 import { callSearchesOf } from "./call-searches.js";
@@ -19,36 +16,14 @@ import { afterCall, interceptorsOf } from "./tool-interception.js";
 import { keepStopCause, type ToolCallStop } from "./tool-stops.js";
 import { storedCallOf } from "./stored-call.js";
 import type { CallSoFar } from "./tool-failure.js";
-import type { CallReminders } from "./call-reminders.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { toolMeshCallOf, type ToolMeshCall } from "./mesh-call.js";
-import type { AgentLoopUpdate, StoredToolFiles, ToolTask } from "./state.js";
+import type { AgentLoopUpdate, ToolTask } from "./state.js";
 import { inLoopFrame, inToolCallFrame } from "../../flow/context/frame.js";
 import { extractRunContext, throwIfCancelled } from "../../core/run-context.js";
 import { callSignalOf } from "./call-signal.js";
 import { reportNodeEvent } from "../../flow/observers/execution-event.js";
 import { agentStreamOf } from "../../run/stream/agent-stream.js";
-
-/**
- * A guarded call: its result for the model, how its interceptors ended it (#384) and what the tool
- * gave — none when it was refused, answered by an interceptor or stopped — and its step (#395).
- */
-interface GuardedCall {
-  /** The files of the result its model reads, and the transcriptions made for them (#899). */
-  readonly files?: StoredToolFiles;
-  readonly transcripts?: Readonly<Record<string, string>>;
-  /** The tokens its files' masked transcriptions introduced, and the guardrails' decisions on them. */
-  readonly tokens?: PiiTokenMap;
-  readonly decisions?: readonly GuardrailDecisionRecord[];
-  readonly closed: ClosedResult;
-  readonly step: StepRecord;
-  readonly output?: ToolOutput<unknown>;
-  /** An interceptor's `reply` message: the tool never ran. */
-  readonly replied?: string;
-  readonly stop?: ToolCallStop;
-  /** Its trusted guides and its data's frame (#1527); none for a stopped call (the step fails). */
-  readonly reminders?: CallReminders;
-}
 
 /** What the model would read of a stopped call: the loop fails the step before it reads it. */
 const stoppedContent = (stop: ToolCallStop): string =>
@@ -144,7 +119,7 @@ export function makeToolNode(
 ): (task: ToolTask, config?: RunnableConfig) => Promise<AgentLoopUpdate> {
   const run = runTask(deps);
   return (task, config) => {
-    const soFar: CallSoFar = { usage: [], untallied: [], searches: [] };
+    const soFar: CallSoFar = { usage: [], searches: [] };
     const call = () =>
       run(task, soFar, config).catch(async (error: unknown) => {
         const { failedTaskOf } = await lazyLoad(import("./tool-failure.js"));
@@ -198,11 +173,9 @@ function runTask(
         ),
       call.signal,
     ).finally(call.release);
-    soFar.untallied = guarded.closed.usage;
     soFar.record = () =>
       recordOf(tool, task, guarded, { startedAt, endedAt: runCtx.clock.now() }, mesh);
     const ended = await withFiles(deps, tool, task, guarded);
-    soFar.untallied = [];
     const { closed } = ended;
     const record = recordOf(tool, task, ended, { startedAt, endedAt: runCtx.clock.now() }, mesh);
     await reportCallEnd(deps, { tool, task, event }, closed);

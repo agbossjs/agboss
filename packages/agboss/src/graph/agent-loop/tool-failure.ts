@@ -4,12 +4,7 @@ import { isPause } from "../../app/lease-stopped.js";
 import { errorRecordOf } from "../../core/error-record.js";
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
 import type { UsageRecord } from "../../finops/usage.js";
-import {
-  carrySpend,
-  replaceSpend,
-  spendNotIn,
-  unrecordedSpendOf,
-} from "../../flow/runtime/carried-spend.js";
+import { carrySpend, spendNotIn, takeSpend } from "../../flow/runtime/carried-spend.js";
 import type { RagCallBody } from "../../flow/runtime/rag-calls.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
@@ -26,10 +21,11 @@ import { keepStopCause } from "./tool-stops.js";
 
 /** What a call did before it failed. */
 export interface CallSoFar {
-  /** The spend it reported, tallied. */
+  /**
+   * The spend its tool reported, tallied. What the reading of its result spent — the masking, the files — is
+   * not in it: the failed read bills that itself, to the step (`billedOnFailure`), once.
+   */
   readonly usage: UsageRecord[];
-  /** Spend of its result's masking, not tallied yet. */
-  untallied: readonly UsageRecord[];
   /** Its record, once its tool ended. */
   record?: () => ToolCallRecord;
   searches: readonly RagCallBody[];
@@ -54,7 +50,7 @@ export function failedTaskOf(
 ): AgentLoopUpdate {
   if (isGraphInterrupt(error)) throw error;
   const loop = task.budget?.loop ?? [];
-  const own = [...call.usage, ...deps.budgets.tally(call.untallied)];
+  const own = call.usage;
   if (!isStepFailure(error, call.signal)) {
     carrySpend(error, [...loop, ...own]);
     throw error;
@@ -62,10 +58,9 @@ export function failedTaskOf(
   keepStopCause(task.runId, task.callId, error);
   const { callId, tool } = task;
   const { searches } = call;
-  // the state's from now on, so a restart before the collect node keeps it; the error gets the tallied records
-  const carried = unrecordedSpendOf(error);
-  const ofError = deps.budgets.tally(spendNotIn(carried, loop));
-  if (carried.length > 0) replaceSpend(error, [...loop, ...ofError]);
+  // the state's from now on, so a restart before the collect node keeps it; the error carries none of it: the
+  // collect node, which throws it, gives it the whole loop's
+  const ofError = deps.budgets.tally(spendNotIn(takeSpend(error), [...loop, ...own]));
   const stored = { callId, tool, content: "", failure: errorRecordOf(error) };
   return {
     results: { [callId]: { ...stored, ...(searches.length === 0 ? {} : { searches }) } },

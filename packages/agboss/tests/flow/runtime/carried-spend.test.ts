@@ -3,12 +3,19 @@ import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { LedgerState } from "../../../src/finops/ledger-mark.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
-import { carriedRecordsOf, carryRecords } from "../../../src/flow/runtime/carried-records.js";
+import {
+  CarriedOrder,
+  carriedRecordsOf,
+  carryRecords,
+} from "../../../src/flow/runtime/carried-records.js";
+import { executionScopeOf } from "../../../src/flow/runtime/carried-scope.js";
 import {
   carrySpend,
+  handSpendUp,
   markCarriedRecorded,
   replaceSpend,
   spendNotIn,
+  takeSpend,
   unrecordedSpendOf,
 } from "../../../src/flow/runtime/carried-spend.js";
 import { BudgetScope } from "../../../src/index.js";
@@ -120,5 +127,52 @@ describe("#899: the spend a failure carries", () => {
     expect(unrecordedSpendOf(plain)).toEqual(whole);
     replaceSpend("down", whole);
     expect(unrecordedSpendOf("down")).toEqual([]);
+  });
+
+  it("is of one scope: another step or execution reads none of it, and takes none of it off", () => {
+    const [a, b] = [executionScopeOf("a"), executionScopeOf("b")];
+    const error = new Error("down");
+    carrySpend(error, [call(1)], a);
+    carryRecords(error, { toolCalls: [{} as never] }, CarriedOrder.After, a);
+
+    expect(unrecordedSpendOf(error, b)).toEqual([]);
+    expect(carriedRecordsOf(error, b).toolCalls).toEqual([]);
+    markCarriedRecorded(error, b);
+    expect(unrecordedSpendOf(error, a)).toHaveLength(1);
+    expect(carriedRecordsOf(error, a).toolCalls).toHaveLength(1);
+  });
+
+  it("counts an error's own usage for the first execution that meets it, and shows no other's", () => {
+    const [a, b] = [executionScopeOf("a"), executionScopeOf("b")];
+    const [own, earlier, other] = [call(1), call(2), call(3)];
+    const error = paid([own]);
+    carrySpend(error, [earlier], a);
+    expect(error.usage).toEqual([earlier, own]);
+
+    carrySpend(error, [other], b);
+    expect(unrecordedSpendOf(error, b)).toEqual([other]);
+    expect(error.usage).toEqual([own]);
+    expect(unrecordedSpendOf(error, a)).toEqual([earlier, own]);
+  });
+
+  it("goes up from a child to its parent with an error both throw", () => {
+    const [child, parent] = [executionScopeOf("child"), executionScopeOf("parent")];
+    const own = call(1);
+    const error = budget([own]);
+    const usage = [call(2), ...takeSpend(error, child)];
+    handSpendUp(error, usage, child, parent);
+
+    expect(unrecordedSpendOf(error, parent)).toEqual(usage);
+    expect(error.usage).toEqual(usage);
+    expect(unrecordedSpendOf(error, child)).toEqual([]);
+  });
+
+  it("is carried by a frozen error too, which keeps the usage it shows", () => {
+    const own = call(1);
+    const error = Object.freeze(paid([own]));
+    const earlier = call(2);
+    carrySpend(error, [earlier]);
+    expect(error.usage).toEqual([own]);
+    expect(unrecordedSpendOf(error)).toEqual([earlier, own]);
   });
 });

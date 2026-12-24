@@ -11,6 +11,7 @@ import { recordsOf, type GraphNode, type NodeOutcome, type NodeRunner } from "..
 import type { ExecutionStateType, ExecutionStateUpdate } from "../state.js";
 import { inTreeSlot, startedVersionOf } from "../step-frame.js";
 import type { VisitDeps } from "../visit.js";
+import { stepScopeOf } from "../carried-scope.js";
 import { markCarriedRecorded, unrecordedSpendOf } from "../carried-spend.js";
 import { recordBranchLostPasses } from "../lost-pass-records.js";
 import {
@@ -133,12 +134,11 @@ function answeredEnd(
 async function ran(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
   const { node, ticket, deps, live } = run;
   const { nodeId } = ticket;
-  const bounded = withQuorumDeadline(
+  const view = withQuorumDeadline(
     branchStateOf(run.state, run.owner.launch, ticket, live.spent),
     live.quorum === undefined ? undefined : run.owner.ticket.deadlineAt,
     live.quorum?.queued.excluded() ?? 0,
   );
-  const view = bounded;
   const { config, frame, signal, budgetStop } = branchFrameOf(run, view);
   run.visited = visitTimerOf(config, run.state.runId, { frame, node, state: view });
   run.budgetStop = budgetStop;
@@ -173,7 +173,9 @@ async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
   passThroughRefused(run.live, error);
   const { live, ticket } = run;
   // the spend the error carries is the original one's (an aborted loop's calls so far)
-  const usage = [...unrecordedSpendOf(error), ...run.answered, ...run.services];
+  const site = run.visited?.();
+  const scope = stepScopeOf(site?.frame);
+  const usage = [...unrecordedSpendOf(error, scope), ...run.answered, ...run.services];
   live.spent.push(...usage);
   const failure = failureOfBranch(run.budgetStop, error);
   const status = failedStatusOf({ live, ticket, isQuorum: live.quorum !== undefined }, failure);
@@ -185,9 +187,9 @@ async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
     await abortLaunch(run);
   }
   leaveQuorum(live, ticket);
-  const update = { ...branchVisitOf(run), usage, ...failedVisitOf(run.visited?.(), error, usage) };
+  const update = { ...branchVisitOf(run), usage, ...failedVisitOf(site, error, usage) };
   // the join may fail with this same error: what it carried is the update's now
-  markCarriedRecorded(error);
+  markCarriedRecorded(error, scope);
   // a cancelled branch failed at nothing of its own: its launch was aborted (#644) — no error kept
   const own = status === BranchStatus.Cancelled ? {} : { error: errorRecordOf(failure) };
   return { status, read: [], ...own, update };

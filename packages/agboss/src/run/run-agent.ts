@@ -156,7 +156,7 @@ async function runOnce<TName extends string>(
     const piiKey = deps.pii?.isInstanceKey === true ? newPiiKey() : null;
     const startedAt = startedAtOf(deps);
     const initial = { start, startInput: input, contexts, piiKey, startedAt, ...kept };
-    const state = await drainRun(await graph.stream(initial, config), record, read.usage);
+    const state = await drainRun(await graph.stream(initial, config), record, read.usage, runId);
     const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);

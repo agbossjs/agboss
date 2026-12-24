@@ -3,7 +3,8 @@ import { isPause } from "../../app/lease-stopped.js";
 import { ExecutionCancelledError } from "../../core/errors.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
-import { unrecordedSpendOf } from "./carried-spend.js";
+import { executionScopeOf } from "./carried-scope.js";
+import { takeSpend } from "./carried-spend.js";
 import type { ChildParent } from "./child-failure.js";
 import type { ChildIdentityRecord } from "./child-records.js";
 import { undrained } from "./drained.js";
@@ -68,6 +69,7 @@ export async function assertNotParked(
   if (pause === undefined) return;
   await markFailedBefore(parent, identity);
   // the spend an interrupted step's error carries is lost with that error: in the ledger first
-  if (pause !== error) await parent.undo.budgets?.record(unrecordedSpendOf(error));
+  if (pause !== error)
+    await parent.undo.budgets?.record(takeSpend(error, executionScopeOf(identity.executionId)));
   throw pause;
 }

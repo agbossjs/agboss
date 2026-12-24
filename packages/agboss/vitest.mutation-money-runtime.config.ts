@@ -19,6 +19,9 @@ export default defineConfig({
       "tests/flow/runtime/carried-spend.test.ts",
       "tests/graph/agent-loop/tool-failure.test.ts",
       "tests/files/failed-step-spend.test.ts",
+      "tests/files/masked-tool-spend.test.ts",
+      "tests/flow/runtime/shared-error.test.ts",
+      "tests/app/history-end.test.ts",
       // #1689: a heavy field is a summary in what an observer keeps, whole in the run
       "tests/dto/observability-summary.test.ts",
       "tests/dto/observability-summary-corners.test.ts",

@@ -1,4 +1,5 @@
 import { undrained } from "../flow/runtime/drained.js";
+import { executionScopeOf } from "../flow/runtime/carried-scope.js";
 import { unrecordedSpendOf } from "../flow/runtime/carried-spend.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { type Usd } from "../units/index.js";
@@ -140,11 +141,12 @@ export function drainRun(
   record: (records: readonly UsageRecord[]) => Promise<void>,
   // Stryker disable next-line ArrayDeclaration: a default of one string reads as the key of a record with no field at all, which no usage record is
   alreadyRecorded: readonly UsageRecord[] = [],
+  executionId = "",
 ): Promise<ExecutionStateType> {
   return drainRecordingUsage(statesOnly(states), record, alreadyRecorded).catch(
     async (error: unknown) => {
       // also awaits the spend tallied before the failure: in the ledger before the failure is
-      await record(unrecordedSpendOf(error));
+      await record(unrecordedSpendOf(undrained(error), executionScopeOf(executionId)));
       throw error;
     },
   );

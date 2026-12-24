@@ -46,7 +46,8 @@ const lostPassAndRunSpend = () => [
   "src/flow/runtime/lost-pass-records.ts",
   "src/flow/runtime/node-runner.ts",
   // what a failed step spent, carried by its error until one state holds it, once (#899)
-  "src/flow/runtime/carried-spend.ts",
+  "src/flow/runtime/{carried-scope,carried-spend}.ts",
+  "src/app/history-end.ts",
   "src/graph/agent-loop/tool-failure.ts",
   "src/run/execute.ts",
   // the failure a run had before an `Immediate` pause aborted it: what it ends with (#1700)
