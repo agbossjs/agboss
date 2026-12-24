@@ -5,7 +5,6 @@ import type { StatusLog } from "./status-log.js";
 import { recordTransitionOf, type StatusContext } from "./status-transition.js";
 import { storedTextOf, toTurn } from "./schema.js";
 import { checkedThread } from "./threads.js";
-import { inWriteTransaction } from "./write-transaction.js";
 import type {
   ErasedWriteGuard,
   ExpectedThread,
@@ -16,6 +15,7 @@ import type {
   TurnTree,
 } from "./types.js";
 import type { TurnStatus } from "./types.js";
+import { inWriteTransaction } from "./write-transaction.js";
 
 /** The current time (the application's clock, given by the caller). */
 type Now = () => Date;

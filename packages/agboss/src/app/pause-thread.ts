@@ -1,8 +1,10 @@
+import { checkedInterruptMode } from "./interrupt-mode.js";
 import { accessOf, operatorCallerOf } from "./operator-caller.js";
+import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { isAtBusinessPause } from "./answered-wake.js";
@@ -34,22 +36,34 @@ export async function pauseThread(
   options: PauseExecutionOptions,
 ): Promise<PauseOutput> {
   const { live, leases } = parts;
-  const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
-  const caller = await parts.admit({ operation: ExecutionOperation.Pause, ...thread }, async () => {
-    const rule = keyTextRuleOf(threadId);
-    if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
-    const operator = operatorCallerOf("PauseExecutionOptions", thread.tenantId, options); // #589, #1624
-    await parts.known(accessOf(thread, operator));
-    return operator;
-  });
-  const mode = options.mode ?? InterruptMode.AfterStep;
+  const thread = { tenantId: namedTenantId(options.tenantId), threadId };
+  const { caller, mode } = await parts.admit(
+    { operation: ExecutionOperation.Pause, ...thread },
+    async () => {
+      const rule = keyTextRuleOf(threadId);
+      if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
+      const mode =
+        options.mode === undefined
+          ? InterruptMode.AfterStep
+          : checkedInterruptMode("PauseExecutionOptions", options.mode);
+      const operator = operatorCallerOf("PauseExecutionOptions", thread.tenantId, options); // #589, #1624
+      await parts.known(accessOf(thread, operator));
+      return { caller: operator, mode };
+    },
+  );
   // the reason is kept by the tree (history, lease row): masked by the workflow's PII policy
   const reason = await maskedOperatorReason(parts.deps, options.reason);
   const request = { mode, ...(reason === undefined ? {} : { reason }) };
+  let marked = 0;
   const mark: Mark = async (tree, status) => {
-    await assertNotEnding(leases, tree, threadId);
-    const transition = pauseTransitionOf(thread, status, { ownerId: caller.audit, reason });
-    await leases.requestPause(tree, request, transition);
+    const markOne = async (): Promise<void> => {
+      await assertNotEnding(leases, tree, threadId);
+      const transition = pauseTransitionOf(thread, status, { ownerId: caller.audit, reason });
+      await leases.requestPause(tree, request, transition);
+    };
+    // refused by the first tree nothing is written; by a later one the earlier are paused already
+    await (marked === 0 ? markOne() : withinChange(markOne));
+    marked += 1;
   };
   // a tree moved here: marked first, then its holder is told at once
   const trees = live.treesOf(thread);

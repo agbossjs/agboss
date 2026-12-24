@@ -818,6 +818,7 @@ export enum ComponentKind {
     ChannelListener = "channel-listener",
     ChannelSelector = "channel-selector",
     ClusterStorage = "cluster-storage",
+    ControlPlaneAuthenticator = "control-plane-authenticator",
     DatabaseStorage = "database-storage",
     EvalSuite = "eval-suite",
     ExternalTask = "external-task",

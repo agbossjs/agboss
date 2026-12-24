@@ -147,7 +147,7 @@ describe.each(applications)("#1471: a start that goes on after its erasure (%s)"
       let threadId = "";
       stalledAt(app, "append", async (turn) => {
         threadId = (turn as { readonly threadId: string }).threadId;
-        await records.deleteIdleThreads(new Map([[WORKFLOW, new Date("2999-01-01")]]), () => true);
+        await records.deleteIdleThreads(new Map([[WORKFLOW, new Date("2999-01-01")]]), () => Promise.resolve(true));
         again.push(stalledAt(app, "createThread", () => erasedOwner(app)));
       });
 

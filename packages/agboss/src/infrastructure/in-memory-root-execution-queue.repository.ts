@@ -12,6 +12,7 @@ import {
   claimableIn,
   codecBlockedIn,
   enqueuedIn,
+  expiredDroppedIn,
   withdrawnOfThreadIn,
   openOfThreadIn,
   releasedKeyIn,
@@ -21,7 +22,6 @@ import {
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
   claimedRoot,
-  isKeyExpired,
   rootClaimOrder,
   rootCountsOf,
   type EnqueueRootOutcome,
@@ -189,17 +189,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   deleteExpiredBefore(cutoff: Date): Promise<number> {
-    return stepOf(() => {
-      let count = 0;
-      for (const [key, root] of [...this.database.rootQueue]) {
-        const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
-        const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
-        if (!isEnded || isKept) continue;
-        this.database.rootQueue.delete(key);
-        count += 1;
-      }
-      return count;
-    });
+    return stepOf(() => expiredDroppedIn(this.database, cutoff));
   }
 
   countByStatus(): Promise<RootExecutionQueueCounts> {

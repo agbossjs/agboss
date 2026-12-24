@@ -2,7 +2,7 @@ import type { TreeKeys } from "./execution-erasure.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { randomUUID } from "node:crypto";
 import { Injectable } from "../components/decorators.js";
-import { KeyTextRule, keyTextRuleOf } from "../core/errors.js";
+import { keyTextRuleOf } from "../core/errors.js";
 import type { ExecutionIdentity, ExecutionLeaseRepository } from "./execution-lease.repository.js";
 import type { Milliseconds } from "../units/index.js";
 import { MAX_TIMER_DELAY } from "../units/timer-limits.js";
@@ -249,7 +249,7 @@ export class CheckedIdGenerator extends IdGenerator {
 
   #checked(method: "newThreadId" | "newExecutionId", id: unknown): string {
     // a JavaScript project's generator may return anything: no text is no key's length
-    const rule = typeof id === "string" ? keyTextRuleOf(id) : KeyTextRule.Length;
+    const rule = keyTextRuleOf(id);
     if (rule === undefined) return id as string;
     throw new ExecutionError.InvalidMintedId({
       generator: this.minting.constructor.name,

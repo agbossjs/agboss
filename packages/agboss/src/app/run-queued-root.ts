@@ -11,7 +11,7 @@ import { openExecutionBudgets } from "../run/run-budgets.js";
 import { StatusTrigger } from "../turns/index.js";
 import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
-import { isCancelMarked } from "./cancel-marks.js";
+import { isCancelMarked, isCancelMarkedAtTake } from "./cancel-marks.js";
 import { endCancelled, type CancelParts } from "./cancel-requests.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
@@ -30,6 +30,7 @@ import { ExecutionStatus } from "./types.js";
  *   2. the thread and the `queued` record exist, idempotently — the ingress may have died after the queue row, or the worker
  *      may be faster than the ingress; a thread of another owner is never adopted;
  *   3. the tree's lease, taken at once or not at all: a taken one puts the row back in the queue;
+ *      a cancel or stop mark is read under it, and one that cannot be read is no proof of none: the row goes back too (#1609);
  *   4. the record moves `queued → running` by compare-and-set under the lease (never an append: one record per run);
  *   5. a cancel or a stop that landed while the row was queued or claimed ends the root before its first step;
  *   6. otherwise the first pass runs through `moves.first` under that lease, on the id the ingress claimed.
@@ -42,6 +43,8 @@ export type QueuedRootEnd =
   | { readonly kind: "ended"; readonly status: ExecutionRecordStatus }
   /** The tree's lease is another's: the row goes back to the queue. */
   | { readonly kind: "locked" }
+  /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
+  | { readonly kind: "unstarted" }
   /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
   | { readonly kind: "unreadable" };
 
@@ -190,6 +193,8 @@ async function runUnderLease(
   const { leases } = parts.cancel;
   const { state, contexts, input, turnId } = run;
   const { executionId, threadId, ownerId } = row;
+  const markedAtTake = await isCancelMarkedAtTake(leases, treeOf(state)).catch(() => undefined);
+  if (markedAtTake === undefined) return { kind: "unstarted" };
   const budgets = await openExecutionBudgets(deps, {
     executionId,
     threadId,
@@ -208,7 +213,9 @@ async function runUnderLease(
   // a cancel or the recovery moved it first: what they made of it is the row's end
   if (!moved) return endOfMoved(parts, state);
   await deps.observer.onExecutionStart(executionEventAt(state, deps));
-  if (await isCancelMarked(leases, treeOf(state))) return endedByMark(parts, state, lease);
+  // one that landed since the take; where this look fails, the tree's fence stops the pass before its first step
+  if (markedAtTake || (await isCancelMarked(leases, treeOf(state))))
+    return endedByMark(parts, state, lease);
   const begun = { start: row.start, input, threadId };
   const options = { ownerId, executionId, contexts, queuedTurn: turnId };
   const result = await parts.moves.first(

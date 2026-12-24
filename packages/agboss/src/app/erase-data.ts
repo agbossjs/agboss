@@ -7,7 +7,7 @@ import { minutes, type Milliseconds } from "../units/index.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
-import { census, scopeOf } from "./erase-scope.js";
+import { assertOneSelector, census, scopeOf } from "./erase-scope.js";
 import {
   EraseStatus,
   type EraseOptions,
@@ -25,6 +25,7 @@ import {
 import { draining } from "./erase-drain.js";
 import { erasing } from "./erase-phases.js";
 import { ErasureError } from "./erase-scope.js";
+import { duringChange, withinChange } from "../core/made-change.js";
 import { eraseActorIn } from "./erase-actor.js";
 import { actorJobRun } from "./erase-actor-run.js";
 
@@ -43,6 +44,7 @@ export async function eraseDataIn(
   selection: EraseSelection,
   options: EraseOptions = {},
 ): Promise<EraseReport> {
+  assertOneSelector(selection, options);
   if ("actorId" in selection) return eraseActorIn(surface, selection, options);
   const scope = scopeOf(selection);
   if (options.dryRun === true) {
@@ -63,8 +65,9 @@ export async function eraseDataIn(
     selector: scope,
     options: optionsText(options),
   });
+  // refused before it writes: the request is as it was, another instance runs it
   if (isAbandonAdded(opened, options)) await abandonAdded(surface, opened, options);
-  return jobRun(surface, opened, scope, options);
+  return withinChange(() => jobRun(surface, opened, scope, options));
 }
 
 /** Runs the job if this instance can take it (its runner lease is free), else says another instance runs it. */
@@ -104,7 +107,9 @@ async function jobRun(
     await residueOf(surface),
   );
   if (!(await surface.leases.finishErasure(job, JSON.stringify(report))))
-    throw new ErasureError("another instance took this erasure over: call it again for its report");
+    throw duringChange(
+      new ErasureError("another instance took this erasure over: call it again for its report"),
+    );
   return report;
 }
 

@@ -185,3 +185,16 @@ export function codecBlockedIn(
   const { unread, waiting } = skippedForCodecs([...database.rootQueue.values()], codecs);
   return { count: unread.length + waiting.length, rows: unread.slice(0, limit) };
 }
+
+/** The ended roots older than `cutoff`, dropped — one keeps its row while its business key is valid; how many. */
+export function expiredDroppedIn(database: InMemoryDatabase, cutoff: Date): number {
+  let count = 0;
+  for (const [key, root] of [...database.rootQueue]) {
+    const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
+    const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
+    if (!isEnded || isKept) continue;
+    database.rootQueue.delete(key);
+    count += 1;
+  }
+  return count;
+}

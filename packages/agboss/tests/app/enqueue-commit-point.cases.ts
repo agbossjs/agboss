@@ -171,7 +171,7 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
   );
 
   makeTest()(
-    "A4: a row claimed during the thread's withdrawal and put back since is withdrawn by the cancel, and its record ends cancelled",
+    "A4: a row claimed at the cancel's first look and put back since is withdrawn by the cancel, and its record ends cancelled",
     async ({ apps }) => {
       const { ingress } = instancesOf({ apps });
       await ingress.ready();
@@ -179,10 +179,10 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
       const queue = ingress.resolve(RootExecutionQueueRepository);
       const claimed = await queue.claimNextQueued();
       expect(claimed).toMatchObject({ executionId: root.executionId, status: "running" });
-      const withdraw = queue.withdrawQueuedByThread.bind(queue);
-      // the claimer could not take it (a lease held, a payload it cannot open): it puts the row back right after the withdrawal
-      vi.spyOn(queue, "withdrawQueuedByThread").mockImplementationOnce(async (...args) => {
-        const rows = await withdraw(...args);
+      const look = queue.findOpenByThread.bind(queue);
+      // the claimer could not take it (a lease held, a payload it cannot open): it puts the row back right after the first look
+      vi.spyOn(queue, "findOpenByThread").mockImplementationOnce(async (...args) => {
+        const rows = await look(...args);
         await queue.requeueIfClaimed("default", root.executionId, claimed?.claimedAt ?? new Date());
         return rows;
       });

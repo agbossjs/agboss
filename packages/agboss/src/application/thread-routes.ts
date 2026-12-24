@@ -33,12 +33,8 @@ export function routesOf(
     { tenantId, threadId }: { readonly tenantId: string; readonly threadId: string },
     { ownerId, anyOwner }: ThreadCaller,
   ): Promise<BuiltApp | undefined> => {
-    // refused by the workflow: a caller key or a thread id that is no key's text names no row
-    if (keyTextRuleOf(threadId) !== undefined) return undefined;
-    // a JavaScript caller's owner may be no text at all (#589)
-    const given: unknown = ownerId;
-    if (given !== undefined && (typeof given !== "string" || keyTextRuleOf(given) !== undefined))
-      return undefined;
+    // refused by the workflow: a caller key that is no key's text names no row
+    if (ownerId !== undefined && keyTextRuleOf(ownerId) !== undefined) return undefined;
     const roots = { tenantId, threadId, ownerId, ...(anyOwner === true ? { anyOwner } : {}) };
     for (const workflow of workflows) {
       const open = await rootQueue.findOpenByThread({
@@ -51,6 +47,8 @@ export function routesOf(
   };
   /** The workflow a tenant's thread belongs to; an unknown thread goes to the first, which rejects it. */
   const ofThread: OfThread = async (thread, tenantId = DEFAULT_TENANT_ID, caller) => {
+    // refused by the workflow, whichever it is: no store is asked under a tenant or a thread that is no key's text
+    if ([tenantId, thread].some((id) => keyTextRuleOf(id) !== undefined)) return first;
     for (const workflow of workflows) {
       const { turns, config } = workflow.deps;
       if (await turns.hasThread(config.name, tenantId, thread)) return workflow;
@@ -60,6 +58,7 @@ export function routesOf(
   };
   /** The workflow a tenant's pause waits in (a child's: its root's); an unknown one goes to the first. */
   const ofPause = async (pauseId: string, tenantId = DEFAULT_TENANT_ID): Promise<BuiltApp> => {
+    if (keyTextRuleOf(tenantId) !== undefined) return first;
     const pause = await first.deps.pause?.pauses.findByTenantIdAndPauseId(tenantId, pauseId);
     // a pause inside a child workflow (#263) is resumed by its root's workflow: the thread's
     if (pause !== undefined && pause.executionId !== pause.rootExecutionId)

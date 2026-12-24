@@ -73,7 +73,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
-          // the fence rows of this file, read first in the write's own transaction (#1614)
+          // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
           refuseErased: (tree, writer) => {
             refusedIfGone(connection.database, tree, writer);
           },

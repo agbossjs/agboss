@@ -5,10 +5,15 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
-import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
-import { IN_MEMORY_DATABASE } from "../../src/infrastructure/in-memory-database.js";
+import type { Class } from "../../src/components/injection.js";
+import {
+  ExecutionRecordRepository,
+  InMemoryExecutionRecordRepository,
+} from "../../src/infrastructure/execution-record.repository.js";
+import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { BaseCheckpointSaver } from "../../src/langchain-adapter/checkpoints.js";
 import { callTool, replyWith, testWith, type TestApp } from "../../src/testing/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { inMemoryRowsOf } from "../infrastructure/contracts/in-memory-probe-world.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import { KeptSqliteCheckoutApplication } from "./fixtures/kept-checkout.application.js";
@@ -31,12 +36,16 @@ const MORE_SEEDS = Number(process.env.SEARCH_SEEDS ?? 0);
 /** The rows of the instance's database, and the checkpointer's own maps with their bytes as text. */
 const inMemory = (app: TestApp): string => {
   const saver = app.resolve(BaseCheckpointSaver);
+  // the database is behind a token, which the test app's `resolve` does not name in its type
+  const database = app.resolve(asFixture<Class<InMemoryDatabase>>(IN_MEMORY_DATABASE));
+  const records = app.resolve(ExecutionRecordRepository);
+  if (!(records instanceof InMemoryExecutionRecordRepository)) throw new Error("not in memory");
   const bytesAsText = (_key: string, value: unknown): unknown =>
     Array.isArray(value) && value.length > 0 && value.every((one) => typeof one === "number")
       ? Buffer.from(value).toString("utf8")
       : value;
   return JSON.stringify([
-    inMemoryRowsOf(app.resolve(IN_MEMORY_DATABASE), app.resolve(ExecutionRecordRepository)),
+    inMemoryRowsOf(database, records),
     ...["storage", "writes"].map((name) =>
       JSON.stringify(Reflect.get(saver, name), (key, value: unknown) =>
         bytesAsText(key, value instanceof Uint8Array ? [...value] : value),

@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { vi } from "vitest";
 import { EraseStatus } from "../../../src/app/erase-types.js";
 import { ExecutionStatus } from "../../../src/app/types.js";
+import type { Class } from "../../../src/components/injection.js";
 import type { ExecutionOutput } from "../../../src/index.js";
 import { ChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
@@ -25,7 +26,7 @@ import { Start } from "../fixtures/run-context.workflow.js";
  */
 
 /** The stores an execution of the checkout writes to. */
-const STORES = [
+const STORES: readonly Class<object>[] = [
   ExecutionLeaseRepository,
   ExecutionRecordRepository,
   PausedExecutionRepository,
@@ -36,7 +37,7 @@ const STORES = [
   RootExecutionQueueRepository,
   OutboundCallRepository,
   BaseCheckpointSaver,
-] as const;
+];
 
 /** One caller: the text it gave, the trees it claimed, and the store call it stalls at. */
 interface Caller {
@@ -152,7 +153,7 @@ export class ErasureSearch {
     const cutoffs = new Map([[WORKFLOW, new Date("2999-01-01")]]);
     return this.app
       .resolve(ExecutionRecordRepository)
-      .deleteIdleThreads(cutoffs, () => true)
+      .deleteIdleThreads(cutoffs, () => Promise.resolve(true))
       .then((swept) => {
         this.counts.sweptThreads += swept;
       });

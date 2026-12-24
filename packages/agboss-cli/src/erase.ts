@@ -12,6 +12,7 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { erasureFailure, manifestOf } from "./erase-edges.js";
 import { handleJob } from "./erase-job.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss erase tenant | owner | thread | actor` (#1471): the application started as `agboss run` starts it, its
@@ -116,6 +117,7 @@ const lines = (context: CommandContext, report: EraseReport): void => {
 };
 
 export const handle: CommandHandler = async (context) => {
+  refuseRemote(context);
   const [subcommand] = context.positionals;
   if (subcommand === "status" || subcommand === "cancel") return handleJob(context, subcommand);
   if (
