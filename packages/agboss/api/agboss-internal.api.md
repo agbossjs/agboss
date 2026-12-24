@@ -542,7 +542,7 @@ export interface BuiltApplication {
 }
 
 // @public
-export function builtApplicationOf(application: Class, options?: BuildApplicationOptions, seams?: InstanceSeams): Promise<BuiltApplication>;
+export function builtApplicationOf(application: Class, options: BuildApplicationOptions, seams: InstanceSeams & InstanceDuty): Promise<BuiltApplication>;
 
 // @public
 export function builtForEvalOf(application: Class, options?: BuildApplicationOptions, suite?: string): Promise<BuiltApplication>;
@@ -903,7 +903,7 @@ export enum CostSource {
 export function createAppDeps(bundle: AssembledWorkflow, given?: AppDepsOptions): Promise<AppDeps>;
 
 // @public
-export function createAppWith(application: Class, options?: BuildApplicationOptions): Promise<AnyTenantApp>;
+export function createAppWith(application: Class, input: BuildApplicationOptions & InstanceDuty): Promise<AnyTenantApp>;
 
 // @public
 export function createFilesystemHoldoutStore(root: string): HoldoutStore;
