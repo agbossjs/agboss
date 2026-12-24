@@ -7,7 +7,9 @@ import {
   HEADERS_PER_ATTEMPT,
   type PerAttemptRequestInit,
 } from "../resilient-fetch.js";
+import { tokensSentOf } from "../secret-refusals.js";
 import { wireHeadersOf } from "../wire-headers.js";
+import { eventsOf, type ConverseEvent } from "./bedrock-frames.js";
 import { errorOfResponse, isExpiredToken, MOST_ANSWER_BYTES } from "./bedrock-errors.js";
 
 /** Headers with their names lowercased: one header per name, the later of a clash of case kept. */
@@ -21,6 +23,8 @@ export interface BedrockTransportParts {
   readonly fetch: typeof fetch;
   readonly source: AwsCredentialSource;
   readonly headers?: Readonly<Record<string, string>> | undefined;
+  /** What the driver's secrets hold now, the ones of its headers too. */
+  readonly secretValues?: (() => readonly string[]) | undefined;
   readonly clock?: Clock | undefined;
 }
 
@@ -31,6 +35,16 @@ export interface ModelRequest {
   readonly body: string;
   readonly signal?: AbortSignal | null | undefined;
 }
+
+/** An answer, and what its request — the last attempt — was made of. */
+interface Sent {
+  readonly response: Response;
+  readonly accessKeyId: string;
+  readonly secrets: readonly string[];
+}
+
+/** The headers of a request, and what they were made of. */
+type Signed = Omit<Sent, "response"> & { readonly headers: Headers };
 
 /**
  * Signs and sends the requests of one Bedrock connection (#1618): each with SigV4 (service `bedrock`) over
@@ -49,17 +63,27 @@ export class BedrockTransport {
 
   /** The answer to `request`; a non-2xx answer is thrown as a `BedrockError`. */
   async post(request: ModelRequest): Promise<Response> {
+    return (await this.#answered(request)).response;
+  }
+
+  /** The events a streamed answer to `request` brings; an error it tells comes without what the request carried. */
+  async *events(request: Omit<ModelRequest, "operation">): AsyncGenerator<ConverseEvent, void> {
+    const sent = await this.#answered({ ...request, operation: "converse-stream" });
+    yield* eventsOf(sent.response, sent.secrets);
+  }
+
+  async #answered(request: ModelRequest): Promise<Sent> {
     const first = await this.#send(request);
-    if (first.response.ok) return first.response;
+    if (first.response.ok) return first;
     const error = await errorOfResponse(first.response);
     if (!isExpiredToken(error)) throw error;
     this.#parts.source.rejected(first.accessKeyId);
     const second = await this.#send(request);
-    if (second.response.ok) return second.response;
+    if (second.response.ok) return second;
     throw await errorOfResponse(second.response);
   }
 
-  async #send(request: ModelRequest): Promise<{ response: Response; accessKeyId: string }> {
+  async #send(request: ModelRequest): Promise<Sent> {
     const base = new URL(this.#parts.baseUrl);
     // a dot segment would be resolved away: the request would reach another path than the model's
     if (request.model === "." || request.model === "..")
@@ -70,8 +94,8 @@ export class BedrockTransport {
     // signed now, and again before each attempt of the provider's fetch: a retry, or a wait in the rate limit's
     // queue, never sends a signature that has aged, nor keys that have expired since
     const first = await this.#signed(request, base, path);
-    // the keys of the last attempt: the ones a refusal of expired keys names
-    let accessKeyId = first.accessKeyId;
+    // the last attempt's: its keys are the ones a refusal of expired keys names
+    let { accessKeyId, secrets } = first;
     const init: PerAttemptRequestInit = {
       method: "POST",
       headers: first.headers,
@@ -83,24 +107,20 @@ export class BedrockTransport {
       [ANSWER_BYTES_AT_MOST]: MOST_ANSWER_BYTES,
       [HEADERS_PER_ATTEMPT]: async () => {
         const again = await this.#signed(request, base, path);
-        accessKeyId = again.accessKeyId;
+        ({ accessKeyId, secrets } = again);
         return again.headers;
       },
     };
     const response = await this.#parts.fetch(`${base.origin}${path}`, init);
-    return { response, accessKeyId };
+    return { response, accessKeyId, secrets };
   }
 
   /**
-   * The headers of `request` as they go on the wire, signed now with the source's keys, and those keys' id. What
+   * The headers of `request` as they go on the wire, signed now with the source's keys, those keys' id and every secret in them. What
    * is signed is what is sent: one header per name (the driver's win a clash of case), values as the platform sends
    * them.
    */
-  async #signed(
-    request: ModelRequest,
-    base: URL,
-    path: string,
-  ): Promise<{ readonly headers: Headers; readonly accessKeyId: string }> {
+  async #signed(request: ModelRequest, base: URL, path: string): Promise<Signed> {
     const credentials = await this.#parts.source.credentials();
     const wire = wireHeadersOf(
       {
@@ -127,6 +147,13 @@ export class BedrockTransport {
       credentials,
     );
     for (const [name, value] of Object.entries(signature)) wire.set(name, value);
-    return { headers: wire, accessKeyId: credentials.accessKeyId };
+    const { accessKeyId, secretAccessKey } = credentials;
+    // read in one turn with the headers: the values this attempt carries
+    const secrets = [accessKeyId, secretAccessKey, ...(this.#parts.secretValues?.() ?? [])];
+    return {
+      headers: wire,
+      accessKeyId,
+      secrets: [...secrets, ...tokensSentOf({ headers: wire })],
+    };
   }
 }

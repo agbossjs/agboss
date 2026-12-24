@@ -96,6 +96,7 @@ export function connectionOf(
     credentialRefused: (credential) => {
       credentialRefused(secretsNow(), credential);
     },
+    secretValues: () => sentNow().map((one) => one.value),
     ...(connection.clock === undefined ? {} : { clock: connection.clock }),
     send,
     // the caller made its headers just now: a wait in the queue or between attempts changes the secret, not what they hold;

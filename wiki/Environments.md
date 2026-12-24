@@ -218,12 +218,14 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
   An error answer that echoes one of these values comes back with `[key]` in its place: in its body, its status text and its headers, as it is, without its outer
   white space, escaped in JSON or percent-encoded, and the token of the `Authorization` header and an AWS session token as they were sent. So does an error a transport throws (its
   texts and its causes), and an error told inside an accepted answer (`event: error`, an `error` that holds something); what a model writes is never changed. The limits: another
-  transform of a secret (a part, a hash, a base64 the request did not send), a value of fewer than eight characters (`none`, `1234`: a word an answer has of its own), an error
-  event that quotes the secret before it says that it is an error, and Bedrock's binary stream, whose frames have a checksum. A key that cannot be renewed is the provider's failure (`ModelProviderFailureError`), not a configuration error.
+  transform of a secret (a part, a hash, a base64 the request did not send), a value of fewer than eight characters (`none`, `1234`: a word an answer has of its own), and an error
+  event that says only more than 64 KiB after the secret that it is an error. An event that holds one of these values goes on once it has ended or has said that it is an error; every other event goes at once. A key that cannot be renewed is the provider's failure (`ModelProviderFailureError`), not a configuration error.
 - The headers of an MCP server and of an A2A agent (`headers` of `@McpServer` and `@A2AAgent`) are read at every request, so a rotated value is the next request's.
   A `401` of the server's authentication fetches the secret again and, when the store gives another value, sends the request once more: the same body, so the same
   message id and idempotency key (`messageId`, `_meta.callId`), one call in the execution's record, one charge. Nothing else is sent twice: not another status, a timeout or a dropped connection, not an answer that began, not a
-  `401` that answers the JSON-RPC message itself (it names the message's `id`) or refuses the mesh's envelope (`mesh.*`), and nothing once the caller has left or the call has timed out. A server
+  `401` that answers the JSON-RPC message itself (it names the message's `id`, alone or in a batch, whatever its content type), is an event stream, does not parse, is longer than 16 KiB or
+  refuses the mesh's envelope (`mesh.*`), and nothing once the caller has left or the call has timed out. `getHeaders()` is asked again for the second request; an `Idempotency-Key` or
+  `X-Idempotency-Key` it gives stays the first one's. A server
   that does the work and only then answers `401` gets the same key a second time: an AGBoss peer answers it from its first run, a server that ignores the key may work twice. An error answer
   comes back without the secrets, as a model provider's does.
 - A connection that lives long: a **stdio** server is a process, and keeps the `args` and `env` it was started with, so a rotation needs a restart of the application. Over

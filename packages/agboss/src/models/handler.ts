@@ -45,6 +45,11 @@ export interface ProviderConnection {
    * rotates is fetched again (#1619). A 401 is told by the transport itself.
    */
   readonly credentialRefused?: (credential: string) => void;
+  /**
+   * What the secrets of the driver — its key, its further ones, those in its headers — hold now: a driver whose answer the
+   * transport cannot scrub (Bedrock's binary stream) takes them out of the errors it reads (#1619).
+   */
+  readonly secretValues?: () => readonly string[];
 }
 
 /** A chat model request: the settings with reasoning and caching resolved over the provider's own. */

@@ -29,6 +29,7 @@ export function transportOf(
     get headers() {
       return connection.headers;
     },
+    secretValues: connection.secretValues,
     clock: connection.clock,
   });
 }

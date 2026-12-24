@@ -1222,6 +1222,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/models/connections.ts",
       "src/models/content.ts",
       "src/models/decision-models.ts",
+      "src/models/echo-view.ts",
       "src/models/echoed-secrets.ts",
       "src/models/failover-error.ts",
       "src/models/fallback-chat-model.ts",

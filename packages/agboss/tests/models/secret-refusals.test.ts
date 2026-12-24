@@ -30,7 +30,13 @@ import {
 } from "../../src/models/model-provider.decorator.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { minutes, seconds } from "../../src/units/index.js";
-import { MODEL as BEDROCK_MODEL } from "./bedrock/bedrock.fixture.js";
+import {
+  MODEL as BEDROCK_MODEL,
+  eventStream,
+  exceptionFrame,
+  frame,
+  textFrames,
+} from "./bedrock/bedrock.fixture.js";
 import { serviceAccountJson, StudioProvider, TOKEN_URL } from "./gemini/gemini.fixture.js";
 
 const key = secret("REFUSED_KEY");
@@ -272,6 +278,57 @@ describe("#1619: a refusal withholds only the credential the call used", () => {
 
     expect(connection.secrets).toEqual({ accessKeyId: "AKIDNEW", secretAccessKey: "secret-key" });
     expect(secretStore.state.asked).toBe(2);
+    await manager.close();
+  });
+
+  it("an exception frame of Bedrock's stream shows none of what its request carried, a value rotated meanwhile neither", async () => {
+    const values = ["AKIDCARRIED", "secret-key/ü", "session-CANARY", "team-CANARY"] as const;
+    const stores = values.map(storeOf);
+    const refs = [key, team, secret("REFUSED_SESSION"), secret("REFUSED_HEADER")] as const;
+    const bedrock = BedrockDriver({
+      region: "us-east-1",
+      auth: AwsAuth.credentials({
+        accessKeyId: refs[0],
+        secretAccessKey: refs[1],
+        sessionToken: refs[2],
+      }),
+      headers: { "x-team": refs[3] },
+    });
+    const { manager, connection, clock } = await liveOver(
+      bedrock,
+      refs.map((ref, at) => [ref, stores[at] ?? storeOf("")]),
+      async (_input, init) => {
+        const authorization = String(new Headers(init?.headers).get("authorization"));
+        for (const store of stores) store.state.value = "another-value";
+        await clock.advance(minutes(15));
+        await settled();
+        return eventStream([
+          frame("messageStart", { role: "assistant" }),
+          ...textFrames("the model says team-CANARY"),
+          exceptionFrame("modelStreamErrorException", `${values.join(" ")} ${authorization}`),
+        ]);
+      },
+    );
+    const model = driverHandlerOf(bedrock).chat?.({
+      settings: { model: BEDROCK_MODEL, temperature: 0, maxTokens: 5 },
+      reasoning: Reasoning.off(),
+      promptCaching: PromptCaching.off(),
+      connection,
+    });
+    const texts: string[] = [];
+
+    const failure = await refusedOnce(
+      (async () => {
+        for await (const chunk of (await model?.stream([new HumanMessage("hi")])) ?? [])
+          texts.push(chunk.text);
+      })(),
+    );
+
+    expect(connection.headers?.["x-team"]).toBe("another-value");
+    expect(texts.join("")).toBe("the model says team-CANARY");
+    const shown = inspect(failure, { depth: 9, showHidden: true });
+    expect(shown).toContain("[key] [key] [key] [key] AWS4-HMAC-SHA256 [key]");
+    expect(shown).not.toMatch(/AKIDCARRIED|secret-key|CANARY|Signature=|\bteam-/);
     await manager.close();
   });
 

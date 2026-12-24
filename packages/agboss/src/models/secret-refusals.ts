@@ -82,7 +82,7 @@ export function sentHeadersOf(init: RequestInit | undefined): Headers {
  * What the request authorized itself with: what follows the scheme — a bearer made from a secret, the base64 of a `Basic` one — and
  * the session token of AWS keys, whoever found them. An echo must not show it either.
  */
-function tokensSentOf(init: RequestInit | undefined): string[] {
+export function tokensSentOf(init: RequestInit | undefined): string[] {
   const headers = sentHeadersOf(init);
   const token = /^\S+\s+(.+)$/.exec(headers.get("authorization") ?? "")?.[1];
   return [token, headers.get("x-amz-security-token")].filter((one) => typeof one === "string");
