@@ -3,7 +3,7 @@
  * it: a line break, a quote, a backslash, an accented letter as escapes, once or in JSON inside JSON.
  */
 import { describe, expect, it } from "vitest";
-import { PiiAction, PiiKind, type AnyPiiAction, type PiiRule } from "../../src/index.js";
+import { PiiAction, PiiKind, type MaskingPiiAction, type PiiRule } from "../../src/index.js";
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
 import { ToolMessage } from "../../src/langchain-adapter/messages.js";
 import { modelDetectionOf } from "../../src/pii/detectors/model.js";
@@ -52,11 +52,11 @@ function readBack(text: string): string {
   return readBack((JSON.parse(text) as { note: string }).note);
 }
 
-const setOf = (value: string, action: AnyPiiAction): PiiPolicySet =>
+const setOf = (value: string, action: MaskingPiiAction): PiiPolicySet =>
   new PiiPolicySet([], "field-key", [{ label: "customer", value, action }]);
 const sent = async (set: PiiPolicySet, content: string) => {
   const request = await maskForModel(set, [new ToolMessage({ tool_call_id: "1", content })], {});
-  return { ...request, text: String(request.messages[0]?.content) };
+  return { ...request, text: request.messages[0]?.text ?? "" };
 };
 
 describe.each(FORMS)("a sensitive value in a text written as %s", (_name, form) => {

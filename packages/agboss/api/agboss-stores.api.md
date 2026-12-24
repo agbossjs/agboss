@@ -2983,6 +2983,7 @@ export enum PiiKeyPurpose {
     FieldSummary = "agboss-field-summary-v1",
     FileCache = "agboss/files/cache-key/v2",
     KeyId = "agboss/pii/key-id/v2",
+    KeySurrogate = "agboss/pii/key-surrogate/v1",
     MaskCache = "agboss/pii/mask-cache/v2",
     PolicyHash = "agboss/pii/policy-hash/v2",
     Pseudonym = "agboss/pii/pseudonym/v2",

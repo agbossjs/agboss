@@ -75,6 +75,15 @@ function rangesOf(
   return found;
 }
 
+/** The refusal of a call whose detection answer cannot be used; never what it answered: the error reaches the caller. */
+const unusableAnswer = (policy: string, isParsed: boolean, usage: UsageRecord[]): Error =>
+  new PiiError.DetectionFailed({
+    message: `${policy}: the PII detection model ${
+      isParsed ? "named a value that the text does not hold" : "did not answer the JSON asked for"
+    }`,
+    usage,
+  });
+
 /** The model detection of one policy on its binding; `log` hears of a kind of no id. */
 export function modelDetectionOf(
   policy: string,
@@ -112,18 +121,8 @@ export function modelDetectionOf(
         );
         const usage: UsageRecord[] = [recordUsage(caller, binding.settings, response)];
         const answer = parsedAnswer(response.content);
-        if (answer === undefined)
-          throw new PiiError.DetectionFailed({
-            message: `${policy}: the PII detection model did not answer the JSON asked for`,
-            usage,
-          });
-        const ranges = rangesOf(text, answer, warnUnknown);
-        // never the value: the error reaches the caller
-        if (ranges === undefined)
-          throw new PiiError.DetectionFailed({
-            message: `${policy}: the PII detection model named a value that the text does not hold`,
-            usage,
-          });
+        const ranges = answer === undefined ? undefined : rangesOf(text, answer, warnUnknown);
+        if (ranges === undefined) throw unusableAnswer(policy, answer !== undefined, usage);
         // counts only: what was found is the text's, and never goes on a span
         span.setOutput({ matchedCount: ranges.length });
         span.setUsage(usage[0] ?? {});
