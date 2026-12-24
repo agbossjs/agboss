@@ -72,7 +72,7 @@ export interface AgentExecutionOptions {
     readonly executionId?: string;
     readonly onStream?: (event: ExecutionStreamEvent) => void;
     readonly ownerId?: string | undefined;
-    readonly queuedTurn?: string | undefined;
+    readonly queuedTurn?: QueuedTurn | undefined;
     readonly replayOf?: string;
     readonly signal?: AbortSignal | undefined;
     readonly takeover?: TakeoverFacts | undefined;

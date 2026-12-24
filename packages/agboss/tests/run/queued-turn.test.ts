@@ -54,7 +54,7 @@ describe("#1609: a queued root's record is told what it spends before its first 
       [0.75, 1.75].map((costUsd) => [
         "turn-1",
         "running",
-        expect.objectContaining({ status: "running", costUsd, route: [] }),
+        expect.objectContaining({ status: "running", costUsd, route: [] }) as unknown,
         { reason: "what the root spent before its first step" },
       ]),
     );
