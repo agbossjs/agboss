@@ -148,7 +148,9 @@ describe("#939: the orphan look", () => {
     await look.look(() => false);
 
     expect(visited).toEqual([]);
-    expect(report.mock.calls).toEqual([[expect.stringMatching(/run-1 .*pause.*workflow other/)]]);
+    expect(report.mock.calls).toEqual([
+      [expect.stringMatching(/run-1 .*pause.*workflow other/), true],
+    ]);
   });
 
   it("a tree whose end fails is reported by its id and the others still end", async () => {

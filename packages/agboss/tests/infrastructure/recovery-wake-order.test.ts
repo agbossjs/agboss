@@ -9,7 +9,7 @@ import { NO_RECIPIENTS } from "../../src/infrastructure/pause-record.js";
 import { startRecoverySweep, type RecoverySweep } from "../../src/infrastructure/recovery.js";
 import { APPROVED_BY_MANAGER, pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { VirtualClock } from "../../src/testing/clock.js";
-import { hours, ms } from "../../src/units/index.js";
+import { hours, ms, seconds } from "../../src/units/index.js";
 import type { Turn } from "../../src/turns/index.js";
 
 const recordOf = (status: string): Turn =>
@@ -82,6 +82,42 @@ describe("#1187: a root the look wakes is recovered in the same sweep", () => {
     await vi.waitFor(() => {
       expect(recovered).toEqual(["run-1"]);
     });
+    expect(log.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1876: an ended tree whose pause only another build can close", () => {
+  it("is told once, as a warning, however many looks meet it", async () => {
+    const clock = new VirtualClock(new Date("2026-01-05T09:00:00.000Z"));
+    const pauses = new InMemoryPausedExecutionRepository();
+    await pauses.findOrCreateByStepKey({
+      ...pauseOf("p-1", "run-1:clerk-agent:1:call-1"),
+      rootExecutionId: "run-1",
+    });
+    const findByTenantIdAndRunId = vi.fn(() => Promise.resolve(recordOf("failed")));
+    const log = { warn: vi.fn(), error: vi.fn() };
+    sweep = startRecoverySweep({
+      records: {
+        findByStatus: () => Promise.resolve({ items: [] }),
+        findByTenantIdAndRunId,
+      } as never,
+      workflows: new Map(),
+      orphans: new Map(),
+      log: log as never,
+      signal: new AbortController().signal,
+      clock,
+      pauses,
+      pauseRecordRetention: hours(24),
+    });
+    await vi.waitFor(() => {
+      expect(findByTenantIdAndRunId).toHaveBeenCalledOnce();
+    });
+    await vi.waitFor(async () => {
+      await clock.advance(seconds(30));
+      expect(findByTenantIdAndRunId.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    expect(log.warn.mock.calls.map(([code]) => code as string)).toEqual(["recovery.incompatible"]);
     expect(log.error).not.toHaveBeenCalled();
   });
 });

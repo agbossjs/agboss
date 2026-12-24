@@ -120,8 +120,10 @@ class Sweeper implements RecoverySweep {
       ...sources,
       parked: parked === undefined ? undefined : { wakes: parked, list: sources.records },
     };
-    this.#orphans = orphanLookOf(looked, (text) => {
-      this.#failed(text);
+    this.#orphans = orphanLookOf(looked, (text, isIncompatible = false) => {
+      if (isIncompatible)
+        this.#problems.tell({ code: "recovery.incompatible", text, isBroken: false });
+      else this.#failed(text);
     });
     this.#recoveries = new RecoveriesAtWork({
       ...{ workflows: sources.workflows, signal: sources.signal, capacity: sources.capacity },

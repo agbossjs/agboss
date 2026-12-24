@@ -38,8 +38,8 @@ export interface OrphanSources {
         readonly list: Pick<ExecutionRecordRepository, "findByStatus">;
       }
     | undefined;
-  /** Where a tree whose end failed is told (it is looked at again at its next visit). */
-  readonly report: (text: string) => void;
+  /** Where a tree whose end failed is told (it is looked at again at its next visit), or one only another build can end (`isIncompatible`). */
+  readonly report: (text: string, isIncompatible?: boolean) => void;
 }
 
 const ENDED: readonly string[] = [
@@ -163,7 +163,7 @@ export class OrphanLook {
     if (isEnded(record.status)) {
       const close = orphans.get(record.workflow);
       // told once per tree: the sweep's log knows the text again
-      if (close === undefined) this.sources.report(unclosableOf(root, record.workflow));
+      if (close === undefined) this.sources.report(unclosableOf(root, record.workflow), true);
       await close?.(record);
       return;
     }

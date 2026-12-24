@@ -141,7 +141,10 @@ function pauseAfter(error: unknown, before: LeftAlone | undefined, state: SweepS
   return grownPause(before, state.maxRetryPause);
 }
 
-/** The same growing pause as the wait of the refusal kept for the job (#786): it wakes no pool while the worker leaves it alone. */
+/**
+ * The same growing pause as the wait of the refusal kept for the job (#786): it wakes no pool while the worker leaves it alone. The
+ * refusal counts the job's earlier failures of any kind too, so its wait may be the longer one, never longer than the longest pause.
+ */
 const waitAfter = (error: unknown, state: SweepState): Pick<ErasureLeft, "wait"> =>
   error instanceof StoreError.UnreadableRecord
     ? { wait: { first: FIRST_RETRY_PAUSE, most: state.maxRetryPause } }

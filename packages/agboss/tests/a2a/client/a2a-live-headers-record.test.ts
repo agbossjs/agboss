@@ -224,9 +224,9 @@ describe("#1619: a call sent twice for a 401 is one call", () => {
     expect(sends).toHaveLength(4);
     expect(new Set(sends.map((one) => one.messageId)).size).toBe(1);
     expect(runs).toBe(1);
-    // a 401 does not prove that nothing ran: one intent, still open, and the record tells no call as done
+    // a 401 does not prove that nothing ran: one intent, still open; the record tells the call as failed for its caller
     expect(intents).toEqual([expect.objectContaining({ status: "pending" })]);
     const calls = kept.flatMap((record) => record.a2aCalls ?? []);
-    expect(calls.map((call) => call.status)).not.toContain(A2ACallStatus.Succeeded);
+    expect(calls.map((call) => call.status)).toEqual([A2ACallStatus.Failed]);
   });
 });
