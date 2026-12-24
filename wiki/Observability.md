@@ -110,8 +110,10 @@ filter, and a standalone `@Tool` call through an `@McpEndpoint` has no `agent`.
 | `onStepHandedOver`                                    | `StepHandedOverEvent` (step, reason, site, scope key, holder, token, observedToken — [below](#hand-overs-501))                                                  |
 | `onIdempotencyRun`                                    | `IdempotencyRunEvent` (step, name, scope key, token, outcome, writtenToken, observedToken — [below](#idempotent-writes-501))                                    |
 
-`onExecutionStart` fires once per execution, at `execute` — a resume does not start it again, so
-the count of starts is the count of executions. One that pauses (an approval on a channel) emits
+`onExecutionStart` fires at `execute` — a resume does not start it again. **It is told at least once**: a root of `app.enqueue`
+whose worker died, or was given no answer by a store, before the root's first checkpoint is begun again by another worker, which
+tells the start again under the same `executionId`. A counter or a billing hook that counts executions deduplicates by
+`executionId`: the count of calls is not the count of executions. One that pauses (an approval on a channel) emits
 `onExecutionPause` (`event.pending`: every pause it waits for, when nothing else can move — [Pauses](Pauses)); `app.resume` emits `onExecutionResume`
 (`event.decision`, `event.reason`: `ResumeReason.Answered`, or `ResumeReason.Recovered` when
 [recovery](Several-instances#recovery) continues an interrupted one). `onExecutionEnd` fires once,
@@ -458,7 +460,15 @@ What an execution did step by step is in its result and record too (#395), not o
   last). A side path that takes the failure records them in `toolCalls` and in the visit's `steps`
   entry (with its `error`); a failed parallel branch does the same; a failure no side path takes
   ends a child with them in its `ChildExecutionRecord` (`toolCalls`, `steps`). A root execution that
-  fails returns no result.
+  fails returns no result; its kept history has them ([Execution-history](Execution-history)).
+- **And its spend** (#899): every call the step made before it failed — the model's, its tools', its files'
+  transcriptions and redactions — is in `spend` of its `steps` entry, of the child's record, of the result
+  and of the turn's record, once, whatever failed: a file of a tool's result, a project's own transcriber,
+  an output guardrail. Budgets never depended on it: they read the cost ledger, written at each call.
+  It is kept by step and execution, not on the error object: an error your code keeps and throws again (a
+  constant, a cached rejected promise) carries nothing from one execution to another. Such an object's own
+  `usage` shows the spend of the first execution that threw it, and once a second one throws it only what it
+  was made with; make a new error for each failure if you read `error.usage`.
 - A model call whose tool-call arguments are no JSON (truncated; the provider's
   `invalid_tool_calls`) is an `InvalidArguments` call, counted in `validationAttempts` — the model
   reads why and tries again; a truncated answer is an invalid answer.

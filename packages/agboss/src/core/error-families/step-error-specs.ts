@@ -19,6 +19,31 @@ import {
  * them; its sentence is made of its facts, and of its cause where the old class said so.
  */
 
+/** The kinds of `StepError`: `switch (error.kind)` is exhaustive. */
+export enum StepErrorKind {
+  Agent = "agent",
+  AgentAnswerInvalid = "agent-answer-invalid",
+  QualityGate = "quality-gate",
+  Action = "action",
+  ActionOutcomeUnknown = "action-outcome-unknown",
+  CodeTimeout = "code-timeout",
+  Router = "router",
+  RouterDecision = "router-decision",
+  ExternalTask = "external-task",
+  PauseExpired = "pause-expired",
+  Arbiter = "arbiter",
+  QuorumNotReached = "quorum-not-reached",
+  Child = "child",
+  ChildWorkerUnavailable = "child-worker-unavailable",
+  Guardrail = "guardrail",
+  ToolBlocked = "tool-blocked",
+  RerankFailed = "rerank-failed",
+  Memory = "memory",
+  ModelFileLimit = "model-file-limit",
+  FileMaskingFailed = "file-masking-failed",
+  TranscriptionIncomplete = "transcription-incomplete",
+}
+
 /** The sentences and the steps of the variants that name a step by what they name. */
 export const STEP_SPECS = {
   agent: plainly(
@@ -120,6 +145,7 @@ export interface StepDefaulted {
   RerankFailed: "component" | "nodeId" | "visitNumber";
   ModelFileLimit: "component" | "nodeId" | "visitNumber";
   FileMaskingFailed: "component" | "nodeId" | "visitNumber";
+  TranscriptionIncomplete: "component" | "nodeId" | "visitNumber";
 }
 
 /** What a pause that expired adds to its step's failure. */

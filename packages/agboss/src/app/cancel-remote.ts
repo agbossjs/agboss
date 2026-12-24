@@ -1,4 +1,6 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
+import { InterruptKind } from "./interrupt-requests.js";
 import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { endHeld, writeCancelRequest, type CancelParts } from "./cancel-requests.js";
@@ -27,23 +29,34 @@ export enum InterruptSettlement {
   None = "none",
 }
 
+/** How a tree ends that a request of `kind` ended. */
+const endOfKind = (kind: InterruptKind | undefined): string =>
+  kind === InterruptKind.Stop ? ExecutionRecordStatus.Stopped : ExecutionRecordStatus.Cancelled;
+
 /**
  * What became of a requested tree after the request: one this call ended (`Ended`) whose undo
  * failed rejects with `ExecutionError.CompensationFailed` (#340 S7 1); a `running` one is its holder's
- * (`Requested`).
+ * (`Requested`). `Ended` too when a sweep read the request and ended the tree before this call did (#1152).
  */
-async function settled(parts: CancelParts, record: Turn): Promise<InterruptSettlement> {
+async function settled(
+  parts: CancelParts,
+  record: Turn,
+  kind: InterruptKind | undefined,
+): Promise<InterruptSettlement> {
   if (record.runId === null) return InterruptSettlement.None;
   const state = stateOf(parts.deps, record, record.runId);
   if (record.status === "running") return InterruptSettlement.Requested;
   if (record.status === "paused") {
     const ended = await endHeld(parts, state);
     if (ended instanceof ExecutionError.CompensationFailed) throw ended;
-    return ended === undefined ? InterruptSettlement.None : InterruptSettlement.Ended;
+    // an error here is the end of a tree that was over before this call had its lease
+    return ended === undefined || ended instanceof Error
+      ? InterruptSettlement.None
+      : InterruptSettlement.Ended;
   }
-  // it ended between the request and now: the request is withdrawn with the tree's keys
+  // it ended between the request and now: by the request, or the request is withdrawn with the tree's keys
   await parts.trees.deleteAllInTree(treeOf(state));
-  return InterruptSettlement.None;
+  return record.status === endOfKind(kind) ? InterruptSettlement.Ended : InterruptSettlement.None;
 }
 
 /**
@@ -76,7 +89,7 @@ export async function remoteInterrupt(
   const asked = await askedRoots(parts, thread, running, { request, command });
   const now = asked.length === 0 ? [] : await deps.turns.byIds(asked.map(({ id }) => id));
   const settlements = new Set<InterruptSettlement>();
-  for (const record of now) settlements.add(await settled(parts, record));
+  for (const record of now) settlements.add(await settled(parts, record, command.kind));
   return (
     [InterruptSettlement.Ended, InterruptSettlement.Requested].find((each) =>
       settlements.has(each),

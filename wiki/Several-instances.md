@@ -46,6 +46,7 @@ a **PostgreSQL** and a **MongoDB** one ([below](#postgresql--several-instances-o
 | `MeshRequestRepository`         | `SqliteMeshRequestRepository`         | `mesh_requests`                                                                                |
 | `ExecutionHistoryRepository`    | `SqliteExecutionHistoryRepository`    | `execution_history` ([Execution history](Execution-history))                                   |
 | `ChildExecutionQueueRepository` | `SqliteChildExecutionQueueRepository` | `child_execution_queue` ([below](#children-on-any-instance-333))                               |
+| `ScheduleRepository` | `SqliteScheduleRepository` | `agboss_schedules`, `agboss_schedule_fires` ([Schedules](Schedules)): one instance at a time evaluates a schedule |
 | `OutboundCallRepository`        | `SqliteOutboundCallRepository`        | `outbound_calls`, and the idempotent write's marks ([below](#calls-that-leave-the-system-505)) |
 
 Every row carries the tenant (#261): the threads and the records `tenant_id`, `paused_executions`
@@ -2018,8 +2019,8 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `IdempotencyError.KeyConflict`; so is a key reused by another owner or on another named thread. It needs `idempotencySecret` (#825).
 - **When `app.enqueue` rejects.** With an `idempotencyKey` a rejection does not mean that nothing was queued: a failure after the root
   was saved leaves a root that runs. Retry under the same key until the call is answered — it answers that root, never a second one —
-  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` is final: that root never runs, and its key is free for
-  a retry on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
+  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` and `ExecutionError.UnknownThread` (the id is a thread
+  you may not use: another owner's, or another workflow's) are final: that root never runs, and its key is free for a retry on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
   `StoreError.CallTimeout`: the root is marked cancelled unless it was accepted (`details.wasAccepted`), but one whose save landed late
   and that a worker started before the mark was written runs beside your retry. Use a key where a second run costs. The other exception
   is a refusal with `details.wasAccepted`, with a key or without: the call stood still for so long that its root was accepted and may

@@ -1,4 +1,3 @@
-import { ConfigError } from "../../core/error-families/config-errors.js";
 import { textWithin } from "../../cloud/bounded-body.js";
 import { isRecord, parsedJson, NOT_JSON } from "../calls/event-stream.js";
 import { MOST_ANSWER_BYTES } from "./bedrock-errors.js";
@@ -9,14 +8,18 @@ import type {
   ProviderConnection,
   ProviderHandler,
 } from "../handler.js";
+import { checkedVectors, tooLongRefusalOf, vectorOf } from "../embeddings/embedding-wire.js";
+import { billedEmbedding, inputOf, type BilledRequests } from "../embeddings/billed-requests.js";
 import {
-  checkedVectors,
-  estimatedTokensOf,
-  tokenCountOf,
-  tooLongRefusalOf,
-  vectorOf,
-} from "../embeddings/embedding-wire.js";
-import { baseModelOf } from "./bedrock-capabilities.js";
+  DIALECT,
+  malformed,
+  novaBodyOf,
+  novaVectorOf,
+  titanBodyOf,
+  titanTokensOf,
+  titanVectorOf,
+  tokensOfHeader,
+} from "./bedrock-embedding-parts.js";
 import { embeddingFamilyOf as familyOf } from "./bedrock-embedding-family.js";
 import { transportOf, type BedrockProtocol } from "./bedrock-handler.js";
 import type { BedrockTransport } from "./bedrock-transport.js";
@@ -30,18 +33,6 @@ import type { BedrockTransport } from "./bedrock-transport.js";
  * long fails the call — a silently cut text would be searched for what it no longer says.
  */
 
-const DIALECT = "bedrock-embeddings";
-const TOKEN_HEADER = "x-amzn-bedrock-input-token-count";
-
-/** What one request returned: its vectors and the tokens it read. */
-interface Part {
-  readonly vectors: readonly Float32Array[];
-  readonly tokens: number | undefined;
-}
-
-const malformed = (what: string): ConfigError.ModelProvider =>
-  new ConfigError.ModelProvider({ message: `${DIALECT}: the embeddings API sent ${what}` });
-
 async function jsonOf(response: Response): Promise<unknown> {
   const body = parsedJson(
     await textWithin(response, MOST_ANSWER_BYTES, `${DIALECT}: the embeddings API`),
@@ -49,11 +40,6 @@ async function jsonOf(response: Response): Promise<unknown> {
   if (body === NOT_JSON) throw malformed("an answer that is no JSON");
   return body;
 }
-
-const tokensOfHeader = (response: Response): number | undefined => {
-  const value = response.headers.get(TOKEN_HEADER);
-  return value === null ? undefined : tokenCountOf(Number(value));
-};
 
 export class BedrockEmbeddingsHandler implements ProviderHandler {
   readonly #transports = new WeakMap<ProviderConnection, BedrockTransport>();
@@ -75,15 +61,17 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
     if (request.texts.length === 0) return { vectors: [], inputTokens: 0 };
     const family = familyOf(request.model);
     if (family === undefined) throw malformed(`no known embedding family for ${request.model}`);
-    const parts =
-      family === "cohere" ? [await this.#cohere(request)] : await this.#perText(request, family);
-    const vectors = parts.flatMap((part) => part.vectors);
-    const reported = parts.map((part) => part.tokens);
-    const inputTokens = reported.every((tokens) => tokens !== undefined)
-      ? reported.reduce<number>((sum, tokens) => sum + tokens, 0)
-      : estimatedTokensOf(request.texts);
-    const asked = { texts: request.texts.length, dimensions: request.dimensions };
-    return { vectors: checkedVectors(vectors, asked, DIALECT), inputTokens };
+    return billedEmbedding(async (billed) => {
+      const vectors =
+        family === "cohere"
+          ? await this.#cohere(request, billed)
+          : await this.#perText(request, family, billed);
+      const asked = { texts: request.texts.length, dimensions: request.dimensions };
+      return {
+        vectors: checkedVectors(vectors, asked, DIALECT),
+        ...inputOf(billed),
+      };
+    });
   }
 
   async #invoke(request: DriverEmbeddingRequest, body: unknown): Promise<Response> {
@@ -98,7 +86,12 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
         signal: request.signal,
       });
     } catch (error) {
-      throw tooLongRefusalOf(error, DIALECT) ?? error;
+      const call = {
+        dialect: DIALECT,
+        provider: request.connection.provider,
+        model: request.model,
+      };
+      throw tooLongRefusalOf(error, call) ?? error;
     }
   }
 
@@ -106,21 +99,24 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
   async #perText(
     request: DriverEmbeddingRequest,
     family: Exclude<ReturnType<typeof familyOf>, "cohere" | undefined>,
-  ): Promise<Part[]> {
-    const parts: Part[] = [];
+    billed: BilledRequests,
+  ): Promise<Float32Array[]> {
+    const vectors: Float32Array[] = [];
     for (const text of request.texts) {
       request.signal?.throwIfAborted();
       const body =
         family === "titan" ? titanBodyOf(request, text, this.normalize) : novaBodyOf(request, text);
       const response = await this.#invoke(request, body);
+      billed.answered(response, [text], tokensOfHeader(response));
       const answer = await jsonOf(response);
-      parts.push(family === "titan" ? titanPartOf(answer, response) : novaPartOf(answer, response));
+      if (family === "titan") billed.counted(titanTokensOf(answer));
+      vectors.push(family === "titan" ? titanVectorOf(answer) : novaVectorOf(answer));
     }
-    return parts;
+    return vectors;
   }
 
   /** Cohere takes the batch's texts in one request (`maxBatchSize` bounds the batch, the provider the request). */
-  async #cohere(request: DriverEmbeddingRequest): Promise<Part> {
+  async #cohere(request: DriverEmbeddingRequest, billed: BilledRequests): Promise<Float32Array[]> {
     const body = {
       texts: request.texts,
       input_type: request.taskType === "query" ? "search_query" : "search_document",
@@ -130,6 +126,7 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
       output_dimension: request.dimensions,
     };
     const response = await this.#invoke(request, body);
+    billed.answered(response, request.texts, tokensOfHeader(response));
     const answer = await jsonOf(response);
     const embeddings = isRecord(answer) ? answer.embeddings : undefined;
     // v3 answers a list; with `embedding_types` the vectors are under their type
@@ -139,52 +136,6 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
         ? embeddings.float
         : undefined;
     if (!Array.isArray(floats)) throw malformed("no embeddings");
-    return {
-      vectors: (floats as unknown[]).map((one, index) => vectorOf(one, DIALECT, index)),
-      tokens: tokensOfHeader(response),
-    };
+    return (floats as unknown[]).map((one, index) => vectorOf(one, DIALECT, index));
   }
-}
-
-/** `{ inputText }` and, for Titan v2, `dimensions` and `normalize` (default true). */
-function titanBodyOf(
-  request: DriverEmbeddingRequest,
-  text: string,
-  normalize: boolean,
-): Record<string, unknown> {
-  const v2 = baseModelOf(request.model).includes("-v2");
-  return {
-    inputText: text,
-    ...(v2 ? { normalize } : {}),
-    dimensions: request.dimensions,
-  };
-}
-
-function titanPartOf(answer: unknown, response: Response): Part {
-  const vector = isRecord(answer) ? answer.embedding : undefined;
-  const counted = isRecord(answer) ? tokenCountOf(answer.inputTextTokenCount) : undefined;
-  return {
-    vectors: [vectorOf(vector, DIALECT, 0)],
-    tokens: counted ?? tokensOfHeader(response),
-  };
-}
-
-/** Nova's single embedding of one text; a query is retrieved with `TEXT_RETRIEVAL`, a document indexed generic. */
-function novaBodyOf(request: DriverEmbeddingRequest, text: string): Record<string, unknown> {
-  return {
-    schemaVersion: "nova-multimodal-embed-v1",
-    taskType: "SINGLE_EMBEDDING",
-    singleEmbeddingParams: {
-      embeddingPurpose: request.taskType === "query" ? "TEXT_RETRIEVAL" : "GENERIC_INDEX",
-      embeddingDimension: request.dimensions,
-      text: { truncationMode: "NONE", value: text },
-    },
-  };
-}
-
-function novaPartOf(answer: unknown, response: Response): Part {
-  const list = isRecord(answer) ? answer.embeddings : undefined;
-  const first: unknown = Array.isArray(list) ? list[0] : undefined;
-  const vector = isRecord(first) ? first.embedding : undefined;
-  return { vectors: [vectorOf(vector, DIALECT, 0)], tokens: tokensOfHeader(response) };
 }

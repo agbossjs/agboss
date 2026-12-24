@@ -103,8 +103,10 @@ export class AskApplication {}
 
 `agboss describe` shows where each value came from — a router's model `(own)` or
 `(defaults.router.model of ask-application)`, an agent's `defaults: temperature 0 (ask-application)
-· maxTokens 512 (own) · uncompactedTurns 8 (ask-workflow)`, `(built-in)` when no level sets it. Closed sets
-of values are enums (`Reasoning`, …), never strings.
+· maxTokens 512 (own) · uncompactedTurns 8 (ask-workflow)`, `(built-in)` when no level sets it. A temperature
+set nowhere is shown as what the agent's provider sends: `0`, or `unset` on
+Azure OpenAI and Bedrock, which are sent none; one that is set is `unset` too beside reasoning on a provider that takes
+none there (Azure OpenAI, Bedrock, Anthropic). Closed sets of values are enums (`Reasoning`, …), never strings.
 
 ## `defaults.models` — applied to every chat model (agents and LLM routers)
 
@@ -276,6 +278,12 @@ the recovery loop and pause timers, the held executions) — the only place they
 ([Health checks](Health-checks)). `[health.not-a-health-check]`, `[health.duplicate-name]` and
 `[name.not-kebab-case]` at assembly.
 
+## `schedules` — recurring starts (#1615)
+
+`@Application({ schedules: [MorningDigestSchedule] })` lists the `@Schedule` classes, the only place they are listed. A
+profile changes one by its name (`schedules: { "morning-digest-schedule": { enabled: false } }`): `enabled`, its cadence,
+its policies and its bounds. See [Schedules](Schedules).
+
 ## `workingCalendar` — the calendar of working-time deadlines (#944)
 
 A pause target's `calendar` names the calendar its `workingHours(n)` / `workingMinutes(n)` /
@@ -392,6 +400,7 @@ maximum, naming the field, and accepted at it:
 | `app.close({ timeout })`                                                        | 24 hours | the `close` promise rejects with `ConfigError.Unit` (`config.unit`), nothing stopped |
 | `@Tool` / `defineTool` `timeout`                                                | 24 hours | `[limits.timeout-invalid]` at assembly; `ConfigError.Unit` from `defineTool`         |
 | `@HealthCheck({ timeout })`                                                     | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
+| `@Schedule({ timeout })`                                                        | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
 | `@ModelProvider({ timeout })`                                                   | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
 | `RetryPolicy` `initialDelay`, `maxDelay`, `delay`                               | 24 hours | `RetryPolicyError` (`config.retry-policy`)                                           |
 | `@FilePolicy({ fetchTimeout })`                                                 | 24 hours | `[file-policy.invalid]` at assembly                                                  |

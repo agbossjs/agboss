@@ -9,7 +9,10 @@ export interface ExecutionSseOptions {
   readonly ownerId?: string | undefined;
   /** Defaults to `"client"`: a browser never sees the operator's topology unless the server says so. */
   readonly view?: ExecutionStreamView | undefined;
-  /** The cursor: else the request's `Last-Event-ID` header (a whole number, else `400`). */
+  /**
+   * The cursor: else the request's `Last-Event-ID` header (a whole number, else `400`). It wins over the header, which an `EventSource`
+   * sends when it reconnects to the same URL: pass a cursor of the URL only for a request that has no such header.
+   */
   readonly afterSequence?: number | undefined;
 }
 

@@ -88,8 +88,8 @@ describe("DecisionModel (#1313)", () => {
     const reportUsage = vi.fn();
     const billed = usageRecord("decision:x", 0.02);
     const error = new Error("bad");
-    withDecisionSpend(error, billed); // an object carries its record itself
-    const failing: DecisionService = () => Promise.reject(error);
+    // the call's own error carries the record, never the original (review 0.1.4 B2)
+    const failing: DecisionService = () => Promise.reject(withDecisionSpend(error, billed));
     const model = new LiveDecisionModel("tool:x", failing);
 
     await expect(

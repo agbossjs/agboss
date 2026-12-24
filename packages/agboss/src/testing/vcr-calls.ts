@@ -1,3 +1,4 @@
+import { withoutUndefined } from "../types/defined.js";
 import { DecisionError } from "../core/error-families/decision-errors.js";
 import type { DecisionOutcome } from "../llm/decision-response.js";
 import type {
@@ -101,7 +102,12 @@ export async function embedOf(
     key: caller,
     request: hash,
     requestSummary,
-    outcome: { ...outcome, vectors },
+    // the attempts made again are this recording's, no part of the answer a replay gives
+    outcome: withoutUndefined({
+      vectors,
+      usage: outcome.usage,
+      modelVersion: outcome.modelVersion,
+    }),
   });
   return outcome;
 }

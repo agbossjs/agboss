@@ -16,6 +16,7 @@ import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-fi
 import { InMemoryOutboundCallRepository } from "../../../src/infrastructure/in-memory-outbound-call.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
+import { InMemoryScheduleRepository } from "../../../src/infrastructure/in-memory-schedule.repository.js";
 import { InMemoryMeshRequestRepository } from "../../../src/infrastructure/mesh-request.repository.js";
 import type { ErasureContractTarget, RawRow } from "../../../src/testing/contracts/index.js";
 import type { TurnStore } from "../../../src/turns/index.js";
@@ -74,6 +75,7 @@ export const inMemoryProbeTarget = (): ErasureContractTarget => ({
         executionStreams: new InMemoryExecutionStreamRepository(database),
         fencedEffects: new InMemoryFencedEffectRepository(storeClock, database, leases),
         outboundCalls: new InMemoryOutboundCallRepository(storeClock, database, leases),
+        schedules: new InMemoryScheduleRepository(database, storeClock),
       },
       rawRows: () => Promise.resolve(inMemoryRowsOf(database, records)),
     };

@@ -1,7 +1,6 @@
 /**
- * #1618 AC4: `agboss check` for `AzureOpenAIDriver` — capabilities told by the canonical model name, so the
- * `deployments` map hides nothing: `temperature` on `o4-mini` is refused behind `corp-o4`; reasoning efforts,
- * caching retentions, unserved models and unknown options are checked; Entra ID asks the process for no key.
+ * #1618 AC4: `agboss check` for `AzureOpenAIDriver` — no table of model families refuses a setting (review 0.1.4
+ * I-6: the provider says, its refusal a typed error); unknown options are checked; Entra ID asks the process for no key.
  */
 import { describe, expect, it } from "vitest";
 import { type AgentsConfigOf } from "../../../src/config/types.js";
@@ -36,6 +35,7 @@ const prices = Object.fromEntries(
     "text-embedding-3-small",
     "Phi-4",
     "my-custom",
+    "gpt-6",
   ].map((model) => [model, PRICE]),
 );
 const common = {
@@ -107,90 +107,20 @@ const agent = (
   ...extra,
 });
 
-describe("#1618 AC4: told by the canonical model, behind the deployments map", () => {
-  it("rejects temperature on o4-mini even behind deployments: { 'o4-mini': 'corp-o4' }", async () => {
-    const problems = await problemsOf({
-      reasoner: agent("o4-mini", { thinking: Reasoning.on({ effort: ReasoningEffort.Low }) }),
-    });
-
-    expect(problems).toEqual([
-      {
-        code: "model.unsupported-setting",
-        key: "agents.reasoner.temperature",
-        value: "0",
-        model: "o4-mini",
-        supported: "parameters max_completion_tokens",
-      },
-    ]);
-  });
-
-  it("a reasoning model with its effort and no temperature passes (the default temperature of a use is the project's to leave out)", () => {
-    expect(azureCapabilitiesOf("o4-mini", "deployments", undefined)).toMatchObject({
-      parameters: ["max_completion_tokens"],
-      reasoning: { supported: true, canTurnOff: false, budget: false },
-    });
-  });
-
-  it("requires a reasoning model's reasoning to be on, an effort of low, medium or high, and no budget", async () => {
-    const problems = await problemsOf({
-      off: agent("o3"),
-      budget: agent("o3", { thinking: Reasoning.on({ budget: { tokens: 4000 } }) }),
-      minimal: agent("o3", { thinking: Reasoning.on({ effort: ReasoningEffort.Minimal }) }),
-    });
-
-    expect(
-      problems
-        .filter((problem) => problem.key.endsWith(".thinking"))
-        .map((problem) => [problem.key, problem.supported]),
-    ).toEqual([
-      ["agents.off.thinking", "reasoning is mandatory, it cannot be turned off"],
-      ["agents.budget.thinking", "efforts low, medium, high; budget no; effort with budget no"],
-      ["agents.minimal.thinking", "efforts low, medium, high; budget no; effort with budget no"],
-    ]);
-  });
-
-  it("gpt-5 takes minimal too", () => {
-    expect(azureCapabilitiesOf("gpt-5", "deployments", undefined)?.reasoning?.efforts).toContain(
-      ReasoningEffort.Minimal,
-    );
-  });
-
-  it("gpt-4.1 passes with temperature, an effort-less setting and caching of 5m or a day", async () => {
+describe("#1618 AC4: no family table behind the deployments map (review 0.1.4 I-6)", () => {
+  it("refuses nothing a list of families would: a new model, a reasoning model's own settings, a catalog model — the provider says", async () => {
     expect(
       await problemsOf({
+        next: agent("gpt-6", { thinking: Reasoning.on({ effort: ReasoningEffort.High }) }),
+        reasoner: agent("o4-mini", { thinking: Reasoning.on({ effort: ReasoningEffort.Low }) }),
+        off: agent("o3"),
         chat: agent("gpt-4.1", { cache: PromptCaching.on({ retention: CacheRetention.OneDay }) }),
         mini: agent("gpt-4o", { cache: PromptCaching.on() }),
+        embed: agent("text-embedding-3-small"),
+        catalog: agent("Phi-4", {}, "azure-foundry-provider"),
+        unlisted: agent("Phi-4"),
       }),
     ).toEqual([]);
-  });
-
-  it("refuses an hour of caching and a reasoning setting on gpt-4.1", async () => {
-    const problems = await problemsOf({
-      chat: agent("gpt-4.1", {
-        cache: PromptCaching.on({ retention: CacheRetention.OneHour }),
-        thinking: Reasoning.on({ effort: ReasoningEffort.High }),
-      }),
-    });
-
-    expect(problems.map((problem) => [problem.key, problem.supported])).toEqual([
-      ["agents.chat.thinking", "no reasoning"],
-      ["agents.chat.cache.retention", "retention 5m, 24h"],
-    ]);
-  });
-
-  it("serves no model outside the OpenAI chat families unless it is listed or the driver is in foundry mode", async () => {
-    const problems = await problemsOf({
-      embed: agent("text-embedding-3-small"),
-      listed: agent("my-custom"),
-      catalog: agent("Phi-4", {}, "azure-foundry-provider"),
-      unlisted: agent("Phi-4"),
-    });
-
-    expect(
-      problems
-        .filter((problem) => problem.code === "model.unknown-model")
-        .map((problem) => problem.key),
-    ).toEqual(["agents.embed", "agents.unlisted"]);
   });
 });
 

@@ -139,7 +139,7 @@ describe("#396 PR 6: at the provider's HTTP client", () => {
   it("a retry policy retries an injected 429 like a provider's own", async () => {
     const stub = providerStub([completion("ok")]);
     const chaos = chaosOf([ChaosFailure.RateLimited], 0.1, 0.1, 0.9);
-    const clock = new InstantClock();
+    const clock = new InstantClock(seconds(5));
     const send = resilientFetch(
       {
         provider: "retrying-model-provider",

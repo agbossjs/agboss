@@ -7,13 +7,13 @@ import { isMemoryError, memoryError } from "../memory/memory-error.js";
 import { CUSTOM_COMPACTION, CompactionStrategy } from "../memory/memory.decorator.js";
 import { TurnLimit } from "../config/types.js";
 import type { CompactionInUse, ModelCompactionInUse, MemoryPlan } from "../memory/plan.js";
-import { recordUsage, totalCost, totalTokens, type UsageRecord } from "../finops/usage.js";
+import { totalCost, totalTokens, type UsageRecord } from "../finops/usage.js";
 import type { ModelBinding } from "../llm/registry.js";
 import { isCutAtLimit } from "../models/finish-reason.js";
 import { revealedText, type PiiTokenMap } from "../pii/tokens.js";
 import { SHORTER_SUMMARY_REQUEST } from "../prompts/compaction.js";
 import type { Summary, Turn } from "../turns/index.js";
-import { callerOf, maskedTextOf, storedCompaction, summaryAnswer } from "./compaction-parts.js";
+import { maskedTextOf, storedCompaction, summaryAnswer } from "./compaction-parts.js";
 import { summaryInputTextOf } from "./compaction-input.js";
 
 export { summaryInputTextOf, type SummaryInputParts } from "./compaction-input.js";
@@ -125,8 +125,7 @@ async function summaryCall(
   run: CompactionRun,
 ): Promise<{ readonly answer: AIMessage; readonly usage: UsageRecord }> {
   try {
-    const answer = await summaryAnswer(binding, compaction, input, run);
-    const usage = recordUsage(callerOf(compaction), binding.settings, answer);
+    const { answer, usage } = await summaryAnswer(binding, compaction, input, run);
     await run.record([usage]);
     return { answer, usage };
   } catch (error) {

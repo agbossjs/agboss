@@ -80,7 +80,8 @@ export interface EnqueueCommands<TApp> {
    * **When it rejects.** With an `idempotencyKey` a rejection does not mean that nothing was queued: a failure after the root was
    * saved (its thread's write, a lost answer) leaves a root that runs. Retry under the same key until the call is answered — it
    * answers that root, never a second one — or cancel it by the `threadId` the call named. `ExecutionError.ThreadOwnerMismatch`
-   * is final: that root never runs, and its key is free for a retry on another thread. Without a key a rejection means that
+   * and `ExecutionError.UnknownThread` (the id is a thread the caller may not use: another owner's, or not this workflow's) are
+   * final: that root never runs, and its key is free for a retry on another thread. Without a key a rejection means that
    * nothing runs, with two exceptions. `StoreError.OutcomeUnknown` and `StoreError.CallTimeout`: the root is marked
    * cancelled unless it was accepted (`details.wasAccepted`), but one whose save lands late and that a worker starts before the
    * mark is written runs beside your retry: use a key where a second run costs. With `details.wasAccepted`, on

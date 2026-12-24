@@ -118,6 +118,8 @@ export interface ReaderOptions {
   readonly budgets?: readonly Class[];
   /** The application's `@DatabaseStorage` class (its secrets, its driver). */
   readonly storage?: Class;
+  /** The application keeps its executions' history. */
+  readonly keepsHistory?: boolean;
 }
 
 /** A reader application with its start and its agent. */
@@ -209,6 +211,7 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
       : { executionContext: options.executionContext }),
     budgets: [...(options.budgets ?? TEST_BUDGETS)],
     ...(options.storage === undefined ? {} : { storage: options.storage }),
+    ...(options.keepsHistory === true ? { retention: { executionRecords: days(30) } } : {}),
   })
   class ReaderApplication {}
 
