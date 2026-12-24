@@ -71,7 +71,7 @@ describe("#1356: a decision that was answered and could not be used", () => {
     });
   });
 
-  it("no cost reported: the tokens as reported, else estimated from the sizes, unpriced", () => {
+  it("no cost reported: the tokens as reported, else estimated from the sizes, and said to be", () => {
     const request = { text: "x".repeat(10) }; // {"text":"xxxxxxxxxx"} is 21 characters
     const answer = { text: "y".repeat(30) }; // 41 characters
 
@@ -89,7 +89,7 @@ describe("#1356: a decision that was answered and could not be used", () => {
       outputTokens: 11,
       provider: "acme",
       costUsd: 0,
-      costSource: CostSource.Unpriced,
+      costSource: CostSource.Estimated,
     });
     expect(partly.inputTokens).toBe(7);
     expect(partly.outputTokens).toBe(
@@ -112,7 +112,7 @@ describe("#1356: a decision that was answered and could not be used", () => {
     });
     expect(
       billedDecisionRecord(call, undefined, { usage: { input_tokens: -1, cost: 1 } }),
-    ).toMatchObject({ costSource: CostSource.Unpriced });
+    ).toMatchObject({ costSource: CostSource.Estimated });
   });
 
   it("is carried by this call's own error, found through its causes, never by the original other calls may share", () => {
@@ -267,7 +267,7 @@ describe("#1356: the records of a call that failed mid-way", () => {
   const settings = { model: "base/model", modelProvider: "acme", price };
   const failure = new Error("stream cut");
 
-  it("counted from the chunks that came, a token being four characters, the prompt's the request's: priced as a completed call", () => {
+  it("counted from the chunks that came, a token being four characters, the prompt's the request's: priced as a completed call, an estimate", () => {
     const records = partialUsageRecordsOf("agent:clerk", settings, failure, {
       requestChars: 5,
       answerChars: 9,
@@ -282,7 +282,7 @@ describe("#1356: the records of a call that failed mid-way", () => {
         outputTokens: 3,
         provider: "acme",
         costUsd: 8,
-        costSource: CostSource.PriceTable,
+        costSource: CostSource.Estimated,
       },
     ]);
     expect(
@@ -336,7 +336,7 @@ describe("#1356: the records of a call that failed mid-way", () => {
     ]);
   });
 
-  it("a call that cannot be priced is its tokens unpriced, under its model and provider, never dropped; any other failure is not hidden", () => {
+  it("a call that cannot be priced is its counted tokens at no cost, an estimate, under its model and provider, never dropped; any other failure is not hidden", () => {
     const unpriceable = { model: "base/model", modelProvider: "acme" };
     const noProvider = { model: "base/model" };
     const free = { ...unpriceable, unpriced: true as const };
@@ -356,12 +356,12 @@ describe("#1356: the records of a call that failed mid-way", () => {
         outputTokens: 2,
         provider: "acme",
         costUsd: 0,
-        costSource: CostSource.Unpriced,
+        costSource: CostSource.Estimated,
       },
     ]);
     expect(partialUsageRecordsOf("c", noProvider, failure, call)[0]?.provider).toBe(NO_PROVIDER);
     expect(partialUsageRecordsOf("c", free, failure, call)[0]).toMatchObject({
-      costSource: CostSource.Unpriced,
+      costSource: CostSource.Estimated,
     });
     expect(() => partialUsageRecordsOf("c", broken as never, failure, call)).toThrow(TypeError);
     expect(ConfigError.ModelCost).toBeDefined();
@@ -399,9 +399,9 @@ describe("#1356: the records of a call that failed mid-way", () => {
         r.costSource,
       ]),
     ).toEqual([
-      ["acme", "base/model", 1, 2, 5, CostSource.PriceTable],
+      ["acme", "base/model", 1, 2, 5, CostSource.Estimated],
       ["acme", "base/model", 6, 7, 0.125, CostSource.Api],
-      ["backup", "backup/m", 1, 2, 0.00005, CostSource.PriceTable],
+      ["backup", "backup/m", 1, 2, 0.00005, CostSource.Estimated],
     ]);
   });
 
@@ -609,7 +609,7 @@ describe("#1356: a failed call's records, the cases that settle which are spend"
     });
   });
 
-  it("a fallback that can be priced neither by its report nor by a table is its tokens unpriced, under its own model and provider", () => {
+  it("a fallback that can be priced neither by its report nor by a table is its counted tokens at no cost, under its own model and provider", () => {
     const error = withFailoverTrace(new Error("cut"), {
       server: { provider: "serving", model: "serving/m", cost: ModelCost.fromResponse() },
       earlier: [],
@@ -628,7 +628,7 @@ describe("#1356: a failed call's records, the cases that settle which are spend"
       outputTokens: 2,
       provider: "serving",
       costUsd: 0,
-      costSource: CostSource.Unpriced,
+      costSource: CostSource.Estimated,
     });
   });
 

@@ -4,11 +4,13 @@
  * asked, and the wait leaves neither a timer nor a listener behind.
  */
 import { getEventListeners } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AwsAuth, AzureAuth } from "../../src/cloud/auth-descriptors.js";
 import { LiveEmbeddings, embeddingServiceOf } from "../../src/components/embeddings.js";
 import { secret } from "../../src/environments/secret.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryRateLimitRepository } from "../../src/infrastructure/rate-limit.repository.js";
 import { systemClock } from "../../src/infrastructure/clock.js";
 import { createProviderGateway } from "../../src/llm/gateway.js";
 import {
@@ -17,6 +19,7 @@ import {
   AzureOpenAIEmbeddingsDriver,
   BedrockDriver,
   BedrockEmbeddingsDriver,
+  CircuitBreakerPolicy,
   DecisionsDriver,
   GeminiDriver,
   GeminiEmbeddingsDriver,
@@ -30,15 +33,18 @@ import {
 } from "../../src/models/index.js";
 import type { ChatModelDriver, EmbeddingsModelDriver } from "../../src/models/index.js";
 import { runModelCall } from "../../src/models/calls/attempt-runner.js";
+import { CircuitBreaker } from "../../src/models/circuit-breaker.js";
 import { ModelFailure } from "../../src/models/model-failure.js";
 import type { ModelProviderType } from "../../src/models/model-provider.decorator.js";
 import { ModelProviderDirectory } from "../../src/models/resolve.js";
+import { resilientFetch } from "../../src/models/resilient-fetch.js";
 import { RetryPolicy } from "../../src/models/retry-policy.js";
 import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import { transportCarrier } from "../../src/models/transport/transport-carrier.js";
 import { modelPricingOf } from "../../src/models/workflow-models.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { hours, seconds, usd, type Milliseconds } from "../../src/units/index.js";
+import { testExecutionContext } from "../../src/testing/execution-context.js";
 import { testFrame } from "../helpers/frame.js";
 import { instanceCalls } from "./gateway.js";
 
@@ -238,7 +244,7 @@ describe.each(MOMENTS)(
       const transport: Asked = (clock, send, signal) => {
         const complete = async (): Promise<never> => {
           await Promise.resolve(); // an SDK readies its request first
-        const { status } = await send("http://transport.test");
+          const { status } = await send("http://transport.test");
           throw new ModelProviderFailureError({
             failure: ModelFailure.ServerError,
             retryAfter: hours(1),
@@ -258,6 +264,77 @@ describe.each(MOMENTS)(
     });
   },
 );
+
+describe("review 0.1.4 D5: what the breaker hears of a call that is left in its wait", () => {
+  const POLICY = CircuitBreakerPolicy.fixed({
+    failureThreshold: 1,
+    failureWindow: hours(4),
+    openDuration: seconds(60),
+  });
+
+  /** Calls of one provider under one breaker, each answered by the next of `replies`; `leave` cancels the call in its wait. */
+  function guarded(replies: readonly number[]) {
+    const clock = new WaitClock();
+    const left = [...replies];
+    const rateLimits = new InMemoryRateLimitRepository(
+      clock,
+      testExecutionContext().application,
+      new InMemoryDatabase(),
+    );
+    const breaker = new CircuitBreaker("t", POLICY, { rateLimits, clock });
+    const recordFailure = vi.spyOn(breaker, "recordFailure");
+    const options = { provider: "t", ...common, maxStreamDuration: seconds(9), clock, breaker };
+    const send = resilientFetch(options, () => {
+      const headers = { "retry-after": "3600" };
+      return Promise.resolve(new Response("{}", { status: left.shift() ?? 500, headers }));
+    });
+    const call = (isLeft: boolean): Promise<unknown> => {
+      const caller = new AbortController();
+      clock.onWait = () => {
+        if (isLeft) caller.abort(LEFT);
+        else void clock.advance(hours(1));
+      };
+      return send("http://t.test/x", { signal: caller.signal }).catch((error: unknown) => error);
+    };
+    return { clock, breaker, recordFailure, call };
+  }
+
+  it("the provider's failure, once: it opens at its threshold", async () => {
+    const { breaker, recordFailure, call } = guarded([503]);
+
+    expect(await call(true)).toBe(LEFT);
+
+    expect(recordFailure).toHaveBeenCalledTimes(1);
+    expect(await breaker.state()).toBe("open");
+  });
+
+  it("a half-open breaker's probe opens it again", async () => {
+    const { clock, breaker, call } = guarded([503, 503]);
+    await call(true);
+    await clock.advance(seconds(61));
+    expect(await breaker.state()).toBe("half-open");
+
+    expect(await call(true)).toBe(LEFT);
+
+    expect(await breaker.state()).toBe("open");
+  });
+
+  it("nothing of an attempt that is made again and answered", async () => {
+    const { breaker, recordFailure, call } = guarded([503, 503, 200]);
+
+    expect(await call(false)).toMatchObject({ status: 200 });
+
+    expect(recordFailure).not.toHaveBeenCalled();
+    expect(await breaker.state()).toBe("closed");
+  });
+
+  it("a store that is down does not hide the cancel", async () => {
+    const { recordFailure, call } = guarded([503]);
+    recordFailure.mockRejectedValue(new Error("the store is down"));
+
+    expect(await call(true)).toBe(LEFT);
+  });
+});
 
 describe("review 0.1.4 D5: the system's clock", () => {
   it("a wait that is left keeps no timer and no listener", async () => {

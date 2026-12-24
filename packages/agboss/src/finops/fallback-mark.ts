@@ -54,7 +54,7 @@ export function fallbackMarkOf(
     model: mark.model,
     priced: mark.priced === true,
     unpriced: mark.unpriced === true,
-    missing: typeof mark.missing === "string" ? mark.missing : undefined,
+    ...(typeof mark.missing === "string" ? { missing: mark.missing } : {}),
   };
 }
 

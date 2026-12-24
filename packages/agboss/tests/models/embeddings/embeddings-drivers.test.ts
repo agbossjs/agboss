@@ -3,6 +3,7 @@
  * reads back (vectors in order, tokens, model version), what it refuses (a malformed answer, a vector of
  * another length) and that no failure names a secret. Every request is a scripted fetch: $0, no network.
  */
+import { seconds } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
 import {
   ENV,
@@ -149,7 +150,7 @@ describe("#1519: OpenAiCompatibleEmbeddingsDriver", () => {
   });
 
   it("a 429 is retried after its Retry-After on the runtime clock, then answered", async () => {
-    const clock = new InstantClock();
+    const clock = new InstantClock(seconds(30));
     const stub = scripted([
       json({ error: { message: "slow down" } }, 429, { "retry-after": "2" }),
       openAiAnswer([[1]], 1),

@@ -811,6 +811,10 @@ export class AppChatModels {}
   — tokens × the table (`CostSource.PriceTable`); a model it does not price → `model.no-price` at startup.
 - Caching for an hour (`CacheRetention.OneHour`) needs `cacheWrite1hPerMillion: usd(…)` in the table: a provider, or a
   fallback of it, that can write such entries and does not price them is `model.no-price` at startup, naming the field.
+  The table is checked at startup even when the provider also reports its cost, as OpenRouter does: name
+  `cacheWrite1hPerMillion` there too, or use the reported cost alone. A provider that does not state its models'
+  capabilities is not checked at startup: a call that reports one-hour writes with no price for them fails when it is
+  made, its tokens recorded as unpriced.
 - The reported cost always comes first, then the provider's table; a component has no price of its own. A call with
   neither fails (`ConfigError.Component`) — an unaccounted call is never silently free. Limits per run and
   per day ([FinOps](FinOps)) use these costs.
@@ -857,8 +861,8 @@ structure and cost; `rateLimitPolicy` governs the provider API's capacity.
   required (omit `retryPolicy` for no retries), delays with units (`seconds()`, `minutes()`: a bare number does not compile). Only the
   listed `ModelFailure`s (`Timeout`, `RateLimited`, `ServerError`, `NetworkError`) are retried; a
   client error (4xx) is the answer. `jitter` makes each wait a random point of its upper half.
-- A cancel (the call's signal, or `app.cancel`) ends the wait at once, however long: no attempt follows, no fallback is
-  asked.
+- A cancel (the call's signal, or `app.cancel`) ends the wait at once, however long: no attempt follows and no fallback
+  is asked. The circuit breaker counts the failure that led to the wait, once.
 - `Retry-After` is honoured; one longer than the policy's longest wait (`maxDelay`, or `delay`) ends
   the retries with the provider's answer — never an early retry, never an unbounded wait.
 - Retries are one call with one answer. An attempt its provider billed before it failed (a 2xx whose body broke off) is

@@ -138,11 +138,20 @@ async function outcomeOf<T>(
 
 /**
  * The wait before the next attempt. A caller that leaves (its own signal, or `app.cancel`) ends it at once, however
- * long a `Retry-After` it is: the call fails with what it was aborted with, and no attempt is made.
+ * long a `Retry-After` it is: the call fails with what it was aborted with, and no attempt is made. Its last attempt
+ * was the provider's failure, so the breaker is told of it — once, as for any call that failed; a store that cannot
+ * take that does not hide the cancel.
  */
-async function waitToRetry(clock: Clock, wait: number, caller: AbortSignal): Promise<void> {
+async function waitToRetry(
+  clock: Clock,
+  wait: number,
+  caller: AbortSignal,
+  breaker: CircuitBreaker | undefined,
+): Promise<void> {
   await clock.sleep(waitOf(wait), caller);
-  if (caller.aborted) throw abortErrorOf(caller);
+  if (!caller.aborted) return;
+  await breaker?.recordFailure().catch(() => undefined);
+  throw abortErrorOf(caller);
 }
 
 /** One call through its carrier: open breaker → `model.circuit-open`, else attempts until an end. */
@@ -178,6 +187,6 @@ export async function runModelCall<T>(
       });
     const outcome = await outcomeOf(attempt, tries, options, carrier);
     if (!("wait" in outcome)) return outcome.answer;
-    await waitToRetry(clock, outcome.wait, callerSignalOf(caller));
+    await waitToRetry(clock, outcome.wait, callerSignalOf(caller), options.breaker);
   }
 }
