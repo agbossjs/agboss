@@ -53,8 +53,8 @@ never be.
 
 ## Consequences
 
-- A rotated key or header of a model driver, an MCP server or an A2A agent needs no restart. What is read once does: the environment of a
-  stdio MCP server, the keys of S3, a database password. The mesh's keys are rotated by an overlap of the old and the new one at every peer, never live at one side.
+- A rotated key or header of a model driver, an MCP server or an A2A agent, and the keys of S3, need no restart. What is read once does: the environment of a
+  stdio MCP server, a database password. The mesh's keys are rotated by an overlap of the old and the new one at every peer, never live at one side.
 - A `401` of an MCP server's or an A2A agent's authentication is followed by one more request, with the same message id and idempotency key, once the store
   has given another value; no other failure is, for the call may move money and only a refusal before the message is read proves that nothing ran. A store outage during a refresh costs a warning, not an outage.
 - A secret that seals data is rotated by a rollout (`previous…Secret`), as before.

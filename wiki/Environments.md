@@ -232,7 +232,11 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
 - The mesh's keys are read once and never rotate live: a new `signingKey` at one side only would be refused by every peer that does not list it. Rotate them by
   overlap: first every peer lists the old and the new public key (`verifyKeys`), then the new `signingKey` is rolled out, then the old key is taken off the lists
   ([Trusted peers](A2A#trusted-peers--signed-envelopes-398-pr-2)).
-- What else is read once needs a restart after a rotation: the keys of S3, the address of a server.
+- The keys of `S3Driver` held in secrets are read at every request too. Keys the service refuses as expired (`ExpiredToken`, `InvalidToken`) or with a `401` are fetched
+  again and, when the store gives others, the request goes once more, signed with them: a `PUT` is made only where no object is, so a service that wrote the object
+  and then refused has one object, not two. `InvalidAccessKeyId` and `SignatureDoesNotMatch` fetch the keys again for the next request and fail this one. Nothing else is sent twice. Keys the store
+  cannot renew are not used: `StoreError.CredentialsUnavailable`. Give the key id and its secret as two JSON keys of one secret, so both rotate in one fetch.
+- What else is read once needs a restart after a rotation: the address of a server, a bucket's.
 - A command reads the bound secrets of the selected profile, as the application does, and fails when a store cannot give one: it never opens the database a variable of the
   shell names instead. `agboss db …` and the database check of `agboss doctor` fetch only what the database's driver names, so a role that may read that secret and no other is
   enough for a migration. `agboss rag index`, `agboss executions …`, the readiness check of `agboss doctor` and the commands that mine or generate eval cases from past executions

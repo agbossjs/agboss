@@ -16,11 +16,21 @@ interface Sent {
 }
 
 /** A file store whose keys the secret stores hold as the first pair, with a bucket that accepts both; `front` answers in its place. */
-async function world(front?: (sent: Sent, before: number, real: () => Promise<Response>) => Promise<Response> | Response) {
-  const [id, key, token] = [new TestStore("AKIDOLD"), new TestStore("secret-old"), new TestStore("token-old")];
+async function world(
+  front?: (
+    sent: Sent,
+    before: number,
+    real: () => Promise<Response>,
+  ) => Promise<Response> | Response,
+) {
+  const [id, key, token] = [
+    new TestStore("AKIDEXAMPLEOLD"),
+    new TestStore("secret-old"),
+    new TestStore("token-old"),
+  ];
   const bucket = new FakeS3();
-  bucket.keys.set("AKIDOLD", { secretAccessKey: "secret-old", sessionToken: "token-old" });
-  bucket.keys.set("AKIDNEW", { secretAccessKey: "secret-new", sessionToken: "token-new" });
+  bucket.keys.set("AKIDEXAMPLEOLD", { secretAccessKey: "secret-old", sessionToken: "token-old" });
+  bucket.keys.set("AKIDEXAMPLENEW", { secretAccessKey: "secret-new", sessionToken: "token-new" });
   const live = await rotating([
     ["id", id],
     ["key", key],
@@ -36,7 +46,7 @@ async function world(front?: (sent: Sent, before: number, real: () => Promise<Re
   };
   const store = storeOn(fetcher, { accessKeyId, secretAccessKey, sessionToken });
   const rotate = (): void => {
-    id.value = "AKIDNEW";
+    id.value = "AKIDEXAMPLENEW";
     key.value = "secret-new";
     token.value = "token-new";
   };
@@ -57,8 +67,8 @@ describe("#1619: S3 keys held in secrets are live", () => {
 
     expect(await store.findBytes(fileOf())).toBeDefined();
 
-    expect(new Set(bucket.callers.slice(0, before))).toEqual(new Set(["AKIDOLD"]));
-    expect(new Set(bucket.callers.slice(before))).toEqual(new Set(["AKIDNEW"]));
+    expect(new Set(bucket.callers.slice(0, before))).toEqual(new Set(["AKIDEXAMPLEOLD"]));
+    expect(new Set(bucket.callers.slice(before))).toEqual(new Set(["AKIDEXAMPLENEW"]));
     await manager.close();
   });
 
@@ -67,22 +77,25 @@ describe("#1619: S3 keys held in secrets are live", () => {
     ["ExpiredToken", 403],
     ["InvalidToken", 400],
     ["AnyCode", 401],
-  ])("%s with a %i: the keys are fetched again and the same request goes once more", async (code, status) => {
-    const { store, stores, sent, bucket, rotate, manager } = await world((_one, before, real) =>
-      before === 0 ? refusal(code, status) : real(),
-    );
-    rotate();
+  ])(
+    "%s with a %i: the keys are fetched again and the same request goes once more",
+    async (code, status) => {
+      const { store, stores, sent, bucket, rotate, manager } = await world((_one, before, real) =>
+        before === 0 ? refusal(code, status) : real(),
+      );
+      rotate();
 
-    await store.save(fileOf());
+      await store.save(fileOf());
 
-    const [first, second] = sent;
-    expect(first?.method).toBe("PUT");
-    expect(second?.method).toBe("PUT");
-    expect(second?.body).toEqual(first?.body);
-    expect(new Set(bucket.callers)).toEqual(new Set(["AKIDNEW"]));
-    expect(asked(stores)).toEqual([2, 2, 2]);
-    await manager.close();
-  });
+      const [first, second] = sent;
+      expect(first?.method).toBe("PUT");
+      expect(second?.method).toBe("PUT");
+      expect(second?.body).toEqual(first?.body);
+      expect(new Set(bucket.callers)).toEqual(new Set(["AKIDEXAMPLENEW"]));
+      expect(asked(stores)).toEqual([2, 2, 2]);
+      await manager.close();
+    },
+  );
 
   it("a service that wrote the object and then answered 401: the second PUT finds it, one object, the save succeeds", async () => {
     const { store, sent, bucket, rotate, manager } = await world(async (_one, before, real) => {
@@ -155,7 +168,7 @@ describe("#1619: S3 keys held in secrets are live", () => {
 
     expect(failure).toMatchObject({ kind: StoreErrorKind.CredentialsUnavailable });
     expect((failure as Error).cause).toBeInstanceOf(SecretUnavailableError);
-    expect(String(failure)).not.toMatch(/AKIDOLD|secret-old|token-old/);
+    expect(String(failure)).not.toMatch(/AKIDEXAMPLEOLD|secret-old|token-old/);
     expect(sent).toHaveLength(1);
     await manager.close();
   });
@@ -170,14 +183,18 @@ describe("#1619: S3 keys held in secrets are live", () => {
     expect(sent).toBe(1);
   });
 
-  it("an answer that quotes the keys comes back without them", async () => {
+  it("an answer, or a failure of the transport, that quotes the keys comes back without them", async () => {
     const { s3SignerOf } = await import("../../../src/infrastructure/s3/s3-auth.js");
     const { secrets, clock, manager } = await world();
     const [accessKeyId, secretAccessKey, sessionToken] = secrets.map((one) => one.reveal());
     const signer = s3SignerOf({
       auth: {
         kind: "credentials",
-        keys: { accessKeyId: accessKeyId ?? "", secretAccessKey: secretAccessKey ?? "", sessionToken },
+        keys: {
+          accessKeyId: accessKeyId ?? "",
+          secretAccessKey: secretAccessKey ?? "",
+          sessionToken,
+        },
       },
       secrets,
       region: "eu-test-1",
@@ -185,7 +202,9 @@ describe("#1619: S3 keys held in secrets are live", () => {
       clock,
       fetch: (_input, init) => {
         const quoted = [...new Headers(init?.headers).values(), "secret-old"].join(" ");
-        return Promise.resolve(refusal("SignatureDoesNotMatch", 403, quoted));
+        return init?.method === "HEAD"
+          ? Promise.reject(new Error(quoted))
+          : Promise.resolve(refusal("SignatureDoesNotMatch", 403, quoted));
       },
     });
     const url = urlOf("http://s3.test/files/a");
@@ -196,7 +215,12 @@ describe("#1619: S3 keys held in secrets are live", () => {
     const text = await answer.text();
     expect(text).toContain("[key]");
     expect(text).toContain("SignatureDoesNotMatch");
-    expect(text).not.toMatch(/AKIDOLD|secret-old|token-old|Signature=/);
+    expect(text).not.toMatch(/AKIDEXAMPLEOLD|secret-old|token-old|Signature=/);
+    const thrown = await signer
+      .fetchOf(signed)(url, { method: "HEAD", headers: signed.headers })
+      .catch((error: unknown) => String(error));
+    expect(thrown).toContain("[key]");
+    expect(thrown).not.toMatch(/AKIDEXAMPLEOLD|secret-old|token-old|Signature=/);
     await manager.close();
   });
 });

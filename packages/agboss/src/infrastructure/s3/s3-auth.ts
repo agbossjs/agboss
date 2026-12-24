@@ -3,7 +3,7 @@ import { signAwsRequest } from "../../cloud/aws-sigv4.js";
 import { secretsRenewed } from "../../cloud/renewed-request.js";
 import type { Secret } from "../../environments/secret.js";
 import { secretAccepted, secretInvalidate } from "../../environments/secret-verdicts.js";
-import { withoutEchoed } from "../../models/echoed-secrets.js";
+import { errorWithoutEchoed, withoutEchoed } from "../../models/echoed-secrets.js";
 import { sentOf, type SentSecret } from "../../models/secret-refusals.js";
 import type { Clock } from "../clock.js";
 import { isExpiredKeys, isRefusedKeys, isRepeatableRefusal, type S3Answer } from "./s3-answers.js";
@@ -11,8 +11,9 @@ import { isExpiredKeys, isRefusedKeys, isRepeatableRefusal, type S3Answer } from
 /**
  * How an S3 request is signed (#1400): the keys of `AwsAuth` — a role the workload runs as (`AwsAuth.iam()`:
  * environment keys, EKS Pod Identity, IRSA, the ECS task role, the EC2 instance profile) or keys held in secrets —
- * read at every request, for a cloud store may rotate them (#1619) — and Signature Version 4 of `cloud/aws-sigv4.ts`, with `x-amz-security-token` when the keys are temporary. Loaded on
- * the store's first request, so the root import of the package loads no signer and no credential chain.
+ * read at every request, for a cloud store may rotate them (#1619) — and Signature Version 4 of `cloud/aws-sigv4.ts`,
+ * with `x-amz-security-token` when the keys are temporary. Loaded on the store's first request, so the root import of the
+ * package loads no signer and no credential chain.
  */
 
 /** What signs one request. */
@@ -34,7 +35,7 @@ export interface S3Signed {
 /** What the store signs and renews its keys with. */
 export interface S3Signer {
   sign(input: S3SignInput): Promise<S3Signed>;
-  /** The store's `fetch` for a signed request: an error answer comes back without the keys it was signed with. */
+  /** The store's `fetch` for a signed request: an error answer, or an error thrown in its place, comes back without the keys it was signed with. */
   fetchOf(signed: S3Signed): typeof fetch;
   /**
    * What an answer says of the keys of its request, and whether that request may go once more: refused as expired, a role's
@@ -85,7 +86,9 @@ export function s3SignerOf(parts: S3SignerParts): S3Signer {
       return { headers: signed, accessKeyId: credentials.accessKeyId, sent };
     },
     fetchOf: (signed) => async (input, init) => {
-      const response = await parts.fetch(input, init);
+      const response = await parts.fetch(input, init).catch((error: unknown) => {
+        throw errorWithoutEchoed(error, keysIn(signed));
+      });
       return response.ok ? response : withoutEchoed(response, keysIn(signed));
     },
     async renewed(answer, { accessKeyId, sent }) {
