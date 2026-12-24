@@ -89,7 +89,10 @@ function movesAnswered(
   ...answers: ((apply: () => Promise<boolean>) => Promise<boolean>)[]
 ) {
   const prototype = Object.getPrototypeOf(records) as ExecutionRecordRepository;
-  const complete = Reflect.get(prototype, "completeIfStatus") as Complete;
+  const complete = Reflect.get<ExecutionRecordRepository, "completeIfStatus">(
+    prototype,
+    "completeIfStatus",
+  );
   const moves = { asked: 0 };
   vi.spyOn(prototype, "completeIfStatus").mockImplementation(function (
     this: ExecutionRecordRepository,

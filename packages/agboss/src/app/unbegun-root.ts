@@ -18,6 +18,7 @@ import type { TreeState } from "./tree-move-types.js";
 
 /** A record's status is text: it may be compared with these. */
 const { Queued, Running } = ExecutionRecordStatus;
+const RUNNING_TEXT: string = Running;
 const NOT_BEGUN: readonly string[] = [Queued, Running];
 
 /** Whether the tree's own checkpoint thread (its root execution id) has a checkpoint. */
@@ -35,6 +36,10 @@ export async function isUnbegun(deps: AppDeps, state: TreeState): Promise<boolea
   if (record === undefined || !NOT_BEGUN.includes(record.status)) return false;
   return !(await hasCheckpoint(deps, treeOf(state)));
 }
+
+/** Whether the record a compare-and-set from `queued` did not move is `running` for a root that never began. */
+export const isMovedUnbegun = async (deps: AppDeps, state: TreeState): Promise<boolean> =>
+  (await rootRecordOf(deps, state))?.status === RUNNING_TEXT && (await isUnbegun(deps, state));
 
 /** What leaving a root to the queue needs of its workflow's app. */
 export interface UnbegunRootParts {

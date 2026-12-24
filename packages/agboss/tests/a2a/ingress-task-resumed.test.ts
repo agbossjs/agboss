@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { A2A_SKILLS_EXTENSION, a2aHttpListener } from "../../src/a2a/index.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
-import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import {
+  ExecutionRecordRepository,
+  ExecutionRecordStatus,
+} from "../../src/infrastructure/execution-record.repository.js";
 import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { callTool, testWith, type TestApp } from "../../src/testing/index.js";
@@ -116,16 +119,16 @@ function held<T extends object>(store: T, method: keyof T & string, where: "befo
   const original = (Reflect.get(store, method) as (...args: unknown[]) => Promise<unknown>).bind(
     store,
   );
-  vi.spyOn(store as Record<string, never>, method).mockImplementationOnce((async (
-    ...args: unknown[]
-  ) => {
-    const early = where === "after" ? await original(...args) : undefined;
-    hold.isReached = true;
-    await gate;
-    const late = where === "before" ? await original(...args) : early;
-    hold.isOver = true;
-    return late;
-  }) as never);
+  vi.spyOn(store as Record<string, never>, method).mockImplementationOnce(
+    async (...args: unknown[]) => {
+      const early = where === "after" ? await original(...args) : undefined;
+      hold.isReached = true;
+      await gate;
+      const late = where === "before" ? await original(...args) : early;
+      hold.isOver = true;
+      return late;
+    },
+  );
   return hold;
 }
 
@@ -155,7 +158,10 @@ for (const storage of ["memory", "sqlite"] as const)
         const again = taskOf(await rpc(secondUrl, "SendMessage", sendDesk("m-1")));
 
         expect(again.id).toBe(task.id);
-        await until(async () => (await rowOf(task.id)) === "queued", "the root is queued");
+        await until(
+          async () => (await rowOf(task.id)) === ExecutionRecordStatus.Queued,
+          "the root is queued",
+        );
         accept.thaw();
         await until(() => accept.isOver, "the first accept went on");
         await worker.ready();
@@ -179,7 +185,10 @@ for (const storage of ["memory", "sqlite"] as const)
         vi.spyOn(second.resolve(ExecutionRecordRepository), "createThread").mockImplementationOnce(
           async () => {
             accept.thaw();
-            await until(async () => (await rowOf(task.id)) === "queued", "the first is queued");
+            await until(
+              async () => (await rowOf(task.id)) === ExecutionRecordStatus.Queued,
+              "the first is queued",
+            );
             refused.isDone = true;
             throw new Error("the store blinked");
           },
@@ -248,7 +257,10 @@ for (const storage of ["memory", "sqlite"] as const)
           "appendIfRunAbsent",
         ).mockRejectedValueOnce(new Error("the store blinked"));
         const task = taskOf(await rpc(firstUrl, "SendMessage", sendDesk("m-1")));
-        await until(async () => (await rowOf(task.id)) === "queued", "the root is queued");
+        await until(
+          async () => (await rowOf(task.id)) === ExecutionRecordStatus.Queued,
+          "the root is queued",
+        );
         expect(await recordOf(task.id)).toBeUndefined();
 
         await advanced(clock, 3);

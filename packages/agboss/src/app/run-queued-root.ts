@@ -24,7 +24,7 @@ import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoves, TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
-import { isUnbegun } from "./unbegun-root.js";
+import { isMovedUnbegun, isUnbegun } from "./unbegun-root.js";
 
 /**
  * A root claimed from the durable queue, run on this instance (#1614, ADR-0045): what a root worker does with a row it
@@ -69,9 +69,6 @@ const STATUS_OF: Readonly<Record<ExecutionStatus, ExecutionRecordStatus>> = {
   [ExecutionStatus.Stopped]: ExecutionRecordStatus.Stopped,
   [ExecutionStatus.Cancelled]: ExecutionRecordStatus.Cancelled,
 };
-
-/** A record's status is text: it may be compared with this. */
-const RUNNING: string = ExecutionRecordStatus.Running;
 
 const failed: QueuedRootEnd = { kind: "ended", status: ExecutionRecordStatus.Failed };
 
@@ -188,10 +185,6 @@ async function preparedRoot(
     return failed;
   }
 }
-
-/** Whether the record a compare-and-set from `queued` did not move is `running` for a root that never began. */
-const isMovedUnbegun = async (deps: AppDeps, state: TreeState): Promise<boolean> =>
-  (await rootRecordOf(deps, state))?.status === RUNNING && (await isUnbegun(deps, state));
 
 /** Whether a store call of unknown outcome is behind `error`: it was given up on, or its answer was lost. */
 const isStoreUnanswered = (error: unknown): boolean =>

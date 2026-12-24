@@ -1,3 +1,4 @@
+import { lazyLoad } from "../infrastructure/clock.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { type IncompatibleResumePolicy, type ResumeVersions } from "../run/resume-guard.js";
 import { decideResume } from "./resume-gate.js";
@@ -7,7 +8,7 @@ import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { withTreeOrigin } from "./tree-origin.js";
 import type { TreeMoves } from "./tree-moves.js";
-import { isLeftToQueue, type UnbegunRootParts } from "./unbegun-root.js";
+import type { UnbegunRootParts } from "./unbegun-root.js";
 
 /**
  * Continues one `running` root of this workflow (#265 S30) when its lease is free; `signal` stops
@@ -47,6 +48,8 @@ export const recoverRootOf =
     // config it started on (#360, #340 PR 4)
     if (await moves.endIfEnding(interrupted)) return;
     const { rootQueue, leases } = cancel;
+    // loaded with the first recovery, never with the package (#205)
+    const { isLeftToQueue } = await lazyLoad(import("./unbegun-root.js"));
     if (await isLeftToQueue({ deps, rootQueue, leases }, interrupted)) return;
     const started = {
       workflowVersion: record.configVersion ?? "",
