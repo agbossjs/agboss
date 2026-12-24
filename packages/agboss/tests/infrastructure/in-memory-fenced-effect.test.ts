@@ -103,6 +103,9 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
   markErased(): Promise<boolean> {
     return Promise.resolve(false);
   }
+  treeGoneOf(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
 
   listFrameworkHolds(): Promise<{ readonly items: readonly [] }> {
     return Promise.resolve({ items: [] });

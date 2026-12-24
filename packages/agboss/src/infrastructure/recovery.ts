@@ -11,7 +11,7 @@ import type { FrameworkLog } from "./logger.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { ErasureResume } from "./execution-erasure.js";
-import { removeExpired, type RetentionSources } from "./retention-sweep.js";
+import { removeAndTellExpired, type RetentionSources } from "./retention-sweep.js";
 import { RecoveriesAtWork } from "./recoveries-at-work.js";
 import { RootWakes, type AnsweredRoot } from "./root-wakes.js";
 
@@ -98,6 +98,8 @@ class Sweeper implements RecoverySweep {
   readonly #recoveries: RecoveriesAtWork;
   readonly #logged = new Set<string>();
   readonly #loop: Promise<void>;
+  /** The removal of old rows in progress (#1689): beside the looks, never in their way. */
+  #retaining: Promise<void> | undefined;
   #lastSweptAt: Date;
   readonly #orphans: OrphanLook | undefined;
   readonly #wakes: RootWakes;
@@ -157,6 +159,7 @@ class Sweeper implements RecoverySweep {
   async stop(): Promise<void> {
     this.#stopped.abort();
     await this.#loop;
+    await this.#retaining;
     await this.#wakes.settled();
     await this.#recoveries.settled();
   }
@@ -171,7 +174,7 @@ class Sweeper implements RecoverySweep {
       if (await this.#sweepSafely())
         await this.#orphans?.lookParkedSafely(() => this.#stopped.signal.aborted);
       await this.#resumeErasures();
-      await this.#removeExpired();
+      this.#retain();
       this.#lastSweptAt = this.sources.clock.now();
       await this.sources.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
     }
@@ -210,22 +213,25 @@ class Sweeper implements RecoverySweep {
     }
   }
 
+  /**
+   * Starts the removal of the rows past their retention, not awaited (#1689): it may read a folder of files or a bucket, and
+   * a crashed execution must not wait for that. One at a time: a look that finds the last one still at work starts none.
+   * `stop()` waits for it, as for a look: an application that lives for one look only still removes its old rows.
+   */
+  #retain(): void {
+    this.#retaining ??= this.#removeExpired()
+      .catch((error: unknown) => {
+        this.#failed(`the rows past their retention could not be removed: ${String(error)}`);
+      })
+      .finally(() => {
+        this.#retaining = undefined;
+      });
+  }
+
   /** The rows past their retention removed, and told to the observers (`onTtlSweep`). */
-  async #removeExpired(): Promise<void> {
-    const { clock, observer } = this.sources;
-    const at = clock.now();
-    const swept = await removeExpired(this.sources, (text) => {
+  #removeExpired(): Promise<void> {
+    return removeAndTellExpired(this.sources, (text) => {
       this.#failed(text);
-    });
-    if (observer === undefined || swept.length === 0) return;
-    await observer.onTtlSweep({
-      at,
-      durationMs: clock.now().getTime() - at.getTime(),
-      categories: swept.map(({ what, removed, failure }) => ({
-        category: what,
-        removed,
-        ...(failure === undefined ? {} : { error: failure }),
-      })),
     });
   }
 

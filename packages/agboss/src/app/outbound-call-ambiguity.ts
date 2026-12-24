@@ -6,6 +6,7 @@ import {
 } from "../infrastructure/outbound-call.repository.js";
 import type { Milliseconds } from "../units/index.js";
 import type { OutboundCallError } from "../core/error-families/effect-errors.js";
+import { unreconciledError } from "./outbound-call-errors.js";
 import { fencedEnd, supersededErrorOf } from "./outbound-call-endings.js";
 import { NotSentTrust } from "./outbound-call-contract.js";
 import {
@@ -47,18 +48,23 @@ export function isDefiniteFailureOf<TRequest, TResult>(
 }
 
 /**
- * Attempt `attempt` threw an error of unknown outcome: its intent stays `Pending` — nothing
- * written, so the next call reconciles it — told `Ambiguous` and logged by its code, never its text.
+ * The outcome of the call is unknown after attempt `attempt` threw `error`: its intent stays `Pending`
+ * — nothing written, so the next call reconciles it — told `Ambiguous` and logged by the error's code,
+ * never its text. `isDefinite`: this attempt was not carried out, an earlier one may have been.
  */
 export function leftPending<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   attempt: number,
   error: unknown,
+  isDefinite = false,
 ): void {
   told(run, OutboundCallEventOutcome.Ambiguous, [OutboundCallStatus.Pending, attempt]);
   const { code } = errorRecordOf(error);
   const { operation, target } = run.options;
-  const text = `outbound call "${run.key.name}" (${operation} on ${target}) attempt ${String(attempt)} threw an error of unknown outcome (${code}): its intent stays pending, and the next call asks reconcile before anything is sent again`;
+  const why = isDefinite
+    ? `was not carried out (${code}), but an earlier one is of unknown outcome`
+    : `threw an error of unknown outcome (${code})`;
+  const text = `outbound call "${run.key.name}" (${operation} on ${target}) attempt ${String(attempt)} ${why}: its intent stays pending, and the next call asks reconcile before anything is sent again`;
   run.parts.log.warn("outbound-call.outcome-unknown", text, subjectOf(run));
 }
 
@@ -116,24 +122,52 @@ export function keyRetentionRefusalOf<TRequest, TResult>(
   return `reconcile answered notSent(), but ${age}; ${kept}: a resend may be a new call, not a replay`;
 }
 
+/** One attempt of a call, as it was sent. */
+export interface SentAttempt {
+  readonly attempt: number;
+  readonly owner: string;
+  /**
+   * An earlier attempt may have been carried out: this one was sent only because the other system
+   * replays the key, so its refusal says nothing of the earlier one.
+   */
+  readonly isEarlierUnknown: boolean;
+}
+
+/** Attempt `attempt` was not carried out, an earlier one is of unknown outcome: the call's outcome stays unknown. */
+const earlierUnknownError = <TRequest, TResult>(
+  run: CallRun<TRequest, TResult>,
+  attempt: number,
+  cause: unknown,
+): OutboundCallError.Unreconciled =>
+  unreconciledError({
+    call: run.key.name,
+    target: run.options.target,
+    operation: run.options.operation,
+    idempotencyKey: run.idempotencyKey,
+    reason: "earlier-attempt.unknown",
+    detail: `attempt ${String(attempt)} was not carried out, which says nothing of the earlier one`,
+    cause,
+  });
+
 /**
- * Attempt `attempt` threw `error`, its step not aborted: `Failed` (fenced, for its owner) only when
+ * An attempt threw `error`, its step not aborted: `Failed` (fenced, for its owner) only when
  * the call's `isDefiniteFailure` says the other system did not carry it out (#657); anything else
  * leaves it `Pending`, so the next call reconciles it before anything is sent again. A definite
  * failure answered after a newer attempt took the intent over is `OutboundCallError.Superseded`
- * (#795, the failure its `cause`): the newer attempt may have been carried out.
+ * (#795, the failure its `cause`): the newer attempt may have been carried out. One that follows an
+ * attempt of unknown outcome leaves the intent `Pending` too: `OutboundCallError.Unreconciled`.
  */
 export async function failedOrPending<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
-  attempt: number,
-  owner: string,
+  { attempt, owner, isEarlierUnknown }: SentAttempt,
   error: unknown,
-): Promise<OutboundCallError.Superseded | undefined> {
-  if (!isDefiniteFailureOf(run, error)) {
+): Promise<OutboundCallError.Superseded | OutboundCallError.Unreconciled | undefined> {
+  const isDefinite = isDefiniteFailureOf(run, error);
+  if (!isDefinite || isEarlierUnknown) {
     // the other system's error, nothing to write: a call joined to this one shares it
     run.answer.isAnswered = true;
-    leftPending(run, attempt, error);
-    return undefined;
+    leftPending(run, attempt, error, isDefinite);
+    return isDefinite ? earlierUnknownError(run, attempt, error) : undefined;
   }
   const failure = await maskedFailureOf(run, error);
   const isFailed = () => run.parts.repository.markFailed(run.key, owner, failure, endExpiryOf(run));

@@ -18,6 +18,7 @@ import { applicationRuleViolations, budgetsOfApplication } from "./application-r
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { RuleViolation } from "../graph/rule-error.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
+import { queueFairnessOf, type QueueFairness } from "./queue-fairness.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import type { ExecutionStreamRetention } from "./retention-stream.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
@@ -105,6 +106,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly maxAnswerTakes?: number;
   /** `@Application({ deployment })` (#1465): the liveness row's interval and time to live, and the scale-to-zero rules. */
   readonly deployment: ApplicationDeployment;
+  /** `@Application({ queueFairness })` under the profiles (#1616): how the workers share the durable queues between tenants. */
+  readonly queueFairness: QueueFairness;
   /** `@Mesh({ maxHops })` (#398): the longest call chain it accepts. */
   readonly maxMeshHops: number;
   /** `@Application({ mesh })` (#398 PR 2, #1320): its `@Mesh`, as recorded. */
@@ -248,6 +251,7 @@ export async function applicationOf(
     ...P.profileFieldsOf(applied),
     ...limitFieldsOf(options),
     deployment: deploymentOf(options.deployment),
+    queueFairness: queueFairnessOf(options),
     ...assembledRetentionsOf(retentionOf(options.retention)),
     ...storageFieldsOf(options.storage),
     outboundMasking: new OutboundMasking({ requiresMask: hasPiiPolicies(options, assembled) }),

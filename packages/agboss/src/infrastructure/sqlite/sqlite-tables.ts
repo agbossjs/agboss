@@ -163,5 +163,6 @@ CREATE INDEX IF NOT EXISTS fenced_effect_business_results_expiry
  * resolves every execution of a tree from it.
  */
 export const EXECUTION_IDS_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_ids (
-  execution_id TEXT NOT NULL PRIMARY KEY, tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL);
+  execution_id TEXT NOT NULL PRIMARY KEY, tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL,
+  ended_token INTEGER, fence_collected INTEGER);
 CREATE INDEX IF NOT EXISTS execution_ids_tree ON execution_ids (tenant_id, root_execution_id);`;

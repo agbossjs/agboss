@@ -2,7 +2,7 @@
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { flag, text } from "./options.js";
-import { OPERATOR_BASE } from "./operator-options.js";
+import { OPERATOR_BASE, OPERATOR_REMOTE } from "./operator-options.js";
 
 export const HEALTH_COMMAND: CommandSpec = {
   category: "Runtime & Operations",
@@ -11,13 +11,13 @@ export const HEALTH_COMMAND: CommandSpec = {
   description:
     "Boots the application as an operator's read (it registers no build in the store, so an inspection never takes a rank) and runs checkReadiness(): every store's ping, every model provider's circuit breaker (open means degraded, never a model call) and every @HealthCheck, each under its timeout. --probe liveness runs checkLiveness(): no network, no database. Exit 0 for healthy and degraded, 4 (health.unhealthy) for unhealthy, and for degraded too with --fail-on-degraded.",
   usage:
-    "agboss health [--probe <readiness|liveness>] [--fail-on-degraded] [--profile <list>] [--application <path>] [--ephemeral]",
+    "agboss health [--probe <readiness|liveness>] [--fail-on-degraded] [--profile <list>] [--application <path>] [--ephemeral] | [--remote <url>] [--token-env <VAR>|--token-file <path>|--token-stdin]",
   options: [
     text("probe", "<readiness|liveness>", "which probe to run (default readiness)", {
       choices: ["readiness", "liveness"],
     }),
     flag("fail-on-degraded", "exit 4 for a degraded application too"),
-    ...OPERATOR_BASE,
+    ...OPERATOR_REMOTE,
   ],
   examples: [
     { command: "agboss health --json" },

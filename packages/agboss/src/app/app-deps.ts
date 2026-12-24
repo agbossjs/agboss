@@ -277,7 +277,7 @@ export async function createWorkflowDeps(
     ...hashedProvidersOf(bundle),
     ...policiesFor(bundle, services, config, gateway, pricing),
     tools: toolLookup(tools),
-    pause: pauseFor(checkpointer, parts.infrastructure.pausedExecutions, turns, own.notices),
+    pause: pauseFor(checkpointer, parts.infrastructure, turns, own.notices),
     ...(bundle.memories === undefined ? {} : { memories: bundle.memories }),
     ...components,
     pii,

@@ -117,6 +117,8 @@ export interface HoldPolicy {
   readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
   /** A provider served another model snapshot: lifted by default onto an attested or overridden build. */
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
+  /** A recorded answer reached no step: escalated by default; a lift tries the answer once more. */
+  readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
 }
 
 /** How long after the first notice a tree still held is told again. */

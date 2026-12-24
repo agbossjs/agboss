@@ -110,6 +110,7 @@ export const SINCE_TEXT = `
   ask.channel-ignored hold-policy.invalid-assignees
   limits.max-answer-takes-invalid
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
+  limits.max-concurrent-per-tenant-invalid
   retention.unbounded-storage
   pii.timeout-invalid
   vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target

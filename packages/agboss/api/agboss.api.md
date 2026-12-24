@@ -39,6 +39,7 @@ export enum A2ACallOperation {
 // @public
 export interface A2ACallRecord {
     readonly agent: string;
+    readonly contextId?: string;
     // (undocumented)
     readonly endedAt: string;
     // (undocumented)
@@ -652,6 +653,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
     execute<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: ExecutionOptionsArgs<InstanceType<TStart>>): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
     executionExpectations(query?: ExpectationQuery): Promise<readonly StartExpectationStats[]>;
     flushLogs(): Promise<void>;
+    fork(...request: TenantRequestArgs<TApp, ForkExecutionRequest>): Promise<ForkExecutionOutput>;
     getExecution(executionId: string, ...options: TenantPointArgs<TApp>): Promise<ExecutionHistoryRecord | undefined>;
     getStatusHistory(threadId: string, ...options: TenantPointArgs<TApp>): Promise<readonly ThreadStatusTransition[]>;
     hasTool(name: string): boolean;
@@ -744,6 +746,7 @@ export interface ApplicationOptions {
     readonly piiPolicies?: readonly Class[];
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
+    readonly queueFairness?: ApplicationQueueFairnessOptions;
     readonly retention?: RetentionOptions;
     readonly services?: readonly ServiceEntry[];
     readonly storage?: ApplicationStorage;
@@ -751,6 +754,13 @@ export interface ApplicationOptions {
     readonly toolInterceptors?: readonly Class[];
     readonly version: string;
     readonly workflows: readonly Class[];
+}
+
+// @public
+export interface ApplicationQueueFairnessOptions {
+    readonly balancing?: QueueBalancingStrategy;
+    readonly maxConcurrentPerTenant?: number;
+    readonly maxConcurrentPerTenantOnInstance?: number;
 }
 
 // @public
@@ -2214,6 +2224,12 @@ export interface CompensationEntry {
     readonly heldBy?: string;
     readonly input: ScopeRecords;
     readonly key: string;
+    readonly launchedBy?: readonly {
+        readonly executionId: string;
+        readonly nodeId: string;
+        readonly visitNumber: number;
+        readonly itemIndex?: number;
+    }[];
     readonly launchId?: string;
     readonly sequence: number;
     // (undocumented)
@@ -2282,6 +2298,7 @@ export enum ComponentKind {
     ChannelListener = "channel-listener",
     ChannelSelector = "channel-selector",
     ClusterStorage = "cluster-storage",
+    ControlPlaneAuthenticator = "control-plane-authenticator",
     DatabaseStorage = "database-storage",
     EvalSuite = "eval-suite",
     ExternalTask = "external-task",
@@ -2523,6 +2540,7 @@ export interface ConfigSpec {
     readonly modelProvider?: Class;
     readonly modelProviders?: Readonly<Record<string, ModelProviderOverlay>>;
     readonly piiPolicies?: Readonly<Record<string, ComponentModelConfig>>;
+    readonly queueFairness?: QueueFairnessOverlay;
     readonly ragRerankers?: Readonly<Record<string, ComponentModelConfig>>;
     readonly storage?: ApplicationOptions["storage"];
     readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
@@ -2548,9 +2566,30 @@ export type ContextUnavailableVariant = ErrorVariant<ExecutionErrorKind.ContextU
 export type ContextValues<T> = T extends ExecutionContext ? Readonly<Pick<T, Exclude<DataKeysOf<T>, keyof ExecutionContext>>> : T extends TenantContext ? Readonly<Pick<T, Exclude<DataKeysOf<T>, keyof TenantContext>>> & TenantValues : never;
 
 // @public
+export function ControlPlaneAuthenticator<const TDeps extends readonly Token[] = []>(options?: ControlPlaneAuthenticatorOptions<TDeps>): <TClass extends new (...args: ResolvedAll<TDeps>) => ControlPlaneAuthenticatorHandler>(value: TClass) => TClass;
+
+// @public
 export interface ControlPlaneAuthenticatorHandler {
     // (undocumented)
     authenticate(request: HttpAuthRequest): ControlPlaneAuthResult | Promise<ControlPlaneAuthResult>;
+}
+
+// @public
+export interface ControlPlaneAuthenticatorMeta {
+    // (undocumented)
+    readonly deps: readonly Token[];
+    // (undocumented)
+    readonly description?: string;
+    // (undocumented)
+    readonly name: string;
+}
+
+// @public
+export interface ControlPlaneAuthenticatorOptions<TDeps extends readonly Token[] = readonly Token[]> {
+    readonly deps?: TDeps;
+    // (undocumented)
+    readonly description?: string;
+    readonly name?: string;
 }
 
 // @public
@@ -2576,6 +2615,22 @@ export const ControlPlaneAuthResult: {
 export type ControlPlaneCapability = "read" | "pause:capability" | "operate" | "erase" | "admin";
 
 // @public
+export function controlPlaneHttpListener(app: AnyTenantApp, options: ControlPlaneHttpOptions): (req: IncomingMessage, res: ServerResponse) => void;
+
+// @public
+export interface ControlPlaneHttpOptions {
+    readonly auditKey?: SecretRef | undefined;
+    readonly authenticator: Class<ControlPlaneAuthenticatorHandler> | ControlPlaneAuthenticatorHandler;
+    readonly base?: string | undefined;
+    readonly clientAddress?: ((req: IncomingMessage) => string) | undefined;
+    readonly credentialKey?: ((req: IncomingMessage) => string | undefined) | undefined;
+    readonly env?: NodeJS.ProcessEnv | undefined;
+    readonly maxBodySize?: Bytes | undefined;
+    readonly onError?: ((error: unknown, req: IncomingMessage) => void) | undefined;
+    readonly rateLimit?: ControlPlaneRateLimit | undefined;
+}
+
+// @public
 export interface ControlPlanePrincipal {
     readonly actor: PauseActor;
     // (undocumented)
@@ -2583,6 +2638,12 @@ export interface ControlPlanePrincipal {
     readonly rateLimitKey?: string | undefined;
     // (undocumented)
     readonly roles: ReadonlySet<ControlPlaneRole>;
+}
+
+// @public
+export interface ControlPlaneRateLimit {
+    readonly burst: number;
+    readonly perSecond: number;
 }
 
 // @public
@@ -4023,7 +4084,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased" | "treeGoneOf"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -4069,10 +4130,12 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
-    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
+    deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    readonly keepsFenceRows: string | undefined;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
@@ -4096,6 +4159,7 @@ export abstract class ExecutionLeaseRepository {
     }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
+    abstract treeGoneOf(execution: Pick<ExecutionIdentity, "tenantId" | "executionId">): Promise<TreeGone | undefined>;
     abstract treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
         readonly limit: number;
@@ -4773,7 +4837,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5136,6 +5200,7 @@ export enum FileRefusal {
 export abstract class FileRepository {
     abstract deleteByOwner(owner: FileOwner): Promise<void>;
     abstract deleteExpired(sweep: FileSweep): Promise<number>;
+    abstract deleteFile(file: FileKey & FileOwner): Promise<void>;
     abstract deleteOrphans(sweep: FileOrphanSweep): Promise<number>;
     abstract findBytes(key: FileKey): Promise<Uint8Array | undefined>;
     abstract findMetadata(key: FileKey): Promise<FileMetadata | undefined>;
@@ -5361,6 +5426,163 @@ export interface ForEachItemStep {
     readonly maxItems?: number;
     readonly takeFirst?: number;
 }
+
+// @public
+export type ForkError = ForkError.SourceNotFound | ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.MissingInput | ForkError.NeedsDryRun | ForkError.UnknownOverrideTarget | ForkError.InvalidRecord;
+
+// @public
+export namespace ForkError {
+    export type AmbiguousVisit = ErrorVariant<ForkErrorKind.AmbiguousVisit, "fork.ambiguous-visit"> & {
+        readonly nodeId: string;
+        readonly visits: readonly string[];
+    };
+    export type CheckpointUnreadable = ErrorVariant<ForkErrorKind.CheckpointUnreadable, "fork.checkpoint-unreadable"> & {
+        readonly executionId: string;
+    };
+    export type InvalidRecord = ErrorVariant<ForkErrorKind.InvalidRecord, "fork.invalid-record"> & {
+        readonly executionId: string;
+        readonly problem: string;
+    };
+    export type MissingInput = ErrorVariant<ForkErrorKind.MissingInput, "fork.missing-input"> & {
+        readonly nodeId: string;
+        readonly field: string;
+        readonly producers: readonly string[];
+    };
+    export type NeedsDryRun = ErrorVariant<ForkErrorKind.NeedsDryRun, "fork.needs-dry-run"> & {
+        readonly option: string;
+    };
+    export type ParallelBranchStep = ErrorVariant<ForkErrorKind.ParallelBranchStep, "fork.parallel-branch-step"> & {
+        readonly nodeId: string;
+        readonly launchedBy: string | undefined;
+    };
+    export type PayloadCompacted = ErrorVariant<ForkErrorKind.PayloadCompacted, "fork.payload-compacted"> & {
+        readonly executionId: string;
+    };
+    export type RunningHeader = ErrorVariant<ForkErrorKind.RunningHeader, "fork.running-header"> & {
+        readonly executionId: string;
+    };
+    export type SourceNotFound = ErrorVariant<ForkErrorKind.SourceNotFound, "fork.source-not-found"> & {
+        readonly executionId: string;
+    };
+    export type UnknownOverrideTarget = ErrorVariant<ForkErrorKind.UnknownOverrideTarget, "fork.unknown-override-target"> & {
+        readonly overrideKind: string;
+        readonly target: string;
+    };
+    export type UnknownStep = ErrorVariant<ForkErrorKind.UnknownStep, "fork.unknown-step"> & {
+        readonly nodeId: string;
+        readonly targets: readonly string[];
+    };
+}
+
+// @public
+export const ForkError: FamilyConstructor<ForkError, {
+    SourceNotFound: ForkError.SourceNotFound;
+    UnknownStep: ForkError.UnknownStep;
+    AmbiguousVisit: ForkError.AmbiguousVisit;
+    ParallelBranchStep: ForkError.ParallelBranchStep;
+    PayloadCompacted: ForkError.PayloadCompacted;
+    CheckpointUnreadable: ForkError.CheckpointUnreadable;
+    RunningHeader: ForkError.RunningHeader;
+    MissingInput: ForkError.MissingInput;
+    NeedsDryRun: ForkError.NeedsDryRun;
+    UnknownOverrideTarget: ForkError.UnknownOverrideTarget;
+    InvalidRecord: ForkError.InvalidRecord;
+}>;
+
+// @public
+export enum ForkErrorKind {
+    // (undocumented)
+    AmbiguousVisit = "ambiguous-visit",
+    // (undocumented)
+    CheckpointUnreadable = "checkpoint-unreadable",
+    // (undocumented)
+    InvalidRecord = "invalid-record",
+    // (undocumented)
+    MissingInput = "missing-input",
+    // (undocumented)
+    NeedsDryRun = "needs-dry-run",
+    // (undocumented)
+    ParallelBranchStep = "parallel-branch-step",
+    // (undocumented)
+    PayloadCompacted = "payload-compacted",
+    // (undocumented)
+    RunningHeader = "running-header",
+    // (undocumented)
+    SourceNotFound = "source-not-found",
+    // (undocumented)
+    UnknownOverrideTarget = "unknown-override-target",
+    // (undocumented)
+    UnknownStep = "unknown-step"
+}
+
+// @public
+export type ForkExecutionOutput<TOutput = unknown> = ExecutionOutput<TOutput> & {
+    readonly fork: ForkProvenance;
+    readonly simulation?: SimulationReport;
+};
+
+// @public
+export interface ForkExecutionRequest {
+    readonly dryRun?: boolean | DryRunOptions;
+    // (undocumented)
+    readonly executionId: string;
+    readonly fromStep: string | ForkStepTarget;
+    readonly includeRecord?: boolean;
+    // (undocumented)
+    readonly onStream?: (event: ExecutionStreamEvent) => void;
+    readonly overrides?: {
+        readonly mocks?: DryRunMocks;
+    };
+    readonly records?: readonly ExecutionHistoryRecord[];
+    // (undocumented)
+    readonly signal?: AbortSignal;
+}
+
+// @public
+export interface ForkProvenance {
+    readonly appliedOverrides: {
+        readonly mocks: readonly string[];
+    };
+    // (undocumented)
+    readonly forkedFromStep: {
+        readonly nodeId: string;
+        readonly visitNumber: number;
+    };
+    readonly hasRedactedFields: boolean;
+    readonly hasThreadMemory: boolean;
+    readonly isSurrogated: boolean;
+    readonly maskedFields: readonly string[];
+    // (undocumented)
+    readonly rehydratedSlots: readonly string[];
+    readonly skippedUpstreamSteps: number;
+    // (undocumented)
+    readonly sourceExecutionId: string;
+    // (undocumented)
+    readonly sourceKind: ForkSourceKind;
+    // (undocumented)
+    readonly sourceStatus: ExecutionHistoryStatus;
+    // (undocumented)
+    readonly sourceThreadId: string;
+    readonly workflow: {
+        readonly source: ForkWorkflowVersion;
+        readonly current: ForkWorkflowVersion;
+        readonly isChanged: boolean;
+    };
+}
+
+// @public
+export type ForkSourceKind = "execution-history" | "exported-record";
+
+// @public
+export interface ForkStepTarget {
+    // (undocumented)
+    readonly nodeId: string;
+    // (undocumented)
+    readonly visit?: number;
+}
+
+// @public
+export type ForkWorkflowVersion = Pick<WorkflowRecord, "version" | "configHash">;
 
 // @public
 export function formatLogEntry(entry: LogEntry): string;
@@ -5975,6 +6197,7 @@ export class HoldMissingInputTask {
 
 // @public
 export interface HoldPolicy {
+    readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
     readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
     readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
     readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
@@ -5985,6 +6208,7 @@ export interface HoldPolicy {
 
 // @public
 export enum HoldReason {
+    AnswerNotTaken = "answer-not-taken",
     CheckpointUnreadable = "checkpoint-unreadable",
     ModelSnapshotMismatch = "model-snapshot-mismatch",
     NoCompatibleBuild = "no-compatible-build",
@@ -5998,6 +6222,9 @@ export interface HoldReasonPolicy {
     readonly escalation?: boolean | HoldEscalationPolicy;
     readonly ttl?: Milliseconds;
 }
+
+// @public
+export type HoldsDataOfEach = (trees: readonly ProbedTree[]) => Promise<readonly boolean[]>;
 
 // @public
 export interface HoldShift {
@@ -6464,6 +6691,7 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -6487,6 +6715,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
     // (undocumented)
@@ -6598,6 +6827,9 @@ type IsSeveral<TOutput> = TOutput extends readonly unknown[] ? number extends TO
 
 // @public
 export const isStoreOutcomeUnknown: (error: unknown) => error is StoreOutcomeUnknown;
+
+// @public
+export type IsSweepOver = () => boolean;
 
 // @public (undocumented)
 type IsUnion<TValue, TAll = TValue> = TValue extends unknown ? [TAll] extends [TValue] ? false : true : never;
@@ -6838,7 +7070,7 @@ export enum KeyTextRule {
 }
 
 // @public
-export function keyTextRuleOf(text: string): KeyTextRule | undefined;
+export function keyTextRuleOf(text: unknown): KeyTextRule | undefined;
 
 // @public
 type KindCheck<TClass extends Class, TKind extends keyof KindLabels, TLabel extends string> = [NameOf<InstanceType<TClass>>] extends [never] ? MissingGeneratedTypes : [KindOf<InstanceType<TClass>>] extends [never] ? WrongKind<NameOf<InstanceType<TClass>>, TLabel> : [KindOf<InstanceType<TClass>>] extends [TKind] ? unknown : WrongKind<NameOf<InstanceType<TClass>>, TLabel>;
@@ -7686,6 +7918,7 @@ export interface ModelFilesOptions {
     readonly maxFileSize?: Bytes;
     readonly maxTotalFileSize?: Bytes;
     readonly sources?: readonly FileSource[];
+    readonly verifyRedaction?: boolean;
     readonly views?: readonly FileView[];
 }
 
@@ -7853,6 +8086,7 @@ export type NewSummary = Omit<Summary, "id" | "createdAt">;
 // @public
 export interface NewThread {
     readonly ownerId?: string | undefined;
+    readonly rootExecutionId?: string | undefined;
     readonly tenantId: string;
     readonly threadId?: string | undefined;
     readonly workflow: string;
@@ -8250,7 +8484,7 @@ export namespace OutboundCallError {
         readonly operation: string;
     } & {
         readonly idempotencyKey: string;
-        readonly reason: "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed";
+        readonly reason: "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed" | "earlier-attempt.unknown";
         readonly detail: string;
     };
 }
@@ -9510,6 +9744,14 @@ export interface PreviousLeaseHolder {
 }
 
 // @public
+export interface ProbedTree {
+    readonly executionIds: readonly string[];
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
+    readonly threadId?: string | undefined;
+}
+
+// @public
 type ProducerOutputOf<TInstance> = GeneratedEntry<AGBossTypes.ProducerOutputs, TInstance>;
 
 // @public
@@ -9639,6 +9881,20 @@ export interface QueuedRootExecution {
     readonly workflow: string;
 }
 
+// @public
+export interface QueuedRootsOfThread {
+    readonly anyOwner?: true | undefined;
+    readonly ownerId: string | undefined;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+    readonly workflow: string;
+}
+
+// @public
+export type QueueFairnessOverlay = ApplicationQueueFairnessOptions;
+
 // @public (undocumented)
 export type Quorum = CountQuorum | GroupsQuorum;
 
@@ -9728,6 +9984,7 @@ export interface RagCallRecord {
     readonly rag: string;
     readonly results: readonly RagSearchResultDto[];
     readonly retrievalMode?: "lexical" | "dense" | "hybrid";
+    readonly search?: RagSearchIdentity;
     readonly turnIndex: number;
 }
 
@@ -9779,6 +10036,14 @@ export interface RagRetrievalSetting {
     } | undefined;
     // (undocumented)
     mode: "lexical" | "dense" | "hybrid";
+}
+
+// @public
+export interface RagSearchIdentity {
+    readonly filter?: string;
+    readonly scope: RagScope;
+    readonly scopeId?: string;
+    readonly topK: number;
 }
 
 // @public
@@ -10082,6 +10347,7 @@ export interface ResolvedModelFiles {
     transcriptionMaxTokens?: number | undefined;
     // (undocumented)
     transcriptionModel: string;
+    verifyRedaction: boolean;
     // (undocumented)
     views: FileView[];
 }
@@ -10256,14 +10522,16 @@ export abstract class RootExecutionQueueRepository {
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
+    abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
     notifyWorkAvailable?(): Promise<void>;
     abstract ping(): Promise<void>;
+    abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
-    abstract withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+    abstract withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
 }
 
 // @public
@@ -10798,6 +11066,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
     findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -10848,6 +11117,7 @@ export class SqliteExecutionAuditLogRepository extends ExecutionAuditLogReposito
     deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
     // (undocumented)
     findAllByTenantIdAndRootExecutionIdOrderByOccurredAt(tenantId: string, rootExecutionId: string): Promise<readonly ExecutionAuditEventRecord[]>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -10877,6 +11147,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<ExecutionHistoryRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
     // (undocumented)
@@ -10971,6 +11242,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     forgetStatusHistory(tenantId: string, threadId: string): Promise<void>;
     // (undocumented)
     hasThread(workflow: string, tenantId: string, threadId: string): Promise<boolean>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]>;
     // (undocumented)
@@ -11009,6 +11281,7 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
     // (undocumented)
     deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -11025,6 +11298,7 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -11039,6 +11313,7 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -11059,6 +11334,7 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByKey(key: MeshRequestKey): Promise<MeshRequestRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -11082,6 +11358,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
     // (undocumented)
@@ -11154,6 +11431,7 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     findPendingByRemindAtBefore(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     // (undocumented)
     findPendingUnsentReassignedBefore(...args: Parameters<PausedExecutionRepository["findPendingUnsentReassignedBefore"]>): Promise<readonly PauseRecord[]>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     markSentByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["markSentByTenantIdAndPauseId"]>): Promise<boolean>;
     // (undocumented)
@@ -11243,9 +11521,14 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     // (undocumented)
+    findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
+    // (undocumented)
     findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    releaseKey(tenantId: string, executionId: string): Promise<void>;
     // (undocumented)
     releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     // (undocumented)
@@ -11255,7 +11538,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
     // (undocumented)
-    withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+    withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
 }
 
 // @public
@@ -12505,6 +12788,22 @@ export interface Transitions<THead extends PathHead> {
 }
 
 // @public
+export interface TreeDataProbe {
+    holdsDataOf(tree: ProbedTree): Promise<boolean>;
+    holdsDataOfEach?(trees: readonly ProbedTree[]): Promise<readonly boolean[]>;
+}
+
+// @public
+export const TreeGone: {
+    readonly Erased: "erased";
+    readonly Collecting: "collecting";
+    readonly Collected: "collected";
+};
+
+// @public
+export type TreeGone = (typeof TreeGone)[keyof typeof TreeGone];
+
+// @public
 export interface TreeKeys {
     // (undocumented)
     readonly ownerId?: string | undefined;
@@ -13182,6 +13481,17 @@ export interface ZlibCodecOptions {
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "finish".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "output".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "nodeId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "visit".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "signal".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "onStream".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceExecutionId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceThreadId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceStatus".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceKind".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "forkedFromStep".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "rehydratedSlots".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "reason".
@@ -13208,6 +13518,7 @@ export interface ZlibCodecOptions {
 // src/app/outbound-call-types.ts - (ae-undocumented) Missing documentation for "result".
 // src/app/outbound-call-types.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/app/outbound-call-types.ts - (ae-undocumented) Missing documentation for "idempotencyKey".
+// src/app/outbound-calls-query.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "verdict".
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "[reconciliationBrand]".
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "verdict".
@@ -13262,7 +13573,6 @@ export interface ZlibCodecOptions {
 // src/app/types.ts - (ae-undocumented) Missing documentation for "cancelled".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "name".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "version".
-// src/app/types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "kind".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "status".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
@@ -13609,6 +13919,17 @@ export interface ZlibCodecOptions {
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "usage".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "spend".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "cause".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "SourceNotFound".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnknownStep".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "AmbiguousVisit".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "ParallelBranchStep".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "PayloadCompacted".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "CheckpointUnreadable".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "RunningHeader".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "MissingInput".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "NeedsDryRun".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnknownOverrideTarget".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "InvalidRecord".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Blocked".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "DetectionFailed".
@@ -14219,6 +14540,10 @@ export interface ZlibCodecOptions {
 // src/http/control-plane/auth-result.ts - (ae-undocumented) Missing documentation for "kind".
 // src/http/control-plane/auth-result.ts - (ae-undocumented) Missing documentation for "challenge".
 // src/http/control-plane/auth-result.ts - (ae-undocumented) Missing documentation for "authenticate".
+// src/http/control-plane/authenticator.decorator.ts - (ae-undocumented) Missing documentation for "description".
+// src/http/control-plane/authenticator.decorator.ts - (ae-undocumented) Missing documentation for "name".
+// src/http/control-plane/authenticator.decorator.ts - (ae-undocumented) Missing documentation for "description".
+// src/http/control-plane/authenticator.decorator.ts - (ae-undocumented) Missing documentation for "deps".
 // src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "token".
 // src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "actor".
 // src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "roles".
@@ -14460,6 +14785,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "experimentId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "variantId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -14630,6 +14957,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByThread".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByExecutionId".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findOpenByThread".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releaseKey".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".

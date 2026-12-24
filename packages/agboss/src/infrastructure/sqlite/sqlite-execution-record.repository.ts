@@ -1,5 +1,5 @@
 import { scrubbingOn } from "./sqlite-scrub.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { ActorKeyring } from "../actor-keys.js";
 import type { ActorAnonymisation, ErasureReach } from "../execution-erasure.js";
 import { ANSWERS_ACTORS, TRANSITIONS_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
@@ -26,11 +26,13 @@ import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
   TurnStoreRecordRepository,
+  type AnswerArgs,
   type ExecutionRecordStatusQuery,
 } from "../execution-record.repository.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
 
@@ -70,6 +72,10 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
+          // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
+          refuseErased: (tree, writer) => {
+            refusedIfGone(connection.database, tree, writer);
+          },
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
@@ -194,13 +200,30 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   savePauseAnswer(
     ...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>
   ): Promise<void> {
-    return this.#records.savePauseAnswer(...args);
+    return this.#answered(args, () => this.#records.savePauseAnswer(...args));
   }
 
   markPauseAnswerNotTaken(
     ...args: Parameters<ExecutionRecordRepository["markPauseAnswerNotTaken"]>
   ): Promise<void> {
-    return this.#records.markPauseAnswerNotTaken(...args);
+    return this.#answered(args, () => this.#records.markPauseAnswerNotTaken(...args));
+  }
+
+  /**
+   * A pause answer written in the transaction that reads its tree's marks (#1689 re-review): refused once the tree is erased
+   * or being collected. The Turn store writes before its promise is handed back, so the write is inside.
+   */
+  async #answered(
+    [tenantId, rootExecutionId]: AnswerArgs,
+    write: () => Promise<void>,
+  ): Promise<void> {
+    await this.connection.serve(() =>
+      this.connection.transaction(() => {
+        const tree = { tenantId, rootExecutionId };
+        refusedIfGone(this.connection.database, tree, "savePauseAnswer");
+        return write();
+      }),
+    );
   }
 
   findPauseAnswersByTenantIdAndRootExecutionId(
@@ -211,6 +234,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

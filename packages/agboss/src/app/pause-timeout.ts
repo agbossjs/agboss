@@ -4,7 +4,7 @@ import { assertNotHeld } from "./external-pause.js";
 import type { ExecutionLeases } from "./execution-leases.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { checkedCallers } from "../flow/context/context-values.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import { instantAfter, reminderOf } from "../flow/runtime/pause-record-made.js";
 import { checkedTimeout } from "../flow/runtime/pause-hooks.js";
 import type { PauseTarget } from "../flow/runtime/pause.js";
@@ -103,7 +103,7 @@ export const setPauseTimeoutOf =
   (parts: TimeoutParts): AnyTenantApp["setPauseTimeout"] =>
   async (given, call: PauseCallerOptions = {}) => {
     parts.accepting();
-    const tenantId = call.tenantId ?? DEFAULT_TENANT_ID;
+    const tenantId = namedTenantId(call.tenantId);
     checkedCallers("PauseCallerOptions", { ...call, tenantId });
     const override = anyAssigneeOf("PauseCallerOptions", call);
     const request = checked(given);

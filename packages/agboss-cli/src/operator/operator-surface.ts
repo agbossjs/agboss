@@ -99,5 +99,10 @@ export interface OperatorSurface {
   getPendingOutboundCalls(query: PendingOutboundCallsQuery): Promise<OutboundCallPage>;
   recordFeedback(request: ExecutionFeedbackRequest): Promise<boolean>;
   checkHealth(probe: "readiness" | "liveness"): Promise<HealthReport>;
+  /**
+   * The stores that stop the GC of ended trees' fence rows (#1689): each one an erasure reaches with no `holdsDataOf`, as
+   * `name (Class)`. Only the local surface knows them (`agboss doctor`).
+   */
+  readonly fenceGcBlockers?: (() => readonly string[]) | undefined;
   close(): Promise<void>;
 }

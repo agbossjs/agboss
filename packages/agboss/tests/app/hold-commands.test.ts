@@ -19,6 +19,7 @@ import { StoreClock, StoreTimeSource } from "../../src/infrastructure/clock.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { applicationOn } from "../infrastructure/contracts/store-kinds.js";
 
@@ -40,6 +41,7 @@ function surfaceOf(records: Records) {
   const surface: HoldSurface = {
     leases,
     pauses: new InMemoryPausedExecutionRepository(),
+    trees: new InMemoryExecutionTreeRepository(new InMemoryDatabase()),
     records: {
       findByTenantIdAndRunId: (_tenant, root) => {
         const threadId = records.threadOf(root);
@@ -156,6 +158,15 @@ describe("#1458: what a held execution shows and how the list selects", () => {
       "acme/run-c",
       "default/run-a",
     ]);
+    // #1626 F10: every field given narrows the selection, next to an id too: a hold raised anew for another reason is not it
+    const other = { reason: HoldReason.CheckpointUnreadable } as const;
+    expect(await ids({ executionId: "run-b", ...other })).toEqual([]);
+    expect(await ids({ executionId: "run-b", heldByBuildId: "b1" })).toEqual([]);
+    expect(await ids({ executionId: "run-b", heldByBuildId: "b2" })).toEqual(["default/run-b"]);
+    expect(await ids({ threadId: "t", ...other })).toEqual(["default/run-a"]);
+    expect(await ids({ threadId: "t", heldByBuildId: "b2" })).toEqual([]);
+    expect(await ids({ threadId: "t", executionId: "run-a" })).toEqual(["default/run-a"]);
+    expect(await ids({ threadId: "t", executionId: "run-b" })).toEqual([]);
     // an execution named with all tenants filters the listing of every tenant; a thread needs one tenant
     await expect(listHeldIn(surface, { threadId: "t", allTenants: true })).rejects.toThrow(
       "within one tenant",

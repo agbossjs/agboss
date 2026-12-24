@@ -3,6 +3,7 @@ import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as dryRun from "../../scripts/stryker-ranges-dry-run.mjs";
+import * as fork from "../../scripts/stryker-ranges-fork.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
@@ -80,6 +81,8 @@ export const SHARDS = {
   "effect-guard": ranges.effectGuardShard(),
   // #1620: a dry run answers every write instead of making it; the seam list that fails closed
   "dry-run": dryRun.dryRunShard(),
+  // #1621: the state a fork starts from, and the refusals before any model call
+  fork: fork.forkShard(),
   // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
   // hydration), the DTOs, the flow's worst-case bounds
   "scope-runtime": language.scopeRuntimeShard(),
@@ -188,6 +191,8 @@ export const SHARDS = {
   steer: ranges.steerShard(),
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
   "root-queue": ranges.rootQueueShard(),
+  // #1616: the tenants' share of the durable queues — the options, the claim order, the virtual time, the cap per tenant
+  "queue-fairness": ranges.queueFairnessShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {

@@ -42,7 +42,8 @@ by group; agboss help --json — every command, for a machine, in one offline ca
 Exit codes: 0 ok · 1 internal error · 2 usage · 3 language (agboss check) · 4 conflict (already exists) ·
 5 quality (eval run: a case regressed against its baseline) ·
 6 compatibility (agboss check --against) · 7 project gate (agboss gate check / gate run) ·
-8 eval blocked (a judge, a budget, a holdout or a simulator stopped it).
+8 eval blocked (a judge, a budget, a holdout or a simulator stopped it) ·
+9 outcome unknown (a change sent with --remote whose answer was lost: read the state first).
 
 Environment:
   AGBOSS_NO_STAR=1   hide the closing "Star us on GitHub" line on stderr; it is also

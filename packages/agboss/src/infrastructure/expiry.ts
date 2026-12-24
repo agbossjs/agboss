@@ -1,8 +1,15 @@
+/** Whether a look of the sweep has spent its budget: a store that walks candidates asks between them, and stops. */
+export type IsSweepOver = () => boolean;
+
 /** One kind of rows: what they are, how they are removed before a cutoff, and how long they stay. */
 export interface Expiry {
   readonly what: string;
-  /** Removes the rows older than the cutoff; the number removed when the store counts them (`deleteExpired`). */
-  readonly remove: ((cutoff: Date) => Promise<number> | Promise<void>) | undefined;
+  /**
+   * Removes the rows older than the cutoff; the number removed when the store counts them (`deleteExpired`). `isOver` is
+   * given to a removal in batches (`batch`).
+   */
+  readonly remove:
+    ((cutoff: Date, isOver?: IsSweepOver) => Promise<number> | Promise<void>) | undefined;
   readonly retention: number | undefined;
   /**
    * A removal that takes at most this many rows at a time (#1661): while one look gives back that many, the sweep asks

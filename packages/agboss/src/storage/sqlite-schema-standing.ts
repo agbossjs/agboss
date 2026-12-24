@@ -33,10 +33,22 @@ const MIN_READER_COLUMN: MigrationStepInfo = {
   version: 110,
   name: "schema-min-reader-version",
   safety: MigrationSafety.OnlineSafe,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  // the step's own fact: a later stop-required step raises the constant, not this
+  minReaderVersion: 109,
 };
 
-const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN];
+/**
+ * The step that keeps the trees' ends (#1689): a collected tree's last token and its collected fence row. Stop-required: an older
+ * build would ignore them and take a collected tree again at token 1, so it refuses the file once it is applied.
+ */
+const TREE_ENDS: MigrationStepInfo = {
+  version: 111,
+  name: "tree-ends-fence-gc",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 111,
+};
+
+const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, TREE_ENDS];
 
 export interface SchemaStanding {
   readonly rollout: SchemaRolloutState;

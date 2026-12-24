@@ -58,7 +58,11 @@ export class UnfencedSqliteFencedEffectRepository extends SqliteFencedEffectRepo
     work: FencedEffectWork<TResult>,
   ): Promise<IdempotencyRunOutcome<TResult>> {
     const token = currentEpochOf(this.sqliteConnection.database, key);
-    return super.runInTransaction(effectKeyForTesting(key, { token }), work);
+    // the current epoch's token and no holder (#1689): the store fences nothing of the write
+    return super.runInTransaction(
+      effectKeyForTesting(key, { token, holderInstanceId: undefined }),
+      work,
+    );
   }
 }
 
@@ -116,7 +120,11 @@ export class UnfencedSqliteOutboundCallRepository extends SqliteOutboundCallRepo
 
   override saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean> {
     const token = currentEpochOf(this.sqliteConnection.database, key);
-    return super.saveIfAbsent(effectKeyForTesting(key, { token }), intent);
+    // the current epoch's token and no holder (#1689): the store fences nothing of the intent
+    return super.saveIfAbsent(
+      effectKeyForTesting(key, { token, holderInstanceId: undefined }),
+      intent,
+    );
   }
 }
 

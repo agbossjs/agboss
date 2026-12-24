@@ -9,7 +9,9 @@ import { describe, expect, it, vi } from "vitest";
 import { ModelFileLimit } from "../../../src/files/model-files.js";
 
 const { filePiecesOf } = vi.hoisted(() => ({
-  filePiecesOf: vi.fn(() => Promise.resolve({ pieces: [], tokens: {}, maskedTexts: [] })),
+  filePiecesOf: vi.fn(() =>
+    Promise.resolve({ pieces: [], tokens: {}, maskedTexts: [], usage: [] }),
+  ),
 }));
 vi.mock("../../../src/files/visit-files.js", async (original) => ({
   ...(await original<typeof import("../../../src/files/visit-files.js")>()),

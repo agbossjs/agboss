@@ -311,6 +311,21 @@ describe("#533: a yield, its store's answers, and the reclaim", () => {
     await lease.release();
   });
 
+  it("#1689 review: the holder reads the lease's own while held, none while yielded and none once released", async () => {
+    const lease = await heldBy(scriptedStore());
+    expect(lease.holderInstanceId).toBe("instance-1");
+    const { wait, end } = heldWait();
+    const waiting = lease.yieldWhile(wait);
+    await settled();
+
+    expect(lease.holderInstanceId).toBeUndefined();
+    end();
+    await waiting;
+    expect(lease.holderInstanceId).toBe("instance-1");
+    await lease.release();
+    expect(lease.holderInstanceId).toBeUndefined();
+  });
+
   it("a yielded lease is no holder for a fenced write of its token", async () => {
     const lease = await heldBy(scriptedStore());
     const { wait, end } = heldWait();

@@ -2,7 +2,7 @@
 import type { LeafCommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { flag, text, type OptionSpec } from "./options.js";
-import { OPERATOR_BASE, ORG, TENANT, YES } from "./operator-options.js";
+import { OPERATOR_REMOTE, ORG, TENANT, YES } from "./operator-options.js";
 
 /** Who answers or moves a pause: the owner of its thread, or an actor of a channel. */
 export const CALLER: readonly OptionSpec[] = [
@@ -33,6 +33,7 @@ const CHANGE_EXITS = [
     meaning:
       "conflict: pause.closed (answered, cancelled or expired), pause.escalation-limit-exceeded, pause.update-contended (nothing changed: retry is safe)",
   },
+  EXIT.outcomeUnknown,
 ] as const;
 
 export const PAUSE_CHANGE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = {
@@ -83,7 +84,7 @@ export const PAUSE_CHANGE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = 
       ...CALLER,
       ...CONFIRM,
       TENANT,
-      ...OPERATOR_BASE,
+      ...OPERATOR_REMOTE,
     ],
     description:
       "Moves the pause: the same channel asked again with a new pause id, or another target or channel (a new pause; the old id answers nothing). The new id goes to the channel only: the result carries the pauseKey. Needs --dry-run (shows the open pause and the change, runs no permission hook, changes nothing) or --yes: a move writes the pause and asks a channel, which nobody can take back.",
@@ -130,7 +131,7 @@ export const PAUSE_CHANGE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = 
       ...CALLER,
       ...CONFIRM,
       TENANT,
-      ...OPERATOR_BASE,
+      ...OPERATOR_REMOTE,
     ],
     description:
       "The pause's new deadline is now plus the duration, later or earlier than the current one, never past the run's or a quorum's deadline nor the chain's maxTotalTimeout; --clear removes it. The result carries the deadline before and after. Needs --dry-run (shows the open pause and the change) or --yes.",

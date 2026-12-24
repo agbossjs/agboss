@@ -24,7 +24,9 @@ import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout
 import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
 import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
+import type { ForkExecutionOutput, ForkExecutionRequest } from "./fork-types.js";
 import type { ExecutionsQuery } from "./executions-query.js";
+import type { PendingOutboundCallsQuery } from "./outbound-calls-query.js";
 import type {
   TenantContextBranded,
   TenantListArgs,
@@ -263,8 +265,11 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * Answers one pause (#267): found by `(options.tenantId, request.pauseId)` anywhere in its
    * execution tree (unknown, or another tenant's → `PauseError.UnknownPause`), checked against who may
    * answer it, its decision validated, then recorded (`Pending → Resolved`, atomic; a second
-   * answer → `NotPausedError`) and the tree moved under its lease. With other pauses left the
+   * answer → `PauseError.Closed`) and the tree moved under its lease. With other pauses left the
    * execution pauses again with the rest. The result carries `threadId` and `executionId`.
+   *
+   * A rejection with a store's error does not say that the answer was refused: once recorded it is
+   * durable, and the next take of the tree carries it out, on any instance. Do not act on it another way.
    */
   resume(
     request: ResumeRequest,
@@ -315,7 +320,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * Cancels the thread's run: a running one is aborted (`executionContext.signal`; its `execute`
    * resolves with `ExecutionStatus.Cancelled` once what it had undoable is undone — an undo that
    * failed rejects with `ExecutionError.CompensationFailed`), a paused one is dropped (its `resume`
-   * throws `NotPausedError`).
+   * throws `PauseError.Closed`).
    * A thread the tenant does not have → `ExecutionError.UnknownThread`.
    */
   cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
@@ -476,19 +481,19 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * `ValidationError.TenantRequired` before any store is read.
    */
   recordFeedback(...request: TenantRequestArgs<TApp, ExecutionFeedbackRequest>): Promise<boolean>;
+  /**
+   * Time-travel (#1621): a new execution that starts right before `fromStep` (`"<nodeId>"` or `"<nodeId>:<visit>"`) of a
+   * kept one, on the state its earlier steps left — they run again never, so none is paid for or written twice. It is a dry
+   * run: no write is made, and `dryRun: false` is `fork.needs-dry-run`. A masked value of the source is stood for by a
+   * surrogate, and `result.fork` names it. The fork has an execution id and a thread of its own and never moves the source.
+   * Rejects with `ForkError` (`fork.*`) before any model call: no kept record or one that is not whole, an unknown or
+   * ambiguous step, a step inside a parallel launch, a compacted, unreadable or still running record.
+   */
+  fork(...request: TenantRequestArgs<TApp, ForkExecutionRequest>): Promise<ForkExecutionOutput>;
   /** Resolves a service or component from the app's internal container. */
   resolve<T>(token: Class<T>): T;
   /** Whether the workflow uses a tool of this name (local, MCP or knowledge-base search). */
   hasTool(name: string): boolean;
-}
-
-/** Which pending calls `app.pendingOutboundCallsOf` reads (#825): a tenant's, a page of them. */
-export interface PendingOutboundCallsQuery {
-  readonly tenantId: string;
-  /** How many at most: a whole number from 1 to 1000; default 100. */
-  readonly limit?: number;
-  /** The `next` of the page before; none → from the first. */
-  readonly after?: string;
 }
 
 /** Which pauses `app.listPauses` reads (#943, #1307e); the tenant is its scope, named per its application. */
@@ -555,3 +560,4 @@ export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 export type * from "./feedback-request.js";
 export type * from "./executions-query.js";
+export type * from "./outbound-calls-query.js";

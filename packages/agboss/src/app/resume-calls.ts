@@ -1,6 +1,7 @@
 import { ExecutionOperation } from "../core/observability.js";
+import { withinChange } from "../core/made-change.js";
 import { checkedCallers } from "../flow/context/context-values.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import type { PauseRecord } from "../infrastructure/paused-execution.repository.js";
 import { assertNotExternallyPaused } from "./external-pause.js";
 import { pauseOf } from "./pause-respondent.js";
@@ -32,7 +33,7 @@ export async function firstPhaseOf(
   call: ResumeOptions,
   operation: ExecutionOperation,
 ): Promise<FirstPhase> {
-  const tenantId = call.tenantId ?? DEFAULT_TENANT_ID;
+  const tenantId = namedTenantId(call.tenantId);
   const requested = { operation, tenantId };
   const pause = await parts.admit(requested, () => {
     parts.accepting();
@@ -60,8 +61,10 @@ export const resumeOf =
       call,
       ExecutionOperation.Resume,
     );
-    const ownerId = await parts.ownerOf(tenantId, pause.threadId);
-    return parts.moves.resumed(answer, { ...call, ownerId });
+    return withinChange(async () => {
+      const ownerId = await parts.ownerOf(tenantId, pause.threadId);
+      return parts.moves.resumed(answer, { ...call, ownerId });
+    });
   };
 
 /**

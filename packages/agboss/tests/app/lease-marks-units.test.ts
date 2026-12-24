@@ -4,6 +4,7 @@
  * and the framework hold's.
  */
 import { describe, expect, it, vi } from "vitest";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { leaseMarksOf } from "../../src/app/lease-marks.js";
 import type { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { asFixture } from "../helpers/as-fixture.js";
@@ -22,6 +23,11 @@ const ARITY = {
   clearFrameworkHold: 2,
   listFrameworkHolds: 1,
 } as const;
+/** The second argument where any text will not do: a mode is checked before the repository is asked (#1626). */
+const SECOND: ReadonlyMap<string, unknown> = new Map<string, unknown>([
+  ["requestStop", InterruptMode.AfterStep],
+  ["requestPause", { mode: InterruptMode.Immediate }],
+]);
 const METHODS = Object.keys(ARITY) as (keyof typeof ARITY)[];
 
 describe("#1458: the marks of a lease row as the app asks them", () => {
@@ -33,7 +39,8 @@ describe("#1458: the marks of a lease row as the app asks them", () => {
         METHODS.map((name, at) => [name, vi.fn((..._args: unknown[]) => answers[at])]),
       );
       const marks = leaseMarksOf(asFixture<ExecutionLeaseRepository>(repository));
-      const args = [{ tenantId: "acme", rootExecutionId: "root-1" }, "second", "third"];
+      const second = SECOND.get(method) ?? "second";
+      const args = [{ tenantId: "acme", rootExecutionId: "root-1" }, second, "third"];
 
       const answer: unknown = await Reflect.apply(marks[method], marks, args);
 

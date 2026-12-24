@@ -10,7 +10,10 @@ import type { EnqueueParts } from "./enqueue-parts.js";
 import type { WorkflowApp } from "./workflow-app.js";
 
 /** What the calls that take work in are made of: the workflow's deps and its parts of the instance. */
-export interface IntakeParts extends Pick<EnqueueParts, "admit" | "accepting" | "inline"> {
+export interface IntakeParts extends Pick<
+  EnqueueParts,
+  "admit" | "accepting" | "inline" | "cancel"
+> {
   readonly deps: AppDeps;
   /** The workflow: its graph holds the starts. */
   readonly bundle: Pick<AssembledWorkflow, "graph">;
