@@ -40,6 +40,7 @@ vi.mock("../../../src/flow/runtime/node-runner.js", () => ({
 }));
 vi.mock("../../../src/flow/runtime/visit-failure.js", () => ({
   caught: vi.fn(),
+  risenFromStep: vi.fn((_frame: unknown, _error: unknown, raised: unknown) => raised),
   visited: vi.fn(() => ({ path: ["n"] })),
 }));
 vi.mock("../../../src/flow/compensation.js", () => ({

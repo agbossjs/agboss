@@ -17,6 +17,7 @@ export default defineConfig({
       "tests/flow/runtime/money-runtime-units.test.ts",
       // what a failed step spent (#899)
       "tests/flow/runtime/carried-spend.test.ts",
+      "tests/flow/runtime/held-spend.test.ts",
       "tests/graph/agent-loop/tool-failure.test.ts",
       "tests/files/failed-step-spend.test.ts",
       "tests/files/masked-tool-spend.test.ts",
@@ -41,6 +42,9 @@ export default defineConfig({
       // the failure a run had before an `Immediate` pause aborted it (src/flow/runtime/run-failure.ts, #1700)
       "tests/flow/runtime/run-failure-units.test.ts",
       "tests/app/pause-failed-step.test.ts",
+      // review-014 B2: an A2A peer's contract DTOs masked in the kept records (src/flow/runtime/child-own.ts)
+      "tests/app/{history-sensitive-calls,history-peer-sensitive,history-peer-overlap}.test.ts",
+      "tests/pii/record-dtos.test.ts",
     ],
   },
 });

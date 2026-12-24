@@ -22,6 +22,7 @@ describe("limitFieldsOf", () => {
             shutdownTimeout: seconds(5),
             compensationTimeout: seconds(2),
             maxConcurrentSteps: 3,
+            maxAnswerTakes: 4,
           },
         }),
       ),
@@ -29,6 +30,7 @@ describe("limitFieldsOf", () => {
       shutdownTimeout: seconds(5),
       compensationTimeout: seconds(2),
       maxConcurrentSteps: 3,
+      maxAnswerTakes: 4,
     });
   });
 });

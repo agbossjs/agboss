@@ -15,6 +15,8 @@ import type {
 } from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import { deploymentOf, type ApplicationDeployment } from "../application/deployment.js";
+import type { AssembledWorkflow } from "../workflow.js";
+import type { AppDeps } from "./app-deps.js";
 import { beatsLiveness, runsBackground, type ExecutionRole } from "./execution-role.js";
 
 /**
@@ -247,3 +249,17 @@ export class OwnBuild {
     this.#ref = { ...ref, buildSequence: Math.max(ref.buildSequence, rank) };
   }
 }
+
+/** What of the application's providers is in `configHash`: transport providers (#385), its own file redactor and transcriber (#1269); and its reply interpreters' instructions (#1347c). */
+export const hashedProvidersOf = (
+  bundle: AssembledWorkflow,
+): Pick<
+  AppDeps,
+  "modelProviders" | "ownFileRedactor" | "ownFileTranscriber" | "replyInterpreters" | "rerankers"
+> => ({
+  modelProviders: bundle.modelProviders,
+  replyInterpreters: bundle.replyInterpreters,
+  rerankers: bundle.rerankers,
+  ownFileRedactor: bundle.ownFileRedactor,
+  ownFileTranscriber: bundle.ownFileTranscriber,
+});

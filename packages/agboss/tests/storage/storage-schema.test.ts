@@ -35,7 +35,7 @@ const step = (name: string, safety: MigrationSafety) => ({
   version: 2,
   name,
   safety,
-  minReaderVersion: 1,
+  minReaderVersion: safety === MigrationSafety.StopRequired ? 2 : 1,
 });
 
 /** A report with what a test names; the rest is a database at version 1 of 2. */
@@ -201,6 +201,19 @@ describe("AC5: the report gates the migration", () => {
     expect(await inspectedDatabaseOf(undefined, {})).toBeUndefined();
   });
 
+  it("ADR-0044: a stop-required step that names an older reader is a driver's mistake, refused before any step", async () => {
+    migrate.mockClear();
+    const wrong = { ...step("0002_drop_old", MigrationSafety.StopRequired), minReaderVersion: 1 };
+    const message =
+      "the fake-sql storage driver's step 0002_drop_old is stop-required at version 2 and lets a reader of version 1 open the database: its minReaderVersion must be its own version";
+    for (const steps of [{ pending: [wrong] }, { pending: [], applied: [wrong] }]) {
+      current = reportOf({ rollout: "stop-required", ...steps });
+      await expect(run({ allowLiveLeases: true })).rejects.toThrow(message);
+      await expect(inspectedDatabaseOf(storage, processEnv)).rejects.toThrow(message);
+    }
+    expect(migrate).not.toHaveBeenCalled();
+  });
+
   it("AC5: refusalOfMigration is none for a current database", () => {
     expect(
       refusalOfMigration(reportOf({ rollout: "current", pending: [] }), { allowLiveLeases: false }),
@@ -210,15 +223,16 @@ describe("AC5: the report gates the migration", () => {
 
 describe("AC5: SQLite reports its file without creating it", () => {
   const folder = mkdtempSync(join(tmpdir(), "agboss-schema-"));
-  const reportAt = async (path: string) => {
+  const storageAt = (path: string) => {
     @DatabaseStorage({
       driver: SqliteDriver({ path }),
       auditLogTtl: days(1),
       ledgerEntriesTtl: days(1),
     })
     class Storage {}
-    return inspectedDatabaseOf(assembledStorageOf(Storage), {});
+    return assembledStorageOf(Storage);
   };
+  const reportAt = (path: string) => inspectedDatabaseOf(storageAt(path), {});
   const stamped = (path: string, version: number) => {
     const database = new DatabaseSync(path);
     database.exec(
@@ -240,9 +254,8 @@ describe("AC5: SQLite reports its file without creating it", () => {
     expect(existsSync(path)).toBe(false);
   });
 
-  it("AC5: a file at this build's stamp is current, a newer one too-new, the 0.1.2 baseline stop-required, an older one incompatible", async () => {
+  it("AC5: a newer stamp is too-new, the 0.1.2 baseline stop-required, an older one incompatible", async () => {
     const cases: [number, SchemaRolloutState][] = [
-      [SQLITE_SCHEMA_VERSION, "current"],
       [SQLITE_SCHEMA_VERSION + 1, "too-new"],
       [MIGRATED_FROM, "stop-required"],
       [50, "incompatible"],
@@ -259,6 +272,25 @@ describe("AC5: SQLite reports its file without creating it", () => {
     }
     const path = join(folder, `v${String(MIGRATED_FROM)}.sqlite`);
     expect((await reportAt(path))?.pending[0]?.safety).toBe(MigrationSafety.StopRequired);
+  });
+
+  it("AC5: this build's stamp with its tables missing, as an interrupted migration leaves it, is not current: the rest is online-safe, and current once it is done", async () => {
+    const path = join(folder, "interrupted.sqlite");
+    stamped(path, SQLITE_SCHEMA_VERSION);
+
+    expect(await reportAt(path)).toMatchObject({
+      rollout: "online-safe",
+      appliedVersion: SQLITE_SCHEMA_VERSION,
+      pending: [{ name: "finish-interrupted-migration", safety: MigrationSafety.OnlineSafe }],
+    });
+
+    await migratedDatabaseOf(storageAt(path), {}, { allowLiveLeases: false });
+
+    expect(await reportAt(path)).toMatchObject({
+      rollout: "current",
+      appliedVersion: SQLITE_SCHEMA_VERSION,
+      pending: [],
+    });
   });
 
   it("AC5: the cleanup", () => {

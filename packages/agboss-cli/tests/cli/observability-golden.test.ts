@@ -48,7 +48,9 @@ const EMPTY: ObservabilityArtifactInputs = {
     Object.entries(METRICS).filter(
       ([, spec]) =>
         !spec.name.startsWith("agboss.instance.models.") &&
-        !spec.name.startsWith("agboss.cluster.children."),
+        !spec.name.startsWith("agboss.cluster.children.") &&
+        spec.name !== "agboss.cluster.roots.unleased" &&
+        spec.name !== "agboss.cluster.wake_demand",
     ),
   ),
 };
@@ -61,7 +63,7 @@ const gaugeOf = (name: string, labels: readonly string[]) => ({
   labels,
 });
 
-/** The full application on a catalog a later wave extended: the demand gauges, a cluster gauge with two labels, two providers. */
+/** The full application on a catalog a later wave extended: a cluster gauge with two labels more, and two providers. */
 const LATER: ObservabilityArtifactInputs = {
   ...FULL,
   applicationName: "Later :: Application (v2)",
@@ -69,11 +71,7 @@ const LATER: ObservabilityArtifactInputs = {
     { name: "main-model-provider", hasCircuitBreaker: false, hasRateLimit: true },
     { name: "backup-model-provider", hasCircuitBreaker: true, hasRateLimit: false },
   ],
-  metrics: {
-    ...METRICS,
-    unleased: gaugeOf("agboss.cluster.roots.unleased", []),
-    demand: gaugeOf("agboss.cluster.wake_demand", ["queue", "tier"]),
-  },
+  metrics: { ...METRICS, later: gaugeOf("agboss.cluster.later", ["queue", "tier"]) },
 };
 
 /** The full application with no provider, on a catalog that has the model metrics. */
@@ -84,17 +82,17 @@ const NO_PROVIDER: ObservabilityArtifactInputs = {
 };
 
 const WITHOUT_RUNNING = Object.fromEntries(
-  Object.entries(METRICS).filter(([, spec]) => spec.name !== "agboss.cluster.children.running"),
+  Object.entries(METRICS).filter(
+    ([, spec]) =>
+      spec.name !== "agboss.cluster.children.running" && spec.name !== "agboss.cluster.wake_demand",
+  ),
 );
 
 /** Half of each pair of demand gauges: the queue but not the running children, the unleased roots but not the wake demand. */
 const HALF: ObservabilityArtifactInputs = {
   ...FULL,
   applicationName: "half-application",
-  metrics: {
-    ...WITHOUT_RUNNING,
-    unleased: gaugeOf("agboss.cluster.roots.unleased", []),
-  },
+  metrics: WITHOUT_RUNNING,
 };
 
 describe("#1612 AC3: the generated files, exactly", () => {

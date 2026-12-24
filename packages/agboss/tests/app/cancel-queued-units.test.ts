@@ -140,6 +140,7 @@ function rig(
   const leases = {
     requestCancel: vi.fn((..._call: unknown[]) => undefined),
     requestStop: vi.fn((..._call: unknown[]) => undefined),
+    pauseOf: vi.fn(() => Promise.resolve({})),
   };
   const trees = {
     saveIfAbsentInTree: vi.fn((..._call: unknown[]) => undefined),

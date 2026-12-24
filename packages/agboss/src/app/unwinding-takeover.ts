@@ -7,11 +7,13 @@ import type { CancelParts, SweptRoot } from "./cancel-requests.js";
 import { recordEndedOf } from "./recovery-pass.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { endedWithoutPass } from "./ended-tree.js";
+import { endedOrHeld } from "./held-undo.js";
 import type { ExecutionOutput } from "./types.js";
 import { treeOf } from "./tree-ends.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import { rootTakeOf } from "./execution-leases.js";
 import type { TreeState } from "./tree-move-types.js";
+import { withTreeOrigin } from "./tree-origin.js";
 
 /**
  * Taking a tree over whose root's automatic undo was under way (#340 PR 4, AC4): its holder stopped,
@@ -70,6 +72,13 @@ export async function endUnwindingIfFree(
     isOver: recordEndedOf(parts.deps.turns, state.turnId),
   };
   const lease = await parts.leases.tryHold(treeOf(state), take);
-  if (lease !== undefined) await endedUnwindingAtTake(parts, state, lease);
+  if (lease === undefined) return true;
+  try {
+    // the sweep's look knows the tree by its record only: its origin is read now that the tree is its own to end (#1614)
+    const known = await withTreeOrigin(parts.deps, state);
+    await endedOrHeld(endedUnwinding(parts, known, lease));
+  } finally {
+    await lease.release();
+  }
   return true;
 }

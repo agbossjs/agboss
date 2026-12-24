@@ -69,8 +69,12 @@ async function parkedByTree(
   lease: Pick<HeldExecutionLease, "stopAfterStep"> | undefined,
 ): Promise<boolean> {
   const marks = await leases?.pauseOf(tree).catch(() => undefined);
-  if (marks?.pause === undefined) return false;
   const parked = new ExecutionPausedError({ message: "the child's tree was paused" });
+  // the framework's hold (#1458, #1763) freezes the whole tree at once, as an `Immediate` pause does
+  if (marks?.pause === undefined) {
+    if (marks?.hold !== undefined) stop.abort(parked);
+    return marks?.hold !== undefined;
+  }
   if (marks.pause.mode === InterruptMode.Immediate || lease === undefined) {
     stop.abort(parked);
     return true;

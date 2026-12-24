@@ -9,13 +9,8 @@ import { Clock } from "../clock.js";
 import type { PausedExecutionRepository } from "../paused-execution.repository.js";
 import type { PausePollRepository } from "../pause-poll.repository.js";
 import { SqlitePollDelegates } from "./sqlite-poll-delegates.js";
-import type {
-  PauseNoticeClaim,
-  PauseNoticeCounts,
-  PausePage,
-  PauseScanAfter,
-  SetAsideMailbox,
-} from "../pause-notices.js";
+import type { PauseNoticeClaim, PauseNoticeCounts, PausePage } from "../pause-notices.js";
+import type { PauseScanAfter, SetAsideMailbox } from "../pause-notices.js";
 import type { PauseRecord } from "../pause-record.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { SqlitePauseStore } from "./sqlite-pause-store.js";
@@ -45,7 +40,8 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     this.#store = new SqlitePauseStore(connection, clock);
   }
 
-  protected get polls(): PausePollRepository {
+  protected get polls(): PausePollRepository &
+    Required<Pick<PausedExecutionRepository, "countDueActions">> {
     return this.#store;
   }
 
@@ -87,10 +83,15 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     return this.#store.markSentByTenantIdAndPauseId(...args);
   }
 
+  /** `isForWorkers` (#1614) tells nobody here: the store has no `watchAnswered`, the workers' sweep continues the tree. */
   resolveByTenantIdAndPauseId(
-    ...args: Parameters<PausedExecutionRepository["resolveByTenantIdAndPauseId"]>
+    ...[tenantId, pauseId, answer, at, recipients, seen]: Parameters<
+      PausedExecutionRepository["resolveByTenantIdAndPauseId"]
+    >
   ): Promise<PauseRecord | undefined> {
-    return this.#store.resolveByTenantIdAndPauseId(...args);
+    return this.#store.resolveByTenantIdAndPauseId(
+      ...([tenantId, pauseId, answer, at, recipients, seen] as const),
+    );
   }
 
   decideByTenantIdAndPauseId(

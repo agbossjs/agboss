@@ -19,6 +19,9 @@ export function tracingShard() {
     mutate: [
       "src/tracing/{w3c-trace-context,trace-origin,frame-trace-of,pause-links,takeover-link,queued-child-link}.ts",
       "src/mesh/inbound-trace.ts",
+      // #1763: how every span ends, and the sensitive fields and values of a workflow's tree hidden in its texts
+      "src/tracing/{span-end,span-known}.ts",
+      "src/pii/tree-rules.ts",
     ],
   };
 }

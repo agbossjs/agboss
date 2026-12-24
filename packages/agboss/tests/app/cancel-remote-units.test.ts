@@ -22,6 +22,7 @@ function partsOf(records: readonly unknown[], now: readonly unknown[] = records)
   const leases = {
     requestCancel: vi.fn((_tree: unknown, _row?: unknown) => Promise.resolve(true)),
     requestStop: vi.fn((_tree: unknown, _mode: unknown, _row?: unknown) => Promise.resolve()),
+    pauseOf: vi.fn(() => Promise.resolve({})),
   };
   const trees = {
     saveIfAbsentInTree: vi.fn((_tree: unknown, _key: string, _value: unknown) =>

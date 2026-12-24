@@ -1,11 +1,12 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
-import { unreadableFor } from "./queued-unreadable.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
+import { failedStart, openedPayloadOf, TREE_OVER } from "./queued-unreadable.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { totalCost } from "../finops/usage.js";
-import { runningOutcome, failedOutcome } from "../run/execute.js";
+import { runningOutcome } from "../run/execute.js";
 import { queuedTurnFrom, type QueuedTurn } from "../run/queued-turn.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
@@ -18,7 +19,6 @@ import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
 import { ensuredQueuedRecord } from "./queued-record.js";
 import { releasedKeyOf, type RefusedRootParts } from "./refused-root.js";
-import { openedQueuedPayload } from "./root-queue-payload.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoves, TreeState } from "./tree-move-types.js";
@@ -43,8 +43,12 @@ import { isMovedUnbegun, isStoreUnanswered, isUnbegun } from "./unbegun-root.js"
 
 /** What the worker does with the queue row after it ran. */
 export type QueuedRootEnd =
-  /** The root ended or rests: the row gets this status. */
-  | { readonly kind: "ended"; readonly status: ExecutionRecordStatus }
+  /** The root ended or rests: the row gets this status. `unrecorded` says why when no record is left that could. */
+  | {
+      readonly kind: "ended";
+      readonly status: ExecutionRecordStatus;
+      readonly unrecorded?: string;
+    }
   /** The tree's lease is another's: the row goes back to the queue. */
   | { readonly kind: "locked" }
   /** A store did not answer before the root began: no step ran, the row goes back to the queue (#1609). */
@@ -86,20 +90,6 @@ async function endOfMoved(
   return { kind: "ended", status: ended };
 }
 
-/** A record the root's run could not start: ended failed with the reason (it never ran a step). */
-async function failedStart(
-  parts: QueuedRootParts,
-  state: TreeState,
-  error: unknown,
-): Promise<void> {
-  const record = await rootRecordOf(parts.deps, state).catch(() => undefined);
-  if (record === undefined) return;
-  // what it spent before its first step stays in its record (#1609)
-  const outcome = { ...failedOutcome(error, []), costUsd: record.costUsd };
-  await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Queued, outcome);
-  await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Running, outcome);
-}
-
 /** The root ended before its first step by the cancel or stop mark it found: its undo (none ran), its record, its events. */
 async function endedByMark(
   parts: QueuedRootParts,
@@ -123,31 +113,6 @@ interface PreparedRoot {
 const isEnd = (prepared: PreparedRoot | QueuedRootEnd): prepared is QueuedRootEnd =>
   "kind" in prepared;
 
-/**
- * The payload of a claimed row, `undefined` when it cannot be opened here, `"failed"` once its root was ended for a payload no
- * worker can ever read — a codec this build has no decoder for, one past its limit (#1689): retrying cannot change it, so the
- * root ends failed, recorded, and the row with it, never a row every worker claims and puts back.
- */
-async function openedPayloadOf(
-  parts: QueuedRootParts,
-  row: QueuedRootExecution,
-): Promise<Awaited<ReturnType<typeof openedQueuedPayload>> | "failed"> {
-  const { deps } = parts;
-  try {
-    return row.payload === null
-      ? undefined
-      : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
-  } catch (error) {
-    const reason = unreadableFor(deps, row, error);
-    // an unknown codec within its wait: the row goes back to the queue, for a worker that reads it
-    if (reason === undefined) return undefined;
-    const { tenantId, executionId, threadId } = row;
-    const state = { runId: executionId, threadId, tenantId, startedVersion: deps.config.version };
-    await failedStart(parts, state, reason);
-    return "failed";
-  }
-}
-
 /** Steps 1 and 2: the payload opened, the input valid, the thread (never another owner's) and the `queued` record in place. */
 async function preparedRoot(
   parts: QueuedRootParts,
@@ -155,7 +120,7 @@ async function preparedRoot(
 ): Promise<PreparedRoot | QueuedRootEnd> {
   const { deps } = parts;
   const { tenantId, executionId, threadId, ownerId } = row;
-  const opened = await openedPayloadOf(parts, row);
+  const opened = await openedPayloadOf(deps, row);
   if (opened === "failed") return failed;
   if (opened === undefined) return { kind: "unreadable" };
   const { contexts } = opened;
@@ -171,7 +136,7 @@ async function preparedRoot(
     input = validStartInput(startNamed(deps.graph, row.start), opened.input);
   } catch (error) {
     // a payload that is no input of its start: nothing can run it
-    await failedStart(parts, state, error);
+    await failedStart(deps, state, error);
     return failed;
   }
   try {
@@ -179,6 +144,9 @@ async function preparedRoot(
     const turn = await ensuredQueuedRecord(deps, root);
     return { state, contexts, input, turn: queuedTurnFrom(turn) };
   } catch (error) {
+    // its tree is over for good (#1689): erased, or ended and collected. No worker can run the row, so it ends, and its business
+    // key stays used: the root may have run before, and a repeat under the key must not run it again
+    if (error instanceof ExecutionError.Erased) return TREE_OVER;
     // another owner's thread, or another workflow's, is never adopted (two roots raced one id): the root is refused
     if (!isThreadRefusal(error)) throw error;
     // it can never run: its business key is given back (#1609), as the ingress that queued it would have
@@ -250,7 +218,7 @@ export const queuedRootRunnerOf =
       if (isStoreUnanswered(error) && (await isUnbegun(parts.deps, prepared.state)))
         return UNSTARTED;
       // a failure of the pass is recorded by it; one before the pass (the budgets) ends the record here
-      await failedStart(parts, prepared.state, error);
+      await failedStart(parts.deps, prepared.state, error);
       return failed;
     } finally {
       if (!isHandedOverAway) await lease.release().catch(() => undefined);

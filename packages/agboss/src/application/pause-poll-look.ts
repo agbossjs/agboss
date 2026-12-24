@@ -5,6 +5,8 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { PauseScanAfter } from "../infrastructure/pause-notices.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../infrastructure/wake-refusals.js";
+import type { LeavePause } from "./left-work.js";
 import type { TimerLook } from "./pause-timers.js";
 
 /**
@@ -29,12 +31,12 @@ export const POLL_PAGE = 50;
 /** The most polls in flight at once on one instance: a channel's slow system holds a place, never the loop. */
 export const POLL_IN_FLIGHT = 20;
 
-/** One workflow's poll of a pause of its trees; `onClaimed` is called once the poll is claimed. */
+/** One workflow's poll of a pause of its trees; `onClaimed` is called once the poll is claimed. Why it was left, when it was (#786). */
 export type PollPause = (
   pause: PauseRecord,
   signal: AbortSignal,
   onClaimed: () => void,
-) => Promise<void>;
+) => Promise<WakeRefusalReason | undefined>;
 
 /** What the look reads and does. */
 export interface PollSources {
@@ -47,6 +49,8 @@ export interface PollSources {
   readonly log: FrameworkLog;
   /** Aborted by the instance's stop: the look ends between two pauses, a poll in flight gives its claim back. */
   readonly signal: AbortSignal;
+  /** Keeps that a due poll was left (#786). */
+  readonly leave?: LeavePause | undefined;
 }
 
 /** The keyset that continues after `pause` in the poll scan's order. */
@@ -105,7 +109,7 @@ export class PollLook {
     const poll = this.#poll(pause, () => {
       decide();
     })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         // a stop cut it: the pause stays due for the next instance's look
         if (this.sources.signal.aborted) return;
         const text = `the poll of a pause of execution ${pause.rootExecutionId} failed: ${String(error)}`;
@@ -113,6 +117,7 @@ export class PollLook {
           tenantId: pause.tenantId,
           executionId: pause.rootExecutionId,
         });
+        await this.sources.leave?.(pause, WakeRefusalKind.Poll, WakeRefusalReason.Failed);
       })
       .finally(() => {
         this.#inFlight.delete(key);
@@ -126,7 +131,9 @@ export class PollLook {
     const { records, polls, signal } = this.sources;
     // a root with no record (another application's tree on a shared store) is skipped
     const record = await records.findByTenantIdAndRunId(pause.tenantId, pause.rootExecutionId);
-    if (record !== undefined) await polls.get(record.workflow)?.(pause, signal, onClaimed);
+    if (record === undefined) return;
+    const left = await polls.get(record.workflow)?.(pause, signal, onClaimed);
+    if (left !== undefined) await this.sources.leave?.(pause, WakeRefusalKind.Poll, left);
   }
 }
 
@@ -142,6 +149,7 @@ export const pollLookOf = (
   log: FrameworkLog,
   workflows: readonly PollingWorkflow[],
   signal: AbortSignal,
+  leave?: LeavePause,
 ): TimerLook => {
   const look = new PollLook({
     pauses: infrastructure.pausedExecutions,
@@ -150,6 +158,7 @@ export const pollLookOf = (
     clock: infrastructure.clock,
     log,
     signal,
+    leave,
   });
   return { name: "polls", run: () => look.run(), settled: () => look.settled() };
 };

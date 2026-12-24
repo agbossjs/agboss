@@ -3,6 +3,7 @@ import type { DataMap } from "./data-map.js";
 import { PAUSED_EXECUTION_DATA_MAP } from "./store-data-maps.js";
 import type { PausedExecution } from "../app/paused-runs.js";
 import { threadMapKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { assertPausedRunInstants } from "./paused-run-instants.js";
 import { PausedExecutionRepository } from "./paused-execution.repository.js";
 import { InMemoryActors } from "./in-memory-actors.js";
@@ -46,8 +47,12 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
   }
 
   save(paused: PausedExecution): Promise<void> {
+    const { tenantId, runId } = paused.run;
     try {
       assertPausedRunInstants(paused);
+      // a worker that rests its tree after the tree was erased keeps nothing of it (#1471)
+      if (this.database !== undefined)
+        refusedIfGoneInMemory(this.database, { tenantId, rootExecutionId: runId }, "savePausedRun");
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }

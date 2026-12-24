@@ -33,6 +33,7 @@ export default defineConfig({
       "tests/mesh/request-trace.test.ts",
       "tests/a2a/client/a2a-unsent.test.ts",
       "tests/tools/mcp/call-failure.test.ts",
+      "tests/tools/mcp/arguments-check.test.ts",
       "tests/a2a/client/a2a-refusal-unknown.test.ts",
       "tests/mcp/mcp-refusal-unknown.test.ts",
       // #810: the mesh end to end, the takeover's charges

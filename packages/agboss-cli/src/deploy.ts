@@ -1,5 +1,7 @@
 import { join } from "node:path";
 import {
+  buildRefusalOf,
+  checkBuildAtStart,
   checkDeployment,
   deployFactsOf,
   DeploySeverity,
@@ -32,13 +34,30 @@ import { CliError, usageError } from "./cli/errors.js";
  * no store, no key — its shutdown, probes and pool made into manifests, or the manifests proved against them.
  */
 
+/** How the application starts from here, which names its build; `undefined` when it would not start, as an unattested one where a signer is required. */
+async function startedBuildOf(
+  { io, warn }: CommandContext,
+  assembled: Awaited<ReturnType<typeof assembleApplication>>,
+  entry: string,
+) {
+  try {
+    return await checkBuildAtStart({ assembled, env: io.env, cwd: io.cwd, entry });
+  } catch (error) {
+    const refusal = buildRefusalOf(error);
+    if (refusal === undefined) throw error;
+    warn(`the build is not known, and the wake query of KEDA names none: ${refusal}`);
+    return undefined;
+  }
+}
+
 async function factsOfApplication(context: CommandContext): Promise<DeployFacts> {
   const loaded = await loadCliApplication(context);
   const profile = textOption(context.values, "profile");
-  return deployFactsOf(
-    await assembleApplication(context, loaded, profile, { withoutSecrets: true }),
-    { drainTimeout: drainTimeoutOption(context) },
-  );
+  const assembled = await assembleApplication(context, loaded, profile, { withoutSecrets: true });
+  return deployFactsOf(assembled, {
+    drainTimeout: drainTimeoutOption(context),
+    build: await startedBuildOf(context, assembled, loaded.path.file),
+  });
 }
 
 const lineOf = (problem: DeployProblem): string => `[${problem.code}] ${problem.message}`;

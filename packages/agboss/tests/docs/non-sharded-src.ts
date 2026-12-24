@@ -286,6 +286,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/infrastructure/data-map.ts",
       "src/infrastructure/data-map-builders.ts",
+      "src/infrastructure/wake-refusal-data-map.ts",
       "src/infrastructure/store-data-maps.ts",
       "src/infrastructure/service-data-maps.ts",
       "src/infrastructure/execution-stream-data-map.ts",
@@ -973,6 +974,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "what the root workers of an instance are started with (#1614): type declarations, no runtime code; the workers that read them are in the root-queue shard",
+    ["src/app/remote/root-worker-parts.ts"],
+  ),
+  ...reviewed(
     "the page query of `app.pendingOutboundCallsOf` (#825): a type declaration, no runtime code; the stores that read it are in the outbound-call shards",
     ["src/app/outbound-calls-query.ts"],
   ),
@@ -1047,6 +1052,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 31 mutants, 31 killed in the final run; the 2 that had lived in the first run each got a test (2), an equivalence reason (0) or was classed message text (0); covered by tests/sweep-1366h/infrastructure/execution-record-repository-1366h.test.ts, tests/sweep-1366h/infrastructure/sqlite/execution-record-delegation-1366h.test.ts, tests/app/cancel-paused-crash.sqlite.test.ts, tests/app/undo-once.matrix.test.ts; survivors listed in the #1366 round-8 notes",
     ["src/infrastructure/execution-record.repository.ts"],
+  ),
+  ...reviewed(
+    "the declared shape of `app.readClusterDemand` (#786): interfaces alone, no code; what it reads is mutated by the shard `unleased-roots`",
+    ["src/app/cluster-demand-read.ts"],
   ),
   ...reviewed(
     "the names of a stop and an interruption (#1341b): enums and option types with no logic — what acts on them is the cancel shard's and the flow runtime's",
@@ -1293,7 +1302,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/no-observability-mask.ts",
       "src/pii/no-pii.ts",
       "src/pii/observability-mask.ts",
-      "src/pii/parsed-json.ts",
       "src/pii/pii-policy.decorator.ts",
       "src/pii/policy-checks.ts",
       "src/pii/policy-keys.ts",
@@ -1323,6 +1331,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/ended-trees.ts",
     "src/public/execution-roles.ts",
     "src/public/root-queue.ts",
+    "src/public/wake-demand.ts",
     "src/public/calendar.ts",
     "src/public/components.ts",
     "src/public/dsl-types.ts",
@@ -1601,6 +1610,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "an interface an execution's start asks of the instance's build (#1465): a declaration, no code; the stamp itself is `own-build.ts`, mutated by the shard `resume`",
     ["src/run/build-stamp.ts"],
+  ),
+  ...reviewed(
+    "the signatures of the lease store's part of the wake demand (#786), all optional: a declaration with no body; what the stores do under it is mutated by the shard `unleased-roots`",
+    ["src/infrastructure/wake-demand-leases.ts"],
   ),
   ...reviewed(
     "the build store's tables in the records' data map (#1465): a declaration of what is kept and what is erased; checked by the data-map tests, no rule of its own",
@@ -1890,6 +1903,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the declarations of what the child queue answers besides its rows (#485, #777, #1465): how a claimed child ended its pass, the queue's depth and an open watch; interfaces only, no code: nothing is decided or written here",
     ["src/infrastructure/child-queue-results.ts"],
+  ),
+  ...reviewed(
+    "the declarations of the watch on recorded answers (#1614): the two ids of a signal, who hears it and who hears that the watch is lost; types only, no code: the signal is sent in the sharded in-memory-answer-watch.ts and in-memory-pause-store.ts",
+    ["src/infrastructure/answer-watch.ts"],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (oldest queued max) - not mutated: covered by tests/infrastructure/store-conformance.in-memory.test.ts, tests/testing/contracts/conformance-sabotage.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
@@ -2192,7 +2209,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
-    "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait, and the orphan look's wake maps by workflow; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
+    "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
     ["src/application/stopping-sweep.ts"],
   ),
   ...reviewed(

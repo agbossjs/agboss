@@ -1,16 +1,15 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import type {
-  BuildStamp,
   BuildStore,
-  StampOutcome,
   RestingCount,
   RestingRoot,
   RestingRootPage,
   StoredSnapshot,
   StrandedQuery,
 } from "./build-types.js";
-import { ExecutionRow, SnapshotRow, executionOf, inTransaction } from "./builds-rows.js";
+import { ExecutionRow, SnapshotRow, inTransaction } from "./builds-rows.js";
+import { stamps } from "./builds-stamp.js";
 import type { ErasedWriteGuard } from "./types.js";
 
 /** What the build store keeps of snapshots and of the builds each root execution rests under. */
@@ -21,9 +20,16 @@ const snapshotOf = (row: z.infer<typeof SnapshotRow>): StoredSnapshot => ({
   payload: row.payload_json,
 });
 
+/**
+ * The snapshots the queued work beside the build store names: the hash of every root and child that waits in its queue or is
+ * claimed. Read inside the sweep's transaction. A build that never met the snapshot reads it to tell whether it may claim the row.
+ */
+export type QueuedSnapshots = () => readonly string[];
+
 /** Snapshots by hash, and the sweep that removes those nothing names. */
 function snapshots(
   db: DatabaseSync,
+  queued: QueuedSnapshots,
 ): Pick<BuildStore, "findSnapshot" | "listSnapshots" | "sweepSnapshots"> {
   return {
     findSnapshot: (application, hash) => {
@@ -51,10 +57,11 @@ function snapshots(
                AND snapshot_hash NOT IN (SELECT snapshot_hash FROM agboss_build_instances WHERE application_name = ? AND beat_at >= ?)
                AND snapshot_hash NOT IN (SELECT b.latest_snapshot_hash FROM agboss_execution_builds b JOIN terns t
                  ON t.tenant_id = b.tenant_id AND t.run_id = b.root_execution_id
-                 WHERE b.application_name = ? AND t.status IN ('paused', 'running'))`,
+                 WHERE b.application_name = ? AND t.status IN ('paused', 'running'))
+               AND snapshot_hash NOT IN (SELECT value FROM json_each(?))`,
               )
               // plain `?`, each bound in order: a numbered `?1` reused is out of range on Node 22.16 (the engines floor)
-              .run(application, application, since, application).changes,
+              .run(application, application, since, application, JSON.stringify(queued())).changes,
           ),
         ),
       ),
@@ -146,66 +153,10 @@ function countsOf(db: DatabaseSync, application: string): readonly RestingCount[
     });
 }
 
-/** What each root's record names of the builds, and the stamp that moves it up only — never on an erased tree's (#1614). */
-function stamps(
-  db: DatabaseSync,
-  refuseErased: ErasedWriteGuard,
-): Pick<BuildStore, "stampExecution" | "executionBuild"> {
-  return {
-    executionBuild: (tenantId, root) => Promise.resolve(executionOf(db, tenantId, root)),
-    // in a promise's executor: an erased tree's refusal rejects, never throws at the call
-    stampExecution: (stamp) =>
-      new Promise((resolve) => {
-        resolve(stampedOn(db, refuseErased, stamp));
-      }),
-  };
-}
-
-/** The stamp written in one transaction: the erased check of its tree first. */
-function stampedOn(
-  db: DatabaseSync,
-  refuseErased: ErasedWriteGuard,
-  stamp: BuildStamp,
-): StampOutcome {
-  return inTransaction(db, () => {
-    refuseErased(stamp, "stampExecution");
-    const { build } = stamp;
-    db.prepare(
-      "INSERT OR IGNORE INTO agboss_execution_builds VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      stamp.tenantId,
-      stamp.rootExecutionId,
-      stamp.application,
-      build.buildId,
-      build.snapshotHash,
-      build.buildSequence,
-      build.buildId,
-      build.snapshotHash,
-      build.buildSequence,
-      stamp.unattestedReason ?? null,
-    );
-    const moved = db
-      .prepare(
-        `UPDATE agboss_execution_builds SET latest_build_id = ?, latest_snapshot_hash = ?, latest_build_sequence = ?
-               WHERE tenant_id = ? AND root_execution_id = ? AND latest_build_sequence <= ?`,
-      )
-      .run(
-        build.buildId,
-        build.snapshotHash,
-        build.buildSequence,
-        stamp.tenantId,
-        stamp.rootExecutionId,
-        build.buildSequence,
-      );
-    // Stryker disable next-line OptionalChaining: the row was inserted or existed a statement before, in this transaction: it is never missing
-    const latest = executionOf(db, stamp.tenantId, stamp.rootExecutionId)?.latest ?? build;
-    return { isStamped: Number(moved.changes) > 0, latest };
-  });
-}
-
 /** The snapshots, the resting executions and the stamps of the build store. */
 export const buildExecutionMethods = (
   db: DatabaseSync,
+  queued: QueuedSnapshots,
   refuseErased: ErasedWriteGuard,
 ): Pick<
   BuildStore,
@@ -217,7 +168,7 @@ export const buildExecutionMethods = (
   | "stampExecution"
   | "executionBuild"
 > => ({
-  ...snapshots(db),
+  ...snapshots(db, queued),
   ...resting(db),
   ...stamps(db, refuseErased),
 });

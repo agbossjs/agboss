@@ -31,6 +31,7 @@ export interface ChannelTransportContext {
     readonly app: ChannelTransportApp;
     readonly channel: string;
     readonly clock: VirtualClock;
+    readonly isTenantNamed: boolean;
 }
 
 // @public
@@ -57,6 +58,7 @@ export interface ChannelTransportHarness {
 export interface ChannelTransportTarget {
     harness(context: ChannelTransportContext): ChannelTransportHarness | Promise<ChannelTransportHarness>;
     readonly name: string;
+    readonly neverRedelivers?: true;
     readonly replayWindow?: Milliseconds;
     readonly secretHeader?: string;
 }
@@ -374,6 +376,7 @@ export interface SeenResume {
 // @public
 export enum StoreCapability {
     LatestByStep = "latestByStep",
+    WatchAnswered = "watchAnswered",
     WatchQueued = "watchQueued"
 }
 
@@ -570,6 +573,26 @@ export interface VirtualClockOptions {
     readonly settleTimeout?: Milliseconds;
 }
 
+// @public
+export function wakeDemandContract(target: WakeDemandContractTarget, options?: {
+    readonly seeds?: number;
+}): void;
+
+// @public
+export interface WakeDemandContractTarget extends Pick<ErasureContractTarget, "name" | "reset"> {
+    // (undocumented)
+    world(context: StoreInstanceContext): {
+        readonly stores: WakeDemandStores;
+        close?(): void | Promise<void>;
+    } | Promise<{
+        readonly stores: WakeDemandStores;
+        close?(): void | Promise<void>;
+    }>;
+}
+
+// @public
+export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<ErasureStores, "records" | "pausedExecutions" | "childQueue" | "rootQueue">>;
+
 // Warnings were encountered during analysis:
 //
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "messages".
@@ -624,6 +647,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "pausedExecution".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "rateLimit".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "stores".
+// src/testing/contracts/wake-demand-data.ts - (ae-undocumented) Missing documentation for "world".
 
 // (No @packageDocumentation comment for this package)
 

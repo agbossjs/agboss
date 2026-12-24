@@ -5,7 +5,10 @@ import type { ExecutionRecordRepository } from "../infrastructure/execution-reco
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { PauseScanAfter } from "../infrastructure/pause-notices.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
-import type { PauseRecord } from "../infrastructure/pause-record.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
+import { PauseStatus, type PauseRecord } from "../infrastructure/pause-record.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../infrastructure/wake-refusals.js";
+import type { LeavePause } from "./left-work.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { TimerLook } from "./pause-timers.js";
 
@@ -34,7 +37,10 @@ export const EXPIRY_PAGE = 50;
 
 /** What the look reads and moves. */
 export interface ExpirySources {
-  readonly pauses: Pick<PausedExecutionRepository, "findPendingByExpiresAtBefore">;
+  readonly pauses: Pick<
+    PausedExecutionRepository,
+    "findPendingByExpiresAtBefore" | "findAllByTenantIdAndRootExecutionId"
+  >;
   /** The roots' records: the one a tree's root wrote names the workflow that moves it. */
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">;
   /** Each workflow's expiry of one of its roots, by the bundle its records name. */
@@ -45,6 +51,8 @@ export interface ExpirySources {
   readonly signal: AbortSignal;
   /** The instance's step slots (#332): at most `maxConcurrentSteps` expiries in flight; absent = no cap. */
   readonly capacity?: Pick<StepCapacity, "maxConcurrentSteps"> | undefined;
+  /** Keeps that a due pause was left (#786). */
+  readonly leave?: LeavePause | undefined;
 }
 
 /** The keyset that continues after `pause` in the due-scan's order. */
@@ -111,9 +119,13 @@ export class ExpiryLook {
     const expiry = this.#expire(tenantId, rootExecutionId, () => {
       decide();
     })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         // a stop cut it: the pause stays pending for the next instance's look
         if (this.sources.signal.aborted) return;
+        // another build's to expire (a rolling deployment, a rollback): the sweep's log names such a root
+        const isLeft = error instanceof ExecutionError.IncompatibleResume;
+        await this.#left(pause, isLeft ? WakeRefusalReason.Incompatible : WakeRefusalReason.Failed);
+        if (isLeft) return;
         const text = `the expiry of execution ${rootExecutionId} failed: ${String(error)}`;
         this.sources.log.warn("pause.expiry-failed", text, {
           tenantId,
@@ -126,6 +138,22 @@ export class ExpiryLook {
       });
     this.#inFlight.set(key, expiry);
     return decided;
+  }
+
+  /** Every due pause of the root of `pause` is left with it: the store that cannot list them leaves them due. */
+  async #left(pause: PauseRecord, reason: WakeRefusalReason): Promise<void> {
+    const { pauses, clock, leave, log } = this.sources;
+    if (leave === undefined) return;
+    const { tenantId, rootExecutionId } = pause;
+    try {
+      const now = clock.now().getTime();
+      for (const one of await pauses.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId))
+        if (one.status === PauseStatus.Pending && (one.expiresAt?.getTime() ?? Infinity) <= now)
+          await leave(one, WakeRefusalKind.Expiry, reason);
+    } catch (error) {
+      const text = `the due pauses of execution ${rootExecutionId} could not be listed: ${String(error)}`;
+      log.warn("pause.expiry-failed", text, { tenantId, executionId: rootExecutionId });
+    }
   }
 
   async #expire(tenantId: string, rootExecutionId: string, onTaken: () => void): Promise<void> {
@@ -148,7 +176,7 @@ export const expiryLookOf = (
   log: FrameworkLog,
   workflows: readonly ExpiringWorkflow[],
   signal: AbortSignal,
-  capacity?: ExpirySources["capacity"],
+  options: Pick<ExpirySources, "capacity" | "leave"> = {},
 ): TimerLook => {
   const look = new ExpiryLook({
     pauses: infrastructure.pausedExecutions,
@@ -157,7 +185,7 @@ export const expiryLookOf = (
     clock: infrastructure.clock,
     log,
     signal,
-    capacity,
+    ...options,
   });
   return { name: "expiry", run: () => look.run(), settled: () => look.settled() };
 };

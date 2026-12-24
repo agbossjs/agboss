@@ -29,11 +29,14 @@ export interface CheckpointEntries {
   readonly namespace: string;
   readonly executionId: string;
   readonly entries: readonly CompensationEntry[];
+  /** The checkpoint they were read from. */
+  readonly at: RunnableConfig;
   /** Its identity as a child (#1860): the execution and step that launched it; `undefined` for the root. */
   readonly child?: ChildIdentityRecord | undefined;
 }
 
-const COMPENSATIONS = "compensations";
+/** The state channel of the undoable actions. */
+export const COMPENSATIONS = "compensations";
 
 const STATUSES: readonly unknown[] = Object.values(CompensationEntryStatus);
 
@@ -111,7 +114,13 @@ export async function entriesInCheckpoint(
     const entries = entriesOf(tuple).filter(
       (entry) => entry.executionId === executionId || entry.heldBy === executionId,
     );
-    found.push({ namespace, executionId, entries, child: identityOf(values.child) });
+    found.push({
+      namespace,
+      executionId,
+      entries,
+      at: tuple.config,
+      child: identityOf(values.child),
+    });
   }
   return found;
 }

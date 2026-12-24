@@ -6,7 +6,8 @@ import { days } from "../../units/index.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
 import { inWorld } from "./erasure-world.js";
 import { collect } from "./execution-lease-fence-gc.cases.js";
-import { LATE_WRITES, type PlantedRow, type RowKeys } from "./tree-data-probe-writers.js";
+import { WRITES_UNDER_THE_MARK } from "./erasure-late-marked.js";
+import type { PlantedRow, RowKeys } from "./tree-data-probe-writers.js";
 import { OWNER, TENANT, emptyTree, probedOf, type ProbeCase } from "./tree-data-probe-world.js";
 
 /**
@@ -44,6 +45,8 @@ async function keptWrite(world: World, row: PlantedRow): Promise<void> {
     [],
   );
   await row.plant(stores, KEYS);
+  // a row no probe key finds is only seen to be taken
+  if (row.foundBy.length === 0) return;
   const { tenantId, root, child, threadId } = KEYS;
   const asked = { tenantId, rootExecutionId: root, executionIds: [root, child], threadId };
   expect(await anyHoldsDataOf(probedOf(stores), asked)).toBe(true);
@@ -91,7 +94,7 @@ const refusedCase = (target: ErasureContractTarget, row: PlantedRow): ProbeCase 
 });
 
 export const lateWriteCases = (target: ErasureContractTarget): readonly ProbeCase[] => [
-  ...LATE_WRITES.map((row) => refusedCase(target, row)),
+  ...WRITES_UNDER_THE_MARK.map((row) => refusedCase(target, row)),
   {
     name: "#1689 race: when a store holds the tree's data the collection is called off — the row stays and the tree's writes are taken again",
     run: () =>

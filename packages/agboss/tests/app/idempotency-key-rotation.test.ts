@@ -3,7 +3,7 @@
  * recorded before the rotation and retried during it (the previous key named) is recognised — a
  * completed one replays, a pending one is reconciled, a fenced effect replays: no
  * `IdempotencyError.KeyConflict`, nothing sent or booked twice. Once the previous key is removed,
- * what was stored under it fails closed: a conflict, nothing sent, nothing run. New rows are stored
+ * what was stored under it is not found: the call is sent again, the effect runs again. New rows are stored
  * under the current key only, so they replay after the previous one is gone.
  */
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";

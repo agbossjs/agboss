@@ -4,7 +4,12 @@
  * cancel of a request, the scrub of the write-ahead log and the recovery sweep that finishes what nobody runs.
  */
 import { describe, expect, it, vi } from "vitest";
-import { eraseDataIn, optionsOfJob, resumedErasures } from "../../src/app/erase-data.js";
+import {
+  eraseDataIn,
+  optionsOfJob,
+  resumedErasures,
+  type ErasureLeft,
+} from "../../src/app/erase-data.js";
 import { cancelErasureIn, erasureStatusIn } from "../../src/app/erase-jobs.js";
 import {
   EMPTY,
@@ -343,8 +348,14 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       control.overAfter.set("b", 0);
       const { clock, sleeps } = steppedClock();
       const store = new Counting(5);
+      const told: string[] = [];
       const report = await eraseDataIn(
-        backend.surface({ control, clock, stores: { first: store } }),
+        backend.surface({
+          control,
+          clock,
+          stores: { first: store },
+          onLateFailure: (text) => told.push(text),
+        }),
         { ownerId: "u-1" },
       );
       expect(report.status).toBe(EraseStatus.Completed);
@@ -352,9 +363,27 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(report.unfinishedUndo).toStrictEqual([]);
       expect(report.stores).toStrictEqual({ first: reportOf(stored(5)) });
       expect(sleeps).toStrictEqual([1000, 1000]);
+      const bound = { endsWithin: seconds(1), onLateFailure: expect.any(Function) };
       expect(control.cancelled).toStrictEqual([
-        { tenantId: "default", rootExecutionId: "a", threadId: "thread-a", ownerId: "u-1" },
-        { tenantId: "default", rootExecutionId: "b", threadId: "thread-b", ownerId: "u-1" },
+        {
+          tenantId: "default",
+          rootExecutionId: "a",
+          threadId: "thread-a",
+          ownerId: "u-1",
+          ...bound,
+        },
+        {
+          tenantId: "default",
+          rootExecutionId: "b",
+          threadId: "thread-b",
+          ownerId: "u-1",
+          ...bound,
+        },
+      ]);
+      expect(told).toStrictEqual([]);
+      control.cancelled[1]?.onLateFailure?.(new Error("bad row"));
+      expect(told).toStrictEqual([
+        "the end of execution b failed after its erasure went on: Error: bad row",
       ]);
       expect(store.seen[0]?.scope).toStrictEqual(owner("u-1"));
       expect(await store.seen[0]?.keys()).toStrictEqual({
@@ -552,7 +581,14 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         { undoDrainTimeout: 0 as Milliseconds },
       );
       expect(control.cancelled).toStrictEqual([
-        { tenantId: "default", rootExecutionId: "bare", threadId: undefined, ownerId: undefined },
+        {
+          tenantId: "default",
+          rootExecutionId: "bare",
+          threadId: undefined,
+          ownerId: undefined,
+          endsWithin: seconds(1),
+          onLateFailure: expect.any(Function),
+        },
       ]);
     });
 
@@ -1060,10 +1096,16 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const broken = new Counting(1, new Error("store down"));
       const surface = backend.surface({ stores: { broken } });
       await backend.leases.openErasure({ jobId: "job-x", selector: tenantScope, options: "{}" });
+      const left: string[][] = [];
       const told: string[] = [];
       const state = {
         failed: new Map<string, number>(),
         onFailure: (text: string) => told.push(text),
+        // #786: a job that failed is kept as refused, each time it was tried
+        onLeft: ({ jobId }: { readonly jobId: string }, { reason }: ErasureLeft) => {
+          left.push([jobId, reason]);
+          return Promise.resolve();
+        },
       };
       expect(await resumedErasures(surface, state)).toBe(0);
       expect(told).toStrictEqual(["recovery could not finish erasure job-x: Error: store down"]);
@@ -1077,6 +1119,10 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await resumedErasures(surface, state);
       expect(broken.calls).toBe(2);
       expect(told).toHaveLength(2);
+      expect(left).toStrictEqual([
+        ["job-x", "failed"],
+        ["job-x", "failed"],
+      ]);
     });
 
     it("asks again past the jobs it is leaving: a failing page never holds the next ones back", async () => {

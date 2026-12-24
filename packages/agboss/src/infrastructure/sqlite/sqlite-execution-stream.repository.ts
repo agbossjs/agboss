@@ -12,6 +12,7 @@ import {
   type SequencedExecutionEvent,
 } from "../execution-stream.repository.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
+import { lazyLoad } from "../clock.js";
 import { stepOf } from "../in-memory-step.js";
 import { eventOf, HeadRow, TreeRow } from "./sqlite-execution-stream-rows.js";
 import { refusedIfErased, refusedIfGone } from "./sqlite-erasure-late.js";
@@ -165,15 +166,24 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
   }
 
   async deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number> {
-    const { database } = this.connection;
-    const trees = database
-      .prepare(
-        `SELECT tenant_id, root_execution_id, thread_id, owner_id FROM execution_stream_heads
-         WHERE expires_at IS NOT NULL AND expires_at < ?`,
-      )
-      .all(cutoff.getTime())
-      .map((row) => TreeRow.parse(row));
-    let removed = 0;
+    // the streams of trees already erased first, whatever the cutoff: an older release's erasure left them
+    const { markedStreamsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
+    let removed = await markedStreamsErased({
+      step: (batch) =>
+        this.connection.serve(() =>
+          this.connection.transaction(() => batch(this.connection.database)),
+        ),
+      scrub: this.scrubStorage,
+    });
+    const trees = await this.connection.serve(() =>
+      this.connection.database
+        .prepare(
+          `SELECT tenant_id, root_execution_id, thread_id, owner_id FROM execution_stream_heads
+           WHERE expires_at IS NOT NULL AND expires_at < ?`,
+        )
+        .all(cutoff.getTime())
+        .map((row) => TreeRow.parse(row)),
+    );
     for (const { tenant_id: tenantId, root_execution_id: rootExecutionId } of trees) {
       // an ended tree stays ended: asked before its rows go, never a live tree's are removed
       if (!(await isEnded({ tenantId, rootExecutionId }))) continue;

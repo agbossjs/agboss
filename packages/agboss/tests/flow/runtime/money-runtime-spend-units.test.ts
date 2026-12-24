@@ -159,7 +159,7 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
   });
 
   it("#1586: a record's own data masks what it holds, and adds no field it does not hold", () => {
-    const deps = { graph: { dtos: new Map() } };
+    const deps = { graph: { nodes: new Map(), dtos: new Map() } };
 
     const none = maskedOwnRecords(deps, {}, "default");
     const some = maskedOwnRecords(
