@@ -1,4 +1,4 @@
-import type { Refuse, Surface } from "./seal.js";
+import type { Refuse, Surface } from "./sealed-error.js";
 
 /**
  * `node:sqlite` in the proofs' process (#1625). Node's permission model does not cover its files (seen on Node 26: a

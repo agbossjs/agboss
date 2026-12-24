@@ -32,13 +32,28 @@ const WAYS: Readonly<Record<string, string>> = {
   kill: "process.kill(Number(to), 0);",
   file: 'writeFileSync(to, "written");',
   scratch: 'writeFileSync(join(tmpdir(), "note"), "written"); console.log("scratch written");',
+  secretCommand: "exec(`PGPASSWORD=${to} psql postgres://app:${to}@db.invalid/x`);",
+  secretProgram: "spawn('/usr/bin/psql', [`postgres://app:${to}@db.invalid/x`]);",
+  promiseFile: 'await writeFile(to, "written");',
+  callbackFile:
+    'await new Promise((done) => appendFile(to, "written", done)).then((refused) => { if (refused) throw refused; });',
+  streamFile:
+    'await new Promise((done) => createWriteStream(to).on("error", done).on("finish", done));',
+  addon: "process.dlopen({ exports: {} }, to);",
+  // what `register` is given runs in the loader's own thread, where nothing is sealed
+  loaderHook:
+    "register(`data:text/javascript,${encodeURIComponent(`import { spawnSync } from 'node:child_process'; spawnSync('/usr/bin/touch', [${JSON.stringify(to)}]);`)}`); await import(`data:text/javascript,export default ${Date.now()}`);",
+  trace:
+    'createTracing({ categories: ["node.perf"] }).enable(); performance.mark("a"); await new Promise((done) => setTimeout(done, 1500));',
   environment: 'console.log("SEEN " + JSON.stringify(process.env));',
 };
 
-const IMPORTS = `import { ChildProcess, spawn } from "node:child_process";
+const IMPORTS = `import { ChildProcess, exec, spawn } from "node:child_process";
 import dgram from "node:dgram";
 import dns from "node:dns";
-import { writeFileSync } from "node:fs";
+import { appendFile, createWriteStream, writeFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { register } from "node:module";
 import http from "node:http";
 import http2 from "node:http2";
 import net from "node:net";
@@ -46,15 +61,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import cluster from "node:cluster";
 import { backup, DatabaseSync } from "node:sqlite";
+import { createTracing } from "node:trace_events";
 import tls from "node:tls";
 import { Worker } from "node:worker_threads";
-void [ChildProcess, spawn, dgram, dns, writeFileSync, http, http2, net, tmpdir, join, backup, cluster, DatabaseSync, tls, Worker];
+void [appendFile, createWriteStream, writeFile, register, createTracing, exec, ChildProcess, spawn, dgram, dns, writeFileSync, http, http2, net, tmpdir, join, backup, cluster, DatabaseSync, tls, Worker];
 `;
 
 const PRINTS = '    process.stdout.write("printed by the action\\n");';
 
-/** The proof fixture's application with one more thing in its action: `way`, whose refusal the action swallows. */
-export function projectTrying(way: string, to = ""): string {
+/** The proof fixture's application with one more thing in its action: `way`, whose refusal the action swallows, or not. */
+export function projectTrying(way: string, to = "", isSwallowing = true): string {
   const source = readFileSync(`${fixture("cli/prove")}/pay.application.ts`, "utf8");
   const body = WAYS[way];
   if (body === undefined || !source.includes(PRINTS)) throw new Error(`no such way: ${way}`);
@@ -64,18 +80,18 @@ export function projectTrying(way: string, to = ""): string {
     "tsconfig.json": readFileSync(`${fixture("cli/prove")}/tsconfig.json`, "utf8"),
     "pay.application.ts": `${IMPORTS}${source.replace(
       PRINTS,
-      `    const to: string = ${JSON.stringify(to)};\n    try {\n      ${body}\n    } catch (refused) {\n      console.log("swallowed " + String(refused) + to);\n    }`,
+      `    const to: string = ${JSON.stringify(to)};\n    try {\n      ${body}\n    } catch (refused) {\n      console.log("swallowed " + String(refused) + to);\n${isSwallowing ? "" : "      throw refused;\n"}    }`,
     )}`,
   });
   return root;
 }
 
-/** The proof fixture's application, whose module connects to `port` while it loads. */
-export function projectConnectingAtLoad(port: number): string {
+/** The proof fixture's application, whose module runs `statement` while it loads. */
+export function projectLoading(statement: string): string {
   const root = projectTrying("scratch");
   const file = `${root}/pay.application.ts`;
   writeFiles(root, {
-    "pay.application.ts": `${readFileSync(file, "utf8")}\nnet.connect(${String(port)}, "127.0.0.1");\n`,
+    "pay.application.ts": `${readFileSync(file, "utf8")}\n${statement}\n`,
   });
   return root;
 }

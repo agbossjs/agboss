@@ -1,4 +1,8 @@
-import type { ExecutionEndEvent, ExecutionErrorEvent } from "../../core/observability.js";
+import type {
+  ExecutionEndEvent,
+  ExecutionErrorEvent,
+  ExecutionStartEvent,
+} from "../../core/observability.js";
 import { CompensationStatus } from "../../flow/compensation.js";
 import type { CompensationEndEvent } from "../../flow/observers/compensation-events.js";
 import type { ExecutionLeaseTakeoverEvent } from "../../flow/observers/audit-log.js";
@@ -16,11 +20,17 @@ export interface RootEnd {
 }
 
 export class ChaosObserver {
+  /** The workflows of the roots that started, by name. */
+  readonly started = new Set<string>();
   readonly ends: RootEnd[] = [];
   readonly failures: Error[] = [];
   readonly takeovers: ExecutionLeaseTakeoverEvent[] = [];
   /** Undos that compensated, by the undone step's key. */
   readonly undone = new Map<string, number>();
+
+  onExecutionStart(event: ExecutionStartEvent): void {
+    if (event.parentExecutionId === undefined) this.started.add(event.workflow.name);
+  }
 
   onExecutionEnd(event: ExecutionEndEvent): void {
     if (event.parentExecutionId === undefined)

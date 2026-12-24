@@ -33,6 +33,7 @@ describe("verifyWorkflowRecovery", () => {
         workflow: "chaos-order-workflow",
         start: "chaos-order-workflow-start",
         seed: 3,
+        workflows: ["chaos-order-workflow"],
         seams: 2,
         scenarios: 3,
         violations: [],

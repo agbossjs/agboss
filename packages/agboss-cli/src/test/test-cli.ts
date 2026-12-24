@@ -1,7 +1,7 @@
 import { applicationPathOf } from "../cli/application-path.js";
-import type { CommandHandler } from "../cli/context.js";
+import type { CommandContext, CommandHandler } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
-import { proofJobsOf, runJobs, UNMOCKED, type ProofPlace } from "./direct-proofs.js";
+import { proofJobOf, runJob, UNMOCKED, type ProofPlace } from "./direct-proofs.js";
 import { testEnvOf, testOptionsOf, type TestOptions } from "./options.js";
 import { linesOf, type Proved } from "./prove.js";
 import { runVitest } from "./run-vitest.js";
@@ -12,7 +12,7 @@ import {
   type Asked,
   type Summaries,
 } from "./summaries.js";
-import { projectRootOf, resolveTargets } from "./targets.js";
+import { projectRootOf, resolveTargets, type ResolvedTargets } from "./targets.js";
 import { reportOf, type TestReport } from "./vitest-json.js";
 
 /**
@@ -79,7 +79,10 @@ const proofResultOf = ({ fuzz, chaos, seed }: TestOptions, found: Summaries): ob
   ...(chaos ? { chaos: { runs: found.chaos } } : {}),
 });
 
-/** The flags nothing answered: no run, and no failure that says why. A target that is a file is the usual reason. */
+/**
+ * The flags nothing answered: no run, and no failure that says why. Every workflow asked for was proved by a suite or
+ * directly (`proofJobOf`), so there was none: the target is a file.
+ */
 function unansweredOf(asked: Asked, found: Summaries, { failures }: Proved): readonly string[] {
   const missing = missingOf(asked, found);
   const isTold = (flag: string): boolean => failures.some((one) => one.test.endsWith(` ${flag}`));
@@ -124,17 +127,25 @@ function failureOf(
   return unanswered.length === 0 ? undefined : unproven(unanswered);
 }
 
+/** What is asked for: the tests to run and the workflows to prove. */
+function targetsOf(
+  context: CommandContext,
+  root: string,
+  { fuzz, chaos }: TestOptions,
+): ResolvedTargets {
+  const { positionals, io } = context;
+  const applicationFile = (): string => applicationPathOf(context).file;
+  const isProving = fuzz || chaos;
+  // every workflow the application runs: with none set, no test is run for an answer that cannot be given
+  if (isProving && positionals.length === 0) applicationFile();
+  return resolveTargets(root, io.cwd, positionals, applicationFile, isProving);
+}
+
 export const handle: CommandHandler = async (context) => {
   const root = projectRootOf(context.io.cwd);
   const options = testOptionsOf(context.values);
-  const { vcr, fuzz, chaos } = options;
-  const targets = resolveTargets(
-    root,
-    context.io.cwd,
-    context.positionals,
-    () => applicationPathOf(context).file,
-    fuzz || chaos,
-  );
+  const { vcr } = options;
+  const targets = targetsOf(context, root, options);
   const started = performance.now();
   const place: ProofPlace = {
     root,
@@ -146,8 +157,8 @@ export const handle: CommandHandler = async (context) => {
     targets.filters.length === 0 && targets.untested.length > 0
       ? NOTHING_RAN
       : await runTests(place, targets.filters, options.timeout);
-  const jobs = proofJobsOf(options, targets, ran.summaries);
-  const proved = await runJobs(context, place, jobs, options, started);
+  const job = proofJobOf(options, targets, ran.summaries);
+  const proved = await runJob(context, place, job, options, started);
   if (proved === undefined) throw late(options.timeout);
   const report = withProofs(ran.report, proved);
   const { totals } = report;
@@ -164,7 +175,7 @@ export const handle: CommandHandler = async (context) => {
       ...proofResultOf(options, found),
       targets: context.positionals,
     },
-    warnings: jobs.some((job) => job.chaos) ? [UNMOCKED] : [],
+    warnings: job?.chaos === true ? [UNMOCKED] : [],
   };
   const failure = failureOf(options, ran, proved, report);
   return failure === undefined ? outcome : { ...outcome, failure };
