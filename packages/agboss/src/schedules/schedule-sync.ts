@@ -44,6 +44,13 @@ export interface ScheduleSyncParts {
 const named = ({ buildId, buildSequence }: ScheduleBuild): string =>
   `${buildId} (sequence ${String(buildSequence)})`;
 
+const isBuiltBy = ({ build }: ScheduleRecord, own: ScheduleBuild): boolean =>
+  build?.buildId === own.buildId && build.buildSequence === own.buildSequence;
+
+/** Whether something waits on the row for its build: a schedule that runs, or a fire to settle. */
+const isLive = ({ isEnabled, erasedAt, reserved }: ScheduleRecord): boolean =>
+  reserved !== undefined || (isEnabled && erasedAt === undefined);
+
 /** The builds of the rows that stand above `own`, each once. */
 function buildsAbove(
   rows: readonly ScheduleRecord[],
@@ -80,17 +87,18 @@ export class ScheduleSync {
     await this.#declare(own, rolledBack);
   }
 
-  /** Whether a row is not as this build would have it: undeclared by it yet, missing, or another build's. */
+  /**
+   * Whether a row is not as this build would have it: undeclared by it yet, missing, or another build's. A live row of
+   * another build counts whether this one declares the schedule or not: only the row's build claims it, and that one may be gone.
+   */
   #isStale(rows: readonly ScheduleRecord[], own: ScheduleBuild): boolean {
     if (this.#declaredFor !== named(own)) return true;
     const isRetryDue =
       this.#refused.size > 0 &&
       this.parts.clock.now().getTime() - this.#refusedAt >= RETRY_REFUSED_EVERY;
-    if (isRetryDue) return true;
+    if (isRetryDue || rows.some((row) => isLive(row) && !isBuiltBy(row, own))) return true;
     const expected = this.parts.names.filter((name) => !this.#refused.has(name));
-    const isOwn = ({ build }: ScheduleRecord): boolean =>
-      build?.buildId === own.buildId && build.buildSequence === own.buildSequence;
-    const held = new Set(rows.filter(isOwn).map(({ schedule }) => schedule));
+    const held = new Set(rows.filter((row) => isBuiltBy(row, own)).map(({ schedule }) => schedule));
     return expected.some((name) => !held.has(name));
   }
 

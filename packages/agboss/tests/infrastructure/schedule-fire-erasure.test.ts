@@ -19,9 +19,13 @@ import { VirtualClock } from "../../src/testing/clock.js";
 import {
   APPLICATION,
   at,
+  claimedNow,
   claimOf,
+  declared,
   definitionOf,
+  FIRE,
   goingOn,
+  recordIn,
 } from "../../src/testing/contracts/schedule-data.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
@@ -104,6 +108,30 @@ describe.each([
       expect(done.erased).toMatchObject({ agboss_schedule_fires: gone });
       expect(done.notSelected).not.toContain("agboss_schedule_fires");
       expect(await stack.schedules.deleteFiresBefore(APPLICATION, at(1))).toBe(2 - gone);
+    },
+  );
+
+  it.each(SCOPES.slice(0, 2))(
+    "a fire committed after its tree was erased by %s leaves no row behind, and its slot is over",
+    async (_name, scope) => {
+      const { leases, schedules } = stackOf();
+      const { executionId } = FIRE;
+      await declared(schedules);
+      const { claim } = await claimedNow(schedules);
+      await leases.claimExecutionId({
+        ...{ executionId, tenantId: TENANT, ownerId: "u-1", threadId: "th-1" },
+      });
+      await schedules.reserveFire(claim, FIRE);
+      await leases.markErased({ tenantId: TENANT, rootExecutionId: executionId });
+      await schedules.eraseData({ scope, keys: () => keysOf({ leases }, scope) });
+
+      const fired = { ...FIRE, firedAt: at(0) };
+      expect(await schedules.commitEvaluation(claim, goingOn(1, { fired }))).toBe("committed");
+
+      expect(await schedules.deleteFiresBefore(APPLICATION, at(1))).toBe(0);
+      const record = await recordIn(schedules);
+      expect(record).toMatchObject({ lastSlotAt: at(0), nextFireAt: at(1) });
+      expect(record.reserved).toBeUndefined();
     },
   );
 });

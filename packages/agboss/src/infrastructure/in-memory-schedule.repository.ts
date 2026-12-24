@@ -2,7 +2,7 @@ import { Injectable } from "../components/decorators.js";
 import { StoreClock } from "./clock.js";
 import type { DataMap } from "./data-map.js";
 import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
-import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
+import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";
 import { stepOf } from "./in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "./schedule-data-map.js";
@@ -68,6 +68,8 @@ const tablesOf = (database: InMemoryDatabase): ScheduleTables => ({
     if (!database.scheduleFires.has(key)) database.scheduleFires.set(key, fire);
   },
   isErasedTenant: (tenantId) => database.scheduleErasedTenants.has(tenantId),
+  isErasedTree: (tenantId, executionId) =>
+    database.treeFences.get(treeKeyOf(tenantId, executionId))?.erasedAt !== undefined,
 });
 
 /** The built-in default: the schedules in this instance's memory (a test's instances share them). */

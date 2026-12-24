@@ -46,7 +46,8 @@ export abstract class ScheduleRepository {
    * `lastSlotAt` (a calendar that opens earlier now). A slot that had come and nobody looked at is kept as `passedSlotAt`. A
    * schedule that is disabled, moves to another tenant, or is no longer declared — which disables it — has no slot left:
    * those that had come, and the buffered one, are answered as `dropped`. The pause, `lastSlotAt` and an open reservation
-   * stay through all of it; the active execution and the buffered slot do not follow to another tenant, and only `BufferOne`
+   * stay through all of it, and an open reservation another build left becomes this one's to settle, on a disabled row
+   * too; the active execution and the buffered slot do not follow to another tenant, and only `BufferOne`
    * keeps the latter.
    *
    * A schedule of an erased tenant is refused: neither made, nor revived, nor moved there. A row the declaration does not
@@ -80,6 +81,9 @@ export abstract class ScheduleRepository {
    * Writes what the claimer decided, adds the fire to the ledger (a slot already there stays as it is) and releases the claim.
    * A reserved fire is never dropped in silence: the evaluation fires its slot — for the tenant it was reserved for — or names
    * it as `givenUp`. `lastSlotAt` never goes back.
+   *
+   * A fire whose tree was erased since — its fence says so, as it does to the root queue — is committed like any other but
+   * for the ledger, which gets no row of it: the erasure is past this store and would not come for it.
    */
   abstract commitEvaluation(
     claim: ScheduleClaim,

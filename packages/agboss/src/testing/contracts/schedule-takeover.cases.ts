@@ -1,5 +1,9 @@
 import { expect } from "vitest";
-import type { ScheduleRepository } from "../../infrastructure/schedule.repository.js";
+import type {
+  ScheduleBuild,
+  ScheduleClaim,
+  ScheduleRepository,
+} from "../../infrastructure/schedule.repository.js";
 import { ScheduleOverlapPolicy } from "../../schedules/schedule-policies.js";
 import type { ContractCase } from "./define.js";
 import {
@@ -17,6 +21,7 @@ import {
   NEW_BUILD,
   OLD_BUILD,
   recordIn,
+  RESERVED,
 } from "./schedule-data.js";
 
 const BUFFERING = { overlapPolicy: ScheduleOverlapPolicy.BufferOne };
@@ -120,6 +125,30 @@ const TAKEOVER_CASES: readonly ContractCase<ScheduleRepository>[] = [
       const back = await recordIn(first);
       expect(back.build).toEqual(NEW_BUILD);
       expect(back.takeover).toBeUndefined();
+    },
+  },
+  {
+    name: "a fire a stopped schedule left open goes to the build that declares next, a rolled-back one's too",
+    run: async ({ first, second }) => {
+      const claimed = async (build: ScheduleBuild): Promise<ScheduleClaim> => {
+        const { claim, record } = await claimedNow(first, build);
+        expect(record).toMatchObject({ isEnabled: false, reserved: RESERVED });
+        return claim;
+      };
+      await first.declare(APPLICATION, [definitionOf()], OLD_BUILD);
+      await first.reserveFire((await claimedNow(first, OLD_BUILD)).claim, FIRE);
+      await first.declare(APPLICATION, [], OLD_BUILD);
+
+      await second.declare(APPLICATION, [], NEW_BUILD);
+      const lost = await claimed(NEW_BUILD);
+
+      const outcome = await second.declare(APPLICATION, [], OLD_BUILD, { rolledBack: [NEW_BUILD] });
+      expect(outcome.takenOver).toEqual([{ schedule: KEY.schedule, from: NEW_BUILD }]);
+      const claim = await claimed(OLD_BUILD);
+      const over = { ...goingOn(0), nextFireAt: undefined, nextSlotAt: undefined, givenUp: FIRE };
+      expect(await first.commitEvaluation(lost, over)).toBe("claim-lost");
+      expect(await first.commitEvaluation(claim, over)).toBe("committed");
+      expect(await first.countDue(APPLICATION)).toBe(0);
     },
   },
   {

@@ -6,7 +6,7 @@ import { INSERT_SQL, rootOf, valuesOf } from "./sqlite-root-queue-rows.js";
 /** Saving a root into `root_execution_queue` (#1614): the erasure, replay and business-key checks and the insert, run in one transaction. */
 
 /** Whether the root's tree was erased: its fence row says so; nothing of it is written then. */
-const isErased = (
+export const isErased = (
   database: DatabaseSync,
   root: Pick<QueuedRootExecution, "tenantId" | "executionId">,
 ): boolean =>

@@ -53,7 +53,8 @@ export function isWaiting(record: ScheduleRecord, now: Date): boolean {
   return since !== undefined && (since !== LAST || record.activeExecutionId === undefined);
 }
 
-const isBuiltBy = (record: ScheduleRecord, build: ScheduleBuild | undefined): boolean =>
+/** Whether the row is this very build's. */
+export const isBuiltBy = (record: ScheduleRecord, build: ScheduleBuild | undefined): boolean =>
   record.build?.buildId === build?.buildId && record.build?.buildSequence === build?.buildSequence;
 
 /** Whether the claimer may take it: something to do, declared by its own build, and nobody else's claim is running. */
