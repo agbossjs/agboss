@@ -28,6 +28,8 @@ import {
  *
  * - `[hold-policy.ttl-on-unreadable]` — a `ttl` under `checkpoint-unreadable`: its undo cannot be read, so it is never
  *   cancelled on a timer (a TypeScript caller does not compile it);
+ * - `[hold-policy.action-on-unrecognised]` — a `ttl` or an `autoLift` under `unrecognised` (#1851): what this build cannot
+ *   name it neither lifts nor cancels on its own (a TypeScript caller does not compile it);
  * - `[hold-policy.ttl-without-undo]` — a `ttl` on a workflow whose steps are not all undone by a cancel: a tool that is
  *   not read-only (a tool has no undo), an action that is not read-only and declares no `compensateWith` — in it or in a
  *   child it launches;
@@ -131,6 +133,18 @@ function channelProblems(policy: HoldPolicy, listed: ReadonlySet<Class>): readon
   });
 }
 
+/** What one level asks for on its own about a hold whose reason this build does not know (#1851). */
+function unrecognisedProblems(policy: HoldPolicy): readonly string[] {
+  const own = reasonPolicyOf(policy, HoldReason.Unrecognised);
+  return (["autoLift", "ttl"] as const).flatMap((field) =>
+    own?.[field] === undefined
+      ? []
+      : [
+          `${HoldReason.Unrecognised}.${field}: this build does not know why the tree is held, so only an operator lifts or cancels it — drop the ${field}`,
+        ],
+  );
+}
+
 /** Whether a reason of the level sets a `ttl`. */
 const hasTtl = (policy: HoldPolicy): boolean =>
   Object.values(HoldReason).some((reason) => reasonPolicyOf(policy, reason)?.ttl !== undefined);
@@ -219,6 +233,7 @@ function problemsOf(
           ]
         : [],
     ),
+    ...at("hold-policy.action-on-unrecognised", unrecognisedProblems(policy)),
   ];
   if (!hasTtl(policy)) return found;
   for (const workflow of declared.workflows) {

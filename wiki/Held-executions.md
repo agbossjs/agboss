@@ -40,7 +40,7 @@ one of its root workflow.
 | `checkpoint-unreadable` | escalation; `ttl` refused |
 | `required-input-missing` | escalation; a person is asked first only with `ask` |
 | `answer-not-taken` | escalation |
-| `unrecognised` | escalation; `autoLift` and `ttl` are not offered |
+| `unrecognised` | escalation; `autoLift` and `ttl` refused |
 
 ```ts
 import { HoldReason, type HoldPolicy } from "@agboss/core";
@@ -110,6 +110,8 @@ export class OpsPagerChannel {
 ### What `agboss check` refuses
 
 - `[hold-policy.ttl-on-unreadable]` — a `ttl` under `checkpoint-unreadable` (a TypeScript caller does not compile it).
+- `[hold-policy.action-on-unrecognised]` — a `ttl` or an `autoLift` under `unrecognised` (a TypeScript caller does not
+  compile it): only an operator lifts or cancels what this build cannot name.
 - `[hold-policy.ttl-without-undo]` — a `ttl` on a workflow (or one of the children it launches) with a tool that is not
   read-only or an action without `compensateWith`: a cancel there would leave an effect standing.
 - `[hold-policy.invalid-channel]` — an escalation channel that is no listed `@Channel({ target: HoldEscalationNotice })`.

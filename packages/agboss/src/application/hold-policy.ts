@@ -8,8 +8,8 @@ import { hours, type Milliseconds } from "../units/index.js";
  * What the framework does on its own about a tree it holds (#1552, ADR-0040): `@Application({ holdPolicy })` and
  * `@Workflow({ holdPolicy })`, per `HoldReason`. A held tree is never lost: the defaults lift a tree only onto a build
  * proven to continue it, tell an operator through a channel and the logs, and never cancel. A cancel on a timer (`ttl`)
- * is opt-in, refused for an unreadable checkpoint and for a workflow whose effects are not all undone
- * (`[hold-policy.ttl-on-unreadable]`, `[hold-policy.ttl-without-undo]`). Types only: the root import loads none of the
+ * is opt-in, refused for an unreadable checkpoint, for a reason this build does not know and for a workflow whose effects are
+ * not all undone (`[hold-policy.ttl-on-unreadable]`, `[hold-policy.action-on-unrecognised]`, `[hold-policy.ttl-without-undo]`). Types only: the root import loads none of the
  * look that acts on it.
  */
 
@@ -198,7 +198,7 @@ const autoLiftOf = (
   lift: Partial<HoldAutoLiftPolicy>,
   reason: HoldReason,
 ): ResolvedHoldPolicy["autoLift"] => ({
-  // whatever a JavaScript caller wrote: what this build cannot name it does not lift
+  // what this build cannot name it does not lift, whatever a JavaScript caller wrote (`[hold-policy.action-on-unrecognised]` at assembly)
   enabled: reason !== HoldReason.Unrecognised && (lift.enabled ?? LIFTED_BY_DEFAULT.has(reason)),
   minHoldAge: lift.minHoldAge ?? (0 as Milliseconds),
   maxAttempts: lift.maxAttempts ?? DEFAULT_MAX_AUTO_LIFT_ATTEMPTS,
