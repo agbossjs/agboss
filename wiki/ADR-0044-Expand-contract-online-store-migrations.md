@@ -50,6 +50,8 @@ also could not see an **idle** old pod, which holds no lease.
   `110 → 111` (`tree-ends-fence-gc`, #1689) is `StopRequired` and raises the number to `111`: an older build would ignore
   the last token of a collected tree, so every file below `111` is `stop-required` for the release that ships it. A second
   `OnlineSafe` step, stamp `112`, adds what the wake demand reads (#786: a table and a column) and keeps the number.
+  `112 → 113` (`outbound-call-settlement`, #1843) is `StopRequired` again and raises the number to `113`: an older build's
+  erasure and anonymisation would leave in a call's record who settled it and why.
 - **`liveInstances`** counts every live instance except the migrator itself, not only older builds: a `StopRequired` step
   must not run while any build is live. SQLite is one process's file and reports `0`.
 

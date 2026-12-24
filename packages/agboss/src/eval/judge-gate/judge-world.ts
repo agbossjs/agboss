@@ -6,19 +6,20 @@ import { isCodeJudge, type JudgeRecord } from "../../components/judge-decorators
 import type { Class } from "../../components/injection.js";
 import { moduleOf } from "../../components/module.js";
 import { PromptLoader } from "../../components/prompt-render.js";
-import { resolveSettings } from "../../llm/registry.js";
-import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
+import { cascadedSettings } from "../../llm/registry.js";
+import { hopIdentitiesOf } from "../../models/fallback-chain.js";
 import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import { modelIdentityDigest } from "../../trust/digests.js";
+import { judgeModelOf, type JudgeLevels } from "../judge-model.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import type { JudgeWorld } from "../surface/context.js";
 
 /**
  * A judge as the workflow and the profile it is judged in resolve it (#871, #1466 decision 74): the
  * criterion rendered with the workflow's `promptVariables` over the application's (the bytes the model
- * reads), and the model identity the profile resolves — provider, model, the provider's `modelSnapshot`
- * and the generation parameters (never an endpoint). What a signature covers is what runs, not the
- * template and the declaration.
+ * reads), and the model identity the profile resolves — provider, model, the provider's `modelSnapshot`,
+ * the generation parameters and the fallback chain (never an endpoint). What a signature covers is what
+ * runs, not the template and the declaration.
  */
 
 /** The generation parameters the config resolves for a judge's model: everything but the model's name. */
@@ -28,21 +29,38 @@ function parametersOf(
 ): Readonly<Record<string, unknown>> {
   const defaults = workflow?.config.defaults.models ?? {};
   return Object.fromEntries(
-    Object.entries(resolveSettings({ model }, defaults)).filter(([key]) => key !== "model"),
+    Object.entries(cascadedSettings({ model }, defaults)).filter(
+      // a decision model needs no maxTokens: an unset one is absent
+      ([key, value]) => key !== "model" && value !== undefined,
+    ),
   );
 }
 
-/** The model identity of a model judge: its own provider, else the suite's, else the application's. */
+/** Where a judge's model comes from in the application a suite is judged in. */
+interface JudgeSources {
+  readonly suiteProvider: Class | undefined;
+  readonly levels: JudgeLevels;
+  readonly workflow: AssembledApplication["workflows"][number] | undefined;
+}
+
+/** The model identity of a model judge: the model and provider its run asks (`judgeModelOf`), with that provider's fallback chain. */
 function modelIdentityOf(
   meta: JudgeRecord,
-  provider: Class | undefined,
-  workflow: AssembledApplication["workflows"][number] | undefined,
+  { suiteProvider, levels, workflow }: JudgeSources,
 ): string {
-  const model = meta.model ?? DEFAULT_MODEL_ALIAS;
-  const snapshot = workflow?.config.judges?.[meta.name]?.modelSnapshot;
+  const profiled = workflow?.config.judges?.[meta.name];
+  const { model, modelProvider } = judgeModelOf(meta, { profiled, suiteProvider, levels });
+  const cls = [
+    ...(workflow?.modelProviders ?? []),
+    meta.modelProvider,
+    suiteProvider,
+    levels.application,
+  ].find((one) => one !== undefined && modelProviderOf(one).name === modelProvider);
+  const snapshot = profiled?.modelSnapshot;
   return modelIdentityDigest({
-    provider: provider === undefined ? "default" : modelProviderOf(provider).name,
+    provider: modelProvider ?? "default",
     model,
+    ...(cls === undefined ? {} : { fallbackChain: hopIdentitiesOf(cls, model) }),
     ...(snapshot === undefined ? {} : { modelSnapshot: snapshot }),
     generationParameters: parametersOf(model, workflow),
   });
@@ -69,17 +87,22 @@ export async function judgeWorldsOf(
       { promptVariables: appOptions.promptVariables },
       env,
     );
+  // a profile's model names are the application's: a suite with no workflow of its own reads them off any
+  const levels: JudgeLevels = {
+    application: appOptions.modelProvider,
+    providerOverlays: (workflow ?? assembled.workflows[0])?.judgeLevels?.providerOverlays,
+  };
   const judges = new Set<Class>([...meta.judges, ...meta.cases.flatMap((one) => one.judges ?? [])]);
   const worlds = new Map<Class, JudgeWorld>();
   for (const cls of judges) {
     const { meta: record } = checkedJudgeOf("judge world", cls);
     const criterion = await loadedCriterionOf(record, loader());
-    const provider = record.modelProvider ?? meta.modelProvider ?? appOptions.modelProvider;
+    const suiteProvider = meta.modelProvider;
     worlds.set(cls, {
       ...(criterion === undefined ? {} : { renderedPrompt: criterion.prompt }),
       ...(isCodeJudge(record) && record.model === undefined
         ? {}
-        : { modelIdentityDigest: modelIdentityOf(record, provider, workflow) }),
+        : { modelIdentityDigest: modelIdentityOf(record, { suiteProvider, levels, workflow }) }),
     });
   }
   return worlds;

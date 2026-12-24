@@ -174,7 +174,7 @@ export function gracefulStopOf(parts: GracefulStopParts): GracefulStop {
 /** What an instance is made of; the hold policy's parts (#1552) as the timers take them. */
 export interface InstanceParts extends Pick<
   InstanceTimerParts,
-  "build" | "holdPolicy" | "onHoldPolicyAction"
+  "build" | "holdPolicy" | "onHoldPolicyAction" | "pendingCallWarningAfter"
 > {
   readonly created: readonly unknown[];
   readonly infrastructure: Infrastructure;

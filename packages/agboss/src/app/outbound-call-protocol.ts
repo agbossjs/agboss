@@ -14,7 +14,6 @@ import { checkedCall, keyedByRequest, stateOf } from "./outbound-call-business.j
 import { pinnedTo } from "./outbound-call-keys.js";
 import { callKeyDigestOf } from "../infrastructure/business-key-digest.js";
 import {
-  endExpiryOf,
   lookupOf,
   outcomeOf,
   storedJson,
@@ -30,10 +29,18 @@ import {
   type OutboundCallRun,
   type OutboundCallUnreconciledReason,
 } from "./outbound-call-types.js";
+import { Ttl } from "../units/index.js";
 import { isReconciliation, ReconciliationVerdict } from "./outbound-recovery.js";
 
 import { attemptStartedAtOf, keyAgeOf, keyRetentionRefusalOf } from "./outbound-call-ambiguity.js";
-import { cancelledBy, leaseClosed, replayed, unreconciledOf } from "./outbound-call-endings.js";
+import {
+  cancelledBy,
+  leaseClosed,
+  refuseSettled,
+  replayed,
+  unreconciledOf,
+} from "./outbound-call-endings.js";
+import { failedAfterSettlement, lookupKept } from "./outbound-call-late.js";
 import { joinedOrMade, owning } from "./outbound-call-join.js";
 import { sendNow } from "./outbound-call-attempt.js";
 
@@ -69,7 +76,12 @@ async function movedAndSent<TRequest, TResult>(
   found: OutboundCallRecord,
   isNotSent: boolean,
 ): Promise<OutboundCallOutcome<TResult> | undefined> {
-  const claim = { attempt: found.attempt + 1, attemptOwner: randomUUID() };
+  const { ttl, timeout } = run.options;
+  const claim = {
+    ...{ attempt: found.attempt + 1, attemptOwner: randomUUID() },
+    // its own deadlines: the attempt before may have been made with others
+    ...{ timeout, ttl: ttl === Ttl.Forever ? null : ttl },
+  };
   // resent on the other system's replay of the key: whether the earlier attempt arrived stays unknown
   const isEarlierUnknown = isNotSent && run.options.notSent.trust === NotSentTrust.KeyReplay;
   const { attempt, attemptOwner } = claim;
@@ -96,6 +108,7 @@ async function reconciled<TRequest, TResult>(
     attemptStartedAt: attemptStartedAtOf(found),
     keyAge: keyAgeOf(run, found, readStarted),
   };
+  const looked = { attempt: found.attempt, owner: found.attemptOwner };
   let verdict: unknown;
   try {
     verdict = await run.options.reconcile(lookupOf(run, found, ages));
@@ -109,22 +122,16 @@ async function reconciled<TRequest, TResult>(
     // the key aged while reconcile ran too: measured again, now
     const refusal = keyRetentionRefusalOf(run, keyAgeOf(run, found, readStarted));
     if (refusal !== undefined) throw await unreconciled("key-retention.passed", refusal);
-    return movedAndSent(run, found, true);
+    const sent = await movedAndSent(run, found, true);
+    // an operator may have settled it while the lookup ran: their word is kept, a contradiction told
+    if (sent === undefined) await failedAfterSettlement(run, looked);
+    return sent;
   }
   if (verdict.verdict === ReconciliationVerdict.Unknown)
     throw await unreconciled("reconcile.unknown", verdict.reason);
   const stored = await storedResultOf(run, verdict.result);
   // settled for its owner, which is gone; one that moved it on meanwhile wins: read again
-  if (
-    !(await run.parts.repository.markCompleted(
-      run.key,
-      found.attemptOwner,
-      stored,
-      endExpiryOf(run),
-    ))
-  )
-    return undefined;
-  told(run, OutboundCallEventOutcome.Reconciled, [OutboundCallStatus.Completed, found.attempt]);
+  if (!(await lookupKept(run, looked, stored))) return undefined;
   return outcomeOf(run, OutboundCallSendStatus.Reconciled, verdict.result, found.attempt);
 }
 
@@ -147,6 +154,8 @@ async function recordedAndSent<TRequest, TResult>(
       attempt: 1,
       attemptOwner: owner,
       step: { nodeId: frame.step.nodeId, visitNumber: frame.step.visitNumber },
+      ttl: options.ttl === Ttl.Forever ? null : options.ttl,
+      timeout: options.timeout,
     });
     if (!isSaved) throw inFlight(run); // another call recorded the same key at the same moment
     told(run, OutboundCallEventOutcome.Recorded, [OutboundCallStatus.Pending, 1]);
@@ -173,7 +182,10 @@ async function settled<TRequest, TResult>(
   if ((await checkedCall(pinned, found)) === OutboundCallLeaseState.LeaseClosed)
     leaseClosed(pinned, found);
   if (found.status === OutboundCallStatus.Completed) return replayed(pinned, found);
-  if (found.status === OutboundCallStatus.Failed) return movedAndSent(pinned, found, false);
+  if (found.status === OutboundCallStatus.Failed) {
+    refuseSettled(pinned, found);
+    return movedAndSent(pinned, found, false);
+  }
   if (read > 1) throw inFlight(pinned);
   return reconciled(pinned, found, readStarted);
 }

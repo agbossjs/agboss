@@ -35,6 +35,10 @@ export default defineConfig({
       "tests/app/pause-failed-step.test.ts",
       // #1857: a step calls the application about its own tree
       "tests/app/own-tree-call.test.ts",
+      "tests/app/another-tree-call.test.ts",
+      "tests/core/step-local.test.ts",
+      "tests/app/run-once-call.test.ts",
+      "tests/application/app-door.test.ts",
       // #1356: the wake of a parked root an `app.unpause` died on
       "tests/app/parked-wake-units.test.ts",
       // #1090: a new run handed over before its first checkpoint write is told it did not start

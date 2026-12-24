@@ -66,6 +66,12 @@ describe("#1626 F5a: what an entry says was changed", () => {
       "executions.feedback",
       { executionId: "e1" },
     ],
+    [
+      "/outbound-calls/c1/settle",
+      { outcome: "executed", reason: "secret comment", result: "p-secret" },
+      "outbound-calls.settle",
+      { outboundCall: "c1" },
+    ],
     ["/executions/export", { allTenants: true }, "executions.export", { allTenants: true }],
     ["/snapshots/activate", { buildId: "b1" }, "snapshots.activate", { buildId: "b1" }],
   ])("%s %j", async (path, body, action, target) => {
@@ -197,6 +203,7 @@ describe("#1626 F5b: an audit that cannot be written", () => {
     ["/holds/lift", { all: true }],
     ["/holds/cancel", { all: true }],
     ["/executions/e1/feedback", { score: 1, kind: "k" }],
+    ["/outbound-calls/c1/settle", { outcome: "executed", reason: "in the books" }],
     ["/executions/export", { allTenants: true }],
     ["/snapshots/activate", { buildId: "b" }],
     ["/erase", { selection: { tenantId: "acme", ownerId: "u" } }],

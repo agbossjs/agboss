@@ -62,15 +62,27 @@ export function assertNotNested(name: string): void {
     });
 }
 
+const EXTERNAL_CALL =
+  "the effect's transaction is open — never hold a database lock across a call to another system, and a store may run the effect again (MongoDB retries a transient transaction error) and repeat what it did: do it before or after runOnce";
+
+/** Why a call of the application that starts or moves an execution is refused there (#1894). */
+const APPLICATION_CALL =
+  "the effect's transaction covers none of what another execution does — nothing was started or changed: make the call after runOnce, or in a step of its own";
+
+/** `IdempotencyError.ExternalCallInTransaction` when `app.<name>` is called inside a `runOnce` (#1894). */
+export const assertAppCallOutsideRunOnce = (name: string): void => {
+  assertOutsideRunOnce(`app.${name}`, APPLICATION_CALL);
+};
+
 /**
  * `IdempotencyError.ExternalCallInTransaction` when `what` (a call to another system, a spend, a
  * `sendOnce`) is made inside a `runOnce`: do it before or after it, `sendOnce` for a call that must
  * happen once.
  */
-export function assertOutsideRunOnce(what: string): void {
+export function assertOutsideRunOnce(what: string, remedy = EXTERNAL_CALL): void {
   const outer = runOnceNameOf();
   if (outer !== undefined)
     throw new IdempotencyError.ExternalCallInTransaction({
-      message: `${what} inside runOnce "${outer}": the effect's transaction is open — never hold a database lock across a call to another system, and a store may run the effect again (MongoDB retries a transient transaction error) and repeat what it did: do it before or after runOnce`,
+      message: `${what} inside runOnce "${outer}": ${remedy}`,
     });
 }

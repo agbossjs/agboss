@@ -12,7 +12,7 @@ import {
   recordedRegistry,
   writeRecordedLockfile,
 } from "../supply-chain/recorded.js";
-import { agboss, envelope, fixture } from "./agboss.js";
+import { agboss, DESK_ALIASES_ALLOWED, envelope, fixture } from "./agboss.js";
 import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
@@ -27,7 +27,7 @@ gates:
   pull-request: {}
   protected: { attest: [] }
   release: { attest: [] }
-`;
+${DESK_ALIASES_ALLOWED}`;
 
 /** A project with a built `dist/`, a registry of one approver and (when asked) one attester. */
 async function project(withAttester: boolean) {

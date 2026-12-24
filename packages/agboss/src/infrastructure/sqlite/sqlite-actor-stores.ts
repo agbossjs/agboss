@@ -9,6 +9,7 @@ import type {
 import {
   HISTORY_ACTORS,
   NOTICES_ACTORS,
+  OUTBOUND_CALLS_ACTORS,
   PAUSED_RUNS_ACTORS,
   PAUSES_ACTORS,
   actorsOf,
@@ -48,3 +49,9 @@ export const anonymisingHistory =
   (connection: Connection): AnonymisableStore["anonymiseActor"] =>
   (request: ActorAnonymisation) =>
     anonymisedOnSqlite(connection(), [HISTORY_ACTORS], request);
+
+/** `anonymiseActor` of the outbound calls: the operators who settled one. */
+export const anonymisingCalls =
+  (connection: Connection): AnonymisableStore["anonymiseActor"] =>
+  (request: ActorAnonymisation) =>
+    anonymisedOnSqlite(connection(), [OUTBOUND_CALLS_ACTORS], request);

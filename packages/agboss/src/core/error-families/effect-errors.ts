@@ -142,7 +142,7 @@ export declare namespace IdempotencyError {
     IdempotencyErrorKind.HoldTooLong,
     "idempotency.hold-too-long"
   >;
-  /** An external call was made inside a transaction. */
+  /** An external call, or an `app` call that starts or moves an execution, was made inside a transaction: make it after. */
   export type ExternalCallInTransaction = ErrorVariant<
     IdempotencyErrorKind.ExternalCallInTransaction,
     "idempotency.external-call-in-transaction"
@@ -197,7 +197,7 @@ export const IdempotencyError: FamilyConstructor<
     NestedTransaction: ["a connection transaction was opened inside a runOnce"],
     TransactionPoisoned: ["a statement of the runOnce transaction failed: it can only roll back"],
     HoldTooLong: ["the runOnce transaction was held past the store's cap"],
-    ExternalCallInTransaction: ["an external call was made inside a transaction"],
+    ExternalCallInTransaction: ["an external or application call was made in a transaction"],
     UnprotectedWrite: ["a call on a service was made where an idempotent step may not make it"],
     NestedEffect: ["an Idempotency call was made inside the callback of another"],
   },

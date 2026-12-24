@@ -1,5 +1,5 @@
 /**
- * #1471 (#1453 decision 122) — `agboss_actor_index` on a SQLite file: each of the six actor-bearing tables writes it in the
+ * #1471 (#1453 decision 122) — `agboss_actor_index` on a SQLite file: each actor-bearing table writes it in the
  * statements that write its row, `AFTER DELETE` triggers drop what a deleted row indexed, a re-written row is indexed by the
  * ids it names now, an anonymisation leaves no row for the raw id, and a tenant's erasure takes the index and the
  * rewrites while an owner's or a thread's leaves the rewrites (and says nothing of the index).

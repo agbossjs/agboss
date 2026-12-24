@@ -53,7 +53,7 @@ function applicationOver(
       ...{ a2aFiles: {}, a2aTasks: {} },
     }),
     asFixture<AssembledApplication>({
-      ...{ name, workflows: [], endpoints: [], componentOptions: new Map() },
+      ...{ name, workflows: [], endpoints: [], schedules: [], componentOptions: new Map() },
       ...{ auditLogRetention: hours(24), ledgerEntryRetention: hours(24) },
       pauseRecordRetention: hours(24),
     }),

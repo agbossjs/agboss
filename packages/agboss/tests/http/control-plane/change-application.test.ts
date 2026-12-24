@@ -90,6 +90,7 @@ describe("#1626: the changing routes over an application of many tenants", () =>
     ["/pauses/p1/timeout", { clear: true, dryRun: true }],
     ["/holds/cancel", { all: true }],
     ["/executions/e1/feedback", { score: 1, kind: "k" }],
+    ["/outbound-calls/c1/settle", { outcome: "executed", reason: "in the books" }],
   ])(
     "%s %j without a tenant is refused by the application, never run as default",
     async (path, body) => {

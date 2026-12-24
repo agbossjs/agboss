@@ -33,6 +33,7 @@ import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
 import type { DryRunHost } from "./dry-run-host.js";
 import { dryRunCallsOf } from "./dry-run-execute.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { LogPipeline } from "../logging/log-pipeline.js";
 
 /**
@@ -80,6 +81,10 @@ export interface InstanceSurface
   readonly dryRun?: DryRunHost | undefined;
   /** The instance's log pipeline (#1610): `app.flushLogs()`, and what a call settles before it returns. */
   readonly logs?: LogPipeline | undefined;
+  /** The instance's own log: what an operator's call could not record (#1843). */
+  readonly log: FrameworkLog;
+  /** This instance, as the audit log names it. */
+  readonly instanceId: string;
 }
 
 /**
@@ -156,7 +161,7 @@ export function composeApp(
     ...instanceReadsOf(surface, workflows),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
     ...keptExecutionCallsOf({ history: surface.executionHistory, workflows, settled }, () => app),
-    ...operatorCallsOf(surface, ofThread, ofPause, () => app),
+    ...operatorCallsOf(surface, ofThread, ofPause, () => app, workflows),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
   });
@@ -210,6 +215,8 @@ export function instanceAppOf(
     },
     dryRun: parts.dryRun,
     logs: parts.logs,
+    log,
+    instanceId: parts.contexts.application.instanceId,
     role: parts.role,
     ...infrastructure,
   };

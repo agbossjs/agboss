@@ -52,7 +52,7 @@ describe("agboss build", () => {
       >;
     };
     expect(manifest).toMatchObject({
-      formatVersion: 1,
+      formatVersion: 2,
       policyAttestedProfiles: [],
       packageProvenance: null,
     });

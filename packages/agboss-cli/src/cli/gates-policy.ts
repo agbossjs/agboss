@@ -76,9 +76,11 @@ const modelSwitchGate = gate
 
 const warnings = z.strictObject({ warnings: z.enum(["warn", "error"]).optional() });
 
+/** A text that says something: blanks are none. */
+const words = z.string().trim().min(1);
+
 /** A signed exception to a rule of the gate, with the reason it was granted. */
-const exemptions = (key: string) =>
-  z.array(z.strictObject({ [key]: z.string(), reason: z.string() }));
+const exemptions = (key: string) => z.array(z.strictObject({ [key]: words, reason: words }));
 
 const policy = z.strictObject({
   language: warnings.optional(),
@@ -128,7 +130,7 @@ const policy = z.strictObject({
         .array(
           z.strictObject({
             packageName: z.string().regex(/^@agboss\/[a-z0-9][a-z0-9._-]*$/u),
-            reason: z.string().min(1),
+            reason: words,
             expiresAt: z
               .string()
               .refine((at) => Number.isFinite(Date.parse(at)), "a date and time")
