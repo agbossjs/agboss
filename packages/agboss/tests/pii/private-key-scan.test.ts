@@ -2,12 +2,18 @@
  * Review 0.1.4 (PR 1774): the text after a BEGIN line is read forward once, whatever it holds — the time of a text four times as long is
  * about four times as long —, and the reader written by hand finds every key the pattern it replaced found.
  */
-import { describe, expect, it } from "vitest";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { beforeEach, describe, expect, it } from "vitest";
 import { findFormatRanges } from "../../src/pii/detectors/find.js";
 import { keyTextFrom, openPrivateKeyAt } from "../../src/pii/detectors/private-key.js";
 import { PiiKind } from "../../src/pii/kinds.js";
 import { seeded } from "../helpers/seeded.js";
 import { keyTextByPattern } from "./private-key-by-pattern.js";
+
+// the readings hold the thread: between two tests the worker answers the runner, which waits a minute for it
+beforeEach(async () => {
+  await nextTurn();
+});
 
 const BEGIN = "-----BEGIN PRIVATE KEY-----";
 const LINE = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC";
