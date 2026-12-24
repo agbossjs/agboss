@@ -38,3 +38,35 @@ export function onEffectCommit(write: () => void): void {
   if (buffer === undefined) write();
   else buffer.writes.push(write);
 }
+
+/** `run` after every earlier transaction of `key` settled: one at a time per key. */
+function inTurn<TValue>(
+  tails: Map<string, Promise<void>>,
+  key: string,
+  run: () => Promise<TValue>,
+): Promise<TValue> {
+  const current = (tails.get(key) ?? Promise.resolve()).then(run);
+  const tail = current.then(
+    () => undefined,
+    () => undefined,
+  );
+  tails.set(key, tail);
+  void tail.then(() => {
+    if (tails.get(key) === tail) tails.delete(key);
+  });
+  return current;
+}
+
+/**
+ * `run` in the turn of each of `keys` (#500, #508): the in-memory store's locks. Taken in one order, so two transactions
+ * that name the same keys the other way round never wait for each other.
+ */
+export function inTurns<TValue>(
+  tails: Map<string, Promise<void>>,
+  keys: readonly string[],
+  run: () => Promise<TValue>,
+): Promise<TValue> {
+  return [...new Set(keys)]
+    .sort()
+    .reduceRight((inner, key) => () => inTurn(tails, key, inner), run)();
+}
