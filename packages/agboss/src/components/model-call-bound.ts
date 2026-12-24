@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { LimitError } from "../core/error-families/limit-errors.js";
 import { usd } from "../units/index.js";
 
@@ -32,7 +32,7 @@ export class ModelCallBound {
   }
 }
 
-const bounds = new AsyncLocalStorage<ModelCallBound>();
+const bounds = new StepLocal<ModelCallBound>();
 
 /**
  * Runs one run of a component's code (a tool call) with its `maxModelCalls`, which the injected

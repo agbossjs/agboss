@@ -3,13 +3,17 @@ import type { OutboundCallLeaseState } from "../infrastructure/execution-audit-l
 import type { EffectKey } from "../infrastructure/fenced-effect.repository.js";
 import {
   OutboundCallRepository,
+  OutboundCallStatus,
   type OutboundCallClaim,
+  type OutboundCallEnding,
   type OutboundCallFailure,
   type OutboundCallIntent,
   type OutboundCallLease,
   type OutboundCallRecord,
+  type OutboundCallSettling,
   type OutboundCallState,
   type OutboundCallStatusQuery,
+  type StalePendingCalls,
 } from "../infrastructure/outbound-call.repository.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
 import {
@@ -115,6 +119,32 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     return readable(this.calls.markFailed(key, attemptOwner, { ...failure, message }, expiresAt));
   }
 
+  /** What an operator reads: a row no key opens is marked, as in a listing, for its outcome can be told all the same. */
+  async findByTenantIdAndIdempotencyKey(
+    tenantId: string,
+    idempotencyKey: string,
+  ): Promise<OutboundCallRecord | undefined> {
+    const found = await readable(
+      this.calls.findByTenantIdAndIdempotencyKey(tenantId, idempotencyKey),
+    );
+    return found === undefined ? undefined : this.#listed(found);
+  }
+
+  /** The end is sealed as an attempt's own is: every row sent with one key is of one step, so of one tree and one name. */
+  async settle(settling: OutboundCallSettling): Promise<boolean> {
+    const { tenantId, idempotencyKey, ending } = settling;
+    const found = await readable(
+      this.calls.findByTenantIdAndIdempotencyKey(tenantId, idempotencyKey),
+    );
+    if (found === undefined) return false;
+    return readable(this.calls.settle({ ...settling, ending: this.#sealedEnding(found, ending) }));
+  }
+
+  async pendingSince(before: Date): Promise<StalePendingCalls> {
+    const { count, oldest } = await readable(this.calls.pendingSince(before));
+    return { count, ...(oldest === undefined ? {} : { oldest: this.#listed(oldest) }) };
+  }
+
   async findAllByTenantIdAndRootExecutionId(
     tenantId: string,
     rootExecutionId: string,
@@ -151,6 +181,14 @@ export class SealingOutboundCallsRepository extends OutboundCallRepository {
     if (this.#keys.length === 0) return plainOf(text);
     const found = await readable(this.calls.findByKey(key));
     return found === undefined ? undefined : this.#sealed({ ...found, part }, text);
+  }
+
+  #sealedEnding(row: OutboundCallRecord, ending: OutboundCallEnding): OutboundCallEnding {
+    if (ending.status === OutboundCallStatus.Completed)
+      return { ...ending, result: this.#sealed({ ...row, part: "result" }, ending.result) };
+    const { failure } = ending;
+    const message = this.#sealed({ ...row, part: "failure" }, failure.message);
+    return { ...ending, failure: { ...failure, message } };
   }
 
   #sealed(site: SealSite, text: string): string {

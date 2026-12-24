@@ -28,6 +28,9 @@ const mocks = {
   runnerBoundaryWarningOf: vi.fn(),
   rootOf: vi.fn(),
   applicationPathOf: vi.fn(),
+  arePinsEnforced: vi.fn(),
+  modelPinProblems: vi.fn(),
+  pinWarningsOf: vi.fn(),
 };
 const lazy =
   (name: keyof typeof mocks) =>
@@ -43,6 +46,15 @@ vi.mock("../../src/cli/check-environment.js", () => ({
   environmentProblems: lazy("environmentProblems"),
 }));
 vi.mock("../../src/cli/check-models.js", () => ({ modelProblemsOf: lazy("modelProblemsOf") }));
+vi.mock("../../src/cli/check-model-pins.js", () => ({
+  MODEL_PINS_CHECK: {
+    name: "model-pins",
+    stage: "models",
+    isActive: lazy("arePinsEnforced"),
+    run: lazy("modelPinProblems"),
+  },
+  pinWarningsOf: lazy("pinWarningsOf"),
+}));
 vi.mock("../../src/cli/check-coverage.js", () => ({
   coverageProblems: lazy("coverageProblems"),
   noBlindNodesRequired: lazy("noBlindNodesRequired"),
@@ -113,12 +125,15 @@ beforeEach(() => {
     "coverageProblems",
     "evalCacheTrackedProblems",
     "modelProblemsOf",
+    "modelPinProblems",
   ] as const)
     mocks[run].mockResolvedValue([]);
+  mocks.arePinsEnforced.mockReturnValue(false);
+  mocks.pinWarningsOf.mockReturnValue([]);
 });
 
 describe("the checks of the gate", () => {
-  it("are, in order: the environment, the approvals, the cassettes, the tests, the coverage, the eval cache, the period budget, the models", () => {
+  it("are, in order: the environment, the approvals, the cassettes, the tests, the coverage, the eval cache, the period budget, the pinned names of the models, the models", () => {
     expect(
       GATE_CHECKS.map((one) => ({
         name: one.name,
@@ -152,6 +167,7 @@ describe("the checks of the gate", () => {
       { name: "coverage", stage: "gate", declared: true, active: true, data: false },
       { name: "eval-cache", stage: "gate", declared: false, active: true, data: true },
       { name: "period-budget", stage: "gate", declared: true, active: false, data: true },
+      { name: "model-pins", stage: "models", declared: false, active: true, data: false },
       {
         name: "models",
         stage: "models",
@@ -431,6 +447,47 @@ describe("agboss gate check on the application", () => {
     const enough = await gateCheck(contextOf(), "schedule", policy);
     expect(said).toEqual([]);
     expect("warnings" in enough).toBe(false);
+  });
+});
+
+describe("#1461: a model named by an alias", () => {
+  it("is a problem of the models stage where the trigger refuses it", async () => {
+    mocks.isApprovalGated.mockReturnValue(false);
+    mocks.hasTrackedEvalCache.mockReturnValue(false);
+    mocks.arePinsEnforced.mockReturnValue(true);
+    mocks.modelPinProblems.mockResolvedValue([problem("model.unpinned-alias")]);
+
+    const outcome = await gateCheck(contextOf(), "release", undefined);
+
+    expect(outcome).toMatchObject({
+      checks: ["environment", "model-pins"],
+      failedStage: "models",
+      problems: [problem("model.unpinned-alias")],
+    });
+    expect("warnings" in outcome).toBe(false);
+  });
+
+  it("is a warning elsewhere, said and kept in the outcome after the compaction's", async () => {
+    mocks.isApprovalGated.mockReturnValue(false);
+    mocks.hasTrackedEvalCache.mockReturnValue(false);
+    mocks.pinWarningsOf.mockReturnValue(["[model.unpinned-alias] a", "[model.unpinned-alias] b"]);
+
+    const outcome = await gateCheck(contextOf(), "pull-request", undefined);
+
+    expect(outcome).toMatchObject({
+      checks: ["environment"],
+      problems: [],
+      warnings: ["[model.unpinned-alias] a", "[model.unpinned-alias] b"],
+    });
+    expect(said).toEqual([
+      "warning: [model.unpinned-alias] a",
+      "warning: [model.unpinned-alias] b",
+    ]);
+    expect(mocks.modelPinProblems).not.toHaveBeenCalled();
+    expect(mocks.pinWarningsOf.mock.calls[0]?.[0]).toMatchObject({
+      trigger: "pull-request",
+      assembled: { name: "assembled" },
+    });
   });
 });
 

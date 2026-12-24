@@ -34,6 +34,7 @@ export enum TenantOperation {
   WatchExecution = "watchExecution",
   OutboundCallsOf = "outboundCallsOf",
   PendingOutboundCallsOf = "pendingOutboundCallsOf",
+  SettleOutboundCall = "settleOutboundCall",
   /** `app.runAction` / `runAgent` / `runArbiter` / `runRouter` / `runTool` of a test app (#1328). */
   RunAction = "runAction",
   RunAgent = "runAgent",

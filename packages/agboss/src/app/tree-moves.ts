@@ -30,6 +30,7 @@ import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
 import { unpausedMove } from "./unpause-move.js";
 import { orReleased, releasedWith } from "./lease-guard.js";
 import { drainTree } from "./tree-drain.js";
+import { inPassOf } from "../flow/runtime/outside-step.js";
 import { heldAtPlan } from "./framework-hold.js";
 import { keepRunningHeader } from "./execution-history.js";
 
@@ -236,7 +237,9 @@ class TreeMover implements TreeMoves {
   ): Promise<ExecutionOutput> {
     const leaving = this.#resuming.enter(state.runId);
     return this.parts.live.moving(
-      drainTree(this.parts, this, { state, call }, { lease, first }).finally(leaving),
+      inPassOf(treeOf(state), () =>
+        drainTree(this.parts, this, { state, call }, { lease, first }),
+      ).finally(leaving),
     );
   }
 }

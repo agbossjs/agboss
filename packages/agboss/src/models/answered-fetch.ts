@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { usd } from "../units/index.js";
 import { isRecord } from "./calls/event-stream.js";
@@ -50,7 +50,7 @@ function rebuilt(response: Response, text: string): Response {
 }
 
 /** The request a call of the chat client made last: its failure as the client's fetch gave it. */
-const clientCalls = new AsyncLocalStorage<{ sent?: Promise<unknown> }>();
+const clientCalls = new StepLocal<{ sent?: Promise<unknown> }>();
 
 /**
  * One call of the chat client, its spend kept beside the errors the client makes (review 0.1.4 H1): for a timeout and an

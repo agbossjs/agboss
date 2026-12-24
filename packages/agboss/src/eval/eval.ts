@@ -1,3 +1,4 @@
+import type { JudgeLevels } from "./judge-model.js";
 import type { ApplicationBudgets } from "../budgets/execution-budgets.js";
 import type { RegistryGateway } from "../llm/registry.js";
 import type { ModelPricing } from "../models/model-pricing.js";
@@ -20,4 +21,6 @@ export interface EvalDeps {
    * like an agent's; absent outside an application (the settings as they are).
    */
   readonly pricing?: ModelPricing;
+  /** Where a judge only a suite names finds its model: the application's provider, the profile's model names; absent outside an application. */
+  readonly judgeLevels?: JudgeLevels | undefined;
 }

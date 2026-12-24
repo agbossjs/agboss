@@ -19,7 +19,7 @@ import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { WAKE_REFUSALS_SCHEMA } from "./sqlite-wake-refusals.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
-import { SCHEDULES_SCHEMA } from "./sqlite-schedule-schema.js";
+import { SCHEDULES_ADDED, SCHEDULES_SCHEMA } from "./sqlite-schedule-schema.js";
 import {
   AUDIT_EVENTS_SCHEMA,
   CHILD_QUEUE_SCHEMA,
@@ -91,6 +91,7 @@ const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ["execution_ids", "fence_collected", "INTEGER"],
   // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
   ["root_execution_queue", "payload_codec", "TEXT"],
+  ...SCHEDULES_ADDED,
 ];
 
 const hasColumn = (database: DatabaseSync, table: string, column: string): boolean =>

@@ -139,7 +139,8 @@ customer was charged.
   - `Reconciliation.completed(result)`: the payment exists, nothing is sent (`Reconciled`);
   - `Reconciliation.notExecuted()`: it never arrived, so it is sent once more under the same key;
   - `Reconciliation.unknown(reason)`: `OutboundCallError.Unreconciled`, nothing sent, the intent left for an
-    operator (`app.pendingOutboundCallsOf`).
+    operator (`app.pendingOutboundCallsOf`), who looks it up and says what became of it
+    (`app.settleOutboundCall`, `agboss executions settle-outbound`).
 - **Guarantee:** P3. Assumption: A7 (G2, or G6).
 - **Boundary:** without a lookup (G2), a recovery can only say `unknown`, and a person decides.
 - **Proof:** `s09-crash-after-send`, `s10-one-order-two-executions`. Full example: `ps5`.

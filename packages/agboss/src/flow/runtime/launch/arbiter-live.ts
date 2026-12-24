@@ -1,6 +1,6 @@
 import { ConfigError } from "../../../core/error-families/config-errors.js";
 import { ModelCallBound } from "../../../components/model-call-bound.js";
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../../../core/step-local.js";
 import type { ModelMessage } from "../../../models/messages.js";
 import type { AnswersOfRequest, AskedDecision } from "../../../llm/features/feature-request.js";
 import {
@@ -20,7 +20,7 @@ import type { ArbiterClass } from "../../ast.js";
  */
 
 /** Which arbiter's model is current: one per async context, so arbiters of parallel branches never mix. */
-const arbiting = new AsyncLocalStorage<ArbiterModelCalls>();
+const arbiting = new StepLocal<ArbiterModelCalls>();
 
 /** Runs one `@Arbitrate` method — sync or async — with its arbiter's model as the current arbiter model. */
 export const runArbiterCall = <TResult>(

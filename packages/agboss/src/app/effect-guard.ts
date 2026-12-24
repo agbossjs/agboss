@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { Idempotency } from "./idempotency.js";
 import { IdempotencyError } from "../core/error-families/effect-errors.js";
 import { isWriting, portEffectOf, type ServiceEffectClass } from "../components/service-effect.js";
@@ -32,8 +32,8 @@ interface EffectScope {
   isClosed: boolean;
 }
 
-const components = new AsyncLocalStorage<ComponentScope | undefined>();
-const scopes = new AsyncLocalStorage<EffectScope | undefined>();
+const components = new StepLocal<ComponentScope | undefined>();
+const scopes = new StepLocal<EffectScope | undefined>();
 
 /** `work` as the body of the step `name`, declared `effect`. */
 export const inComponent = <T>(name: string, effect: GuardedEffect, work: () => T): T =>

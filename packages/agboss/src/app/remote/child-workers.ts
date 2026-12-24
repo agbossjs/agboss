@@ -18,7 +18,8 @@ import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
 import { orReleased } from "../lease-guard.js";
-import { releasedUnlessUsed, requeuedOf } from "./pre-held.js";
+import { inNobodysCall } from "./nobodys-call.js";
+import { childGivenBack, releasedUnlessUsed, requeuedOf } from "./pre-held.js";
 
 /**
  * The claims of one application instance (#333 PR 2, PR 4, S5, S7, S9): it claims queued children
@@ -65,9 +66,12 @@ class Workers implements ChildWorkers {
 
   constructor(private readonly parts: ChildWorkerParts) {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
-    this.#onQueued = () => void this.#look();
+    // the hints call back inside the call that queued or awaits a child: a claim gets nothing of its context (#1865)
+    this.#onQueued = inNobodysCall(() => void this.#look());
     const unq = remoteChildSignals.onQueued(this.#onQueued);
-    const unr = remoteChildSignals.onRunning((row) => void this.#reclaim(row));
+    const unr = remoteChildSignals.onRunning(
+      inNobodysCall((row: QueuedChildExecution) => void this.#reclaim(row)),
+    );
     this.#unsubscribe = () => {
       unq();
       unr();
@@ -81,6 +85,8 @@ class Workers implements ChildWorkers {
     this.#unsubscribe();
     await this.#loop;
     await this.#watch.close();
+    // a look a wake-up began: it may hold a claim, which it gives back
+    await this.#looking;
     await Promise.allSettled([...this.#running.values()].map((child) => child.done));
   }
 
@@ -119,6 +125,7 @@ class Workers implements ChildWorkers {
     while (!this.#stopped.signal.aborted && this.#room() > 0) {
       const claimed = await this.#claim();
       if (claimed === undefined) return;
+      if (this.#pacing.isStopped()) return childGivenBack(this.parts, claimed, this.#onQueued);
       this.#start(claimed);
     }
   }

@@ -35,6 +35,8 @@ export type {
   LiveSnapshotsExport,
   RestingCountAt,
 } from "../app/build-types.js";
+// an operator's word on a call of unknown outcome (#1843)
+export type { SettleCommands, SettleOutboundCallRequest } from "../app/settle-types.js";
 // erasure by key (#1471)
 export {
   EraseStatus,

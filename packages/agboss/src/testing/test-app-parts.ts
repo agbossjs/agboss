@@ -20,6 +20,7 @@ import {
   toolSlice,
   type TestRunOptions,
 } from "./slices.js";
+import { withSuiteTenant } from "./suite-tenant.js";
 import type { TestApp } from "./test-app.js";
 
 /** `resolve` and `get`: what the built app's container holds for a token (a class, a value, an env dictionary). */
@@ -171,6 +172,7 @@ export const probesOf = (
   | "auditLogOf"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
+  | "settleOutboundCall"
   | "listPauses"
   | keyof HoldCommands<unknown>
   | "getStatusHistory"
@@ -193,6 +195,7 @@ export const probesOf = (
     auditLogOf: (tree) => asked((app) => app.auditLogOf(tree)),
     outboundCallsOf: (tree) => asked((app) => app.outboundCallsOf(tree)),
     pendingOutboundCallsOf: (query) => asked((app) => app.pendingOutboundCallsOf(query)),
+    settleOutboundCall: (request) => asked((app) => app.settleOutboundCall(request)),
     listPauses: (query) => asked((app) => app.listPauses(query)),
   };
 };
@@ -212,21 +215,3 @@ export const runsOf = (
       remembered(environment, await (await built()).app.resume(request, options)),
     ),
 });
-
-/**
- * The call's options with the test's tenant and execution values (`testWith(App, { tenant, execution })`)
- * where the call names none.
- */
-export function withSuiteTenant<TOptions extends readonly unknown[]>(
-  environment: TestEnvironment,
-  options: TOptions,
-): TOptions {
-  const { tenant, execution } = environment;
-  const [first] = options as readonly (Readonly<Record<string, unknown>> | undefined)[];
-  const defaults = {
-    ...(tenant === undefined || first?.tenant !== undefined ? {} : { tenant }),
-    ...(execution === undefined || first?.execution !== undefined ? {} : { execution }),
-  };
-  if (Object.keys(defaults).length === 0) return options;
-  return [{ ...first, ...defaults }] as unknown as TOptions;
-}

@@ -8,11 +8,10 @@ import { ComponentKind } from "../../flow/runtime/records.js";
 import { startInputIssuesOf } from "../../flow/runtime/start-input-issues.js";
 import { resolveTarget } from "../../flow/target-ref.js";
 import { meteredModel } from "../../graph/agent-loop/judge-model.js";
+import { generatorModelOf, type ModelChoice } from "../judge-model.js";
 import type { JudgeBindingDeps } from "../run/judge-check.js";
 import { asDeclared } from "../../models/model-pricing.js";
 import { judgeBindingOf } from "../../llm/registry.js";
-import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
-import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { nodeKindOf } from "../suite/node-suite-rules.js";
@@ -167,17 +166,16 @@ export function variantCasesOf(meta: EvalSuiteMeta): readonly VariantCaseSeed[] 
 export function variantGeneratorOf(
   deps: JudgeBindingDeps,
   meta: Pick<EvalSuiteMeta, "name" | "modelProvider">,
-  choice: { readonly model?: string | undefined; readonly provider?: string | undefined },
+  choice: ModelChoice,
 ): VariantGenerator | undefined {
   const { gateway } = deps.evaluation;
   if (gateway === undefined) return undefined;
-  const model = choice.model ?? DEFAULT_MODEL_ALIAS;
-  const suiteProvider =
-    meta.modelProvider === undefined ? undefined : modelProviderOf(meta.modelProvider).name;
-  const provider = choice.provider ?? suiteProvider;
+  const { modelProvider } = meta;
+  const declared = modelProvider === undefined ? {} : { modelProvider };
+  const used = generatorModelOf(declared, choice, deps.evaluation.judgeLevels);
   const binding = judgeBindingOf(
     `${meta.name}-variants`,
-    { model, ...(provider === undefined ? {} : { modelProvider: provider }) },
+    used,
     deps.config,
     gateway,
     deps.evaluation.pricing ?? asDeclared,
@@ -185,7 +183,7 @@ export function variantGeneratorOf(
   const spent: UsageRecord[] = [];
   const modelCalls = meteredModel({ name: `${meta.name}-variants`, binding }, spent);
   return {
-    model,
+    model: used.model,
     generate: (prompt) => modelCalls.invoke(prompt),
     spentUsd: () => totalCost(spent),
     spentTokens: () => totalTokens(spent),

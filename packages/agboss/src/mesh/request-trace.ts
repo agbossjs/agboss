@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { subscribe } from "node:diagnostics_channel";
 
 /**
@@ -24,7 +24,7 @@ interface Trace {
   hasLeft: boolean;
 }
 
-const traces = new AsyncLocalStorage<Trace>();
+const traces = new StepLocal<Trace>();
 /** Every request made, with its trace if it has one: it may be written later, in its connection's context. */
 const requests = new WeakMap<object, Trace | undefined>();
 /** The channels that reported a request as written, by the request's class: one per copy of undici. */

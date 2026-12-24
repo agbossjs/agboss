@@ -20,6 +20,7 @@ function build(role: ExecutionRole | undefined) {
         isNew: true,
         drift: [],
       }),
+    ensureSnapshot: () => Promise.resolve(),
     heartbeatBuild,
   } as never;
   const own = new OwnBuild({

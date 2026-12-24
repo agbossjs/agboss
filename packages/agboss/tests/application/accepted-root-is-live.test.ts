@@ -27,7 +27,7 @@ async function sweep(world: Case, rootQueue: Pick<RootQueue, "findByTenantIdAndE
       ...{ rootQueue, a2aFiles: {}, a2aTasks: {} },
     }),
     asFixture<AssembledApplication>({
-      ...{ name: "ours", workflows: [], endpoints: [], componentOptions: new Map() },
+      ...{ name: "ours", workflows: [], schedules: [], endpoints: [], componentOptions: new Map() },
       ...{ auditLogRetention: hours(24), ledgerEntryRetention: hours(24) },
       pauseRecordRetention: hours(24),
     }),

@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../../core/step-local.js";
 import {
   BaseChatModel,
   type BaseChatModelCallOptions,
@@ -30,7 +30,7 @@ type Stream = (
  * Set while a counted `_generate` runs: a model whose `_generate` streams inside (an OpenAI-compatible client does)
  * calls its own, wrapped, `_streamResponseChunks` — one call, counted once, by the outer method.
  */
-const counting = new AsyncLocalStorage<true>();
+const counting = new StepLocal<true>();
 
 const markRetried = (message: BaseMessage, retried: readonly PartialSpend[]): void => {
   message.response_metadata = { ...message.response_metadata, [RETRIED]: retried };

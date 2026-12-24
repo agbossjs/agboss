@@ -67,6 +67,7 @@ const HOLD_POLICY_KEYS = optionKeys<HoldPolicy>()([
   HoldReason.RequiredInputMissing,
   HoldReason.ModelSnapshotMismatch,
   HoldReason.AnswerNotTaken,
+  HoldReason.Unrecognised,
 ]);
 
 const CHILD_DEFAULTS = optionKeys<ChildWorkflowDefaults>()(["placement"]);
@@ -137,6 +138,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "toolInterceptors",
     "defaults",
     "holdPolicy",
+    "pendingCallWarningAfter",
   ],
   {
     holdPolicy: HOLD_POLICY_KEYS,

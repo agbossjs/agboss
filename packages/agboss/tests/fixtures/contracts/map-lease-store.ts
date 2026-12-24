@@ -35,6 +35,7 @@ import {
   type TreeKeys,
   TreeGone,
 } from "../../../src/index.js";
+import { holdReasonOfWord } from "../../../src/stores/index.js";
 import {
   cancelledErasure,
   ErasureRows,
@@ -190,7 +191,8 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     const known = this.table.holds.get(key);
     if (known !== undefined) return Promise.resolve(known);
     const hold: FrameworkHold = {
-      reason: request.reason,
+      // #1851: a word this build does not know is a hold all the same
+      ...holdReasonOfWord(request.reason),
       ...(request.heldByBuildId === undefined ? {} : { heldByBuildId: request.heldByBuildId }),
       heldAt: this.clock.now().getTime(),
       liftAt: null,

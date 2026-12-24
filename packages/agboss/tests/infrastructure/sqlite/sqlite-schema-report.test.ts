@@ -64,14 +64,22 @@ const TREE_ENDS_STEP = {
   version: 111,
   name: "tree-ends-fence-gc",
   safety: MigrationSafety.StopRequired,
+  minReaderVersion: 111,
+};
+
+/** #1843: an older build's erasure would leave who settled a call, so none reads the file after this step. */
+const SETTLEMENT_STEP = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "outbound-call-settlement",
+  safety: MigrationSafety.StopRequired,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
 const WAKE_STEP = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 112,
   name: "wake-refusals",
   safety: MigrationSafety.OnlineSafe,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  minReaderVersion: 111,
 };
 
 const QUEUE_STEP = {
@@ -111,24 +119,30 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     });
   });
 
-  it("a file just below this build's stamp has one online-safe step, the wake demand's", async () => {
+  it("a file just below this build's stamp has one step, the settlement of calls, and is stop-required", async () => {
     const report = await reportAt(stamped("middle", SQLITE_SCHEMA_VERSION - 1));
 
     expect(report).toMatchObject({
-      rollout: "online-safe",
+      rollout: "stop-required",
       minReaderVersion: SQLITE_SCHEMA_VERSION - 1,
     });
-    expect(report?.pending).toEqual([WAKE_STEP]);
+    expect(report?.pending).toEqual([SETTLEMENT_STEP]);
   });
 
   it("a file of the released 0.1.3 (stamp 108) is stop-required, and its min reader is that build", async () => {
     const report = await reportAt(stamped("released-0-1-3", 108));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: 108 });
-    expect(report?.pending).toEqual([QUEUE_STEP, MIN_READER_STEP, TREE_ENDS_STEP, WAKE_STEP]);
+    expect(report?.pending).toEqual([
+      QUEUE_STEP,
+      MIN_READER_STEP,
+      TREE_ENDS_STEP,
+      WAKE_STEP,
+      SETTLEMENT_STEP,
+    ]);
   });
 
-  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends and the wake demand's last", async () => {
+  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, and the settlement of calls last", async () => {
     const report = await reportAt(stamped("baseline", MIGRATED_FROM));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: MIGRATED_FROM });
@@ -143,6 +157,7 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       MIN_READER_STEP,
       TREE_ENDS_STEP,
       WAKE_STEP,
+      SETTLEMENT_STEP,
     ]);
   });
 

@@ -166,3 +166,42 @@ export const invalidRecoveryError = (
     call,
     problem,
   });
+
+/** What an error of settling a call names. */
+export interface SettledCallOptions extends OutboundCallFacts {
+  readonly idempotencyKey: string;
+}
+
+/** An operator settled the call as not carried out (#1843): the step that made it fails, nothing is sent again. */
+export const notExecutedError = (options: SettledCallOptions): OutboundCallError.NotExecuted => {
+  const { call, target, operation, idempotencyKey } = options;
+  return new OutboundCallError.NotExecuted({
+    message: `outbound call "${call}" (${operation} on ${target}, key ${idempotencyKey}) was not carried out: an operator settled it so — nothing was sent again`,
+    call,
+    target,
+    operation,
+    idempotencyKey,
+  });
+};
+
+/** A call to settle has ended already (#1843): nothing was changed. */
+export const notPendingError = (
+  options: SettledCallOptions & { readonly status: "completed" | "failed" },
+): OutboundCallError.NotPending => {
+  const { call, target, operation, idempotencyKey, status } = options;
+  return new OutboundCallError.NotPending({
+    message: `outbound call "${call}" (${operation} on ${target}, key ${idempotencyKey}) is ${status}: it has ended, there is nothing to settle — nothing was changed`,
+    call,
+    target,
+    operation,
+    idempotencyKey,
+    status,
+  });
+};
+
+/** The tenant has no such call (#1843), or an erased one: the two are not told apart. */
+export const notFoundError = (idempotencyKey: string): OutboundCallError.NotFound =>
+  new OutboundCallError.NotFound({
+    message: `no outbound call ${idempotencyKey} of this tenant — app.pendingOutboundCallsOf lists the pending ones`,
+    idempotencyKey,
+  });

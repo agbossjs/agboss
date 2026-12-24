@@ -13,6 +13,7 @@ import {
   type OutboundCallEventRecord,
 } from "../../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../../infrastructure/outbound-call.repository.js";
+import type { OutboundCallSettledRecord } from "../../infrastructure/outbound-call-record.js";
 import type { ContractCase, ContractGroup } from "./define.js";
 
 /**
@@ -96,6 +97,7 @@ const STATUS_OF: Readonly<Record<OutboundCallEventOutcome, OutboundCallStatus>> 
   [OutboundCallEventOutcome.Joined]: OutboundCallStatus.Completed,
   [OutboundCallEventOutcome.LeaseClosed]: OutboundCallStatus.Completed,
   [OutboundCallEventOutcome.Cancelled]: OutboundCallStatus.Pending,
+  [OutboundCallEventOutcome.AnsweredAfterSettlement]: OutboundCallStatus.Completed,
 };
 
 /** An outbound-call row of `outcome`, with the fields that outcome carries (#508). */
@@ -117,7 +119,25 @@ const callRow = (outcome: OutboundCallEventOutcome): OutboundCallEventRecord => 
 });
 
 const EFFECTS = Object.values(IdempotencyRunEventOutcome).map(effectRow);
-const CALLS = Object.values(OutboundCallEventOutcome).map(callRow);
+/** An operator's word on a call (#1843), with who said so and without. */
+const settledRow = (actor?: OutboundCallSettledRecord["actor"]): OutboundCallSettledRecord => ({
+  ...base(2),
+  kind: ExecutionAuditEventKind.OutboundCallSettled,
+  name: "charge",
+  target: "payments",
+  operation: "charge",
+  idempotencyKey: "wire-key-1",
+  attempt: 1,
+  settledAs: actor === undefined ? "executed" : "not-executed",
+  ...(actor === undefined ? {} : { actor }),
+});
+
+const CALLS: readonly ExecutionAuditEventRecord[] = [
+  ...Object.values(OutboundCallEventOutcome).map(callRow),
+  settledRow(),
+  settledRow({ id: "anon:1" }),
+  settledRow({ id: "anon:1", orgId: "anon-org:2" }),
+];
 
 /** Saves `rows` on `writer`, then reads the tree on `reader`: what came back. */
 async function roundTrip(

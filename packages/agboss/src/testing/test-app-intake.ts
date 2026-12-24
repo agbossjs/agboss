@@ -1,6 +1,7 @@
 import type { BuiltApplication } from "../application/create-app.js";
 import type { TestEnvironment } from "./environment.js";
-import { checked, withSuiteTenant } from "./test-app-parts.js";
+import { withSuiteTenant } from "./suite-tenant.js";
+import { checked } from "./test-app-parts.js";
 import type { TestApp } from "./test-app.js";
 
 /**

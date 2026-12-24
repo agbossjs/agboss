@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   answersThread,
   hasCutShort,
+  hasTreeCutShort,
   isWaitingAt,
   resumeMapOf,
   type OpenInterrupt,
@@ -170,5 +171,27 @@ describe("a forwarded resume map", () => {
   it("is the texts of its JSON object, and empty for anything else", () => {
     expect(resumeMapOf('{"a":"1","b":2}')).toEqual({ a: "1" });
     for (const other of [undefined, 1, "null", "1"]) expect(resumeMapOf(other)).toEqual({});
+  });
+
+  it("in a whole tree at rest, from its root's own thread: below a child on any instance too", async () => {
+    const remoteMixed: OpenInterrupt = {
+      id: ID,
+      value: {
+        waitingForChild: { thread: "mixed", node: "child", isRecursive: false, remote: true },
+      },
+    };
+    const graph = graphOf({
+      cut: [],
+      waits: [pause("p-1")],
+      mixed: [childAt("cut"), pause("p-1")],
+      deep: [childAt("over")],
+      over: [remoteMixed],
+      root: [childAt("waits"), pause("p-2")],
+    });
+    const isCutShort = (runId: string) => hasTreeCutShort(graph, { runId, tenantId: "default" });
+
+    expect(await isCutShort("root")).toBe(false);
+    expect(await isCutShort("over")).toBe(true);
+    expect(await isCutShort("deep")).toBe(true);
   });
 });

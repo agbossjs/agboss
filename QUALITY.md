@@ -242,7 +242,7 @@ $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Step
   `node scripts/flaky-probe.mjs <file> 50` (50/50).
 - Real-model checks go to `tests/smoke/` and run only via `make smoke`.
 - **A pull request's CI is the light set; the heavy rest runs on main, nightly and on demand** (2026-12-23): a PR runs `static`,
-  the unit shards (`tests` unit 1..6), `packages`, `packed-project`, `a2a-tck`, `changelog-fragments` and the `check` roll-up.
+  the unit shards (`tests` unit 1..8), `packages` (cli 1..3, examples), `packages-coverage`, `packed-project`, `a2a-tck`, `changelog-fragments` and the `check` roll-up.
   `engines-floor` (Node 22.16: unit 1..4 and cli), the `faults` shards (1..3) and the merged `coverage` job run on every push to
   main, every night (`ci.yml`'s schedule) and on `gh workflow run ci.yml --ref <branch>`. `check` counts `coverage` and
   `engines-floor` skipped as passed on a PR only. Touching faults or engine-floor code: dispatch `ci.yml` on your branch before the merge.

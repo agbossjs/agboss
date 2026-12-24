@@ -2,6 +2,7 @@ import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
   type EnqueueRootOutcome,
+  type KeptRoot,
   type RootExecutionQueueCounts,
   type RunningRootPage,
   type SlotTaken,
@@ -11,6 +12,7 @@ import type { DemandQuery } from "./wake-demand.js";
 
 export type {
   EnqueueRootOutcome,
+  KeptRoot,
   RootClaimEligibility,
   RootExecutionQueueCounts,
   RunningRootPage,
@@ -65,6 +67,8 @@ export interface QueuedRootExecution {
   readonly idempotencyExpiresAt?: Date | null | undefined;
   /** The slot of a `@Schedule` this root is the run of (#1615): of two roots of one key, whoever their tenants are, one is queued. */
   readonly scheduleSlotKey?: string | undefined;
+  /** Until when, by the store's time, the root may be queued: a save that comes later writes nothing (`late`). Compared, never stored. */
+  readonly enqueueUntil?: Date | undefined;
   /** Optional `#1665` (`ADR-0048`) online experiment and canary build affinity fields. */
   readonly targetBuildId?: string | undefined;
   readonly targetProfile?: string | undefined;
@@ -106,11 +110,14 @@ export abstract class RootExecutionQueueRepository {
    * row, as `ExecutionRecordRepository.createThread` says it (#1609): the row seeded when absent, locked by its key alone, its
    * `erased_at` then tested — before any other lock. A root saved again under its own `(tenantId, executionId)`, keyed or not,
    * is `replayed` with the row that is there, whatever its status (`erased` for an erased one): never a second row and never a
-   * unique-key error, two saves at once included — `app.enqueue` asks again this way when the answer of a save was lost. Else:
+   * unique-key error, two saves at once included — `app.enqueue` asks again this way when the answer of a save was lost. When the
+   * row it met is withdrawn before it is read, the save is made again, a bounded number of times: it is never `erased`, for no
+   * erasure took the row, and a save that loses every time rejects with `StoreError.Unavailable`. Else:
    * `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
    * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
    * fingerprint is the same, `conflict` when the fingerprint differs, `slot-taken` when another root has its `scheduleSlotKey`
-   * (named only to its own tenant, `erased` when that one is), else `enqueued`. A key that ran out is no key.
+   * (named only to its own tenant, `erased` when that one is), `late` when the store's time has reached its `enqueueUntil` (read in the transaction, after its
+   * locks), else `enqueued`. A key that ran out is no key.
    */
   abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
   /** The root by its tenant and id; `undefined` when it is not (or no longer) kept. */
@@ -158,7 +165,8 @@ export abstract class RootExecutionQueueRepository {
   ): Promise<boolean>;
   /**
    * Withdraws one `Queued` root, atomically: a claim and a withdrawal of one row never both win; `true` when this call withdrew
-   * it. A row with a business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed.
+   * it. A row with a business key (a replay finds it) or a `scheduleSlotKey` (the slot stays taken, #1615) stays as a `Cancelled`
+   * row with no payload, any other is removed.
    */
   abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
   /**
@@ -178,12 +186,13 @@ export abstract class RootExecutionQueueRepository {
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */
   abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
   /**
-   * Removes the ended rows that ended before `cutoff` and whose business key ran out by then; how many. First, in batches, it
-   * erases the rows of the trees whose fence row has `erased_at`, whatever the cutoff (`eraseData`'s rule: a row with a business key
-   * is tombstoned, any other deleted): an erasure run by an instance of an older release leaves them. They count, and a
-   * warning says how many, with no data of whose they were.
+   * Removes the ended rows that ended before `cutoff` and whose business key ran out by then, but for those of the roots `kept`
+   * names: a schedule still has to learn that they were queued (#1615). How many went. First, in batches, it erases the rows of the
+   * trees whose fence row has `erased_at`, whatever the cutoff and `kept` (`eraseData`'s rule: a row with a business key is
+   * tombstoned, any other deleted): an erasure run by an instance of an older release leaves them. They count, and a warning
+   * says how many, with no data of whose they were.
    */
-  abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+  abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
   /** How many roots are `Queued` and `Running` over every tenant, and when the longest-waiting queued one was queued: one round trip. */
   abstract countByStatus(): Promise<RootExecutionQueueCounts>;
   /**

@@ -14,6 +14,8 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      // #1843: the operator who settled a call, anonymised
+      "tests/infrastructure/outbound-call-actors.test.ts",
       // #1689: the GC of fence rows — the probes, a collected tree's marks and the holder of a key
       "tests/infrastructure/tree-data-probe-contract.test.ts",
       // #1689: the GC of fence rows on SQLite — a collected tree's marks write no fence row

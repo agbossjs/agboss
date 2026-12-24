@@ -1,9 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
-import { slotTakenBy, type EnqueueRootOutcome } from "../root-queue-results.js";
+import {
+  isLate,
+  slotTakenBy,
+  type EnqueueRootOutcome,
+  type KeptRoot,
+} from "../root-queue-results.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import { INSERT_SQL, rootOf, valuesOf } from "./sqlite-root-queue-rows.js";
 
-/** Saving a root into `root_execution_queue` (#1614): the erasure, replay and business-key checks and the insert, run in one transaction. */
+/**
+ * Saving a root into `root_execution_queue` (#1614): the erasure, replay and business-key checks and the insert, run in one
+ * transaction; and the removal of ended ones.
+ */
 
 /** Whether the root's tree was erased: its fence row says so; nothing of it is written then. */
 export const isErased = (
@@ -102,9 +110,24 @@ export function savedRoot(
   if (outcome !== undefined) return outcome;
   const taken = slotOutcome(database, root);
   if (taken !== undefined) return taken;
+  if (isLate(root, new Date(now))) return { kind: "late" };
   database.prepare(INSERT_SQL).run(...valuesOf(root));
   return {
     kind: "enqueued",
     row: rootOf(sameRoot(database, root)),
   };
+}
+
+/** The rows that ended before `at` and hold no business key still valid then, but for `kept`, removed; how many. */
+export function sweptRoots(database: DatabaseSync, at: number, kept: readonly KeptRoot[]): number {
+  const { changes } = database
+    .prepare(
+      `DELETE FROM root_execution_queue WHERE ended_at IS NOT NULL AND ended_at < ?
+         AND (idempotency_key_digest IS NULL
+              OR (idempotency_expires_at IS NOT NULL AND idempotency_expires_at <= ?))
+         AND (tenant_id, execution_id) NOT IN
+             (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`,
+    )
+    .run(at, at, JSON.stringify(kept.map((root) => [root.tenantId, root.executionId])));
+  return Number(changes);
 }

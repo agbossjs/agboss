@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../../core/step-local.js";
 
 /** The identity of the MCP call in flight: what its `_meta.callId` is (internal). */
 export interface McpCallIdentity {
@@ -6,7 +6,7 @@ export interface McpCallIdentity {
   readonly callId: string | undefined;
 }
 
-const storage = new AsyncLocalStorage<McpCallIdentity>();
+const storage = new StepLocal<McpCallIdentity>();
 
 /** Runs `work` as the call `identity`. */
 export const withCallIdentity = <T>(

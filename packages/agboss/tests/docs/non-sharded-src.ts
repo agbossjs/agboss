@@ -1215,6 +1215,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     // #1552: the shape of a metric and its builders, and the hold policy's metrics, split out for the line limit
     "src/metrics/metric-spec.ts",
     "src/metrics/metric-catalog-holds.ts",
+    "src/metrics/metric-catalog-calls.ts",
     "src/metrics/metric-catalog-roots.ts",
   ]),
   ...reviewed("counts takeovers, hand-overs and ended executions into OpenTelemetry counters", [
@@ -1331,6 +1332,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/ended-trees.ts",
     "src/public/execution-roles.ts",
     "src/public/root-queue.ts",
+    "src/public/outbound-calls.ts",
     "src/public/wake-demand.ts",
     "src/public/calendar.ts",
     "src/public/components.ts",
@@ -1508,6 +1510,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/test-app-expectations.ts",
       "src/testing/test-app-intake.ts",
       "src/testing/test-app-parts.ts",
+      "src/testing/suite-tenant.ts",
       "src/testing/test-app-simulate.ts",
       "src/testing/test-app-watch.ts",
       "src/testing/test-app.ts",
@@ -2176,6 +2179,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the held trees as gauges (#1458, #1552): the total, per reason and the oldest hold's age, read from the lease store at collection; observability only, no rule of money, lease or cancel; covered by tests/metrics/held-metrics.test.ts",
     ["src/metrics/held-metrics.ts"],
+  ),
+  ...reviewed(
+    "the calls of unknown outcome as gauges (#1843): how many and the oldest's age, read from the outbound call store at collection; observability only; covered by tests/metrics/pending-call-metrics.test.ts",
+    ["src/metrics/pending-call-metrics.ts"],
+  ),
+  ...reviewed(
+    "the types of `app.settleOutboundCall` (#1843) and its wiring to the instance's stores and masks, one call to the sharded command (src/app/settle-outbound-call.ts); covered by tests/app/settle-outbound-call-app.test.ts",
+    ["src/app/settle-types.ts", "src/application/settle-calls.ts"],
   ),
   ...reviewed(
     "the type of one workflow's app (internal), moved out of `types.ts` as it was (#1458) to keep it under the line limit: a type alias, no logic; the compiler checks it",

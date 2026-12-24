@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../../core/step-local.js";
 import { factOf, failedCallWith } from "./failed-call.js";
 import { partialSpendOf, withPartialSpend, type PartialSpend } from "./stream-partial.js";
 
@@ -25,7 +25,7 @@ export const isPage = (response: Response): boolean =>
   /^\s*(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get("content-type") ?? "");
 
 /** The attempts of the provider call made now that were billed and made again (review 0.1.4 M1). */
-const retriedNow = new AsyncLocalStorage<PartialSpend[]>();
+const retriedNow = new StepLocal<PartialSpend[]>();
 
 /** The attempt runner's word that it makes a call again after `error`: what that attempt was billed is kept. */
 export function tellRetried(error: unknown): void {

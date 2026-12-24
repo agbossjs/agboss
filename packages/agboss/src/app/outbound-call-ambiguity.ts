@@ -8,6 +8,7 @@ import type { Milliseconds } from "../units/index.js";
 import type { OutboundCallError } from "../core/error-families/effect-errors.js";
 import { unreconciledError } from "./outbound-call-errors.js";
 import { fencedEnd, supersededErrorOf } from "./outbound-call-endings.js";
+import { failedAfterSettlement } from "./outbound-call-late.js";
 import { NotSentTrust } from "./outbound-call-contract.js";
 import {
   endExpiryOf,
@@ -174,7 +175,10 @@ export async function failedOrPending<TRequest, TResult>(
   const isRecorded = await fencedEnd(run, attempt, isFailed);
   // shared only once the end is written (#928): a hand-over before it is nobody's answer to share
   run.answer.isAnswered = true;
-  if (!isRecorded) return supersededErrorOf(run, attempt, error);
+  if (!isRecorded)
+    return (await failedAfterSettlement(run, { attempt, owner }))
+      ? undefined
+      : supersededErrorOf(run, attempt, error);
   told(run, OutboundCallEventOutcome.Failed, [OutboundCallStatus.Failed, attempt]);
   return undefined;
 }

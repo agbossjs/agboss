@@ -53,6 +53,11 @@ const CHANGES: readonly (readonly [string, object, string])[] = [
   ["/holds/lift", { all: true }, "liftHold"],
   ["/holds/cancel", { all: true }, "cancelHeld"],
   ["/executions/e1/feedback", { score: 1, kind: "k" }, "recordFeedback"],
+  [
+    "/outbound-calls/c1/settle",
+    { outcome: "executed", reason: "in the books" },
+    "settleOutboundCall",
+  ],
   ["/snapshots/activate", { buildId: "b" }, "activateBuild"],
   ["/erase", { selection: { tenantId: "acme", ownerId: "u" } }, "eraseData"],
   ["/erase/j1/cancel", {}, "cancelErasure"],

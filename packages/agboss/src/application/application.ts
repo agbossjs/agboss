@@ -146,7 +146,7 @@ export interface ApplicationOptions {
   readonly healthChecks?: readonly Class[];
   /**
    * The recurring starts of the application (#1615): `@Schedule` classes, the only place they are listed — created by the
-   * container. This version declares and checks them and has no scheduler: an instance with an enabled one refuses to start.
+   * container, fired by the instances that run the background work: one slot starts one execution, whatever crashes.
    */
   readonly schedules?: readonly Class[];
   /**
@@ -236,6 +236,13 @@ export interface ApplicationOptions {
    * undo. Safe defaults when unset: never a cancel. A workflow's own `holdPolicy` wins field by field. See `HoldPolicy`.
    */
   readonly holdPolicy?: HoldPolicy;
+  /**
+   * How long an outbound call (`Idempotency.sendOnce`, an A2A send) may stay of unknown outcome before the log warns
+   * (`outbound-call.unsettled`): nothing ends one on its own, an operator does with `app.settleOutboundCall`. Counted
+   * from its last attempt; the warning comes again after the same time while one waits. A positive duration
+   * (`[limits.timeout-invalid]`). Default `hours(24)`.
+   */
+  readonly pendingCallWarningAfter?: Milliseconds;
 }
 
 /** What `@Application` recorded: its options and the file it is declared in. */

@@ -5,9 +5,11 @@ import { scheduleClaimCases } from "./schedule-claim.cases.js";
 import { scheduleDeclareCases } from "./schedule-declare.cases.js";
 import { scheduleErasureCases } from "./schedule-erasure.cases.js";
 import { scheduleFireCases } from "./schedule-fire.cases.js";
+import { scheduleGiveUpCases } from "./schedule-give-up.cases.js";
 import { schedulePauseCases } from "./schedule-pause.cases.js";
 import { scheduleRetimeCases } from "./schedule-retime.cases.js";
 import { scheduleSettleCases } from "./schedule-settle.cases.js";
+import { scheduleSinceCases } from "./schedule-since.cases.js";
 import { scheduleSkippedCases } from "./schedule-skipped.cases.js";
 import { scheduleTakeoverCases } from "./schedule-takeover.cases.js";
 
@@ -25,6 +27,8 @@ export function scheduleContract(target: ContractTarget<ScheduleRepository>): vo
       { title: "claims", cases: scheduleClaimCases() },
       { title: "fires", cases: scheduleFireCases() },
       { title: "reservations of a schedule that changed", cases: scheduleSettleCases() },
+      { title: "reservations that are given up", cases: scheduleGiveUpCases() },
+      { title: "since when the slots are its own", cases: scheduleSinceCases() },
       { title: "slots skipped before a reservation", cases: scheduleSkippedCases() },
       { title: "takeovers", cases: scheduleTakeoverCases() },
       { title: "pauses", cases: schedulePauseCases() },

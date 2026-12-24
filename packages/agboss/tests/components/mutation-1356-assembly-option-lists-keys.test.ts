@@ -51,6 +51,7 @@ const HOLD_POLICY: Shape = {
     "required-input-missing",
     "model-snapshot-mismatch",
     "answer-not-taken",
+    "unrecognised",
   ],
 };
 
@@ -86,6 +87,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "toolInterceptors",
       "defaults",
       "holdPolicy",
+      "pendingCallWarningAfter",
     ],
     nested: {
       holdPolicy: HOLD_POLICY,

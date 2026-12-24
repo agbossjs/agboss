@@ -1,5 +1,5 @@
 import { assignmentFrom, assignmentLabels } from "../channels/pause-assignment.js";
-import type { ResolvedAskMissingInput } from "../application/hold-policy.js";
+import type { ResolvedAskMissingInput } from "../application/hold-policy-ask.js";
 import { channelInterpreterOf } from "../channels/channel-interpreter.js";
 import { nameOf } from "../components/name-of.js";
 import { spanLabel } from "../units/duration-label.js";

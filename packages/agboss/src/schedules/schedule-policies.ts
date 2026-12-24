@@ -1,4 +1,4 @@
-import { days, minutes, seconds, type Milliseconds } from "../units/index.js";
+import { days, minutes, ms, seconds, type Milliseconds } from "../units/index.js";
 
 /** What a schedule may choose (#1615): the policies of `@Schedule`, and the bounds it has when it gives none. */
 
@@ -10,6 +10,12 @@ export const DEFAULT_CALENDAR_SEARCH_WINDOW: Milliseconds = days(366);
 export const DEFAULT_MAX_CALENDAR_PROBES = 1_000;
 /** How long one evaluation — the calendar and `buildInput` — may take. */
 export const DEFAULT_SCHEDULE_TIMEOUT: Milliseconds = seconds(15);
+/** What a claim outlasts the schedule's own `timeout` by: the store's part of an evaluation. */
+export const CLAIM_MARGIN: Milliseconds = seconds(15);
+
+/** How long a claim holds; `timeout`: none of a schedule the build does not declare, whose reserved fire it only settles. */
+export const claimHoldOf = (timeout: Milliseconds | undefined): Milliseconds =>
+  ms((timeout ?? 0) + CLAIM_MARGIN);
 
 /** What a schedule does with a slot that comes due while its previous execution is not over. */
 export enum ScheduleOverlapPolicy {

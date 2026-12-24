@@ -772,11 +772,40 @@ same on every attempt, replay and holder.
   `OutboundCallRecord`: the step, the workflow, `target`, `operation`, `idempotencyKey`, `status`,
   `attempt`, `request`, `result?`, `failure?`, `token`, `recordedAt`, `endedAt?`,
   `attemptStartedAt?`, `firstAttemptStartedAt?` (#658, the store's time).
+- **Settling a call by hand (#1843):** nothing ends a call whose outcome nobody can tell, so an
+  operator does, after they looked it up in the other system:
+  `app.settleOutboundCall({ tenantId, id, outcome, result?, actor, reason })`, or
+  `agboss executions settle-outbound <id>`. `id` is the call's `idempotencyKey`, as
+  `app.pendingOutboundCallsOf` and the error show it. The other system is never asked, nothing is
+  sent, no lease is taken and an ended execution is not started again.
+
+  | `outcome`        | The intent                                       | The step that made it, when it runs again                                                        |
+  | ---------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+  | `"executed"`     | `Completed` with `result`, masked, at most 64 KB | gets `result` as a replay; with none given, `OutboundCallError.ResultNotStored`                  |
+  | `"not-executed"` | `Failed` with `outbound-call.not-executed`       | `OutboundCallError.NotExecuted`; another step or execution under its business key makes the call |
+  - Only a `Pending` call whose attempt can no longer be answered (its `timeout` has passed; until then
+    `OutboundCallError.InFlight`), and one winner: a reconciliation, a new attempt or another operator
+    that was first leaves `OutboundCallError.NotPending` and changes nothing. No such call of this
+    tenant, or an erased one: `OutboundCallError.NotFound`.
+  - The call keeps who settled it, when and why (`settlement`; `reason` masked by the calling workflow's
+    policies). The audit log gets an `OutboundCallSettled` row with the outcome and a tenant's pseudonym of
+    the actor, never the reason or the result. An erasure takes the actor and the reason; an anonymisation
+    of the actor reaches the call.
+  - **An answer that comes after it is never lost**, whether an attempt's own or what a reconciliation learned meanwhile. The other system says that it was carried out: its
+    answer takes the operator's word's place, their settlement kept beside it. It says that it was not:
+    the operator's word stays. Both are told (`AnsweredAfterSettlement`) and logged as
+    `outbound-call.answered-after-settlement`, an error when the two contradict each other.
+  - **Said before anybody asks:** a call that has waited longer than
+    `@Application({ pendingCallWarningAfter })` (default `hours(24)`, from its last attempt) is a warning
+    `outbound-call.unsettled` of each instance that sweeps, again when there are more and once more after the
+    same time; `agboss.cluster.outbound_calls.pending` and `….oldest_pending.age` are its [metrics](Metrics).
+
 - **What exactly-once means here:** the framework never sends twice without a definite failure
   (`isDefiniteFailure`) or a `Reconciliation.notExecuted()` — a `permanentLookup`'s, or a `lookupWithin`'s and a `replayWithin`'s inside
   their window;
   whether the other system charged twice depends on those answers being true — idempotency keys and
-  a lookup that does not lag or expire.
+  a lookup that does not lag or expire. An operator's `"not-executed"` is such an answer too: when it is
+  wrong, a new execution charges again.
 - **Testing:** `testWith` runs the in-memory store; a crash before the answer is a `send` that waits
   on a gate, `leases.freeze(apps[0])` and `clock.advance` past the lease, then the other instance's
   recovery (`instances: 2`). Unit runners (`testUnit`) run `Idempotency` on the
@@ -795,7 +824,7 @@ same on every attempt, replay and holder.
 A store of another database implements `OutboundCallRepository` (fenced `findByKey` — the record
 with `readAt`, the store's time of the read —, `saveIfAbsent` — `attemptStartedAt` and
 `firstAttemptStartedAt` at the store's time —, `markPending` — the next `attemptStartedAt` at the
-store's time, the first kept; a compare-and-set, `UPDATE … WHERE status = ? AND attempt = ? AND
+store's time, the first kept, and the claim's `timeout` and `ttl` (left out: the ones before); a compare-and-set, `UPDATE … WHERE status = ? AND attempt = ? AND
 attempt_owner = ?` with one row changed —, `markCompleted` and `markFailed` — each a compare-and-set
 on the attempt owner, repeating the state it read in its `WHERE` and requiring one row changed —;
 the two listings — #825: `findAllByTenantIdAndStatus({ tenantId, status, limit, after? })` paged

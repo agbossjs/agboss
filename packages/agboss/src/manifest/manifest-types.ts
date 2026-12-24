@@ -8,8 +8,11 @@
 /** The file `agboss build` writes into the build's output directory. */
 export const MANIFEST_FILE = "agboss.manifest.json";
 
-/** The version of the manifest's format: a change of what a hash covers is a new version, not a silent new hash. */
-export const MANIFEST_FORMAT_VERSION = 1;
+/**
+ * The version of the manifest's format: a change of what a hash covers is a new version, not a silent new hash.
+ * 2: a model slot seals its fallback chain, and `modelIdentityDigest` covers it (0.1.3 wrote 1, the chain empty).
+ */
+export const MANIFEST_FORMAT_VERSION = 2;
 
 /** The SSHSIG namespace of an attestation (ADR-0038: one namespace per role). */
 export const BUILD_ATTESTATION_NAMESPACE = "agboss.build-attestation.v1";

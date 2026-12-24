@@ -99,6 +99,7 @@ describe("#1324e: an application with a tenantContext refuses a call that names 
     ["listPauses", (app) => app.listPauses({ limit: 5 })],
     ["auditLogOf", (app) => app.auditLogOf({ rootExecutionId: "r" } as never)],
     ["outboundCallsOf", (app) => app.outboundCallsOf({ rootExecutionId: "r" } as never)],
+    ["settleOutboundCall", (app) => app.settleOutboundCall({ id: "k" } as never)],
     ["pendingOutboundCallsOf", (app) => app.pendingOutboundCallsOf({} as never)],
   ];
 

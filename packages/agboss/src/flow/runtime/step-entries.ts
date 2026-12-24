@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../../core/step-local.js";
 import { currentFrame, rootFactsOf, type FrameSpec } from "../context/frame.js";
 import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
 
@@ -140,7 +140,7 @@ export class StepEntries {
 }
 
 /** The registry of the step whose body runs now: a tool call inside it opens its entry there. */
-const current = new AsyncLocalStorage<StepEntries>();
+const current = new StepLocal<StepEntries>();
 
 /**
  * Runs a step's body — the step in `frame` — as an entry of `steps`, and inside it every tool call

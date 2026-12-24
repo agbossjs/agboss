@@ -68,7 +68,8 @@ function manifestPathOf(input: BuildCheckInput): string | undefined {
   return candidates.find((one) => existsSync(one));
 }
 
-async function manifestOf(file: string): Promise<BuildManifest> {
+/** The manifest file as read, of whatever format it says it has. */
+async function writtenManifestOf(file: string): Promise<Partial<BuildManifest>> {
   let parsed: unknown;
   try {
     // Stryker disable next-line StringLiteral: equivalent: `JSON.parse` reads a Buffer as its UTF-8 text
@@ -79,13 +80,28 @@ async function manifestOf(file: string): Promise<BuildManifest> {
   const manifest = parsed as Partial<BuildManifest> | null;
   if (manifest === null || typeof manifest.profiles !== "object")
     throw new BuildError(BuildCode.ManifestInvalid, `${MANIFEST_FILE} is not a build manifest`);
-  if (manifest.formatVersion !== MANIFEST_FORMAT_VERSION)
-    throw new BuildError(
-      BuildCode.FormatUnsupported,
-      `${MANIFEST_FILE} has format ${String(manifest.formatVersion)}; this build reads ${String(MANIFEST_FORMAT_VERSION)}`,
-    );
-  return manifest as BuildManifest;
+  return manifest;
 }
+
+/**
+ * The manifest in the format this version reads. Another format is refused whatever the override says: nothing in it
+ * can be compared, so there is no list of differences a reason could stand for.
+ */
+function readableManifestOf(written: Partial<BuildManifest>): BuildManifest {
+  if (written.formatVersion === MANIFEST_FORMAT_VERSION) return written as BuildManifest;
+  throw new BuildError(
+    BuildCode.FormatUnsupported,
+    `${MANIFEST_FILE} has format ${String(written.formatVersion)}, this version reads ${String(MANIFEST_FORMAT_VERSION)}: ` +
+      "build and attest again with this version (`agboss gate run <trigger>` of the trigger that attests the profile; " +
+      `\`agboss build\` alone writes it unsigned). ${OVERRIDE_VARIABLE} does not let a manifest of another format through`,
+  );
+}
+
+/** Whether a manifest of any format says the gate attests other profiles only; one that does not say it holds every profile. */
+const isForOthers = (sealed: unknown, components: readonly string[]): boolean =>
+  Array.isArray(sealed) &&
+  sealed.every((one) => typeof one === "string") &&
+  !isHeldBy(sealed, components);
 
 const problem = (code: BuildCode, message: string): BuildProblem => ({ code, message });
 
@@ -116,14 +132,16 @@ async function checkedManifest(
   file: string,
   { pinned, reason }: { readonly pinned: boolean; readonly reason: string | undefined },
 ): Promise<StartedBuild> {
-  const manifest = await manifestOf(file);
+  const written = await writtenManifestOf(file);
   const key = profileKeyOf(input.assembled);
   const components = selectedProfilesOf(
     input.assembled.profileSelection,
     APP_DEFAULT_PROFILE,
   ).names;
+  // read before the format: an old manifest beside a profile the gate does not attest stops nothing
+  if (!pinned && isForOthers(written.policyAttestedProfiles, components)) return UNATTESTED_BUILD;
+  const manifest = readableManifestOf(written);
   const sealed = manifest.policyAttestedProfiles;
-  if (!pinned && !isHeldBy(sealed, components)) return UNATTESTED_BUILD;
   if (!sealed.includes(key))
     return refused(
       [

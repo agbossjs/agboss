@@ -23,7 +23,14 @@ import type {
 export type Breakage = (store: InMemoryScheduleRepository, database: InMemoryDatabase) => void;
 
 type Rows = ReadonlyMap<string, ScheduleRow>;
-type Method = "declare" | "claimDue" | "reserveFire" | "commitEvaluation" | "pause" | "eraseData";
+type Method =
+  | "declare"
+  | "claimDue"
+  | "reserveFire"
+  | "commitEvaluation"
+  | "giveUpReservation"
+  | "pause"
+  | "eraseData";
 
 /** What a wrong store writes over a row it has just written; `undefined` = the row is right. */
 type Miswriting = (
@@ -137,6 +144,39 @@ const reservationNotCounted: Breakage = (store, database) => {
     ).length;
 };
 
+/** The roots the retention must keep, without those of the rows `isLeftOut` names. */
+const keepsNotAll =
+  (isLeftOut: (record: ScheduleRecord) => boolean): Breakage =>
+  (store, database) => {
+    store.findReservedRoots = async () =>
+      [...database.schedules.values()].flatMap(({ record }) =>
+        record.reserved === undefined || isLeftOut(record) ? [] : [record.reserved],
+      );
+  };
+
+/** The decision is not on the row afterwards. */
+const undecided: Miswriting = ({ record: { reserved } }) =>
+  reserved === undefined ? undefined : { record: { reserved: { ...reserved, isGivenUp: false } } };
+
+/** Whoever has the key gives the reservation up, its claim long lost. */
+const givesUpWithoutClaim: Breakage = (store, database) => {
+  const real = store.giveUpReservation.bind(store);
+  store.giveUpReservation = (claim) => {
+    const token = database.schedules.get(keyOf(claim))?.token ?? claim.token;
+    return real({ ...claim, token });
+  };
+};
+
+/** The claimer is told an end of its claim that is not the row's. */
+const claimedForLonger: Breakage = (store) => {
+  const real = store.claimDue.bind(store);
+  store.claimDue = async (application, options) =>
+    (await real(application, options)).map((one) => ({
+      ...one,
+      claimedUntil: new Date(one.claimedUntil.getTime() + 1),
+    }));
+};
+
 /** The reservation without the slots it skipped. */
 const unskipped: Miswriting = ({ record: { reserved } }) =>
   reserved === undefined ? undefined : { record: { reserved: { ...reserved, skipped: {} } } };
@@ -158,6 +198,18 @@ const countsAnew: Breakage = (store, database) => {
 /** The passed-over slot without those that came after it. */
 const restless: Miswriting = ({ record: { passedRest } }) =>
   passedRest === undefined ? undefined : { record: { passedRest: undefined } };
+
+/** The slots without a number are not kept. */
+const uncountedLost: Miswriting = ({ record: { reserved } }) =>
+  reserved === undefined
+    ? undefined
+    : { record: { reserved: { ...reserved, uncounted: undefined } } };
+
+/** The span of a slot that waited over a change begins at the slot. */
+const sinceForgotten: Miswriting = ({ record: { passedRest } }) =>
+  passedRest === undefined
+    ? undefined
+    : { record: { passedRest: { ...passedRest, since: undefined } } };
 
 /** A column a reason: one that has none is lost. */
 const knownReasons: Miswriting = ({ record: { reserved } }) => {
@@ -268,6 +320,12 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   "a changed start or workflow does not end the claim": claimOutlives("start", "workflow"),
   "an unfinished reservation alone is not due": reservationNotClaimed,
   "countDue leaves reservations out": reservationNotCounted,
+  "a held reservation is not named to the retention": keepsNotAll(
+    ({ reserved }) => reserved?.isHeld === true,
+  ),
+  "another application's reservation is not named to the retention": keepsNotAll(
+    ({ application }) => application !== "contract-application",
+  ),
   "a buffered slot is never cleared": keeps("commitEvaluation", "bufferedSlotAt"),
   "a next slot of none is left as it was": keeps("commitEvaluation", "nextFireAt"),
   "the end of a search is left as it was": keeps("commitEvaluation", "search"),
@@ -293,6 +351,14 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   ),
   "a pause does not end the claim": after("pause", (_now, was) => claimOf(was)),
   "a commit does not end the claim": after("commitEvaluation", (_now, was) => claimOf(was)),
+  "a give-up is answered and not written": after("giveUpReservation", undecided),
+  "a give-up asks for no claim": givesUpWithoutClaim,
+  "a give-up ends the claim": after("giveUpReservation", ({ token }) => ({
+    row: { token: token + 1 },
+  })),
+  "a redeclaration forgets the give-up": after("declare", undecided),
+  "a pause forgets the give-up": after("pause", undecided),
+  "a claim says a wrong end": claimedForLonger,
   "a reservation leaves the next slot where it was": after("reserveFire", (_now, { record }) => {
     const { nextFireAt, nextSlotAt, search } = record;
     return { record: { nextFireAt, nextSlotAt, search } };
@@ -305,5 +371,17 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   "a reservation forgets the slots it skipped": after("reserveFire", unskipped),
   "a redeclaration forgets the slots a reservation skipped": after("declare", unskipped),
   "a reservation made again takes the new count": countsAnew,
+  "a reservation forgets the slots without a number": after("reserveFire", uncountedLost),
+  "a redeclaration forgets the slots without a number": after("declare", uncountedLost),
+  "the time of a change of the slots stays the first one's": after("declare", (_now, was) => ({
+    record: { cadenceSince: was.record.cadenceSince },
+  })),
+  "any declaration moves the time of the change": after("declare", ({ record }) => ({
+    record: { cadenceSince: record.nextFireAt },
+  })),
+  "a commit forgets the time of the change": after("commitEvaluation", () => ({
+    record: { cadenceSince: undefined },
+  })),
+  "a slot that waited over a change says nothing of it": after("declare", sinceForgotten),
   "a commit keeps the reservation": keeps("commitEvaluation", "reserved"),
 };

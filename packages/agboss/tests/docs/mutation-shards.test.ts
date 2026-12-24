@@ -113,8 +113,10 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
   it("a pull request's CI runs no mutation: `check` waits for five jobs, and only the nightly calls the shards' job", () => {
     const pull = read(".github/workflows/ci.yml");
 
-    expect(pull).toContain("needs: [static, tests, coverage, packages, engines-floor]");
-    expect(pull).toContain("length == 5 and (to_entries | all(.[];");
+    expect(pull).toContain(
+      "needs: [static, tests, coverage, packages, packages-coverage, engines-floor]",
+    );
+    expect(pull).toContain("length == 6 and (to_entries | all(.[];");
     expect(pull).not.toMatch(/MUTATION_BLOCKING|mutation-plan/);
     expect(pull).not.toContain("uses: ./.github/workflows/mutation-shards.yml");
     expect(pull).not.toMatch(/^ {2}mutation[\w-]*:/m);

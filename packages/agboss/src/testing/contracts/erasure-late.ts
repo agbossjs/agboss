@@ -9,6 +9,7 @@ import { effectKeyForTesting } from "./effect-key.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
 import { keyOf } from "./fenced-effect-data.js";
 import { recordOf } from "./execution-history-data.js";
+import { settledBecause, settlingOf } from "./outbound-call-settle-data.js";
 import { pauseOf } from "./paused-execution-data.js";
 import { QUEUE_LATE_WRITERS } from "./erasure-late-queues.js";
 
@@ -16,7 +17,7 @@ import { QUEUE_LATE_WRITERS } from "./erasure-late-queues.js";
  * The writers of the erasure contract's fault cases (#1472, #1453 decisions 25 and 46): an instance frozen inside a write of
  * each payload-writing store when the erasure of its tree runs. It thaws after the erasure has completed and finishes its
  * write with the lease and the keys it held — and what it writes must be in no raw row: the terminal `erased_at` fence of its
- * tree refuses it, whatever the store (a fenced effect and an undo's, an outbound call's completion and failure, a direct A2A
+ * tree refuses it, whatever the store (a fenced effect and an undo's, an outbound call's completion, failure and settlement, a direct A2A
  * reply, a checkpoint, a record, a history row, a pause, a queued child).
  */
 
@@ -96,6 +97,16 @@ export const LATE_WRITERS: readonly LateWriter[] = [
           message: w.ledger.of(w.subject, "outboundCalls.failure"),
         },
         null,
+      ) ?? Promise.resolve(),
+  },
+  {
+    name: "an operator's settlement of an outbound call",
+    run: (w) =>
+      w.stores.outboundCalls?.settle(
+        settlingOf(
+          effectKeyForTesting(keyOf(w.lease, "open-done"), scoped(w)),
+          settledBecause(w.ledger.of(w.subject, "outboundCalls.settledFor")),
+        ),
       ) ?? Promise.resolve(),
   },
   {

@@ -201,8 +201,8 @@ describe.each(KITS)("#1458: the hold's edges, %s", (_name, kitOf) => {
   });
 });
 
-describe("#1458: SQLite rows no operation writes are no hold", () => {
-  it("a row with a reason and no instant, and a row with an instant and a reason no one knows, have none; a row's build is read as written", () => {
+describe("#1458: SQLite rows no operation of this build writes", () => {
+  it("a row with a reason and no instant has no hold; one with an instant and a reason this build does not know has it, its word kept (#1851)", () => {
     const path = temporarySqlitePath();
     const connection = connectionTo(path);
     const leases = new SqliteExecutionLeaseRepository(
@@ -214,14 +214,20 @@ describe("#1458: SQLite rows no operation writes are no hold", () => {
       "INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, hold_reason, held_at, hold_epoch) VALUES (?, ?, ?, ?, 1)",
     );
     insert.run("default", "no-instant", HoldReason.CheckpointUnreadable, null);
-    insert.run("default", "no-reason", "a-reason-from-the-future", 5);
+    insert.run("default", "unknown-reason", "a-reason-from-the-future", 5);
 
     return Promise.all([
       leases.pauseOf({ tenantId: "default", rootExecutionId: "no-instant" }),
-      leases.pauseOf({ tenantId: "default", rootExecutionId: "no-reason" }),
-    ]).then(([noInstant, noReason]) => {
+      leases.pauseOf({ tenantId: "default", rootExecutionId: "unknown-reason" }),
+    ]).then(([noInstant, unknownReason]) => {
       expect(noInstant.hold).toBeUndefined();
-      expect(noReason.hold).toBeUndefined();
+      expect(unknownReason.hold).toStrictEqual({
+        reason: HoldReason.Unrecognised,
+        recordedReason: "a-reason-from-the-future",
+        heldAt: 5,
+        liftAt: null,
+        holdEpoch: 1,
+      });
     });
   });
 });
