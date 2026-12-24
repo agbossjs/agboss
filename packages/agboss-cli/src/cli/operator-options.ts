@@ -2,6 +2,8 @@ import type { PauseActor, PauseCallerOptions } from "@agboss/core";
 import { commandLineOf, type CommandPart } from "./command-line.js";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { tenantOptionOf, usageError } from "./errors.js";
+import { remotePartsOf } from "../operator/remote-options.js";
+import { REMOTE_OPTIONS } from "./operator-option-specs.js";
 export {
   ACTOR,
   ALL_TENANTS,
@@ -53,10 +55,16 @@ export function actorOf(context: CommandContext, command: string): PauseActor | 
 
 /** How the call answers, not what it changes: never repeated. */
 const ABOUT_THE_CALL: ReadonlySet<string> = new Set(["json", "quiet", "debug", "yes", "dry-run"]);
+/** The remote's options: `remotePartsOf` writes them, as `mcp-cli --remote` names its remote in no call's options. */
+const ABOUT_THE_REMOTE: ReadonlySet<string> = new Set(REMOTE_OPTIONS.map(({ name }) => name));
 
 /** Every option the call was given that says what it changes and where: left out, the next command would look at another tenant's thread. */
-const givenPartsOf = ({ values }: CommandContext): readonly CommandPart[] =>
-  Object.entries(values).filter(([name]) => !ABOUT_THE_CALL.has(name));
+const givenPartsOf = (context: CommandContext): readonly CommandPart[] => [
+  ...Object.entries(context.values).filter(
+    ([name]) => !ABOUT_THE_CALL.has(name) && !ABOUT_THE_REMOTE.has(name),
+  ),
+  ...remotePartsOf(context),
+];
 
 /** A change nobody can be asked about is a dry run, or confirmed (`--yes`): else `usage.confirmation-required`. */
 export function assertConfirmed(context: CommandContext, line: string, what: string): void {
