@@ -1,4 +1,5 @@
 import { erasedTurns, ownedThreadsOf, reachedRuns, withErasedHistory } from "./turn-store-erase.js";
+import { queuedSnapshotsIn } from "./queued-snapshots.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
 import {
   type ErasureReach,
@@ -211,6 +212,7 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
         (tree, writer) => {
           refusedIfErasedInMemory(database, tree, writer);
         },
+        () => queuedSnapshotsIn(database),
       ),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
