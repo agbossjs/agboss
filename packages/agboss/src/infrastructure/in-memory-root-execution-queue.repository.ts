@@ -1,3 +1,5 @@
+import { waitingRootsIn } from "./in-memory-wake-queues.js";
+import type { DemandQuery } from "./wake-demand.js";
 import { inMemoryProbing, rootQueueRows } from "./in-memory-tree-probe.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
@@ -32,6 +34,7 @@ import {
   type QueuedRootExecution,
   type QueuedRootsOfThread,
 } from "./root-execution-queue.repository.js";
+import { markedRootsErased } from "./in-memory-erase-marked.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
@@ -194,11 +197,15 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
-    return stepOf(() => sweptIn(this.database, cutoff, kept));
+    return stepOf(() => markedRootsErased(this.database) + sweptIn(this.database, cutoff, kept));
   }
 
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(rootCountsOf(this.database.rootQueue.values()));
+  }
+
+  override countDemand(query: DemandQuery = {}): Promise<number> {
+    return stepOf(() => waitingRootsIn(this.database, this.clock.now(), query));
   }
 
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {

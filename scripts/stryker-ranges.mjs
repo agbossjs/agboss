@@ -72,6 +72,8 @@ export function erasureShard() {
       "src/infrastructure/turn-store-erase.ts",
       // a write of a payload-writing store refused once its tree is erased (#1471, decision 25)
       "src/infrastructure/erasure-write.ts",
+      // what a sweep tells of the rows it erased for an erasure that had left them (#1614)
+      "src/infrastructure/erasure-finished.ts",
       "src/infrastructure/sqlite/sqlite-erase*.ts",
       "src/infrastructure/sqlite/sqlite-erasure*.ts",
       "src/run/new-run-id.ts",
@@ -127,6 +129,7 @@ export function resumeShard() {
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
       "src/turns/builds{,-executions,-forget,-rows}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
+      "src/infrastructure/{queued-snapshots,sqlite/sqlite-queued-snapshots}.ts",
     ],
   };
 }
@@ -290,6 +293,7 @@ export function rateLimitsShard() {
 export * from "./stryker-ranges-money.mjs";
 export * from "./stryker-ranges-steer.mjs";
 export * from "./stryker-ranges-root-queue.mjs";
+export * from "./stryker-ranges-unleased-roots.mjs";
 export * from "./stryker-ranges-once.mjs";
 export * from "./stryker-ranges-fence.mjs";
 export * from "./stryker-ranges-ledger.mjs";

@@ -20,6 +20,7 @@ import type {
   HeldTreePage,
   HeldTreeQuery,
 } from "./execution-hold.js";
+import { WakeDemandLeases } from "./wake-demand-leases.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 import type { CancelRequestOptions } from "./cancel-request.js";
 import type { TreeGone } from "./tree-gone.js";
@@ -104,12 +105,7 @@ export const takenOverFromOf = (
 ): { readonly takenOverFrom?: PreviousLeaseHolder } =>
   stored === undefined || !isExpired
     ? {}
-    : {
-        takenOverFrom: {
-          holderInstanceId: stored.holderInstanceId,
-          token: stored.token,
-        },
-      };
+    : { takenOverFrom: { holderInstanceId: stored.holderInstanceId, token: stored.token } };
 
 /**
  * The time a lease ending at `expiresAt` has left at `now` (#533), both on the store's clock: whole
@@ -178,7 +174,7 @@ export type StoreDescriptor =
  * a networked store's database clock, inside each statement; in-memory and SQLite the host's) and
  * answers the time left (`remaining`), never an instant a holder would compare with its own clock.
  */
-export abstract class ExecutionLeaseRepository {
+export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
   /**
    * Where the store's rows live (#526, #825): `{ backend }` — `"postgres"`, `"postgres:billing"`;
    * a fenced-effect or outbound-call store on the same backend checks its leases in its own

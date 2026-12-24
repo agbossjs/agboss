@@ -6,6 +6,8 @@ import { stepOf } from "../in-memory-step.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import { lazyLoad, StoreClock } from "../clock.js";
+import { waitingRootsOf } from "./sqlite-wake-queues.js";
+import type { DemandQuery } from "../wake-demand.js";
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
@@ -22,9 +24,9 @@ import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
-import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
+import { releasedKey, savedRoot, sweptRoots } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
-import { openOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
+import { openOfThread, unpinnedOfExperiment, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -171,46 +173,35 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    const { database } = this.connection;
-    return Promise.resolve(
-      this.connection.transaction(() => {
-        const queued = [experimentId, ExecutionRecordStatus.Queued] as const;
-        const shadows = database
-          .prepare(
-            "DELETE FROM root_execution_queue WHERE experiment_id = ? AND status = ? AND is_shadow_dry_run = 1",
-          )
-          .run(...queued).changes;
-        const pinned = database
-          .prepare(
-            "UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?",
-          )
-          .run(...queued).changes;
-        return Number(shadows) + Number(pinned);
-      }),
-    );
+    return Promise.resolve(unpinnedOfExperiment(this.connection, experimentId));
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
     return Promise.resolve(runningPageOf(this.connection.database, limit, after));
   }
 
-  deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
-    const at = cutoff.getTime();
-    const { changes } = this.connection.database
-      .prepare(
-        `DELETE FROM root_execution_queue WHERE ended_at IS NOT NULL AND ended_at < ?
-           AND (idempotency_key_digest IS NULL
-                OR (idempotency_expires_at IS NOT NULL AND idempotency_expires_at <= ?))
-           AND (tenant_id, execution_id) NOT IN
-               (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`,
-      )
-      .run(at, at, JSON.stringify(kept.map((root) => [root.tenantId, root.executionId])));
-    return Promise.resolve(Number(changes));
+  /** Rows of trees already erased go first, whatever the cutoff: an older release's erasure left them (`markedRootsErased`). */
+  async deleteExpiredBefore(cutoff: Date, kept: readonly KeptRoot[] = []): Promise<number> {
+    const { markedRootsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
+    const finished = await markedRootsErased({
+      step: (batch) =>
+        this.connection.serve(() =>
+          this.connection.transaction(() => batch(this.connection.database)),
+        ),
+      scrub: this.scrubStorage,
+    });
+    // after an await the gate no longer covers this call: the removal is served again
+    const swept = () => sweptRoots(this.connection.database, cutoff.getTime(), kept);
+    return finished + (await this.connection.serve(swept));
   }
 
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(countsOf(this.connection.database));
+  }
+
+  override countDemand(query?: DemandQuery): Promise<number> {
+    return stepOf(() => waitingRootsOf(this.connection.database, this.clock.now(), query));
   }
 
   /** The wake-up of the file's other connections: `onQueued` is called within one poll when another process queued a root. */

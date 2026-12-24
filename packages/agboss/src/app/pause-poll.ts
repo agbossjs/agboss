@@ -16,6 +16,7 @@ import { HoldReason } from "../infrastructure/execution-hold.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
 import { executionVersions } from "../run/versions.js";
 import { StatusTrigger, ThreadStatus } from "../turns/index.js";
+import { WakeRefusalReason } from "../infrastructure/wake-refusals.js";
 import type { PollPause } from "../application/pause-poll-look.js";
 import { unsealErrorOf } from "./hold-reason.js";
 import { callInFrame } from "./pause-notice-call.js";
@@ -180,16 +181,17 @@ export const pollOf =
     const { pauses, clock, deps } = parts;
     const polling = pollingOf(channelOf(deps, pause));
     // a pause opened under a build whose channel polled, polled by one whose channel does not (or the reverse): left to the webhook
-    if (polling === undefined) return;
-    if (await isFrozen(parts, pause)) return;
-    if (!(await parts.canContinue(pause))) return;
+    if (polling === undefined) return WakeRefusalReason.Unknown;
+    if (await isFrozen(parts, pause)) return undefined;
+    if (!(await parts.canContinue(pause))) return WakeRefusalReason.Incompatible;
     const token = randomBytes(16).toString("hex");
     const now = clock.now();
     const until = new Date(
       now.getTime() + (polling.channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT) + POLL_CLAIM_GRACE,
     );
     const claimed = await pauses.claimPoll(pause.tenantId, pause.pauseId, now, until, token);
-    if (claimed === undefined) return;
+    if (claimed === undefined) return undefined;
     onClaimed();
     await polled(parts, { pause: claimed, token, polling, signal });
+    return undefined;
   };

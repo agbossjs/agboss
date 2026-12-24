@@ -160,6 +160,7 @@ export type StoreTime = Brand<Date, "StoreTime">;
  * [PostgresConnection, StoreClock, ApplicationContext] })` — and reads the database's time exactly
  * when `source` is `StoreTimeSource.Database`, `now()` otherwise.
  */
+@Injectable()
 export class StoreClock {
   /**
    * @param source where a networked store's time comes from.

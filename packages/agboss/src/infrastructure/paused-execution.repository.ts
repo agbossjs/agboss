@@ -23,6 +23,7 @@ import type {
 } from "./pause-record.js";
 import type { Milliseconds } from "../units/index.js";
 import { PausePollRepository } from "./pause-poll.repository.js";
+import type { DemandQuery } from "./wake-demand.js";
 
 export {
   PauseResolution,
@@ -462,6 +463,14 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
 
   /** How many mailboxes wait for delivery (not dead, undelivered) and how many were set aside. */
   abstract countNotices(): Promise<PauseNoticeCounts>;
+  /**
+   * The pauses and notices a live worker would act on at `now` (#786): a pause past its deadline, to remind of, to poll or
+   * to send again, one whose answer no pass took or whose root ended, and a notice due to deliver — each pause once however
+   * many of these it is due for. What waits is not counted: a future time, a claim, the deadline of a held or externally
+   * paused tree, an erased tree. The pauses are read beside their root's record and marks, on the same backend. Optional
+   * until every store has it: `app.readClusterDemand()` refuses a store without it, it never reads 0 for it.
+   */
+  countDueActions?(now: Date, query?: DemandQuery): Promise<number>;
 
   /**
    * Removes the thread's paused run only when its run is `runId` — one statement, so another

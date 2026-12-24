@@ -140,7 +140,9 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   it after a crash; the sealed id is wiped in the transaction that completes the job, or ends it (a tenant's erasure ends
   the tenant's unfinished actor jobs in its own transaction). Before any erasure completes, every SQLite file of its
   stores is checkpointed and its write-ahead log truncated; a log a reader holds ends the request as
-  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`. A repeated request under a
+  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`.
+  The text can stay in that log until a later try empties it: every instance tries at each retention sweep and when it
+  opens the file; only a reader that never ends its read keeps it there. A repeated request under a
   rotated key finds the unfinished job by either key's hash. After the file is checkpointed no byte of it holds the
   id (SQLite runs with `secure_delete`).
 - **Open pauses.** An actor that is the one assignee of an open pause could never be asked again: the request is refused

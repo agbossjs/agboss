@@ -8,6 +8,7 @@ import {
   type SlotTaken,
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
+import type { DemandQuery } from "./wake-demand.js";
 
 export type {
   EnqueueRootOutcome,
@@ -184,11 +185,20 @@ export abstract class RootExecutionQueueRepository {
   abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
   /**
    * Removes the ended rows that ended before `cutoff` and whose business key ran out by then, but for those of the roots `kept`
-   * names: a schedule still has to learn that they were queued (#1615). How many went.
+   * names: a schedule still has to learn that they were queued (#1615). How many went. First, in batches, it erases the rows of the
+   * trees whose fence row has `erased_at`, whatever the cutoff and `kept` (`eraseData`'s rule: a row with a business key is
+   * tombstoned, any other deleted): an erasure run by an instance of an older release leaves them. They count, and a warning
+   * says how many, with no data of whose they were.
    */
   abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
   /** How many roots are `Queued` and `Running` over every tenant, and when the longest-waiting queued one was queued: one round trip. */
   abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+  /**
+   * The roots a worker is needed for (#786): the `Queued` ones, and the `Running` ones claimed a lease's length ago whose
+   * record is missing or still `queued` — the claimer died before it began, and the sweep queues them again. With `buildId`,
+   * those pinned to that build; with `primaryBuildId`, those pinned to it or to none. Optional until every store has it: `app.readClusterDemand()` refuses a store without it.
+   */
+  countDemand?(query?: DemandQuery): Promise<number>;
   /**
    * Wakes this instance's claimer soon after a root is queued by any instance, in any process: `onQueued` is a hint that
    * names no root, a wake-up lost costs at most one sweep. Optional: a store without it is never woken from outside.

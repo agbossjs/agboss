@@ -69,6 +69,9 @@ export class InMemoryPauseBook {
     return [...this.#pauses.values()];
   }
 
+  /** Every mailbox: the book's own records, to select from. */
+  readonly mailboxes = (): readonly StoredMailbox[] => [...this.#mailboxes.values()];
+
   /** Adds a pause as the newest one; the record as kept (an anonymised actor as its pseudonym). */
   insert(written: PauseRecord): PauseRecord {
     // an anonymised actor never comes back under its id (#1471)
@@ -124,11 +127,10 @@ export class InMemoryPauseBook {
   ): boolean {
     const pause = this.find(tenantId, pauseId);
     if (pause === undefined) return false;
-    const already = this.#mailboxesOf(tenantId, pauseId).some((box) =>
-      hasNoticeOf(box, notice.kind),
-    );
+    const { kind, facts, at, recipients } = notice;
+    const already = this.#mailboxesOf(tenantId, pauseId).some((box) => hasNoticeOf(box, kind));
     // planned even when it is not written: an Invalid Date is refused either way
-    const once = onceNotices(pause, notice.kind, notice.facts, notice.at, notice.recipients);
+    const once = onceNotices(pause, kind, facts, at, recipients);
     const planned = already ? [] : once;
     this.#append(pause, planned);
     return planned.length > 0;

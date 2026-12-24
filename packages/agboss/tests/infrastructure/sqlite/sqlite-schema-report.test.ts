@@ -61,9 +61,16 @@ const MIN_READER_STEP = {
 
 /** #1689: an older build would ignore the trees' ends, so none reads the file after this step. */
 const TREE_ENDS_STEP = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 111,
   name: "tree-ends-fence-gc",
   safety: MigrationSafety.StopRequired,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
+};
+
+const WAKE_STEP = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "wake-refusals",
+  safety: MigrationSafety.OnlineSafe,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
@@ -104,24 +111,24 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     });
   });
 
-  it("a file just below this build's stamp has one step, the trees' ends, and is stop-required", async () => {
+  it("a file just below this build's stamp has one online-safe step, the wake demand's", async () => {
     const report = await reportAt(stamped("middle", SQLITE_SCHEMA_VERSION - 1));
 
     expect(report).toMatchObject({
-      rollout: "stop-required",
+      rollout: "online-safe",
       minReaderVersion: SQLITE_SCHEMA_VERSION - 1,
     });
-    expect(report?.pending).toEqual([TREE_ENDS_STEP]);
+    expect(report?.pending).toEqual([WAKE_STEP]);
   });
 
   it("a file of the released 0.1.3 (stamp 108) is stop-required, and its min reader is that build", async () => {
     const report = await reportAt(stamped("released-0-1-3", 108));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: 108 });
-    expect(report?.pending).toEqual([QUEUE_STEP, MIN_READER_STEP, TREE_ENDS_STEP]);
+    expect(report?.pending).toEqual([QUEUE_STEP, MIN_READER_STEP, TREE_ENDS_STEP, WAKE_STEP]);
   });
 
-  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, and the trees' ends last", async () => {
+  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends and the wake demand's last", async () => {
     const report = await reportAt(stamped("baseline", MIGRATED_FROM));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: MIGRATED_FROM });
@@ -135,6 +142,7 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       QUEUE_STEP,
       MIN_READER_STEP,
       TREE_ENDS_STEP,
+      WAKE_STEP,
     ]);
   });
 

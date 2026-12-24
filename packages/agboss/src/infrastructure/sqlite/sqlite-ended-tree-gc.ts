@@ -3,6 +3,7 @@ import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { IsSweepOver } from "../expiry.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { forgetTreeRefusals } from "./sqlite-wake-refusals.js";
 import { markedLeaseEnded } from "./sqlite-erasure-trees.js";
 
 /**
@@ -87,7 +88,11 @@ function candidatesOf(
 }
 
 /** One lease row removed in one transaction, only while it and its root are still what the look found; whether it was. */
-function removed(connection: SqliteConnection, lease: ExecutionTree, cutoff: number): boolean {
+function removed(
+  connection: SqliteConnection,
+  { lease, tree }: { readonly lease: ExecutionTree; readonly tree: ExecutionTree },
+  cutoff: number,
+): boolean {
   return connection.transaction(() => {
     const { database } = connection;
     const still = database
@@ -110,6 +115,7 @@ function removed(connection: SqliteConnection, lease: ExecutionTree, cutoff: num
     database
       .prepare("DELETE FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?")
       .run(lease.tenantId, lease.rootExecutionId);
+    forgetTreeRefusals(database, tree);
     return true;
   });
 }
@@ -151,7 +157,7 @@ export async function deleteEndedTrees(
       look.cursor.position = after;
       const isGone =
         (await look.isEnded(tree)) &&
-        (await connection.serve(() => removed(connection, lease, cutoff)));
+        (await connection.serve(() => removed(connection, { lease, tree }, cutoff)));
       if (isGone) gone.push(lease);
       if (gone.length >= look.limit) return gone;
     }

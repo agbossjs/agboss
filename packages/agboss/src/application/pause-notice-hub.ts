@@ -40,6 +40,8 @@ export interface PauseNoticeHub {
   readonly recipientsOf: (pause: PauseRecord) => PauseRecipients;
   /** Notices were written by the caller: a look for them at once, not awaited, never throws. */
   readonly delivered: () => void;
+  /** This instance's receivers: every `channel:<name>` that listens and every `listener:<name>`. */
+  readonly recipients: () => readonly string[];
   /** From now on the pauses the instance changes are counted in `tally` (#943). */
   readonly tallyTo: (tally: PauseTally) => void;
   /** One look for notices due (the timers' look). */
@@ -118,6 +120,13 @@ class Hub implements PauseNoticeHub {
     this.#workflows = workflows;
   }
 
+  recipients(): readonly string[] {
+    return [
+      ...listeningChannels(this.#workflows),
+      ...this.#names.map((name) => `listener:${name}`),
+    ];
+  }
+
   async look(): Promise<void> {
     await (await this.#delivery()).look();
   }
@@ -186,10 +195,7 @@ class Hub implements PauseNoticeHub {
           retention: this.assembled.pauseRecordRetention,
           listenerOf: (name) => this.#listenerOf(name),
           rootOf: (pause) => this.#rootOf(pause),
-          recipients: () => [
-            ...listeningChannels(this.#workflows),
-            ...this.#names.map((name) => `listener:${name}`),
-          ],
+          recipients: () => this.recipients(),
         }),
     ));
   }

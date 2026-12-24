@@ -73,6 +73,7 @@ export {
   type FrameworkHold,
   type FrameworkHoldRequest,
   type HeldTree,
+  type HoldActionPlan,
   type HeldTreePage,
   type HeldTreeQuery,
 } from "../infrastructure/execution-hold.js";

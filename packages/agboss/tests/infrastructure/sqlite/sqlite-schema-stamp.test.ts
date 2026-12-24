@@ -80,8 +80,8 @@ describe("#1617: reading the stamp", () => {
   });
 
   it("the min reader is the column's when the table has it, the stamp itself when it does not", () => {
-    expect(minReaderOf(stampedDatabase(111, 105))).toBe(105);
-    expect(minReaderOf(stampedDatabase(111))).toBe(111);
+    expect(minReaderOf(stampedDatabase(115, 105))).toBe(105);
+    expect(minReaderOf(stampedDatabase(115))).toBe(115);
   });
 
   it("a min reader that is no number is an error", () => {
@@ -90,7 +90,7 @@ describe("#1617: reading the stamp", () => {
       "CREATE TABLE agboss_schema (id INTEGER PRIMARY KEY, version INTEGER, min_reader_version)",
     );
     database.exec(
-      "INSERT INTO agboss_schema (id, version, min_reader_version) VALUES (1, 111, 'x')",
+      "INSERT INTO agboss_schema (id, version, min_reader_version) VALUES (1, 115, 'x')",
     );
 
     expect(() => minReaderOf(database)).toThrow();
@@ -114,7 +114,7 @@ describe("#1617: a file this build only reads is not locked", () => {
     const readOnly = new DatabaseSync(path, { readOnly: true });
 
     expect(() => {
-      checkedSchemaVersion(readOnly);
+      checkedSchemaVersion(readOnly, { now: new Date(0) });
     }).not.toThrow();
     expect(readOnly.isOpen).toBe(true);
     readOnly.close();
@@ -122,24 +122,24 @@ describe("#1617: a file this build only reads is not locked", () => {
 
   it("a newer file this build reads opens on a read-only connection, and no statement is run on it", () => {
     const path = temporarySqlitePath();
-    stampedDatabase(111, SQLITE_SCHEMA_VERSION, path).close();
+    stampedDatabase(115, SQLITE_SCHEMA_VERSION, path).close();
     const readOnly = spied(new DatabaseSync(path, { readOnly: true }));
 
-    checkedSchemaVersion(readOnly.database);
+    checkedSchemaVersion(readOnly.database, { now: new Date(0) });
 
     expect(readOnly.statements).toEqual([]);
   });
 
   it("a newer file this build does not read is refused with its versions, in the words of the refusal, and the database is closed", () => {
-    const database = stampedDatabase(112, 112);
+    const database = stampedDatabase(115, 115);
 
     const caught = refusal(() => {
-      checkedSchemaVersion(database);
+      checkedSchemaVersion(database, { now: new Date(0) });
     });
 
     expect(caught).toBeInstanceOf(StoreError.SchemaTooNew);
     expect((caught as Error).message).toBe(
-      "the SQLite file is at schema version 112, newer than this build's 111: a newer @agboss/core migrated it — deploy that version, a migration is not rolled back",
+      "the SQLite file is at schema version 115, newer than this build's 114: a newer @agboss/core migrated it — deploy that version, a migration is not rolled back",
     );
     expect(database.isOpen).toBe(false);
   });
@@ -147,7 +147,7 @@ describe("#1617: a file this build only reads is not locked", () => {
   it("a database that is opened stays open", () => {
     const database = stampedDatabase(SQLITE_SCHEMA_VERSION, SQLITE_MIN_READER_VERSION);
 
-    checkedSchemaVersion(database);
+    checkedSchemaVersion(database, { now: new Date(0) });
 
     expect(database.isOpen).toBe(true);
   });
@@ -158,7 +158,7 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
     const database = stampedDatabase(109);
     const run = spied(database);
 
-    checkedSchemaVersion(run.database);
+    checkedSchemaVersion(run.database, { now: new Date(0) });
 
     expect(run.statements[0]).toBe("BEGIN IMMEDIATE");
     expect(run.statements.at(-1)).toBe("COMMIT");
@@ -175,7 +175,7 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
   it("a new file's stamp table has the column too, not null with the same default", () => {
     const database = new DatabaseSync(":memory:");
 
-    checkedSchemaVersion(database);
+    checkedSchemaVersion(database, { now: new Date(0) });
 
     const column = database
       .prepare(
@@ -195,12 +195,12 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
       other.exec(
         "ALTER TABLE agboss_schema ADD COLUMN min_reader_version INTEGER NOT NULL DEFAULT 109",
       );
-      other.exec("UPDATE agboss_schema SET version = 112");
+      other.exec("UPDATE agboss_schema SET version = 115");
     });
 
-    checkedSchemaVersion(run.database);
+    checkedSchemaVersion(run.database, { now: new Date(0) });
 
-    expect(stampOf(other)).toBe(112);
+    expect(stampOf(other)).toBe(115);
     expect(run.statements).toEqual(["BEGIN IMMEDIATE", "COMMIT"]);
   });
 
@@ -210,24 +210,24 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
     const other = new DatabaseSync(path);
     const run = spied(new DatabaseSync(path), (sql) => {
       if (sql !== "BEGIN IMMEDIATE") return;
-      other.exec("UPDATE agboss_schema SET version = 112");
+      other.exec("UPDATE agboss_schema SET version = 115");
     });
 
     const caught = refusal(() => {
-      checkedSchemaVersion(run.database);
+      checkedSchemaVersion(run.database, { now: new Date(0) });
     });
 
     expect(caught).toBeInstanceOf(StoreError.SchemaTooNew);
-    expect(caught).toMatchObject({ applied: 112, expected: 111 });
+    expect(caught).toMatchObject({ applied: 115, expected: 114 });
     expect(run.statements).toEqual(["BEGIN IMMEDIATE", "ROLLBACK"]);
-    expect(stampOf(other)).toBe(112);
+    expect(stampOf(other)).toBe(115);
   });
 
   it("a refusal inside the lock rolls back before it is thrown: a stamp 1 beside no table of the baseline predates it", () => {
     const run = spied(stampedDatabase(1));
 
     const caught = refusal(() => {
-      checkedSchemaVersion(run.database);
+      checkedSchemaVersion(run.database, { now: new Date(0) });
     });
 
     expect(caught).toBeInstanceOf(StoreError.SchemaMissing);
@@ -245,10 +245,10 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
 
     expect(
       refusal(() => {
-        checkedSchemaVersion(withTable);
+        checkedSchemaVersion(withTable, { now: new Date(0) });
       }),
     ).toBeInstanceOf(StoreError.SchemaMissing);
-    checkedSchemaVersion(without);
+    checkedSchemaVersion(without, { now: new Date(0) });
     expect(stampOf(without)).toBe(SQLITE_SCHEMA_VERSION);
   });
 
@@ -261,7 +261,7 @@ describe("#1617: the stamp is written under BEGIN IMMEDIATE, after reading again
     });
 
     const caught = refusal(() => {
-      checkedSchemaVersion(run.database);
+      checkedSchemaVersion(run.database, { now: new Date(0) });
     });
 
     expect((caught as Error).message).toBe("the commit failed");

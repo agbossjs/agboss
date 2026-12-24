@@ -20,8 +20,6 @@ import {
   type Turn,
   type TurnOutcome,
 } from "../../turns/index.js";
-import type { BuildStore } from "../../turns/index.js";
-import type { PinnedRun } from "../../turns/index.js";
 import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
@@ -30,11 +28,14 @@ import {
   type ExecutionRecordStatusQuery,
 } from "../execution-record.repository.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
-import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js";
+import type { BuildStore, StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { queuedSnapshotsOn } from "./sqlite-queued-snapshots.js";
 import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
+import { unleasedRootsRead } from "./sqlite-wake-demand.js";
+import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
 
 /**
  * `ExecutionRecordRepository` on the application's SQLite file (#265, S32): threads, records,
@@ -53,25 +54,24 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
 
-  private readonly connection: SqliteConnection;
   readonly #records: TurnStoreRecordRepository;
   /** The build store, each call an operation of the connection: it waits for another process's lock (#1465). */
   readonly #builds: BuildStore;
 
   constructor(
-    connection: SqliteConnection,
-    clock: Clock,
+    private readonly connection: SqliteConnection,
+    private readonly clock: Clock,
     applicationContext: ApplicationContext,
     idGenerator: IdGenerator,
   ) {
     super();
-    this.connection = connection;
     this.#records = new TurnStoreRecordRepository(
       // the idle-thread sweep awaits between its statements: each group is served again (#1317)
       // the migration is synchronous startup work: it waits for another process's lock (#1317)
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
+          queuedSnapshots: () => queuedSnapshotsOn(connection.database),
           // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
           refuseErased: (tree, writer) => {
             refusedIfGone(connection.database, tree, writer);
@@ -82,6 +82,11 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       sqliteInterruptedOf(connection.database),
     );
     this.#builds = servedBuildStore(this.#records.builds, connection);
+  }
+
+  /** Two reads of the roots' indexes in one synchronous step, by this process's clock, as the file's lease rows are written. */
+  override countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts> {
+    return unleasedRootsRead(this.connection, this.clock, query);
   }
 
   ping(): Promise<void> {
@@ -184,13 +189,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   }
 
   pruneThreadTurns(
-    tenantId: string,
-    threadId: string,
-    keepLatest: number,
-    compactions?: readonly string[],
-    isPinned?: PinnedRun,
+    ...args: Parameters<ExecutionRecordRepository["pruneThreadTurns"]>
   ): Promise<number> {
-    return this.#records.pruneThreadTurns(tenantId, threadId, keepLatest, compactions, isPinned);
+    return this.#records.pruneThreadTurns(...args);
   }
 
   summaryCount(tenantId: string, threadId: string, compaction: string): Promise<number> {

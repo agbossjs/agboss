@@ -3413,6 +3413,10 @@ export const METRICS: {
     readonly rootsCodecSkipped: MetricSpec;
     readonly rootsHeldBack: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
+    readonly rootsUnleased: MetricSpec;
+    readonly rootsUnclaimable: MetricSpec;
+    readonly workRefused: MetricSpec;
+    readonly wakeDemand: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;

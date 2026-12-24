@@ -63,3 +63,21 @@ export const withdrawnRoot = (
     withdrawn(connection, rootOf(row), at);
     return true;
   });
+
+/** An experiment's queued roots, let go: its shadow dry runs deleted, the others free for any build. How many rows it changed. */
+export const unpinnedOfExperiment = (connection: SqliteConnection, experimentId: string): number =>
+  connection.transaction(() => {
+    const { database } = connection;
+    const queued = [experimentId, ExecutionRecordStatus.Queued] as const;
+    const shadows = database
+      .prepare(
+        "DELETE FROM root_execution_queue WHERE experiment_id = ? AND status = ? AND is_shadow_dry_run = 1",
+      )
+      .run(...queued).changes;
+    const pinned = database
+      .prepare(
+        "UPDATE root_execution_queue SET target_build_id = NULL WHERE experiment_id = ? AND status = ?",
+      )
+      .run(...queued).changes;
+    return Number(shadows) + Number(pinned);
+  });
