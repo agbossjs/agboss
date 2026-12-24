@@ -2,6 +2,7 @@
  * #1518: what a failed Gemini call is — retried as the provider's own failures are, never as its own
  * request's — and what a stream that fails says; stream and complete fail alike (#1298).
  */
+import { minutes, seconds } from "../../../src/units/index.js";
 import { HumanMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { isFailoverError } from "../../../src/models/failover-error.js";
@@ -31,9 +32,11 @@ describe("#1518: a failed call", () => {
       json(answer([{ text: "third time" }])),
     ]);
 
-    const message = await chatOn("retrying-provider", stub.fetch, new InstantClock()).invoke([
-      new HumanMessage("x"),
-    ]);
+    const message = await chatOn(
+      "retrying-provider",
+      stub.fetch,
+      new InstantClock(seconds(30), minutes(5)),
+    ).invoke([new HumanMessage("x")]);
 
     expect(message.text).toBe("third time");
     expect(stub.seen).toHaveLength(3);
@@ -45,7 +48,9 @@ describe("#1518: a failed call", () => {
     ]);
 
     const error = await thrownBy(
-      chatOn("retrying-provider", stub.fetch, new InstantClock()).invoke([new HumanMessage("x")]),
+      chatOn("retrying-provider", stub.fetch, new InstantClock(seconds(30), minutes(5))).invoke([
+        new HumanMessage("x"),
+      ]),
     );
 
     expect(stub.seen).toHaveLength(1);
@@ -180,7 +185,7 @@ describe("#1518: a stream that fails", () => {
     for await (const chunk of await chatOn(
       "retrying-provider",
       stub.fetch,
-      new InstantClock(),
+      new InstantClock(seconds(30), minutes(5)),
     ).stream([new HumanMessage("x")]))
       text += chunk.text;
 

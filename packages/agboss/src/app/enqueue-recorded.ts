@@ -14,8 +14,12 @@ import { ensuredThreadOf, isMarkedRefused } from "./refused-root.js";
  * it, a worker may have claimed it —: what fails after it is logged and left to the worker, which writes it itself.
  */
 
-/** Deletes the blobs `enqueue` offloaded for a root that was not queued: best effort, the sweep of orphans is the net. */
+/**
+ * Deletes the blobs `enqueue` offloaded for a root that was not queued: best effort, the sweep of orphans is the net. Those of a
+ * reserved id stay: another call may have queued this very root with them (#1609), its transport deletes them once it is over.
+ */
 export async function droppedBlobs(parts: EnqueueParts, root: OpenedRoot): Promise<void> {
+  if (root.isReserved) return;
   try {
     await parts.deps.container
       .get(FileRepository)
@@ -33,7 +37,8 @@ export const isKeyed = (root: OpenedRoot): boolean => root.row.idempotencyKeyDig
  * nobody else can hold the root: its tree gets the durable cancel mark, which a worker reads before the first step. One window
  * stays: a save that lands after the look, claimed by a worker that reads the marks before this one is written, runs the refused
  * root beside the caller's retry (the lease's next renewal, or the checkpoint before the next step, then stops it). With a key a
- * replay may have been answered it: no mark, the retry under the key finds the root or queues it.
+ * replay may have been answered it: no mark, the retry under the key finds the root or queues it. A reserved id
+ * is another call's as well: no mark, its transport says whether it is over.
  */
 async function refusedUnknown(
   parts: EnqueueParts,
@@ -46,7 +51,7 @@ async function refusedUnknown(
     `whether root ${executionId} was queued is unknown; its enqueue is refused: ${String(error)}`,
     { executionId, tenantId },
   );
-  if (!isKeyed(root)) await isMarkedRefused(parts, root);
+  if (!isKeyed(root) && !root.isReserved) await isMarkedRefused(parts, root);
   throw error;
 }
 

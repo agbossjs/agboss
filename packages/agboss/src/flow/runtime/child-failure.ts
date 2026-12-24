@@ -4,6 +4,7 @@ import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { RunContext } from "../../core/run-context.js";
 import type { GraphDeps } from "../../graph/deps.js";
+import { executionScopeOf } from "./carried-scope.js";
 import { takeCarriedRecords } from "./carried-records.js";
 import { compensationRecordsOf, type CompensationRecord } from "../compensation.js";
 import { canHoldEntries, isChildsEntry } from "./compensation/held-entries.js";
@@ -159,7 +160,7 @@ export async function failedChild(
   const raised = undone.thrown;
   await keptForParent(parent, failure, raised);
   // the failed visit's calls and step, carried by the child's own error (#395 S6), are the child's
-  const carried = takeCarriedRecords(error);
+  const carried = takeCarriedRecords(error, executionScopeOf(ended.identity.executionId));
   frame.services.recordChild?.(childRecordOf(ended, last, { ...failure, error: raised, carried }));
   // what the child masked stays revealable by the parent's side path (#120)
   if (last !== undefined) frame.services.keepPiiTokens?.(last.piiTokens);

@@ -4,16 +4,24 @@ import { waitOf } from "../../infrastructure/clock.js";
 import type { Milliseconds } from "../../units/index.js";
 import { ModelCallError, type CircuitBreaker } from "../circuit-breaker.js";
 import { ModelFailure } from "../model-failure.js";
+import { tellRetried } from "../transport/billed-answer.js";
 import { delayBefore, isRetried, longestWaitOf, type RetryPolicy } from "../retry-policy.js";
-import { attemptOnce, UnpreparedAttempt, type Attempt, type AttemptCarrier } from "./model-call.js";
+import {
+  attemptOnce,
+  callerSignalOf,
+  UnpreparedAttempt,
+  type Attempt,
+  type AttemptCarrier,
+} from "./model-call.js";
+import { abortErrorOf } from "./per-attempt.js";
 import type { ProviderGate } from "./provider-gate.js";
 
 /**
  * The one runner of a model call's attempts (#266, #385), shared by HTTP and transport providers:
  * each call is tried under the retry policy (only the listed failures, `Retry-After` honoured) as
- * one call — retries are not separate attempts and are not paid twice; each attempt waits for room
- * under the rate limit, the waits between them hold none; a 429 slows the whole provider down; the
- * breaker counts failed calls and, open, fails fast with `model.circuit-open` (its fallback is the
+ * one call — an attempt that was billed and is made again is told (`tellRetried`), so its spend is
+ * recorded too; each attempt waits for room under the rate limit, the waits between them hold none;
+ * a 429 slows the whole provider down; the breaker counts failed calls and, open, fails fast with `model.circuit-open` (its fallback is the
  * chat model's, `FallbackChatModel`).
  */
 
@@ -124,7 +132,26 @@ async function outcomeOf<T>(
     return endedWith(attempt);
   }
   if (attempt.kind === "answered") await carrier.drop(attempt.answer);
+  else tellRetried(attempt.error);
   return { wait };
+}
+
+/**
+ * The wait before the next attempt. A caller that leaves (its own signal, or `app.cancel`) ends it at once, however
+ * long a `Retry-After` it is: the call fails with what it was aborted with, and no attempt is made. Its last attempt
+ * was the provider's failure, so the breaker is told of it — once, as for any call that failed; a store that cannot
+ * take that does not hide the cancel.
+ */
+async function waitToRetry(
+  clock: Clock,
+  wait: number,
+  caller: AbortSignal,
+  breaker: CircuitBreaker | undefined,
+): Promise<void> {
+  await clock.sleep(waitOf(wait), caller);
+  if (!caller.aborted) return;
+  await breaker?.recordFailure().catch(() => undefined);
+  throw abortErrorOf(caller);
 }
 
 /** One call through its carrier: open breaker → `model.circuit-open`, else attempts until an end. */
@@ -160,6 +187,6 @@ export async function runModelCall<T>(
       });
     const outcome = await outcomeOf(attempt, tries, options, carrier);
     if (!("wait" in outcome)) return outcome.answer;
-    await clock.sleep(waitOf(outcome.wait));
+    await waitToRetry(clock, outcome.wait, callerSignalOf(caller), options.breaker);
   }
 }

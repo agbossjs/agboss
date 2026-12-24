@@ -3,11 +3,15 @@ import type { EraseSelection } from "../../app/erase-types.js";
 import { ACTORS, type Canary, type ErasureContractTarget } from "./erasure-data.js";
 import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
-import { erasureLateCases } from "./erasure-late-cases.js";
 import { erasureOwnerlessCases } from "./erasure-ownerless-cases.js";
-import { erasurePollCases } from "./erasure-poll-cases.js";
+import { erasureStoreCases } from "./erasure-schedule-cases.js";
+import { lateCase } from "./erasure-late-case.js";
+import { LATE_WRITERS } from "./erasure-late.js";
+import { LEASE_LATE_WRITERS } from "./erasure-late-leases.js";
+import { STREAM_LATE_WRITERS } from "./erasure-late-stream.js";
 import { plantAll } from "./erasure-plant.js";
 import { actorBearingOf, gapsOf, hitsOf, undeclaredIn } from "./erasure-sweep.js";
+import { sharedThreadCase } from "./erasure-shared-thread.js";
 import { erased, expectNone, expectSame, inWorld, treeCanaries, where } from "./erasure-world.js";
 
 /**
@@ -191,10 +195,17 @@ export const erasureCases = (
   undeclaredCase(target),
   ...SCOPES.map((scope) => scopeCase(target, scope)),
   ...SCOPES.slice(1).map((scope) => strictCase(target, scope)),
+  sharedThreadCase(target),
   actorCase(target),
   ...erasureOwnerlessCases(target),
-  ...erasurePollCases(target),
+  ...erasureStoreCases(target),
   ...(withFaults
-    ? [...erasureLateCases(target), ...erasureFaultCases(target), ...erasureAppCases(target)]
+    ? [
+        ...[...LATE_WRITERS, ...LEASE_LATE_WRITERS, ...STREAM_LATE_WRITERS].map((writer) =>
+          lateCase(target, writer),
+        ),
+        ...erasureFaultCases(target),
+        ...erasureAppCases(target),
+      ]
     : []),
 ];

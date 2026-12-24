@@ -1,4 +1,5 @@
 import { PiiError } from "../../core/error-families/limit-errors.js";
+import { keepingSpend } from "../../finops/report-to-frame.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { scrubbedFilesOfDto } from "../../a2a/files/a2a-file-scrub.js";
 import { dtoOf, maskedDtoValue } from "../../dto/redact.js";
@@ -15,7 +16,7 @@ import type { BoundedText } from "./tool-result-size.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { modelReadingMaskOf, withModelReading } from "../../pii/model-boundary.js";
 import type { AgentLoopDeps } from "./deps.js";
-import type { ToolTask } from "./state.js";
+import type { PreparedCallEnd, ToolTask } from "./state.js";
 
 /**
  * PII in the tool task (#120 AC9): the arguments the model gave were revealed when its move was
@@ -54,13 +55,17 @@ export async function screenedArguments(
   const blocked: PiiFinding[] = [];
   const usage: UsageRecord[] = [];
   let tokens: PiiTokenMap = {};
-  const masked = await mappedStringsAsync(args, async (text) => {
-    const search = await set.mask(text, { ...known, ...tokens }, DetectionMode.WithModel);
-    blocked.push(...search.masked.blocked);
-    usage.push(...search.usage);
-    tokens = { ...tokens, ...search.masked.tokens };
-    return search.masked.text;
-  });
+  const search = async (text: string): Promise<string> => {
+    const found = await set.mask(text, { ...known, ...tokens }, DetectionMode.WithModel);
+    blocked.push(...found.masked.blocked);
+    usage.push(...found.usage);
+    tokens = { ...tokens, ...found.masked.tokens };
+    return found.masked.text;
+  };
+  const masked = await keepingSpend(
+    () => usage,
+    () => mappedStringsAsync(args, search),
+  );
   return { masked: asRecord(masked), blocked, tokens, usage };
 }
 
@@ -80,6 +85,17 @@ export async function argumentsRefusalOf(
   return refused === undefined
     ? undefined
     : { content: refusedCall(refused.refusal), refusal: refused };
+}
+
+/** The first of the arguments' searches that a block rule refused, as the call's end. */
+export async function refusedBy(
+  set: PiiPolicySet | undefined,
+  screened: ScreenedArguments,
+): Promise<PreparedCallEnd | undefined> {
+  const refused = await argumentsRefusalOf(set, screened);
+  return refused === undefined
+    ? undefined
+    : { kind: "refused", content: refused.content, refusal: errorRecordOf(refused.refusal) };
 }
 
 /** A tool's result as the loop keeps it, its masked form and the tokens it made. */

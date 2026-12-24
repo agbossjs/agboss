@@ -187,7 +187,8 @@ export async function stopModeOf(
 
 /**
  * Why the tree ends: the request its keys hold, else its lease row's marks (a request that died
- * between its mark and its key). One nothing can read is a cancel, as every request was before stop.
+ * between its mark and its key); with neither, a cancel (a run no recovery continues). A store error
+ * is thrown: a stop nobody could read must never undo what the operator only stopped (#1152).
  */
 export async function interruptCauseOf(
   parts: { readonly trees: ExecutionTreeRepository; readonly leases: ExecutionLeases },
@@ -195,8 +196,8 @@ export async function interruptCauseOf(
   threadId: string,
 ): Promise<ExecutionCancelledError> {
   const request =
-    (await interruptOf(parts.trees, tree, parts.leases)) ??
-    (await markedInterruptOf(parts.leases, tree));
+    (await keyedInterruptOf(parts.trees, tree, parts.leases)) ??
+    (await markedInterruptStrictOf(parts.leases, tree));
   return request === undefined ? cancelledErrorOf(threadId) : interruptErrorOf(request, threadId);
 }
 

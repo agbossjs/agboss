@@ -131,6 +131,7 @@ export interface CompensationParts {
    * The cancel or stop the tree's durable marks hold, as the error its execution ends with (#1341b),
    * set by the pass's holder; `undefined` when none. A run that reached its finish asks it before it
    * records `answered`: a finish never lands over a durable stop or cancel mark.
+   * Rejects when the marks cannot be read.
    */
   readonly interrupted?: (() => Promise<Error | undefined>) | undefined;
 }

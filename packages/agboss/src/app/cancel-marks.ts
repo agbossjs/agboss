@@ -22,10 +22,16 @@ export async function isCancelMarked(
 }
 
 /** Whether the mark is on the lease row, a store error rethrown: a lease take never reads it as none (#1238). */
-export const isCancelMarkedAtTake = async (
+const isCancelMarkedAtTake = async (
   leases: ExecutionLeases,
   tree: ExecutionTree,
 ): Promise<boolean> => (await markedInterruptStrictOf(leases, tree)) !== undefined;
+
+/** Whether a queued root is cancelled or stopped, `undefined` when it cannot be read (#1609): unknown is no proof of none. */
+export const knownCancelMark = (
+  leases: ExecutionLeases,
+  tree: ExecutionTree,
+): Promise<boolean | undefined> => isCancelMarkedAtTake(leases, tree).catch(() => undefined);
 
 /** The statuses of a root whose tree is still alive: moving, or resting at its pause. */
 const ALIVE: readonly string[] = [ExecutionRecordStatus.Running, ExecutionRecordStatus.Paused];

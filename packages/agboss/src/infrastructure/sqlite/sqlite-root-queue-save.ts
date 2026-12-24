@@ -1,12 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { EnqueueRootOutcome } from "../root-queue-results.js";
+import { slotTakenBy, type EnqueueRootOutcome } from "../root-queue-results.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
 import { INSERT_SQL, rootOf, valuesOf } from "./sqlite-root-queue-rows.js";
 
 /** Saving a root into `root_execution_queue` (#1614): the erasure, replay and business-key checks and the insert, run in one transaction. */
 
 /** Whether the root's tree was erased: its fence row says so; nothing of it is written then. */
-const isErased = (
+export const isErased = (
   database: DatabaseSync,
   root: Pick<QueuedRootExecution, "tenantId" | "executionId">,
 ): boolean =>
@@ -72,6 +72,20 @@ function keyedOutcome(
   return undefined;
 }
 
+/** What the row that holds the root's schedule slot (#1615) says, `undefined` when none does. */
+function slotOutcome(
+  database: DatabaseSync,
+  root: QueuedRootExecution,
+): EnqueueRootOutcome | undefined {
+  if (root.scheduleSlotKey === undefined) return undefined;
+  const row = database
+    .prepare("SELECT * FROM root_execution_queue WHERE schedule_slot_key = ?")
+    .get(root.scheduleSlotKey);
+  if (row === undefined) return undefined;
+  const stored = rootOf(row);
+  return slotTakenBy(stored, stored.erased === true || isErased(database, stored), root);
+}
+
 /** Saves `root` as `Queued` unless its tree was erased or it is a replay; run inside a transaction. */
 export function savedRoot(
   database: DatabaseSync,
@@ -86,6 +100,8 @@ export function savedRoot(
   }
   const outcome = keyedOutcome(database, root, now);
   if (outcome !== undefined) return outcome;
+  const taken = slotOutcome(database, root);
+  if (taken !== undefined) return taken;
   database.prepare(INSERT_SQL).run(...valuesOf(root));
   return {
     kind: "enqueued",

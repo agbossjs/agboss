@@ -2,6 +2,7 @@ import { DAY2_CODES } from "./cli-codes-day2.js";
 import { EVOLVE_CODES } from "./cli-codes-evolve.js";
 import { HOLDOUT_CODES } from "./cli-codes-holdout.js";
 import { RUN_CODES } from "./cli-codes-run.js";
+import { DEPLOY_CODES } from "./cli-codes-deploy.js";
 import { OTHER_AND_OBSERVABILITY_CODES } from "./cli-codes-observability.js";
 import { OPERATOR_CODES } from "./cli-codes-operator.js";
 import { GATE_EVAL_CODES } from "./cli-codes-gate-eval.js";
@@ -199,6 +200,7 @@ export const CLI_CODES: readonly CliCode[] = [
   ...TRIAGE_CODES,
   ...HOLDOUT_CODES,
   ...OTHER_AND_OBSERVABILITY_CODES,
+  ...DEPLOY_CODES,
   ...OPERATOR_CODES,
   ...RUN_CODES,
   ...GATE_EVAL_CODES,

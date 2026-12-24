@@ -18,6 +18,7 @@ import {
 import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/sqlite-actors.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
+import { SCHEDULES_SCHEMA } from "./sqlite-schedule-schema.js";
 import {
   AUDIT_EVENTS_SCHEMA,
   CHILD_QUEUE_SCHEMA,
@@ -63,6 +64,8 @@ const BASELINE_DDL: readonly string[] = [
   EXECUTION_TREE_SCHEMA,
   // #1613: under the stamp of #1614 and stop-required with it: 0.1.3 would leave these rows behind an erasure (ADR-0044)
   EXECUTION_STREAM_SCHEMA,
+  // #1615: under the same stamp: no released build knows these tables
+  SCHEDULES_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
@@ -135,6 +138,8 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
+  "agboss_schedule_fires",
+  "agboss_schedules",
   "agboss_tree_fences",
   "checkpoint_writes",
   "checkpoints",

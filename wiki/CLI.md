@@ -517,7 +517,8 @@ without one `@Application`, an assembly problem: `agboss check`) · 4 conflict (
 file) · 5 quality (`agboss eval run`: a case regressed against its baseline, `eval.regressed`, #396) ·
 6 compatibility (`agboss check --against`) · 7 project gate (`agboss gate check` and `gate run`, a warning
 the policy promoted, an invalid `gates.yaml`; `eval run --save-baseline` when the baseline would not match
-the protected surfaces, #864) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
+the protected surfaces, #864) · 10 unverified (`agboss deploy check`, `agboss check --deployment`: no rule is broken, but the
+manifests leave open something a rule needs — not a pass, #1617) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
 that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; a judge that changed since the baseline was measured: `eval.judge-changed`, #871, at $0 before the Judge Gate and any agent call; fixtures nobody approved are
 `judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer) · 9 outcome unknown (`remote.outcome-unknown`: a change sent with `--remote`
@@ -797,6 +798,29 @@ The builders are pure: `buildOtelCollectorConfig`, `buildPrometheusRules` and `b
 `ObservabilityArtifactInputs` and return the text (`@agboss/cli`'s `observability/` modules), so `agboss deploy helm`
 (#1627) reuses them for a `PrometheusRule` and a Grafana `ConfigMap`.
 
+## deploy (#1617)
+
+`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
+writes the manifests of the application (no key, no store): one per workload and, unless the database is SQLite, the migration Job
+(`agboss db migrate --online-only`) and `ROLLOUT.md`, the commands that run it to its end before the workloads are applied, and what to do when it fails. Without `--output` they are printed. A manifest that would break a rule is not written (exit 3) — SQLite on
+Cloud Run or ECS among them, which keep no file; on Kubernetes SQLite gets a `PersistentVolumeClaim`. A file that exists and differs is kept unless
+`--force` (exit 4, `[deploy.output-exists]`). On Cloud Run a drain and a `shutdownTimeout` over 8 s together are a warning. `--drain-timeout` is the
+`drainTimeout` the host gives `serveAppHttp`, when it is not the default (10 s): the source is assembled, not run, so the command cannot see it; without it `generate` and `check` say which drain they counted with (`drainTimeout` in `--json`).
+
+`agboss deploy check <path> [--workload <list>] [--max-db-connections <n>] [--drain-timeout <seconds>] [--profile <list>] [--application <path>]` — and `agboss check --deployment <path>` —
+proves the manifests of a file or folder against the application, offline. Exit 3: `[deploy.grace-period-too-short]`,
+`[deploy.fargate-grace-above-platform-cap]`, `[deploy.cloud-run-grace-exceeded]`, `[deploy.liveness-shorter-than-takeover]`,
+`[deploy.probe-path-mismatch]`, `[deploy.probe-missing]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.sqlite-without-volume]`, `[deploy.sqlite-path-relative]`,
+`[deploy.sqlite-rolling-update]`, `[deploy.request-billing-on-worker]`, `[deploy.scale-to-zero-without-app-flag]`, `[deploy.scale-to-zero-missing-store-trigger]`,
+`[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. Exit 0 is only for
+manifests it understood: when no rule is broken and something a rule needs is left open the verdict is `unverified`, **exit 10** — `[deploy.role-not-verified]`,
+`[deploy.replicas-not-verified]`, `[deploy.grace-not-verified]`, `[deploy.pre-stop-not-timed]`, `[deploy.sqlite-path-unknown]`, `[deploy.probe-not-checked]`,
+`[deploy.wake-query-not-verified]`, `[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]`, `[deploy.workload-not-recognised]`, `[deploy.workload-left-out]`, `[deploy.workload-repeated]`, `[deploy.scale-target-not-verified]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
+`agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, `[deploy.keda-threshold-mismatch]`, `[deploy.workload-left-out]` of a `CronJob` or of what is said to be another's, `[deploy.kind-not-known]`, `[deploy.resource-not-given]`, a worker's missing probe) keeps exit 0;
+a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules are held to the application's workloads (an `agboss.dev/` label, a role of ours in `--role`, `--workload`, their image), not to others in the folder;
+they and what they protect are in
+[Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617). `agboss deploy helm` (#1627) joins the group.
+
 ## Watch mode and Studio (#268)
 
 ```bash
@@ -934,7 +958,7 @@ model calls over every attempt of its provider's `retryPolicy` and its `fallback
 timeout, and what the figures leave out is said once under the starts: queue, slot, 429 and claim waits
 have no declared bound, and the model calls of judges, guardrails, compaction and PII detection are not
 added yet. A start with undoable actions has a third row, `rollback seconds`: the sum of the undo
-actions' timeouts along its longest path, which `compensationTimeout` has to cover:
+actions' timeouts along its longest path. `compensationTimeout` bounds each undo of a run, not this sum:
 
 ```
 flow-patterns-application 1.0.0, profiles base+prod

@@ -5,10 +5,12 @@ issue: 1618
 
 **Zero-SDK Azure OpenAI drivers** (#1618): `AzureOpenAIDriver` — Chat Completions and SSE over the provider's
 connection with no `openai` or `@azure/*` SDK, authenticated by `AzureAuth.apiKey(...)` or `AzureAuth.entraId()` (a
-bearer renewed single-flight, and a request refused with `401` retried once on a fresh token). Three addressing modes:
+bearer renewed single-flight, and a request refused with `401` retried once on a fresh token — a 401 so renewed is not
+counted by the breaker; a driver header that differs from the auth header only in case is replaced by it). Three addressing modes:
 `deployments` (the default, with a `deployments` map from a canonical model name such as `"o4-mini"` to the
-resource's deployment name, so capability checks stay by the canonical name), `v1` and `foundry`. Reasoning models
-take `max_completion_tokens` and `reasoning_effort` and refuse `temperature` at start; Azure's prompt-filter chunk is
+resource's deployment name), `v1` and `foundry`. No table of model families refuses a model or a setting at start:
+Azure says what a model takes, its refusal an `AzureError` of status 400. A reasoning effort is sent to any model as
+`reasoning_effort` with `max_completion_tokens` and no `temperature`; Azure's prompt-filter chunk is
 skipped, `content_filter` is the finish reason it means, and cached input tokens are counted exactly.
 `AzureOpenAIEmbeddingsDriver` embeds in the same three modes. Tokens come over the connection's raw transport
 (never the model's retries or breaker); the endpoint must be `https:` (or `http:` to this machine) and no redirect

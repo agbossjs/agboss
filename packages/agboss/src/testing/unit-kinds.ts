@@ -1,7 +1,7 @@
 import { ComponentKind } from "../flow/runtime/records.js";
 
 /**
- * How each of the 41 component kinds is tested atomically (#996, #1453 decisions 32 and 43): the
+ * How each component kind is tested atomically (#996, #1453 decisions 32 and 43): the
  * one place that says which runner a kind has. A kind with no runner and no reason is a kind nobody
  * can test at `$0`, so a new `ComponentKind` that is not classified here fails
  * `tests/testing/unit-kinds.test.ts`.
@@ -58,6 +58,7 @@ export const ATOMIC_TEST_OF: Readonly<Record<ComponentKind, AtomicTest>> = {
   [ComponentKind.ControlPlaneAuthenticator]: AtomicTest.Unit,
   [ComponentKind.Observer]: AtomicTest.Service,
   [ComponentKind.HealthCheck]: AtomicTest.Unit,
+  [ComponentKind.Schedule]: AtomicTest.Unit,
   [ComponentKind.McpServer]: AtomicTest.Application,
   [ComponentKind.McpEndpoint]: AtomicTest.Application,
   [ComponentKind.A2AAgent]: AtomicTest.Service,

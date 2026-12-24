@@ -1,5 +1,6 @@
 import { undrained } from "../flow/runtime/drained.js";
-import { isPaidError } from "../core/error-families/paid.js";
+import { executionScopeOf } from "../flow/runtime/carried-scope.js";
+import { unrecordedSpendOf } from "../flow/runtime/carried-spend.js";
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { type Usd } from "../units/index.js";
 import { ExecutionCancelledError } from "../core/errors.js";
@@ -134,21 +135,18 @@ async function* statesOnly(
   }
 }
 
-/** Spend a failure carries that the run's state does not hold yet. */
-const unrecordedSpendOf = (error: unknown): readonly UsageRecord[] =>
-  isPaidError(error) ? error.usage : [];
-
-/** Drains the graph stream; a paid failure (agent, guard, router, an agent's limit) still records its spend. */
+/** Drains the graph stream; a failure still records the spend it carries. */
 export function drainRun(
   states: AsyncIterable<ExecutionStateType>,
   record: (records: readonly UsageRecord[]) => Promise<void>,
   // Stryker disable next-line ArrayDeclaration: a default of one string reads as the key of a record with no field at all, which no usage record is
   alreadyRecorded: readonly UsageRecord[] = [],
+  executionId = "",
 ): Promise<ExecutionStateType> {
   return drainRecordingUsage(statesOnly(states), record, alreadyRecorded).catch(
     async (error: unknown) => {
       // also awaits the spend tallied before the failure: in the ledger before the failure is
-      await record(unrecordedSpendOf(error));
+      await record(unrecordedSpendOf(undrained(error), executionScopeOf(executionId)));
       throw error;
     },
   );

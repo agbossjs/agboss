@@ -4,11 +4,10 @@ import {
   throwIfCancelled,
   type NodeRunContext,
 } from "../../core/run-context.js";
-import { errorRecordOf } from "../../core/error-record.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
+import { keepingSpend } from "../../finops/report-to-frame.js";
 import { type UsageRecord } from "../../finops/usage.js";
 import { inToolCallFrame } from "../../flow/context/frame.js";
-import type { PiiPolicySet } from "../../pii/policy-set.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { AnyTool } from "../../tools/index.js";
 import type { AsyncNode } from "../types.js";
@@ -28,7 +27,7 @@ import {
 } from "./state.js";
 import { loopPoliciesOf } from "./model-pii.js";
 import { beforeCall, interceptorsOf } from "./tool-interception.js";
-import { argumentsRefusalOf, screenedArguments, type ScreenedArguments } from "./tool-pii.js";
+import { refusedBy, screenedArguments, type ScreenedArguments } from "./tool-pii.js";
 import { keepStopCause } from "./tool-stops.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
@@ -62,9 +61,14 @@ export function makePrepareNode(
         ended[call.callId] = unknownToolPrepared(call);
         continue;
       }
-      throwIfCancelled(runCtx.run);
       const known = { ...state.piiTokens, ...tokens };
-      const prepared = await preparedCallOf({ state, deps, config, runCtx }, { call, tool, known });
+      const prepared = await keepingSpend(
+        () => usage,
+        async () => {
+          throwIfCancelled(runCtx.run);
+          return preparedCallOf({ state, deps, config, runCtx }, { call, tool, known });
+        },
+      );
       // a declared loop policy (#1525): before any approval, on the arguments the hooks settled
       const guarded = deps.agent.loopPolicy?.identicalCalls !== undefined;
       const spin = guarded ? await lazyLoad(import("./loop-policy.js")) : undefined;
@@ -119,17 +123,6 @@ function argumentsOf(
   return override === undefined
     ? { args: call.args, from: PreparedFrom.Model }
     : { args: { ...override }, from: PreparedFrom.Approver };
-}
-
-/** The first of the arguments' searches that a block rule refused, as the call's end. */
-async function refusedBy(
-  set: PiiPolicySet | undefined,
-  screened: ScreenedArguments,
-): Promise<PreparedCallEnd | undefined> {
-  const refused = await argumentsRefusalOf(set, screened);
-  return refused === undefined
-    ? undefined
-    : { kind: "refused", content: refused.content, refusal: errorRecordOf(refused.refusal) };
 }
 
 /** The call's end that needs no hook, or what the hooks are given: its arguments checked and searched. */
@@ -189,12 +182,15 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
     return withRemote(own.end(end, { usage: spent, tokens: searched.tokens }), remote);
   // what an `allow({ input })` gave is searched again: it is what an approver sees and the tool gets
   const input = end.input as Record<string, unknown>;
-  const final =
+  const again = async () => {
+    const set = loopPoliciesOf(state, deps);
+    const final = await screenedArguments(set, input, target.known);
+    return { final, refusedFinal: await refusedBy(set, final) };
+  };
+  const { final, refusedFinal } =
     input === checked
-      ? screened
-      : await screenedArguments(loopPoliciesOf(site.state, deps), input, target.known);
-  const refusedFinal =
-    input === checked ? undefined : await refusedBy(loopPoliciesOf(state, deps), final);
+      ? { final: screened, refusedFinal: undefined }
+      : await keepingSpend(() => spent, again);
   const guides = end.guides.length === 0 ? {} : { guides: end.guides };
   const ready: PreparedCallEnd = refusedFinal ?? { kind: "ready", shown: final.masked, ...guides };
   const usage = input === checked ? spent : [...spent, ...final.usage];

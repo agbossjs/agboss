@@ -21,11 +21,12 @@ import type { ProfileSelection } from "../../src/index.js";
 
 /** #1324: the public signatures of `@agboss/core/describe` take classes, never an assembled application. */
 describe("#1324: @agboss/core/describe", () => {
-  it("the options are the profile, the process environment and the source label", () => {
+  it("the options are the profile, the process environment, the source label and the instant", () => {
     expectTypeOf<DescribeApplicationOptions>().toEqualTypeOf<{
       readonly profile?: ProfileSelection;
       readonly processEnv?: NodeJS.ProcessEnv;
       readonly source?: string;
+      readonly now?: Date;
     }>();
   });
 
