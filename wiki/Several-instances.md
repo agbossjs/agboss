@@ -2036,6 +2036,11 @@ class Orders {}
   that was idle comes back at `V`: it has no credit to burst with, and one that had the queue to itself owes nothing for it. A claim that is put
   back — another worker holds the lease — gives its charge back. New tenants that keep arriving starve none that waits, except under
   `TenantLeastInFlight`, where a tenant with a run at work comes after every tenant with none.
+- **How long a tenant can wait.** Under `TenantRoundRobin` and `TenantWeighted` a waiting tenant with room under its cap is served within
+  `N + 1` rounds and two claims: `N` the tenants whose rows were already older when it began to wait, a round as many claims as tenants wait
+  (by weight: the sum of their weights divided by its own). Tenants that come later are not in `N`. From 128 waiting tenants on the SQLite
+  queues do not count them at each claim: after very many left together one can wait longer than that, once, by one claim for each 64 of them, 157
+  after 10 000 ([ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)).
 - **Roots and children have turns of their own.** What a tenant's children were served changes nothing about its roots' turn, so a tenant with
   both waiting has a share of each; `maxConcurrentPerTenant` bounds the two together.
 - **One atomic step.** The store orders, filters and charges in the same atomic claim as the build's gate ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)):

@@ -250,6 +250,12 @@ export const WRONG_SHARES = {
     ),
   ),
   "counts every depth in W": summing((claim, _level, all) => sumOf(claim, all)),
+  "counts the tenants of both queues in W": summing((claim, level) =>
+    sumOf(claim, [
+      ...level,
+      ...queuedIn({ rows: claim.rows, queue: claim.queue === "root" ? "child" : "root" }),
+    ]),
+  ),
   "counts rows in W, not tenants": summing(({ fairness }, level) =>
     level.reduce((sum, { tenantWeight }) => sum + shareOf(fairness.strategy, tenantWeight), 0),
   ),
