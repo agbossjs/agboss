@@ -66,6 +66,19 @@ describe("#1617 AC2: agboss deploy generate", () => {
     }
   }, 120_000);
 
+  it("--with-api adds the api workload to a split topology, and is refused beside a unified one", async () => {
+    const dir = dirOf();
+    const argv = ["generate", "--target", "kubernetes", "--output", dir, "--with-api"];
+    const unified = await shared(...argv);
+    expect([unified.code, unified.body.error?.code]).toEqual([2, "usage.option-value"]);
+    expect(readdirSync(dir)).toEqual([]);
+
+    const made = await shared(...argv, "--topology", "split");
+    expect(made.code).toBe(0);
+    expect(made.body.result?.files).toContain("api-deployment.yaml");
+    expect((await shared("check", dir)).code).toBe(0);
+  }, 60_000);
+
   it("--drain-timeout is part of the grace that is written and of the one that is asked for", async () => {
     const dir = dirOf();
     await shared("generate", "--target", "kubernetes", "--output", dir, "--drain-timeout", "3");

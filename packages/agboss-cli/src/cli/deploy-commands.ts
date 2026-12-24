@@ -23,7 +23,7 @@ export const DEPLOY_COMMAND: CommandSpec = {
       category: "Runtime & Operations",
       summary: "write the manifests of the application for --target, the same bytes on every run",
       usage:
-        "agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--output <dir>] [--force] [--profile <list>] [--application <path>] [--json]",
+        "agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--output <dir>] [--force] [--profile <list>] [--application <path>] [--json]",
       options: [
         text("target", "<platform>", "kubernetes, cloud-run or ecs", {
           required: true,
@@ -34,6 +34,10 @@ export const DEPLOY_COMMAND: CommandSpec = {
           "<topology>",
           "unified: one workload that runs every duty (default); split: an ingress that takes work in and a worker that runs it",
           { choices: ["unified", "split"], default: "unified" },
+        ),
+        flag(
+          "with-api",
+          "with --topology split: also an api workload, for callers that wait for the answer (execute, resume)",
         ),
         text("min-replicas", "<n>", "replicas at rest (default 1)"),
         text("max-replicas", "<n>", "replicas at the most (default 4; 1 for SQLite)"),

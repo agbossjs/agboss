@@ -49,6 +49,19 @@ describe("#1617: agboss deploy generate", () => {
     expect(read.units.map(({ role }) => role)).toEqual(["ingress", "worker", "migrate"]);
   });
 
+  it.each(TARGETS)(
+    "%s: --with-api adds a workload of the api role that passes the rules",
+    (target) => {
+      const request = { ...REQUEST, target, withApi: true };
+      const { out, read } = generated(QUICK, request);
+      expect(read.units.map(({ role }) => role)).toEqual(["ingress", "api", "worker", "migrate"]);
+      expect(read.units[1]).toMatchObject({ name: "orders-app-api", minReplicas: 1 });
+      expect(read.problems).toEqual([]);
+      expect(checkDeployment(read.units, QUICK)).toEqual([]);
+      expect(out.files.at(-1)?.content).toContain(out.files[1]?.path);
+    },
+  );
+
   it("writes one workload that runs every duty for a unified topology", () => {
     const { out, read } = generated(FACTS, { ...REQUEST, topology: "unified" });
     expect(out.files.map(({ path }) => path)).toEqual([
