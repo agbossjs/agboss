@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { SealingOutboundCallsRepository } from "../../src/app/sealed-outbound-calls.js";
+import { targetOf } from "../../src/app/store-call-bound.js";
 import { InMemoryOutboundCallRepository } from "../../src/index.js";
+import { isErasable, type ErasureTarget } from "../../src/infrastructure/execution-erasure.js";
 import type { SealKeys } from "../../src/app/sealed-checkpointer.js";
 import {
   outboundCallContract,
@@ -17,7 +19,12 @@ const sealing =
   (stores: StoreFactory<OutboundCallTarget>, keys: SealKeys | undefined) =>
   (seam: Parameters<typeof stores>[0]): OutboundCallTarget => {
     const { calls, leases } = stores(seam);
-    return { calls: new SealingOutboundCallsRepository(calls, keys), leases };
+    const sealed = new SealingOutboundCallsRepository(calls, keys);
+    // an erasure goes to the store behind the sealing one, found as the application finds it
+    const store = targetOf(sealed);
+    if (!isErasable(store)) throw new Error("the sealing store hides the eraseData of its store");
+    const eraseData = (target: ErasureTarget) => store.eraseData(target);
+    return { calls: Object.assign(sealed, { eraseData }), leases };
   };
 
 describe.each([
