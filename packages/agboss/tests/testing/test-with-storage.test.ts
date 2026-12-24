@@ -318,7 +318,6 @@ describe("only: what a workflow that is left out lists", () => {
     abstract class OrdersPort {
       abstract count(): number;
     }
-    @Injectable()
     abstract class BaseOrders {
       abstract count(): number;
     }
