@@ -15,6 +15,7 @@ export default defineConfig({
       "tests/rag/fusion.test.ts",
       "tests/rag/hybrid-*.test.ts",
       "tests/rag/composite-hybrid.test.ts",
+      "tests/rag/search-identity.test.ts",
     ],
   },
 });

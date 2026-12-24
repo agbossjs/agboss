@@ -1,7 +1,9 @@
 import { ResumeReason } from "../core/observability.js";
 import { recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
-import { recoveryTakeOf } from "./recovery-take.js";
+import { recoveryTakeOf, warnedOfRecovery } from "./recovery-take.js";
 import type {
+  AdmitUnderLease,
+  ExpiryTaking,
   PlannedPass,
   TreeCall,
   TreeMoveParts,
@@ -26,6 +28,7 @@ import { withTreeOrigin } from "./tree-origin.js";
 import type { ExecutionOutput } from "./types.js";
 import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
 import { unpausedMove } from "./unpause-move.js";
+import { orReleased, releasedWith } from "./lease-guard.js";
 import { drainTree } from "./tree-drain.js";
 import { heldAtPlan } from "./framework-hold.js";
 import { keepRunningHeader } from "./execution-history.js";
@@ -93,21 +96,20 @@ class TreeMover implements TreeMoves {
       // its pass stopped (a cancel request, gone with the tree's keys), the pause left `Resolved`
       // and the paused run of the rest before still stored — no pass moves an ended tree
       await refusedIfFailed(this.parts, state, { lease, pauseId: pause.pauseId });
-      const call = await callWithLostPasses(this.parts, state, given);
+      const call = await orReleased(lease, () => callWithLostPasses(this.parts, state, given));
       let held: ExecutionOutput | undefined;
       const next = await takenPassOf(this.parts, state, call).catch(async (error: unknown) => {
         // a checkpoint no key opens (#1401) holds the tree (#1458); anything else releases and rejects
         held = await heldAtPlan(this.parts, state, lease, error);
         if (held !== undefined) return undefined;
-        await lease.release();
-        throw error;
+        return releasedWith(lease, error);
       });
       if (held !== undefined) return held;
       if (next === undefined) {
         await lease.release();
         return await currentOutputOf(deps, paused, state);
       }
-      await this.announce(next.reason, next.planned.resume, state);
+      await orReleased(lease, () => this.announce(next.reason, next.planned.resume, state));
       return await this.drained(state, call, lease, next.planned);
     } finally {
       leaving();
@@ -117,6 +119,7 @@ class TreeMover implements TreeMoves {
   async recovered(
     interrupted: InterruptedRun,
     call: TreeCall,
+    admit?: AdmitUnderLease,
   ): Promise<ExecutionOutput | undefined> {
     if (this.#isBusy(interrupted)) return undefined;
     const { runId, threadId, tenantId, startedVersion } = interrupted;
@@ -125,6 +128,10 @@ class TreeMover implements TreeMoves {
     const lease = await this.parts.leases.tryHold(treeOf(state), take);
     if (lease === undefined) return undefined;
     if ((await this.endedAtTake(state, lease)) !== undefined) return undefined;
+    await admit?.().catch(async (error: unknown) => {
+      await lease.release();
+      throw error;
+    });
     let held: ExecutionOutput | undefined;
     const recovery = await recoveryPassOf(this.parts, interrupted, call, {
       reason: LeaseTakeoverReason.Recovered,
@@ -132,18 +139,15 @@ class TreeMover implements TreeMoves {
     }).catch(async (error: unknown) => {
       held = await heldAtPlan(this.parts, state, lease, error);
       if (held !== undefined) return undefined;
-      await lease.release();
-      throw error;
+      return releasedWith(lease, error);
     });
     if (held !== undefined) return held;
     if (recovery === undefined) {
       await lease.release();
       return undefined;
     }
-    const text = `execution ${state.runId} is recovered: it continues from its last checkpoint`;
-    const subject = { executionId: state.runId, tenantId: state.tenantId };
-    this.parts.deps.log.warn("execution.recovered", text, subject);
-    await this.announce(ResumeReason.Recovered, recovery.resume, state);
+    warnedOfRecovery(this.parts.deps, state, recovery, taken.at);
+    await orReleased(lease, () => this.announce(ResumeReason.Recovered, recovery.resume, state));
     return this.drained(state, call, lease, recovery);
   }
 
@@ -189,7 +193,7 @@ class TreeMover implements TreeMoves {
     return (await takeover()).endUnwindingIfFree(this.parts, interrupted);
   }
 
-  async expired(interrupted: InterruptedRun, call: TreeCall, onTaken?: () => void): Promise<void> {
+  async expired(interrupted: InterruptedRun, call: TreeCall, taking?: ExpiryTaking): Promise<void> {
     if (this.#isBusy(interrupted)) return;
     const hooks = {
       endedAtTake: (state: TreeState, lease: HeldExecutionLease) => this.endedAtTake(state, lease),
@@ -198,7 +202,7 @@ class TreeMover implements TreeMoves {
       drained: (state: TreeState, held: HeldExecutionLease, planned: PlannedPass) =>
         this.drained(state, call, held, planned),
     };
-    await expiredMove(this.parts, hooks, interrupted, call, onTaken);
+    await expiredMove(this.parts, hooks, interrupted, call, taking);
   }
 
   /**

@@ -277,6 +277,8 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "turns/status-log.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/summaries.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/threads.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/write-transaction.ts":
+    "one write transaction for the turns store's own file (see turns/sqlite-store)",
   "turns/writes.ts": "the turns store's own file (see turns/sqlite-store)",
 };
 

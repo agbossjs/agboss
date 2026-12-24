@@ -11,7 +11,7 @@ import { rootFactsOf, type ExecutionFacts, type Frame } from "../../context/fram
 import type { WorkflowIdentity } from "../step-frame.js";
 import { joinKeysOf } from "../workflow-keys.js";
 import { entriesInCheckpoint } from "./checkpoint-entries.js";
-import { heldUndoSiteOf, isChildsEntry } from "./held-entries.js";
+import { heldUndoSiteOf, isChildsEntry, takenFromChild } from "./held-entries.js";
 import type { UndoSite } from "./undo.js";
 import { unwound, type UnwindSite } from "./unwind.js";
 import {
@@ -85,12 +85,25 @@ function factsOf(site: ChildUnwindSite): ExecutionFacts {
   });
 }
 
-/** The child's entries as its checkpoint holds them (none without a checkpointer). */
+/** The node a namespace's last segment names: the one its execution runs under. */
+const nodeOf = (namespace: string): string =>
+  namespace.slice(namespace.lastIndexOf("|") + 1).replace(/:.*$/, "");
+
+/**
+ * The child's entries as its checkpoint holds them (none without a checkpointer): its own state's, and what
+ * a finished child of it moved up (#1281b) — taken as the child's step takes it, so its undo runs in that
+ * child's workflow whether or not the step had saved it.
+ */
 async function checkpointed(site: ChildUnwindSite, root: string) {
   // Stryker disable next-line ArrayDeclaration: a stray string is no entry of the child's: its filter drops it
   if (site.checkpointer === undefined) return [];
   const found = await entriesInCheckpoint(site.checkpointer, site.config, root);
-  return found.flatMap((each) => each.entries);
+  const { executionId } = site;
+  return found.flatMap((each) =>
+    each.executionId === executionId
+      ? each.entries
+      : takenFromChild(each.entries, executionId, nodeOf(each.namespace)),
+  );
 }
 
 /** What of the child's run its undo's reading knows: its last state, else nothing (#1713). */

@@ -25,6 +25,40 @@ Read the JSON result before taking any action:
 
 ## Stage 0 — Day-0 Headless Scaffolding & 3-Layer `$0` Verification
 
+### Step 0.5 — Day-0 Architecture & Retention Quiz (before `agboss create`)
+
+Interactive session with a person: do this before step 1, by `.agents/skills/agboss/references/00-quiz-protocol.md`
+(context first, one question at a time, the person's language, known facts never re-asked). Run it
+headless only when every answer is already in the prompt or the repository. Open the gates the
+request leaves unanswered:
+
+- **G1 cadence and payload** — ticks, feeds, batches or arrays over 4 KB: `Compression.zstd()`,
+  `Compression.gzip()`, `Compression.brotli()`, `Compression.deflate()`, your own `PayloadCompressor`
+  or none, and `{ observability: "summary" }` on a large array field.
+- **G2 retention** — an explicit `runTtl`, `historyTtl`, `@Memory({ ttl, maxKeptTurns })`; never
+  `Ttl.Forever` or `Ttl.None` by default.
+- **G3 personal data against domain data** — `@PiiPolicy` for people, never for prices or volumes a
+  later node reads.
+- **G4 bounds** — `@Budget` per execution, tenant and day, `loopPolicy`, `holdPolicy` and who is told.
+- **G5 topology** — only for a cloud target: `ExecutionRole` split.
+
+A conversational app (a support desk) usually opens G2 and G3 only; a high-frequency harness (candles,
+telemetry) opens G1 to G4 and G5 for the cloud. A question for a conversational app:
+
+```question
+Situation: your support desk answers customers on a chat and keeps each conversation so an agent can read the thread later.
+Why it matters: with no limit the chats pile up for ever, and customers' messages stay stored long after anyone needs them.
+Words: history is the record of a finished conversation that an operator can open; its time-to-live (`historyTtl`) is how long it stays.
+Sets off: I will write `historyTtl` in the desk workflow; a longer or shorter value later affects only new conversations.
+Question: how long should a finished conversation stay readable?
+Options:
+1. Ninety days (Recommended) — 👍 covers a refund dispute window · 👎 three months of customer text is stored
+2. Thirty days — 👍 less personal data kept · 👎 an older complaint cannot be checked
+3. Keep forever — 👍 nothing is lost · 👎 grows without limit and keeps personal data indefinitely
+```
+
+After the answers, pass them as the exact values of step 1 and the decorators it generates.
+
 ### 1. Headless project creation and component generation
 
 Never run interactive `agboss create` without `--yes` in an agent subshell:

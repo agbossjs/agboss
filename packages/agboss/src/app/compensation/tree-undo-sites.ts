@@ -6,6 +6,11 @@ import {
   contextsOutsideExecution,
   tenantOfExecution,
 } from "../../flow/context/runtime-contexts.js";
+import type { ChildIdentityRecord } from "../../flow/runtime/child-records.js";
+import {
+  launchingNodeOf,
+  launchingStepOf,
+} from "../../flow/runtime/compensation/launching-step.js";
 import type { UndoSite } from "../../flow/runtime/compensation/undo.js";
 import { joinKeysOf, workflowIdentityOf } from "../../flow/runtime/workflow-keys.js";
 import type { GraphDeps } from "../../graph/deps.js";
@@ -19,8 +24,8 @@ import type { ActionRun } from "../../pii/action-reading.js";
  * Where each entry of a tree undoes when the tree ends without a finish (#340 PR 3): its
  * execution's frame — the root's from its checkpoint (its contexts) and the thread's owner, a
  * descendant's (a child not running in this process: paused, or before a crash) its own id and
- * workflow, found by its checkpoint namespace, without a parent (as a withdrawal's frame, #337) —
- * and its workflow's graph and container.
+ * workflow, found by its checkpoint namespace, under its parents up to the root (#1860) — and its
+ * workflow's graph and container.
  */
 
 /** A tree's sites: by execution id, its namespace in the checkpoint (`""` for the root). */
@@ -35,6 +40,8 @@ export interface TreeUndoSites {
   readonly lease: FrameLease;
   readonly reason: CompensationReason;
   readonly namespaces: ReadonlyMap<string, string>;
+  /** The identity of each descendant: who launched it. */
+  readonly children: ReadonlyMap<string, ChildIdentityRecord>;
 }
 
 /** The graph deps of the execution under `namespace`: down the tree by its child nodes' names. */
@@ -76,7 +83,34 @@ function factsOf(
     // #825: an undo makes business keys as its step did — their handle and their fingerprint
     correlationKey: checkpoint.piiKey ?? own.pii?.fieldKey,
     fingerprintKeys: own.fingerprintKeys,
+    ...(isRoot ? {} : placeOf(sites, executionId)),
   });
+}
+
+/**
+ * Where a descendant is in its tree (#1860): under its parent, up to the root — the tree every row its undo writes is
+ * listed, kept and erased with. One whose identity no checkpoint gives is placed right under the root.
+ */
+function placeOf(
+  sites: TreeUndoSites,
+  executionId: string,
+): Pick<ExecutionFacts, "parent" | "itemIndex"> {
+  const child = sites.children.get(executionId);
+  const parentId = child?.parentExecutionId ?? sites.state.runId;
+  const own = depsOfNamespace(sites.deps, sites.namespaces.get(parentId) ?? "");
+  const namespace = sites.namespaces.get(executionId) ?? "";
+  const launch = child?.launchedBy ?? { nodeId: launchingNodeOf(namespace), visitNumber: 1 };
+  const step = launchingStepOf(
+    { components: joinKeysOf(own).components, graph: own.graph },
+    {
+      ...{ executionId: parentId, ...launch },
+      ...(child?.itemIndex === undefined ? {} : { itemIndex: child.itemIndex }),
+    },
+  );
+  return {
+    parent: { execution: factsOf(sites, own, parentId), step },
+    itemIndex: child?.itemIndex,
+  };
 }
 
 /** The undo site of one entry: its execution's frame, its workflow's graph and container. */

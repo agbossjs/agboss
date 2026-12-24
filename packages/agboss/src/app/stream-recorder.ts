@@ -9,6 +9,19 @@ import type {
 } from "../infrastructure/execution-stream.repository.js";
 import { ms, type Milliseconds } from "../units/index.js";
 
+/** The tree a recorder writes: where it is, and whose thread. */
+export interface RecordedTree {
+  readonly tenantId: string;
+  readonly rootExecutionId: string;
+  readonly threadId: string;
+  /** The root's workflow: what the thread's owner is read by. */
+  readonly workflow: string;
+}
+
+/** What the recorders of an instance are kept by: one per tree. */
+export const keyOf = (tree: RecordedTree): string =>
+  `${tree.tenantId}\u0000${tree.rootExecutionId}`;
+
 /**
  * What writes a tree's events to its stream (#1613): the events of one run in the order they happened, written in batches.
  * Text deltas of one step that follow each other within `COALESCE_WINDOW` are one event (up to `COALESCE_BYTES`), so a model

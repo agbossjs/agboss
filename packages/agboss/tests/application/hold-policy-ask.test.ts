@@ -48,7 +48,7 @@ describe("#1571: the ask of a workflow, merged field by field", () => {
     expect(resolvedAskMissingInput(undefined, undefined)).toEqual({
       enabled: false,
       channel: undefined,
-      assignees: [],
+      assignees: undefined,
       timeout: undefined,
     });
   });
@@ -219,6 +219,28 @@ describe("#1571 AC1: [hold-policy.invalid-channel] and [hold-policy.invalid-dura
   });
 });
 
+describe("#1520: [hold-policy.invalid-assignees]", () => {
+  it.each([
+    ["an empty list", [], "one to 100"],
+    ["a blank text", ["ops", ""], "a key's text"],
+    ["a misspelt group", [{ grup: "C-1" }], "{ group }"],
+    ["one person twice", ["ops", "ops"], "named once"],
+    ["what is no list", "ops", "a list"],
+  ])("%s is refused: it would let nobody answer, never everybody", (_what, assignees, why) => {
+    const found = problemsOf({ holdPolicy: policy({ channel: OpsChannel, assignees }) });
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("[hold-policy.invalid-assignees]");
+    expect(found[0]).toContain("required-input-missing.ask.assignees");
+    expect(found[0]).toContain(why);
+  });
+
+  it("persons, groups and none are fine", () => {
+    for (const assignees of [["ops"], [{ group: "C-1" }, { id: "ann", orgId: "T-1" }], undefined])
+      expect(problemsOf({ holdPolicy: policy({ channel: OpsChannel, assignees }) })).toEqual([]);
+  });
+});
+
 describe("#1571: the ask on the edges of its levels", () => {
   it("a level with other reasons but none for the ask says nothing of it", () => {
     expect(
@@ -226,7 +248,7 @@ describe("#1571: the ask on the edges of its levels", () => {
     ).toStrictEqual({
       enabled: false,
       channel: undefined,
-      assignees: [],
+      assignees: undefined,
       timeout: undefined,
     });
   });

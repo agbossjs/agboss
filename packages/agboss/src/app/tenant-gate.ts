@@ -24,6 +24,7 @@ export enum TenantOperation {
   GetStatusHistory = "getStatusHistory",
   ListExecutions = "listExecutions",
   RecordFeedback = "recordFeedback",
+  Fork = "fork",
   ListPauses = "listPauses",
   ListHeld = "listHeld",
   LiftHold = "liftHold",

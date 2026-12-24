@@ -2,7 +2,7 @@ import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repos
 import type { InterruptedRun } from "../run/continue-agent.js";
 import type { LeaseTaken } from "./head-checkpoint.js";
 import { rootTakeOf, type LeaseTake } from "./execution-leases.js";
-import { recordEndedOf } from "./recovery-pass.js";
+import { recordEndedOf, type RecoveryPass } from "./recovery-pass.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 
 /**
@@ -23,4 +23,19 @@ export function recoveryTakeOf(
     },
   };
   return { take, taken };
+}
+
+/**
+ * Warns of a tree somebody lost: it continues from its last checkpoint, or its holder's lease ran out. A recorded answer taken
+ * from a tree at rest is the ordinary work of a sweep and of a wake-up (#1614): nothing went wrong, nothing is said.
+ */
+export function warnedOfRecovery(
+  deps: Pick<TreeMoveParts["deps"], "log">,
+  { runId, tenantId }: TreeState,
+  { resume }: RecoveryPass,
+  taken: LeaseTaken | undefined,
+): void {
+  if (resume !== undefined && taken?.previousToken === undefined) return;
+  const text = `execution ${runId} is recovered: it continues from its last checkpoint`;
+  deps.log.warn("execution.recovered", text, { executionId: runId, tenantId });
 }

@@ -71,7 +71,7 @@ import {
   s29dKilledAfterMark,
   s29LateRunningMark,
 } from "./s29-late-running-mark.js";
-import { s30CancelWhileParking } from "./s30-cancel-while-parking.js";
+import { s30bResumeAfterCancelledEnd, s30CancelWhileParking } from "./s30-cancel-while-parking.js";
 import { s31FailedChargeVsPause } from "./s31-failed-charge-vs-pause.js";
 import { s28ReassignKill } from "./s28-pause-reassign.js";
 
@@ -156,6 +156,7 @@ export const SCENARIOS: readonly RunnableFaultScenario[] = [
   s29cKilledAfterAnswer,
   s29dKilledAfterMark,
   s30CancelWhileParking,
+  s30bResumeAfterCancelledEnd,
   s31FailedChargeVsPause,
 ];
 

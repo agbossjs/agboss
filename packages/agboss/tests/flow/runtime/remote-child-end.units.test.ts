@@ -496,11 +496,16 @@ describe("#1366: the watch a waiting parent opens on its child", () => {
 });
 
 describe("#1366: a child that rests at a pause", () => {
+  /** The parent's step's config, as far as the child's checkpoints are read by it. */
+  const AS_TENANT = { configurable: { tenant_id: "default" } };
   const openAt = (...ids: (string | undefined)[]): StateSnapshot["tasks"] => [
     {
       id: "task-1",
       name: "child-node",
-      interrupts: ids.map((id) => (id === undefined ? { value: 1 } : { id, value: 1 })),
+      interrupts: ids.map((id) => ({
+        ...(id === undefined ? {} : { id }),
+        value: { pauseId: "yes" },
+      })),
     },
   ];
   const answered = (resume: Record<string, string>) => {
@@ -516,7 +521,7 @@ describe("#1366: a child that rests at a pause", () => {
     ]);
     const { site } = siteOf(queue);
 
-    await remoteChildEndOf(graphOf({ usage: [] }), {}, site, undefined);
+    await remoteChildEndOf(graphOf({ usage: [] }), AS_TENANT, site, undefined);
 
     expect(interrupts.values).toEqual([
       {
@@ -543,7 +548,7 @@ describe("#1366: a child that rests at a pause", () => {
 
     const end = await remoteChildEndOf(
       graphOf({ usage: [] }, openAt("int-1")),
-      {},
+      AS_TENANT,
       site,
       undefined,
     );
@@ -566,10 +571,14 @@ describe("#1366: a child that rests at a pause", () => {
     ]);
     const tasks: StateSnapshot["tasks"] = [
       { id: "task-0", name: "child-node", interrupts: [] },
-      { id: "task-1", name: "child-node", interrupts: [{ id: "int-1", value: 1 }] },
+      {
+        id: "task-1",
+        name: "child-node",
+        interrupts: [{ id: "int-1", value: { pauseId: "yes" } }],
+      },
     ];
 
-    await remoteChildEndOf(graphOf({ usage: [] }, tasks), {}, siteOf(queue).site, undefined);
+    await remoteChildEndOf(graphOf({ usage: [] }, tasks), AS_TENANT, siteOf(queue).site, undefined);
 
     expect(saved).toHaveLength(1);
   });
@@ -582,7 +591,7 @@ describe("#1366: a child that rests at a pause", () => {
     ]);
     await remoteChildEndOf(
       graphOf({ usage: [] }, openAt("int-1", "int-2")),
-      {},
+      AS_TENANT,
       siteOf(some.queue).site,
       undefined,
     );
@@ -598,7 +607,7 @@ describe("#1366: a child that rests at a pause", () => {
     const off = remoteChildSignals.onQueued(() => woke.push("woke"));
     await remoteChildEndOf(
       graphOf({ usage: [] }, openAt("int-1", "int-2")),
-      {},
+      AS_TENANT,
       siteOf(none.queue).site,
       undefined,
     );
@@ -618,7 +627,7 @@ describe("#1366: a child that rests at a pause", () => {
 
     await remoteChildEndOf(
       graphOf({ usage: [] }, openAt(undefined)),
-      {},
+      AS_TENANT,
       siteOf(queue).site,
       undefined,
     );
@@ -637,7 +646,7 @@ describe("#1366: a child that rests at a pause", () => {
 
     const end = await remoteChildEndOf(
       graphOf({ usage: [] }, openAt("int-1")),
-      {},
+      AS_TENANT,
       siteOf(queue).site,
       undefined,
     );

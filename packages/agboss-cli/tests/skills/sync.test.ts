@@ -62,14 +62,15 @@ function downgrade(root: string, to: string): void {
 }
 
 describe("#305 AC4: the skills sync", () => {
-  it("installs the skills of the CLI's own agboss when the folder is missing: 14 files and the manifest", () => {
+  it("installs the skills of the CLI's own agboss when the folder is missing: every file and the manifest", () => {
     const root = projectRoot();
 
     const done = sync(root);
 
     expect(done.result).toMatchObject({ status: SkillsSyncStatus.Installed, version });
-    expect(done.result.written).toHaveLength(14);
-    expect(fileCount).toBe(14);
+    expect(done.result.written).toHaveLength(fileCount);
+    // the one place that states the number: SKILL.md and the references 00–13
+    expect(fileCount).toBe(15);
     expect(read(root, "SKILL.md")).toMatch(
       new RegExp(`^---\\nname: agboss\\n[^]*?---\\n\\n<!-- agboss-skills-version: ${version} — `),
     );
@@ -101,7 +102,7 @@ describe("#305 AC4: the skills sync", () => {
 
     expect(done.result).toMatchObject({ status: SkillsSyncStatus.Updated, previous: "0.0.1" });
     expect(skillsLines(done)).toEqual([
-      `skills: .agents/skills/agboss updated 0.0.1 → ${version} (14 files)`,
+      `skills: .agents/skills/agboss updated 0.0.1 → ${version} (${String(fileCount)} files)`,
     ]);
     expect(readManifest(folderOf(root))?.version).toBe(version);
   });
@@ -216,7 +217,7 @@ describe("#983: one committed copy and a local link", () => {
     const done = sync(root);
 
     expect(skillsLines(done)).toEqual([
-      `skills: .agents/skills/agboss updated 0.1.0 → ${version} (14 files)`,
+      `skills: .agents/skills/agboss updated 0.1.0 → ${version} (${String(fileCount)} files)`,
     ]);
     expect(done.result.link?.status).toBe(LinkStatus.Current);
     expect(realpathSync(linkOf(root))).toBe(realpathSync(folderOf(root)));

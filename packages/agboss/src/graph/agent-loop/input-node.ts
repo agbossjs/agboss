@@ -16,6 +16,7 @@ import { runGuardrails } from "../../guardrails/runtime.js";
 import { maskedModelText } from "../../pii/model-boundary.js";
 import { modelReadingMaskOf, withModelReading } from "../../pii/model-boundary.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
+import { billedOnFailure } from "../../finops/charged-call.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { contentWithPieces } from "../../files/file-pieces.js";
 import { fileMaskOf, type FileMask } from "../../files/file-mask.js";
@@ -88,10 +89,8 @@ async function guardedInput(
       : await maskedModelText(set, input, state.piiTokens);
   // the files its model reads, in the views it reads them (#899 §8): what the guardrails check with the text
   const { guardedFilesOf } = await lazyLoad(import("../../files/guarded-files.js"));
-  const seen = await guardedFilesOf(
-    files.viewed,
-    deps.agent.maxResultSize,
-    fileMaskOf(set, state.piiTokens),
+  const seen = await billedOnFailure(masked.usage, () =>
+    guardedFilesOf(files.viewed, deps.agent.maxResultSize, fileMaskOf(set, state.piiTokens)),
   );
   const checked = {
     text: masked.text,
@@ -99,9 +98,12 @@ async function guardedInput(
     side: GuardrailSide.Input,
     files: seen.files,
   };
-  const passed = await runGuardrails(guardrails, checked, deps.observer);
+  const spent = [...masked.usage, ...seen.usage];
+  const passed = await billedOnFailure(spent, () =>
+    runGuardrails(guardrails, checked, deps.observer),
+  );
   return {
-    usage: [...masked.usage, ...seen.usage, ...passed.usage],
+    usage: [...spent, ...passed.usage],
     decisions: passed.decisions,
     piiTokens: masked.tokens,
     piiMasked: set === undefined ? {} : { [set.maskCacheKeyOf(input, true)]: masked.text },
@@ -132,6 +134,7 @@ async function inputFilesOf(
       beforeModelCall: () => {
         deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
       },
+      tallySpend: (records) => deps.budgets.tally(records, state.flowPath),
     });
   } catch (error) {
     if (
@@ -192,18 +195,20 @@ export function makeInputNode(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType
     const content = input === "" ? "(no input)" : input;
     // its files, read once and pinned for every call of the visit (#899 §3), then guarded with the text
     const mask = fileMaskOf(loopPoliciesOf(state, deps), state.piiTokens);
-    const files = await inputFilesOf(deps, state, mask);
-    const guarded = await guardedInput(deps, state, content, files);
+    // counted at once (#338), in the ledger at once (#727): the check before a file's model call sees it
+    const searched = deps.budgets.tally(knowledge.records, state.flowPath);
+    const files = await billedOnFailure(searched, () => inputFilesOf(deps, state, mask));
+    const guarded = await billedOnFailure([...searched, ...files.usage], () =>
+      guardedInput(deps, state, content, files),
+    );
     const messages = [
       ...(memory === "" ? [] : [new HumanMessage({ content: memory })]),
       new HumanMessage({ content: contentWithPieces(content, files.pieces) }),
     ];
-    // counted at once (#338), in the ledger at once (#727)
-    const spent = [...knowledge.records, ...guarded.usage, ...files.usage];
-    const usage = [...deps.budgets.tally(spent, state.flowPath)];
+    const spent = [...searched, ...guarded.usage, ...files.usage];
     return {
       messages,
-      usage,
+      usage: [...deps.budgets.tally(spent, state.flowPath)],
       piiTokens: { ...guarded.piiTokens, ...files.tokens },
       piiMasked: { ...guarded.piiMasked, ...maskedPiecesOf(files, mask) },
       guardrailDecisions: [...guarded.decisions],

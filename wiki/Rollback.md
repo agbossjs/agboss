@@ -213,6 +213,10 @@ undoes the launch's finished undoable branches itself (`CompensationReason.JoinF
 first. It first awaits the launch's branches whose bodies still run, up to `compensationTimeout`;
 one that returns meanwhile is undone too.
 
+A child workflow the failure cut short undoes its own actions. When one of those undos fails, the join fails with
+`ExecutionError.CompensationFailed`, which no `.onError` takes: the flow does not go on past a step that may not be undone (#1860).
+A quorum that is reached without the child does the same.
+
 <!--
 ```ts file=trip.components.ts
 import { Action, WorkflowFinish, WorkflowStart, type ActionHandler, type InputOf, type OutputOf } from "@agboss/core";
@@ -366,7 +370,12 @@ its `cause` the original error (`toFailWith(StepError)` still matches through it
 takes it, and the parent, getting it uncaught, undoes its own open actions too. A cancel whose undo
 failed still cancels the tree, but `app.cancel` of a paused tree **rejects** with the
 `ExecutionError.CompensationFailed` (its `cause` the `ExecutionCancelledError`), and a running tree's holder's
-`execute` / `resume` rejects with it (#340 S7).
+`execute` / `resume` rejects with it (#340 S7) — also when the undo that failed was a child's own, in this process or on another
+instance (#1860): `failures` names every failed undo of the tree once, whoever ran it.
+
+An undo's calls are an action's: an `Idempotency.sendOnce` in it is stored masked by the PII policies of the workflow the undo
+belongs to (#1860). A child's undo stands in its tree wherever it runs: `executionContext.root`, `parent` and `depth` are the
+child's, and its calls are listed with the root's.
 
 **Durable (#340 PR 4).** An undo that an instance's stop, crash or lost lease interrupts is finished
 by the instance that takes the tree over: before a root's undo starts the reserved tree key

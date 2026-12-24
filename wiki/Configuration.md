@@ -196,6 +196,13 @@ executions of a tree — the root and its child workflows — work at once; the 
 action steps of one application instance work at once, over every tree and tenant; the rest wait
 in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others
 ([Several instances → An instance's cap on steps](Several-instances#an-instances-cap-on-steps-332)).
+`@Application({ queueFairness })` (#1616, unset → the order of 0.1.3): how the workers of the cluster share what waits in the
+durable queues — roots queued by `app.enqueue` and `@Schedule`, and `AnyWorker` children — between tenants. `balancing` is a
+`QueueBalancingStrategy` (default `TenantRoundRobin` when `tenantContext` is declared, else `Fifo`);
+`maxConcurrentPerTenant` and `maxConcurrentPerTenantOnInstance` are the most queued executions one tenant may have running in the whole cluster
+and on one instance — each a whole number from 1, the instance's at most `executionLimits.maxConcurrentSteps`
+(`[limits.max-concurrent-per-tenant-invalid]`). A profile sets the same fields (`queueFairness` in a `.config.ts` or
+`.config.yaml`, field by field, a later profile winning per field); the declared `@Application` is never changed.
 `@Application({ executionLimits: { compensationTimeout } })` (#340, default `seconds(15)`) bounds each automatic undo
 action: its clean-up signal aborts after it ([Rollback](Rollback#a-failed-join-undoes-its-finished-branches)).
 A profile changes any of a workflow's limits (`workflows.<name>.executionLimits` in a `.config.ts` or

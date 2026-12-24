@@ -7,6 +7,7 @@
 import { describe, expect } from "vitest";
 import { Application } from "../../src/application/application.js";
 import { ChannelOutcome } from "../../src/channels/channel-outcome.js";
+import type { PauseAssignee } from "../../src/channels/pause-contexts.js";
 import { ExternalTask } from "../../src/channels/pause-targets.js";
 import { Channel } from "../../src/components/decorators.js";
 import { Action } from "../../src/flow/decorators/action.js";
@@ -69,6 +70,8 @@ class OwnerTask {}
 const channelOf = (target: new () => object, name: string) => {
   @Channel({ name, description: "Asks", target, ttl: days(1) })
   class AskChannel {
+    readonly verifies = { groups: true, orgs: true };
+
     send(ask: { pauseId: string }) {
       sent.push(ask.pauseId);
       return Promise.resolve(ChannelOutcome.awaitReply());
@@ -141,7 +144,7 @@ const test = testWith(ReassignApplication);
 const operator = { actor: { id: "operator-1" } };
 
 /** An order's pause, open with `assignees` as its addressees. */
-async function openedFor(app: TestApp, assignees: readonly string[]): Promise<string> {
+async function openedFor(app: TestApp, assignees: readonly PauseAssignee[]): Promise<string> {
   sent.length = 0;
   gate.allowed = true;
   await execute(app, OrderStart, { orderId: "o-1" }, { threadId: "t-1" });
@@ -179,6 +182,29 @@ describe("#1471 Decision 136: the pauses an actor's erasure moves", () => {
     expect(text).toContain("system:erasure");
     expect(text).not.toContain(ACTOR);
     expect((await app.erasureStatus(report.jobId))?.notices).toStrictEqual(report.notices);
+  });
+
+  test("#1520: keeps the groups and the organisation the pause is for: only the person is replaced", async ({
+    app,
+  }) => {
+    const pauseId = await openedFor(app, [{ id: ACTOR, orgId: "T1" }, { group: "finance" }]);
+    const store = app.resolve(PausedExecutionRepository);
+    expect(await store.findByTenantIdAndPauseId("default", pauseId)).toMatchObject({
+      assignees: [ACTOR],
+      assigneeGroups: ["finance"],
+      assigneeOrgId: "T1",
+    });
+
+    const report = await app.eraseData({ actorId: ACTOR }, { reassignOpenPausesTo: "emp-9" });
+
+    expect(report.status).toBe(EraseStatus.Completed);
+    const [open, ...others] = (await app.listPauses()).items;
+    expect(others).toEqual([]);
+    expect(open).toMatchObject({
+      assignees: ["emp-9"],
+      assigneeGroups: ["finance"],
+      assigneeOrgId: "T1",
+    });
   });
 
   test("leaves a pause the actor shares with another assignee, and says nothing of moving it", async ({
