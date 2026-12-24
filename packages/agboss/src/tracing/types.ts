@@ -69,4 +69,6 @@ export interface ExecutionTracing {
 /** What every exported span's input, output and metadata go through (the PII policies, #120 AC7). */
 export interface TraceMask {
   traceData(data: unknown): Promise<unknown>;
+  /** `text` with the workflow's `sensitive` fields hidden by name (#1763), before `traceData`; none declared, none here. */
+  readonly hidden?: (text: string) => string;
 }

@@ -18,7 +18,8 @@ import {
 } from "./internal-spans.js";
 import { otelLinksOf } from "./otel-origin.js";
 import { chainOfFrame } from "./workflow-chain.js";
-import { maskedAttributes, recordEnd, textOf } from "./span-values.js";
+import { endSpan, settleSpan } from "./span-end.js";
+import { maskedAttributes, textOf } from "./span-values.js";
 import { formatTraceparent } from "./w3c-trace-context.js";
 import { WORKFLOW_ATTRIBUTE, WORKFLOW_CHAIN_ATTRIBUTE, OPERATION } from "./otel-handler.js";
 
@@ -117,12 +118,8 @@ export async function runInternalSpan<T>(
 ): Promise<T> {
   const parent = parentContextOf(frame.trace);
   const open = startedSpan(app, tracer, frame, spec, parent);
-  const settle = (step: () => Promise<void>): void => {
-    open.ready = open.ready.then(step).catch(() => undefined);
-    app.track(open.ready);
-  };
   if (spec.input !== undefined)
-    settle(async () => {
+    settleSpan(app, open, async () => {
       const shown = await maskedAttributes({ "input.value": textOf(spec.input) }, open.masks);
       open.span.setAttributes(shown);
     });
@@ -136,11 +133,7 @@ export async function runInternalSpan<T>(
     told.error = error;
     throw error;
   } finally {
-    settle(() => recordEnd(open, told));
-    settle(() => {
-      open.span.end();
-      return Promise.resolve();
-    });
+    endSpan(app, open, told);
   }
 }
 

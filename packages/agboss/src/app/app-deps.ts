@@ -266,7 +266,7 @@ export async function createWorkflowDeps(
   const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts));
   throwIfViolated(redactorValuesViolations(bundle, config, contexts));
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
-  const tracing = await tracingFor(options, pii.observability, config.name, parts);
+  const tracing = await tracingFor(options, { bundle, pii, contexts }, config.name, parts);
   const { components, budgets } = await componentsAndBudgetsOf(bundle, services, parts);
   const own = ownNoticesOf(parts.notices);
   const deps = {

@@ -1,5 +1,6 @@
 import { awaitAllCallbacks } from "../langchain-adapter/runnables.js";
 import type { Span, TracerProvider } from "@opentelemetry/api";
+import { ERROR_RECORDS_MASK } from "./error-records.js";
 import type { TraceLinkContext, TraceMask, TracingAdapter } from "./types.js";
 
 /** What an attribute shows when its mask failed: never its value. */
@@ -65,7 +66,17 @@ export class AppTrace {
     const names = [...new Set(chain ?? [])];
     const isKnown = names.length > 0 && names.every((name) => this.masks.has(name));
     const picked = isKnown ? names.map((name) => this.masks.get(name)) : [...this.masks.values()];
-    return [...new Set(picked.filter((mask): mask is TraceMask => mask !== undefined))];
+    const own = [...new Set(picked.filter((mask): mask is TraceMask => mask !== undefined))];
+    return this.hasSensitiveField ? [ERROR_RECORDS_MASK, ...own] : own;
+  }
+
+  /**
+   * Whether a workflow of the application declares a `sensitive` field (#1763). An error crosses workflows — wrapped by a
+   * parent, a join or an undo, kept and made again after a resume — and carries no word of where it began, so the errors
+   * of all of them are told without their texts.
+   */
+  get hasSensitiveField(): boolean {
+    return [...this.masks.values()].some((mask) => mask?.hidden !== undefined);
   }
 
   /** Keeps `work` (a span's masking or its end) in the pending set until it settles. */

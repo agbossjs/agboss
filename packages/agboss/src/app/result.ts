@@ -1,3 +1,4 @@
+import { maskedOwnRecords } from "../flow/runtime/child-own.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionRecord, PauseAnswerRecord } from "../flow/runtime/execution-record.js";
@@ -96,11 +97,24 @@ export async function maskedRecordOf(
   if (deps === undefined)
     return { ...result, record: (await NO_OBSERVABILITY_MASK.value(record)) as typeof record };
   const masks = treeMasksFor(deps, result.executionId, record.children);
+  // its own data as the history keeps it (#1763), `result.output` as the flow gave it: the sensitive fields of its DTOs
+  // and of its A2A peers' contracts hidden; a child's were when it ended
+  const { scope, outdatedValues, actionCalls, a2aCalls } = record;
+  const own = maskedOwnRecords(
+    deps,
+    {
+      scope,
+      outdatedValues,
+      ...(actionCalls === undefined ? {} : { actionCalls }),
+      ...(a2aCalls === undefined ? {} : { a2aCalls }),
+    },
+    result.tenantId,
+  );
   // the mask keeps the record's shape: every string masked, nothing else changed; no policies,
   // still no file bytes (#899 §0)
   return {
     ...result,
-    record: await maskedTreeRecordOf(record, masks, result.executionId, "value"),
+    record: await maskedTreeRecordOf({ ...record, ...own }, masks, result.executionId, "value"),
   };
 }
 

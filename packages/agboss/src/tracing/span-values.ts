@@ -1,6 +1,6 @@
 import { summarisedForObservers } from "../dto/summary.js";
-import { SpanStatusCode, type AttributeValue } from "@opentelemetry/api";
-import { MASK_FAILED, type OpenSpan } from "./app-trace.js";
+import type { AttributeValue } from "@opentelemetry/api";
+import { MASK_FAILED } from "./app-trace.js";
 import type { TraceMask } from "./types.js";
 import { chainNamesOf } from "./workflow-chain.js";
 
@@ -8,13 +8,14 @@ import { chainNamesOf } from "./workflow-chain.js";
 export type SpanTexts = Readonly<Record<string, string | readonly string[]>>;
 
 async function maskedText(text: string, masks: readonly TraceMask[]): Promise<string> {
-  let shown: unknown = text;
   try {
+    // the sensitive fields first (#1763): the policies' masks read what is left, and may rewrite a field's name
+    let shown: unknown = masks.reduce((left, mask) => mask.hidden?.(left) ?? left, text);
     for (const mask of masks) shown = await mask.traceData(shown);
+    return typeof shown === "string" ? shown : MASK_FAILED;
   } catch {
     return MASK_FAILED;
   }
-  return typeof shown === "string" ? shown : MASK_FAILED;
 }
 
 /** A text, or each text of a list, through every mask: a list is masked item by item. */
@@ -126,26 +127,4 @@ export function startTexts(
     texts["agboss.run.id"] = trace.runId;
   }
   return texts;
-}
-
-/** How a run ended: its output, or its error; the numbers a model call reports. */
-export interface RunEnd {
-  readonly output?: unknown;
-  readonly error?: unknown;
-  readonly numbers?: Record<string, number>;
-}
-
-/** Sets what a run ended with on its span — its texts masked like every other — before it ends. */
-export async function recordEnd({ span, masks }: OpenSpan, end: RunEnd): Promise<void> {
-  if (end.numbers !== undefined) span.setAttributes(end.numbers);
-  if (end.output !== undefined)
-    span.setAttributes(await maskedAttributes({ "output.value": textOf(end.output) }, masks));
-  if (end.error === undefined) return;
-  const error = end.error instanceof Error ? end.error : new Error(textOf(end.error));
-  const shown = await maskedAttributes(
-    { "exception.type": error.name, "exception.message": error.message },
-    masks,
-  );
-  span.addEvent("exception", shown);
-  span.setStatus({ code: SpanStatusCode.ERROR, message: String(shown["exception.message"]) });
 }

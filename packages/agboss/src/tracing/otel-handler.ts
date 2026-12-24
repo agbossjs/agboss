@@ -5,12 +5,11 @@ import {
   chainOf,
   maskedAttributes,
   modelOf,
-  recordEnd,
   serializedName,
   startTexts,
   usageOf,
-  type RunEnd,
 } from "./span-values.js";
+import { endSpan, settleSpan, type RunEnd } from "./span-end.js";
 import type { TraceOrigin } from "./trace-origin.js";
 import { linksOptionOf, onceOf, startContextOf } from "./otel-origin.js";
 import type { TraceContext } from "./types.js";
@@ -96,15 +95,9 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
     const open: OpenSpan = { span, ready: Promise.resolve(), masks };
     this.app.open.set(start.runId, open);
     const texts = startTexts(start, parent === undefined ? this.run : undefined);
-    this.settle(open, async () => {
+    settleSpan(this.app, open, async () => {
       span.setAttributes(await maskedAttributes(texts, masks));
     });
-  }
-
-  /** Runs `work` after what the span waits for, never rejecting; its end waits for it too. */
-  private settle(open: OpenSpan, work: () => Promise<void>): void {
-    open.ready = open.ready.then(work).catch(() => undefined);
-    this.app.track(open.ready);
   }
 
   /** Ends the span once everything before it is set; `end` is masked like everything else. */
@@ -112,11 +105,7 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
     const open = this.app.open.get(runId);
     if (open === undefined) return;
     this.app.open.delete(runId);
-    this.settle(open, () => recordEnd(open, end));
-    this.settle(open, () => {
-      open.span.end();
-      return Promise.resolve();
-    });
+    endSpan(this.app, open, end);
   }
 
   // LangChain calls these as (…, runId, parentRunId, tags, metadata, …): its typings list them in

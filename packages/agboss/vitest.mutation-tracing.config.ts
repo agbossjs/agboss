@@ -18,6 +18,9 @@ export default defineConfig({
       "tests/tracing/distributed-propagation.test.ts",
       "tests/tracing/temporal-span-links.test.ts",
       "tests/tracing/trace-context-units.test.ts",
+      "tests/tracing/peer-sensitive-spans.test.ts",
+      "tests/tracing/child-error-spans.test.ts",
+      "tests/pii/span-fields.test.ts",
     ],
   },
 });

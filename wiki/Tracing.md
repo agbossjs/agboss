@@ -27,10 +27,10 @@ Open <http://localhost:3000>; login and password are in `~/langfuse/.env`
 
 ## What gets traced
 
-| Where                                                   | Trace                                                        | Session                 |
-| ---------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------- |
-| `agboss run`, `agboss chat`, `app.execute` / `app.resume`       | one trace per turn, named after the workflow, tagged with it | the conversation thread |
-| LangGraph Studio (`agboss studio`)                      | one trace per Studio run                                     | `studio`                |
+| Where                                                     | Trace                                                        | Session                 |
+| --------------------------------------------------------- | ------------------------------------------------------------ | ----------------------- |
+| `agboss run`, `agboss chat`, `app.execute` / `app.resume` | one trace per turn, named after the workflow, tagged with it | the conversation thread |
+| LangGraph Studio (`agboss studio`)                        | one trace per Studio run                                     | `studio`                |
 
 Inside a trace: one span per flow node, named `<kind>.<name>` — `workflow-start.chat` (input guards),
 `router.main`, `agent.scout` (its loop: model requests, tool calls, the approval),
@@ -43,13 +43,13 @@ answer ([FinOps](FinOps)).
 A trace context is the W3C `traceparent` (and `tracestate`) of a span. AGBoss carries it where an execution
 leaves its process, and links to it where a trace would otherwise stretch over days:
 
-| Hop | What the next span is |
-| --- | --- |
-| A2A or MCP call to a verified `@Mesh` peer | a child of the calling step's span, `tracestate` kept |
-| A2A or MCP request from anyone else | a trace of its own, linked to the caller's span (`external-caller`), `tracestate` dropped |
-| A child with `AnyWorker`, `OtherWorker` or `IsolatedWorker` | a child of the launching step's span on the worker, with a `queued-child` link (`agboss.queue.placement`, `agboss.queue.wait_ms`) |
-| `app.resume` after a pause | a trace of its own (or `traceContext`, the trace of the webhook that answered), linked to the pausing step (`pause-resume`, `agboss.pause.key`, `agboss.pause.wait_ms`) |
-| A pass that takes an execution over after a crash, a stop or a lost lease | a trace of its own, linked to the last span of the lost pass (`lease-takeover`) |
+| Hop                                                                       | What the next span is                                                                                                                                                   |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A2A or MCP call to a verified `@Mesh` peer                                | a child of the calling step's span, `tracestate` kept                                                                                                                   |
+| A2A or MCP request from anyone else                                       | a trace of its own, linked to the caller's span (`external-caller`), `tracestate` dropped                                                                               |
+| A child with `AnyWorker`, `OtherWorker` or `IsolatedWorker`               | a child of the launching step's span on the worker, with a `queued-child` link (`agboss.queue.placement`, `agboss.queue.wait_ms`)                                       |
+| `app.resume` after a pause                                                | a trace of its own (or `traceContext`, the trace of the webhook that answered), linked to the pausing step (`pause-resume`, `agboss.pause.key`, `agboss.pause.wait_ms`) |
+| A pass that takes an execution over after a crash, a stop or a lost lease | a trace of its own, linked to the last span of the lost pass (`lease-takeover`)                                                                                         |
 
 A public endpoint does not let a caller pick the trace of its executions: set
 `trustIncomingTraceContext: true` on `a2aHttpListener` or `mcpHttpListener` only behind a proxy or a
@@ -117,6 +117,18 @@ then through `setAttribute`, `addEvent` or `setStatus`. A processor or an export
 sees no unmasked value, at a span's start or at its end; nothing relies on a processor that rewrites
 finished spans. A span whose workflow is unknown is masked by all the application's policies. A mask
 that throws leaves `<masked: the PII mask failed>` in place of the value.
+
+Before the policies, every field named like a `sensitive` one of the workflow — its DTOs', its tools', its contexts', its A2A
+peers' contracts' — is hidden in a span's texts by name, as in a history record (#1763): at any depth, also in a text that is
+JSON. A text that is not JSON as a whole and has such a name in it, or is longer than 1 MiB, shows nothing
+(`<hidden: it may hold a sensitive field>`). When any workflow of the
+application declares a `sensitive` field, an error in every span of the application is told by its class and code only,
+`TypeError (card-refused)`, never by its text: an error crosses workflows (a child's reaches its parents, a join, an undo, a
+resume in another process) and nothing on it says whether it quotes such a value. `WorkflowStartTextDto` has a `sensitive`
+field of its own (`author`), so an application that takes it is one of these; the error's masked text is in the history
+(`steps[].error`). The records of errors a run's state keeps are shown without their text and
+details too. What a tool answered its model about a failure is a message like any other. A quote without its field's name in a
+span's other texts or in a log line is found by the PII policies only.
 
 Span names are the code's (`router.main`, `agent.scout`); the operation is `agboss.operation`
 (`chain`, `llm`, `tool`, `retriever`), the workflow `agboss.workflow.name` and its chain

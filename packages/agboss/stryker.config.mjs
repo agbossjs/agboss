@@ -114,6 +114,9 @@ export const SHARDS = {
     mutate: [
       "src/tracing/{w3c-trace-context,trace-origin,frame-trace-of,pause-links,takeover-link,queued-child-link}.ts",
       "src/mesh/inbound-trace.ts",
+      // #1763: how every span ends, and a workflow's sensitive fields hidden in its texts
+      "src/tracing/{span-end,error-records}.ts",
+      "src/pii/span-fields.ts",
     ],
   },
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
