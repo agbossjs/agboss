@@ -6,16 +6,18 @@ This page lists the defects we know of in the released version 0.1.3 and says wh
 The lines "After the upgrade" describe 0.1.4 as planned. They can still change until it is released.
 0.1.1 and 0.1.2 have most of the same defects; each section names the versions. 0.1.0 was not checked.
 
-A link in the last column goes to the public pull request with the fix, or to its issue when the pull request is not open yet.
+A link in the last column goes to the public pull request with the fix, or to its issue when the pull request is not open yet. "Planned"
+means that there is no public page for it yet.
 
 | Defect | Packages and versions | Fix |
 | --- | --- | --- |
 | **Money and lost work** | | |
 | [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
 | [A cancel can miss the undo of a running action](#a-cancel-can-miss-the-undo-of-a-running-action) | core 0.1.1 to 0.1.3 | [#1850](https://github.com/agbossjs/agboss/issues/1850), [#1852](https://github.com/agbossjs/agboss/issues/1852) |
-| [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | [#1341](https://github.com/agbossjs/agboss/issues/1341) |
+| [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | [#1853](https://github.com/agbossjs/agboss/pull/1853) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
+| [A failed read of the store can block a run](#a-failed-read-of-the-store-can-block-a-run) | core 0.1.1 to 0.1.3 | Planned |
 | [Commands that only read start a full instance](#commands-that-only-read-start-a-full-instance) | cli 0.1.2, 0.1.3 | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 | [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
@@ -27,7 +29,7 @@ A link in the last column goes to the public pull request with the fix, or to it
 | [The cost of a reply is counted twice](#the-cost-of-a-reply-is-counted-twice) | core 0.1.1 to 0.1.3 | [#1847](https://github.com/agbossjs/agboss/pull/1847) |
 | **Data protection** | | |
 | [Personal data inside JSON text is not always masked](#personal-data-inside-json-text-is-not-always-masked) | core 0.1.1 to 0.1.3 | [#1813](https://github.com/agbossjs/agboss/pull/1813) |
-| [An erasure of files in S3 can report success too early](#an-erasure-of-files-in-s3-can-report-success-too-early) | core 0.1.1 to 0.1.3 | [#1797](https://github.com/agbossjs/agboss/pull/1797) |
+| [An erasure of files in S3 can report success too early](#an-erasure-of-files-in-s3-can-report-success-too-early) | core 0.1.1 to 0.1.3 | [#1858](https://github.com/agbossjs/agboss/pull/1858) |
 | [An erasure fails when a start never got a thread](#an-erasure-fails-when-a-start-never-got-a-thread) | core 0.1.2, 0.1.3 | [#1831](https://github.com/agbossjs/agboss/pull/1831) |
 | [An erasure by owner misses some rows](#an-erasure-by-owner-misses-some-rows) | postgres 0.1.2, 0.1.3, mysql 0.1.3 | [agbossjs/postgres#163](https://github.com/agbossjs/postgres/pull/163), [agbossjs/mysql#15](https://github.com/agbossjs/mysql/pull/15) |
 | [A slow instance can write after an erasure](#a-slow-instance-can-write-after-an-erasure) | core 0.1.2, 0.1.3 | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
@@ -99,6 +101,15 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Who is affected.** Only runs paused with `app.pause`. A run that waits for a person's answer is cancelled correctly.
 - **Until 0.1.4.** Call `app.cancel` again for the thread. The second call ends the run and runs its undo.
 - **After the upgrade.** The recovery sweep will end such runs by itself, also those left by 0.1.3.
+
+### A failed read of the store can block a run
+
+- **What you see.** A run stays `running` and does nothing. No other instance takes it over. `app.cancel` answers `true`, but the run does not end.
+- **Who is affected.** Runs that an instance takes over from another one, when one read of the store fails at that very moment. This was
+  shown for the recovery after a crash. From the code, `app.resume` has the same defect.
+- **Until 0.1.4.** Restart the instance that holds the run. Its lease then runs out, and another instance takes the run over. If you do not know which
+  instance it is, restart them one after the other.
+- **After the upgrade.** Nothing to do.
 
 ### Commands that only read start a full instance
 
