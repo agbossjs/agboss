@@ -17,6 +17,7 @@ import { guardedDatabase } from "./sqlite-guard.js";
 import { heldTransaction, SQLITE_HOLD_CAP } from "./sqlite-hold.js";
 import { assertLockWaitBudget, isBusy, startupLockTimeout, whileBusy } from "./sqlite-lock-wait.js";
 import { EXECUTION_LEASE } from "../../app/lease-fence.js";
+import { StoreClock } from "../clock.js";
 export { SQLITE_HOLD_CAP } from "./sqlite-hold.js";
 import { gatedSqliteImplementation, type SqliteGateOptions } from "./sqlite-gate.js";
 import { ambientHoldScope, mutexOfSqliteFile, type SqliteMutex } from "./sqlite-mutex.js";
@@ -57,7 +58,7 @@ const ColumnRow = z.looseObject({ name: z.string() });
  * ApplicationContext]`, #847: a `Clock` does not pass for its `StoreClock`). Its file is the
  * `path` of the application's `@DatabaseStorage({ driver: SqliteDriver({ path }) })`, and nothing else.
  */
-@Injectable({ deps: [DATABASE_SETTINGS] })
+@Injectable({ deps: [DATABASE_SETTINGS, StoreClock] })
 export class SqliteConnection implements OnDestroy {
   /** The file (`SqliteDriver`'s `path`); `:memory:` keeps the database in this connection only. */
   readonly path: string;
@@ -67,7 +68,8 @@ export class SqliteConnection implements OnDestroy {
   readonly #attempt: CleanAttempt;
   readonly #served = new ServedGroups(this);
 
-  constructor(settings?: ResolvedSettings) {
+  /** @param storeClock the time a lease of an older build is live by, when the open migrates its file (ADR-0044). */
+  constructor(settings?: ResolvedSettings, storeClock: Pick<StoreClock, "now"> = new StoreClock()) {
     if (settings === undefined)
       throw new ConfigError.Option({
         message:
@@ -85,7 +87,7 @@ export class SqliteConnection implements OnDestroy {
     assertLockWaitBudget({ lease: EXECUTION_LEASE, holdCap: SQLITE_HOLD_CAP });
     this.path = parsed.data.sqlitePath;
     const database = openSqliteDatabase(this.path);
-    checkedSchemaVersion(database);
+    checkedSchemaVersion(database, { now: storeClock.now() });
     try {
       ensureBaselineSchema(database);
       // the open above may wait for the file (synchronous startup); from here on no wait blocks the loop

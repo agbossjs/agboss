@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { systemClock } from "../infrastructure/clock.js";
 import { ensureBaselineSchema } from "../infrastructure/sqlite/sqlite-baseline-schema.js";
 import { openSqliteDatabase } from "../infrastructure/sqlite/sqlite-open.js";
 import { checkedSchemaVersion } from "../infrastructure/sqlite/sqlite-schema-version.js";
@@ -16,7 +17,7 @@ export async function migratedSqlite(
   if (typeof path !== "string" || path === ":memory:" || !existsSync(path)) return { applied: [] };
   const { pending } = await inspectedSqliteSchema(path);
   const database = openSqliteDatabase(path);
-  checkedSchemaVersion(database, { allowLiveLeases });
+  checkedSchemaVersion(database, { allowLiveLeases, now: systemClock.now() });
   try {
     ensureBaselineSchema(database);
   } finally {

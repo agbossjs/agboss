@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { StorageSchemaReport } from "./storage-driver.js";
 import { standingOf } from "./sqlite-schema-standing.js";
-import { lazyLoad } from "../infrastructure/clock.js";
+import { lazyLoad, systemClock } from "../infrastructure/clock.js";
 import {
   liveLeasesOf,
   minReaderOf,
@@ -41,7 +41,7 @@ function reportOfFile(Database: typeof DatabaseSync, path: string): StorageSchem
     return reportOf(path, {
       appliedVersion,
       ...(appliedVersion === 0 ? {} : { minReaderVersion: minReaderOf(database) }),
-      liveLeases: liveLeasesOf(database),
+      liveLeases: liveLeasesOf(database, systemClock.now()).count,
       ...standingOf(database, appliedVersion),
     });
   } finally {

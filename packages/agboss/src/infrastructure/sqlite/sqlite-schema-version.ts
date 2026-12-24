@@ -94,31 +94,49 @@ function isCurrent(database: DatabaseSync, applied: number): boolean {
   return true;
 }
 
+const LiveRow = z.object({ count: z.number(), until: z.number().nullable() });
+
+/** The leases of a file that may still have a holder: how many, and when the last of them ends (ms; 0 when none is live). */
+export interface LiveLeases {
+  readonly count: number;
+  readonly until: number;
+}
+
 /**
- * The leases of the file their holder has not released: what a migration that stops the readers waits for. SQLite
- * carries no clock of its own (time comes only from the framework's, #265), so a lease that ran out and was never
- * released counts too: the count never says "none" while one may live (`--allow-live-leases` passes it).
+ * The leases live at `now`: not released and not run out, as `acquire` reads them (`expires_at > now`). SQLite carries no clock of
+ * its own, so the time is the caller's: the one the SQLite stores write their expiries by (`StoreClock`), the host's in production.
  */
-export function liveLeasesOf(database: DatabaseSync): number {
+export function liveLeasesOf(database: DatabaseSync, now: Date): LiveLeases {
   const table = database
     .prepare(
       "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'execution_leases'",
     )
     .get();
-  if (table === undefined) return 0;
-  const row = database
-    .prepare("SELECT COUNT(*) AS live FROM execution_leases WHERE released = 0")
-    .get();
-  const live = (row as { readonly live?: unknown } | undefined)?.live;
-  return typeof live === "number" ? live : 0;
+  if (table === undefined) return { count: 0, until: 0 };
+  const { count, until } = LiveRow.parse(
+    database
+      .prepare(
+        "SELECT COUNT(*) AS count, MAX(expires_at) AS until FROM execution_leases WHERE released = 0 AND expires_at > ?",
+      )
+      .get(now.getTime()),
+  );
+  return { count, until: until ?? 0 };
 }
 
-/** The refusal of the first open of a file whose builds do not read what this one stamps, while one of them may still run. */
-function assertNoLiveLeases(database: DatabaseSync): void {
-  const live = liveLeasesOf(database);
-  if (live === 0) return;
+/**
+ * The live leases that keep this build from migrating the file: none for a file whose builds read what this one stamps
+ * (ADR-0044), a new one or one already migrated.
+ */
+export function blockingLeasesOf(database: DatabaseSync, now: Date): LiveLeases {
+  return isStopRequired(stampOf(database)) ? liveLeasesOf(database, now) : { count: 0, until: 0 };
+}
+
+/** The refusal of the first open of a file whose builds do not read what this one stamps, while one of them runs. */
+function assertNoLiveLeases(database: DatabaseSync, now: Date): void {
+  const { count } = liveLeasesOf(database, now);
+  if (count === 0) return;
   throw StoreError.of(StoreErrorKind.LiveLeases, {
-    message: `the SQLite file was written by an older @agboss/core and holds ${String(live)} execution lease${live === 1 ? "" : "s"} no process released: stop every instance of that version, then start again; if none runs any more (one was killed), run agboss db migrate --allow-live-leases once`,
+    message: `the SQLite file was written by an older @agboss/core and holds ${String(count)} live execution lease${count === 1 ? "" : "s"}: an instance of that version still runs, stop every one of them and start again`,
   });
 }
 
@@ -149,11 +167,11 @@ export function holdsAgbossTables(database: DatabaseSync): boolean {
  * `BEGIN IMMEDIATE` after reading again, so two builds racing neither lower a stamp nor miss a newer
  * one. The stamp comes before the baseline DDL, which is keyed by the file's shape, never by the
  * stamp, so a crash between them is finished by the next open. A file of a build that does not read what this one stamps
- * is `stop-required` (ADR-0044): `StoreError.LiveLeases` while a lease in it is not released, unless `allowLiveLeases`.
+ * is `stop-required` (ADR-0044): `StoreError.LiveLeases` while a lease in it is live, unless `allowLiveLeases`.
  */
-export function checkedSchemaVersion(database: DatabaseSync, options: MigratedOpen = {}): void {
+export function checkedSchemaVersion(database: DatabaseSync, options: MigratedOpen): void {
   try {
-    stampedOrRefused(database, options.allowLiveLeases === true);
+    stampedOrRefused(database, options);
   } catch (error) {
     database.close();
     throw error;
@@ -162,17 +180,20 @@ export function checkedSchemaVersion(database: DatabaseSync, options: MigratedOp
 
 /** How a file is opened that a migration may change. */
 export interface MigratedOpen {
+  /** The time a lease in the file is live by: the stores' own. */
+  readonly now: Date;
   /** `agboss db migrate --allow-live-leases`: the operator knows that no older process runs. Never an application's own open. */
   readonly allowLiveLeases?: boolean | undefined;
 }
 
-function stampedOrRefused(database: DatabaseSync, allowLiveLeases: boolean): void {
+function stampedOrRefused(database: DatabaseSync, options: MigratedOpen): void {
   if (isCurrent(database, stampOf(database))) return;
   database.exec("BEGIN IMMEDIATE");
   try {
     const applied = stampOf(database);
     if (!isCurrent(database, applied)) {
-      if (isStopRequired(applied) && !allowLiveLeases) assertNoLiveLeases(database);
+      if (isStopRequired(applied) && options.allowLiveLeases !== true)
+        assertNoLiveLeases(database, options.now);
       stamped(database, applied);
     }
     database.exec("COMMIT");
