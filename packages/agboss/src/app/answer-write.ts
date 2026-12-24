@@ -11,7 +11,7 @@ import { seenOf } from "../infrastructure/pause-seen.js";
 /**
  * What the store is asked to record of an answer (#267, #1492): a person's reply or a channel's own decision is one
  * compare-and-set over the pause as its permit was asked (`seenOf`); the answer a channel's `poll()` found is another, fenced
- * by the token of the poll's claim, so of a webhook's reply and a poll's answer exactly one records.
+ * by the token of the poll's claim too, so of a webhook's reply and a poll's answer exactly one records.
  */
 export interface AnswerWrite {
   readonly pause: PauseRecord;
@@ -32,6 +32,8 @@ export function recordedOnStore(
   { pause, answer, at, recipients, source, claimToken }: AnswerWrite,
 ): Promise<PauseRecord | undefined> {
   const { tenantId, pauseId } = pause;
+  // the pause the permit was asked over: an in-place change since makes the permit stale
+  const seen = seenOf(pause);
   if (source === PauseResolution.DecidedOnPoll)
     return pauses.resolveOnPollByTenantIdAndPauseId(
       tenantId,
@@ -42,14 +44,7 @@ export function recordedOnStore(
       definedOf(claimToken, "a poll's answer is recorded under its claim"),
       // who the channel verified gave it (#1520): the store keeps it on the pause's actor-indexed rows
       answer.actor,
+      seen,
     );
-  // the pause the permit was asked over: an in-place change since makes the permit stale
-  return pauses.resolveByTenantIdAndPauseId(
-    tenantId,
-    pauseId,
-    answer,
-    at,
-    recipients,
-    seenOf(pause),
-  );
+  return pauses.resolveByTenantIdAndPauseId(tenantId, pauseId, answer, at, recipients, seen);
 }

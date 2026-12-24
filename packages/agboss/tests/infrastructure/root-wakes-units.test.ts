@@ -189,10 +189,13 @@ describe("RootWakes", () => {
   });
 
   it("settled waits for the recovery at work", async () => {
-    const gate = Promise.withResolvers<undefined>();
+    let open = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
     recover.mockImplementation(() => {
       status = "answered";
-      return { done: gate.promise, isJoined: false };
+      return { done: gate, isJoined: false };
     });
     const wakes = wakesWith();
     wakes.wake(ROOT);
@@ -205,7 +208,7 @@ describe("RootWakes", () => {
     });
     expect(isSettled).toBe(false);
 
-    gate.resolve(undefined);
+    open();
     await settled;
 
     expect(isSettled).toBe(true);

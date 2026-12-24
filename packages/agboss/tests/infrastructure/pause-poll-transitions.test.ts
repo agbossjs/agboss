@@ -17,6 +17,7 @@ import {
 import {
   PauseResolution,
   PauseStatus,
+  type PauseAnswer,
   type PauseRecord,
 } from "../../src/infrastructure/pause-record.js";
 import {
@@ -27,7 +28,11 @@ import {
   resolveChange,
 } from "../../src/infrastructure/pause-transitions.js";
 import { seenOf } from "../../src/infrastructure/pause-seen.js";
-import { NO_RECIPIENTS } from "../../src/infrastructure/pause-notices.js";
+import {
+  NO_RECIPIENTS,
+  type PauseRecipients,
+  type PauseSeen,
+} from "../../src/infrastructure/pause-notices.js";
 import {
   APPROVED_BY_MANAGER,
   DECIDED_ANSWER,
@@ -199,6 +204,14 @@ describe("#1492 releasePollChange", () => {
 
 describe("#1492 resolveOnPollChange", () => {
   const sent = { ...claimed(), isSent: true };
+  /** The answer over the pause as it is: checked against nothing older. */
+  const answeredAsSeen = (
+    pause: PauseRecord,
+    token: string,
+    answer: PauseAnswer,
+    time: Date,
+    recipients: PauseRecipients,
+  ) => resolveOnPollChange(pause, token, answer, time, recipients, undefined, seenOf(pause));
 
   it("records the answer for the holder: Resolved, DecidedOnPoll, no actor, no delegate mark, the usage kept, the poll state cleared, closed written", () => {
     const answer = {
@@ -208,7 +221,7 @@ describe("#1492 resolveOnPollChange", () => {
       usage: [],
     };
 
-    const change = resolveOnPollChange(sent, "mine", answer, at(7), {
+    const change = answeredAsSeen(sent, "mine", answer, at(7), {
       channel: "refund-approval-channel",
       listeners: ["audit-listener"],
     });
@@ -229,35 +242,22 @@ describe("#1492 resolveOnPollChange", () => {
   });
 
   it("keeps no usage key when the answer had none", () => {
-    const change = resolveOnPollChange(sent, "mine", DECIDED_ANSWER, at(7), NO_RECIPIENTS);
+    const change = answeredAsSeen(sent, "mine", DECIDED_ANSWER, at(7), NO_RECIPIENTS);
 
     expect(change?.pause.answer).toStrictEqual({ decision: { approved: true }, actor: undefined });
   });
 
   it("is refused for another token, at or after the deadline, on a closed pause, and for an Invalid Date; an unsent pause writes no notice", () => {
+    expect(answeredAsSeen(sent, "other", DECIDED_ANSWER, at(7), NO_RECIPIENTS)).toBeUndefined();
     expect(
-      resolveOnPollChange(sent, "other", DECIDED_ANSWER, at(7), NO_RECIPIENTS),
+      answeredAsSeen({ ...sent, expiresAt: at(7) }, "mine", DECIDED_ANSWER, at(7), NO_RECIPIENTS),
     ).toBeUndefined();
     expect(
-      resolveOnPollChange(
-        { ...sent, expiresAt: at(7) },
-        "mine",
-        DECIDED_ANSWER,
-        at(7),
-        NO_RECIPIENTS,
-      ),
-    ).toBeUndefined();
-    expect(
-      resolveOnPollChange(
-        { ...sent, expiresAt: at(8) },
-        "mine",
-        DECIDED_ANSWER,
-        at(7),
-        NO_RECIPIENTS,
-      )?.pause.status,
+      answeredAsSeen({ ...sent, expiresAt: at(8) }, "mine", DECIDED_ANSWER, at(7), NO_RECIPIENTS)
+        ?.pause.status,
     ).toBe(PauseStatus.Resolved);
     expect(
-      resolveOnPollChange(
+      answeredAsSeen(
         { ...sent, status: PauseStatus.Cancelled },
         "mine",
         DECIDED_ANSWER,
@@ -266,14 +266,31 @@ describe("#1492 resolveOnPollChange", () => {
       ),
     ).toBeUndefined();
     expect(() =>
-      resolveOnPollChange(sent, "mine", DECIDED_ANSWER, new Date(Number.NaN), NO_RECIPIENTS),
+      answeredAsSeen(sent, "mine", DECIDED_ANSWER, new Date(Number.NaN), NO_RECIPIENTS),
     ).toThrow(/Invalid Date was given for at of a pause/);
     expect(
-      resolveOnPollChange({ ...sent, isSent: false }, "mine", DECIDED_ANSWER, at(7), {
+      answeredAsSeen({ ...sent, isSent: false }, "mine", DECIDED_ANSWER, at(7), {
         channel: "c",
         listeners: ["l"],
       })?.notices,
     ).toEqual([]);
+  });
+
+  it("is refused over a pause changed in place since it was checked, the claim still held (#1520); with no `seen` always", () => {
+    const over = (pause: PauseRecord, seen: PauseSeen) =>
+      resolveOnPollChange(pause, "mine", DECIDED_ANSWER, at(7), NO_RECIPIENTS, undefined, seen);
+    const assigned = { ...sent, assignees: ["ann"], expiresAt: at(20) };
+
+    expect(over(assigned, seenOf(assigned))?.pause.status).toBe(PauseStatus.Resolved);
+    for (const change of [
+      { assignees: ["bob"] },
+      { assignees: undefined },
+      { expiresAt: at(30) },
+      { expiresAt: undefined },
+      { trail: [...assigned.trail, ...assigned.trail] },
+    ])
+      expect(over({ ...assigned, ...change }, seenOf(assigned))).toBeUndefined();
+    expect(over(assigned, undefined as never)).toBeUndefined();
   });
 });
 
