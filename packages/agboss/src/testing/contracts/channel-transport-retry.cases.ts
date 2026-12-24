@@ -20,7 +20,7 @@ type Failure = readonly [string, () => Error];
 
 export const STORE_FAILURE: Failure = [
   "the store is unavailable",
-  () => new Error("the store is unavailable"),
+  (): Error => new Error("the store is unavailable"),
 ];
 
 /** What may fail and be gone at the next try, with nothing to tell the person yet. */
@@ -44,7 +44,7 @@ export const NOT_NOW_FAILURES: readonly Failure[] = [
   ["its build has no such channel", otherBuilds],
   [
     "the check of the person failed",
-    () =>
+    (): Error =>
       new PauseError.PermissionDenied({
         message: "permitAnswer failed, the answer is refused",
         cause: new Error("the directory is unavailable"),
@@ -52,7 +52,7 @@ export const NOT_NOW_FAILURES: readonly Failure[] = [
   ],
   [
     "the interpreter's service is down",
-    () =>
+    (): Error =>
       new PauseError.UninterpretableReply({
         message: "the reply could not be read",
         cause: new Error("the service is unavailable"),

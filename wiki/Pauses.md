@@ -123,8 +123,8 @@ deadline follow the same rule, unless the target has `permitReassign` or `permit
   `assigneeGroups` and `assigneeOrgId` and may let others answer, or fewer. A channel's own `orgId` holds all the same.
 - **Give the hooks a time limit.** `permitAnswer`, a directory and an interpreter are cut by `defaults.actions.timeout`, which has no
   built-in value. Without it a hook that never returns lets nobody in, and holds the channel's webhook open for as long.
-- **Whom it is for is checked first.** Somebody else is told "wrong person" on a closed or an expired pause too, not that it is
-  closed. A call that names nobody (`actor.id` empty, `ownerId` for `actor`) is the caller's fault, not the person's:
+- **A closed pause is closed to everybody.** Whoever has its id is told that it is closed and how (answered, expired, reassigned),
+  also a person it was not for, never by whom or with what. A call that names nobody (`actor.id` empty, `ownerId` for `actor`) is the caller's fault, not the person's:
   `channelRefusalOf` gives `not-possible-now`, never `wrong-person`.
 - **An operator** overrides the rule with `anyAssignee: true` beside their `actor` (`--any-assignee`), on `app.resume`,
   `app.enqueueResume`, `app.reassignPause` and `app.setPauseTimeout`. Let only an authenticated and authorised operator reach it;

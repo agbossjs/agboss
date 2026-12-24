@@ -2,10 +2,13 @@
  * #1614: a burst of answers recorded on one instance starts no more recoveries than it has step slots free — one that has not
  * taken its slot yet counts as taking it. The rest is left to a second look and to the sweep, here or on an idle instance.
  */
-import { describe, expect, it } from "vitest";
-import { startRecoverySweep, type RecoverySources } from "../../src/infrastructure/recovery.js";
+import { describe, expect, it, vi } from "vitest";
+import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
+import { startRecoverySweep } from "../../src/infrastructure/recovery.js";
 import { scopeKeyOf } from "../../src/app/lease-lost.js";
 import { TEST_START, VirtualClock } from "../../src/testing/clock.js";
+import type { Turn } from "../../src/turns/index.js";
+import { hours, seconds } from "../../src/units/index.js";
 
 const TENANT = "default";
 const SLOTS = 3;
@@ -23,28 +26,26 @@ function instanceOf() {
     holdsSlot: (holder: string) => held.has(holder),
   };
   const clock = new VirtualClock(new Date(TEST_START));
-  const sources = {
-    records: {
-      findByStatus: () => Promise.resolve({ items: [] }),
-      findByTenantIdAndRunId: (tenantId: string, runId: string) =>
-        Promise.resolve({ id: runId, runId, tenantId, workflow: "w", status: "running" }),
-    },
-    workflows: new Map([
-      [
-        "w",
-        ({ id }: { readonly id: string }) =>
-          new Promise<void>((end) => {
-            started.push(id);
-            ends.set(id, end);
-          }),
-      ],
-    ]),
-    clock,
-    log: { error: () => undefined, warn: () => undefined, info: () => undefined },
-    signal: new AbortController().signal,
-    capacity,
+  const recover = ({ id }: Turn): Promise<void> =>
+    new Promise((end) => {
+      started.push(id);
+      ends.set(id, end);
+    });
+  const records = {
+    findByStatus: () => Promise.resolve({ items: [] }),
+    findByTenantIdAndRunId: (tenantId: string, runId: string) =>
+      Promise.resolve({ id: runId, runId, tenantId, workflow: "w", status: "running" }),
   };
-  const sweep = startRecoverySweep(sources as never as RecoverySources);
+  const sweep = startRecoverySweep({
+    records: records as never,
+    workflows: new Map([["w", recover]]),
+    clock,
+    log: { warn: vi.fn(), error: vi.fn() } as never,
+    signal: new AbortController().signal,
+    pauses: new InMemoryPausedExecutionRepository(),
+    pauseRecordRetention: hours(24),
+    capacity,
+  });
   const wake = (id: string) => {
     sweep.wake({ tenantId: TENANT, rootExecutionId: id });
   };
@@ -92,7 +93,7 @@ describe("a burst of answers", () => {
     await settle();
     one.finish("r-1");
     await settle();
-    await one.clock.advance(1_000);
+    await one.clock.advance(seconds(1));
     await settle();
     expect(one.started).toHaveLength(SLOTS + 1);
     await one.stop();
