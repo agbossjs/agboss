@@ -1,3 +1,4 @@
+import type { ForkPermit } from "../app/remote/fork-permit.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { Class } from "../components/injection.js";
@@ -5,7 +6,7 @@ import type { Clock, IdGenerator, StoreClock } from "../infrastructure/clock.js"
 import type { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import type { FingerprintKeys } from "../infrastructure/fenced-effect-key.js";
 import type { ExecutionLeaseGate } from "./lease-gate.js";
-import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
+import type { ForkLauncher } from "../app/remote/fork-handle.js";
 
 /**
  * What whoever starts an instance on the internal path says, with no default (#1625): one that registers a build works — it
@@ -65,11 +66,14 @@ export interface InstanceSeams {
   /**
    * An isolated worker's fork (#1286b, `isolated-fork-main.ts`): the instance claims the one child
    * it was started for and runs only that — no recovery sweep, no pause timers, no general claim, no
-   * supervisor. `onEnded` is called once, when the child's pass ended or there was nothing to claim.
+   * supervisor. `onClaimed` is called with the claim's instance once the child is claimed, `onEnded` once, when the child's pass ended or there was nothing to claim.
    */
   readonly isolatedChild?: {
     readonly tenantId: string;
     readonly executionId: string;
+    /** Whether the process has its step slot (`maxConcurrentSteps`): its steps wait for it. Absent: it has. */
+    readonly permit?: Pick<ForkPermit, "granted">;
+    readonly onClaimed?: (instanceId: string) => void;
     readonly onEnded: () => void;
   };
   /**

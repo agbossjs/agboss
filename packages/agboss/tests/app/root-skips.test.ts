@@ -4,6 +4,7 @@
  * build may not start, which would otherwise wait without a word.
  */
 import { describe, expect, it, vi } from "vitest";
+import { claimedByLook } from "../../src/app/remote/root-claim-look.js";
 import { BlockedRoots, NONE_SKIPPED, skipsLogged } from "../../src/app/remote/root-skips.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
@@ -203,5 +204,33 @@ describe("BlockedRoots", () => {
     }
 
     expect(made.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1616: a look whose rows a tenant's cap holds", () => {
+  const lookWith = async (isCapped: boolean) => {
+    const look = vi.fn(() => Promise.resolve());
+    const queue = { claimNextQueued: vi.fn(() => Promise.resolve(undefined)) };
+    const skippedWhileWaiting = vi.fn(() => Promise.resolve(isCapped));
+    const parts = {
+      queue,
+      eligibility: () => Promise.resolve({ buildSequence: 3, entries: [] }),
+      fairness: { claimed: (_queue: string, claim: () => unknown) => claim(), skippedWhileWaiting },
+      log: { warn: vi.fn() },
+    } as never;
+
+    expect(await claimedByLook(parts, { look })).toBeUndefined();
+
+    expect(queue.claimNextQueued).toHaveBeenCalledTimes(1);
+    expect(skippedWhileWaiting).toHaveBeenCalledExactlyOnceWith("root", queue);
+    return look;
+  };
+
+  it("tells of no root of another build: those rows wait for a place", async () => {
+    expect(await lookWith(true)).not.toHaveBeenCalled();
+  });
+
+  it("tells of them when no cap holds the rows", async () => {
+    expect(await lookWith(false)).toHaveBeenCalledExactlyOnceWith(NONE_SKIPPED);
   });
 });

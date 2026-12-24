@@ -60,6 +60,8 @@ async function rowOf(site: RemoteChildSite, run: RemoteChildRun): Promise<Queued
     status: ExecutionRecordStatus.Queued,
     run: await encodedRun(site.checkpointer.serde, run),
     queuedAt: site.children.clock.now(),
+    // the tenant's share in a `TenantWeighted` claim of the queue (#1616)
+    tenantWeight: run.initial.contexts.tenant.weight,
     placement: site.placement,
     // an OtherWorker child is never claimed by the instance that launches it (#1286)
     ...(site.placement === ChildPlacement.OtherWorker

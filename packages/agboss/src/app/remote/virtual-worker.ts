@@ -22,6 +22,49 @@ const LOOK_LIMIT = 50;
 /** The instance id the virtual worker claims as: never the attempt's own, so an `OtherWorker` child is not its launcher's. */
 export const VIRTUAL_INSTANCE_ID = "eval-virtual-worker";
 
+/** The isolated children the virtual worker runs, each by its id. */
+class IsolatedRuns {
+  readonly #running = new Map<string, ChildWorkers>();
+  #isStopped = false;
+  /** A look found a child whose claim is still under way: a place freed meanwhile may be too late for that claim (#1616). */
+  #isMissed = false;
+
+  constructor(private readonly parts: ChildWorkerParts) {}
+
+  readonly look = async (): Promise<void> => {
+    if (this.#isStopped) return;
+    const { queue, fairness, log } = this.parts;
+    const rows = await queue
+      .findQueuedIsolatedWorkerChildren(LOOK_LIMIT, undefined, fairness?.claim())
+      .catch((error: unknown) => {
+        log.warn("child-queue.failed", `the child queue could not be read: ${String(error)}`, {});
+        return [];
+      });
+    for (const row of rows) this.#start(row.tenantId, row.executionId);
+  };
+
+  async stop(): Promise<void> {
+    this.#isStopped = true;
+    await Promise.allSettled([...this.#running.values()].map((one) => one.stop()));
+  }
+
+  #start(tenantId: string, executionId: string): void {
+    const key = treeKeyOf(tenantId, executionId);
+    if (this.#running.has(key)) {
+      this.#isMissed = true;
+      return;
+    }
+    // a child queued again (its lease was another worker's) is looked for again
+    const onEnded = (): void => {
+      this.#running.delete(key);
+      if (!this.#isMissed) return;
+      this.#isMissed = false;
+      void this.look();
+    };
+    this.#running.set(key, startTargetWorker(this.parts, { tenantId, executionId, onEnded }));
+  }
+}
+
 export function startVirtualWorker(base: ChildWorkerParts): ChildWorkers {
   const memory = targetOf(base.queue);
   // an attempt's stores are in memory; any other queue has real workers of its own
@@ -30,48 +73,17 @@ export function startVirtualWorker(base: ChildWorkerParts): ChildWorkers {
   // no step slots of its own to count: the attempt's are its instance's, and a worker that waits on its parent's would deadlock
   const parts = { ...base, queue: memory.asWorker(VIRTUAL_INSTANCE_ID), capacity: undefined };
   const general = startChildWorkers(parts);
-  const running = new Map<string, ChildWorkers>();
-  let isStopped = false;
-
-  const startIsolated = (tenantId: string, executionId: string): void => {
-    const key = treeKeyOf(tenantId, executionId);
-    if (running.has(key)) return;
-    running.set(
-      key,
-      startTargetWorker(parts, {
-        tenantId,
-        executionId,
-        // a child queued again (its lease was another worker's) is looked for again
-        onEnded: () => {
-          running.delete(key);
-        },
-      }),
-    );
-  };
-
-  const look = async (): Promise<void> => {
-    if (isStopped) return;
-    const rows = await parts.queue
-      .findQueuedIsolatedWorkerChildren(LOOK_LIMIT)
-      .catch((error: unknown) => {
-        parts.log.warn(
-          "child-queue.failed",
-          `the child queue could not be read: ${String(error)}`,
-          {},
-        );
-        return [];
-      });
-    for (const row of rows) startIsolated(row.tenantId, row.executionId);
-  };
-
-  const unsubscribe = remoteChildSignals.onQueued(() => void look());
-  void look();
+  const isolated = new IsolatedRuns(parts);
+  const onQueued = (): void => void isolated.look();
+  const offQueued = remoteChildSignals.onQueued(onQueued);
+  // a child its tenant's cap held (#1616): no sweep looks for it
+  const offPlaces = parts.fairness?.whenPlaceFreed(onQueued);
+  onQueued();
   return {
     stop: async () => {
-      isStopped = true;
-      unsubscribe();
-      await general.stop();
-      await Promise.allSettled([...running.values()].map((one) => one.stop()));
+      offQueued();
+      offPlaces?.();
+      await Promise.all([general.stop(), isolated.stop()]);
     },
   };
 }

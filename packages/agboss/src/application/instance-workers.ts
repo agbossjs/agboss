@@ -4,13 +4,12 @@ import {
   type AuditLogWriter,
   type ExecutionLeases,
 } from "../app/execution-leases.js";
-import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
+import type { ForkLauncher } from "../app/remote/fork-handle.js";
 import type { StepHolds } from "../app/step-slots.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
 import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
-import { lazyLoad, type Clock } from "../infrastructure/clock.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import type { RecoverySweep } from "../infrastructure/recovery.js";
 import { driverOf } from "../storage/storage-assembly.js";
 import { StorageRole } from "../storage/storage-driver.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -20,6 +19,12 @@ import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
 import type { RefusingParts } from "./wake-refuser.js";
 import { rootWorkersOf } from "./root-worker-start.js";
+import { markedRowsOf } from "../app/waiting-mark.js";
+import {
+  fairnessWiringOf,
+  type QueueFairnessWiring,
+  type QuotaSkip,
+} from "../app/remote/queue-fairness-wiring.js";
 import { allOf, schedulesOf } from "./schedule-worker-start.js";
 
 /**
@@ -70,6 +75,8 @@ export interface WorkerParts extends RefusingParts {
   readonly auditLog?: AuditLogWriter;
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
+  /** Counts a claim a tenant's cap skipped (#1616). */
+  readonly onQuotaSkip?: ((skip: QuotaSkip) => void) | undefined;
 }
 
 /** A worker that stops. */
@@ -86,9 +93,12 @@ const launchesAnywhere = (workflows: readonly BuiltApp[]): boolean =>
   workflows.some((workflow) => launchesQueued(workflow.deps.graph.nodes.values()));
 
 /** The leases of the instance's lease holders (its child workers), on its leasing (#471). */
-function leasesOf(infrastructure: Infrastructure, events?: AuditLogWriter): ExecutionLeases {
+function leasesOf(parts: WorkerParts, isWaitMarked: boolean): ExecutionLeases {
+  const { infrastructure, auditLog: events } = parts;
   const { repository, clock } = leasingOf(infrastructure);
-  return executionLeasesOf(repository, clock, { events });
+  // #1616: a child that waits for its own remote children leaves its tenant's place to them
+  const waitingRows = markedRowsOf(isWaitMarked, infrastructure, "childQueue");
+  return executionLeasesOf(repository, clock, { events, waitingRows });
 }
 
 /**
@@ -100,6 +110,7 @@ export function childWorkersOf(
   workflows: readonly BuiltApp[],
   parts: WorkerParts,
   interruption: AbortSignal,
+  fairness?: QueueFairnessWiring,
 ): Stoppable {
   const target = parts.isolated?.child;
   if (target === undefined && !launchesAnywhere(workflows)) return NONE;
@@ -113,7 +124,7 @@ export function childWorkersOf(
   ]).then(([workers, targeted, registry, virtual, eligible]) => {
     const own = {
       queue: infrastructure.childQueue,
-      leases: leasesOf(infrastructure, parts.auditLog),
+      leases: leasesOf(parts, fairness?.isWaitMarked === true),
       trees: infrastructure.executionTrees,
       clock: infrastructure.clock,
       log,
@@ -123,6 +134,7 @@ export function childWorkersOf(
       serde: infrastructure.checkpointer.serde,
       // #1465: the claim takes only what this build may continue, in the store's one atomic step
       eligibility: eligible.eligibilityOf(parts.ownBuild),
+      fairness,
     };
     const general =
       target === undefined
@@ -155,6 +167,7 @@ function temporaryDatabasePathOf(assembled: AssembledApplication): string | unde
 export function isolatedSupervisorOf(
   assembled: AssembledApplication,
   parts: WorkerParts,
+  fairness?: QueueFairnessWiring,
 ): Stoppable {
   const entry = assembled.isolatedWorker?.entry;
   // an eval attempt forks nothing: its virtual worker runs the isolated children in place (#884)
@@ -183,27 +196,12 @@ export function isolatedSupervisorOf(
       slots: parts.stepSlots,
       eligibility: eligible.eligibilityOf(parts.ownBuild),
       deadline: parts.stepsAtStop.signal,
+      startTimeout: assembled.isolatedWorker?.startTimeout,
+      shutdownTimeout: assembled.shutdownTimeout,
+      fairness,
     }),
   );
   return { stop: async () => (await started).stop() };
-}
-
-/** The sweep and the pause timers of a fork (#1286b): nothing to look for, a fork runs one child. */
-export function idleLooks(clock: Clock): {
-  readonly sweep: RecoverySweep;
-  readonly timers: PauseTimers;
-} {
-  let isStopped = false;
-  const stop = (): Promise<void> => {
-    isStopped = true;
-    return Promise.resolve();
-  };
-  const now = (): Date => clock.now();
-  const none = (): void => undefined;
-  return {
-    sweep: { stop, lastSweptAt: now, isStopped: () => isStopped, wake: none, hear: none },
-    timers: { stop, lastTickAt: now, isStopped: () => isStopped },
-  };
 }
 
 /**
@@ -247,12 +245,15 @@ export function workersOf(
   // #1614: an `Ingress` or an `Api` instance claims nothing in the background
   if (parts.role !== undefined && !runsBackground(parts.role))
     return { workers: NO_WORKER, supervisor: NO_WORKER };
+  // #1616: one tenant load for the roots' and the children's claims of this instance
+  const { infrastructure, onQuotaSkip } = parts;
+  const fairness = fairnessWiringOf(assembled.queueFairness, infrastructure, onQuotaSkip);
   return {
     workers: allOf(
-      childWorkersOf(workflows, parts, signal),
-      rootWorkersOf(workflows, parts, signal),
+      childWorkersOf(workflows, parts, signal, fairness),
+      rootWorkersOf(workflows, parts, signal, fairness),
       schedulesOf(assembled, workflows, parts, signal),
     ),
-    supervisor: isolatedSupervisorOf(assembled, parts),
+    supervisor: isolatedSupervisorOf(assembled, parts, fairness),
   };
 }

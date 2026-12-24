@@ -190,6 +190,7 @@ export const QueueFairnessOverlaySchema = z
     balancing: z.enum(QueueBalancingStrategy).optional(),
     maxConcurrentPerTenant: z.number().optional(),
     maxConcurrentPerTenantOnInstance: z.number().optional(),
+    lookAgainAfter: z.number().optional(),
   })
   .refine((one) => Object.keys(one).length > 0, { error: "give at least one setting" });
 

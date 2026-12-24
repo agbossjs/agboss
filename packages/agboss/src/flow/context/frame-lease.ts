@@ -35,6 +35,11 @@ export interface FrameLease {
    */
   enterStep(options?: { readonly isUndo?: boolean }): Promise<() => void>;
   /**
+   * The `AfterStep` stop or pause found so far, which `enterStep` refuses a step with: read again by a step that waited after it entered
+   * (#1616); none: absent or `undefined`.
+   */
+  readonly stoppedAfterStep?: Error | undefined;
+  /**
    * A step under it was handed over (#501): its row of the audit log and `onStepHandedOver`,
    * recorded before the lease is released; absent where no audit log is kept (a unit runner).
    */

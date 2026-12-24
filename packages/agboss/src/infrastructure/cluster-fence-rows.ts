@@ -8,6 +8,7 @@ import type {
 import type { Milliseconds } from "../units/index.js";
 import { dataMapOf, type DataMap } from "./data-map.js";
 import type { ExecutionIdStore } from "./execution-id-store.js";
+import { storeDescriptorOf } from "./store-descriptor.js";
 import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
 import { demandReadsOf } from "./lease-demand-delegates.js";
 
@@ -33,6 +34,12 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
   databaseDataMap(): DataMap | undefined {
     const prototype: object | null = Object.getPrototypeOf(this.database) as object | null;
     return prototype === null ? undefined : dataMapOf(prototype.constructor);
+  }
+
+  /** The database the rows above are in, as its lease store declares it (`static store`); `undefined` when it does not. */
+  databaseBackend(): string | undefined {
+    const prototype: object | null = Object.getPrototypeOf(this.database) as object | null;
+    return prototype === null ? undefined : storeDescriptorOf(prototype.constructor).backend;
   }
 
   readonly recordSteer: ExecutionIdStore["recordSteer"] = (t, r) => this.database.recordSteer(t, r);

@@ -1,5 +1,6 @@
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import { ChildPlacement } from "../flow/child-placement.js";
+import { compareText } from "./in-memory-erase.js";
 import { mayClaim, type ChildClaimEligibility } from "./child-claim.js";
 import type {
   ChildExecutionQueueCounts,
@@ -26,6 +27,10 @@ export function queueCountsOf(children: Iterable<QueuedChildExecution>): ChildEx
 /** The order of the claims: the deepest first, then the longest waiting. */
 export const claimOrder = (left: QueuedChildExecution, right: QueuedChildExecution): number =>
   right.depth - left.depth || left.queuedAt.getTime() - right.queuedAt.getTime();
+
+/** The base order of a fair claim (#1616): `claimOrder`, then by id — `ORDER BY depth DESC, …, queued_at, execution_id`. */
+export const fairClaimOrder = (left: QueuedChildExecution, right: QueuedChildExecution): number =>
+  claimOrder(left, right) || compareText(left.executionId, right.executionId);
 
 /** A `Paused` child (resumed) or a `Running` claim whose worker lost its lease may be queued again. */
 export const canRequeue = (stored: QueuedChildExecution, next: QueuedChildExecution): boolean =>
@@ -74,4 +79,5 @@ export const claimedRow = (
   status: ExecutionRecordStatus.Running,
   instanceId,
   claimedAt: at,
+  isWaiting: undefined,
 });

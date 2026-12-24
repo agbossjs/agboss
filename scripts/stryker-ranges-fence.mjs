@@ -79,6 +79,14 @@ export function fenceWorkersShard() {
     configFile: "vitest.mutation-fence-workers.config.ts",
     mutate: [
       "src/app/remote/child-workers.ts",
+      "src/app/remote/queue-reads.ts",
+      // how many children an instance may claim: one that only waits for its own is not counted
+      "src/app/remote/child-room.ts",
+      // which process of an isolated child may work: never more than the instance has step slots
+      "src/app/remote/fork-slot.ts",
+      "src/app/remote/fork-permit.ts",
+      // which processes of isolated children are ended: never one that works
+      "src/app/remote/fork-watch.ts",
       "src/app/remote/claimed-child-run.ts",
       "src/app/remote/pre-held.ts",
       "src/flow/runtime/step-frame.ts",

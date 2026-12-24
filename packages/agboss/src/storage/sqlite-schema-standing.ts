@@ -71,6 +71,17 @@ const CALL_SETTLEMENT: MigrationStepInfo = {
 };
 
 /**
+ * What the fair claims of both queues keep (#1616): the levels' virtual times, a row's wait and its charge. Stop-required: an older build
+ * would claim past a tenant's cap and leave a stale wait or charge on the rows it moves.
+ */
+const FAIR_CLAIMS: MigrationStepInfo = {
+  version: 114,
+  name: "fair-queue-claims",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 114,
+};
+
+/**
  * What an interrupted migration left to do: the stamp is there, a table or column of it is not (a process was killed between them).
  * Online-safe: every older build refuses the stamp already. `agboss db migrate` does it, and so does the next start,
  * its Turn part only in an application that keeps turns.
@@ -89,6 +100,7 @@ const STEPS = [
   TREE_ENDS,
   WAKE_DEMAND,
   CALL_SETTLEMENT,
+  FAIR_CLAIMS,
 ];
 
 const isFinished = (database: DatabaseSync): boolean =>

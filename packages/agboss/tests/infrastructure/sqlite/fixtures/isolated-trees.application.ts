@@ -7,12 +7,18 @@ import {
   Ttl,
   Workflow,
   WorkflowStart,
+  listOf,
   type Tracked,
 } from "../../../../src/index.js";
+import { QueueBalancingStrategy } from "../../../../src/models/index.js";
 import { days, hours } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
-import { ItemDto } from "../../../flow/runtime/fixtures/fan-out.workflow.js";
-import { onStart } from "../../../helpers/flow.js";
+import {
+  ItemDto,
+  SummaryAction,
+  SummaryWorkflowFinish,
+} from "../../../flow/runtime/fixtures/fan-out.workflow.js";
+import { onStart, toWorkflow } from "../../../helpers/flow.js";
 import {
   IsolatedItemWorkflowFinish,
   IsolatedProcessStorage,
@@ -20,8 +26,9 @@ import {
 } from "./isolated-worker.application.js";
 
 /**
- * #1286: a tree whose every level below the root is an `IsolatedWorker` child, in real processes over one SQLite file: a middle child
- * whose child launches the probe child. A middle child logs its pid (`middle`), so a test can end its process while it waits.
+ * #1616 L5: trees whose every level is an `IsolatedWorker` child, in real processes over one SQLite file, one run of a tenant at work at
+ * a time. `nested`: a middle child whose child launches the probe child; `several`: a middle child that waits for three at once. A
+ * middle child logs its pid (`middle`), so a test can end its process while it waits.
  */
 const options = {
   defaults: { actions: { timeout: hours(1) } },
@@ -101,11 +108,51 @@ export class IsolatedNestedRootWorkflowStart {}
 })
 export class IsolatedNestedRootWorkflow {}
 
+@WorkflowStart({
+  name: "isolated-several-workflow-start",
+  description: "Items, each run by a child in a process of its own",
+  input: listOf(ItemDto),
+})
+export class IsolatedSeveralWorkflowStart {}
+
+@Workflow({
+  ...options,
+  name: "isolated-several-workflow",
+  placement: IsolatedWorker,
+  flow: [
+    onStart(IsolatedSeveralWorkflowStart)
+      .forEachItem(toWorkflow(IsolatedRunChildWorkflow), { takeFirst: 5, maxConcurrency: 3 })
+      .join()
+      .toAction(SummaryAction)
+      .toFinish(SummaryWorkflowFinish),
+  ],
+})
+export class IsolatedSeveralWorkflow {}
+
+@WorkflowStart({
+  name: "isolated-several-root-workflow-start",
+  description: "Items for one child",
+  input: listOf(ItemDto),
+})
+export class IsolatedSeveralRootWorkflowStart {}
+
+@Workflow({
+  ...options,
+  name: "isolated-several-root-workflow",
+  flow: [
+    onStart(IsolatedSeveralRootWorkflowStart)
+      .toWorkflow(IsolatedSeveralWorkflow)
+      .toFinish(SummaryWorkflowFinish),
+  ],
+})
+export class IsolatedSeveralRootWorkflow {}
+
 @Application({
   name: "isolated-trees-application",
   version: "1.0.0",
-  workflows: [IsolatedNestedRootWorkflow],
+  workflows: [IsolatedNestedRootWorkflow, IsolatedSeveralRootWorkflow],
   isolatedWorker: { entry: import.meta.url },
+  queueFairness: { balancing: QueueBalancingStrategy.TenantRoundRobin, maxConcurrentPerTenant: 1 },
   budgets: TEST_BUDGETS,
   storage: IsolatedProcessStorage,
 })

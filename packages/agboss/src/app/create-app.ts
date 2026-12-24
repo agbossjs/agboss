@@ -21,6 +21,7 @@ import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
 import { LiveRuns, runOptionsOf } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
+import { markedRowsOf } from "./waiting-mark.js";
 import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
 import { treeMovesOf } from "./tree-moves.js";
 import { contextValuesOf, contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
@@ -68,7 +69,8 @@ export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves
 export async function buildApp(
   bundle: AssembledWorkflow,
   options: BuildOptions,
-  parts: WorkflowDepsParts,
+  /** `isWaitMarked` (#1616): the claims count a tenant's runs, so a queued root marks its row while it only waits for its children. */
+  parts: WorkflowDepsParts & { readonly isWaitMarked?: boolean },
 ): Promise<BuiltApp> {
   const deps = await createWorkflowDeps(bundle, options, parts);
   const current = {
@@ -88,6 +90,8 @@ export async function buildApp(
   const leases = executionLeasesOf(leasing.repository, leasing.clock, {
     events: parts.auditLog,
     stopping: live.interruption,
+    // #1616: a queued root that waits for its remote children leaves its tenant's place to them
+    waitingRows: markedRowsOf(parts.isWaitMarked === true, parts.infrastructure, "rootQueue"),
   });
   const owned = (access: ThreadAccess) => checkThreadOwner(deps.turns, deps.config.name, access);
   const known = knownThreadOf(deps, parts.infrastructure.rootQueue);

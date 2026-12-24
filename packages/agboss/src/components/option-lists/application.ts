@@ -162,6 +162,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "balancing",
       "maxConcurrentPerTenant",
       "maxConcurrentPerTenantOnInstance",
+      "lookAgainAfter",
     ]),
     defaults: APPLICATION_DEFAULTS,
   },

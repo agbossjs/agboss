@@ -23,7 +23,6 @@ import type { ErasureResume } from "../infrastructure/erasure-look.js";
 import {
   continuesNothing,
   workersOf,
-  idleLooks,
   beatOnlyTimersOf,
   type IsolatedParts,
 } from "./instance-workers.js";
@@ -32,7 +31,9 @@ import { stoppedTimersOf } from "./stopped-timers.js";
 import { stoppingOf } from "./stopping-sweep.js";
 import { refusingSweepOf } from "./refusing-sweep.js";
 import { wakeRefuserOf, type WakeRefuser } from "./wake-refuser.js";
+import { idleLooks } from "./idle-looks.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
+import type { QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
  * its own recovery sweep stopped, `onStop` once, the running executions awaited up to the shutdown
@@ -165,6 +166,8 @@ export interface InstanceParts extends Pick<
   readonly created: readonly unknown[];
   readonly infrastructure: Infrastructure;
   readonly log: FrameworkLog;
+  /** Counts a claim a tenant's cap skipped (#1616); none without a meter provider. */
+  readonly onQuotaSkip?: ((skip: QuotaSkip) => void) | undefined;
   /** The instance's step slots (#332): its sweep recovers only into free ones. */
   readonly stepSlots?: StepHolds | undefined;
   /** The instance's build (#1465): its liveness and the executions no live build can continue. */
@@ -238,11 +241,7 @@ export function stopOf(
   const stopTimers = stoppedTimersOf(timers, parts);
   const stopping = stoppingOf(sweep, [workers, supervisor, ...answers], stopTimers, parts);
   const stop = gracefulStopOf({
-    workflows,
-    created: parts.created,
-    sweep: stopping,
-    clock,
-    interruption,
+    ...{ workflows, created: parts.created, sweep: stopping, clock, interruption },
     shutdownTimeout: assembled.shutdownTimeout,
     steps: parts.stepsAtStop,
     logs: parts.logs,

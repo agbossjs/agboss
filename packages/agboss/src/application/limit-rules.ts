@@ -18,6 +18,7 @@ function timerSettingViolations(options: ApplicationOptions): RuleViolation[] {
     ["executionLimits.childClaimTimeout", options.executionLimits?.childClaimTimeout],
     ["executionLimits.erasureLookTimeout", options.executionLimits?.erasureLookTimeout],
     ["executionLimits.maxErasureRetryPause", options.executionLimits?.maxErasureRetryPause],
+    ["isolatedWorker.startTimeout", options.isolatedWorker?.startTimeout],
   ] as const;
   return fields.flatMap(([field, value]) => {
     const problem = value === undefined ? undefined : timerProblemOf(field, value, MAX_TIMEOUT);

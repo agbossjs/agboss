@@ -8,7 +8,12 @@ import type { InboundMesh } from "../../mesh/inbound-mesh.js";
 import type { ExecutionDeadline } from "../../budgets/execution-deadline.js";
 import type { ApplicationContext } from "./application-context.js";
 import type { ExecutionContext } from "./execution-context.js";
-import { DEFAULT_TENANT_ID, DEFAULT_TENANT_WEIGHT, TenantContext } from "./tenant-context.js";
+import {
+  DEFAULT_TENANT_ID,
+  DEFAULT_TENANT_WEIGHT,
+  MAX_TENANT_WEIGHT,
+  TenantContext,
+} from "./tenant-context.js";
 
 /**
  * The values of a context level (#261): what `app.execute(…, { tenant, execution })` passes, typed by
@@ -205,7 +210,8 @@ const TenantBuiltIns = z.object({
       if (reason !== undefined) context.addIssue({ code: "custom", message: reason });
     })
     .optional(),
-  weight: z.number().int().positive().optional(),
+  // #1616: a claim is charged a share of a whole by it — above the greatest the share would round to nothing
+  weight: z.number().int().min(1).max(MAX_TENANT_WEIGHT).optional(),
 });
 
 const schemas = new WeakMap<Class, z.ZodType<ContextFields>>();

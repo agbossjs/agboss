@@ -707,6 +707,8 @@ capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core
   without it — and fails on a store that has it (`[store-conformance.capability-not-declared]`):
   the suite reads what the store claims, not its shape. A capability that is no `StoreCapability`,
   or not one of that contract's, fails the file (`[store-conformance.invalid-capabilities]`).
+- **The fair claim has contracts of its own** (#1616), which `storeConformance` does not run: see
+  [A queue that claims fairly](#a-queue-that-claims-fairly-1616).
 - **The races the suites run**, each round after round, in both orders:
   - a zombie's write racing its lease's release, the next take and the new holder's write of the
     same key: one business row;
@@ -732,6 +734,189 @@ capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core
   whose lease check is a read that locks nothing.
 
 - One function per contract (`fencedEffectContract`, …) is still there for a store run on its own.
+
+### A queue that claims fairly (#1616)
+
+`claimNextQueued` and `claimFirstByStatusQueuedOrderByDepthDesc` take a last parameter, `fairness` (`QueueClaimFairness`): the
+strategy, `maxConcurrentPerTenant` and the tenants this instance excludes. A queue that ignores it keeps the order of 0.1.3 and no cap,
+and passes every contract of `storeConformance`. One that honours it says so with `static readonly claimsFairly = true`, and runs:
+
+- `rootQueueFairnessContract(target)` and `childQueueFairnessContract(target)`: the order, the cap and its places, claims at once;
+- `tenantCapContract(target)`: the cap both queues share, and that a level's turns are its own; a target gives `{ rootQueue, childQueue, leases? }` over one backing store. Without `leases` the cases of
+  an expired lease and of a held tree are skipped, with the reason;
+- `tenantQueueStateErasureContract(erasureTarget, { collection?, claimedTotal? })`: the names are those `rawRows` gives.
+
+**Levels.** The root queue is one level, `("root", 1)`, and each depth of the child queue is one, `("child", depth)`. A claim serves one level, and
+only that level's virtual times move. One `V` for all of them is wrong: the claims of one level lift it past a tenant another level just charged,
+which is then level again and older, and that level is first come, first served.
+
+**What it keeps**, whole numbers of 64 bits:
+
+- `tenant_queue_state (tenant_id, queue, depth, virtual_time, claimed_total, updated_at)`, one row per tenant and level it claimed at;
+- `queue_system_time (queue, depth, virtual_time, updated_at)`, one row per level: its virtual time `V`, in a table of its own so that no tenant id
+  can name it;
+- on each queue row `is_waiting` and `fair_charge`, both cleared by a claim (`fair_charge` is then set), a requeue and an end, and
+  `waiting_token`, which nothing clears.
+
+Both tables are in both data maps. A tenant's erasure deletes its rows of the first and keeps the second.
+
+**The claim, in one transaction:**
+
+1. A tenant may be served when it is not excluded and has fewer rows **at work** than the cap, its roots and children of every depth counted
+   together. A row is at work when it is not `is_waiting`, its tree has no framework hold (`agboss_tree_fences.hold_reason IS NULL`), and its lease
+   lives (`execution_leases.released = 0 AND expires_at > now`): a `running` row, or a `paused` one an answer resumed. A `running` row also
+   counts for 30 s after `claimed_at`, before its worker took the lease; after that a row without a lease row is a dead worker's. With
+   `fairness.areLeasesElsewhere` no lease row will ever say so: a `running` row without one then counts until it ends. The
+   core sets it unless both queues and the lease store declare one backend (`static store = { backend: "postgres" }`); leases on a cluster
+   are compared by the database they are mirrored into.
+2. The level is the deepest one with an eligible row of a tenant that may be served. Read its `V`, 0 before its first claim.
+3. Of its rows the order is `GREATEST(virtual_time, V)`, then `queued_at`, `execution_id`, with the tenant's virtual time at that level;
+   `TenantLeastInFlight` puts the number of rows at work first, `Fifo` leaves the virtual time out.
+4. The claim starts at `start = GREATEST(virtual_time, V)`: `virtual_time = start + charge`, `claimed_total + 1`, `fair_charge = charge`. The
+   charge is 1 000 000, for `TenantWeighted` `ROUND(1000000.0 / weight)`; `Fifo` charges nothing and writes no row.
+5. `V = GREATEST(start, V + GREATEST(1, ROUND(1000000.0 / W)))`. `W` is the sum over the tenants with a row queued at this level, the claimed one
+   still among them: each adds 1, for `TenantWeighted` the weight of its first queued row there. Tenants the claim passes over count too: at
+   their cap, excluded, or with rows of another build. Write `1000000.0`: between whole numbers PostgreSQL's `/` cuts the fraction off before
+   `ROUND` sees it.
+6. `requeueIfClaimed`, and `saveIfAbsent` of a claimed child, take the row's `fair_charge` off the tenant's `virtual_time` at the row's level
+   again; `V` stays.
+
+`W` may be counted at each claim or kept as a sum in the transactions that queue and claim. With 128 waiting tenants or more at a level it may also
+be kept for some claims, at most one in 64 of the number of tenants, as the core's SQLite queues do; below that the contracts expect it exact.
+The price: when many tenants leave at once `V` moves too slowly until the next count, and a tenant can wait longer than the bound below by the
+tenants last counted divided by 64, once: 157 claims after 10 000 left together.
+
+`deleteExpiredBefore` of the root queue also deletes, uncounted, every level with `updated_at < cutoff` and nothing queued at it, with all its tenant
+rows, and of the other levels the tenant rows with `updated_at < cutoff` and `virtual_time <= V` of the level. A child queue in another database than
+the roots may delete an empty level by itself. No claim orders by an ended level, so nothing else has to remove it.
+
+**Which clock.** The order reads none. For the count, compare `expires_at` with the time that wrote it, as your lease store does (`StoreClock`: the
+database's own time in production, the test's in a contract run), and `claimed_at + 30 s` with the time your claim writes there. Read the time after
+the lock is held: PostgreSQL's `now()` is the start of the transaction, so a claim that waited would count leases that ran out meanwhile; use
+`clock_timestamp()`, in MySQL `SYSDATE(3)`, not `NOW(3)`.
+
+**A bound of the numbers.** `V` grows by at most 1 000 000 a claim. One tenant alone at a level that is claimed from 1 000 times a second brings it to
+2^53, above which a double is not exact, in 104 days; `n` equal tenants that always wait, in `n` times as long. So do one of two:
+
+- calculate in the database, in its 64-bit integers, and never read a virtual time into the client: 292 years at that rate;
+- or do as the core's queues do, and as a Redis script must, whose numbers are doubles: a claim that finds `V` at 2^52 or above first sets every
+  `virtual_time` of the level to `GREATEST(virtual_time - V, 0)`, in its own transaction, and goes on with `V = 0`. The order stays as it was.
+
+No contract case can claim that often: test it with the two tables written by hand.
+
+**What it guarantees.** For the claims of one level, whatever is claimed at the others, among tenants with room under their cap: while a tenant of weight `w` waits,
+the sum of `w / W` over the claims stays within `N + 1` and two claims' shares. `N` is the number of tenants whose rows were already older when it
+began to wait. Nothing that arrives later is in `N`, so no stream of new tenants starves it. That holds for `TenantRoundRobin` and `TenantWeighted`;
+`TenantLeastInFlight` puts a tenant with a run at work after every newcomer with none, for as long as they come. When its own row is the oldest it is served within
+`W / w + 2` claims. It does wait for those who came before: a tenant of weight 1000 behind 200 older tenants of one row each is served 201st.
+
+**PostgreSQL and MySQL: take a lock before counting.** `SELECT … FOR UPDATE SKIP LOCKED` locks the row a claim takes and nothing
+else: two claims at once each count the tenant's rows before the other's commit, both find room for one more, and both take it. The same
+two read one `virtual_time` and the second write loses the first charge. The cap counts both queues and all depths, so the lock is one for all of
+them, whatever level a claim serves: one short lock is the simple way, and no slower than a lock per tenant, whose holders wait for each other at the
+row of `V`:
+
+1. lock the one row of a table of its own, `queue_claim_lock (id)`, inserted with the schema: `SELECT id FROM queue_claim_lock FOR UPDATE`;
+2. **with the lock held**, read the time, the virtual times and the counts: in PostgreSQL a new statement under `READ COMMITTED` sees what the lock
+   waited for; under `REPEATABLE READ`, MySQL's default, it does not: use `READ COMMITTED`, or locking reads;
+3. take the tenant's first eligible row (`FOR UPDATE SKIP LOCKED` is right here), charge the tenant, move `V` and commit.
+
+**The order of the locks.** The tree's fence row, the claim lock, the queue row, the tenant's state, the level's `V`. Whatever writes two of these
+takes them in this order, or two transactions can wait for each other:
+
+- **never wait for a fence row with the claim lock held**: another transaction may keep that row as long as it runs, and every claim would stand
+  still. Only what queues a claimed child again (`saveIfAbsent` with `claimedAt`) may need both, where your store checks the fence in it: the fence first;
+- a **claim** locks no fence and no lease, it only reads them: with a join, lock the queue row alone (`FOR UPDATE OF q SKIP LOCKED`), since a plain
+  `FOR UPDATE` locks the rows of every joined table;
+- a **give-back** takes the claim lock before the queue row. The claim writes `virtual_time` as an absolute value and would overwrite one made at
+  the same time;
+- an **erasure** takes the claim lock before the queue rows too, or else deletes the queue rows before the tenant's state, never after;
+- the **retention** takes the lock before it deletes states and levels: a claim must not charge a level that is being removed. The rows of erased
+  trees it removes in transactions of their own, without the lock: in MySQL a `DELETE` that joins the fences may lock them;
+- an end, a pause and `markWaitingForChildren` write one queue row and need no lock: they only free a place, or take one back that is never refused.
+
+A counter of running rows per tenant is no substitute for the count: every way a row leaves `running` would have to keep it, a worker's death
+included, and the contracts have a case for each.
+
+With a lock per tenant instead:
+
+- pick the tenant without a lock, lock it, read again and pick again. If another tenant is first now, roll back and start over; never hold the
+  locks of two tenants. All idle claimers pick the same first tenant, so set a bound, 5 restarts, and answer "nothing claimed" after it;
+- lock the tenant by an advisory lock, for its rows are one per level: `pg_advisory_xact_lock(hashtextextended(tenant_id, 0))`; for MySQL's
+  `GET_LOCK` a hash, since a name has at most 64 characters and a tenant id up to 200: `CONCAT('agboss:', LEFT(SHA2(tenant_id, 256), 48))`,
+  released after the commit;
+- write `V` last, by `GREATEST(virtual_time, …)`; the retention locks the tenants whose rows it deletes, in the order of `tenant_id`, one per
+  transaction.
+
+**MongoDB.** The lock is a document of its own, `{ _id: "queue" }` in `queue_claim_lock`. Create it when the store starts, and take a duplicate key
+there for success: two first claims that both `upsert` it inside their transactions can fail with one.
+
+- A claim, a give-back, a tenant's erasure and the retention are each one transaction whose **first write** is `updateOne({ _id: "queue" }, { $inc: {
+  revision: 1 } })`: of two at once the second gets a write conflict and starts over, with a snapshot that has the first one's claim. A read of the
+  document alone conflicts with nothing. A save of a claimed child that checks its tree's fence writes the fence before it.
+- The transaction has `readConcern: "snapshot"`, `writeConcern: { w: "majority" }` and `readPreference: "primary"`: with less a claim can count on a
+  claim that is rolled back.
+- `withTransaction` starts over for up to 120 s, and with many idle claimers most of them do. Run the claim yourself instead: at most 5 tries on
+  `TransientTransactionError`, with a random wait of up to 50 ms, then answer "nothing claimed"; the next wake-up or sweep looks again. A give-back
+  and an erasure must not be given up: they use `withTransaction`. Repeat a commit of unknown outcome (`UnknownTransactionCommitResult`), never the
+  claim.
+- The rows at work are three reads in that transaction: the `running` rows of both queues that do not wait, joined by `$lookup` on
+  `(tenant_id, execution id)` with `execution_leases` and on `(tenant_id, root id)` with `agboss_tree_fences` for a hold; and from the live leases
+  the `paused` rows they belong to. Compare with `$$NOW`.
+- The waiting tenants are an aggregation over the queued rows of the deepest claimable level: sort by `(tenant_id, queued_at, execution_id)`, `$group`
+  by tenant with `$first`, then join the states of that level.
+
+**Redis.** One Lua script per claim; a script is atomic, so there is no lock. All keys share one hash tag, or a cluster refuses the script. Keep:
+
+- per level a hash of the waiting tenants to the weight of their first row, and the sum of these weights; round-robin's `W` is the length of the hash.
+  Whatever changes a tenant's first row (enqueue, claim, requeue, withdraw, erasure) reads the next first row and writes its weight;
+- per level and tenant a sorted set of the waiting rows by `queued_at`: members of one score are in the order of their bytes, which is `execution_id`;
+- a sorted set of the child queue's levels with a waiting row, by depth;
+- per level `V`, and a hash of the tenants' virtual times. Both go when the level's last row leaves the queue and nothing of it runs;
+- per tenant a set of its `running` rows, and one of its `paused` rows whose lease was taken again: the script of `acquire` adds a row that is
+  `paused` to it, `release`, `retire` and the end of the run take it out;
+- on the row itself `is_waiting`, `waiting_token`, `fair_charge`, `claimed_at`, its root's id, and the build and codec fields the claim filters by;
+- a key per held tree, written by `raiseFrameworkHold` and deleted by `clearFrameworkHold`, after the database that keeps the hold: a script reads
+  nothing else.
+
+The script (1) counts, for each waiting tenant it may still serve, the members of its two sets that are at work by step 1 above: not waiting, not held,
+the lease key alive or the claim younger than 30 s; with `areLeasesElsewhere` a `running` row without a lease key counts; (2) goes from the
+deepest level up; (3) at a level reads `V` and takes the least `(start, queued_at, execution_id)` over the tenants with room, of each the first row
+that passes the build, codec, placement and `excludeInstanceId` filters, which come as arguments; (4) moves the row to the running set and writes
+the tenant's virtual time, `V`, the tenant's next weight and the sum. Read the time once, by `TIME`. Lua's `tostring` and `..` keep 14 digits, and a
+virtual time passes that after 100 million claims: write numbers by `string.format("%.0f", n)`. Enqueue, requeue, withdraw, mark, end and
+erasure are scripts that keep the same keys.
+
+**Leases on another store.** When the leases live on a cluster (Redis) and the queue in a database, the mirrored lease row never runs out by
+itself (`CLUSTER_LEASE_EXPIRY`): a dead worker's place is free when another instance takes the tree over, not at the lease's end.
+
+**The children of a process of their own** (`placement` `IsolatedWorker`). `claimIsolatedWorkerByTenantIdAndExecutionId` takes `fairness` too: it
+claims nothing when the tenant is excluded or at its cap, else it charges the tenant (4.), in one transaction and under the same lock, and moves `V` (5.).
+`findQueuedIsolatedWorkerChildren` takes it to name only the children that may run now: of each tenant as many as it has places, by depth,
+then in the order claims one after another would take them. It charges no one.
+
+**Two more methods**, optional on the contract and needed with `claimsFairly`: `markWaitingForChildren(tenantId, executionId, isWaiting, leaseToken)`,
+on a `running` or `paused` row, and `hasQueuedUnderCap(fairness)`. A store with `watchQueued` wakes the claimers when a row starts to wait as when
+one is queued: the place it leaves is its child's.
+
+**A mark is fenced by the lease token.** Refuse a call (answer `false`, change nothing) when `leaseToken` is lower than the row's `waiting_token`, or lower
+than the token of the execution's lease row; and a `true` whose lease was released. Else write both columns. Keep `waiting_token` through claims,
+requeues and ends. The token is enough on one premise the core keeps: a holder never writes `true` and then `false` under one token. It goes on only
+after a `reclaim`, and that gives it the next token; the one exception is its last `false` before it releases the lease, and the released lease refuses
+a late `true`.
+
+Two late marks pass this check: a `false` after the next `true` of the same token, which holds the run's own child back at a cap of 1, and, where no
+lease row is in the store's database, a former holder's `true`, which lets the tenant run one over its cap. The core heals both: a run that waits
+writes its mark again at each renewal of its lease (every 7.5 s), and where the leases are in another database a run at work does so too. So a wrong
+mark lasts one renewal at most. Expect the same call with the same values, answer `true`, and with `watchQueued` wake nobody when the row did not change.
+
+**Find the tenant first, then its row.** A claim that sorts every queued row costs by the backlog. Index the queued rows by
+`(depth DESC, tenant_id, queued_at, execution_id)` (roots: without `depth`), step from tenant to tenant by that index, and read one row of
+each. The core's SQLite queues claim from 100 000 rows of 100 tenants in about half a millisecond that way. It still reads every waiting tenant, which a
+store with a tenant per end user cannot afford at each claim: look first at the front of the queue, by an index on `(depth DESC, queued_at,
+execution_id)`. No start is before the level's `V`, so the longest waiting row of the deepest claimable level whose tenant has `virtual_time <= V` there is the answer.
+With 10 000 waiting tenants that is 0.2 to 0.9 ms in SQLite instead of about 10. It does not help `TenantLeastInFlight`,
+whose order begins with a count: about 13 ms there.
 
 ### A cluster lease store: two backends (#1596)
 

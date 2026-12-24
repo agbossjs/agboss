@@ -1,5 +1,4 @@
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
-import { claimCodecsOf } from "../../infrastructure/root-claim.js";
 import type { QueuedRootExecution } from "../../infrastructure/root-execution-queue.repository.js";
 import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { WakeRefusalReason } from "../../infrastructure/wake-refusals.js";
@@ -7,10 +6,12 @@ import { seconds } from "../../units/index.js";
 import type { QueuedRootEnd } from "../run-queued-root.js";
 import { claimRoomOf } from "../step-slots.js";
 import { LookPacing } from "./look-pacing.js";
+import { claimedByLook } from "./root-claim-look.js";
+import { childrenWait } from "./queue-fairness-wiring.js";
 import { RootHoldBack } from "./root-hold-back.js";
 import { QueuedLeftovers } from "./root-leftovers.js";
 import { RootQueueWatch } from "./root-queue-watch.js";
-import { BlockedRoots, NONE_SKIPPED, skipsLogged } from "./root-skips.js";
+import { BlockedRoots } from "./root-skips.js";
 import { requeuedStuckRoots, rootGivenBack } from "./root-stuck.js";
 import type { RootWorkerParts } from "./root-worker-parts.js";
 
@@ -18,7 +19,7 @@ export type { RootWorkerParts } from "./root-worker-parts.js";
 
 /**
  * The root claims of one application instance (#1614, ADR-0045): it claims queued roots (`depth = 1`) while it has a free step
- * slot (#332), and only while no child (`depth >= 2`) waits in the child queue — the children of the trees already running
+ * slot (#332), and only while no child (`depth >= 2`) that may run now waits in the child queue — the children of the trees already running
  * come first, so a parent waiting on an `AnyWorker` child never deadlocks behind a queued root. It looks at once when a root
  * is queued in this process (#1865) or the store's watch wakes it, and at every sweep (`SWEEP_EVERY`), which claims whatever a lost
  * wake-up left queued and puts back a `Running` row whose worker died before it began the root. A claimed root runs under
@@ -43,6 +44,8 @@ class Workers implements RootWorkers {
   readonly #warned = new Set<string>();
   readonly #blocked: BlockedRoots;
   readonly #loop: Promise<void>;
+  /** Ends the looks at a place freed under a cap (#1616). */
+  readonly #unsubscribe: (() => void) | undefined;
   #looking: Promise<void> | undefined;
   #asked = 0;
   #isRechecking = false;
@@ -52,11 +55,14 @@ class Workers implements RootWorkers {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
     this.#heldBack = new RootHoldBack(parts, this.#stopped.signal, () => void this.#look());
     this.#watch = new RootQueueWatch(parts.queue, () => void this.#look(), parts.log);
+    // told inside the call that left the place: a claim gets nothing of its context (#1865)
+    this.#unsubscribe = parts.fairness?.whenPlaceFreed(() => void this.#look());
     this.#loop = this.#sweep();
   }
 
   async stop(): Promise<void> {
     this.#stopped.abort();
+    this.#unsubscribe?.();
     await this.#loop;
     await this.#watch.close();
     // a look a wake-up began: it may hold a claim, which it gives back
@@ -89,16 +95,19 @@ class Workers implements RootWorkers {
   /** A look made now: asked once more, and run by the drain that is at work or by a new one. */
   #askedLook(): Promise<void> {
     this.#asked += 1;
-    this.#looking ??= this.#drainLooks().finally(() => {
-      this.#looking = undefined;
-    });
+    this.#looking ??= this.#drainLooks();
     return this.#looking;
   }
 
+  /** The looks asked for, one after another; it ends in the same turn as its last check, so a look asked right then starts the next. */
   async #drainLooks(): Promise<void> {
-    while (this.#asked > 0 && !this.#stopped.signal.aborted) {
-      this.#asked = 0;
-      await this.#claimAll();
+    try {
+      while (this.#asked > 0 && !this.#stopped.signal.aborted) {
+        this.#asked = 0;
+        await this.#claimAll();
+      }
+    } finally {
+      this.#looking = undefined;
     }
   }
 
@@ -106,7 +115,7 @@ class Workers implements RootWorkers {
     // within the backoff of a refused row the loop claims no more: it would take back the row just put in the queue
     while (!this.#stopped.signal.aborted && this.#room() > 0) {
       if (this.#pacing.isHeldOff || this.#heldBack.isFull) return;
-      if (await this.#childrenWait()) {
+      if (await childrenWait(this.parts.childQueue, this.parts.fairness)) {
         this.#recheckSoon();
         return;
       }
@@ -116,12 +125,6 @@ class Workers implements RootWorkers {
       if (this.#pacing.isStopped()) return rootGivenBack(this.parts, claimed);
       this.#start(claimed);
     }
-  }
-
-  /** Whether a child waits in the queue: it is claimed before any root. A store that cannot be read counts as none. */
-  async #childrenWait(): Promise<boolean> {
-    const children = await this.parts.childQueue.countByStatus().catch(() => undefined);
-    return (children?.queued ?? 0) > 0;
   }
 
   /** The claim yielded to a child: it looks again shortly, once, until no child waits. */
@@ -138,28 +141,16 @@ class Workers implements RootWorkers {
       .catch(() => undefined);
   }
 
-  async #claim(): Promise<QueuedRootExecution | undefined> {
-    try {
-      const eligibility = await this.parts.eligibility?.();
-      const codecs = claimCodecsOf(this.parts.codec, this.parts.clock);
-      const claimed = await this.parts.queue.claimNextQueued(eligibility, codecs);
-      if (claimed === undefined) {
-        const skipped = codecs === undefined ? NONE_SKIPPED : await skipsLogged(this.parts, codecs);
-        // with no filter of its build's the claim leaves no root to another build
-        if (eligibility !== undefined) await this.#blocked.look(skipped);
-      }
-      return claimed;
-    } catch (error) {
-      const text = `the root queue could not be read: ${String(error)}`;
-      this.parts.log.warn("root-queue.failed", text, {});
-      return undefined;
-    }
+  #claim(): Promise<QueuedRootExecution | undefined> {
+    return claimedByLook(this.parts, this.#blocked);
   }
 
   #start(row: QueuedRootExecution): void {
     const key = treeKeyOf(row.tenantId, row.executionId);
+    this.parts.fairness?.entered(row);
     const finish = (ran: boolean): void => {
       this.#running.delete(key);
+      this.parts.fairness?.left(row);
       if (ran) void this.#look();
     };
     const done = this.#run(row, key).then(
@@ -240,6 +231,7 @@ class Workers implements RootWorkers {
   /** Puts a claimed root back in the queue, only while it is still this claim. */
   async #requeue(row: QueuedRootExecution): Promise<void> {
     if (row.claimedAt === undefined) return;
+    this.parts.fairness?.putBack("root", row.tenantId);
     await this.parts.queue.requeueIfClaimed(row.tenantId, row.executionId, row.claimedAt);
   }
 }

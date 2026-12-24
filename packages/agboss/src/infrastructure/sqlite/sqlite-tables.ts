@@ -30,10 +30,19 @@ export const CHILD_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS child_execution_qu
   depth INTEGER NOT NULL, status TEXT NOT NULL, run TEXT NOT NULL, queued_at INTEGER NOT NULL,
   instance_id TEXT, claimed_at INTEGER, ended_at INTEGER, failure TEXT,
   placement TEXT, exclude_instance_id TEXT,
-  build_id TEXT, snapshot_hash TEXT, build_sequence INTEGER, entry_key TEXT,
+  build_id TEXT, snapshot_hash TEXT, build_sequence INTEGER, entry_key TEXT, tenant_weight INTEGER,
+  is_waiting INTEGER, waiting_token INTEGER, fair_charge INTEGER,
   PRIMARY KEY (tenant_id, execution_id));
 CREATE INDEX IF NOT EXISTS child_execution_queue_claims
-  ON child_execution_queue (status, depth DESC, queued_at);`;
+  ON child_execution_queue (status, depth DESC, queued_at);
+CREATE INDEX IF NOT EXISTS child_execution_queue_running
+  ON child_execution_queue (tenant_id) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS child_execution_queue_isolated
+  ON child_execution_queue (tenant_id, depth DESC, queued_at, execution_id) WHERE status = 'queued' AND placement = 'isolated-worker';
+CREATE INDEX IF NOT EXISTS child_execution_queue_tenants
+  ON child_execution_queue (depth DESC, tenant_id, queued_at, execution_id) WHERE status = 'queued';
+CREATE INDEX IF NOT EXISTS child_execution_queue_oldest
+  ON child_execution_queue (depth DESC, queued_at, execution_id) WHERE status = 'queued';`;
 
 /**
  * The durable queue of root executions (#1614, `RootExecutionQueueRepository`): one row per accepted root, its payload
@@ -57,7 +66,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS root_execution_queue_slot
 CREATE INDEX IF NOT EXISTS root_execution_queue_claims
   ON root_execution_queue (status, tenant_id, queued_at);
 CREATE INDEX IF NOT EXISTS root_execution_queue_thread
-  ON root_execution_queue (tenant_id, thread_id, status);`;
+  ON root_execution_queue (tenant_id, thread_id, status);
+CREATE INDEX IF NOT EXISTS root_execution_queue_running
+  ON root_execution_queue (tenant_id) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS root_execution_queue_oldest
+  ON root_execution_queue (queued_at, execution_id) WHERE status = 'queued' AND erased = 0;
+CREATE INDEX IF NOT EXISTS root_execution_queue_tenants
+  ON root_execution_queue (tenant_id, queued_at, execution_id) WHERE status = 'queued' AND erased = 0;`;
+
+/**
+ * What each level of the two queues keeps for the fair claim (#1616) — a level is a queue and a depth, `root` always 1 —: of each tenant
+ * its virtual time and how many claims it made; and the level's own virtual time, in a table of its own that no tenant id can name, with
+ * the sums of the waiting tenants' shares it moves by. Under the stamp 114, which no
+ * older build opens.
+ */
+export const TENANT_QUEUE_STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS tenant_queue_state (
+  tenant_id TEXT NOT NULL, queue TEXT NOT NULL, depth INTEGER NOT NULL, virtual_time INTEGER NOT NULL,
+  claimed_total INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (tenant_id, queue, depth));
+CREATE TABLE IF NOT EXISTS queue_system_time (
+  queue TEXT NOT NULL, depth INTEGER NOT NULL, virtual_time INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (queue, depth));
+CREATE TABLE IF NOT EXISTS queue_waiting_shares (
+  queue TEXT NOT NULL, depth INTEGER NOT NULL, is_weighted INTEGER NOT NULL, tenants INTEGER NOT NULL, shares INTEGER NOT NULL,
+  claims_left INTEGER NOT NULL, PRIMARY KEY (queue, depth, is_weighted));`;
 
 /**
  * The execution streams (#1613): a head per tree (the ring buffer's first and last sequence, whether the tree ended, when its

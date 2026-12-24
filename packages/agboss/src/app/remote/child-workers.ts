@@ -11,7 +11,9 @@ import type { FrameworkLog } from "../../infrastructure/logger.js";
 import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { ChildPlacement } from "../../flow/child-placement.js";
-import { claimRoomOf, type StepCapacity } from "../step-slots.js";
+import type { StepCapacity } from "../step-slots.js";
+import { childRoomOf, isDepthFull, whenRoomIsLeft } from "./child-room.js";
+import { claimedChild } from "./queue-reads.js";
 import { childTakeOf, isSameRunningClaim } from "./child-registry.js";
 import { executeClaimed } from "./claimed-child-run.js";
 import type { QueuedChildParts } from "./queued-child-run.js";
@@ -19,7 +21,8 @@ import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
 import { orReleased } from "../lease-guard.js";
 import { inNobodysCall } from "./nobodys-call.js";
-import { childGivenBack, releasedUnlessUsed, requeuedOf } from "./pre-held.js";
+import { childGivenBack, isTreeHeld, releasedUnlessUsed, requeuedOf } from "./pre-held.js";
+import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 
 /**
  * The claims of one application instance (#333 PR 2, PR 4, S5, S7, S9): it claims queued children
@@ -44,6 +47,8 @@ export interface ChildWorkerParts extends QueuedChildParts {
    * and its rank, which the store's atomic claim keeps to. Absent: an instance with no build of its own claims as before.
    */
   readonly eligibility?: (() => Promise<ChildClaimEligibility>) | undefined;
+  /** The tenants' share of the queue (#1616): the claim's fairness and caps, and what is counted when a cap holds rows back. */
+  readonly fairness?: QueueFairnessWiring | undefined;
 }
 
 export interface ChildWorkers {
@@ -69,12 +74,17 @@ class Workers implements ChildWorkers {
     // the hints call back inside the call that queued or awaits a child: a claim gets nothing of its context (#1865)
     this.#onQueued = inNobodysCall(() => void this.#look());
     const unq = remoteChildSignals.onQueued(this.#onQueued);
+    const unp = parts.fairness?.whenPlaceFreed(this.#onQueued);
     const unr = remoteChildSignals.onRunning(
       inNobodysCall((row: QueuedChildExecution) => void this.#reclaim(row)),
     );
+    const onRoom = inNobodysCall(() => void this.#look(true));
+    const unw = whenRoomIsLeft(parts.capacity, this.#running, onRoom);
     this.#unsubscribe = () => {
       unq();
+      unp?.();
       unr();
+      unw();
     };
     this.#watch = new ChildQueueWatch(parts.queue, this.#onQueued, parts.log);
     this.#loop = this.#sweep();
@@ -98,60 +108,68 @@ class Workers implements ChildWorkers {
     }
   }
 
-  /** The children it may claim now: each claimed child counted once, by its slot or its claim (#767). */
   #room(): number {
-    return claimRoomOf(this.parts.capacity, this.#running.values());
+    return childRoomOf(this.parts.capacity, this.#running);
   }
 
-  /** A look now, or — within the backoff of a refused take — one when it ends (a wake-up is never skipped). */
+  /**
+   * A look now, or — within the backoff of a refused take — one when it ends (a wake-up is never skipped). `force`: this instance has room
+   * again, a child of its own ended or began to wait. That is told once for each, so no two instances wake each other without end.
+   */
   #look(force = false): Promise<void> {
     const deferred = force ? undefined : this.#pacing.deferred(() => this.#look());
     if (deferred !== undefined) return deferred;
     this.#asked += 1;
-    this.#looking ??= this.#drainLooks().finally(() => {
-      this.#looking = undefined;
-    });
+    this.#looking ??= this.#drainLooks();
     return this.#looking;
   }
 
+  /** The looks asked for, one after another; it ends in the same turn as its last check, so a look asked right then starts the next. */
   async #drainLooks(): Promise<void> {
-    while (this.#asked > 0 && !this.#stopped.signal.aborted) {
-      this.#asked = 0;
-      await this.#claimAll();
+    try {
+      while (this.#asked > 0 && !this.#stopped.signal.aborted) {
+        this.#asked = 0;
+        await this.#claimAll();
+      }
+    } finally {
+      this.#looking = undefined;
     }
   }
 
   async #claimAll(): Promise<void> {
     while (!this.#stopped.signal.aborted && this.#room() > 0) {
-      const claimed = await this.#claim();
+      const claimed = await claimedChild(this.parts);
       if (claimed === undefined) return;
       if (this.#pacing.isStopped()) return childGivenBack(this.parts, claimed, this.#onQueued);
+      if (this.#isLeftToOthers(claimed))
+        // not written: a claimed row with no lease, which any instance reclaims
+        return this.#putBack(claimed).catch(() => undefined);
       this.#start(claimed);
     }
   }
 
-  async #claim(): Promise<QueuedChildExecution | undefined> {
-    try {
-      return await this.parts.queue.claimFirstByStatusQueuedOrderByDepthDesc(
-        await this.parts.eligibility?.(),
-      );
-    } catch (error) {
-      this.parts.log.warn(
-        "child-queue.failed",
-        `the child queue could not be read: ${String(error)}`,
-        {},
-      );
-      return undefined;
-    }
+  /** Whether the instance has enough children of the row's depth; one it reclaimed, whose lease it holds, is its own. */
+  #isLeftToOthers({ tenantId, executionId, depth }: QueuedChildExecution): boolean {
+    if (this.#preHeld.has(treeKeyOf(tenantId, executionId))) return false;
+    return isDepthFull(this.parts.capacity, this.#running, depth);
+  }
+
+  /** The claimed row is queued again, and no look finds it before the backoff has passed. */
+  async #putBack(row: QueuedChildExecution): Promise<void> {
+    this.#pacing.refused(treeKeyOf(row.tenantId, row.executionId));
+    this.parts.fairness?.putBack("child", row.tenantId);
+    await requeueIfStillClaimed(this.parts.queue, row, this.#onQueued);
   }
 
   #start(row: QueuedChildExecution): void {
     const key = treeKeyOf(row.tenantId, row.executionId);
+    this.parts.fairness?.entered(row);
     const stopClaiming = remoteChildSignals.enterClaim(key);
     const finish = (ran: boolean): void => {
       this.#running.delete(key);
+      this.parts.fairness?.left(row);
       remoteChildSignals.ended(key);
-      if (ran) void this.#look();
+      if (ran) void this.#look(true);
     };
     const done = this.#run(row, stopClaiming).then(finish, () => {
       finish(false);
@@ -171,8 +189,7 @@ class Workers implements ChildWorkers {
       stopClaiming();
     }
     if (lease === undefined) {
-      this.#pacing.refused(key);
-      await requeueIfStillClaimed(this.parts.queue, row, this.#onQueued);
+      await this.#putBack(row);
       return false;
     }
     await executeClaimed(this.parts, row, lease);
@@ -186,13 +203,6 @@ class Workers implements ChildWorkers {
     return !remoteChildSignals.isClaiming(key);
   }
 
-  async #isTreeHeld({ tenantId, rootExecutionId }: QueuedChildExecution): Promise<boolean> {
-    const marks = await this.parts.leases
-      .pauseOf({ tenantId, rootExecutionId })
-      .catch(() => undefined);
-    return marks?.hold !== undefined;
-  }
-
   async #reclaim(row: QueuedChildExecution): Promise<void> {
     const { tenantId, executionId } = row;
     const key = treeKeyOf(tenantId, executionId);
@@ -204,7 +214,7 @@ class Workers implements ChildWorkers {
         .catch(() => undefined);
       if (!isSameRunningClaim(current, row)) return;
       // a tree the framework holds (#1763) runs no child: its worker would meet the same hold again at once
-      if (await this.#isTreeHeld(current)) return;
+      if (await isTreeHeld(this.parts, current)) return;
       const tree = { tenantId, rootExecutionId: executionId };
       const take = childTakeOf(this.parts.queue, current, true);
       const lease = await this.parts.leases.tryHold(tree, take);

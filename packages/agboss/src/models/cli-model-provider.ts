@@ -1,3 +1,4 @@
+import { OWN_GROUP, signalGroup } from "../infrastructure/process-group.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { ZERO_USAGE } from "../finops/usage.js";
 import { ModelCallError } from "./circuit-breaker.js";
@@ -55,16 +56,6 @@ function environmentOf(invocation: CliInvocation): NodeJS.ProcessEnv {
   return { ...base, ...invocation.env };
 }
 
-/** Ends the process and its children (a process group of its own, so `kill(-pid)` reaches them all). */
-function endGroup(child: ChildProcess): void {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    child.kill("SIGKILL");
-  }
-}
-
 /** One running call: its stdout lines as they come, and how it ended. */
 interface Running {
   readonly lines: AsyncIterable<string>;
@@ -108,11 +99,11 @@ export abstract class CliModelProvider {
     const child = spawn(invocation.command, [...invocation.args], {
       cwd: invocation.cwd,
       env: environmentOf(invocation),
-      detached: true,
+      ...OWN_GROUP,
       stdio: ["pipe", "pipe", "pipe"],
     });
     const stop = (): void => {
-      endGroup(child);
+      signalGroup(child, "SIGKILL");
     };
     request.signal.addEventListener("abort", stop, { once: true });
     if (request.signal.aborted) stop();

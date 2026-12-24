@@ -10,16 +10,17 @@ import { requeueIfStillClaimed } from "./look-pacing.js";
  * The worker of an isolated fork (#1286b): it claims the one child the process was started for, by
  * its id (`claimIsolatedWorkerByTenantIdAndExecutionId`), runs it under its lease like any claimed
  * child, and tells `onEnded` once — when the child's pass ended (answered, failed or paused), the claim
- * found nothing, or the lease was another worker's (the row is queued again). It sweeps nothing
+ * found nothing (its tenant may be at its cap, #1616), or the lease was another worker's (the row is queued again). It sweeps nothing
  * and claims nothing else: a fork that dies mid-step leaves its child `Running`, and a live worker takes the lease over once it is free.
- * A child this one waits for is told of by this process alone, so when that child's worker died the fork puts it back in the queue, for a
- * worker or a supervisor to run: without it a tree of isolated children would wait for ever.
+ * A child this one waits for is told of by this process alone, so when that child's worker died the fork puts it back in the queue,
+ * for a worker or a supervisor to run: without it a tree of isolated children would wait for ever.
  */
 
 /** The child a fork runs, and what it tells when it is done. */
 export interface ChildWorkerTarget {
   readonly tenantId: string;
   readonly executionId: string;
+  readonly onClaimed?: (instanceId: string) => void;
   readonly onEnded: () => void;
 }
 
@@ -59,6 +60,7 @@ export function startTargetWorker(
             tenantId,
             executionId,
             await parts.eligibility?.(),
+            parts.fairness?.claim(),
           ),
         )
         .catch((error: unknown) => {
@@ -67,11 +69,16 @@ export function startTargetWorker(
           return undefined;
         });
       if (row === undefined) return;
+      if (row.instanceId !== undefined) target.onClaimed?.(row.instanceId);
+      parts.fairness?.entered(row);
       // a store that fails is asked again at the parent's next look
       const offRunning = remoteChildSignals.onRunning(
         (child) => void requeueAbandoned(parts, child).catch(() => undefined),
       );
-      await runClaimed(parts, row).finally(offRunning);
+      await runClaimed(parts, row).finally(() => {
+        offRunning();
+        parts.fairness?.left(row);
+      });
     } finally {
       target.onEnded();
     }

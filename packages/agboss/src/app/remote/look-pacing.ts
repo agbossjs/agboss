@@ -67,6 +67,43 @@ export class LookPacing {
 }
 
 /**
+ * The next look of the claimers that share a cap (#1616): one wait for all of them, begun by a look that found rows waiting. It is one
+ * more look, not a poll of its own: a look that finds none waiting begins no wait. It ends with the last claimer.
+ */
+export class LookAgain {
+  readonly #looks = new Set<() => void>();
+  /** Aborted when the last claimer left. */
+  #ended = new AbortController();
+  #isWaiting = false;
+
+  constructor(
+    private readonly clock: Clock,
+    private readonly after: Milliseconds,
+  ) {}
+
+  /** `look` is made after each wait; the function takes it out. */
+  add(look: () => void): () => void {
+    this.#looks.add(look);
+    return () => {
+      this.#looks.delete(look);
+      if (this.#looks.size > 0) return;
+      this.#ended.abort();
+      this.#ended = new AbortController();
+    };
+  }
+
+  /** Every claimer looks once more after the wait, unless one is running already. */
+  soon(): void {
+    if (this.#isWaiting || this.#looks.size === 0) return;
+    this.#isWaiting = true;
+    void this.clock.sleep(this.after, this.#ended.signal).then(() => {
+      this.#isWaiting = false;
+      for (const look of [...this.#looks]) look();
+    });
+  }
+}
+
+/**
  * Puts a claim whose lease was not free back in the queue — only while the row is still this
  * claim (#520): a child another worker ended, paused or claimed meanwhile, or one whose tree ended,
  * stays as it is. A read that fails puts it back (the queue refuses anything but this claim). The

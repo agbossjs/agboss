@@ -9,6 +9,12 @@ import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { newRunContext } from "../../src/core/run-context.js";
 import { inTreeSlot, stepFrameAt, type TreeSlotSite } from "../../src/flow/runtime/step-frame.js";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
+import { LeaseYields } from "../../src/app/lease-yields.js";
+import { ForkPermit, ForkStepSlots } from "../../src/app/remote/fork-permit.js";
+import { ForkSlot } from "../../src/app/remote/fork-slot.js";
+import { StepSlots } from "../../src/app/step-slots.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { until } from "../helpers/until.js";
 
 vi.mock("../../src/flow/context/runtime-contexts.js", () => ({
   tenantOfExecution: (_contexts: unknown, values: { tenantId: string }) => ({
@@ -140,7 +146,9 @@ interface TakenClaim {
 }
 
 /** A tree slot and an instance slot that record who took them and how they were released. */
-function slotsOf(options: { tree?: boolean; instance?: "none" | "refuse" | "grant" } = {}) {
+function slotsOf(
+  options: { tree?: boolean; instance?: "none" | "refuse" | "grant"; isGranted?: boolean } = {},
+) {
   const log: string[] = [];
   const treeTake = vi.fn((_claim: TakenClaim, _signal?: AbortSignal, _watch?: unknown) =>
     Promise.resolve(options.tree === false ? undefined : { release: () => log.push("tree") }),
@@ -152,6 +160,10 @@ function slotsOf(options: { tree?: boolean; instance?: "none" | "refuse" | "gran
         options.instance === "refuse" ? undefined : { release: () => log.push("instance") },
       ),
   );
+  const granted = vi.fn((_signal: AbortSignal, _watch?: unknown) => {
+    log.push("asked");
+    return Promise.resolve(options.isGranted ?? true);
+  });
   const registry = {
     slotsOf: slotsOfTree,
     // the limits of each workflow as the application leaves them: here the fake type's own `cap`
@@ -159,9 +171,9 @@ function slotsOf(options: { tree?: boolean; instance?: "none" | "refuse" | "gran
     steps: undefined,
     ...(options.instance === undefined || options.instance === "none"
       ? {}
-      : { instance: { take: instanceTake } }),
+      : { instance: { take: instanceTake, granted } }),
   };
-  return { registry, log, treeTake, slotsOfTree, instanceTake };
+  return { registry, log, treeTake, slotsOfTree, instanceTake, granted };
 }
 
 function siteOf(
@@ -405,7 +417,7 @@ describe("#1366: a step's slots and its lease", () => {
       watch,
       "scope-1",
     );
-    expect(log).toEqual(["work", "instance", "tree"]);
+    expect(log).toEqual(["asked", "work", "instance", "tree"]);
   });
 
   it("an instance's step slot with no lease: no scope", async () => {
@@ -440,6 +452,120 @@ describe("#1366: a step's slots and its lease", () => {
       "failed",
     );
 
+    expect(log).toEqual(["asked", "instance", "tree"]);
+  });
+});
+
+describe("#1616: a step enters its lease before it waits for the slot of its process", () => {
+  const leasedBy = (log: string[]) => ({
+    scopeKey: "s",
+    enterStep: () => {
+      log.push("entered");
+      return Promise.resolve(() => log.push("left"));
+    },
+  });
+
+  it("enters, waits for the slot with the execution's signal and the watch, works, leaves", async () => {
+    const { registry, log, granted } = slotsOf({ instance: "grant" });
+    const watch = { enter: vi.fn(), leave: vi.fn() };
+    const site = siteOf({ slots: registry, watch, execution: { lease: leasedBy(log) } });
+
+    await inTreeSlot(site, () => Promise.resolve(log.push("work")));
+
+    expect(log).toEqual(["entered", "asked", "work", "left", "instance", "tree"]);
+    expect(granted).toHaveBeenCalledWith(site.execution.signal, watch);
+  });
+
+  it("a wait that a cancel or a lost lease ends: the step is left, both slots are given back, the work never run", async () => {
+    const { registry, log } = slotsOf({ instance: "grant", isGranted: false });
+    const site = siteOf({ slots: registry, execution: { lease: leasedBy(log) } });
+    const work = vi.fn(() => Promise.resolve(1));
+
+    await expect(inTreeSlot(site, work)).rejects.toThrow(
+      "the execution was cancelled waiting for a step slot of the instance",
+    );
+
+    expect(work).not.toHaveBeenCalled();
+    expect(log).toEqual(["entered", "asked", "left", "instance", "tree"]);
+  });
+
+  it("a lease that cannot be taken back: no slot of the process is asked for, both slots are given back", async () => {
+    const { registry, log } = slotsOf({ instance: "grant" });
+    const lease = {
+      scopeKey: "s",
+      enterStep: () => Promise.reject(new Error("the lease is lost")),
+    };
+    const site = siteOf({ slots: registry, execution: { lease } });
+
+    await expect(inTreeSlot(site, () => Promise.resolve(1))).rejects.toThrow("the lease is lost");
+
     expect(log).toEqual(["instance", "tree"]);
+  });
+});
+
+/** The slots of a process of an isolated child by their real parts, its supervisor's side included; the step is the real one. */
+describe("#1616: the steps of an isolated child's process and the slot its supervisor holds", () => {
+  const claim = { depth: 1, closesBranch: false };
+  const never = new AbortController().signal;
+
+  async function processOf(cap: number) {
+    const clock = new VirtualClock();
+    const instance = new StepSlots(cap, clock);
+    const fork = new ForkSlot(instance, 1, await instance.take(claim, never));
+    const permit: ForkPermit = new ForkPermit(({ isWaiting, wait }) => {
+      fork.waits(isWaiting, () => {
+        permit.given(wait);
+      });
+    });
+    let isYielded = false;
+    const yields = new LeaseYields((shouldYield) => {
+      if (shouldYield !== isYielded) permit.waits(shouldYield);
+      isYielded = shouldYield;
+      return Promise.resolve();
+    });
+    const { registry } = slotsOf();
+    const slots = { ...registry, instance: new ForkStepSlots(cap, clock, permit) };
+    const step = (work: () => Promise<unknown>, signal = never, watch?: unknown) =>
+      inTreeSlot(
+        siteOf({
+          ...{ slots, watch },
+          execution: { signal, lease: { scopeKey: "s", enterStep: () => yields.enterStep() } },
+        }),
+        work,
+      );
+    return { instance, fork, yields, steps: slots.instance, step };
+  }
+
+  it("a step starts while another branch waits for its child, a slot being free", async () => {
+    const { yields, step, instance } = await processOf(2);
+    await yields.startWaiting();
+    expect(instance.busySlots()).toBe(0);
+
+    expect(await step(() => Promise.resolve(instance.busySlots()))).toBe(1);
+    await yields.settle();
+    expect(instance.busySlots()).toBe(0);
+  });
+
+  it("a cancel while it waits for the slot another process has: it asks for none any more", async () => {
+    const { yields, step, steps, instance } = await processOf(1);
+    await yields.startWaiting();
+    const other = await instance.take(claim, never);
+    const cancel = new AbortController();
+    const watch = { enter: vi.fn(), leave: vi.fn() };
+    const work = vi.fn(() => Promise.resolve(1));
+    const waiting = step(work, cancel.signal, watch);
+    await until(() => instance.waitingSteps() === 1, "the process asks for a slot");
+    // a quorum's deadline does not run while it waits (#279)
+    expect([watch.enter.mock.calls.length, watch.leave.mock.calls.length]).toEqual([1, 0]);
+
+    cancel.abort();
+    await expect(waiting).rejects.toBeInstanceOf(ExecutionCancelledError);
+    await yields.settle();
+
+    expect(watch.leave).toHaveBeenCalledOnce();
+    expect(work).not.toHaveBeenCalled();
+    expect([instance.waitingSteps(), steps.busySlots()]).toEqual([0, 0]);
+    other?.release();
+    expect(instance.busySlots()).toBe(0);
   });
 });

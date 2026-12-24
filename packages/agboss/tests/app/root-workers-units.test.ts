@@ -178,7 +178,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     await vi.waitFor(() => {
       expect(claimed(filtered)).toBeGreaterThan(0);
     });
-    expect(filtered.queue.claimNextQueued).toHaveBeenCalledWith(filter, undefined);
+    expect(filtered.queue.claimNextQueued).toHaveBeenCalledWith(filter, undefined, undefined);
     await filtered.workers.stop();
     live = undefined;
 
@@ -186,7 +186,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     await vi.waitFor(() => {
       expect(claimed(plain)).toBeGreaterThan(0);
     });
-    expect(plain.queue.claimNextQueued).toHaveBeenCalledWith(undefined, undefined);
+    expect(plain.queue.claimNextQueued).toHaveBeenCalledWith(undefined, undefined, undefined);
   });
 
   it("AC3: with one free slot it claims one root at a time, and the next as soon as the first has ended", async () => {

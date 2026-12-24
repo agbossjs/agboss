@@ -1,0 +1,32 @@
+import type { Infrastructure } from "./contracts.js";
+import { storeDescriptorOf } from "./store-descriptor.js";
+
+/** The backend a store's class declares: `static store`. Read from its prototype's constructor, so a proxy over a store declares what the store does. */
+function backendOfStore(store: object): string | undefined {
+  const prototype: object | null = Object.getPrototypeOf(store) as object | null;
+  const { backend } = storeDescriptorOf(prototype?.constructor ?? store);
+  return backend === "" ? undefined : backend;
+}
+
+/** The database that has the leases' rows: a cluster's leases (`@ClusterStorage`) are mirrored into the application's own. */
+function leaseBackendOf(leases: Infrastructure["executionLeases"]): string | undefined {
+  const { databaseBackend } = leases as { databaseBackend?: () => string | undefined };
+  return databaseBackend === undefined ? backendOfStore(leases) : databaseBackend.call(leases);
+}
+
+/**
+ * Whether a durable queue cannot see the rows of the leases (#1616): they are of two backends, or one of them does not declare its own
+ * (`static store = { backend }`). A claimed row without a lease row is then taken for a run at work, not for a dead worker's: a run
+ * that is uncounted would let its tenant pass the cap, one that is counted too long waits for the recovery sweep.
+ */
+export function leasesElsewhere({
+  executionLeases,
+  rootQueue,
+  childQueue,
+}: Pick<Infrastructure, "executionLeases" | "rootQueue" | "childQueue">): boolean {
+  const backend = leaseBackendOf(executionLeases);
+  return (
+    backend === undefined ||
+    [rootQueue, childQueue].some((queue) => backendOfStore(queue) !== backend)
+  );
+}

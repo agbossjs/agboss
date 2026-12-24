@@ -1,3 +1,16 @@
+/** The rows of the queue in the two stores. */
+const ROW_STORES = [
+  "src/infrastructure/root-claim.ts",
+  "src/infrastructure/in-memory-root-execution-queue.repository.ts",
+  "src/infrastructure/in-memory-root-queue-ops.ts",
+  "src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts",
+  "src/infrastructure/sqlite/sqlite-root-queue-claim.ts",
+  "src/infrastructure/sqlite/sqlite-root-queue-reads.ts",
+  "src/infrastructure/sqlite/sqlite-root-queue-rows.ts",
+  "src/infrastructure/sqlite/sqlite-root-queue-save.ts",
+  "src/infrastructure/sqlite/sqlite-root-queue-withdraw.ts",
+];
+
 /**
  * The `root-queue` shard (#1614, ADR-0045): a root execution accepted into the durable queue and run by a worker — the
  * checks and the order of `app.enqueue`, the business key's row, the sealed payload (its AAD binds the row), the queued
@@ -39,6 +52,7 @@ export function rootQueueShard() {
       "src/app/cancel-marked.ts",
       "src/a2a/server/a2a-enqueued-task.ts",
       "src/app/remote/root-workers.ts",
+      "src/app/remote/root-claim-look.ts",
       "src/app/remote/root-eligibility.ts",
       "src/app/remote/root-stuck.ts",
       // #1609: a root no store answers for waits outside the queue; a record nobody ended
@@ -48,14 +62,7 @@ export function rootQueueShard() {
       "src/app/remote/newer-format-once.ts",
       "src/application/root-worker-start.ts",
       "src/application/stopped-timers.ts",
-      "src/infrastructure/root-claim.ts",
-      "src/infrastructure/in-memory-root-execution-queue.repository.ts",
-      "src/infrastructure/in-memory-root-queue-ops.ts",
-      "src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts",
-      "src/infrastructure/sqlite/sqlite-root-queue-reads.ts",
-      "src/infrastructure/sqlite/sqlite-root-queue-rows.ts",
-      "src/infrastructure/sqlite/sqlite-root-queue-save.ts",
-      "src/infrastructure/sqlite/sqlite-root-queue-withdraw.ts",
+      ...ROW_STORES,
     ],
   };
 }

@@ -204,7 +204,7 @@ export interface ConfigSpec {
   readonly mesh?: Class | Readonly<Record<string, MeshOverlay>>;
   /**
    * How the cluster's workers share the durable queues between tenants (#1616), field by field over
-   * `@Application({ queueFairness })`: `balancing`, `maxConcurrentPerTenant`, `maxConcurrentPerTenantOnInstance`. A later profile wins per field.
+   * `@Application({ queueFairness })`: `balancing`, `maxConcurrentPerTenant`, `maxConcurrentPerTenantOnInstance`, `lookAgainAfter`. A later profile wins per field.
    */
   readonly queueFairness?: QueueFairnessOverlay;
   /** How long the pauses of each `@ToolApproval` wait (`timeout`, `remindBefore`), by its `name`: the channel, the deadline and the listeners all see it. */

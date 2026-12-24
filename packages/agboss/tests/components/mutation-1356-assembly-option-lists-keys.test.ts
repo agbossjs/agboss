@@ -96,7 +96,12 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
       },
       queueFairness: {
-        keys: ["balancing", "maxConcurrentPerTenant", "maxConcurrentPerTenantOnInstance"],
+        keys: [
+          "balancing",
+          "maxConcurrentPerTenant",
+          "maxConcurrentPerTenantOnInstance",
+          "lookAgainAfter",
+        ],
       },
       executionLimits: {
         keys: [

@@ -1,4 +1,4 @@
-import { gauge, labelledGauge, type MetricSpec } from "./metric-spec.js";
+import { counter, gauge, labelledGauge, type MetricSpec } from "./metric-spec.js";
 
 /** The root queue's metrics (#1614, #1689), split out of the catalog for the line limit. */
 export const ROOT_METRICS = {
@@ -21,6 +21,17 @@ export const ROOT_METRICS = {
     "agboss.cluster.roots.oldest_queued.age",
     "s",
     "How long the longest-waiting queued root has waited; 0 when none (aggregate with max)",
+  ),
+  queueTenantsActive: gauge(
+    "agboss.cluster.queue.tenants_active",
+    "{tenant}",
+    "Tenants with at least one queued or running root or child in the durable queues (#1616): a count, never a tenant; with the two queues on two stores, the larger of their counts, so a tenant in only one of them may be missed (aggregate with max)",
+  ),
+  queueQuotaSkips: counter(
+    "agboss.instance.queue.quota_skips",
+    "{look}",
+    "Looks of this instance at a queue that found rows waiting and a free step slot, yet claimed none because every waiting tenant was at its concurrency cap (#1616; a row its build may not start is no skip): `queue` is root or child, `scope` is cluster (maxConcurrentPerTenant holds them all) or instance (maxConcurrentPerTenantOnInstance does)",
+    ["queue", "scope"],
   ),
   rootsUnleased: gauge(
     "agboss.cluster.roots.unleased",

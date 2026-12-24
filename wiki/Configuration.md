@@ -196,7 +196,8 @@ executions of a tree — the root and its child workflows — work at once; the 
 `@Application({ executionLimits: { maxConcurrentSteps } })` (#332, unset → no cap; a whole number from 1,
 `[limits.max-concurrent-steps-invalid]`) is the instance's throttle: how many agent, router and
 action steps of one application instance work at once, over every tree and tenant; the rest wait
-in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others
+in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others. It does not limit the memory of
+`IsolatedWorker` processes: one that only waits for its children holds no slot but stays alive
 ([Several instances → An instance's cap on steps](Several-instances#an-instances-cap-on-steps-332)).
 `@Application({ executionLimits: { maxAnswerTakes } })` (#1614, default 10; a whole number from 1, `[limits.max-answer-takes-invalid]`) is
 how many answered executions one instance tries to take at once, not how many it runs
@@ -206,7 +207,9 @@ durable queues — roots queued by `app.enqueue` and `@Schedule`, and `AnyWorker
 `QueueBalancingStrategy` (default `TenantRoundRobin` when `tenantContext` is declared, else `Fifo`);
 `maxConcurrentPerTenant` and `maxConcurrentPerTenantOnInstance` are the most queued executions one tenant may have running in the whole cluster
 and on one instance — each a whole number from 1, the instance's at most `executionLimits.maxConcurrentSteps`
-(`[limits.max-concurrent-per-tenant-invalid]`). A profile sets the same fields (`queueFairness` in a `.config.ts` or
+(`[limits.max-concurrent-per-tenant-invalid]`). `lookAgainAfter` (default `seconds(5)`) is how soon an instance looks again while rows wait
+under `maxConcurrentPerTenant`, for a place that another process freed. A cap, or a balancing other than `Fifo`, needs queues that claim fairly — in memory and
+SQLite — else `[application.fair-queue-required]`. A profile sets the same fields (`queueFairness` in a `.config.ts` or
 `.config.yaml`, field by field, a later profile winning per field); the declared `@Application` is never changed.
 `@Application({ executionLimits: { compensationTimeout } })` (#340, default `seconds(15)`) bounds each automatic undo
 action: its clean-up signal aborts after it ([Rollback](Rollback#a-failed-join-undoes-its-finished-branches)).

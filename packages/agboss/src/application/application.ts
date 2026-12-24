@@ -31,6 +31,12 @@ import { withStorageProviders, type ApplicationStorage } from "../storage/storag
 export interface IsolatedWorkerOptions {
   /** A file URL (`import.meta.url`) or an absolute path of the entry module. */
   readonly entry: string;
+  /**
+   * How long a process may take from its start to the claim of its child, loading your modules and connecting to the stores included.
+   * One that takes longer is ended and started again (`isolated-worker.ended-hung` in the log). Default `minutes(1)`, at most 24 hours
+   * (`[limits.timeout-invalid]`): raise it when your application starts slowly.
+   */
+  readonly startTimeout?: Milliseconds;
 }
 
 /** `@Application({ executionLimits })`: the limits of what the instance runs. */
@@ -56,6 +62,11 @@ export interface ApplicationExecutionLimits {
    * queue (a step closing a branch first, then the deepest) — never an error; a full instance is
    * `Degraded` in `app.checkReadiness()` and its recovery sweep leaves orphaned executions to other
    * instances. Unset → no cap.
+   *
+   * Not a limit of memory where children run as `IsolatedWorker`: a process that only waits for its own children holds no slot but
+   * stays alive, so an instance has up to this many processes at each depth of a tree. Never more than this many are at work: one whose
+   * wait is over starts its next step once it has a slot again. An instance claims at most as many `AnyWorker` children of one
+   * depth, waiting ones included, and leaves the next to other instances.
    */
   readonly maxConcurrentSteps?: number;
   /**

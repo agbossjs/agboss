@@ -201,6 +201,40 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
 13. **Observability and the CLI.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` (cluster gauges: aggregate
     with `max`); `agboss run --enqueue` and `agboss dev --role <all|ingress|api|worker>`.
 
+14. **Fairness between tenants (#1616).** The claims of both durable queues are start-time fair queueing, by itself at each *level*: the root
+    queue is one, and each depth of the child queue is one, since a claim always serves the deepest level it may. A level keeps its own system
+    virtual time `V`, and of each tenant a virtual time. A tenant's claim starts at `max(virtualTime, V)`, the least start goes first and the
+    longest waiting row on a tie; it costs the tenant `1 000 000 / weight`, and moves `V` to `max(start, V + 1 000 000 / W)`, `W` the weights of the
+    tenants with a row waiting at the level. No clock is read.
+    - *Why a level has all three to itself.* With one `V` for both queues, one child claim of a third tenant between two root claims lifted it past the
+      tenant just charged for a root: that one was level again, its rows older, and its 200 roots all went before another's 5. The same happened
+      between two depths. A `V` for each level with one virtual time per tenant is no way out: a tenant with many children would be shut out of the
+      root queue. A tenant with rows at several levels has a share at each; `maxConcurrentPerTenant` bounds the sum.
+    - *Why `V` moves by `W`.* With `V` the start of the last claim, one new tenant before each claim held it still: a tenant with 50 queued rows got
+      1 of 300 claims, at weight 1000 too, and no state of a tenant that came once was ever behind `V` and pruned. Now it gets 23 of 300.
+    - *The bound*, with its conditions: for the claims of one level, among tenants with room under their cap, the sum of `w / W` over the claims
+      a tenant of weight `w` waits stays within `N + 1` and two claims' shares, `N` the tenants whose rows were older when it began to wait. `W` may change
+      at every claim. Claims of other levels are not counted and change nothing the proof reads: `V`, `W`, the virtual times and the order are the
+      level's own. Proof, all of it at one level: until `V` reaches the tenant's virtual time, `V` moves by at least `1 000 000 / W` a claim and has at most
+      `1 000 000 / w` to go. From then on only older rows go before it, each by a claim that starts at `V`; let `c` of an older tenant of weight `u` be
+      `min(0, u (V - virtualTime) / 1 000 000)`, 0 at first and never below -1. A claim lowers the sum of the `c` by 1 and raises it by at most the older
+      tenants' share of `W`, at most `1 - w / W`; so after `N` in the sum of `w / W` none of them is level with `V`, and the tenant is served.
+    - *Not for `IsolatedWorker` children.* Their processes are started in the tenants' turns and then claim by id, in the order they come up. With four
+      started at once a tenant was due up to 3.6 claims' shares more than the bound before its process started, and 7.9 before it claimed.
+    - *What it does not promise.* `ceil(W / w)` and a constant is false: a new tenant of weight 1000 behind 200 older tenants of one row each is
+      served 201st, though `W / w` is 1.2. In 3 000 random histories the wait passed `ceil(W / w)` by up to 14 claims under round-robin and 168 by weight.
+    - *Rounding.* The step of `V` is rounded to the nearest whole number, at least 1. Rounded up, it would overtake a tenant of weight 1000 at its own charge
+      (999.0 to 1000), and one of weight 1 beside it would wait for a thousand of its older rows. For `W` up to 10 000 the rounding is within half a percent;
+      near `W = 700 000` a wait can be half as long again as the bound.
+    - *`W` in the core's SQLite queues* is exact below 128 waiting tenants of a level, and counted anew once in `tenants / 64` claims above. When many
+      tenants leave at once `V` moves too slowly until the next count, so a tenant can wait longer than the bound by at most the tenants last counted
+      divided by 64, once: 157 claims, not 3, after 10 000 tenants left together. When many come at once one claim moves `V` too far.
+    - *Large numbers.* `V` would pass 2^53, where a double is no longer exact, after nine billion claims of a level with one tenant alone: 104 days at
+      1 000 a second. A claim that finds `V` at 2^52 or above first takes it off the level's virtual times and sets it to 0. What is behind `V` starts at
+      `V` before and after, so the order, the charges and the proof stay as they are.
+    - *The end of a level.* The retention of the root queue deletes a level nobody claimed from since its cutoff and nothing waits at, its tenants with it:
+      no one is owed a turn there, and all start level again. A claim given back after that returns nothing, which costs its tenant one turn at most.
+
 ## Consequences
 
 - Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
@@ -217,7 +251,7 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
   stop-required (ADR-0044): a 0.1.3 instance does not know the queue, so its erasure would leave the queued roots.
 - A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.
 - A root claimed by a dead worker is requeued after the lease and the next sweep (up to about 60 s).
-- Fairness between tenants is not in this ADR (#1616); a claim takes the longest-waiting root.
+- Without `queueFairness` and a `tenantContext` a claim takes the longest-waiting root.
 - A `@Schedule` tells its missed slots in the log after the decision is in the store (#1615): an instance that dies between the two loses
   that count, never a fire.
 
@@ -227,6 +261,8 @@ the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execu
   answer is lost says neither that the root is gone nor that it runs.
 - _The thread before the row for a keyed call too_: every replay, conflict and refusal as erased would leave an empty thread that
   names the owner.
+- _A tie of two starts given to the tenant whose last turn is the longest ago_ (#1616): the bound would be `ceil(W / w) + N + 1`, but beside a stream of
+  newcomers a tenant of weight 1000 falls from 150 of 300 claims to 24.
 - _The queue in `@ClusterStorage`_: a restart of the cluster store would lose acknowledged roots.
 - _`Ingress` takes a short lease to run `cancel` or `unpause` itself_: it would run an undo or a step in a process that has no CPU outside a
   request.

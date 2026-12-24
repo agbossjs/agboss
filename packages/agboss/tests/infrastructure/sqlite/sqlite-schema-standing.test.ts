@@ -56,10 +56,10 @@ const ENDS = {
 
 /** #1843: an older build's erasure would leave who settled a call, so none reads the file after this step. */
 const SETTLEMENT = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 113,
   name: "outbound-call-settlement",
   safety: MigrationSafety.StopRequired,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  minReaderVersion: 113,
 };
 /** #786: what the wake demand reads. */
 const WAKE = {
@@ -67,6 +67,13 @@ const WAKE = {
   name: "wake-refusals",
   safety: MigrationSafety.OnlineSafe,
   minReaderVersion: 111,
+};
+/** #1616: an older build would claim past a tenant's cap. */
+const FAIR = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "fair-queue-claims",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
 describe("#1617: where a stamp stands", () => {
@@ -149,37 +156,37 @@ describe("#1617: where a stamp stands", () => {
     expect(MIGRATED_FROM).toBe(107);
     expect(standingOf(fileAt(MIGRATED_FROM, MIGRATED_FROM), MIGRATED_FROM)).toEqual({
       rollout: "stop-required",
-      pending: [STEER, QUEUE, COLUMN, ENDS, WAKE, SETTLEMENT],
+      pending: [STEER, QUEUE, COLUMN, ENDS, WAKE, SETTLEMENT, FAIR],
     });
   });
 
   it("a file of the released 0.1.3 (108) is stop-required: that build refuses the file once it is migrated", () => {
     expect(standingOf(fileAt(108, 108), 108)).toEqual({
       rollout: "stop-required",
-      pending: [QUEUE, COLUMN, ENDS, WAKE, SETTLEMENT],
+      pending: [QUEUE, COLUMN, ENDS, WAKE, SETTLEMENT, FAIR],
     });
   });
 
   it("a stamp below the min reader (109, 110, 111) is stop-required, though the column's own step is online-safe", () => {
-    expect(SQLITE_MIN_READER_VERSION).toBe(113);
+    expect(SQLITE_MIN_READER_VERSION).toBe(114);
     expect(standingOf(fileAt(109, 109), 109)).toEqual({
       rollout: "stop-required",
-      pending: [COLUMN, ENDS, WAKE, SETTLEMENT],
+      pending: [COLUMN, ENDS, WAKE, SETTLEMENT, FAIR],
     });
     expect(standingOf(fileAt(110, 109), 110)).toEqual({
       rollout: "stop-required",
-      pending: [ENDS, WAKE, SETTLEMENT],
+      pending: [ENDS, WAKE, SETTLEMENT, FAIR],
     });
     expect(standingOf(fileAt(111, 111), 111)).toEqual({
       rollout: "stop-required",
-      pending: [WAKE, SETTLEMENT],
+      pending: [WAKE, SETTLEMENT, FAIR],
     });
   });
 
-  it("a file of the wake demand (112) has the settlement's step alone, and is stop-required", () => {
+  it("a file of the wake demand (112) has the settlement's step and the fair claims', and is stop-required", () => {
     expect(standingOf(fileAt(112, 111), 112)).toEqual({
       rollout: "stop-required",
-      pending: [SETTLEMENT],
+      pending: [SETTLEMENT, FAIR],
     });
   });
 

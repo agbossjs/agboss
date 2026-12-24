@@ -33,6 +33,7 @@ import {
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
   ROOT_QUEUE_SCHEMA,
+  TENANT_QUEUE_STATE_SCHEMA,
 } from "./sqlite-tables.js";
 
 /**
@@ -61,6 +62,7 @@ const BASELINE_DDL: readonly string[] = [
   COST_LEDGER_SCHEMA,
   CHILD_QUEUE_SCHEMA,
   ROOT_QUEUE_SCHEMA,
+  TENANT_QUEUE_STATE_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
   // #1613: under the stamp of #1614 and stop-required with it: 0.1.3 would leave these rows behind an erasure (ADR-0044)
@@ -91,6 +93,15 @@ const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ["execution_ids", "fence_collected", "INTEGER"],
   // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
   ["root_execution_queue", "payload_codec", "TEXT"],
+  // #1616: the tenant's weight in a `TenantWeighted` claim; NULL = 1
+  ["child_execution_queue", "tenant_weight", "INTEGER"],
+  // #1616: a claimed row that waits for its remote children, under which lease token its worker said so, and what its claim was charged; NULL = at work, nothing
+  ["child_execution_queue", "is_waiting", "INTEGER"],
+  ["child_execution_queue", "waiting_token", "INTEGER"],
+  ["child_execution_queue", "fair_charge", "INTEGER"],
+  ["root_execution_queue", "is_waiting", "INTEGER"],
+  ["root_execution_queue", "waiting_token", "INTEGER"],
+  ["root_execution_queue", "fair_charge", "INTEGER"],
   ...SCHEDULES_ADDED,
 ];
 
@@ -175,10 +186,13 @@ export const BASELINE_TABLES: readonly string[] = [
   "pause_notices",
   "paused_executions",
   "pauses",
+  "queue_system_time",
+  "queue_waiting_shares",
   "rate_limit_pauses",
   "rate_limit_slots",
   "rate_limit_window_entries",
   "root_execution_queue",
+  "tenant_queue_state",
   "thread_status_transitions",
 ];
 

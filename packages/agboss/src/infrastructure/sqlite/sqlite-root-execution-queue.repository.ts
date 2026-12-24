@@ -1,3 +1,4 @@
+import type { StoreDescriptor } from "../execution-lease.repository.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import type { DataMap } from "../data-map.js";
@@ -23,10 +24,19 @@ import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "../roo
 import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
-import { releasedKey, savedRoot, sweptRoots } from "./sqlite-root-queue-save.js";
+import { rootOf } from "./sqlite-root-queue-rows.js";
+import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
-import { openOfThread, unpinnedOfExperiment, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
+import {
+  expiredRootsDeleted,
+  openOfThread,
+  unpinnedOfExperiment,
+  withdrawnRoot,
+} from "./sqlite-root-queue-withdraw.js";
+import { hasRowUnderCap } from "./sqlite-fair-claim.js";
+import { activeTenantCount, markedWaiting } from "./sqlite-tenant-queue-state.js";
+import { claimedRootOf, requeuedRoot } from "./sqlite-root-queue-claim.js";
+import type { QueueClaimFairness } from "../tenant-fairness.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -40,6 +50,8 @@ import { openOfThread, unpinnedOfExperiment, withdrawnRoot } from "./sqlite-root
 export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = ROOT_EXECUTION_QUEUE_DATA_MAP;
+  static readonly claimsFairly = true;
+  static readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(
     private readonly connection: SqliteConnection,
@@ -75,36 +87,34 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   claimNextQueued(
     eligibility?: RootClaimEligibility,
     codecs?: RootClaimCodecs,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedRootExecution | undefined> {
-    const { database } = this.connection;
-    const eligible = eligibleRootSql(eligibility);
-    const skipped = codecs === undefined ? undefined : unreadRootSql(codecs, "q");
-    const at = this.clock.now().getTime();
     const { instanceId } = this.applicationContext;
-    const claimed = this.connection.transaction((): QueuedRootExecution | undefined => {
-      const row = database
-        .prepare(
-          `SELECT * FROM root_execution_queue q WHERE status = ? AND erased = 0${eligible.sql}${
-            skipped === undefined ? "" : ` AND NOT ${skipped.sql}`
-          } ORDER BY queued_at, execution_id LIMIT 1`,
-        )
-        .get(ExecutionRecordStatus.Queued, ...eligible.params, ...(skipped?.params ?? []));
-      if (row === undefined) return undefined;
-      const root = rootOf(row);
-      database
-        .prepare(
-          `UPDATE root_execution_queue SET status = ?, instance_id = ?, claimed_at = ?
-           WHERE tenant_id = ? AND execution_id = ?`,
-        )
-        .run(ExecutionRecordStatus.Running, instanceId, at, root.tenantId, root.executionId);
-      return {
-        ...root,
-        status: ExecutionRecordStatus.Running,
-        instanceId,
-        claimedAt: new Date(at),
-      };
-    });
-    return Promise.resolve(claimed);
+    const claim = { eligibility, codecs, fairness, at: this.clock.now().getTime(), instanceId };
+    return Promise.resolve(
+      this.connection.transaction(() => claimedRootOf(this.connection.database, claim)),
+    );
+  }
+
+  override countActiveTenants(): Promise<number> {
+    return Promise.resolve(activeTenantCount(this.connection.database));
+  }
+
+  override markWaitingForChildren(
+    tenantId: string,
+    executionId: string,
+    isWaiting: boolean,
+    leaseToken: number,
+  ): Promise<boolean> {
+    const row = { tenantId, executionId, isWaiting, leaseToken };
+    return Promise.resolve(markedWaiting(this.connection.database, "root_execution_queue", row));
+  }
+
+  override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
+    const now = this.clock.now().getTime();
+    return Promise.resolve(
+      hasRowUnderCap(this.connection.database, "root_execution_queue", fairness, now),
+    );
   }
 
   override codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked> {
@@ -112,11 +122,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean> {
-    return this.#updated(
-      `UPDATE root_execution_queue SET status = ?, instance_id = NULL, claimed_at = NULL
-       WHERE tenant_id = ? AND execution_id = ? AND status = ? AND claimed_at = ?`,
-      [ExecutionRecordStatus.Queued, tenantId, executionId],
-      [ExecutionRecordStatus.Running, claimedAt.getTime()],
+    const claim = { tenantId, executionId, claimedAt: claimedAt.getTime() };
+    return Promise.resolve(
+      this.connection.transaction(() => requeuedRoot(this.connection.database, claim)),
     );
   }
 
@@ -127,7 +135,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     status: ExecutionRecordStatus,
   ): Promise<boolean> {
     return this.#updated(
-      `UPDATE root_execution_queue SET status = ?, ended_at = ?
+      `UPDATE root_execution_queue SET status = ?, ended_at = ?, is_waiting = NULL, fair_charge = NULL
        WHERE tenant_id = ? AND execution_id = ? AND status = ? AND claimed_at = ?`,
       [status, this.clock.now().getTime(), tenantId, executionId],
       [ExecutionRecordStatus.Running, claimedAt.getTime()],
@@ -140,7 +148,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     status: ExecutionRecordStatus,
   ): Promise<boolean> {
     return this.#updated(
-      `UPDATE root_execution_queue SET status = ?, ended_at = ?
+      `UPDATE root_execution_queue SET status = ?, ended_at = ?, is_waiting = NULL, fair_charge = NULL
        WHERE tenant_id = ? AND execution_id = ? AND status = ? AND instance_id = ?`,
       [status, this.clock.now().getTime(), tenantId, executionId],
       [ExecutionRecordStatus.Running, this.applicationContext.instanceId],
@@ -192,7 +200,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     });
     // after an await the gate no longer covers this call: the removal is served again
     const removed = await this.connection.serve(() =>
-      sweptRoots(this.connection.database, cutoff.getTime(), kept),
+      this.connection.transaction(() =>
+        expiredRootsDeleted(this.connection.database, cutoff.getTime(), kept),
+      ),
     );
     return finished + removed;
   }

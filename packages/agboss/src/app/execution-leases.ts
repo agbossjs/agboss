@@ -25,6 +25,7 @@ import { seconds, type Milliseconds } from "../units/index.js";
 import type { FrameLease } from "../flow/context/frame.js";
 import { HeldLease } from "./held-lease.js";
 import { EXECUTION_LEASE, sentAtOf } from "./lease-fence.js";
+import type { MarkedRows } from "./waiting-mark.js";
 import { leaseReleases } from "./lease-releases.js";
 
 /** The audit events a held lease records (#501), in `lease-yields.ts` beside its other parts. */
@@ -118,10 +119,7 @@ export interface ExecutionLeases extends TreeMarkOps {
 }
 
 /** What a holder records its takeovers with: the instance's audit log, absent = none. */
-export type LeaseTakeoverLog = Pick<
-  LeaseTaking,
-  "events" | "stopping" | "safetyMargin" | "heldLeases"
->;
+export type LeaseTakeoverLog = Omit<LeaseTaking, "repository" | "clock">;
 
 /** Where a held lease counts itself (#485, `agboss.instance.leases.held`): until `until` aborts. */
 export interface HeldLeases {
@@ -140,9 +138,10 @@ const leaseRemovedError = ({ tenantId, rootExecutionId }: ExecutionTree): Error 
 export function executionLeasesOf(
   repository: ExecutionLeaseRepository,
   clock: Clock,
-  { events, stopping, safetyMargin, heldLeases = events?.heldLeases }: LeaseTakeoverLog = {},
+  log: LeaseTakeoverLog = {},
 ): ExecutionLeases {
-  const taking = { repository, clock, events, stopping, safetyMargin, heldLeases };
+  const heldLeases = log.heldLeases ?? log.events?.heldLeases;
+  const taking = { ...log, repository, clock, heldLeases };
   const take = (tree: ExecutionTree, why?: LeaseTake): Promise<HeldExecutionLease | undefined> =>
     takeLease(taking, tree, why);
   return {
@@ -237,6 +236,8 @@ export interface LeaseTaking {
   readonly safetyMargin?: Milliseconds | undefined;
   /** Where the holder counts itself while it holds the lease (#485); absent = not counted. */
   readonly heldLeases?: HeldLeases | undefined;
+  /** The queue whose row the holder marks while its run only waits for remote children (#1616); absent = none. */
+  readonly waitingRows?: MarkedRows | undefined;
 }
 
 /** Whether a take of `lease` is a takeover the audit log records. */
