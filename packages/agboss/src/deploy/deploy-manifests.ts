@@ -65,6 +65,7 @@ function readDocument(
     reading,
     kind: textAt(document, "kind") ?? "TaskDefinition",
     name: textAt(document, "family") ?? nameOf(document),
+    isMarked: isMarked(document),
   };
   if (isLeftOut(document)) return { ...one, isLeftOut: true };
   const namespace = namespaceOf({ file, document });
@@ -76,7 +77,7 @@ function readDocument(
     return {
       ...one,
       isLeftOut: false,
-      unit: { ...unit, namespace, isMarked: isMarked(document) },
+      unit: { ...unit, namespace, isMarked: one.isMarked },
     };
   const bounds = scaleBoundsOf(document, reading);
   return {

@@ -1,8 +1,6 @@
 import { DeploySeverity, type DeployUnit } from "./deploy-model.js";
-import { runOf } from "./deploy-command.js";
-import { commandOf, repositoryOf } from "./deploy-containers.js";
-import { at, Reading, textAt } from "./deploy-read.js";
-import { isGivenRole } from "./deploy-role.js";
+import { repositoryOf } from "./deploy-containers.js";
+import { at, textAt, type Reading } from "./deploy-read.js";
 import { LEFT_OUT, ROLE_LABEL } from "./generate-types.js";
 import type { Parsed } from "./manifest-read.js";
 
@@ -12,6 +10,8 @@ export interface Beside {
   readonly kind: string;
   readonly name: string;
   readonly reading: Reading;
+  /** It says that it is the application's: a label, a role or a migration in a command. */
+  readonly isMarked: boolean;
 }
 
 /** Tools' objects that change other manifests before they reach the platform: what is applied is not what is written. */
@@ -91,17 +91,10 @@ function targetsIn(document: Parsed): readonly (string | undefined)[] {
   });
 }
 
-/** Whether a container may be an instance of the application: its image is one of the application's or not said, it is given a role, or it migrates. */
+/** Whether a container may be an instance of the application by its image: one of the application's, or not said. */
 const mayBeAnInstance = (one: Parsed, images: ReadonlySet<string>): boolean => {
   const image = repositoryOf(one);
-  // read elsewhere, or by nobody: its problems are not said here
-  const words = commandOf(one, new Reading(""));
-  return (
-    image === undefined ||
-    images.has(image) ||
-    isGivenRole(words) ||
-    runOf(words).kind === "migration"
-  );
+  return image === undefined || images.has(image);
 };
 
 /** What the documents that are no workload came to: those of others, and those of kinds nobody knows. */
@@ -117,7 +110,7 @@ const UNKNOWN: BesideFound = { foreign: [], unknown: [] };
  * be the application's, a tool's file that changes the others, or a kind that is not known and names one of the application's workloads.
  */
 export function besideOf(
-  { document, kind, name, reading }: Beside,
+  { document, kind, name, reading, isMarked }: Beside,
   ours: readonly DeployUnit[],
   others: ReadonlySet<string>,
 ): BesideFound {
@@ -129,7 +122,7 @@ export function besideOf(
   const images = new Set(ours.flatMap(({ image }) => image ?? []));
   const containers = containersIn(document);
   if (containers.length > 0)
-    return containers.some((one) => mayBeAnInstance(one, images))
+    return isMarked || containers.some((one) => mayBeAnInstance(one, images))
       ? unchecked(
           `${kind} ${name} runs containers that may be the application's and is not checked: run an instance in a Deployment, or label it ${ROLE_LABEL}: ${LEFT_OUT} if it is none`,
         )
