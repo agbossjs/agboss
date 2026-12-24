@@ -86,6 +86,11 @@ describe("which rows are in a scope", () => {
     expect(isIn({ tenantId: "a", ownerId: "o1" })).toBe(true);
     expect(isIn({ tenantId: "a", rootExecutionId: "r1" })).toBe(true);
     expect(isIn({ tenantId: "a", threadId: "t1" })).toBe(true);
+    expect(isIn({ tenantId: "a", ownerId: "", threadId: "t1" })).toBe(true);
+    expect(isIn({ tenantId: "a", ownerId: "o2", threadId: "t1" })).toBe(false);
+    expect(isIn({ tenantId: "a", ownerId: "o2", threadId: "t1", rootExecutionId: "r1" })).toBe(
+      true,
+    );
     expect(isIn({ tenantId: "a", ownerId: "o2" })).toBe(false);
     expect(isIn({ tenantId: "a", rootExecutionId: "r2" })).toBe(false);
     expect(isIn({ tenantId: "a", threadId: "t2" })).toBe(false);
@@ -227,11 +232,13 @@ describe("what each deleter takes", () => {
       contextId: "t1",
     } as never);
     database.a2aDirectMessages.set("d3", { tenantId: "a", ownerId: "o2", contextId: "c" } as never);
+    database.a2aDirectMessages.set("d4", { tenantId: "a", contextId: "t1" } as never);
     expect(erasedA2aDirectMessages(database, owner("a", "o1"))).toEqual({
       ...empty,
       erased: { a2a_direct_messages: 2 },
     });
-    expect([...database.a2aDirectMessages.keys()]).toEqual(["d3"]);
+    // another owner's message in a thread of the erased one stays
+    expect([...database.a2aDirectMessages.keys()]).toEqual(["d2", "d3"]);
   });
 });
 

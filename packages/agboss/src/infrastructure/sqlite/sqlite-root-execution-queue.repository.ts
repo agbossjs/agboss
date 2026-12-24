@@ -188,8 +188,15 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(runningPageOf(this.connection.database, limit, after));
   }
 
-  deleteExpiredBefore(cutoff: Date): Promise<number> {
-    const at = cutoff.getTime();
+  /** Rows of trees already erased go first, whatever the cutoff: an older release's erasure left them (`markedRootsErased`). */
+  async deleteExpiredBefore(cutoff: Date): Promise<number> {
+    const { markedRootsErased } = await lazyLoad(import("./sqlite-erase-marked.js"));
+    const finished = await markedRootsErased(this.connection);
+    // after an await the gate no longer covers this call: the removal is served again
+    return finished + (await this.connection.serve(() => this.#expired(cutoff.getTime())));
+  }
+
+  #expired(at: number): number {
     const { changes } = this.connection.database
       .prepare(
         `DELETE FROM root_execution_queue WHERE ended_at IS NOT NULL AND ended_at < ?
@@ -197,7 +204,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
                 OR (idempotency_expires_at IS NOT NULL AND idempotency_expires_at <= ?))`,
       )
       .run(at, at);
-    return Promise.resolve(Number(changes));
+    return Number(changes);
   }
 
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */

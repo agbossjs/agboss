@@ -42,6 +42,7 @@ import type { ContractTarget, StoreInstanceContext } from "./instance-context.js
 import { checkStoreSet, type LeftOutContract } from "./store-conformance-check.js";
 import { registerInterleavings, type InterleavingOptions } from "./explorer/register.js";
 import { registerInterleavingsOff } from "./explorer/floor.js";
+import { erasedTreesFinishedContract } from "./erased-trees-finished.contract.js";
 import { erasureContract } from "./erasure.contract.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
 import { snapshotSweepContract } from "./snapshot-sweep.contract.js";
@@ -156,6 +157,8 @@ function registerErasure(target: ErasureContractTarget | undefined): void {
     erasureContract(target);
     // the target's stores are the set's on one backing store: what a sweep of the records reads of the queues is proven on them
     snapshotSweepContract(target);
+    // the target gives the fence rows and the queue and stream rows of one backing store
+    erasedTreesFinishedContract(target);
     return;
   }
   it("erasure is not proven: no erasure target given", (context) => {

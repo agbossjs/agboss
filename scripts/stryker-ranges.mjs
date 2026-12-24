@@ -72,6 +72,8 @@ export function erasureShard() {
       "src/infrastructure/turn-store-erase.ts",
       // a write of a payload-writing store refused once its tree is erased (#1471, decision 25)
       "src/infrastructure/erasure-write.ts",
+      // what a sweep tells of the rows it erased for an erasure that had left them (#1614)
+      "src/infrastructure/erasure-finished.ts",
       "src/infrastructure/sqlite/sqlite-erase*.ts",
       "src/infrastructure/sqlite/sqlite-erasure*.ts",
       "src/run/new-run-id.ts",
