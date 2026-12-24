@@ -9,6 +9,7 @@ import type { StoredToolCall, ToolTask } from "../../../src/graph/agent-loop/sta
 import { failedTaskOf } from "../../../src/graph/agent-loop/tool-failure.js";
 import { storedFailureOf } from "../../../src/graph/agent-loop/tool-stops.js";
 import { usd } from "../../../src/units/index.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 /** #899: a tool call whose failure fails the step is stored with what it did and spent, for the collect node. */
 
@@ -34,13 +35,13 @@ const meter = () => {
 };
 
 const LOOP = [call("agent:a")];
-const TASK = {
+const TASK = asFixture<ToolTask>({
   callId: "c1",
   tool: "fetch-tool",
   args: {},
   runId: "run-1",
   budget: { usage: [], path: [], loop: LOOP },
-} as unknown as ToolTask;
+});
 const newCall = (parts: object = {}) => ({
   usage: [],
   searches: [],
