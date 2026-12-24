@@ -63,6 +63,11 @@ function isPauseDue(tree: TreePlan): boolean {
 
 const isOfBuild = (tree: TreePlan, { buildId }: DemandQuery): boolean =>
   buildId === undefined || tree.build === buildId;
+const isOfPrimary = (tree: TreePlan, { buildId, primaryBuildId }: DemandQuery): boolean =>
+  buildId !== undefined ||
+  primaryBuildId === undefined ||
+  tree.build === undefined ||
+  tree.build === primaryBuildId;
 const isOfWorkflows = (tree: TreePlan, { workflows }: DemandQuery): boolean =>
   workflows === undefined || workflows.includes(tree.workflow);
 
@@ -99,7 +104,8 @@ export function modelOf(tree: TreePlan, query: DemandQuery = {}): ModelDemand {
   return {
     unleasedRunningRoots: count((isRunning || isParking) && isLeaseFree(tree)),
     unfinishedMoves: count(hasUnfinishedMove(tree)),
-    queuedRoots: countRow(isRootWaiting(tree)),
+    // the primary pool takes what is pinned to no build or to its own, and everything else whole
+    queuedRoots: countRow(isRootWaiting(tree) && isOfPrimary(tree, query)),
     queuedChildren: countRow(tree.childRow === "queued" && isMovable(tree)),
     // a child's holder died: taken back only by the wait of a parent that runs
     unleasedRunningChildren: count(tree.childRow === "lost" && isRunning),

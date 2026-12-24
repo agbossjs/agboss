@@ -12,6 +12,7 @@ import { ChildExecutionQueueRepository } from "../../src/infrastructure/child-ex
 import type { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { seconds } from "../../src/units/index.js";
@@ -26,6 +27,7 @@ import {
 } from "./fixtures/run-input.workflow.js";
 
 const INPUT = { text: "apply", limit: 7 };
+const APPLICATION = "job-search-application";
 const NOTHING = {
   unleasedRunningRoots: 0,
   unfinishedMoves: 0,
@@ -133,6 +135,25 @@ describe("#786: app.readClusterDemand", () => {
     await expect(ingress.readClusterDemand({ build: "b" } as never)).rejects.toMatchObject({
       code: "validation.dto-invalid",
     });
+  });
+
+  test("a queued root pinned to another build is not this pool's: it wakes that build's own, and nobody else", async ({
+    apps,
+    clock,
+  }) => {
+    const { ingress } = await three(apps);
+    const queue = ingress.resolve(RootExecutionQueueRepository);
+    const own = (await ingress.resolve(ExecutionRecordRepository).builds.listBuilds(APPLICATION))[0]
+      ?.buildId;
+    await queue.enqueue(queuedRoot("pinned-other", { targetBuildId: "build-b" }));
+    expect(await ingress.readClusterDemand()).toEqual(NOTHING);
+    expect((await ingress.readClusterDemand({ buildId: "build-b" })).queuedRoots).toBe(1);
+
+    await queue.enqueue(queuedRoot("pinned-own", { targetBuildId: own }));
+    await queue.enqueue(queuedRoot("unpinned"));
+    expect((await ingress.readClusterDemand()).queuedRoots).toBe(2);
+    // the stores' own whole, which no pool asks for
+    expect((await clusterDemandOf(storesOf(ingress, clock))).queuedRoots).toBe(3);
   });
 
   test("a store that fails rejects the read: part of the demand is never given for the whole", async ({

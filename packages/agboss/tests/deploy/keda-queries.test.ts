@@ -18,10 +18,25 @@ describe("#786: kedaWakeQueryOf", () => {
     expect(kedaWakeQueryOf(driver)).toBe(QUERY);
     expect(kedaWakeQueryOf(driver, { buildId: "2026.12.24-a1" })).toBe(QUERY);
 
+    expect(kedaWakeQueryOf(driver, { primaryBuildId: "2026.12.24-a2" })).toBe(QUERY);
+
     expect(kedaWakeQuery.mock.calls).toEqual([
       [settings, {}],
       [settings, { buildId: "2026.12.24-a1" }],
+      [settings, { primaryBuildId: "2026.12.24-a2" }],
     ]);
+  });
+
+  it("a query is one pool's: a canary's build and the primary's together are refused", () => {
+    const kedaWakeQuery = vi.fn(() => QUERY);
+    const driver = { backend: "postgres", settings, kedaWakeQuery };
+    expect(() => kedaWakeQueryOf(driver, { buildId: "a", primaryBuildId: "b" })).toThrow(
+      expect.objectContaining({
+        kind: StoreErrorKind.SettingsInvalid,
+        message: expect.stringContaining("not both") as string,
+      }) as Error,
+    );
+    expect(kedaWakeQuery).not.toHaveBeenCalled();
   });
 
   it("a driver with no query is refused by its backend: SQLite is one host, nothing scales it", () => {
@@ -68,9 +83,10 @@ describe("#786: kedaWakeQueryOf", () => {
     (buildId) => {
       const kedaWakeQuery = vi.fn(() => QUERY);
       const driver = { backend: "postgres", settings, kedaWakeQuery };
-      expect(() => kedaWakeQueryOf(driver, { buildId })).toThrow(
-        expect.objectContaining({ kind: StoreErrorKind.SettingsInvalid }) as Error,
-      );
+      for (const options of [{ buildId }, { primaryBuildId: buildId }])
+        expect(() => kedaWakeQueryOf(driver, options)).toThrow(
+          expect.objectContaining({ kind: StoreErrorKind.SettingsInvalid }) as Error,
+        );
       expect(kedaWakeQuery).not.toHaveBeenCalled();
     },
   );

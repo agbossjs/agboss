@@ -30,6 +30,7 @@ const TREES = 24;
 const QUERIES: readonly DemandQuery[] = [
   {},
   { buildId: "build-a" },
+  { primaryBuildId: "build-a" },
   { workflows: ["order-workflow"] },
   { buildId: "build-b", workflows: ["refund-workflow", "order-workflow"] },
 ];

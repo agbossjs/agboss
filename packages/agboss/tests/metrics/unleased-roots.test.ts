@@ -6,8 +6,11 @@ import { describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import {
   ExecutionRecordRepository,
+  ExecutionRecordStatus,
   type InMemoryExecutionRecordRepository,
 } from "../../src/infrastructure/execution-record.repository.js";
+import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { testWith } from "../../src/testing/index.js";
 import { demandByQueue } from "../../src/metrics/cluster-demand-gauges.js";
 import { logged, resetLogged } from "../helpers/log.js";
@@ -17,6 +20,7 @@ import { acrossInstances, collect, collectAll, instanceMeters } from "./support/
 
 const UNLEASED = "agboss.cluster.roots.unleased";
 const WAKE = "agboss.cluster.wake_demand";
+const UNCLAIMABLE = "agboss.cluster.roots.unclaimable";
 const INPUT = { text: "find", limit: 3 };
 
 const two = instanceMeters(2);
@@ -50,6 +54,7 @@ describe("#786: the wake demand gauges", () => {
         [{ queue: "roots", tier: "default" }, 2],
         [{ queue: "children", tier: "default" }, 0],
         [{ queue: "pauses", tier: "default" }, 0],
+        [{ queue: "holds", tier: "default" }, 0],
         [{ queue: "schedules", tier: "default" }, 0],
         [{ queue: "erasures", tier: "default" }, 0],
       ]);
@@ -82,6 +87,45 @@ describe("#786: the wake demand gauges", () => {
       expect(acrossInstances([back], UNLEASED)).toEqual([3]);
       expect(back.get(WAKE)?.points[0]?.value).toBe(4);
       read.mockRejectedValue(new Error("db down again"));
+      await collect(meter);
+      expect(warned()).toHaveLength(2);
+    },
+  );
+
+  failingStore(
+    "a queued root pinned to a build nobody registered wakes nobody: its own gauge counts it, one warning per streak",
+    async ({ app }) => {
+      resetLogged();
+      await app.ready();
+      const [meter] = failing;
+      if (meter === undefined) throw new Error("no meter");
+      const queue = app.resolve(RootExecutionQueueRepository);
+      const stateOf = (collected: Awaited<ReturnType<typeof collect>>) =>
+        collected.get(UNCLAIMABLE)?.points.map((point) => [point.attributes, point.value]);
+      const warned = () =>
+        logged.filter((entry) => entry.code === "roots.pinned-build-unregistered");
+      await collect(meter);
+      expect(warned()).toEqual([]);
+
+      await queue.enqueue(queuedRoot("root-lost", { targetBuildId: "build-gone" }));
+      const collected = await collect(meter);
+      await collect(meter);
+
+      expect(collected.get(WAKE)?.points[0]?.value).toBe(0);
+      expect(stateOf(collected)).toEqual([
+        [{ state: "unregistered" }, 1],
+        [{ state: "offline" }, 0],
+      ]);
+      expect(warned()).toHaveLength(1);
+      expect(warned()[0]?.message).toContain("1 queued execution(s)");
+
+      await queue.completeByTenantIdAndExecutionId(
+        "default",
+        "root-lost",
+        ExecutionRecordStatus.Cancelled,
+      );
+      expect(stateOf(await collect(meter))?.[0]?.[1]).toBe(0);
+      await queue.enqueue(queuedRoot("root-lost-2", { targetBuildId: "build-gone" }));
       await collect(meter);
       expect(warned()).toHaveLength(2);
     },
