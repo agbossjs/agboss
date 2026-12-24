@@ -46,6 +46,16 @@ const SABOTAGES: readonly (readonly [string, TrialKind, RegExp, Sabotage])[] = [
     },
   ],
   [
+    "a reservation does not say what its look skipped",
+    "retimed",
+    /slots, .* told/,
+    ({ stores: { schedules } }) => {
+      const real = schedules.reserveFire.bind(schedules);
+      schedules.reserveFire = (claim, { slotAt, executionId }) =>
+        real(claim, { slotAt, executionId });
+    },
+  ],
+  [
     "a slot is not reserved before its enqueue",
     "steady",
     /runs beside/,

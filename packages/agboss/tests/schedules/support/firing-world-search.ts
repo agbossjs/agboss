@@ -16,6 +16,7 @@ import {
 } from "./firing-world-instance.js";
 import type { StoreKind } from "./firing-world-stores.js";
 import { FiringWorld, type StartedRun } from "./firing-world.js";
+import { SlotCountModel } from "./slot-count-model.js";
 
 /**
  * One seeded trial over the firing world (#1615): instances of several builds that die or stall at any call of a fire, deployments, moves,
@@ -36,8 +37,8 @@ const CALLS: readonly HeldCall[] = [
   "withdraw",
 ];
 
-/** What a trial may do beside crashes and time; a steady one keeps its one definition, so that every slot can be counted. */
-export type TrialKind = "steady" | "changing";
+/** What a trial may do beside crashes and time; a steady one keeps its definition and a retimed one all but its cadence, so that every slot can be counted. */
+export type TrialKind = "steady" | "retimed" | "changing";
 
 export class WorldTrial {
   readonly world: FiringWorld;
@@ -51,6 +52,7 @@ export class WorldTrial {
   #isPaused = false;
   #hasMoved = false;
   #erased: string | undefined;
+  readonly #slots = new SlotCountModel(Date.parse("2026-01-05T09:05:00.000Z"), EVERY);
 
   constructor(
     private readonly draws: Draws,
@@ -96,6 +98,7 @@ export class WorldTrial {
     else if (drawn < 94) await this.#sweeps();
     else if (drawn < 95) await this.#runIsOverBeforeItIsWrittenDown();
     else if (this.kind === "changing") await this.#changes();
+    else if (this.kind === "retimed") await this.#retimes();
   }
 
   async #timePasses(): Promise<void> {
@@ -203,6 +206,13 @@ export class WorldTrial {
     await this.world.sweeps(this.#one([HOLD, minutes(10)]));
   }
 
+  async #retimes(): Promise<void> {
+    const every = this.#one([EVERY, minutes(1), minutes(7), minutes(10)]);
+    if (every === this.#meta.every) return;
+    this.#slots.retimed(await this.world.row(), every, this.world.clock.now().getTime());
+    await this.#deploys({ every });
+  }
+
   async #changes(): Promise<void> {
     const drawn = this.draws.pick(13);
     if (drawn < 2) return this.#deploys({ every: this.#one([EVERY, minutes(1), minutes(10)]) });
@@ -298,16 +308,14 @@ export class WorldTrial {
         this.problems.push(`${executionId} was started although it had been given up`);
     if (row.reserved !== undefined) this.problems.push("a reservation is still open");
     if (row.bufferedSlotAt !== undefined) this.problems.push("a slot is still buffered");
-    if (this.kind === "steady") this.#counted(slots.length, row.lastSlotAt);
+    if (this.kind !== "changing") this.#counted(slots.length, this.#slots.dueUntil(row.lastSlotAt));
     const tenantId = (this.#meta.tenant as { tenantId?: string } | undefined)?.tenantId;
     const isAlive = this.#meta.enabled !== false && (tenantId ?? "default") !== this.#erased;
     if (isAlive) this.#isAlive(slots);
   }
 
   /** Every slot up to the last looked at started an execution or was told, once. */
-  #counted(started: number, lastSlotAt: Date | undefined): void {
-    const first = Date.parse("2026-01-05T09:05:00.000Z");
-    const due = lastSlotAt === undefined ? 0 : (lastSlotAt.getTime() - first) / EVERY + 1;
+  #counted(started: number, due: number): void {
     const skipped = Object.values(this.world.skipped()).reduce((sum, count) => sum + count, 0);
     if (started + skipped !== due)
       this.problems.push(

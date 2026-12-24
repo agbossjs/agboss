@@ -19,7 +19,7 @@ function seeds(): readonly number[] {
   return Array.from({ length: Number(WORLD_SEARCH_TRIALS ?? 100) }, (_, trial) => from + trial);
 }
 
-const KINDS: readonly TrialKind[] = ["steady", "changing"];
+const KINDS: readonly TrialKind[] = ["steady", "retimed", "changing"];
 
 for (const store of STORE_KINDS)
   describe.each(KINDS)(`#1615: a schedule that is %s, crashes at random (${store})`, (kind) => {

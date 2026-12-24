@@ -4,7 +4,7 @@
  * outages, runs that last, pauses and an erasure in between. One slot starts one execution, no slot vanishes unsaid, a slot
  * given up never runs, and once the faults end the schedule is alive.
  *
- * A failure names its seed. `FIRING_SEARCH_SEED=<seed>` runs that one alone; `FIRING_SEARCH_FROM` and `FIRING_SEARCH_TRIALS`
+ * A failure names its seed. `FIRING_SEARCH_SEED=<seed>` runs that one alone, `FIRING_SEARCH_TRIALS` times over; `FIRING_SEARCH_FROM` and `FIRING_SEARCH_TRIALS`
  * search another range (per store). Its story is kept in `.artifacts/schedule-search/`, a file a failure.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,10 +25,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const { FIRING_SEARCH_SEED, FIRING_SEARCH_FROM, FIRING_SEARCH_TRIALS } = process.env;
+const { FIRING_SEARCH_SEED, FIRING_SEARCH_FROM, FIRING_SEARCH_TRIALS, FIRING_SEARCH_KEEP } =
+  process.env;
 
 function seeds(): readonly number[] {
-  if (FIRING_SEARCH_SEED !== undefined) return [Number(FIRING_SEARCH_SEED)];
+  if (FIRING_SEARCH_SEED !== undefined)
+    return Array.from({ length: Number(FIRING_SEARCH_TRIALS ?? 1) }, () =>
+      Number(FIRING_SEARCH_SEED),
+    );
   const from = Number(FIRING_SEARCH_FROM ?? 1);
   return Array.from({ length: Number(FIRING_SEARCH_TRIALS ?? 25) }, (_, trial) => from + trial);
 }
@@ -55,6 +59,8 @@ for (const storage of ["memory", "sqlite"] as const)
           const problems = await firingProblemsOf(app, trial, policies);
 
           const story = problems.length === 0 ? "" : toldStory(name, problems, trial.stores.story);
+          if (FIRING_SEARCH_KEEP !== undefined)
+            toldStory(`kept ${name}`, problems, trial.stores.story);
           expect(problems, story).toEqual([]);
         });
       }

@@ -57,6 +57,37 @@ describe.each(STORE_KINDS)("#1615: an erasure meets a fire (%s)", (kind) => {
     expect(world.started).toEqual([]);
   });
 
+  it.each(["after enqueue", undefined] as const)(
+    "a root erased while it waits takes its slot key along, the slot stays used (its instance died %s): it fires no second time",
+    async (died) => {
+      const { world, first } = await dueWorld(kind, {
+        misfirePolicy: ScheduleMisfirePolicy.CatchUpOne,
+      });
+      if (died !== undefined) first.holds(died);
+      await first.looks();
+      expect((await world.stores.queue.countByStatus()).queued).toBe(1);
+      await world.erases({ kind: ErasureKind.Thread, tenantId: "default", threadId: "th-e-1" });
+      expect((await world.stores.queue.countByStatus()).queued).toBe(0);
+
+      const second = world.instance({
+        build: V1,
+        meta: { misfirePolicy: ScheduleMisfirePolicy.CatchUpOne },
+      });
+      for (let look = 0; look < 3; look += 1) {
+        await world.clock.advance(minutes(1));
+        await second.looks();
+      }
+
+      await world.worksOff();
+      expect(world.started).toEqual([]);
+      const row = await world.row();
+      expect(row).toMatchObject({ lastSlotAt: new Date(slot("09:05")) });
+      expect(row.reserved).toBeUndefined();
+      // the root that was committed had started for the ledger; the other one is told
+      expect(world.skipped()).toEqual(died === undefined ? {} : { erased: 1 });
+    },
+  );
+
   it.each(Object.values(ScheduleMisfirePolicy))(
     "9, R11: ledger and row of a run are erased, the clock goes back, a build takes over (%s) — its slot fires no second time",
     async (misfirePolicy) => {
