@@ -223,6 +223,7 @@ const piecesWith = (cache: Record<string, string>, set: PiiPolicySet) =>
     first: 1,
     mask: fileMaskOf(set, {}),
     beforeModelCall: () => undefined,
+    tallySpend: (records) => records,
   });
 
 describe("#1269: a cached transcription beside the execution's own key is keyed under the root", () => {

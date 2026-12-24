@@ -19,6 +19,7 @@ import { FileDto } from "../../src/dto/standard/file.js";
 import { FilePolicy, type FilePolicyOptions } from "../../src/files/file-policy.js";
 import { Application } from "../../src/application/application.js";
 import type { ExecutionContextClass } from "../../src/flow/context/context-values.js";
+import type { AgentToolClass } from "../../src/components/decorators.js";
 import type { Class } from "../../src/components/injection.js";
 import type { DtoClass } from "../../src/dto/types.js";
 import { List, Nested, Text, WorkflowFinishTextDto } from "../../src/dto/index.js";
@@ -111,6 +112,10 @@ export interface ReaderOptions {
   readonly executionContext?: ExecutionContextClass;
   /** The agent answers in this DTO (and the workflow finishes with it). */
   readonly output?: DtoClass;
+  /** The agent's tools (`fetch-tool` alone when none is given). */
+  readonly tools?: readonly AgentToolClass[];
+  /** The application's budgets (`TEST_BUDGETS` when none are given). */
+  readonly budgets?: readonly Class[];
   /** The application's `@DatabaseStorage` class (its secrets, its driver). */
   readonly storage?: Class;
 }
@@ -153,7 +158,7 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
     prompt: inlinePrompt("Read the files."),
     model,
     input: { bundle: BundleDto },
-    tools: [FetchTool],
+    tools: [...(options.tools ?? [FetchTool])],
     ...agentOptionsOf(options),
   })
   class ReaderAgent {}
@@ -202,7 +207,7 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
     ...(options.executionContext === undefined
       ? {}
       : { executionContext: options.executionContext }),
-    budgets: TEST_BUDGETS,
+    budgets: [...(options.budgets ?? TEST_BUDGETS)],
     ...(options.storage === undefined ? {} : { storage: options.storage }),
   })
   class ReaderApplication {}

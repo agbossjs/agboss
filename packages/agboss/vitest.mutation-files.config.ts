@@ -16,6 +16,9 @@ export default defineConfig({
     include: [
       "tests/files/*.test.ts",
       "tests/finops/paid-then-failed.test.ts",
+      // #899: the messages of a tool's files: counts, sizes, masking, spend
+      "tests/sweep-1366h/graph/collect-node-1366h.test.ts",
+      "tests/sweep-1366h/graph/collect-node-file-limits.test.ts",
       // #1356: the inline offload
       "tests/config/file-policies-shelf.test.ts",
       "tests/app/inline-cap-answer-1316c.test.ts",

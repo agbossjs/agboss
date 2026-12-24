@@ -10,6 +10,7 @@ const FINISH_REASONS: ReadonlyMap<unknown, FinishReason> = new Map([
   ["end_turn", FinishReason.Stop],
   ["stop_sequence", FinishReason.Stop],
   ["max_tokens", FinishReason.Length],
+  ["model_context_window_exceeded", FinishReason.Length],
   ["tool_use", FinishReason.ToolCalls],
   ["refusal", FinishReason.ContentFilter],
 ]);

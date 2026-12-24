@@ -1,6 +1,7 @@
 import { PiiError } from "../core/error-families/limit-errors.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
+import { keepingSpend, reportToFrame } from "../finops/report-to-frame.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { GuardrailDecisionRecord } from "../flow/runtime/step-records.js";
 import { GuardrailSide } from "../components/policy-decorators.js";
@@ -16,6 +17,7 @@ import { filesOfValue } from "./input-files.js";
 import {
   NO_FILES,
   filePiecesOf,
+  type FileBatch,
   type FileTally,
   type FilePieces,
   type SourceFile,
@@ -35,8 +37,7 @@ export async function toolFilesOf(
     readonly tally: FileTally;
     readonly cache: Readonly<Record<string, string>>;
     readonly mask?: FileMask | undefined;
-    readonly beforeModelCall: () => void;
-  },
+  } & Pick<FileBatch, "beforeModelCall" | "tallySpend" | "onFailedSpend">,
 ): Promise<ToolFilesBuilt | undefined> {
   const runtime = deps.fileRuntime;
   if (runtime?.settings.sources.includes(FileSource.ToolResults) !== true) return undefined;
@@ -46,15 +47,7 @@ export async function toolFilesOf(
   if (found.length === 0) return undefined;
   const files = found.map((file) => ({ ...file, producer: `tool ${tool.name}` }));
   // the files the visit holds count: its limits are checked before any read or transcription
-  const built = await filePiecesOf({
-    runtime,
-    files,
-    tally: run.tally,
-    cache: run.cache,
-    first: run.tally.count + 1,
-    mask: run.mask,
-    beforeModelCall: run.beforeModelCall,
-  });
+  const built = await filePiecesOf({ ...run, runtime, files, first: run.tally.count + 1 });
   return { ...built, sources: files, isGuarded: runtime.settings.guardToolResultFiles };
 }
 
@@ -96,6 +89,7 @@ async function readToolFiles(
 ): Promise<ToolFilesRead> {
   const { budget, fileTally = NO_FILES } = task;
   const set = deps.pii?.withValues(task.piiValues ?? []).withFieldKey(task.piiKey);
+  const failedSpend: UsageRecord[] = [];
   try {
     const built = await toolFilesOf(deps, tool, output, {
       tally: fileTally,
@@ -104,12 +98,18 @@ async function readToolFiles(
       beforeModelCall: () => {
         if (budget !== undefined) deps.budgets.check(budget.usage, budget.path, budget.loop);
       },
+      tallySpend: (records) => deps.budgets.tally(records, budget?.path),
+      onFailedSpend: (records) => failedSpend.push(...records),
     });
     return { built };
   } catch (error) {
-    if (!(error instanceof PiiError.Refused)) throw error;
+    if (!(error instanceof PiiError.Refused)) {
+      reportToFrame(failedSpend);
+      throw error;
+    }
     const refused = { content: refusedCall(error.refusal), error };
-    return { refusal: { usage: error.usage, refused } };
+    // the loop goes on: its state keeps the refused files' spend, through a pause too
+    return { refusal: { usage: [...failedSpend, ...error.usage], refused } };
   }
 }
 
@@ -156,7 +156,10 @@ export async function taskFilesOf(
   if ("refusal" in read) return read.refusal;
   const { built } = read;
   if (built === undefined) return { usage: [] };
-  const guarded = await guardedToolFiles(deps, task, built);
+  const guarded = await keepingSpend(
+    () => built.usage,
+    () => guardedToolFiles(deps, task, built),
+  );
   const rest = { ...guarded, transcripts: built.transcripts, tokens: built.tokens };
   return guarded.refused === undefined
     ? finishedFiles(built, task.fileTally ?? NO_FILES, rest)
@@ -191,7 +194,10 @@ export async function withFiles<TCall extends FilableCall>(
   task: ToolTask,
   guarded: TCall,
 ): Promise<TCall & Omit<TaskFiles, "refused">> {
-  const { refused, ...read } = await taskFilesOf(deps, tool, task, guarded.output);
+  const { refused, ...read } = await keepingSpend(
+    () => guarded.closed.usage,
+    () => taskFilesOf(deps, tool, task, guarded.output),
+  );
   const usage = deps.budgets.tally([...guarded.closed.usage, ...read.usage]);
   // a refused call's files never reach the model: it reads the refusal as the tool's result (#899 §5, §8)
   const closed =
