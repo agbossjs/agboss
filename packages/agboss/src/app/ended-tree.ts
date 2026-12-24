@@ -188,7 +188,7 @@ async function endedUnderLease(
   const { deps, paused } = parts;
   const record = await rootRecordOf(deps, state);
   if (record !== undefined && !ALIVE.has(record.status))
-    return { lost: undefined, ended: endOfOver(record, end.cause), isEnded: false };
+    return { lost: [], ended: endOfOver(record, end.cause), isEnded: false };
   // a checkpoint no key opens (#1401, #1458): a cancel cannot undo it and fails closed before any write — the
   // checkpoint and the hold stay, nothing is forgotten; a stop undoes nothing and goes on (a header-only record)
   const isUnreadable = await isCheckpointUnreadable(deps, state);
