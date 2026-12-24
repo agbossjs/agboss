@@ -212,6 +212,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/eval/seed-cli.ts",
       "src/eval/show-cli.ts",
       "src/eval/ui-cli.ts",
+      "src/eval/eval-command-lines.ts",
       "src/executions.ts",
       "src/explain.ts",
       "src/holds-groups.ts",

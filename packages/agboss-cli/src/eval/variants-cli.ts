@@ -13,7 +13,7 @@ import {
   type GenerateVariantsResult,
   type VariantCaseSeed,
 } from "@agboss/core/internal";
-import { commandLineOf } from "../cli/command-line.js";
+import { reviewLineOf } from "./eval-command-lines.js";
 import { loadCliApplication } from "../cli/cli-application.js";
 import {
   loadOptions,
@@ -114,10 +114,7 @@ function outcomeOf(
   if (made.budgetExceeded !== undefined)
     context.say(`the ${made.budgetExceeded} limit was reached: remaining cases were skipped`);
   context.say(
-    `review them: ${commandLineOf("eval review", [
-      ["suite", suite],
-      ["list", true],
-    ])}; drafts gate nothing until copied into the suite and signed with agboss eval approve`,
+    `review them: ${reviewLineOf("suite", suite)}; drafts gate nothing until copied into the suite and signed with agboss eval approve`,
   );
   return {
     result: {

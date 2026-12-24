@@ -20,12 +20,17 @@ const HANDED_OUT: readonly RegExp[] = [
   /agboss [^`;—]*--[\w-]+[ =]["']?\0/u,
   // an id after a command and its subcommand: `agboss erase status ${jobId}`
   /agboss [a-z][\w-]* [a-z][\w-]* \0/u,
+  // an id after a command, options after it: `agboss steer ${threadId} --actor …`
+  /agboss [a-z][\w-]* \0 --/u,
   // nothing but words, options and values: a command line whatever it is for
   /^agboss(?: (?:[a-z][\w-]*|--[\w=-]+|"[^"]*"|<[^>]*>|\0))*\0(?:[\w-]| |\0|"[^"]*"|<[^>]*>|=)*$/u,
 ];
 
 /** The templates that match and are no command line with a value in it: text, whose values are names the CLI itself knows. */
-const TEXT: ReadonlySet<string> = new Set([]);
+const TEXT: ReadonlySet<string> = new Set([
+  "agboss gate run ${…} failed at ${…} (exit ${…}, ${…}) — ${…}",
+  "${…} not written: another agboss sync holds ${…} — run npx agboss skills sync again",
+]);
 
 interface Found {
   readonly at: string;

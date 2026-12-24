@@ -1,5 +1,3 @@
-import { inspect } from "node:util";
-import { AGBossError, BacktraceMode } from "@agboss/core";
 import { COMMANDS, commandName, type CommandSpec } from "./commands.js";
 import type { CliIo, CommandContext, CommandOutcome } from "./context.js";
 import {
@@ -11,8 +9,7 @@ import {
 } from "./envelope.js";
 import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
 import { HANDLERS } from "./handlers.js";
-import { errorTextOf, lineTextOf } from "./text-output.js";
-import { printable } from "./printable.js";
+import { debugTextOf, errorTextOf, lineTextOf } from "./text-output.js";
 import { closestName } from "./did-you-mean.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
@@ -156,19 +153,12 @@ function finish(call: Call, outcome: CommandOutcome): number {
   return EXIT_CODES[outcome.failure.kind];
 }
 
-/** `--debug`: a framework error as its report with every frame (#1325c), anything else as `util.inspect` shows it. */
-function debugText(thrown: unknown): string {
-  return thrown instanceof AGBossError
-    ? thrown.format({ backtrace: BacktraceMode.Full })
-    : inspect(thrown);
-}
-
 function fail(call: Call, thrown: unknown): number {
   const error = cliErrorOf(thrown);
   if (call.json)
     call.io.stdout.write(envelopeText(failedEnvelope(call.command, error, call.notices)));
   call.io.stderr.write(errorTextOf(call.command, error.message));
-  if (call.debug) call.io.stderr.write(`${printable(debugText(thrown))}\n`);
+  if (call.debug) call.io.stderr.write(debugTextOf(thrown));
   return EXIT_CODES[error.kind];
 }
 
