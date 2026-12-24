@@ -30,11 +30,11 @@ means that there is no public page for it yet.
 | **Data protection** | | |
 | [Personal data inside JSON text is not always masked](#personal-data-inside-json-text-is-not-always-masked) | core 0.1.1 to 0.1.3 | [#1813](https://github.com/agbossjs/agboss/pull/1813) |
 | [An erasure of files in S3 can report success too early](#an-erasure-of-files-in-s3-can-report-success-too-early) | core 0.1.1 to 0.1.3 | [#1858](https://github.com/agbossjs/agboss/pull/1858) |
-| [An erasure fails when a start never got a thread](#an-erasure-fails-when-a-start-never-got-a-thread) | core 0.1.2, 0.1.3 | [#1831](https://github.com/agbossjs/agboss/pull/1831) |
+| [An erasure fails when a start never got a thread](#an-erasure-fails-when-a-start-never-got-a-thread) | core 0.1.2, 0.1.3 | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
 | [An erasure by owner misses some rows](#an-erasure-by-owner-misses-some-rows) | postgres 0.1.2, 0.1.3, mysql 0.1.3 | [agbossjs/postgres#163](https://github.com/agbossjs/postgres/pull/163), [agbossjs/mysql#15](https://github.com/agbossjs/mysql/pull/15) |
 | [A slow instance can write after an erasure](#a-slow-instance-can-write-after-an-erasure) | core 0.1.2, 0.1.3 | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
 | [A duration in historyTtl is not applied](#a-duration-in-historyttl-is-not-applied) | core 0.1.1 to 0.1.3 | [#1318](https://github.com/agbossjs/agboss/issues/1318) |
-| [A generated API client can put a credential into an error](#a-generated-api-client-can-put-a-credential-into-an-error) | cli 0.1.3 | [#1810](https://github.com/agbossjs/agboss/pull/1810) |
+| [A generated API client can put a credential into an error](#a-generated-api-client-can-put-a-credential-into-an-error) | cli 0.1.3 | [#1830](https://github.com/agbossjs/agboss/pull/1830) |
 | **The rest** | | |
 | [A test writes to the storage of the application](#a-test-writes-to-the-storage-of-the-application) | core 0.1.1 to 0.1.3 | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [A phone mask stops the answers from chat channels](#a-phone-mask-stops-the-answers-from-chat-channels) | core, slack, telegram and github 0.1.3 | [#1815](https://github.com/agbossjs/agboss/pull/1815) |
