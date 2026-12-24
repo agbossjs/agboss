@@ -1,8 +1,10 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { StoreError } from "../core/error-families/store-errors.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
 import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
 import type { NewTurn } from "../turns/index.js";
+import { refusalOfAccepted } from "./enqueue-ended.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { OpenedRoot } from "./enqueue-row.js";
 import { queuedInputOf, queuedTurnOf } from "./queued-record.js";
@@ -89,14 +91,14 @@ export async function savedRow(parts: EnqueueParts, root: OpenedRoot): Promise<E
   }
 }
 
-/** A write past the commit point that failed: logged, never thrown — but for a tree erased meanwhile, whose root never runs. */
-function deferred(
+/** A write past the commit point that failed: logged, never thrown — but for a tree erased meanwhile, whose root never runs, or ended and collected. */
+async function deferred(
   parts: EnqueueParts,
-  root: Pick<OpenedRoot, "tenantId" | "executionId">,
+  root: Pick<OpenedRoot, "tenantId" | "executionId" | "threadId">,
   what: string,
   error: unknown,
-): void {
-  if (error instanceof ExecutionError.Erased) throw error;
+): Promise<void> {
+  if (error instanceof ExecutionError.Erased) throw await refusalOfAccepted(parts, root, error);
   parts.deps.log.warn(
     "root-queue.bookkeeping-deferred",
     `root ${root.executionId} is queued; its ${what} is left to the worker that claims it: ${String(error)}`,
@@ -112,28 +114,39 @@ export async function recordedRoot(
 ): Promise<void> {
   const { tenantId, executionId } = root;
   const { turns, buildStamp } = parts.deps;
-  await turns.appendIfRunAbsent(record).catch((error: unknown) => {
-    deferred(parts, root, "record", error);
-  });
-  await buildStamp?.stamp(tenantId, executionId).catch((error: unknown) => {
-    deferred(parts, root, "build stamp", error);
-  });
-  await Promise.resolve(parts.rootQueue.notifyWorkAvailable?.()).catch((error: unknown) => {
-    deferred(parts, root, "wake-up", error);
-  });
+  await turns
+    .appendIfRunAbsent(record)
+    .catch((error: unknown) => deferred(parts, root, "record", error));
+  await buildStamp
+    ?.stamp(tenantId, executionId)
+    .catch((error: unknown) => deferred(parts, root, "build stamp", error));
+  await Promise.resolve(parts.rootQueue.notifyWorkAvailable?.()).catch((error: unknown) =>
+    deferred(parts, root, "wake-up", error),
+  );
 }
+
+/** The thread of a root the queue holds, there and its owner's; a tree that is over refuses it (`refusalOfAccepted`). */
+const threadOfAccepted = (parts: EnqueueParts, root: OpenedRoot["row"]): Promise<void> =>
+  ensuredThreadOf(parts, root).catch(async (error: unknown) => {
+    throw await refusalOfAccepted(parts, root, error);
+  });
+
+/** Whether the refusal tells the caller what became of an accepted root, or that nobody knows it (`refusalOfAccepted`). */
+const saysItsEnd = (error: unknown): boolean =>
+  error instanceof ExecutionError ||
+  (error instanceof StoreError.OutcomeUnknown && error.details?.wasAccepted === true);
 
 /**
  * The thread of a root with a business key, written after its row. A failure rejects the call and the root stays queued — a retry
- * under the key is answered it —: said in the log, by its id. A thread that is another owner's refuses the root for ever: its key
+ * under the key is answered it —: said in the log, by its id, unless the refusal says what became of the root. A thread that is another owner's refuses the root for ever: its key
  * is released (`releasedKeyOf`).
  */
 export async function threadAfterRow(parts: EnqueueParts, root: OpenedRoot): Promise<void> {
   const { tenantId, executionId } = root;
   try {
-    await ensuredThreadOf(parts, root);
+    await threadOfAccepted(parts, root.row);
   } catch (error) {
-    if (!(error instanceof ExecutionError))
+    if (!saysItsEnd(error))
       parts.deps.log.warn(
         "root-queue.enqueue-refused-queued",
         `root ${executionId} is queued and will run, its enqueue is refused: ${String(error)} — a retry under its key is answered it`,
@@ -146,11 +159,11 @@ export async function threadAfterRow(parts: EnqueueParts, root: OpenedRoot): Pro
 /** What the first call of a replayed root may not have written, by the replay before it is answered: the thread, then — best effort — the record. */
 export async function replayedWrites(parts: EnqueueParts, row: OpenedRoot["row"]): Promise<void> {
   const { deps } = parts;
-  await ensuredThreadOf(parts, row);
+  await threadOfAccepted(parts, row);
   try {
     const input = await queuedInputOf(deps, row);
     await deps.turns.appendIfRunAbsent(await queuedTurnOf(deps, { ...row, input }));
   } catch (error) {
-    deferred(parts, row, "record", error);
+    await deferred(parts, row, "record", error);
   }
 }

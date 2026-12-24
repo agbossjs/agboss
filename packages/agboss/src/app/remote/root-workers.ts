@@ -166,11 +166,8 @@ class Workers implements RootWorkers {
       }
       return claimed;
     } catch (error) {
-      this.parts.log.warn(
-        "root-queue.failed",
-        `the root queue could not be read: ${String(error)}`,
-        {},
-      );
+      const text = `the root queue could not be read: ${String(error)}`;
+      this.parts.log.warn("root-queue.failed", text, {});
       return undefined;
     }
   }
@@ -187,11 +184,8 @@ class Workers implements RootWorkers {
       },
       (error: unknown) => {
         // the row stays `Running`: a look at the sweep puts it back when its record never left `queued`
-        this.parts.log.warn(
-          "root-queue.run-failed",
-          `root ${row.executionId} could not be run: ${String(error)}`,
-          { executionId: row.executionId, tenantId: row.tenantId },
-        );
+        const text = `root ${row.executionId} could not be run: ${String(error)}`;
+        this.#warn("root-queue.run-failed", row, text);
         finish(false);
       },
     );
@@ -220,6 +214,12 @@ class Workers implements RootWorkers {
       case "ended":
         this.#heldBack.forget(key);
         await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
+        if (end.unrecorded !== undefined)
+          this.#warn(
+            "root-queue.ended-unrun",
+            row,
+            `root ${executionId} was not run by this worker; it may have run before. Its row ended ${end.status}: ${end.unrecorded}`,
+          );
         return;
       case "locked":
         this.#pacing.refused(key);
@@ -244,10 +244,11 @@ class Workers implements RootWorkers {
     this.#pacing.refused(key);
     if (this.#warned.has(key)) return;
     this.#warned.add(key);
-    this.parts.log.warn("root-queue.refused", text, {
-      executionId: row.executionId,
-      tenantId: row.tenantId,
-    });
+    this.#warn("root-queue.refused", row, text);
+  }
+
+  #warn(code: string, { executionId, tenantId }: QueuedRootExecution, text: string): void {
+    this.parts.log.warn(code, text, { executionId, tenantId });
   }
 
   /** Puts a claimed root back in the queue, only while it is still this claim. */

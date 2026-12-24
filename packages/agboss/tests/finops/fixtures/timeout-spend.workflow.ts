@@ -150,8 +150,12 @@ class LateArbitratedFinish {}
     models: { maxTokens: 1000, temperature: 0 },
   },
   flow: [
-    onStart(ChatJudgedStart).toAgent(ChatJudgedAgent).toFinish(LateFinish),
-    onStart(DecisionJudgedStart).toAgent(DecisionJudgedAgent).toFinish(LateFinish),
+    onStart(ChatJudgedStart)
+      .toAgent(ChatJudgedAgent)
+      .toFinish(LateFinish),
+    onStart(DecisionJudgedStart)
+      .toAgent(DecisionJudgedAgent)
+      .toFinish(LateFinish),
     onStart(ChatArbitratedStart)
       .inParallel([toAgent(SkillsPanelAgent)])
       .arbitratedBy(LateChatArbiter)

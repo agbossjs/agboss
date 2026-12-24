@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { COLLECTED } from "../fence-mark.js";
 import { erasedWriteOf, type WrittenTree } from "../erasure-write.js";
 
 /**
@@ -25,7 +26,7 @@ export function refusedIfGone(database: DatabaseSync, tree: WrittenTree, writer:
   const collecting = database
     .prepare(
       `SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ?
-       AND fence_collected IS NOT NULL`,
+       AND fence_collected >= ${String(COLLECTED)}`,
     )
     .get(tree.rootExecutionId, tree.tenantId);
   if (collecting !== undefined) throw erasedWriteOf(tree, writer);

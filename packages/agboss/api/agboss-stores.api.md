@@ -369,6 +369,14 @@ export function anonymisingMap(ring: ActorGuardKeys, tenantId: string, actor: {
 } & RewriteRow): ActorMap;
 
 // @public
+export interface AnsweredRoot {
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
 export interface ApplicationRecord {
     // (undocumented)
     readonly instanceId: string;
@@ -1400,6 +1408,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    closeUnusedExecutionId?(execution: ClaimedExecution): Promise<void>;
     deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
@@ -1429,7 +1438,7 @@ export abstract class ExecutionLeaseRepository {
     }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
-    abstract treeGoneOf(execution: Pick<ExecutionIdentity, "tenantId" | "executionId">): Promise<TreeGone | undefined>;
+    abstract treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
     abstract treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
         readonly limit: number;
@@ -2302,7 +2311,13 @@ export interface OnAbandon {
 }
 
 // @public
+export type OnAnswered = (root: AnsweredRoot) => void;
+
+// @public
 export function onceNotices(pause: PauseRecord, kind: PauseNoticeKind, facts: PauseNoticeFacts, at: Date, recipients: PauseRecipients): readonly PlannedNotice[];
+
+// @public
+export type OnWatchLost = (error: unknown) => void;
 
 // @public
 export function openingNotices(pause: PauseRecord, sent: PauseRecord, recipients: PauseRecipients): readonly PlannedNotice[];
@@ -2649,12 +2664,13 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract reassignByTenantIdAndPauseId(tenantId: string, pauseId: string, replacement: PauseReassignmentChange, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
     abstract remindByTenantIdAndPauseId(tenantId: string, pauseId: string, at: Date, recipients: PauseRecipients): Promise<boolean>;
     abstract renewNotice(claim: PauseNoticeClaim, at: Date, claimFor: Milliseconds): Promise<PauseNoticeClaim | undefined>;
-    abstract resolveByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen): Promise<PauseRecord | undefined>;
+    abstract resolveByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen, isForWorkers?: boolean): Promise<PauseRecord | undefined>;
     abstract retryNotice(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): Promise<boolean>;
     abstract save(paused: PausedExecution): Promise<void>;
     abstract setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     abstract setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
     abstract shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
+    watchAnswered?(onAnswered: OnAnswered, onBroken?: OnWatchLost): Promise<ChildExecutionQueueWatch>;
 }
 
 // @public
@@ -3789,6 +3805,7 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    closeUnusedExecutionId(execution: ClaimedExecution): Promise<void>;
     deleteCollectableFencesBefore(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     // (undocumented)
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
@@ -3808,10 +3825,7 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     }, duration: Milliseconds): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
     // (undocumented)
-    treeGoneOf(execution: {
-        readonly tenantId: string;
-        readonly executionId: string;
-    }): Promise<TreeGone | undefined>;
+    treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
     // (undocumented)
     treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;

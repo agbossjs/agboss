@@ -203,6 +203,8 @@ const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
 export interface SweptRows {
   readonly what: string;
   readonly removed: number | undefined;
+  /** The due rows left because nothing says they are this application's; none: left out. */
+  readonly notOurs?: number;
   /** Why the store could not remove them (asked again at the next look). */
   readonly failure?: ObservedFailure;
 }
@@ -228,7 +230,8 @@ export async function removeExpired(
       const cutoff = new Date(clock.now().getTime() - retention);
       const done = await drained({ remove, batch: expiry.batch }, cutoff, budget);
       isCutShort ||= done.isCutShort;
-      swept.push({ what, removed: done.removed });
+      const notOurs = expiry.notOurs?.() ?? 0;
+      swept.push({ what, removed: done.removed, ...(notOurs === 0 ? {} : { notOurs }) });
     } catch (error) {
       report(`${what} could not be removed: ${String(error)}`);
       swept.push({ what, removed: undefined, failure: observedFailureOf(error) });
@@ -252,9 +255,10 @@ export async function removeAndTellExpired(
   await observer.onTtlSweep({
     at,
     durationMs: clock.now().getTime() - at.getTime(),
-    categories: swept.map(({ what, removed, failure }) => ({
+    categories: swept.map(({ what, removed, notOurs, failure }) => ({
       category: what,
       removed,
+      ...(notOurs === undefined ? {} : { notOurs }),
       ...(failure === undefined ? {} : { error: failure }),
     })),
   });

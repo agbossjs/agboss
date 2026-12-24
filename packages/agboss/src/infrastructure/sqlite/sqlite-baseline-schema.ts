@@ -106,6 +106,9 @@ function addedColumns(database: DatabaseSync): void {
   // the GC of fence rows reads its candidates in the order of their lease's end (#1689): after the column exists
   database.exec(`CREATE INDEX IF NOT EXISTS agboss_tree_fences_lease_ended
     ON agboss_tree_fences (lease_ended_at, tenant_id, root_execution_id) WHERE lease_ended_at IS NOT NULL`);
+  // the marks a sweep of them has set and not settled yet: a handful, whatever the number of ids
+  database.exec(`CREATE INDEX IF NOT EXISTS execution_ids_fence_marks
+    ON execution_ids (fence_collected) WHERE fence_collected > 0`);
 }
 
 /**

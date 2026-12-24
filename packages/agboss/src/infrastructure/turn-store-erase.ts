@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import {
   ErasureKind,
   type ErasureReach,
@@ -102,6 +103,34 @@ export function reachedRuns(
   );
 }
 
+/**
+ * The collections beside the two that keep a swept thread's tombstone, and the build identity: ids and hashes only, the proof
+ * that the tree was this application's, so it goes after the fence row, never before it.
+ */
+const RECORDS = Object.fromEntries(
+  Object.entries(EXECUTION_RECORD_DATA_MAP.collections).filter(
+    ([name]) => !["threads", "thread_owners", "agboss_execution_builds"].includes(name),
+  ),
+);
+
+/**
+ * Whether the record tables hold data of an ended tree (#1689): the map's keys — except a thread the retention swept. What is
+ * left of one that had an owner is its tombstone (`threads.is_swept`, `thread_owners`), kept for good so that nobody else
+ * claims its id. An erasure by owner or thread finds it by its own keys, so it needs no fence row: counted as data, it would
+ * keep one row for every owned thread there ever was.
+ */
+export const recordsHoldDataOf = (database: DatabaseSync, tree: ProbedTree): boolean =>
+  sqliteHoldsDataOf(database, { collections: RECORDS }, tree) ||
+  (tree.threadId !== undefined &&
+    database
+      .prepare(
+        `SELECT 1 AS found FROM threads WHERE tenant_id = ? AND id = ? AND is_swept = 0
+         UNION ALL SELECT 1 FROM thread_owners o WHERE o.tenant_id = ? AND o.thread_id = ? AND NOT EXISTS (
+           SELECT 1 FROM threads t WHERE t.tenant_id = o.tenant_id AND t.id = o.thread_id)
+         LIMIT 1`,
+      )
+      .get(tree.tenantId, tree.threadId, tree.tenantId, tree.threadId) !== undefined);
+
 /** Whether a Turn store's tables hold data of an ended tree (#1689), by the record map's keys; a store it cannot read holds. */
 export function heldInTurns(
   store: Pick<TurnStore, "onDatabase">,
@@ -109,9 +138,7 @@ export function heldInTurns(
 ): Promise<boolean> {
   const { onDatabase } = store;
   if (onDatabase === undefined) return Promise.resolve(true);
-  return Promise.resolve(
-    onDatabase((database) => sqliteHoldsDataOf(database, EXECUTION_RECORD_DATA_MAP, tree)),
-  );
+  return Promise.resolve(onDatabase((database) => recordsHoldDataOf(database, tree)));
 }
 
 /** Whether the in-memory thread status history beside a Turn store holds the thread asked (#1689). */

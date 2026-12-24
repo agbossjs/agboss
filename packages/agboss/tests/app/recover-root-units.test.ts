@@ -18,6 +18,7 @@ import type { Turn } from "../../src/turns/index.js";
 const mocks = vi.hoisted(() => ({
   treeResumeNow: vi.fn(),
   restingPointOfRoot: vi.fn(),
+  withTreeOrigin: vi.fn<(deps: unknown, state: object) => Promise<object>>(),
   requests: [] as { readonly point: () => unknown }[],
 }));
 
@@ -35,7 +36,7 @@ vi.mock("../../src/app/resume-gate.js", async (importOriginal) => {
 vi.mock("../../src/app/resting-point.js", () => ({ restingPointOfRoot: mocks.restingPointOfRoot }));
 
 vi.mock("../../src/app/tree-origin.js", () => ({
-  withTreeOrigin: (_deps: unknown, state: unknown) => Promise.resolve(state),
+  withTreeOrigin: mocks.withTreeOrigin,
 }));
 vi.mock("../../src/app/tree-resume.js", () => ({
   treeResumeNow: mocks.treeResumeNow,
@@ -57,7 +58,10 @@ const recordOf = (overrides: Partial<Turn> = {}): Turn =>
 function partsOf(owner?: string) {
   const moves = {
     endIfEnding: vi.fn((_interrupted: InterruptedRun) => Promise.resolve(false)),
-    recovered: vi.fn((_interrupted: InterruptedRun, _call: unknown) => Promise.resolve(undefined)),
+    recovered: vi.fn(
+      (_interrupted: InterruptedRun, _call: unknown, _admit: () => Promise<unknown>) =>
+        Promise.resolve(undefined),
+    ),
   };
   const deps: AppDeps = {
     config: { name: "desk-workflow", version: "2.0.0" },
@@ -209,10 +213,14 @@ describe("#633: recoverRootOf", () => {
     });
   });
 
-  it("recovered under the sweep's signal, with the thread's owner — none for an unowned thread", async () => {
+  it("recovered under the sweep's signal; the origin and the thread's owner are read once its lease is held", async () => {
     const owned = partsOf("alice");
     const unowned = partsOf();
     const current = { workflowVersion: "1.0.0", configHash: "hash-1" };
+    const onTaken = vi.fn();
+    mocks.withTreeOrigin.mockImplementation((_deps, state: object) =>
+      Promise.resolve({ ...state, origin: "mesh" }),
+    );
     for (const { moves, deps } of [owned, unowned])
       await recoverRootOf({
         deps,
@@ -220,10 +228,18 @@ describe("#633: recoverRootOf", () => {
         cancel: NO_ROW,
         current,
         policy: undefined,
-      })(recordOf(), signal);
+      })(...([recordOf(), signal, onTaken] as const));
 
-    expect(owned.moves.recovered.mock.calls[0]?.[1]).toEqual({ signal, ownerId: "alice" });
-    expect(unowned.moves.recovered.mock.calls[0]?.[1]).toEqual({ signal, ownerId: undefined });
+    // #1614: every worker told of an answer gets as far as this, and one takes the lease
+    expect(owned.moves.recovered.mock.calls[0]?.[1]).toEqual({ signal });
+    expect(mocks.withTreeOrigin).not.toHaveBeenCalled();
+    expect(owned.deps.turns.threadOwner).not.toHaveBeenCalled();
+    expect(onTaken).not.toHaveBeenCalled();
+
+    const admit = (moves: typeof owned.moves) => moves.recovered.mock.calls[0]?.[2]();
+    await expect(admit(owned.moves)).resolves.toEqual({ origin: "mesh", ownerId: "alice" });
+    await expect(admit(unowned.moves)).resolves.toEqual({ origin: "mesh", ownerId: undefined });
+    expect(onTaken).toHaveBeenCalledTimes(2);
   });
 });
 

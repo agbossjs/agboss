@@ -17,4 +17,6 @@ export interface Expiry {
    * (`sweepBudgetPerTick`) is spent. Left out: asked once per look.
    */
   readonly batch?: number | undefined;
+  /** How many due rows the asks since the last read left because nothing says they are this application's (#1689); reading it starts again at 0. */
+  readonly notOurs?: (() => number) | undefined;
 }

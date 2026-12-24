@@ -38,7 +38,7 @@ const endOfKind = (kind: InterruptKind | undefined): string =>
  * failed rejects with `ExecutionError.CompensationFailed` (#340 S7 1); a `running` one is its holder's
  * (`Requested`). `Ended` too when a sweep read the request and ended the tree before this call did (#1152).
  */
-export async function settled(
+async function settled(
   parts: CancelParts,
   record: Turn,
   kind: InterruptKind | undefined,

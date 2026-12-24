@@ -113,6 +113,11 @@ deadline follow the same rule, unless the target has `permitReassign` or `permit
 - **Nobody in particular** is no `assignees` at all: `assign()` returns `undefined`. An empty list is an error, never "everybody".
 - **A membership is proved by the channel, never claimed.** A channel package gives the actor as
   `verifiedActor(actor, { groups })`; a `groups` field in an actor, an option or a request's body proves nothing.
+- **A group is only as closed as its chat.** For Telegram the proof of membership is that the answer came from the group's chat, so in a
+  **public group everybody who can act there can approve**, also somebody who has just found it. To limit who answers, name the
+  persons (`assignees: ["123456789"]`) in place of the group, or use a private group; that one is as closed as its invite link, for
+  whoever has the link can join. A public Slack channel is the same within its workspace: whoever joins it is a member. A Slack Connect
+  channel has members of other organisations too: name an `orgId` to keep them out.
 - **What a channel verifies is said in `verifies`** on the `@Channel` class: `{ groups: true }`, `{ orgs: true }`, or
   `{ orgId: "T01" }` for a channel that serves one organisation — then every person who acts through it must be of it, on a
   pause for nobody in particular too. A pause for a group or an organisation its channel does not verify fails at the ask
@@ -1684,7 +1689,7 @@ export class GithubCiChannel {
 `agbossjs/slack`; no vendor SDK) are channel transports: a `@Channel` for your target, a signed webhook listener
 (`githubWebhookListener`, `telegramWebhookListener`, `slackWebhookListener`, beside `mcpHttpListener`) and a mode with no
 inbound port (`startTelegramPolling(app, options)`, `startSlackSocketMode(app, options)`, or the channel's own `poll`). Each
-proves itself with `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` from
+proves itself with `channelTransportContract({ name, replayWindow?, neverRedelivers?, secretHeader?, harness })` from
 `@agboss/core/testing/contracts`: over its own fake of the vendor and a fake tenanted application the contract gives it
 (`ChannelTransportApp` — what a listener takes; an application of `createApp` is one: it has `enqueueResume` and no `resume`), a tampered request is `401`, one older
 than `replayWindow` on the application's clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id),
@@ -1708,12 +1713,12 @@ stores.
   the card by a marker or guess it.
 - **Find the pause with `findChannelPauses`**, from `@agboss/core/channel-transport`, an entry for transport packages only
   (`agboss/no-internal-import` refuses it in a project):
-  `findChannelPauses(app, { channel, pauseId?, externalRef?, tenantId? | allTenants?, cursor?, limit? })` gives `Page<ChannelPause>` —
+  `findChannelPauses(app, { channel, pauseId?, externalRef?, anyStatus?, tenantId? | allTenants?, cursor?, limit? })` gives `Page<ChannelPause>` —
   `pauseId`, `tenantId`, `status`, `kind`, `target`, `channel`, `externalRef`, `askedAt`, `expiresAt`,
   `assigneeGroups`, `assigneeOrgId`, and nothing the person wrote or was asked. The persons it is for are left out on purpose: the
   core checks them when the answer comes. Its `externalRef` is as your `send` returned it, where `app.listPauses` masks it by the PII policies: a Slack `ts` or
   a chat id looks like a phone number, and a masked one never matches. By `pauseId` it gives the pause in any status, else the
-  pending ones; a query that names no `channel` is `ValidationError.DtoInvalid`, so a listener never
+  pending ones (with `externalRef` and `anyStatus: true` the closed ones of that message too); a query that names no `channel` is `ValidationError.DtoInvalid`, so a listener never
   answers another channel's pause, and one that names no tenant in an application with a `tenantContext` is
   `ValidationError.TenantRequired`: a listener of every tenant says `allTenants: true`. `app` is the
   instance `createApp` or `testWith` gave, not a wrapper of it. Never log a reference, show it to an operator or hand it to the application.
@@ -1721,8 +1726,8 @@ stores.
   actor })`: it is validated and written before the call resolves, and a worker continues the execution. Never wait for `app.resume` in
   a webhook, nor fall back to it: a vendor gives a few seconds and delivers again. An answer is recorded once however often it is
   delivered, on whichever pod; report `accepted` to `reportChannelInbound` once it is. An instance that also runs the background
-  continues the execution at once; an `Ingress` one leaves it to a worker's sweep, every 30 s
-  ([Several instances](Several-instances#roles-and-the-root-queue-1614)).
+  continues the execution at once; an `Ingress` one leaves it to a worker, which the store wakes, or whose next sweep takes it, up to
+  30 s later ([Several instances](Several-instances#an-answer-wakes-a-worker-1614)).
 - **Tell a refusal from a failure** with `channelRefusalOf(error, { answeredAt, now, retryFor? })` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
   expected?, mayPass? }`, and for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
   `unknown-pause`, `wrong-person`, `invalid-value`, `not-understood` (tell the person `expected`), `on-hold`, `limit-reached` — answer
@@ -1739,8 +1744,13 @@ stores.
   never be answered costs a few failed deliveries and not the webhook. Vendors differ: Slack's Events API delivers again at once,
   after 1 minute and after 5, and may switch off the subscription of an app that gets 1,000 events an hour or more when over 95 % of
   its deliveries within 60 minutes fail; Telegram repeats an update and gives up after a number of attempts it does not name; GitHub never delivers again by
-  itself. Give a shorter `retryFor` where a delivery that waits holds up the others, and zero where nothing is delivered again: the
-  person is then told at once. In a mode with no inbound port, keep such an answer beside the queue and read on.
+  itself. Give a shorter `retryFor` where a delivery that waits holds up the others: a finite time of more than zero, given to
+  `assertTakesChannelAnswers` too, which refuses any other at the start (`[channel.retry-for-invalid]`). In a mode with no inbound port, keep such an answer beside the queue and read on.
+- **Where the vendor never delivers again, tell the person at once.** GitHub repeats a failed delivery only when somebody asks it to, and
+  Slack never repeats a click. A failure within `retryFor` of the answer is a `5xx` there too, so that the vendor lists it as failed.
+  Nobody tries again, so do not say so: for `undefined` tell the person "We do not know whether your answer was saved. Look at the
+  card before you answer again.", and for `mayPass` "We could not check your answer. Look at the card before you answer again.", each
+  once for an answer. Set `neverRedelivers: true` on the contract's target: it then demands that text, where it otherwise demands that nobody is told of a failure that may pass.
 - **An answer to a pause of a renamed channel is not lost in silence.** `findChannelPauses` by a `pauseId` or an `externalRef` rejects with
   `PauseError.PermissionDenied` when the open pause it names was asked through a channel this build has no longer: give the error to
   `channelRefusalOf` as one of `app.enqueueResume`. The log says `pause.channel-not-found` with the old name and the listener's. A
@@ -1749,6 +1759,10 @@ stores.
 - **A second delivery is told "already answered", never "you answered this".** The redelivery of an answer that was recorded and a
   second person's click both find the pause `closed` with `closedAs: answered`: the application does not say whose answer it was.
   Word the message to the person so that it is true for both, and acknowledge it with a `2xx`.
+- **Tell a late answer once, and only a clear one.** A click, a command with the pause's id and a direct reply to the card itself mean
+  the closed question: say that it is closed, once for a pause and a person. Look a direct reply up again with `anyStatus: true` when no
+  open pause has that card. Plain talk in a thread under a closed card gets no word from the bot; a vendor whose thread messages do not
+  say which message they answer (Slack) tells only clicks.
 - **Require the channel's name.** Two channels of one application may give the same reference, and a pause id says nothing of
   the channel it was asked through: take the `@Channel`'s name as a required option of the listener and pass it to
   `findChannelPauses`. The contract gives it to your harness as `context.channel`.
@@ -1756,10 +1770,13 @@ stores.
   request or API shows in a group as `verifiedActor({ id, orgId }, { groups: [chatId] })` (`@agboss/core/channel-transport`), to
   `app.enqueueResume` or in `ChannelOutcome.decided` and `replied`. Name only what you verified for this answer (Telegram's
   `chat.id`, the membership GitHub's API answers), and no group when the vendor cannot be asked.
-- **Check the instance when the listener starts**: `assertTakesChannelAnswers(app)` throws `ConfigError.Option`
+- **Check the instance when the listener starts**: `assertTakesChannelAnswers(app, { isTenantNamed })` throws `ConfigError.Option`
   (`[channel.answers-not-continued]`) where a recorded answer would never be continued — an instance that only reads its stores, an
   `Ingress` or `Api` one whose pauses are in its own memory. It passes on `ExecutionRole.All` and on an `Ingress` with a shared
-  storage, and does not ask whether a worker is alive at this moment.
+  storage, and does not ask whether a worker is alive at this moment. `isTenantNamed` says that the listener was given a tenant, a way
+  to tell one, or `allTenants: true`. Where the application declares a `tenantContext` and it is `false`, the start is refused too
+  (`[channel.tenant-not-named]`): no answer could be recorded, and the person who answers would be the first to notice. The contract
+  has a case for it: when `context.isTenantNamed` is `false`, your harness gives its listener neither a tenant nor `allTenants`.
 - **Bind every inbound answer to the card.** The pause's `externalRef` is on `findChannelPauses(app, { pauseId })`. An answer
   (a click, a comment, a slash command) whose own message is not the one the ref names is not resumed, however well it is
   signed; a pause with no recorded ref answers nothing. The contract's `TransportDelivery.OffCard` answer proves it, by webhook

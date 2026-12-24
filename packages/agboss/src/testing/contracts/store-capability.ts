@@ -17,6 +17,11 @@ export enum StoreCapability {
    * its whole namespace and sorts it in memory.
    */
   LatestByStep = "latestByStep",
+  /**
+   * `PausedExecutionRepository.watchAnswered` (#1614): the store tells every instance which tree has an answer recorded for the
+   * workers. Without it an answer recorded on an `Ingress` or `Api` instance waits for the 30 s sweep.
+   */
+  WatchAnswered = "watchAnswered",
 }
 
 const CAPABILITIES: ReadonlySet<string> = new Set(Object.values(StoreCapability));
