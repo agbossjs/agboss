@@ -151,8 +151,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
+ * 1,960 with #1626's control-plane authenticators (the root loads 1,945 here): the OIDC verifier, its claims, JWS and key
+ * cache, the static bearer, the answer's builder, the roles and the setting reader — ten modules and the bounded body
+ * reader they share; the rest of the headroom is CI's few more.
  */
-const MODULE_BUDGET = 1_940;
+const MODULE_BUDGET = 1_960;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

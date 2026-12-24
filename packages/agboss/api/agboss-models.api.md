@@ -1213,7 +1213,8 @@ export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatMode
 
 // @public
 export interface VertexGeminiDriverOptions {
-    readonly credentials: SecretRef;
+    readonly auth?: GcpAuth;
+    readonly credentials?: SecretRef;
     // (undocumented)
     readonly headers?: DriverHeaders;
     readonly location: TextSetting;
@@ -1226,7 +1227,8 @@ export function VertexGeminiEmbeddingsDriver(options: VertexGeminiEmbeddingsDriv
 
 // @public
 export interface VertexGeminiEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
-    readonly credentials: SecretRef;
+    readonly auth?: GcpAuth;
+    readonly credentials?: SecretRef;
     readonly headers?: DriverHeaders;
     readonly location: TextSetting;
     readonly project: TextSetting;
