@@ -83,6 +83,7 @@ async function jobRun(
   opened: ErasureJob,
   scope: ErasureScope,
   options: EraseOptions,
+  isLook = false,
 ): Promise<EraseReport> {
   const kept = keptOf(surface);
   const found = await census(sourcesOf(surface), scope);
@@ -93,7 +94,8 @@ async function jobRun(
       { jobId: opened.jobId, status: EraseStatus.Running },
       { progress: progressOf(opened.state), census: found, kept },
     );
-  const blocked = await draining(surface, job, { scope, options, from: progressOf(job.state) });
+  const from = progressOf(job.state);
+  const blocked = await draining(surface, job, { scope, options, from, isLook });
   if (blocked.stuck)
     return reported(
       scope,
@@ -129,9 +131,9 @@ export interface SweepState {
 async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean> {
   if (job.selector.kind === ErasureKind.Actor)
     return (await actorJobRun(surface, job)).status !== EraseStatus.Running;
-  // one look at the undos, never a wait: the sweep goes on, and the next look finds them drained
-  const options = { ...optionsOfJob(job.options), undoDrainTimeout: 0 as Milliseconds };
-  return (await jobRun(surface, job, job.selector, options)).status !== EraseStatus.Running;
+  // one look at the undos, never a wait: the sweep goes on, and a later look finds them drained or their time over
+  const options = optionsOfJob(job.options);
+  return (await jobRun(surface, job, job.selector, options, true)).status !== EraseStatus.Running;
 }
 
 /**

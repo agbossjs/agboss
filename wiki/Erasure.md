@@ -6,14 +6,14 @@ person, not a company: one owner of a tenant, sometimes one conversation, someti
 
 ## What an operator runs
 
-| Command | What it does |
-| --- | --- |
-| `agboss erase tenant --tenant <id> --dry-run` | what the selector reaches; no job, no block |
-| `agboss erase owner --tenant <id> --owner <id> --confirm owner:<tenant>/<id>` | erases the threads that owner holds and everything under them |
-| `agboss erase thread --tenant <id> --thread <id> --confirm thread:<tenant>/<id>` | erases one thread |
-| `agboss erase actor --tenant <id> --actor <id> --confirm actor:<tenant>/<id>` | anonymises one actor: its id is replaced by a pseudonym, nothing is deleted |
-| `agboss erase status <jobId>` | where a request is: the final report, or its progress |
-| `agboss erase cancel <jobId> --yes` | calls off a request still in phase 1 |
+| Command                                                                          | What it does                                                                |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `agboss erase tenant --tenant <id> --dry-run`                                    | what the selector reaches; no job, no block                                 |
+| `agboss erase owner --tenant <id> --owner <id> --confirm owner:<tenant>/<id>`    | erases the threads that owner holds and everything under them               |
+| `agboss erase thread --tenant <id> --thread <id> --confirm thread:<tenant>/<id>` | erases one thread                                                           |
+| `agboss erase actor --tenant <id> --actor <id> --confirm actor:<tenant>/<id>`    | anonymises one actor: its id is replaced by a pseudonym, nothing is deleted |
+| `agboss erase status <jobId>`                                                    | where a request is: the final report, or its progress                       |
+| `agboss erase cancel <jobId> --yes`                                              | calls off a request still in phase 1                                        |
 
 `--provenance-manifest-out <file.jsonl>` on `tenant`, `owner` and `thread` streams every execution tree and thread the
 request reaches, before anything is erased; `agboss eval find-provenance (--execution <ids> | --thread <ids> |
@@ -30,9 +30,22 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    every new start, resume, A2A and MCP request for its keys. Every live tree of the scope gets the cancel mark and
    its undo drains within `undoDrainTimeout` (default 30 s). An undo that does not drain fails the request closed
    (`erase.blocked-by-undo`, exit 4: the block stays, nothing was erased); `--abandon-undo` goes on and reports
-   the trees whose undo was left.
+   the trees whose undo was left. A tree that cannot be cancelled or read keeps no other from its turn, and is tried again
+   every second until `undoDrainTimeout`; only then the request fails by name (`erasure.trees-failed` with its `jobId` and the
+   `executionIds`; `erase.trees-failed`, exit 4). Nothing of the selector is erased then, for a store erases by the selector
+   and not by tree; the block stays, the same request can be made again at once (the recovery sweep does so too), and
+   `--abandon-undo` erases those trees with their undo unknown.
+   The instance that runs the request renews its hold on it all the while, and stops when it was taken over or called off.
+   The recovery sweep never waits: it looks again and again, and goes past an undo with `abandonUndo` only once the request's
+   own `undoDrainTimeout` has passed over its looks. That time starts anew
+   when a live tree could be told to stop only by a later look, after an instance died in this phase, or when nobody looked
+   for ten minutes.
+   A start that was refused (an exhausted budget) or lost before it had a thread left a claimed id and nothing else: it
+   is erased like any other tree, and `trees.cancelled` does not count it.
 2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no
-   instance writes anything for the tree (`ExecutionError.Erased`). On a cluster lease store (#1601) the cluster is erased
+   instance writes anything for the tree (`ExecutionError.Erased`). A tree that cannot be marked fails the request
+   (`erasure.trees-failed`) once the others are marked, before any store erases; `--abandon-undo` does not go past it, and
+   `agboss erase status <jobId>` names it in `unfinishedUndo`. On a cluster lease store (#1601) the cluster is erased
    next, whatever the database answered: it drops the pause reason it cached and keeps it out for good, and a cluster
    that fails fails the phase, which runs again. Then every store executes its data map: rows
    deleted by their indexed key; fenced effects and outbound calls keep their key and mark and lose their payload, so
@@ -45,7 +58,8 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    in that write it clears the pause's reason, the pending directive and the framework's hold (its reason, build and
    instants; its epoch and the fence stay, they only rise), so an erased tree is held by nobody — `app.listHeld`, the
    held gauge and the readiness report's `held-executions` no longer count it, and a cluster drops the hold it cached.
-   An erasure whose phase 1 finds a tree another erasure marked erased since its page was read skips it and goes on.
+   An erasure whose phase 1 finds a tree another erasure marked erased since its page was read, at either write of its cancel,
+   skips it and goes on.
 
 A **file** is kept by its tenant and execution, in a store of its own, so its save looks after itself (#1689): once it
 landed, the framework reads whether its tree was erased or collected meanwhile, removes the file again and throws
@@ -97,7 +111,7 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   times, every other actor and every other tenant are as they were. The organisation (`PauseActor.orgId`) stays unless
   `anonymiseOrgId: true` (`--anonymise-org-id`).
 - **The pseudonym.** One per actor and tenant, deterministic and one-way: `"anon:" + HMAC(key, ["actor-pseudonym",
-  tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenantId, actorId])` and an organisation's
+tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenantId, actorId])` and an organisation's
   `"anon-org:" + HMAC(key, ["actor-org", tenantId, orgId])` each over a JSON array, so a colon in an id never
   collides and one person's pseudonyms of two tenants cannot be linked. The key is
   `@DatabaseStorage({ anonymisationSecret })` when the storage names one (never rotated), else derived from `piiSecret`
