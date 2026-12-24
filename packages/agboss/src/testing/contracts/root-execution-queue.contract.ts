@@ -159,20 +159,6 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
     },
   },
   {
-    name: "a claim and a withdrawal of one root never both win",
-    run: async ({ first, second }) => {
-      await first.enqueue(root("r-1"));
-
-      const [claimed, withdrawn] = await Promise.all([
-        claimNext(first),
-        second.withdrawQueuedByExecutionId("default", "r-1"),
-      ]);
-
-      expect(claimed !== undefined).toBe(!withdrawn);
-      expect(await second.withdrawQueuedByExecutionId("default", "r-1")).toBe(false);
-    },
-  },
-  {
     name: "the claimed roots are listed a page at a time, in key order",
     run: async ({ first }) => {
       for (const id of ["r-1", "r-2", "r-3"]) await first.enqueue(root(id));

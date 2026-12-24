@@ -7,6 +7,7 @@ import { erasedRootQueue } from "./in-memory-erase-root-queue.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { stepOf } from "./in-memory-step.js";
 import {
+  byBytes,
   claimableIn,
   codecBlockedIn,
   enqueuedIn,
@@ -32,11 +33,6 @@ import {
 } from "./root-execution-queue.repository.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
-
-/** Whether the key of an in-memory row is one of a queued row the claim may take. */
-/** Two texts as a store compares them: by their UTF-8 bytes, the order of the cursor and of the page alike. */
-const byBytes = (first: string, second: string): number =>
-  Buffer.compare(Buffer.from(first), Buffer.from(second));
 
 /**
  * The built-in default: the queue in this instance's memory — every operation is one synchronous step, so it is atomic.
