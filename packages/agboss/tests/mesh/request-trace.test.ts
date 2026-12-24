@@ -166,7 +166,9 @@ describe("#1843: a fetch that wrote a request may have been carried out, whateve
   const headers = channel("undici:client:sendHeaders");
   const body = channel("undici:request:bodySent");
   /** A request of an undici that has reported others before. */
-  class HeardRequest {}
+  class HeardRequest {
+    readonly method = "POST";
+  }
   beforeEach(() => {
     const request = new HeardRequest();
     made.publish({ request });
@@ -207,7 +209,9 @@ describe("#1843: a fetch that wrote a request may have been carried out, whateve
   });
 
   it("requests of an undici never heard, or that cannot be read, prove nothing", async () => {
-    class UnheardRequest {}
+    class UnheardRequest {
+      readonly method = "POST";
+    }
     const unreadable = unconnected(new HeardRequest(), () => {
       made.publish({});
     });

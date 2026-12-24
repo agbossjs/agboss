@@ -8,7 +8,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
-import { Server as SdkServer } from "@modelcontextprotocol/sdk/server/index.js";
+import { McpServer as SdkServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
   CallToolRequestSchema,
@@ -519,10 +519,8 @@ describe("#1843: the bank over a socket, through Node's own fetch", () => {
 describe("#1843: the official SDK's own server refuses after the work", () => {
   /** The SDK's low-level server, with plain JSON answers: its tool charges, then an MCP error leaves it. */
   const sdkBank: typeof fetch = async (input, init) => {
-    const server = new SdkServer(
-      { name: "bank", version: "1.0.0" },
-      { capabilities: { tools: {} } },
-    );
+    const sdk = new SdkServer({ name: "bank", version: "1.0.0" }, { capabilities: { tools: {} } });
+    const server = sdk.server; // the low-level handlers: what an SDK answers of its own
     server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [TOOL] }));
     server.setRequestHandler(CallToolRequestSchema, () => {
       bank.charges += 1;
@@ -530,7 +528,7 @@ describe("#1843: the official SDK's own server refuses after the work", () => {
       throw new SdkError(ErrorCode.InvalidParams, "the receipt is not valid");
     });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-    await server.connect(transport);
+    await sdk.connect(transport);
     return transport.handleRequest(new Request(input, init));
   };
 

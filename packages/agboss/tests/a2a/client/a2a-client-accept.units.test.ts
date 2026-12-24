@@ -681,12 +681,9 @@ describe("inside an execution: through Idempotency.sendOnce", () => {
       ),
     );
 
-    expect(ends.map((end) => (end.status === "rejected" ? end.reason : end.status))).toEqual([
-      "fulfilled",
-      "fulfilled",
-      refusedAfterUnknown,
-      noHeaders,
-    ]);
+    expect(
+      ends.map((end) => (end.status === "rejected" ? (end.reason as unknown) : end.status)),
+    ).toEqual(["fulfilled", "fulfilled", refusedAfterUnknown, noHeaders]);
     expect(scripts.map(({ seen }) => seen.length)).toEqual([2, 3, 1, 1]);
   });
 
