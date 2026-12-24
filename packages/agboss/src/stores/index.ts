@@ -222,12 +222,8 @@ export {
   markedRecordOf,
 } from "../infrastructure/execution-history-compaction.js";
 // the keyset of the held-tree listing (#1458): the cursor a store writes and reads back
-export {
-  heldCursorOf,
-  heldCursorParsed,
-  holdReasonOfWord,
-  KNOWN_HOLD_WORDS,
-} from "../infrastructure/execution-hold.js";
+export { heldCursorOf, heldCursorParsed } from "../infrastructure/execution-hold.js";
+export { holdReasonOfWord, KNOWN_HOLD_WORDS } from "../infrastructure/execution-hold.js";
 export { matchesSearch } from "../infrastructure/execution-history-search.js";
 export {
   ActorGuard,

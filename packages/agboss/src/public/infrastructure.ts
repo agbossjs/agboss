@@ -76,7 +76,6 @@ export {
   type HoldActionPlan,
   type HeldTreePage,
   type HeldTreeQuery,
-  type ReadHoldReason,
 } from "../infrastructure/execution-hold.js";
 export type { HoldShift } from "../infrastructure/pause-hold-shift.js";
 // an operator's pending directive on a tree (#1529)

@@ -16,3 +16,5 @@ export type {
   UnrecognisedHoldPolicy,
 } from "../application/hold-policy.js";
 export type { ApplicationQueueFairnessOptions } from "../application/queue-fairness.js";
+/** Why a tree is held, as this build reads the word the store has (#1851). */
+export type { ReadHoldReason } from "../infrastructure/execution-hold.js";

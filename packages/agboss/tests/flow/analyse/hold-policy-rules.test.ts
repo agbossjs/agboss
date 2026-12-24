@@ -181,7 +181,7 @@ describe("#1552 AC1: [hold-policy.ttl-on-unreadable]", () => {
 describe("#1851: [hold-policy.action-on-unrecognised]", () => {
   /** A policy of the reason as a JavaScript caller may write it. */
   const unrecognised = (own: object): HoldPolicy =>
-    Object.fromEntries([[HoldReason.Unrecognised, own]]) as HoldPolicy;
+    Object.fromEntries([[HoldReason.Unrecognised, own]]);
 
   it("a ttl and an autoLift under unrecognised, on the application or a workflow: each named", () => {
     const workflow = workflowOf(

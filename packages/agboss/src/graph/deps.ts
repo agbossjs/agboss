@@ -1,4 +1,4 @@
-import type { ResolvedAskMissingInput } from "../application/hold-policy.js";
+import type { ResolvedAskMissingInput } from "../application/hold-policy-ask.js";
 import type { SteerSeam } from "./agent-loop/steer-seam.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";

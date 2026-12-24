@@ -1,4 +1,4 @@
-import type { ResolvedAskMissingInput } from "./application/hold-policy.js";
+import type { ResolvedAskMissingInput } from "./application/hold-policy-ask.js";
 import type { EnvContract } from "./environments/env-ref.js";
 import type { BudgetOverlays } from "./budgets/budget-overlay.js";
 import type { ComponentOptions } from "./components/component-options.js";
