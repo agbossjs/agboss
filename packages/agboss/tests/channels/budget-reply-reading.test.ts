@@ -1,4 +1,5 @@
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { pauseKeyOf } from "../../src/infrastructure/pause-key.js";
 import { ModelKind } from "../../src/models/model-kind.js";
 import { usd } from "../../src/units/index.js";
 /**
@@ -347,7 +348,13 @@ describe("#1366: the reader of a tree's pauses", () => {
 
     const out = await reader({
       ...(call as object),
-      pause: { pauseId: "p9", target: "tg", channel: "ch", input: { asked: true } },
+      pause: {
+        pauseId: "p9",
+        tenantId: "acme",
+        target: "tg",
+        channel: "ch",
+        input: { asked: true },
+      },
     } as never);
 
     expect(out.kind).toBe("read");
@@ -357,18 +364,18 @@ describe("#1366: the reader of a tree's pauses", () => {
     });
   });
 
-  it("labels the reading with the pause's id: a reply the interpreter declines says which pause it was for", async () => {
+  it("labels the reading with the pause's key, never its id (the right to answer it): a reply the interpreter declines says which pause it was for", async () => {
     const { call } = callOf();
     vi.mocked(readByCode).mockResolvedValue({ kind: "declined", reason: "unclear", usage: [] });
     const reader = replyReaderOf({ ...parts, interpreters: [interpreterOf(undefined)] } as never);
 
     const out = await reader({
       ...(call as object),
-      pause: { pauseId: "p9", target: "tg", channel: "ch", ask: {} },
+      pause: { pauseId: "p9", tenantId: "acme", target: "tg", channel: "ch", ask: {} },
     } as never);
 
     expect((out as { error: Error }).error.message).toBe(
-      "pause p9: boss-reply-interpreter could not read the reply — unclear",
+      `pause ${pauseKeyOf("acme", "p9")}: boss-reply-interpreter could not read the reply — unclear`,
     );
   });
 
@@ -378,12 +385,12 @@ describe("#1366: the reader of a tree's pauses", () => {
 
     const failure = await reader({
       ...(call as object),
-      pause: { pauseId: "p9", target: "tg", channel: "ch", ask: {} },
+      pause: { pauseId: "p9", tenantId: "acme", target: "tg", channel: "ch", ask: {} },
     } as never).catch((e: unknown) => e);
 
     expect(failure).toBeInstanceOf(PauseError.ChannelInterpreterMissing);
     expect((failure as Error).message).toContain(
-      "pause p9: pause target tg has no channelInterpreter",
+      `pause ${pauseKeyOf("acme", "p9")}: pause target tg has no channelInterpreter`,
     );
   });
 });

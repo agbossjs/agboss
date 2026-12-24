@@ -92,7 +92,25 @@ export function idArgument(context: CommandContext, command: string, what: strin
   return checkedKeyOption(command, what, id);
 }
 
-/** Who calls: `--answered-by <actor> [--org]` for a channel's pause, `--owner <ownerId>` for an owner's, or neither. */
+/** `--any-assignee` as the call takes it: only beside `--answered-by`, so the operator who overrides is named. */
+function anyAssigneeOption(
+  context: CommandContext,
+  command: string,
+  answeredBy: string | undefined,
+): { readonly anyAssignee?: true } {
+  if (!flagOption(context.values, "any-assignee")) return {};
+  if (answeredBy !== undefined) return { anyAssignee: true };
+  throw usageError(
+    command,
+    "usage.option-value",
+    "option --any-assignee needs --answered-by <actor>: name the operator",
+  );
+}
+
+/**
+ * Who calls: `--answered-by <actor> [--org]` for a channel's pause, `--owner <ownerId>` for an owner's, or neither;
+ * `--any-assignee` (only with `--answered-by`) lets that operator act on a pause assigned to someone else.
+ */
 export function pauseCallerOf(context: CommandContext, command: string): PauseCallerOptions {
   const tenantId = tenantOf(context, command);
   const owner = textOption(context.values, "owner");
@@ -106,12 +124,14 @@ export function pauseCallerOf(context: CommandContext, command: string): PauseCa
     );
   if (org !== undefined && given === undefined)
     throw usageError(command, "usage.option-value", "option --org needs --answered-by <actor>");
+  const override = anyAssigneeOption(context, command, given);
   const actor = actorFromOption(command, given);
   const base = tenantId === undefined ? {} : { tenantId };
   if (actor !== undefined)
     return {
       ...base,
       actor: org === undefined ? actor : { ...actor, orgId: checkedKeyOption(command, "org", org) },
+      ...override,
     };
   return owner === undefined
     ? base

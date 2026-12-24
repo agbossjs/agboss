@@ -1,3 +1,4 @@
+import { assignmentShown } from "./assignment.js";
 import {
   PauseRespondent,
   PauseStatus,
@@ -5,6 +6,7 @@ import {
   type ExecutionOutput,
   type ListedPause,
   type PauseActor,
+  type PauseAssignment,
   type PendingPause,
   type ResumeRequest,
 } from "@agboss/core";
@@ -34,7 +36,7 @@ export interface PauseResumeCall {
 }
 
 /** One pending pause as `agboss run` reports it in non-interactive / `--json` mode. */
-export interface CliPausedItem {
+export interface CliPausedItem extends PauseAssignment {
   readonly pauseId: string;
   readonly pauseKey?: string;
   readonly kind: string;
@@ -46,7 +48,6 @@ export interface CliPausedItem {
   readonly itemIndex?: number;
   readonly input: unknown;
   readonly toolCall?: unknown;
-  readonly assignees?: readonly string[];
   readonly externalRef?: string;
   readonly expiresAt?: string;
   readonly resumeCommand: string;
@@ -111,7 +112,7 @@ function itemFromListed(pause: ListedPause, ownerId: string | undefined): CliPau
     ...(pause.itemIndex === undefined ? {} : { itemIndex: pause.itemIndex }),
     input: pause.input,
     ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
-    ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+    ...assignmentShown(pause),
     ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
     ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt.toISOString() }),
     resumeCommand: resumeCommandFor(pauseId, pause.respondent, pause.tenantId, ownerId),
@@ -136,7 +137,7 @@ function itemFromPending(
     ...(pause.itemIndex === undefined ? {} : { itemIndex: pause.itemIndex }),
     input: pause.input,
     ...(toolCall === undefined ? {} : { toolCall }),
-    ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+    ...assignmentShown(pause),
     ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
     ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt.toISOString() }),
     resumeCommand: resumeCommandFor(pauseId, pause.respondent, tenantId, ownerId),

@@ -40,6 +40,7 @@ export async function judgedFilesOf(
     beforeModelCall: () => {
       deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
     },
+    tallySpend: (records) => deps.budgets.tally(records, state.flowPath),
   });
   return {
     files: built.viewed.map((view) => view.content),

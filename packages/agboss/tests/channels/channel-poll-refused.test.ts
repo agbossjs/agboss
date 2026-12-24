@@ -120,6 +120,25 @@ describe("#1569: the candidates a poll's refusals remember", () => {
   );
 
   one(
+    "#1520: a decision with a key the answer does not have is one that fails it",
+    async ({ app, clock, mockModel }) => {
+      await refundAsked(app, mockModel as never);
+      vendor.script = [
+        () =>
+          ChannelOutcome.decided({ approved: true, reson: "once" } as never, { candidateId: "7" }),
+        () => ChannelOutcome.awaitReply(),
+      ];
+
+      await polled(clock, 1);
+
+      const named = await pauseOf(app);
+      expect(named.refusedCandidateIds).toEqual(["7"]);
+      expect(named.status).toBe(PauseStatus.Pending);
+      expect(vendor.refunded).toEqual([]);
+    },
+  );
+
+  one(
     "a malformed candidateId is an invalid outcome: backed off, nothing remembered",
     async ({ app, clock, mockModel }) => {
       await refundAsked(app, mockModel as never);

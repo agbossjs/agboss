@@ -169,6 +169,8 @@ export function recoveryShard() {
       "src/app/recovery-pass.ts",
       // #1187: a paused root beside an untaken answer, woken under its lease
       "src/app/answered-wake.ts",
+      // #1614: an answered tree continued at once by the instance that recorded the answer
+      "src/infrastructure/root-wakes.ts",
       "src/app/ended-tree.ts",
       "src/app/tree-ends.ts",
       "src/app/{tree-moves,recovery-take,tree-drain,lost-attempt,unstarted-run}.ts",
@@ -202,6 +204,9 @@ export function unwindShard() {
       "src/flow/runtime/compensation/join-unwind.ts",
       // #1281b: a child's undo moved up to its parent, and where it undoes
       "src/flow/runtime/compensation/held-entries.ts",
+      // #1860: the steps that launched a child, up to its tree's root; and whether a failure is an undo's
+      "src/flow/runtime/compensation/launching-step.ts",
+      "src/flow/runtime/failed-undo.ts",
       // #1281 (10): a failed step an `.onError` takes undoes what its children held, before the side path
       "src/flow/runtime/compensation/step-error-undo.ts",
       "src/flow/runtime/visit-handled.ts",
@@ -210,6 +215,8 @@ export function unwindShard() {
       "src/flow/runtime/launch/branch-skip.ts",
       "src/flow/runtime/launch/items-limit.ts",
       "src/app/compensation/root-unwind.ts",
+      // #1860: every undo of the tree that failed, whoever ran it, told once
+      "src/app/compensation/tree-failures.ts",
       "src/app/compensation/tree-undo-sites.ts",
       "src/app/tree-unwind.ts",
       "src/app/unwinding-takeover.ts",

@@ -9,8 +9,10 @@ export function operatorShard() {
   return {
     configFile: "vitest.mutation-operator.config.ts",
     mutate: [
+      "src/cli/assignment.ts",
       "src/cli/duration-option.ts",
       "src/cli/operator-options.ts",
+      "src/db-assigned-pauses.ts",
       "src/db.ts",
       "src/operator/redact.ts",
       "src/operator/refusals.ts",

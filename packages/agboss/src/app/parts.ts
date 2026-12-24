@@ -28,7 +28,7 @@ import type { ModelGateway } from "../llm/gateway.js";
 import { createRouter, type RouterEngine } from "../routers/index.js";
 import type { AnyTool } from "../tools/index.js";
 import type { PauseNotices, PauseSeam } from "../pause/index.js";
-import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
+import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
 import type { ContainerOptions } from "../components/container/container.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
@@ -112,13 +112,15 @@ export const judgesFor = (
   return judges === undefined ? {} : { judges };
 };
 
-/** The pause seam (#267 S35): the app's checkpointer, its record of every pause, its notices, its history (#1571). */
+type PauseStores = "pausedExecutions" | "executionTrees";
+
+/** The pause seam (#267 S35): the app's checkpointer, its record of every pause, the trees' keys (#1571), its notices. */
 export const pauseFor = (
   checkpointer: BaseCheckpointSaver,
-  pauses: PausedExecutionRepository,
-  answers: PauseAnswerLog & NonNullable<PauseSeam["history"]>,
+  { pausedExecutions: pauses, executionTrees: trees }: Pick<Infrastructure, PauseStores>,
+  answers: PauseAnswerLog,
   notices?: PauseNotices,
-): PauseSeam => ({ checkpointer, pauses, answers, history: answers, ...(notices && { notices }) });
+): PauseSeam => ({ checkpointer, pauses, trees, answers, ...(notices && { notices }) });
 
 /**
  * The workflow's guardrails (#120): each on its own model or `defaults.guardrail.model` (resolved at

@@ -2,6 +2,7 @@ import { CardCache } from "./a2a-card-cache.js";
 import { mergedHeaders, type ResolvedAgent } from "./a2a-agent-config.js";
 import type { A2AClientContract, A2AClientOptions } from "./a2a-client-options.js";
 import { originPolicyOf } from "./a2a-origins.js";
+import { watchRequests } from "../../mesh/request-trace.js";
 
 /** What a client's card cache is built from (#1320): its address as resolved, its options, its dynamic headers. */
 export interface ClientCacheSources {
@@ -19,6 +20,8 @@ export interface ClientCacheSources {
  */
 export function cardCacheOf(sources: ClientCacheSources): CardCache {
   const { agent, contract, resolved, options } = sources;
+  // the platform's fetch, watched before the card is read: a later send that never left is then proved
+  if (options.fetcher === undefined) watchRequests();
   return new CardCache({
     url: resolved.url,
     agent,

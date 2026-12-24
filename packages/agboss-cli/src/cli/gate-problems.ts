@@ -10,6 +10,9 @@ import type { GateProblemSummary } from "./gate-summary-types.js";
 /** A rule's code: letters, digits and the separators codes use; anything else is not a code to print. */
 const SAFE_CODE = /^[A-Za-z0-9][\w.:-]*$/u;
 
+/** A code as the summary may print it: one that reads as a code, else `unknown`. */
+export const safeCodeOf = (code: string): string => (SAFE_CODE.test(code) ? code : "unknown");
+
 /** The codes of the approvals' ledger and the intent changes (`eval.approval-*`, `eval.intent-*`, `eval.rename-*`, `eval.ledger-*`). */
 const LEDGER_CODE = /^eval\.(?:approval|intent|rename|ledger)-/u;
 
@@ -31,7 +34,7 @@ function itemsOf(message: string): Pick<GateProblemSummary, "itemId" | "intentId
 export function problemSummaryOf(
   problem: Pick<CheckProblem, "file" | "code" | "message">,
 ): GateProblemSummary {
-  const code = SAFE_CODE.test(problem.code) ? problem.code : "unknown";
+  const code = safeCodeOf(problem.code);
   return {
     file: problem.file,
     code,

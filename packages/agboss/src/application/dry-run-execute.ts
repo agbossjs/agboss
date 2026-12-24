@@ -80,7 +80,7 @@ export function dryRunCallsOf(
 }
 
 /** `execute` as the routed workflow's app takes it: its options one optional argument. */
-type RoutedExecute = <TOutput>(
+export type RoutedExecute = <TOutput>(
   start: Class,
   input: unknown,
   options: ExecutionOptions | undefined,

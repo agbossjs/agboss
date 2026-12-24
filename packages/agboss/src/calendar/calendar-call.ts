@@ -1,3 +1,4 @@
+import type { PauseAssignment } from "../channels/pause-contexts.js";
 import { isBefore } from "../infrastructure/instants.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { callInFrame, NoticeTimeoutError } from "../app/pause-notice-call.js";
@@ -39,7 +40,7 @@ export interface CalendarSite {
   /** The pause's target (or channel) name: what a calendar sees as `target`; none for a quorum's deadline (#1306). */
   readonly role?: string | undefined;
   /** Whom the pause is assigned to: what a dynamic calendar resolves its schedule for. */
-  readonly assignees?: readonly string[] | undefined;
+  readonly assignment?: PauseAssignment | undefined;
   readonly frame: FrameSpec;
   readonly clock: Clock;
   /**
@@ -77,7 +78,7 @@ const requestOf = (
   amount,
   tenantId: site.tenantId,
   ...(site.role === undefined ? {} : { target: site.role }),
-  ...(site.assignees === undefined ? {} : { assignees: site.assignees }),
+  ...site.assignment,
 });
 
 /** Runs `ask` in the site's frame under the calendar's timeout, any failure as a `PauseError.WorkingCalendar`. */

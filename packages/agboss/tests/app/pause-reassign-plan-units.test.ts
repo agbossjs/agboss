@@ -139,7 +139,7 @@ describe("#1307d: where a reassignment goes", () => {
 
     expect(plan.target.name).toBe("alpha-tool-approval");
     expect(plan.channel).toBe(chanOne);
-    expect(plan.assignees).toEqual(["ann"]);
+    expect(plan.assignment.assignees).toEqual(["ann"]);
     expect(plan.isInPlace).toBe(true);
     expect(plan.deadline).toBeUndefined();
     expect(plan.change).toStrictEqual({
@@ -173,7 +173,7 @@ describe("#1307d: where a reassignment goes", () => {
     expect(plan.isInPlace).toBe(false);
     expect(plan.target).toBe(target);
     expect(plan.channel).toBe(chanBeta);
-    expect(plan.assignees).toBeUndefined();
+    expect(plan.assignment.assignees).toBeUndefined();
     expect(plan.change).toMatchObject({
       to: {
         target: "beta-tool-approval",
@@ -333,15 +333,15 @@ describe("#1307d: who the pause is for after it", () => {
     const hooked = await planned({}, PAUSE, alpha({ assign: assign }));
     const moved = await planned({ target: Beta });
 
-    expect(given.assignees).toEqual(["bob", "dave"]);
-    expect(emptied.assignees).toBeUndefined();
-    expect(hooked.assignees).toEqual(["carol"]);
+    expect(given.assignment.assignees).toEqual(["bob", "dave"]);
+    expect(emptied.assignment.assignees).toBeUndefined();
+    expect(hooked.assignment.assignees).toEqual(["carol"]);
     expect(assign.mock.calls[0]?.[0]).toStrictEqual({
       input: PAUSE.input,
       toolCall: PAUSE.toolCall,
       trail: PAUSE.trail,
     });
-    expect(moved.assignees).toBeUndefined();
+    expect(moved.assignment.assignees).toBeUndefined();
   });
 
   it("the destination's `assign` of a moved pause is asked too, and what it gives is the pause's", async () => {
@@ -352,8 +352,74 @@ describe("#1307d: who the pause is for after it", () => {
       beta({ assign: assign }),
     ]);
 
-    expect(plan.assignees).toEqual(["erin"]);
+    expect(plan.assignment.assignees).toEqual(["erin"]);
     expect(plan.change).toMatchObject({ assignees: ["erin"] });
+  });
+});
+
+describe("#1520: the organisation a pause is for stays with it", () => {
+  const serving = (name: string, cls: PauseChannel["cls"], verifies?: object): PauseChannel =>
+    ({ name, cls, sender: verifies === undefined ? {} : { verifies } }) as never;
+  /** Alpha on two channels, the first serving T1 when `orgId` says so. */
+  const alphaOn = (one: object | undefined, two: object | undefined): PauseTarget =>
+    alpha({
+      channels: new Map([
+        ["one-channel", serving("one-channel", ChanOne, one)],
+        ["two-channel", serving("two-channel", ChanTwo, two)],
+      ]),
+    });
+  const ofT1: PauseRecord = { ...PAUSE, assigneeOrgId: "T1" };
+  const orgs = { orgs: true };
+  const orgOf = async (...call: Parameters<typeof planned>) =>
+    (await planned(...call)).assignment.assigneeOrgId;
+
+  it("whatever the call names, unless that names one or the call says anyOrg", async () => {
+    const from = alphaOn(orgs, orgs);
+    for (const ask of [
+      { assignees: ["bob"] },
+      { assignees: [] },
+      { assignees: ["bob"], channel: ChanTwo },
+      { channel: ChanTwo },
+    ])
+      expect(await orgOf(ask, ofT1, from, [from])).toBe("T1");
+    const named = [{ id: "bob", orgId: "T2" }];
+    expect(await orgOf({ assignees: named }, ofT1, from, [from])).toBe("T2");
+    const dropped = await planned({ anyOrg: true, channel: ChanTwo }, ofT1, from, [from]);
+    expect(dropped.assignment).toStrictEqual({ assignees: ["ann"] });
+    expect(dropped.change).not.toHaveProperty("assigneeOrgId");
+    // dropping it is a change of its own, no deadline alone
+    const timed = await planned({ anyOrg: true, timeout: seconds(60) }, ofT1, from, [from]);
+    expect(timed.isInPlace).toBe(true);
+  });
+
+  it("the persons taken along to another channel are still of the one their channel serves", async () => {
+    const from = alphaOn({ orgId: "T1" }, orgs);
+    expect(await orgOf({ channel: ChanTwo }, PAUSE, from, [from])).toBe("T1");
+    // nobody is taken along: named anew, in place, or for nobody in particular
+    expect(
+      await orgOf({ channel: ChanTwo, assignees: ["ann"] }, PAUSE, from, [from]),
+    ).toBeUndefined();
+    expect(await orgOf({}, PAUSE, from, [from])).toBeUndefined();
+    const nobodys = { ...PAUSE, assignees: undefined };
+    expect(await orgOf({ channel: ChanTwo }, nobodys, from, [from])).toBeUndefined();
+
+    const other = alphaOn({ orgId: "T1" }, { orgId: "T2" });
+    const error = await refused(planned({ channel: ChanTwo }, PAUSE, other, [other]));
+    expect(error).toBeInstanceOf(PauseError.IncompatibleTarget);
+    expect(error.message).toMatch(/another organisation than the one channel two-channel serves/);
+  });
+
+  it("their channel is not found: whose they are is unknown, so they are not taken along unless the call says anyOrg", async () => {
+    const from = alphaOn(orgs, orgs);
+    const lost = { ...PAUSE, channel: "gone-channel" };
+    const error = await refused(planned({ channel: ChanTwo }, lost, from, [from]));
+    expect(error).toBeInstanceOf(PauseError.IncompatibleTarget);
+    expect(error.message).toMatch(/its channel is no longer in this application/);
+    const said = await planned({ channel: ChanTwo, anyOrg: true }, lost, from, [from]);
+    expect(said.assignment).toStrictEqual({ assignees: ["ann"] });
+    expect(
+      await orgOf({ channel: ChanTwo, assignees: ["bob"] }, lost, from, [from]),
+    ).toBeUndefined();
   });
 });
 

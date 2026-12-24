@@ -43,6 +43,16 @@ describe("#818: agboss/no-internal-import", () => {
     ]);
   });
 
+  it("flags the channel transports' entry, naming the masked read instead (#1520)", () => {
+    expect(findings('import { findChannelPauses } from "@agboss/core/channel-transport";')).toEqual(
+      [
+        expect.stringMatching(
+          /^`@agboss\/core\/channel-transport` is not for projects: .*`app\.listPauses`/u,
+        ) as unknown,
+      ],
+    );
+  });
+
   it("flags every way a module names it, a path under it too", () => {
     const found = findings(
       [

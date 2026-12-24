@@ -50,6 +50,7 @@ const HOLD_POLICY: Shape = {
     "checkpoint-unreadable",
     "required-input-missing",
     "model-snapshot-mismatch",
+    "answer-not-taken",
   ],
 };
 
@@ -118,6 +119,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
               "allowedMediaTypes",
               "answerFiles",
               "guardToolResultFiles",
+              "verifyRedaction",
               "transcriptionModel",
               "redactionModel",
               "redactionValues",
@@ -206,6 +208,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
               "allowedMediaTypes",
               "answerFiles",
               "guardToolResultFiles",
+              "verifyRedaction",
               "transcriptionModel",
               "redactionModel",
               "redactionValues",

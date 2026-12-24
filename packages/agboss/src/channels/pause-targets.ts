@@ -8,7 +8,7 @@ import type { DtoClass } from "../dto/types.js";
 import type { Milliseconds, WorkingDuration } from "../units/index.js";
 import { declared, recordDeclaration } from "../flow/decorators/declaration.js";
 import { PauseRespondent } from "../pause/respondent.js";
-import type { PauseEscalationLimits } from "./pause-contexts.js";
+import type { PauseEscalationLimits, PauseAssignee } from "./pause-contexts.js";
 import { componentOf } from "../components/metadata.js";
 import type { DecideExpiration, FailExpiration, ReassignExpiration } from "./pause-expiration.js";
 import type { ProviderModule } from "../components/container/registrations.js";
@@ -30,7 +30,7 @@ export { PauseRespondent };
 export interface PauseTargetHooks {
   readonly assign?: (
     ctx: never,
-  ) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
+  ) => readonly PauseAssignee[] | undefined | Promise<readonly PauseAssignee[] | undefined>;
   readonly resolveTimeout?: (
     ctx: never,
   ) =>

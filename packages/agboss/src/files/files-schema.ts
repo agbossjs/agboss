@@ -24,6 +24,7 @@ export const AgentFilesSchema = z.object({
     .optional(),
   answerFiles: z.enum(AnswerFiles),
   guardToolResultFiles: z.boolean(),
+  verifyRedaction: z.boolean(),
   transcriptionModel: z.string(),
   redactionModel: z.string(),
   redactionValues: z.enum(RedactionValues),
