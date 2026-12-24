@@ -1,5 +1,6 @@
 import type { AgentCard } from "@a2a-js/sdk";
 import { millisecondsOf } from "../../mesh/mesh-durations.js";
+import { isSignedTo } from "../../mesh/outbound-http.js";
 import { minutes, type Milliseconds } from "../../units/index.js";
 import { A2A_MESH_EXTENSION, A2A_SKILLS_EXTENSION } from "../a2a-extension-uris.js";
 import { A2APeerKind, cardExtensionsOf, type A2ARemotePeer, type CheckedCard } from "./a2a-card.js";
@@ -13,8 +14,9 @@ import { A2APeerKind, cardExtensionsOf, type A2ARemotePeer, type CheckedCard } f
  * closed (`OutboundCallError.Unreconciled`). A task skill, a foreign agent: the card's peer as it is.
  *
  * What a card says is the agent's own claim, and a second send may be a second payment (#1619): a message is deduplicated for
- * sure only by an agent the caller itself declares an AGBoss application (`target.application`), as an MCP server is. To any
- * other the call relies on nothing, whatever its card says.
+ * sure only by an agent the caller itself declares an AGBoss application (`target.application`), as an MCP server is, and only
+ * when the request is signed: the agent then keeps it under `mesh:<caller>`, whatever the credential, and gives a caller it knows
+ * by none an owner of its own for each message, under which no repeat is found. To any other the call relies on nothing.
  */
 
 /** What AGBoss keeps a direct reply for when its card does not say (`retention.a2aMessages`). */
@@ -50,22 +52,23 @@ function messageRetentionOf(card: AgentCard): Milliseconds {
 export interface CallPeer {
   /** What the call relies on. */
   readonly peer: A2ARemotePeer;
-  /** The card says that the agent deduplicates, and only the caller's declaration is missing: the error says how to give it. */
-  readonly isUndeclared: boolean;
+  /** The card says that the agent deduplicates, and only the caller's declaration or signature is missing: the error says how to give them. */
+  readonly isUntrusted: boolean;
 }
 
-/** The peer a call to `skill` relies on; `application` is the one the caller declares the agent to be. */
+/** The peer a call to `skill` relies on; `application` is the one the caller declares the agent to be, `isSigned` whether its requests are. */
 export function callPeerOf(
   { card, peer }: CheckedCard,
   skill: string | undefined,
   application: string | undefined,
+  isSigned = isSignedTo(application),
 ): CallPeer {
   const isAGBoss = peer.kind === A2APeerKind.AGBoss;
-  if (application === undefined) {
+  if (application === undefined || !isSigned) {
     const foreign = { idempotencyRetention: undefined, mesh: peer.mesh };
-    return { peer: { kind: A2APeerKind.Foreign, ...foreign }, isUndeclared: isAGBoss };
+    return { peer: { kind: A2APeerKind.Foreign, ...foreign }, isUntrusted: isAGBoss };
   }
-  if (!isAGBoss || !isMessageSkill(card, skill)) return { peer, isUndeclared: false };
+  if (!isAGBoss || !isMessageSkill(card, skill)) return { peer, isUntrusted: false };
   const direct = { ...peer, idempotencyRetention: messageRetentionOf(card) };
-  return { peer: direct, isUndeclared: false };
+  return { peer: direct, isUntrusted: false };
 }

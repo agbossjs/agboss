@@ -20,11 +20,13 @@ import { replyWith, testWith } from "../../../src/testing/index.js";
 import { hours, minutes, seconds } from "../../../src/units/index.js";
 import { BearerAuthenticator } from "../fixtures/bearer-authenticator.js";
 import { DirectApplication, QuoteAgent, QuotesA2AExpose } from "../fixtures/direct.application.js";
+import { meshKeyPair } from "../fixtures/mesh-keys.js";
 import { callerOf } from "./fixtures/caller.js";
 import { agentMessage, scripts, SdkAgent, type AgentScript } from "./support/sdk-agent.js";
 import { AgentEvent } from "@a2a-js/sdk/server";
 import { A2ARemoteCallReason } from "../../../src/a2a/index.js";
 
+const SIGNING = { own: meshKeyPair(), peer: meshKeyPair() };
 const PEER = { application: "peer-application", skill: "ask-workflow-start" };
 const MESSAGE_SKILL = { "ask-workflow-start": { reply: "message" } };
 
@@ -52,7 +54,8 @@ describe("#860 AC2: the retention a call to a direct-reply skill relies on", () 
     );
 
     const retentionOf = (card: AgentCard, skill?: string) =>
-      callPeerOf({ card, peer: peerOf(card) }, skill, PEER.application).peer.idempotencyRetention;
+      callPeerOf({ card, peer: peerOf(card) }, skill, PEER.application, true).peer
+        .idempotencyRetention;
     expect(retentionOf(declared, "ask-workflow-start")).toBe(seconds(90));
     // the card's only skill when the call names none
     expect(retentionOf(declared)).toBe(seconds(90));
@@ -85,9 +88,9 @@ describe("#860 AC2: the retention a call to a direct-reply skill relies on", () 
     };
     const card = cardOf(agboss({ message: minutes(15), skills: MESSAGE_SKILL }));
 
-    expect(callPeerOf({ card, peer: foreign }, "ask-workflow-start", PEER.application).peer).toBe(
-      foreign,
-    );
+    expect(
+      callPeerOf({ card, peer: foreign }, "ask-workflow-start", PEER.application, true).peer,
+    ).toBe(foreign);
   });
 });
 
@@ -148,7 +151,7 @@ describe("#860 AC2: a Message answer inside an execution", () => {
       },
     });
     agent.loseSendAnswers = 1;
-    const parts = await callerOf({ agent, target: PEER });
+    const parts = await callerOf({ agent, target: PEER, signing: SIGNING });
     apps.push(parts.app);
 
     await parts.ask("price?");

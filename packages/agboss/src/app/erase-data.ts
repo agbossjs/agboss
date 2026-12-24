@@ -11,7 +11,7 @@ import { subjectsOf } from "../infrastructure/unreadable-records.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
-import { assertOneSelector, census, scopeOf } from "./erase-scope.js";
+import { assertOneSelector, census, ErasureTreesFailedError, scopeOf } from "./erase-scope.js";
 import {
   EraseStatus,
   type EraseOptions,
@@ -187,7 +187,8 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
       } catch (error) {
         leave(job.jobId, pauseAfter(error, state.failed.get(job.jobId), state));
         const text = `recovery could not finish erasure ${job.jobId}: ${String(error)}`;
-        state.onFailure(text, subjectsOf(`erasure ${job.jobId}`, error));
+        const trees = error instanceof ErasureTreesFailedError ? error.shownIds : [];
+        state.onFailure(text, subjectsOf(`erasure ${job.jobId}`, error, trees));
       }
     }
   }

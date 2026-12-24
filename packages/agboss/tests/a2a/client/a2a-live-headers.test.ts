@@ -2,6 +2,7 @@
  * #1619: the headers `@A2AAgent` declares are read from the secret at every request, and a 401 of the agent's
  * authentication renews the secret and sends the request once more — the very same message —, never after anything else.
  */
+import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { resolvedAgentOf } from "../../../src/a2a/client/a2a-agent-config.js";
 import { cardCacheOf } from "../../../src/a2a/client/a2a-client-cache.js";
@@ -18,6 +19,11 @@ import { AGBossError } from "../../../src/core/errors.js";
 import { bearer } from "../../../src/environments/define-env.js";
 import { withAnswerWatch } from "../../../src/mesh/remote-answer-watch.js";
 import { secret } from "../../../src/environments/secret.js";
+import { runInFrame } from "../../../src/flow/context/frame.js";
+import { rememberContextMeshSettings } from "../../../src/mesh/mesh-settings.js";
+import { VirtualClock } from "../../../src/testing/clock.js";
+import { testFrame } from "../../helpers/frame.js";
+import { MESH_DEFAULTS } from "../../helpers/mesh-settings.js";
 import { rotating, TestStore } from "../../environments/support/rotating.js";
 import { AGENT_URL, urlOf } from "./support/sdk-agent.js";
 
@@ -32,6 +38,24 @@ interface Sent {
 
 const BODY = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "SendMessage", params: {} });
 const POST = { method: "POST", body: BODY };
+
+const { privateKey } = generateKeyPairSync("ed25519");
+
+/** A step of an application that signs what it sends, while `signing.isOn`. */
+function signedStep(signing: { readonly isOn: boolean }) {
+  const frame = testFrame();
+  const keys = {
+    peers: new Map(),
+    get signingKey() {
+      return signing.isOn ? privateKey : undefined;
+    },
+  };
+  rememberContextMeshSettings(frame.execution.tenant.application, {
+    ...MESH_DEFAULTS,
+    ...{ application: "a", keys, clock: new VirtualClock() },
+  } as never);
+  return frame;
+}
 
 /** The client's one fetch over a store that holds `k1`; `answer` is the agent, told how many requests came before. */
 async function wired(
@@ -66,14 +90,18 @@ async function wired(
     },
     dynamicHeaders: dynamic,
   });
-  /** A request of a call to an AGBoss agent, which knows a repeated message by its id. */
+  const signing = { isOn: true };
+  const step = signedStep(signing);
+  /** A request of a step's call to an AGBoss agent, which knows a repeated message by its id. */
   const wire: typeof fetch = (input, init) =>
-    withAnswerWatch(
-      true,
-      () => bare(input, init),
-      (error) => error,
+    runInFrame(step, () =>
+      withAnswerWatch(
+        true,
+        () => bare(input, init),
+        (error) => error,
+      ),
     );
-  return { store, seen, wire, bare, ...live };
+  return { store, seen, wire, bare, step, signing, ...live };
 }
 
 const ok = () => Response.json({ jsonrpc: "2.0", id: 7, result: {} });
@@ -385,6 +413,20 @@ describe("#1619: an A2A agent's headers are live", () => {
     await manager.close();
   });
 
+  it("a message whose step stops signing while its second request is made ready is not sent again", async () => {
+    let asked = 0;
+    const { store, seen, wire, signing, manager } = await wired(denied, () => {
+      asked += 1;
+      signing.isOn = asked === 1;
+      return Promise.resolve({});
+    });
+    store.value = "k2";
+
+    expect(await failureOf(wire(AGENT_URL, POST))).toBeInstanceOf(HttpStatusError);
+    expect([asked, seen.length]).toEqual([2, 1]);
+    await manager.close();
+  });
+
   it("a refused caller stays one when the second request's headers fail", async () => {
     let asked = 0;
     const refusal = () => Response.json({ code: "a2a.caller-unauthenticated" }, { status: 401 });
@@ -409,14 +451,16 @@ describe("#1619: an A2A agent's headers are live", () => {
   ])(
     "the client's fetcher %s, of the second request: the message may have run",
     async (_name, error) => {
-      const { store, seen, bare, manager } = await wired((_sent, before) =>
+      const { store, seen, bare, step, manager } = await wired((_sent, before) =>
         before === 0 ? denied() : Promise.reject(error()),
       );
       store.value = "k2";
       const { signal } = new AbortController();
       const call = { agent: "peer", peer: { kind: A2APeerKind.AGBoss }, signal };
 
-      const failure = await failureOf(watchedSend(call, () => bare(AGENT_URL, POST)));
+      const failure = await failureOf(
+        runInFrame(step, () => watchedSend(call, () => bare(AGENT_URL, POST))),
+      );
 
       expect(seen).toHaveLength(2);
       expect(failure).toBeInstanceOf(AGBossError);

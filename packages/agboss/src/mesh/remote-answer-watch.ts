@@ -39,6 +39,9 @@ export async function withAnswerWatch<T>(
   }
 }
 
+/** Whether this runs in a watched call: what may do work at the peer. */
+export const isInWatchedCall = (): boolean => storage.getStore() !== undefined;
+
 /** Whether this runs in a watched call to an AGBoss application; in no call, or one to another peer, it does not. */
 export const isCallToAGBoss = (): boolean => storage.getStore()?.isAGBossPeer === true;
 

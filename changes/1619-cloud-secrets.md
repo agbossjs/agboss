@@ -35,7 +35,7 @@ never the one a stale variable of the shell names. `agboss db` fetches the datab
 
 The headers of `@McpServer` and `@A2AAgent` are read from the secret at every request. A 401 of the server's authentication fetches the secret again and
 sends the same request once more — the same `messageId` and `_meta.callId`, one call in the record, one charge — when the store has another value and the
-request only reads or goes to a server you declare an AGBoss application (`target: { application }`), which deduplicates it: a `401` does not prove that a
+request only reads or goes to a server you declare an AGBoss application (`target: { application }`), signed by your mesh, which deduplicates it: a `401` does not prove that a
 foreign server did nothing. Its call goes out once and fails as one that may have run, so let the store keep the old value valid for one `refreshInterval`.
 Never after another status, a timeout, a dropped connection, an answer that began or a 401 that answers the message itself. The keys of `S3Driver` held in secrets
 are read at every request too, and renewed once when the service says that they expired; any other 401 renews them for the next request only. A stdio MCP server keeps the

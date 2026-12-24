@@ -33,6 +33,7 @@ import type { ExecutionHistoryRecord } from "../../../src/stores/index.js";
 import { createTestAppWith } from "../../../src/testing/create-app-with.js";
 import { days, hours, seconds, usd } from "../../../src/units/index.js";
 import { TestStore } from "../../environments/support/rotating.js";
+import { meshEnvOf, meshKeyPair, meshOf } from "../fixtures/mesh-keys.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { execute, onStart } from "../../helpers/flow.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
@@ -54,7 +55,6 @@ function payingOf(store: TestStore, fetcher: typeof fetch, isDeclared: boolean) 
     input: WorkflowStartTextDto,
     output: PaidDto,
     costPerCall: usd(2),
-    // the mesh is not what is tested: this agent does not take part in it
     ...(isDeclared
       ? { target: { application: "payments-application" }, mesh: A2AMesh.IfSupported }
       : {}),
@@ -114,6 +114,7 @@ function payingOf(store: TestStore, fetcher: typeof fetch, isDeclared: boolean) 
       ],
     }),
     workflows: [PayWorkflow],
+    mesh: meshOf("payments-application"),
     budgets: TEST_BUDGETS,
     retention: { executionRecords: hours(24) },
     secrets: [configureSecrets(peerEnv, store.provider, { key: "prod/peer-key" })],
@@ -146,6 +147,7 @@ async function paid(accepts: (authorization: string | null) => boolean, isDeclar
   const { PayApplication, PayStart } = payingOf(store, fetcher, isDeclared);
   const path = join(mkdtempSync(join(tmpdir(), "agboss-live-headers-")), "pay.db");
   const processEnv = {
+    ...meshEnvOf(meshKeyPair(), meshKeyPair()),
     AGBOSS_SQLITE_TEST_PATH: path,
     AGBOSS_SQLITE_TEST_IDEMPOTENCY: "live-headers-test-idempotency-secret-0123456789",
   };

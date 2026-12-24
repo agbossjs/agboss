@@ -17,6 +17,9 @@ import { signedFetch } from "./signed-fetch.js";
  * carry the new ones.
  */
 
+/** The mesh's header of a request; `undefined`: it is not signed. */
+type MeshHeader = (request: OutboundHttpRequest) => string | undefined;
+
 const calls = new AsyncLocalStorage<AbortSignal>();
 
 /**
@@ -55,6 +58,20 @@ const mayRepeatMcp = (body: unknown, isSigned: () => boolean): boolean => {
   return made.length === 0 || (isCallToAGBoss() && made.every(isNamed) && isSigned());
 };
 
+/** A repeat of a call that could not be signed any more: it was not sent, and the refusal of the first request is the answer. */
+class UnsignedRepeat extends Error {
+  override name = "UnsignedRepeat";
+}
+
+/** What signs a request; the repeat of a call leaves signed or not at all, for the step may have ended since it was allowed. */
+const signerFor =
+  (sign: MeshHeader | undefined, mustSign: boolean): MeshHeader =>
+  (request) => {
+    const header = sign?.(request);
+    if (mustSign && header === undefined) throw new UnsignedRepeat();
+    return header;
+  };
+
 /** The declared headers now; a secret the store could not renew after a refusal: the server cannot be reached with it. */
 function declaredNow(server: { readonly headers: Readonly<Record<string, string>> }) {
   try {
@@ -70,7 +87,7 @@ export const mcpFetchOf =
   (
     server: { readonly headers: Readonly<Record<string, string>> },
     dynamic: () => Promise<Record<string, string>>,
-    meshHeader: ((request: OutboundHttpRequest) => string | undefined) | undefined,
+    meshHeader: MeshHeader | undefined,
   ): typeof fetch =>
   (input, init) => {
     const signals = [calls.getStore(), init?.signal].filter((one) => one instanceof AbortSignal);
@@ -81,6 +98,7 @@ export const mcpFetchOf =
       const headers = mergedHeaders(declared, fresh, own, keptKeysOf(refused));
       return { headers, sent: secretsIn(declared) };
     };
+    const isCall = toolCallsIn(init?.body).length > 0;
     const url = input instanceof Request ? input.url : String(input);
     const isSigned = () =>
       meshHeader?.({ url, method: init?.method ?? "GET", body: init?.body }) !== undefined;
@@ -90,14 +108,16 @@ export const mcpFetchOf =
         const prepare = () => Promise.resolve();
         const request = { binding: "mcp", body: init?.body, prepare, isOwnFetch: true } as const;
         // each request judged by itself: a 401 proves nothing, so a repeat's refusal never speaks for the first one
+        const sign = signerFor(meshHeader, refused !== undefined && isCall);
         const send = () =>
-          judgedAnswer(request, () => signedFetch(fetch, input, init, headers, meshHeader));
+          judgedAnswer(request, () => signedFetch(fetch, input, init, headers, sign));
         return () => answered(send, { ...init, headers }, sent);
       },
       AbortSignal.any(signals),
       {
         // the notice that the call was cancelled goes after its end
-        endsWithCall: () => toolCallsIn(init?.body).length > 0,
+        endsWithCall: () => isCall,
+        isUnsent: (error) => error instanceof UnsignedRepeat,
         mayRepeat: () => mayRepeatMcp(init?.body, isSigned),
       },
     );

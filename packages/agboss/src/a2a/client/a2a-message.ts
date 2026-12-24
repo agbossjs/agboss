@@ -26,8 +26,8 @@ export interface AcceptCall {
   /** The agent's base URL: part of what the call's intent records. */
   readonly url: string;
   readonly peer: A2ARemotePeer;
-  /** Only the caller's declaration is missing for a resend (`callPeerOf`). */
-  readonly isUndeclared?: boolean;
+  /** Only the caller's declaration or signature is missing for a resend (`callPeerOf`). */
+  readonly isUntrusted?: boolean;
   /** The SDK client's two calls an accept makes (the send, a foreign reply's reconcile). */
   readonly client: Pick<Client, "sendMessage" | "getTask">;
   readonly clock: Pick<Clock, "sleep" | "now">;

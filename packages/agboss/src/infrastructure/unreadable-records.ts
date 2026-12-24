@@ -7,15 +7,30 @@ const MOST_NAMED = 100;
 /** The failures of looks that read nothing: every record they stand for was named by an earlier one. */
 const untried = new WeakSet<Error>();
 
-/** The records a failure stands for, whose text holds a count or the time of the next try beside them. */
+/** The records a failure's text names, beside a count or the time of the next try: one it only counts was told to nobody. */
 const recordsOf = new WeakMap<Error, readonly string[]>();
 
-/** What a failure is about, each the same at every look: its `kind` and code, with every record it names when it names any. */
-export function subjectsOf(kind: string, failure: unknown): readonly string[] {
-  const { code, name } = observedFailureOf(failure);
-  const about = `${kind}: ${code ?? name}`;
-  const one = failure instanceof StoreError.UnreadableRecord ? [failure.ids] : [];
-  const records = failure instanceof Error ? (recordsOf.get(failure) ?? one) : [];
+/** One record, apart from every other: its kind with its ids, or with the fields that failed when none is readable. */
+const recordOf = ({ record = "", ids = "", fields = "" }: StoreError.UnreadableRecord): string =>
+  `${record} ${ids === "" ? fields : ids}`;
+
+/** The records a failure names: those of its text, else the ones the caller read from it. */
+function namedOf(failure: unknown, named: readonly string[]): readonly string[] {
+  if (!(failure instanceof StoreError.UnreadableRecord)) return named;
+  return recordsOf.get(failure) ?? [recordOf(failure)];
+}
+
+/**
+ * What a failure is about, each the same at every look: its `kind` and code — its text when it has no code — with every record
+ * it names; `named` are the records of a failure that is no unreadable record.
+ */
+export function subjectsOf(
+  kind: string,
+  failure: unknown,
+  named: readonly string[] = [],
+): readonly string[] {
+  const about = `${kind}: ${observedFailureOf(failure).code ?? String(failure)}`;
+  const records = namedOf(failure, named);
   return isUntried(failure) || records.length === 0
     ? [about]
     : records.map((record) => `${about}: ${record}`);
@@ -35,9 +50,14 @@ export function untriedFailure(facts: {
   return failure;
 }
 
+/** The distinct texts of a fact the errors carry. */
+const distinctOf = (texts: readonly (string | undefined)[]): string[] => [
+  ...new Set(texts.filter((text) => text !== undefined && text !== "")),
+];
+
 /** The distinct texts of a fact the errors carry, as one text. */
 function joined(texts: readonly (string | undefined)[]): string {
-  const distinct = [...new Set(texts.filter((text) => text !== undefined && text !== ""))];
+  const distinct = distinctOf(texts);
   const rest = distinct.length - MOST_NAMED;
   const named = distinct.slice(0, MOST_NAMED).join(", ");
   return rest > 0 ? `${named} and ${String(rest)} more` : named;
@@ -88,9 +108,11 @@ export class UnreadableRecords {
       cause: errors.length === 1 ? first : new AggregateError(errors),
     });
     if (errors.every((error) => untried.has(error))) untried.add(failure);
+    const unnamed = new Set(distinctOf(errors.map((error) => error.ids)).slice(MOST_NAMED));
+    const named = errors.filter((error) => error.ids === undefined || !unnamed.has(error.ids));
     recordsOf.set(
       failure,
-      errors.flatMap((error) => recordsOf.get(error) ?? [error.ids]),
+      named.flatMap((error) => recordsOf.get(error) ?? [recordOf(error)]),
     );
     throw failure;
   }

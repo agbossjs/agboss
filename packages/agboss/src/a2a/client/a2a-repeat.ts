@@ -1,23 +1,39 @@
-import { isCallToAGBoss } from "../../mesh/remote-answer-watch.js";
+import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
+import { isCallToAGBoss, isInWatchedCall } from "../../mesh/remote-answer-watch.js";
 import { isRecord, parsedJson } from "../../models/calls/event-stream.js";
 
-/** The methods that hand an agent a message, by JSON-RPC (A2A v1.0, v0.3) and by HTTP+JSON. */
-const SEND_METHOD = /^(?:Send(?:Streaming)?Message|message\/(?:send|stream))$/u;
-const SEND_PATH = /\/message:(?:send|stream)$/u;
+/** The JSON-RPC methods that read, and the cancel, which asks for the same again. */
+const SAFE_METHODS = new Set([
+  "CancelTask",
+  "GetExtendedAgentCard",
+  "GetTask",
+  "ListTasks",
+  "SubscribeToTask",
+]);
+/** The same over HTTP+JSON, where they are no `GET`. */
+const SAFE_PATH = /\/tasks\/[^/]+:(?:cancel|subscribe)$/u;
 
-/** Whether a request hands the agent a message, which may make it work; any other reads, or asks for a cancel again. */
-function isSend(url: string, body: unknown): boolean {
-  if (SEND_PATH.test(new URL(url).pathname)) return true;
+/** Whether a request is known to do nothing a second time; what is not known may do work. */
+function isSafe({ url, method, body }: OutboundHttpRequest): boolean {
+  if (method.toUpperCase() === "GET") return true;
   const message = typeof body === "string" ? parsedJson(body) : undefined;
-  return (
-    isRecord(message) && typeof message.method === "string" && SEND_METHOD.test(message.method)
-  );
+  if (isRecord(message) && "method" in message)
+    return typeof message.method === "string" && SAFE_METHODS.has(message.method);
+  // the address is the card's: with a query or a fragment in it the path says nothing of the request
+  const { pathname, search, hash } = new URL(url);
+  return SAFE_PATH.test(pathname) && search === "" && hash === "";
 }
 
 /**
  * Whether a request the agent refused with a `401` may go out again with a renewed secret (#1619). A `401` does not prove that
- * nothing ran (`remote-answer.ts`), so a message is sent again only to an agent the caller declares an AGBoss application, which
- * knows it by its `messageId` (`callPeerOf`); to any other its outcome stays unknown.
+ * nothing ran (`remote-answer.ts`). What is sent in a call that hands over a message is a message, whatever its address looks
+ * like: it goes again only to an agent that deduplicates it (`callPeerOf`), and only signed, as the agent knows the caller by the
+ * signature. Any other request goes again when it is known to be safe.
  */
-export const mayRepeatA2A = (url: string, body: unknown): boolean =>
-  !isSend(url, body) || isCallToAGBoss();
+export const mayRepeatA2A = (
+  request: OutboundHttpRequest,
+  audience: string | undefined,
+): boolean =>
+  isInWatchedCall()
+    ? isCallToAGBoss() && meshHttpHeaderOf(audience, request) !== undefined
+    : isSafe(request);

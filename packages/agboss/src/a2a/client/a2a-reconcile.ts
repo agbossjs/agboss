@@ -109,12 +109,12 @@ export const UNKNOWN_PEER =
   "the agent changed since the call was recorded (its url, skill or card's trust): what was trusted then is not now, so nothing is sent again";
 
 /** What a caller does to have such a message sent again: the framework's own words, none of the agent's. */
-export const HOW_TO_DECLARE =
-  "; its card says that it deduplicates, and the card alone is not trusted: if it is an AGBoss application, name it in target.application (contract.application of a client built by hand), with mesh: A2AMesh.IfSupported where the mesh is not required";
+export const HOW_TO_TRUST =
+  "; its card says that it deduplicates, and the card alone is not trusted: if it is an AGBoss application, name it in target.application (contract.application of a client built by hand), with mesh: A2AMesh.IfSupported where the mesh is not required, and sign the calls (@Mesh({ signingKey }), known to the agent). It helps new calls only: this one stays unknown";
 
-/** A message that is not sent again, and how to change that when only the declaration is missing. */
+/** A message that is not sent again, and how to change that when only the caller's word is missing. */
 const notResent = (call: AcceptCall, reason: string): Reconciliation<AcceptResult> =>
-  Reconciliation.unknown(call.isUndeclared === true ? reason + HOW_TO_DECLARE : reason);
+  Reconciliation.unknown(call.isUntrusted === true ? reason + HOW_TO_TRUST : reason);
 
 /** What a pending intent was: asked of the agent, or of nobody. */
 export async function reconciliationOf(

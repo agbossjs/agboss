@@ -17,6 +17,7 @@ import {
 import { residueOf, withResidue } from "../../src/app/erase-scrub.js";
 import {
   ErasureError,
+  ErasureStep,
   ErasureTreesFailedError,
   SAMPLE,
   type Census,
@@ -1139,6 +1140,16 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
   },
 );
+
+it("#1400: a request's failed trees are named by its message, ten at most", () => {
+  const failed = new Map(Array.from({ length: 11 }, (_, n) => [`r${String(n)}`, new Error("x")]));
+
+  const error = new ErasureTreesFailedError(failed, { jobId: "j", step: ErasureStep.Mark });
+
+  expect(error.executionIds).toHaveLength(11);
+  expect(error.shownIds).toStrictEqual(error.executionIds.slice(0, 10));
+  expect(error.message).toContain("(r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, …)");
+});
 
 describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "#1471: the recovery sweep of unfinished requests (%s)",

@@ -16,7 +16,7 @@ export type AnswerBinding = "a2a-json-rpc" | "a2a-rest" | "mcp";
 /** One HTTP answer to a call, as the wire gave it. */
 export interface RemoteAnswer {
   readonly binding: AnswerBinding;
-  /** The peer is an AGBoss application: declared as one (MCP's `target`), or its card says so (A2A). */
+  /** The peer is an AGBoss application: the caller declares it one (`target.application`), for A2A by `callPeerOf`. */
   readonly isAGBossPeer: boolean;
   readonly status: number;
   /** The answer is a stream of events: it began, so what it says may come after the work. */

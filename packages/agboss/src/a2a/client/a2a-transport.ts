@@ -235,9 +235,13 @@ export function wireFetchOf(
     const refused = originRefusalOf(policy, url, A2AOriginSite.Request);
     if (refused !== undefined) throw refused;
     let headers: RequestInit["headers"];
+    const request = { url, method: init?.method ?? "GET", body: init?.body };
+    const mayRepeat = () => mayRepeatA2A(request, audience);
     const ready: ReadyRequest = async (repeated) => {
       const made = await headersFor(headersOf, init, repeated);
       return async () => {
+        // asked again as it leaves: the step may have ended since, and its signature with it
+        if (repeated !== undefined && !mayRepeat()) throw new A2ANotSentError(undefined);
         const answer = await sentNow(url, init, made);
         headers = answer.init?.headers;
         return answer;
@@ -245,7 +249,7 @@ export function wireFetchOf(
     };
     const response = await renewedOnce(ready, init?.signal ?? undefined, {
       endsWithCall: () => true,
-      mayRepeat: () => mayRepeatA2A(url, init?.body),
+      mayRepeat,
       isUnsent: (error) => error instanceof A2ANotSentError,
     });
     const answer = await answerOf(response, isJsonRpcBody(init?.body));

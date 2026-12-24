@@ -206,6 +206,19 @@ describe("#1619: an MCP request", () => {
     },
   );
 
+  it("a call that cannot be signed any more when its repeat leaves is not sent again", async () => {
+    let signed = 0;
+    // the first request, and the question whether it may be repeated
+    const { manager, seen, send } = await server(undefined, () => {
+      signed += 1;
+      return signed <= 2 ? "signed" : undefined;
+    });
+
+    expect((await callTo(true, () => send(URL0, KEYED))).status).toBe(401);
+    expect([signed, seen.length]).toEqual([3, 1]);
+    await manager.close();
+  });
+
   it("a named, signed call to an AGBoss application is sent again after a 401", async () => {
     const { manager, seen, send } = await server();
     expect((await callTo(true, () => send(URL0, KEYED))).status).toBe(200);

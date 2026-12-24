@@ -41,6 +41,11 @@ export function meshHttpHeaderOf(
   });
 }
 
+/** Whether a request to `audience` made now is signed: only then does an AGBoss application know the caller, and a repeat, again. */
+export const isSignedTo = (audience: string | undefined): boolean =>
+  audience !== undefined &&
+  signerOf(runningFrame()?.execution.tenant.application)?.keys.signingKey !== undefined;
+
 const runningFrame = (): Frame | undefined => {
   const frame = currentFrame();
   return frame === undefined || frame.isClosed() ? undefined : frame;

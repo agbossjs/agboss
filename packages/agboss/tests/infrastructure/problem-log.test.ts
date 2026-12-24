@@ -10,7 +10,7 @@ import {
   SWEEP_EVERY,
   type RecoverySweep,
 } from "../../src/infrastructure/recovery.js";
-import { UnreadableRecords } from "../../src/infrastructure/unreadable-records.js";
+import { subjectsOf, UnreadableRecords } from "../../src/infrastructure/unreadable-records.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { hours } from "../../src/units/index.js";
 
@@ -87,6 +87,68 @@ describe("#1400: the problems of the recovery sweep, each told once", () => {
   });
 });
 
+/** A look that could not read `errors`: the failure it ends with. */
+async function failureOf(errors: readonly Error[], note = ""): Promise<unknown> {
+  const met = new UnreadableRecords();
+  for (const error of errors) await met.past(() => Promise.reject(error));
+  try {
+    met.check(note);
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+const unread = (facts: { record?: string; ids?: string; fields?: string }) =>
+  new StoreError.UnreadableRecord(facts);
+
+describe("#1400: what a failure is about", () => {
+  it("records without ids are apart by their fields, and two kinds of record by their kind", async () => {
+    const failure = await failureOf([
+      unread({ record: "pause", fields: "a" }),
+      unread({ record: "pause", fields: "b" }),
+      unread({ record: "pause", ids: "x" }),
+      unread({ record: "file", ids: "x" }),
+    ]);
+
+    expect(new Set(subjectsOf("the rows", failure)).size).toBe(4);
+  });
+
+  it("a record the text only counts is told once it is named", async () => {
+    const files = Array.from({ length: 101 }, (_, n) =>
+      unread({ record: "file", ids: `file-${String(n)}`, fields: "body" }),
+    );
+    const log = logged();
+    const problems = new ProblemLog(log);
+    const tell = async (errors: readonly Error[], note: string) => {
+      const failure = await failureOf(errors, note);
+      problems.tell({
+        ...{ code: "recovery.failed", text: String(failure), isBroken: true },
+        about: subjectsOf("the files", failure),
+      });
+    };
+
+    await tell(files, "look 1");
+    await tell(files, "look 2");
+    expect(log.error).toHaveBeenCalledTimes(1);
+    // the first ones are mended: the last one is named now
+    await tell(files.slice(50), "look 3");
+
+    expect(log.error).toHaveBeenCalledTimes(2);
+    expect(log.error.mock.calls[0]?.[1]).toContain("and 1 more");
+    expect(log.error.mock.calls[1]?.[1]).toContain("file-100");
+  });
+
+  it("an error with no code is known by its text, one with a code by the records its caller names", () => {
+    expect(subjectsOf("erasure j", new Error("a"))).toEqual(["erasure j: Error: a"]);
+    const down = new StoreError.Unavailable({ message: "down" });
+    expect(subjectsOf("erasure j", down)).toEqual(["erasure j: store.unavailable"]);
+    expect(subjectsOf("erasure j", down, ["r1", "r2"])).toEqual([
+      "erasure j: store.unavailable: r1",
+      "erasure j: store.unavailable: r2",
+    ]);
+  });
+});
+
 /** A sweep whose files are removed by `remove`. */
 function sweeping(clock: VirtualClock, remove: () => Promise<number>) {
   const log = logged();
@@ -112,16 +174,13 @@ describe("#1400: many sweeps over files the store refuses", () => {
     let looks = 0;
     let isDown = false;
     /** The same file at every look, and from the tenth on a second one. */
-    const remove = (): Promise<number> => {
+    const remove = async (): Promise<number> => {
       looks += 1;
-      if (isDown) return Promise.reject(new StoreError.Unavailable({ message: "down" }));
-      const met = new UnreadableRecords();
-      for (const id of looks < 10 ? ["file-a"] : ["file-a", "file-b"])
-        met.add(new StoreError.UnreadableRecord({ record: "a2a file", ids: id, fields: "body" }));
-      return Promise.resolve().then(() => {
-        met.check(`look ${String(looks)}, the next try after ${clock.now().toISOString()}`);
-        return 0;
-      });
+      if (isDown) throw new StoreError.Unavailable({ message: "down" });
+      const ids = looks < 10 ? ["file-a"] : ["file-a", "file-b"];
+      const files = ids.map((id) => unread({ record: "a2a file", ids: id, fields: "body" }));
+      const at = clock.now().toISOString();
+      throw await failureOf(files, `look ${String(looks)}, the next try after ${at}`);
     };
     const log = sweeping(clock, remove);
 
