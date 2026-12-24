@@ -5361,6 +5361,66 @@ export enum ForkErrorKind {
 }
 
 // @public
+export type ForkExecutionOutput<TOutput = unknown> = ExecutionOutput<TOutput> & {
+    readonly fork: ForkProvenance;
+    readonly simulation?: SimulationReport;
+};
+
+// @public
+export interface ForkExecutionRequest {
+    readonly allowSurrogateLiveEffects?: boolean;
+    readonly dryRun?: boolean | DryRunOptions;
+    // (undocumented)
+    readonly executionId: string;
+    readonly fromStep: string | ForkStepTarget;
+    readonly includeRecord?: boolean;
+    // (undocumented)
+    readonly onStream?: (event: ExecutionStreamEvent) => void;
+    readonly overrides?: {
+        readonly mocks?: DryRunMocks;
+    };
+    readonly records?: readonly ExecutionHistoryRecord[];
+    // (undocumented)
+    readonly signal?: AbortSignal;
+}
+
+// @public
+export interface ForkProvenance {
+    // (undocumented)
+    readonly appliedOverrides: {
+        readonly mocks: readonly string[];
+    };
+    // (undocumented)
+    readonly forkedFromStep: {
+        readonly nodeId: string;
+        readonly visitNumber: number;
+    };
+    readonly isSurrogated: boolean;
+    // (undocumented)
+    readonly rehydratedSlots: readonly string[];
+    readonly skippedUpstreamSteps: number;
+    // (undocumented)
+    readonly sourceExecutionId: string;
+    // (undocumented)
+    readonly sourceKind: ForkSourceKind;
+    // (undocumented)
+    readonly sourceStatus: ExecutionHistoryStatus;
+    // (undocumented)
+    readonly sourceThreadId: string;
+}
+
+// @public
+export type ForkSourceKind = "execution-history" | "exported-record";
+
+// @public
+export interface ForkStepTarget {
+    // (undocumented)
+    readonly nodeId: string;
+    // (undocumented)
+    readonly visit?: number;
+}
+
+// @public
 export function formatLogEntry(entry: LogEntry): string;
 
 // @public
@@ -13092,6 +13152,18 @@ export interface ZlibCodecOptions {
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "finish".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "output".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "nodeId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "visit".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "signal".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "onStream".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceExecutionId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceThreadId".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceStatus".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "sourceKind".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "forkedFromStep".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "rehydratedSlots".
+// src/app/fork-types.ts - (ae-undocumented) Missing documentation for "appliedOverrides".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/hold-types.ts - (ae-undocumented) Missing documentation for "reason".
