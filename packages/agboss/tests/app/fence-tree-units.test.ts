@@ -9,6 +9,7 @@ import { usd } from "../../src/units/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
+import { damagedCall } from "../../src/app/hold-reason.js";
 import { orphanEndsOf } from "../../src/app/orphan-tree.js";
 import { RecordedError, errorRecordOf } from "../../src/core/error-record.js";
 import { assertAnnouncing, eventOf, failedChild } from "../../src/flow/runtime/child-failure.js";
@@ -585,6 +586,23 @@ describe("#1366: failedChild", () => {
     const event = onExecutionError.mock.calls[0]?.[0];
     expect(event?.error).toBeInstanceOf(Error);
     expect(event?.error.message).toBe("Error: the child's own");
+  });
+
+  it("an undo cut by a hold: what the child spent is written to the ledger, the hold rises as it is", async () => {
+    const held = damagedCall(new Error("the row is damaged"));
+    mocks.hasUndoableActions.mockReturnValue(true);
+    mocks.unwoundChild.mockRejectedValue(held);
+    const { frame, services } = frameOf({ assertHeld: vi.fn() });
+    const { parent, record } = parentOf(frame);
+    const spend = [{ costUsd: usd(1) }];
+
+    const thrown = await failed(parent, new Error("x"), true, stateOf(spend)).catch(
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBe(held);
+    expect(record).toHaveBeenCalledExactlyOnceWith(spend);
+    expect(services.recordChild).not.toHaveBeenCalled();
   });
 
   it("the entries the child's own state holds are the ones its error event lists", async () => {

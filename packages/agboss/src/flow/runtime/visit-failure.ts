@@ -17,10 +17,13 @@ export function visited(node: RuntimeNode, isStep: boolean): ExecutionStateUpdat
   return { path: [node.id], visits: { [node.id]: 1 }, steps: isStep ? 1 : 0 };
 }
 
-/** A hold a step met (#1458, #1763), as it rises: the step runs again once it is lifted; what it spent goes to the ledger now. */
-export function heldInStep(frame: VisitSite["frame"], error: unknown): unknown {
-  onlySpendUp(error, stepScopeOf(frame), error, executionScopeOf(frame.execution.executionId));
-  return error;
+/**
+ * What rises from a step that runs again: the hold it met (#1458, #1763), or the hand-over `raised` behind its `error`
+ * (#471); what the step spent goes to the ledger now.
+ */
+export function risenFromStep<T>(frame: VisitSite["frame"], error: unknown, raised: T): T {
+  onlySpendUp(error, stepScopeOf(frame), raised, executionScopeOf(frame.execution.executionId));
+  return raised;
 }
 
 /** A failure the node's `.onError` takes: kept as a record, the side path next; else rethrown. */
@@ -40,10 +43,12 @@ export function caught(
   // a lost lease, a fenced write or an interruption is no failure of the step: another instance
   // goes on (#265, #471) — a fenced error behind the failure first, rethrown as it is
   const handedOver = handedOverOf(error, signal);
-  if (handedOver !== undefined) {
-    onlySpendUp(error, scope, handedOver, executionScopeOf(visit.frame.execution.executionId));
-    throw recordedHandOver(handedOver, HandOverSite.Step, visit.frame);
-  }
+  if (handedOver !== undefined)
+    throw recordedHandOver(
+      risenFromStep(visit.frame, error, handedOver),
+      HandOverSite.Step,
+      visit.frame,
+    );
   const record = quotedErrorRecordOf(error);
   const handler = errorHandlerOf(node.exits, record);
   const usage = [...unrecordedSpendOf(error, scope), ...reported.usage];
