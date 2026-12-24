@@ -16,8 +16,8 @@ import { bytesWithin } from "./bounded-body.js";
  *
  * The call may move money, so nothing else is sent twice: no other status, no timeout, no dropped connection, no answer that
  * began, no `401` a server gave as its answer to the message, and nothing once the caller has left — looked at last when the second
- * request is ready to go, for its headers may take a token exchange to make. A server that did the work and then answers `401` gets
- * the same idempotency key again: it deduplicates it, or did not promise to.
+ * request is ready to go, for its headers may take a token exchange to make. And a `401` may come after the work: a request that may
+ * do work is sent again only to a server known to deduplicate it (`mayRepeat`), which gets the same idempotency key.
  */
 
 const HTTP_UNAUTHORIZED = 401;
@@ -28,26 +28,12 @@ const MOST_REFUSAL_BYTES = 16_384;
 const isRepeatable = (body: unknown): boolean =>
   body === undefined || body === null || typeof body === "string" || body instanceof Uint8Array;
 
-/** What `promise` gives, its failure too; nothing once `signal` has aborted. */
-async function untilLeft<T>(
-  promise: Promise<T>,
-  signal: AbortSignal | undefined,
-): Promise<T | undefined> {
-  try {
-    const value = await (signal === undefined ? promise : untilAborted(promise, signal));
-    return signal?.aborted === true ? undefined : value;
-  } catch (error) {
-    if (signal?.aborted === true) return undefined;
-    throw error;
-  }
-}
-
 /** `promise`, or `otherwise` once `signal` aborts or it fails. */
-async function unlessLeft<T>(
+async function unlessLeft<T, TOther>(
   promise: Promise<T>,
   signal: AbortSignal | undefined,
-  otherwise: T,
-): Promise<T> {
+  otherwise: TOther,
+): Promise<T | TOther> {
   try {
     return await (signal === undefined ? promise : untilAborted(promise, signal));
   } catch {
@@ -81,7 +67,7 @@ function isOfAuthentication(text: string, type: string): boolean {
   return !EVENTS_TEXT.test(text);
 }
 
-/** Whether a `401` came from the server's authentication, before it read the message: the one refusal that proves nothing ran. */
+/** Whether a `401` came from the server's authentication, by all it says before it read the message. */
 async function isAuthenticationRefusal(
   response: Response,
   signal: AbortSignal | undefined,
@@ -104,7 +90,7 @@ export async function secretsRenewed(
   signal?: AbortSignal,
 ): Promise<boolean> {
   const settled = Promise.all(sent.map((one) => secretSettled(one.secret, one.value)));
-  await unlessLeft<unknown>(settled, signal, undefined);
+  await unlessLeft(settled, signal, undefined);
   if (signal?.aborted === true) return false;
   try {
     return sent.map((one) => one.secret.reveal() !== one.value).includes(true);
@@ -139,8 +125,13 @@ export type ReadyRequest = (refused?: AnsweredRequest) => Promise<() => Promise<
 export interface RequestRules {
   /** Whether the request itself is not sent once the call has ended, as its repeat never is; absent: it is sent (a notice of the end). */
   readonly endsWithCall?: () => boolean;
-  /** Why the request that was refused may not be sent again: the error the call fails with; `undefined`: it may. */
-  readonly onceBecause?: (refused: AnsweredRequest) => Error | undefined;
+  /**
+   * Whether the refused request may be sent again. A `401` does not prove that the server did nothing, so a request that may do
+   * work is sent again only to a server known to tell the repeat by its key; else the refusal is the answer.
+   */
+  readonly mayRepeat: () => boolean;
+  /** Whether an error says that its request never left. One of the repeat never is the call's: the first request did leave. */
+  readonly isUnsent?: (error: unknown) => boolean;
 }
 
 /** The request `ready` makes, and its answer; not sent when the call it ends with has ended while it was made ready. */
@@ -161,11 +152,11 @@ async function repeatOf(
   signal: AbortSignal | undefined,
   rules: RequestRules,
 ): Promise<(() => Promise<AnsweredRequest>) | undefined> {
-  if (!isRepeatable(refused.init?.body)) return undefined;
-  const why = rules.onceBecause?.(refused);
-  if (why !== undefined) throw why;
+  if (!isRepeatable(refused.init?.body) || !rules.mayRepeat()) return undefined;
   if (!(await secretsRenewed(refused.sent, signal))) return undefined;
-  return await untilLeft(ready(refused), signal);
+  // one that cannot be made ready: the refusal is the answer, for an error made before a request says that nothing was sent
+  const send = await unlessLeft(ready(refused), signal, undefined);
+  return signal?.aborted === true ? undefined : send;
 }
 
 /**
@@ -175,8 +166,8 @@ async function repeatOf(
  */
 export async function renewedOnce(
   ready: ReadyRequest,
-  signal?: AbortSignal,
-  rules: RequestRules = {},
+  signal: AbortSignal | undefined,
+  rules: RequestRules,
 ): Promise<Response> {
   const first = await firstOf(ready, signal, rules);
   if (first.response.status !== HTTP_UNAUTHORIZED || first.sent.length === 0) return judged(first);
@@ -186,5 +177,10 @@ export async function renewedOnce(
   const send = isAuthentication ? await repeatOf(first, ready, signal, rules) : undefined;
   if (send === undefined) return refusal;
   const others = first.sent.map((one) => one.value);
-  return judged(carriedBy(await send()), { others });
+  try {
+    return judged(carriedBy(await send()), { others });
+  } catch (error) {
+    if (rules.isUnsent?.(error) === true) return refusal;
+    throw error;
+  }
 }

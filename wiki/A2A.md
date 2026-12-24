@@ -407,7 +407,7 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   (`a2a.origin-refused`): no request goes elsewhere — so the client's headers (`headers`,
   `getHeaders()`) never leave its origins — and a redirect off them is refused, never followed.
 - **A rotated credential.** A secret in `headers` that a cloud store holds is read at every request; a `401` of the agent's
-  authentication fetches it again and sends the same message once more, under the same `messageId`
+  authentication fetches it again and, to an AGBoss agent, sends the same message once more, under the same `messageId`; to any other its outcome is unknown
   ([Environments](Environments#secrets-a-cloud-store-holds-rotating-while-the-application-runs-1619)).
 - **The message.** `execute(input)` sends one `data` part (`application/json`; one `text` part for
   `WorkflowStartTextDto`) and names the skill in `message.metadata["https://agboss.dev/a2a/skills/v1"]

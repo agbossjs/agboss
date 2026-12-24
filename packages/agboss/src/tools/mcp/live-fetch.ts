@@ -6,15 +6,15 @@ import { SecretUnavailableError } from "../../environments/secret-runtime.js";
 import { isRecord, parsedJson } from "../../models/calls/event-stream.js";
 import { answered, type AnsweredRequest } from "../../models/secret-refusals.js";
 import type { OutboundHttpRequest } from "../../mesh/outbound-http.js";
-import { judgedAnswer, preparedApart } from "../../mesh/remote-answer-watch.js";
+import { isCallToAGBoss, judgedAnswer, preparedApart } from "../../mesh/remote-answer-watch.js";
 import { mergedHeaders } from "./resolve.js";
 import { signedFetch } from "./signed-fetch.js";
 
 /**
  * The fetch of an MCP HTTP server (#1619): the declared headers with what their secrets hold at the request, and a request the
- * server's authentication refused sent once more with a renewed secret (`renewedOnce`) — a tool's call only with an idempotency
- * key. An open stream keeps the headers it was
- * opened with; the next request of its session, and a stream opened again, carry the new ones.
+ * server's authentication refused sent once more with a renewed secret (`renewedOnce`) — a tool's call only to a server known to
+ * deduplicate it. An open stream keeps the headers it was opened with; the next request of its session, and a stream opened again,
+ * carry the new ones.
  */
 
 const calls = new AsyncLocalStorage<AbortSignal>();
@@ -46,15 +46,14 @@ function isNamed(call: unknown): boolean {
   return isRecord(meta) && typeof meta.callId === "string";
 }
 
-/** The error of a refused call that has no idempotency key, in its message or its headers: a server that ran it could not tell the repeat. */
-function keylessRefusal(refused: AnsweredRequest): Error | undefined {
-  if (toolCallsIn(refused.init?.body).every(isNamed)) return undefined;
-  if (Object.keys(keptKeysOf(refused)).length > 0) return undefined;
-  return new McpError.Unavailable({
-    message:
-      "the MCP server answered 401, and the call is not sent again: it has no idempotency key (it was made outside an execution), so a server that ran it could not tell the repeat",
-  });
-}
+/**
+ * Whether a refused request may be sent again: one that calls no tool, which only reads; a call only when it is named and goes,
+ * signed, to an AGBoss application, which tells the repeat by the name. Any other server may have run it, and may run it twice.
+ */
+const mayRepeatMcp = (body: unknown, isSigned: () => boolean): boolean => {
+  const made = toolCallsIn(body);
+  return made.length === 0 || (isCallToAGBoss() && made.every(isNamed) && isSigned());
+};
 
 /** The declared headers now; a secret the store could not renew after a refusal: the server cannot be reached with it. */
 function declaredNow(server: { readonly headers: Readonly<Record<string, string>> }) {
@@ -82,6 +81,9 @@ export const mcpFetchOf =
       const headers = mergedHeaders(declared, fresh, own, keptKeysOf(refused));
       return { headers, sent: secretsIn(declared) };
     };
+    const url = input instanceof Request ? input.url : String(input);
+    const isSigned = () =>
+      meshHeader?.({ url, method: init?.method ?? "GET", body: init?.body }) !== undefined;
     return renewedOnce(
       async (refused) => {
         const { headers, sent } = await preparedApart(() => headersNow(refused));
@@ -96,7 +98,7 @@ export const mcpFetchOf =
       {
         // the notice that the call was cancelled goes after its end
         endsWithCall: () => toolCallsIn(init?.body).length > 0,
-        onceBecause: keylessRefusal,
+        mayRepeat: () => mayRepeatMcp(init?.body, isSigned),
       },
     );
   };

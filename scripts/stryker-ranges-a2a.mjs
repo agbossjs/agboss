@@ -83,6 +83,8 @@ export function a2aClientShard() {
       "src/a2a/client/a2a-accept.ts",
       "src/a2a/client/a2a-message.ts",
       "src/a2a/client/a2a-reconcile.ts",
+      // #1619: which refused request may go out again
+      "src/a2a/client/a2a-repeat.ts",
       "src/a2a/client/a2a-transport.ts",
       "src/a2a/client/a2a-sdk-client.ts",
       "src/a2a/client/a2a-wire-errors.ts",

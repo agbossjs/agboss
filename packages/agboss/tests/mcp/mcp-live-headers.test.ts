@@ -17,6 +17,8 @@ import { bearer } from "../../src/environments/define-env.js";
 import { secret } from "../../src/environments/secret.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
 import { connectMcpServers, mcpServer } from "../../src/tools/index.js";
+import { MAY_HAVE_RUN } from "../../src/tools/mcp/call-failure.js";
+import { defaultTransport } from "../../src/tools/mcp/connect.js";
 import { testFrame } from "../helpers/frame.js";
 import { rotating, TestStore } from "../environments/support/rotating.js";
 
@@ -129,6 +131,8 @@ async function connected(
     readonly headers?: Record<string, unknown>;
     readonly stores?: readonly (readonly [unknown, TestStore])[];
     readonly dynamic?: () => Promise<Record<string, string>>;
+    /** The server is no AGBoss application: nothing says that it knows a repeated call. */
+    readonly isForeign?: boolean;
   } = {},
 ) {
   const store = new TestStore("k1");
@@ -146,11 +150,14 @@ async function connected(
         transport: McpTransport.Http,
         url: server.url,
         headers: (options.headers ?? { Authorization: bearer(key) }) as never,
+        ...(options.isForeign === true ? {} : { target: { application: "kb-application" } }),
       },
     },
     [kb],
     [pay],
     live.env,
+    // signed, as the mesh of an application with a key does
+    (name, resolved, headers) => defaultTransport(name, resolved, headers, () => "signed"),
   );
   closers.push(async () => {
     await connections.close();
@@ -216,7 +223,7 @@ describe("#1619: an MCP server's headers are live", () => {
     expect(did).toEqual([frame.step.idempotencyKey, frame.step.idempotencyKey]);
   });
 
-  it("a call made outside an execution has no idempotency key: a 401 is its error, which says why it is not sent again", async () => {
+  it("a call made outside an execution has no idempotency key: sent once, it may have run", async () => {
     const server = await served();
     const { store, pay, secrets } = await connected(server);
     store.value = "k2";
@@ -225,12 +232,29 @@ describe("#1619: an MCP server's headers are live", () => {
     const failed = await pay.invoke({ q: "a" }, ctx);
 
     expect(failed).toMatchObject({ kind: "error", cause: expect.any(McpError.Unavailable) });
-    expect(String((failed as { cause: Error }).cause)).toContain("no idempotency key");
+    expect(String((failed as { cause: Error }).cause)).toContain(MAY_HAVE_RUN);
     expect(server.calls()).toHaveLength(1);
     await vi.waitFor(() => {
       expect(secrets[0]?.reveal()).toBe("k2");
     });
     expect(await pay.invoke({ q: "b" }, ctx)).toEqual({ kind: "ok", value: "paid" });
+  });
+
+  it("a call to a server that is no AGBoss application is sent once: it may have run, and the next has the new credential", async () => {
+    const server = await served();
+    const { store, pay, secrets } = await connected(server, { isForeign: true });
+    store.value = "k2";
+    server.state.accepted = "k2";
+
+    const failed = await inStep(() => pay.invoke({ q: "a" }, ctx));
+
+    expect(failed).toMatchObject({ kind: "error" });
+    expect(String((failed as { cause: Error }).cause)).toContain(MAY_HAVE_RUN);
+    expect(server.calls()).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(secrets[0]?.reveal()).toBe("k2");
+    });
+    expect(await inStep(() => pay.invoke({ q: "b" }, ctx))).toEqual({ kind: "ok", value: "paid" });
   });
 
   it("a 401 the store has no other value for is sent once", async () => {

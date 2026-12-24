@@ -39,6 +39,9 @@ export async function withAnswerWatch<T>(
   }
 }
 
+/** Whether this runs in a watched call to an AGBoss application; in no call, or one to another peer, it does not. */
+export const isCallToAGBoss = (): boolean => storage.getStore()?.isAGBossPeer === true;
+
 /** The JSON of a text; `undefined` when it is none. */
 function jsonOf(text: unknown): unknown {
   if (typeof text !== "string") return undefined;

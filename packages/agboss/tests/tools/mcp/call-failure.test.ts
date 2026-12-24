@@ -36,6 +36,11 @@ describe("#1619: the failure of an MCP call", () => {
     const lost = new Error("lease lost");
 
     expect(callFailureOf(timeout, live, false)).toBe(timeout);
+    // the proof of another call, made on the way to this one, is not this one's
+    const elsewhere = new McpError.Unavailable({ isNotExecuted: true });
+    expect(callFailureOf(elsewhere, live, false)).toMatchObject({ message: MAY_HAVE_RUN });
+    expect(callFailureOf(elsewhere, live, false)).not.toHaveProperty("isNotExecuted", true);
+    expect(callFailureOf(elsewhere, live, true)).toBe(elsewhere);
     expect(callFailureOf(new Error("aborted"), AbortSignal.abort(lost), true)).toBe(lost);
   });
 });

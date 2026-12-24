@@ -2,6 +2,7 @@ import { A2AError } from "../../core/error-families/remote-errors.js";
 import { A2AOriginSite } from "./a2a-guard-errors.js";
 import { observeEcho, type EchoWatch } from "./a2a-echo.js";
 import { originRefusalOf, type OriginPolicy } from "./a2a-origins.js";
+import { mayRepeatA2A } from "./a2a-repeat.js";
 import { isJsonRpcBody, judgedAnswer } from "../../mesh/remote-answer-watch.js";
 import { MESH_HTTP_HEADER } from "../../mesh/mesh-http.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
@@ -106,8 +107,6 @@ async function headersFor(
     for (const [name, value] of Object.entries(own)) headers.set(name, value);
     return { headers, sent: secretsIn(extra) };
   } catch (error) {
-    // the request it repeats went out, and a 401 does not prove that it did nothing: the refusal is the answer
-    if (refused !== undefined) throw new HttpStatusError(refused.response.status);
     throw new A2ANotSentError(error); // a token refresh that failed, a value no header can carry: nothing went out
   }
 }
@@ -246,6 +245,8 @@ export function wireFetchOf(
     };
     const response = await renewedOnce(ready, init?.signal ?? undefined, {
       endsWithCall: () => true,
+      mayRepeat: () => mayRepeatA2A(url, init?.body),
+      isUnsent: (error) => error instanceof A2ANotSentError,
     });
     const answer = await answerOf(response, isJsonRpcBody(init?.body));
     if (echo !== undefined) {

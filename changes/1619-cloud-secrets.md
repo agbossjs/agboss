@@ -34,7 +34,8 @@ its own requests). `agboss db`, `doctor`, `rag index` and `executions` open the 
 never the one a stale variable of the shell names. `agboss db` fetches the database's secrets only, so a migration's role needs no other. An AWS region that is no region's name is refused before it is part of a host name.
 
 The headers of `@McpServer` and `@A2AAgent` are read from the secret at every request. A 401 of the server's authentication fetches the secret again and
-sends the same request once more — the same `messageId` and `_meta.callId`, one call in the record, one charge — when the store has another value; never
-after another status, a timeout, a dropped connection, an answer that began or a 401 that answers the message itself, and never an MCP call without an idempotency key (one made outside an execution). The keys of `S3Driver` held in secrets
+sends the same request once more — the same `messageId` and `_meta.callId`, one call in the record, one charge — when the store has another value and the
+request only reads or goes to an AGBoss application, which deduplicates it: a `401` does not prove that a foreign server did nothing. Never
+after another status, a timeout, a dropped connection, an answer that began or a 401 that answers the message itself. The keys of `S3Driver` held in secrets
 are read at every request too, and renewed once when the service says that they expired; any other 401 renews them for the next request only. A stdio MCP server keeps the
 environment it was started with, an open stream the credential it was opened with. The mesh's keys rotate by an overlap of the old and the new one.

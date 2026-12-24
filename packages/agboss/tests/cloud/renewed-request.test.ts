@@ -2,10 +2,18 @@
  * #1619: the one rule of an outbound call whose credential rotates — a 401 of the server's authentication, a value the store has
  * changed, a body that can be sent again, a caller still there: then the same request once more, and never otherwise.
  */
-import { describe, expect, it } from "vitest";
-import { renewedOnce } from "../../src/cloud/renewed-request.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  renewedOnce,
+  type ReadyRequest,
+  type RequestRules,
+} from "../../src/cloud/renewed-request.js";
 import type { SentSecret } from "../../src/models/secret-refusals.js";
 import { rotating, TestStore } from "../environments/support/rotating.js";
+
+/** A request that may be sent again. */
+const once = (ready: ReadyRequest, signal?: AbortSignal, rules: Partial<RequestRules> = {}) =>
+  renewedOnce(ready, signal, { mayRepeat: () => true, ...rules });
 
 type Answer = () => Response | Promise<Response>;
 
@@ -65,7 +73,7 @@ describe("#1619: a refused request is sent once more", () => {
   ])("after a 401 with %s", async (_name, refusal) => {
     const { store, manager, carried, ready } = await calling([refusal, ok]);
 
-    expect(await (await renewedOnce(ready)).text()).toBe("ok");
+    expect(await (await once(ready)).text()).toBe("ok");
 
     expect(carried).toEqual(["old-value", "new-value"]);
     expect(store.asked).toBe(2);
@@ -78,7 +86,7 @@ describe("#1619: a refused request is sent once more", () => {
     ["null", null],
   ])("when its body is %s", async (_name, body) => {
     const { manager, carried, ready } = await calling([denied, ok], body);
-    expect((await renewedOnce(ready)).ok).toBe(true);
+    expect((await once(ready)).ok).toBe(true);
     expect(carried).toHaveLength(2);
     await manager.close();
   });
@@ -116,7 +124,7 @@ describe("#1619: a request is never sent again", () => {
     const { store, manager, secret, carried, ready } = await calling([refusal]);
     store.isDown = true;
 
-    expect((await renewedOnce(ready)).status).toBe(401);
+    expect((await once(ready)).status).toBe(401);
     await manager.close();
 
     expect(carried).toHaveLength(1);
@@ -126,7 +134,7 @@ describe("#1619: a request is never sent again", () => {
 
   it.each([400, 403, 407, 408, 429, 500, 503])("after a %i", async (status) => {
     const { store, manager, ready } = await calling([() => new Response("no", { status })]);
-    expect((await renewedOnce(ready)).status).toBe(status);
+    expect((await once(ready)).status).toBe(status);
     expect(store.asked).toBe(1);
     await manager.close();
   });
@@ -134,7 +142,7 @@ describe("#1619: a request is never sent again", () => {
   it("after a failure of the request: it is the call's", async () => {
     const dropped = new TypeError("fetch failed");
     const { store, manager, ready } = await calling([() => Promise.reject(dropped)]);
-    await expect(renewedOnce(ready)).rejects.toBe(dropped);
+    await expect(once(ready)).rejects.toBe(dropped);
     expect(store.asked).toBe(1);
     await manager.close();
   });
@@ -147,7 +155,7 @@ describe("#1619: a request is never sent again", () => {
         return new Response("still", { status: 401 });
       },
     ]);
-    expect(await (await renewedOnce(ready)).text()).toBe("still");
+    expect(await (await once(ready)).text()).toBe("still");
     expect(carried).toEqual(["old-value", "new-value"]);
     await manager.close();
   });
@@ -157,7 +165,7 @@ describe("#1619: a request is never sent again", () => {
       const { store, manager, carried, ready } = await calling([denied]);
       store.value = "old-value";
       store.isDown = isDown;
-      expect(await (await renewedOnce(ready)).text()).toBe("denied");
+      expect(await (await once(ready)).text()).toBe("denied");
       expect(carried).toHaveLength(1);
       expect(store.asked).toBe(2);
       await manager.close();
@@ -166,7 +174,7 @@ describe("#1619: a request is never sent again", () => {
 
   it("when its body is a stream, read once", async () => {
     const { manager, carried, ready } = await calling([denied], new Blob(["x"]).stream());
-    expect((await renewedOnce(ready)).status).toBe(401);
+    expect((await once(ready)).status).toBe(401);
     expect(carried).toHaveLength(1);
     await manager.close();
   });
@@ -177,14 +185,14 @@ describe("#1619: a request is never sent again", () => {
       ...(await attempt()),
       init: { headers: { "x-key": "another" } },
     });
-    expect((await renewedOnce(() => Promise.resolve(without))).status).toBe(401);
+    expect((await once(() => Promise.resolve(without))).status).toBe(401);
     expect(store.asked).toBe(1);
     await manager.close();
   });
 
   it("once the caller has left, before the refusal or while the secret is fetched", async () => {
     const early = await calling([denied]);
-    expect((await renewedOnce(early.ready, AbortSignal.abort())).status).toBe(401);
+    expect((await once(early.ready, AbortSignal.abort())).status).toBe(401);
     expect(early.carried).toHaveLength(1);
     await early.manager.close();
 
@@ -194,7 +202,7 @@ describe("#1619: a request is never sent again", () => {
       open = resolve;
     });
     const caller = new AbortController();
-    const call = renewedOnce(ready, caller.signal);
+    const call = once(ready, caller.signal);
     while (store.asked < 2) await new Promise((resolve) => setImmediate(resolve));
     caller.abort();
     // the store is still silent: the caller does not wait for it
@@ -210,7 +218,7 @@ describe("#1619: a request is never sent again", () => {
     store.gate = Promise.resolve().then(() => {
       caller.abort();
     });
-    expect((await renewedOnce(ready, caller.signal)).status).toBe(401);
+    expect((await once(ready, caller.signal)).status).toBe(401);
     expect(carried).toHaveLength(1);
     await manager.close();
   });
@@ -228,7 +236,7 @@ describe("#1619: whose refusal it is", () => {
       return { response, init: { ...init, headers }, sent: [{ secret, value, isHeader: true }] };
     };
     store.isDown = true;
-    expect((await renewedOnce(() => Promise.resolve(beside))).status).toBe(401);
+    expect((await once(() => Promise.resolve(beside))).status).toBe(401);
     expect(secret.reveal()).toBe("old-value");
     expect(made).toBe(1);
     await manager.close();
@@ -241,7 +249,7 @@ describe("#1619: whose refusal it is", () => {
       const made = await attempt();
       return { ...made, sent: made.sent.map((one) => ({ ...one, isHeader: true })) };
     };
-    expect((await renewedOnce(() => Promise.resolve(asHeader))).status).toBe(401);
+    expect((await once(() => Promise.resolve(asHeader))).status).toBe(401);
     expect(() => secret.reveal()).toThrow();
     await manager.close();
   });
@@ -253,7 +261,7 @@ describe("#1619: what comes back", () => {
       denied,
       () => new Response("old-value new-value", { status: 401 }),
     ]);
-    expect(await (await renewedOnce(ready)).text()).toBe("[key] [key]");
+    expect(await (await once(ready)).text()).toBe("[key] [key]");
     await manager.close();
   });
 
@@ -273,7 +281,7 @@ describe("#1619: what comes back", () => {
       () => new Response(endless, { status: 401 }),
     ]);
     const caller = new AbortController();
-    const call = renewedOnce(ready, caller.signal);
+    const call = once(ready, caller.signal);
     await reading;
     caller.abort();
     expect((await call).status).toBe(401);
@@ -312,7 +320,7 @@ describe("#1619: what comes back", () => {
       };
       process.on("unhandledRejection", note);
       try {
-        expect((await renewedOnce(ready, caller.signal)).status).toBe(401);
+        expect((await once(ready, caller.signal)).status).toBe(401);
         // what fails late has failed by then: every step of the body is a microtask
         await new Promise((resolve) => setImmediate(resolve));
         await new Promise((resolve) => setImmediate(resolve));
@@ -325,7 +333,7 @@ describe("#1619: what comes back", () => {
     },
   );
 
-  it("a second request that cannot be made ready fails the call with its own error", async () => {
+  it("a second request that cannot be made ready: the refusal is the answer, never an error that says nothing was sent", async () => {
     const { manager, carried, attempt } = await calling([denied]);
     const failure = new Error("no token");
     let made = 0;
@@ -333,8 +341,41 @@ describe("#1619: what comes back", () => {
       made += 1;
       return made === 1 ? Promise.resolve(attempt) : Promise.reject(failure);
     };
-    await expect(renewedOnce(ready, new AbortController().signal)).rejects.toBe(failure);
+    expect((await once(ready, new AbortController().signal)).status).toBe(401);
+    expect(made).toBe(2);
     expect(carried).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("a second request that never left: the refusal is the answer; one that may have left fails the call", async () => {
+    const unsent = new Error("not sent");
+    const isUnsent = (error: unknown) => error === unsent;
+    const never = await calling([denied, () => Promise.reject(unsent)]);
+    expect((await once(never.ready, undefined, { isUnsent })).status).toBe(401);
+    expect(never.carried).toHaveLength(2);
+    await never.manager.close();
+
+    const dropped = new Error("dropped");
+    const maybe = await calling([denied, () => Promise.reject(dropped)]);
+    await expect(once(maybe.ready, undefined, { isUnsent })).rejects.toBe(dropped);
+    await maybe.manager.close();
+
+    // the first request's own "not sent" is the call's
+    const first = await calling([() => Promise.reject(unsent)]);
+    await expect(once(first.ready, undefined, { isUnsent })).rejects.toBe(unsent);
+    await first.manager.close();
+  });
+
+  it("one that may not be repeated is sent once, and the store is asked for the next one's secret", async () => {
+    const { store, secret, manager, carried, ready } = await calling([denied]);
+
+    expect((await once(ready, undefined, { mayRepeat: () => false })).status).toBe(401);
+
+    await vi.waitFor(() => {
+      expect(secret.reveal()).toBe("new-value");
+    });
+    expect(store.asked).toBe(2);
+    expect(carried).toEqual(["old-value"]);
     await manager.close();
   });
 
@@ -350,7 +391,7 @@ describe("#1619: what comes back", () => {
         });
       return Promise.resolve(attempt);
     };
-    expect((await renewedOnce(ready, caller.signal)).status).toBe(401);
+    expect((await once(ready, caller.signal)).status).toBe(401);
     expect([made, carried.length]).toEqual([2, 1]);
     await manager.close();
   });
@@ -367,7 +408,7 @@ describe("#1619: what comes back", () => {
     expect(store.asked).toBe(2);
     store.value = "new-value";
 
-    const call = renewedOnce(ready);
+    const call = once(ready);
     await new Promise((resolve) => setImmediate(resolve));
     open();
 

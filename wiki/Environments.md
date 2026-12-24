@@ -221,14 +221,14 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
   transform of a secret (a part, a hash, a base64 the request did not send), a value of fewer than eight characters (`none`, `1234`: a word an answer has of its own), and an error
   event that says only more than 64 KiB after the secret that it is an error. An event that holds one of these values goes on once it has ended or has said that it is an error; every other event goes at once. A key that cannot be renewed is the provider's failure (`ModelProviderFailureError`), not a configuration error.
 - The headers of an MCP server and of an A2A agent (`headers` of `@McpServer` and `@A2AAgent`) are read at every request, so a rotated value is the next request's.
-  A `401` of the server's authentication fetches the secret again and, when the store gives another value, sends the request once more: the same body, so the same
-  message id and idempotency key (`messageId`, `_meta.callId`), one call in the execution's record, one charge. Nothing else is sent twice: not another status, a timeout or a dropped connection, not an answer that began, not a
+  A `401` of the server's authentication fetches the secret again. A `401` does not prove that the server did nothing, so what is sent once more, when the store gives another
+  value, is a request that only reads or asks again for the same (`initialize`, `tools/list`, an agent card, `getTask`, `cancel`), and a call that goes to an AGBoss application, which deduplicates
+  it: a message to an AGBoss agent, a tool's call to a server whose `target` names its application, signed by the mesh and made in an execution. It is the same body, so the same
+  message id and idempotency key (`messageId`, `_meta.callId`), one call in the execution's record, one charge. Every other message and tool call goes once: it fails as one that may have run, and the next call has the new credential. Nothing else is sent twice: not another status, a timeout or a dropped connection, not an answer that began, not a
   `401` that answers the JSON-RPC message itself (it names the message's `id`, alone or in a batch, whatever its content type), is an event stream, does not parse, is longer than 16 KiB or
   refuses the mesh's envelope (`mesh.*`), and nothing once the caller has left or the call has timed out. A request whose headers `getHeaders()` makes only after the call has ended is not sent at all.
-  An MCP tool's call without an idempotency key — one made outside an execution, which has no `_meta.callId`, and with no `Idempotency-Key` header — is not sent again after a `401`: it fails with
-  `McpError.Unavailable`, whose message says so, and the next call has the new credential; `initialize` and `tools/list`, which only read, are sent again. `getHeaders()` is asked again for the second request; an `Idempotency-Key` or
-  `X-Idempotency-Key` it gives stays the first one's. A server
-  that does the work and only then answers `401` gets the same key a second time: an AGBoss peer answers it from its first run, a server that ignores the key may work twice. An error answer
+  `getHeaders()` is asked again for the second request; an `Idempotency-Key` or `X-Idempotency-Key` it gives stays the first one's. When the second request cannot be made or never leaves, the
+  refusal of the first one is the answer: the call may have run. To lose no call to a foreign server at a rotation, let the store keep the old value valid for one `refreshInterval`. An error answer
   comes back without the secrets, as a model provider's does.
 - A connection that lives long: a **stdio** server is a process, and keeps the `args` and `env` it was started with, so a rotation needs a restart of the application. Over
   **HTTP** the session goes on, each request with the value of the moment; an open stream (MCP's `GET`, an A2A subscription) keeps the credential it was opened with until it ends, and is

@@ -4,6 +4,7 @@ import { declaredHeadersOf } from "../../src/cloud/live-headers.js";
 import { McpError } from "../../src/core/error-families/remote-errors.js";
 import { SecretUnavailableError } from "../../src/environments/secret-runtime.js";
 import { withAnswerWatch } from "../../src/mesh/remote-answer-watch.js";
+import { callFailureOf, MAY_HAVE_RUN } from "../../src/tools/mcp/call-failure.js";
 import { inCall, mcpFetchOf } from "../../src/tools/mcp/live-fetch.js";
 import { rotating, TestStore } from "../environments/support/rotating.js";
 
@@ -16,7 +17,10 @@ afterEach(() => {
 });
 
 /** A server whose key the store holds as `k1` at the start and as `k2` from then on; it admits `k2`. */
-async function server(dynamic: () => Promise<Record<string, string>> = () => Promise.resolve({})) {
+async function server(
+  dynamic: () => Promise<Record<string, string>> = () => Promise.resolve({}),
+  meshHeader: (() => string | undefined) | undefined = () => "signed",
+) {
   const store = new TestStore("k1");
   const { manager, secrets } = await rotating([["ref", store]]);
   store.value = "k2";
@@ -31,7 +35,7 @@ async function server(dynamic: () => Promise<Record<string, string>> = () => Pro
       return declaredHeadersOf({ "x-key": secrets[0], "X-Both": "declared" });
     },
   };
-  return { store, manager, seen, send: mcpFetchOf(live, dynamic, undefined) };
+  return { store, manager, seen, send: mcpFetchOf(live, dynamic, meshHeader) };
 }
 
 describe("#1619: an MCP request", () => {
@@ -165,30 +169,56 @@ describe("#1619: an MCP request", () => {
     await manager.close();
   });
 
-  it("a call with no idempotency key is not sent again after a 401, and says why; the next one has the new credential", async () => {
+  /** What `send` gives in a call to an AGBoss application, or to another server. */
+  const callTo = (isAGBoss: boolean, send: () => Promise<Response>): Promise<Response> =>
+    withAnswerWatch(
+      isAGBoss,
+      () => inCall(never, send),
+      (error) => error,
+    );
+
+  it.each<[string, boolean, RequestInit, (() => string | undefined) | undefined, object]>([
+    ["with no callId", true, KEYLESS, () => "signed", {}],
+    [
+      "with no callId but a key in a header",
+      true,
+      KEYLESS,
+      () => "signed",
+      { "Idempotency-Key": "k" },
+    ],
+    ["to a server that is no AGBoss application", false, KEYED, () => "signed", {}],
+    ["that the mesh does not sign", true, KEYED, () => undefined, {}],
+    ["with no mesh", true, KEYED, undefined, {}],
+  ])(
+    "a call %s is sent once after a 401; the next one has the new credential",
+    async (...given) => {
+      const [, isAGBoss, init, meshHeader, headers] = given;
+      const dynamic = () => Promise.resolve(headers as Record<string, string>);
+      const { manager, seen, send } = await server(dynamic, meshHeader);
+
+      expect((await callTo(isAGBoss, () => send(URL0, init))).status).toBe(401);
+
+      expect(seen).toHaveLength(1);
+      await vi.waitFor(async () => {
+        expect((await callTo(isAGBoss, () => send(URL0, init))).status).toBe(200);
+      });
+      await manager.close();
+    },
+  );
+
+  it("a named, signed call to an AGBoss application is sent again after a 401", async () => {
     const { manager, seen, send } = await server();
-
-    const failure = await inCall(never, () => send(URL0, KEYLESS)).catch((error: unknown) => error);
-
-    expect(failure).toBeInstanceOf(McpError.Unavailable);
-    expect((failure as Error).message).toMatch(/401.*not sent again.*no idempotency key/);
-    expect(seen).toHaveLength(1);
-    await vi.waitFor(async () => {
-      expect((await send(URL0, KEYLESS)).status).toBe(200);
-    });
+    expect((await callTo(true, () => send(URL0, KEYED))).status).toBe(200);
+    expect(seen).toHaveLength(2);
     await manager.close();
   });
 
   it.each([
-    ["a call with its callId", KEYED, {}],
-    ["a call whose key is a header", KEYLESS, { "Idempotency-Key": "key-1" }],
-    ["initialize", { method: "POST", body: `{"jsonrpc":"2.0","id":0,"method":"initialize"}` }, {}],
-    ["tools/list", { method: "POST", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` }, {}],
-    ["the open of a stream", { method: "GET" }, {}],
-  ])("%s is sent again after a 401", async (_name, init, headers) => {
-    const { manager, seen, send } = await server(() =>
-      Promise.resolve(headers as Record<string, string>),
-    );
+    ["initialize", { method: "POST", body: `{"jsonrpc":"2.0","id":0,"method":"initialize"}` }],
+    ["tools/list", { method: "POST", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` }],
+    ["the open of a stream", { method: "GET" }],
+  ])("%s is sent again after a 401, to any server", async (_name, init) => {
+    const { manager, seen, send } = await server(undefined, undefined);
     expect((await send(URL0, init)).status).toBe(200);
     expect(seen).toHaveLength(2);
     await manager.close();
@@ -257,7 +287,7 @@ describe("#1619: whether a call that was sent again may have run", () => {
   /** Whether the failure of a call that makes one request is told that nothing ran. */
   const provenOf = async (send: () => Promise<Response>): Promise<unknown> =>
     withAnswerWatch(
-      false,
+      true,
       async () => {
         await send();
         throw new Error("the SDK could not read the answer");
@@ -297,4 +327,34 @@ describe("#1619: whether a call that was sent again may have run", () => {
     expect(seen).toEqual([]);
     await manager.close();
   });
+  it.each([
+    [
+      "another call's error, which says that it did not run",
+      new McpError.Unavailable({ isNotExecuted: true }),
+    ],
+    ["a plain error", new Error("no token")],
+  ])(
+    "getHeaders() of the second request fails with %s: the call may have run",
+    async (_name, error) => {
+      let asked = 0;
+      const { manager, seen, send } = await server(() => {
+        asked += 1;
+        return asked === 1 ? Promise.resolve({}) : Promise.reject(error);
+      });
+      // as the SDK does with an answer that is none
+      const called = async () => {
+        const answer = await send(URL0, CALL);
+        throw new Error(`HTTP ${String(answer.status)}`);
+      };
+
+      const failure = await withAnswerWatch(true, called, (thrown, isNotExecuted) =>
+        callFailureOf(thrown, never, isNotExecuted),
+      ).catch((thrown: unknown) => thrown);
+
+      expect([seen.length, asked]).toEqual([1, 2]);
+      expect(failure).toMatchObject({ message: MAY_HAVE_RUN });
+      expect((failure as McpError.Unavailable).isNotExecuted).toBeUndefined();
+      await manager.close();
+    },
+  );
 });

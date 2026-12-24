@@ -26,7 +26,9 @@ export function callFailureOf(
   isNotExecuted: boolean,
 ): unknown {
   if (signal.aborted) return signal.reason;
-  if (error instanceof AGBossError) return error;
+  // another call's proof, made on the way to this one (`getHeaders()`), says nothing of this one
+  const isForeignProof = !isNotExecuted && Reflect.get(Object(error), "isNotExecuted") === true;
+  if (error instanceof AGBossError && !isForeignProof) return error;
   // no cause: the SDK's error quotes the answer, a gateway's page or an echoed token among them
   if (!isNotExecuted) return new McpError.Unavailable({ message: MAY_HAVE_RUN });
   return new McpCallRefused(error instanceof Error ? error.message : String(error), {
