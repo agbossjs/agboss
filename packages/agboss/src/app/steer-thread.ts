@@ -1,4 +1,5 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { withinChange } from "../core/made-change.js";
 import { ExecutionOperation, SteerOutcome } from "../core/observability.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { CheckedIdGenerator, IdGenerator } from "../infrastructure/clock.js";
@@ -105,6 +106,27 @@ export async function steerThread(
   });
   // the tree may have ended as the directive landed: then it is cleared and the call refused (#1529)
   await assertSteeredLive(parts.deps, state);
+  // the directive is recorded: whatever fails from here on, it stays
+  return withinChange(() =>
+    toldAndUnpaused(parts, { state, tree, thread, call, steerId, options }, recorded),
+  );
+}
+
+/** A recorded directive told to whoever listens, and the operator's pause lifted when the call asked for it. */
+async function toldAndUnpaused(
+  parts: SteerThreadParts,
+  at: {
+    readonly state: Awaited<ReturnType<typeof liveRootOf>>;
+    readonly tree: ExecutionTree;
+    readonly thread: { readonly threadId: string };
+    readonly call: CheckedSteer;
+    readonly steerId: string;
+    readonly options: SteerOptions;
+  },
+  recorded: Awaited<ReturnType<SteerThreadParts["leases"]["recordSteer"]>>,
+): Promise<SteerOutput> {
+  const { state, tree, thread, call, steerId, options } = at;
+  const seam = parts.deps.steering;
   const base = executionEventAt(state, parts.deps);
   const told = { tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId };
   const { observer } = parts.deps;
@@ -142,6 +164,8 @@ async function unpausedFor(
   await parts.unpause(thread.threadId, {
     ...(options.tenantId === undefined ? {} : { tenantId: options.tenantId }),
     ...(options.ownerId === undefined ? {} : { ownerId: options.ownerId }),
+    // the operator who steers is the one who lifts the pause: the history names them, not the thread's owner (#1626)
+    actor: options.actor,
   });
   return true;
 }

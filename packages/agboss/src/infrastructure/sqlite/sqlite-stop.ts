@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { checkedInterruptMode } from "../../app/interrupt-mode.js";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { refusedIfErased } from "./sqlite-erasure-late.js";
@@ -101,6 +102,7 @@ export function stopRequestedOn(
     readonly transition?: NewStatusTransition | undefined;
   },
 ): void {
+  checkedInterruptMode("requestStop", stop.mode);
   connection.transaction(() => {
     markedStopRequested(connection.database, tree, {
       mode: stop.mode,

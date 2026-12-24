@@ -1,4 +1,5 @@
 import { ExecutionOperation } from "../core/observability.js";
+import { withinChange } from "../core/made-change.js";
 import { checkedCallers } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
@@ -61,8 +62,10 @@ export const resumeOf =
       call,
       ExecutionOperation.Resume,
     );
-    const ownerId = await parts.ownerOf(tenantId, pause.threadId);
-    return parts.moves.resumed(answer, { ...call, ownerId });
+    return withinChange(async () => {
+      const ownerId = await parts.ownerOf(tenantId, pause.threadId);
+      return parts.moves.resumed(answer, { ...call, ownerId });
+    });
   };
 
 /**
