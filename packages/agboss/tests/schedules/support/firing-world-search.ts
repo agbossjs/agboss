@@ -222,7 +222,14 @@ export class WorldTrial {
     const every = this.#one([EVERY, minutes(1), minutes(7), minutes(10)]);
     if (every === this.#meta.every) return;
     this.#slots.retimed(every, this.world.clock.now().getTime());
+    const { passedSlotAt } = await this.world.row();
+    const before = this.#droppedByBuilds;
     await this.#deploys({ every });
+    // the slots of the cadence before wait for the next look: only those an earlier change left there already give way
+    if (passedSlotAt === undefined && this.#droppedByBuilds > before)
+      this.problems.push(
+        `build ${String(this.#build)} dropped slots at the first change of their cadence`,
+      );
   }
 
   async #changes(): Promise<void> {

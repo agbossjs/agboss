@@ -72,7 +72,9 @@ class FiledPolicy {}
   version: "1.0.0",
   runTtl: days(7),
   historyTtl: Ttl.Forever,
-  flow: [onStart(FiledStart).toAction(FiledAction).toFinish(FiledFinish)],
+  flow: [onStart(FiledStart)
+    .toAction(FiledAction)
+    .toFinish(FiledFinish)],
 })
 export class FiledWorkflow {}
 
@@ -83,7 +85,8 @@ export function filedSchedule(options: Partial<ScheduleOptions<typeof FiledStart
   @Schedule({ ...EVERY_FIVE, ...options } as ScheduleOptions<typeof FiledStart>)
   class FiledSchedule {
     buildInput({ scheduledFor }: ScheduleTick): never {
-      const bytes = new Uint8Array(MAX_INLINE_FILE_BYTES + 1).fill(1);
+      const bytes = new Uint8Array(MAX_INLINE_FILE_BYTES + 1)
+        .fill(1);
       const document = FileDto.fromBytes(bytes, { mediaType: "application/pdf" });
       return { slot: scheduledFor.toISOString(), document } as never;
     }

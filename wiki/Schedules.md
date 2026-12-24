@@ -149,6 +149,7 @@ are counted by the cadence they came under, not by the new one:
 | The deployment | The slots |
 | --- | --- |
 | changed the cadence, the time zone or the calendar | the latest one the new definition has too fires, under the new policies; the others are counted as missed |
+| changed one of them again before any instance looked | the slots the first change left behind do not fire: the warning `schedule.slot-dropped` names the first and counts the others; those that came since are treated as in the row above |
 | disabled the schedule, no longer lists it, or moved it to another tenant | none fires: the warning `schedule.slot-dropped` names the first and counts the others, and the row keeps `droppedSlotAt` |
 | changed `BufferOne` to another policy | the buffered slot does not fire, with the same warning |
 

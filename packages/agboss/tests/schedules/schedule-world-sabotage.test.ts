@@ -56,6 +56,24 @@ const SABOTAGES: readonly (readonly [string, TrialKind, RegExp, Sabotage])[] = [
     },
   ],
   [
+    "a declaration drops the open slots at the first change of their cadence",
+    "retimed",
+    /at the first change/,
+    ({ stores: { schedules } }) => {
+      const real = schedules.declare.bind(schedules);
+      schedules.declare = async (application, ...rest) => {
+        const [before] = await schedules.list(application);
+        const outcome = await real(application, ...rest);
+        const [row] = await schedules.list(application);
+        const { passedSlotAt: slotAt, passedRest } = row ?? {};
+        if (row === undefined || slotAt === undefined || before?.passedSlotAt !== undefined)
+          return outcome;
+        const { schedule, tenantId } = row;
+        return { ...outcome, dropped: [{ schedule, tenantId, slotAt, rest: passedRest }] };
+      };
+    },
+  ],
+  [
     "a slot is not reserved before its enqueue",
     "steady",
     /runs beside/,
