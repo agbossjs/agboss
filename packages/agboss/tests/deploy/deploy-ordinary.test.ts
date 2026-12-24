@@ -292,7 +292,8 @@ describe("#1617: the rules are held to the application's workloads and to no oth
     expect(units.map(({ name }) => name)).toEqual(["orders"]);
     expect(said).toEqual(UNSURE);
     // of the application's image it is ours, and its role is a mistake
-    expect(check([labelled, running(["node", "main.js", "--role", "wroker"])]).said).toEqual([
+    const mistaken = running(["node", "main.js", "--role", "wroker"]);
+    expect(check([labelled, mistaken.replace("name: orders", "name: more")]).said).toEqual([
       "error field-unreadable",
     ]);
   });
@@ -303,6 +304,12 @@ describe("#1617: the rules are held to the application's workloads and to no oth
       .replace("image: x", "image: y")
       .replace("name: orders", "name: more");
     expect(check([labelled, deployment]).said).toEqual(UNSURE);
+    // a role of ours in a script marks as one in the words of the command does
+    const said = ["sh", "-c", "exec node main.js --role worker"];
+    const scripted = running(said)
+      .replace("image: x", "image: y")
+      .replace("name: orders", "name: more");
+    expect(check([labelled, scripted]).units.map(({ role }) => role)).toEqual(["all", "worker"]);
     const cron = BACKUP.replace("command: [pg_dump]", `command: ${JSON.stringify(filled)}`);
     expect(check([labelled, cron]).said).toEqual(["unverified workload-not-checked"]);
   });

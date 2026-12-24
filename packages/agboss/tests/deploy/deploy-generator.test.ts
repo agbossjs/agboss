@@ -340,7 +340,7 @@ describe("#1617: the migration comes first", () => {
       "gcloud run jobs execute orders-app-migrate",
       "gcloud run jobs executions list",
     ],
-    [DeployTarget.Ecs, "lastStatus", "run the task again"],
+    [DeployTarget.Ecs, "lastStatus", "run the script again"],
   ])(
     "%s: the steps wait for it, then apply every workload, and say what to do when it fails",
     (target, wait, failed) => {

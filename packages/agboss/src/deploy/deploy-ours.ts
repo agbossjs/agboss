@@ -31,11 +31,18 @@ const marksOf = (document: Parsed): ReadonlyMap<string, Parsed | undefined> =>
 const commandsIn = (document: Parsed): readonly (readonly string[])[] =>
   containersIn(document).map((one) => commandOf(one, new Reading("")));
 
-const isGivenRoleIn = (document: Parsed): boolean => commandsIn(document).some(isGivenOurRole);
+/** The words of the process each container starts, a shell's script read through. */
+const processesIn = (document: Parsed): readonly (readonly string[])[] =>
+  commandsIn(document).map((words) => {
+    const run = runOf(words);
+    return run.kind === "process" ? run.words : words;
+  });
+
+const isGivenRoleIn = (document: Parsed): boolean => processesIn(document).some(isGivenOurRole);
 
 /** Whether a container may be given a role of ours: one of them, or a variable. */
 export const mayBeGivenRoleIn = (document: Parsed): boolean =>
-  commandsIn(document).some(mayBeGivenOurRole);
+  processesIn(document).some(mayBeGivenOurRole);
 
 const migratesIn = (document: Parsed): boolean =>
   commandsIn(document).some((words) => {
