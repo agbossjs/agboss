@@ -1,7 +1,7 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { secretsIn } from "../../cloud/live-headers.js";
 import { keptKeysOf, renewedOnce } from "../../cloud/renewed-request.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
+import { StepLocal } from "../../core/step-local.js";
 import { SecretUnavailableError } from "../../environments/secret-runtime.js";
 import { isRecord, parsedJson } from "../../models/calls/event-stream.js";
 import { answered, type AnsweredRequest } from "../../models/secret-refusals.js";
@@ -20,7 +20,8 @@ import { signedFetch } from "./signed-fetch.js";
 /** The mesh's header of a request; `undefined`: it is not signed. */
 type MeshHeader = (request: OutboundHttpRequest) => string | undefined;
 
-const calls = new AsyncLocalStorage<AbortSignal>();
+/** The end of the call a request belongs to: the step's own, so nothing that call starts elsewhere ends with it. */
+const calls = new StepLocal<AbortSignal>();
 
 /**
  * Runs one call of a tool: the SDK gives its requests no signal of the call, so once `call` ends — answered, timed out, given up —

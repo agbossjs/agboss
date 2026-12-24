@@ -22,8 +22,9 @@ const HELD_BACK: Readonly<Record<string, string>> = {
   TOKEN: "an example in a comment",
 };
 
+// a name with a capital first is a type (`ApplicationEnv["envOf"]`), which reads nothing
 const READS =
-  /\b(?:\w*[eE]nv)(?:\([^()]*\))?\??\.([A-Z][A-Z0-9_]+|npm_config_\w+)\b|\b(?:\w*[eE]nv)(?:\([^()]*\))?\??\.?\["(\w+)"\]/gu;
+  /\b(?![A-Z])(?:\w*[eE]nv)(?:\([^()]*\))?\??\.([A-Z][A-Z0-9_]+|npm_config_\w+)\b|\b(?![A-Z])(?:\w*[eE]nv)(?:\([^()]*\))?\??\.?\["(\w+)"\]/gu;
 
 const sources = (folder: string): string[] =>
   readdirSync(folder, { recursive: true, encoding: "utf8" })

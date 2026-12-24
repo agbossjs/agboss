@@ -274,7 +274,10 @@ describe("#1303c: the retention sweep removes idle threads by each workflow's tt
   ): RetentionSources =>
     ({
       clock: { now },
-      pauses: { setAsideStaleNoticesBefore: () => Promise.resolve([]) },
+      pauses: {
+        setAsideStaleNoticesBefore: () => Promise.resolve([]),
+        findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]),
+      },
       pauseRecordRetention: undefined,
       threadRecords: records,
       threadTtls: ttls,
