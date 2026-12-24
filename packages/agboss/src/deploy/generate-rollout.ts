@@ -20,92 +20,170 @@ export interface Rollout {
 }
 
 interface Steps {
+  /** The migration, to its end: a line that fails ends the script. */
   readonly first: string;
+  /** The workloads. */
   readonly then: string;
+  /** What to do when the migration has failed, and when the wait was cut. */
   readonly failed: string;
+  /** How the running instances are stopped, for a migration that cannot run beside them. */
+  readonly stop: string;
 }
 
-const filesOf = (rollout: Rollout, line: (file: Rollout["workloads"][number]) => string): string =>
+const linesOf = (rollout: Rollout, line: (file: Rollout["workloads"][number]) => string): string =>
   rollout.workloads.map(line).join("\n");
+
+const REGISTER = (path: string): string =>
+  `aws ecs register-task-definition --cli-input-json file://${path} \\
+  --query taskDefinition.taskDefinitionArn --output text`;
+
+/** The `$TASK` that runs the migration, or the end: a field of it, in a word. */
+const taskField = (field: string): string =>
+  `aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --query 'tasks[0].${field}' --output text`;
 
 const STEPS: Readonly<Record<DeployTarget, (rollout: Rollout) => Steps>> = {
   [DeployTarget.Kubernetes]: (rollout) => ({
     first: `kubectl apply -f migration-job.yaml
-kubectl wait --for=condition=complete --timeout=15m job/${rollout.migration}`,
+while true; do
+  STATE=$(kubectl get job/${rollout.migration} -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')
+  case "$STATE" in
+    *Complete*) break ;;
+    *Failed*) echo "the migration has failed: no workload was applied" >&2; exit 1 ;;
+  esac
+  sleep 5
+done`,
     then: [...rollout.workloads.map(({ path }) => path), ...(rollout.scalers ?? [])]
       .map((path) => `kubectl apply -f ${path}`)
       .join("\n"),
-    failed: `\`kubectl wait\` ends with an error and nothing else is applied. The Job tries its pod again by itself a few times, then stays failed, and
-applying the same file again changes nothing. Read why, repair it, delete the Job and start from the first step:
+    failed: `The Job tries its pod four times and has then \`Failed\`: the script ends at once, and the instances of the last release go on working. A migration
+that takes long has not failed. The script waits for as long as it runs, and to stop the script does not stop the Job: start the script again and it
+waits for the same Job. Look before you delete it, since that kills a migration that is running:
 
 \`\`\`sh
+kubectl describe job/${rollout.migration}
 kubectl logs job/${rollout.migration}
+\`\`\`
+
+Only when its conditions say \`Failed\`: repair what the log says, delete the Job (a Job that has failed is not started again) and run the script again:
+
+\`\`\`sh
 kubectl delete job ${rollout.migration}
 \`\`\`
 
 \`kubectl apply -f .\` on the whole folder orders nothing: do not use it for a release that migrates.`,
+    stop: `${linesOf(rollout, ({ name }) => `kubectl scale deployment/${name} --replicas=0`)}
+${linesOf(rollout, ({ name }) => `kubectl rollout status deployment/${name}`)}
+\`\`\`
+
+An autoscaler starts them again: before that, pause a KEDA \`ScaledObject\` at none, and take the annotation off after the release:
+
+\`\`\`sh
+kubectl annotate scaledobject <name> autoscaling.keda.sh/paused-replicas=0 --overwrite`,
   }),
   [DeployTarget.CloudRun]: (rollout) => ({
     first: `gcloud run jobs replace migration-job.yaml --region "$REGION"
 gcloud run jobs execute ${rollout.migration} --region "$REGION" --wait`,
-    then: filesOf(rollout, ({ path }) => `gcloud run services replace ${path} --region "$REGION"`),
-    failed: `\`gcloud run jobs execute --wait\` ends with an error and no service is replaced: the revisions of the last release go on serving. Read why, repair
-it, and execute the job again:
+    then: linesOf(rollout, ({ path }) => `gcloud run services replace ${path} --region "$REGION"`),
+    failed: `\`gcloud run jobs execute --wait\` ends with an error, the script with it, and no service is replaced: the revisions of the last release go on
+serving. It ends with an error too when the wait itself was cut, and then the execution goes on. Look before you start another:
 
 \`\`\`sh
 gcloud run jobs executions list --job ${rollout.migration} --region "$REGION"
-\`\`\``,
+\`\`\`
+
+One that still runs: wait for it. One that has failed: read its log, repair it, and run the script again.`,
+    stop: linesOf(
+      rollout,
+      ({ name }) => `gcloud run services update ${name} --region "$REGION" --scaling=0`,
+    ),
   }),
   [DeployTarget.Ecs]: (rollout) => ({
-    first: `aws ecs register-task-definition --cli-input-json file://migration-task-definition.json
-TASK=$(aws ecs run-task --cluster "$CLUSTER" --task-definition ${rollout.migration} --launch-type FARGATE \\
-  --network-configuration "$NETWORK" --query 'tasks[0].taskArn' --output text)
-aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK"
-# a stopped task is not a migrated database: this must print 0
-aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --query 'tasks[0].containers[0].exitCode'`,
-    then: filesOf(
+    first: `if [ -z "\${TASK:-}" ]; then
+  DEFINITION=$(${REGISTER("migration-task-definition.json")})
+  TASK=$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$DEFINITION" --launch-type FARGATE \\
+    --network-configuration "$NETWORK" --query 'tasks[0].taskArn' --output text)
+fi
+case "$TASK" in
+  "" | None) echo "the migration did not start: no service was updated" >&2; exit 1 ;;
+esac
+echo "the migration is the task $TASK"
+while true; do
+  STATUS=$(${taskField("lastStatus")})
+  case "$STATUS" in
+    STOPPED) break ;;
+    "" | None) echo "the task $TASK is not known any more: no service was updated" >&2; exit 1 ;;
+  esac
+  sleep 6
+done
+CODE=$(${taskField("containers[0].exitCode")})
+if [ "$CODE" != 0 ]; then
+  echo "the migration has failed (exit code $CODE): no service was updated" >&2
+  exit 1
+fi`,
+    then: linesOf(
       rollout,
-      ({ name, path }) => `aws ecs register-task-definition --cli-input-json file://${path}
-aws ecs update-service --cluster "$CLUSTER" --service ${name} --task-definition ${name}`,
+      ({ name, path }) => `DEFINITION=$(${REGISTER(path)})
+aws ecs update-service --cluster "$CLUSTER" --service ${name} --task-definition "$DEFINITION"`,
     ),
-    failed: `The exit code is not 0 (or there is none: the task did not start, and \`stoppedReason\` of \`describe-tasks\` says why). Do not update a
-service: the tasks of the last release go on serving. Read the task's log, repair it, and run the task again.`,
+    failed: `The script ends, no service is updated, and the tasks of the last release go on serving. With the exit code \`None\` the container never ran:
+\`stoppedReason\` says why.
+
+\`\`\`sh
+aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --query 'tasks[0].[lastStatus,stoppedReason]'
+\`\`\`
+
+A migration that takes long has not failed: the script waits for as long as it runs. When the script was cut, the task goes on: wait for that one,
+do not start a second. \`TASK=<its ARN>\`, exported before the script, makes it do so. One that has failed: read its log, repair it, \`unset TASK\` and
+run the task again.`,
+    stop: `${linesOf(rollout, ({ name }) => `aws ecs update-service --cluster "$CLUSTER" --service ${name} --desired-count 0`)}
+aws ecs wait services-stable --cluster "$CLUSTER" --services ${rollout.workloads.map(({ name }) => name).join(" ")}`,
   }),
 };
 
 /** How the generated files are released: the order that keeps an instance from working on a database that is not migrated. */
 export function writeRollout(rollout: Rollout): GeneratedFile {
-  const { first, then, failed } = STEPS[rollout.target](rollout);
+  const { first, then, failed, stop } = STEPS[rollout.target](rollout);
   return {
     path: ROLLOUT_FILE,
     content: `# Releasing these manifests
 
-Written by \`agboss deploy generate\`. The platform does not order the files: the order is in these steps.
-
-## 1. The migration, to its end
+Written by \`agboss deploy generate\`. The platform does not order the files: the order is in this script. Run it whole, in \`sh\`: it stops at the
+first command that fails, so that no workload is applied over a migration that has not succeeded.
 
 \`\`\`sh
+(
+set -eu
+
+# 1. the migration, to its end
 ${first}
-\`\`\`
 
-It runs \`agboss db migrate --online-only\`, while the instances of the last release go on working. The image needs \`agboss\` (of \`@agboss/cli\`) on its
-\`PATH\`, and the migration the settings of the database that the workloads have.
-
-## 2. The workloads, when it has succeeded
-
-\`\`\`sh
+# 2. the workloads, now that it has succeeded
 ${then}
+)
 \`\`\`
 
-An instance that starts too early does no work: a store of \`@agboss/postgres\` or \`@agboss/mongodb\` checks its schema as the application is built and
-refuses to start on one its build needs migrated, unless it is set to migrate on start.
+The migration runs \`agboss db migrate --online-only\`, while the instances of the last release go on working. The image needs \`agboss\` (of
+\`@agboss/cli\`) on its \`PATH\`, and the migration the settings of the database that the workloads have.
+
+An instance that starts too early does no work: a store of \`@agboss/postgres\`, \`@agboss/mysql\` or \`@agboss/mongodb\` checks its schema as the
+application is built and refuses to start on one its build needs migrated, unless it is set to migrate on start.
 
 ## When the migration fails
 
 ${failed}
 
-It is safe to run again: what was applied is not applied twice. When it says that a migration cannot run beside the old instances
-(\`db.stop-required\`), stop them first and run \`agboss db migrate\` without \`--online-only\`.
+It is safe to run again: what was applied is not applied twice.
+
+## When it cannot run beside the old instances
+
+It then says \`db.stop-required\`. Stop them first:
+
+\`\`\`sh
+${stop}
+\`\`\`
+
+Then take \`--online-only\` out of the command of the migration's manifest and run the script again. An instance that was killed, and did not stop by itself, holds
+its leases for up to 60 s: until they have ended the migration refuses again, so wait a minute and repeat it.
 `,
   };
 }

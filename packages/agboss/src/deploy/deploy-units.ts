@@ -1,6 +1,12 @@
 import { DeployTarget, type DeployUnit, type DeployRole } from "./deploy-model.js";
 import { runOf, type CommandRun } from "./deploy-command.js";
-import { appContainerOf, commandOf, preStopSecondsOf, probeOf } from "./deploy-containers.js";
+import {
+  appContainerOf,
+  commandOf,
+  repositoryOf,
+  preStopSecondsOf,
+  probeOf,
+} from "./deploy-containers.js";
 import { at, textAt, type Reading } from "./deploy-read.js";
 import { isMigrationJob, roleOf } from "./deploy-role.js";
 import { storageOf } from "./deploy-storage.js";
@@ -29,10 +35,16 @@ export function processOf(
 }
 
 /** The one-shot migration of a rollout, as a unit: one pod with one pool, no probe and no drain. */
-export const migrationUnit = (file: string, target: DeployTarget, name: string): DeployUnit => ({
+export const migrationUnit = (
+  file: string,
+  target: DeployTarget,
+  name: string,
+  container: Parsed | undefined,
+): DeployUnit => ({
   file,
   target,
   name,
+  image: repositoryOf(container),
   kind: "Job",
   role: "migrate" satisfies DeployRole,
   minReplicas: 1,
@@ -65,7 +77,7 @@ function replicasOf(document: Parsed, name: string, reading: Reading) {
     maxReplicas: Math.max(most ?? replicas, replicas),
     replicasUnknown: isSaid
       ? undefined
-      : `${name} says no replicas and no autoscaler in the manifests names it: Kubernetes starts one, and keeps the count it finds`,
+      : `${name} says no replicas and no autoscaler in the manifests names it: Kubernetes starts one, and keeps the count it finds. Give it spec.replicas`,
   };
 }
 
@@ -90,11 +102,10 @@ export const kubernetesUnit: UnitReader = (document, reading) => {
   const name = nameOf(document);
   const kind = textAt(document, "kind") ?? "";
   if (kind === "Job" && isOfApi(document, "batch/")) {
-    const processes = reading
-      .list(document, ...POD, "containers")
-      .map((one) => processOf(one, reading));
+    const containers = reading.list(document, ...POD, "containers");
+    const processes = containers.map((one) => processOf(one, reading));
     return isMigrationJob(labelOf(document, reading), processes)
-      ? migrationUnit(reading.file, DeployTarget.Kubernetes, name)
+      ? migrationUnit(reading.file, DeployTarget.Kubernetes, name, containers[0])
       : undefined;
   }
   if (!SERVING_KINDS.includes(kind)) return undefined;
@@ -111,6 +122,7 @@ export const kubernetesUnit: UnitReader = (document, reading) => {
     target: DeployTarget.Kubernetes,
     name,
     kind,
+    image: repositoryOf(container),
     role: roleOf(name, { label: labelOf(document, reading), run }, reading),
     ...replicasOf(document, name, reading),
     surge: surgeOf(document, reading),

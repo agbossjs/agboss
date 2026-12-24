@@ -51,6 +51,8 @@ export const ROLLOUT_FILE = "ROLLOUT.md";
 export const ROLE_LABEL = "agboss.dev/role";
 /** The role on Cloud Run, whose label keys are Google's: lower case letters, digits, `_` and `-` alone. */
 export const CLOUD_RUN_ROLE_LABEL = "agboss-role";
+/** The role label of what is no instance of the application: `deploy check` leaves it out. */
+export const LEFT_OUT = "none";
 export const MIN_REPLICAS_LABEL = "agboss.dev/min-replicas";
 export const MAX_REPLICAS_LABEL = "agboss.dev/max-replicas";
 

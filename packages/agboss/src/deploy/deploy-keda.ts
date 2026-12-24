@@ -1,6 +1,7 @@
 import { ExecutionRole } from "../app/execution-role.js";
 import {
   DeploySeverity,
+  DeployTarget,
   type DeployFacts,
   type DeployProblem,
   type DeployUnit,
@@ -18,16 +19,8 @@ const THRESHOLD_FIELDS: ReadonlyMap<string, string> = new Map([
   ["mongodb", "queryValue"],
 ]);
 
-/** The scalers that ask a database itself: they see the work while no instance is alive to export a metric. */
-const DATABASE_SCALERS = ["postgresql", "mysql", "mongodb"];
-
-/** The scaler that reads the store of a backend; a backend not listed (a driver of one's own) takes any of them. */
-const SCALERS_OF: ReadonlyMap<string, readonly string[]> = new Map([
-  ["postgres", ["postgresql"]],
-  ["mysql", ["mysql"]],
-  ["mongodb", ["mongodb"]],
-  ["sqlite", []],
-]);
+/** The scalers that measure the instances themselves, or the clock: work left in the store changes none of them. */
+const BLIND_SCALERS = new Set(["cpu", "memory", "cron"]);
 
 /** The threshold a trigger's metadata spells: texts alone, as KEDA takes them, a fraction allowed. */
 function thresholdOf(trigger: Parsed, field: string, reading: Reading): number | undefined {
@@ -77,29 +70,40 @@ export const triggersOf = (document: Parsed, reading: Reading): readonly ScaleTr
     return [{ type, threshold, isCompared, asks: questionOf(trigger, type, reading) }];
   });
 
-const readsStore = ({ type }: ScaleTrigger, { backend }: DeployFacts): boolean =>
-  (SCALERS_OF.get(backend ?? "") ?? DATABASE_SCALERS).includes(type);
+const MISSING = "deploy.scale-to-zero-missing-store-trigger";
+
+/** Why nothing wakes a workload that may be at zero; `undefined` when a trigger may. */
+function sleepsBecause(unit: DeployUnit, { backend }: DeployFacts): string | undefined {
+  if (unit.target !== DeployTarget.Kubernetes)
+    return "nothing on this platform starts an instance for work that is left in the store: keep at least one";
+  if (unit.isPausedAtZero === true)
+    return "its ScaledObject is paused there (autoscaling.keda.sh/paused-replicas): no trigger wakes it until the annotation is gone";
+  if ((unit.triggers ?? []).some(({ type }) => !BLIND_SCALERS.has(type))) return undefined;
+  return `no KEDA trigger can see the work left in the application's store${backend === undefined ? "" : ` (${backend})`}: cpu, memory and cron do not`;
+}
 
 /** #786: at zero nobody reads the store but the autoscaler, so work left in it would wait for ever. */
 function wakeProblem(unit: DeployUnit, facts: DeployFacts): readonly DeployProblem[] {
   if (unit.minReplicas !== 0) return [];
   const { file, name } = unit;
-  if ((unit.triggers ?? []).some((trigger) => asksWakeQuery(trigger, facts))) return [];
-  if ((unit.triggers ?? []).some((trigger) => readsStore(trigger, facts)))
+  const why = sleepsBecause(unit, facts);
+  if (why !== undefined)
     return [
       {
-        code: "deploy.wake-query-not-verified",
-        severity: DeploySeverity.Unverified,
+        code: MISSING,
+        severity: DeploySeverity.Error,
         file,
-        message: `${name} may scale to zero and a KEDA trigger asks the application's store: whether its query counts all the work that waits (queued and handed-over executions, due schedules, due pauses) is not checked. agboss deploy generate --keda writes the one that does`,
+        message: `${name} may be at zero, and ${why}. With no instance alive nobody takes a queued or handed-over execution, a due schedule or a due pause`,
       },
     ];
+  if ((unit.triggers ?? []).some((trigger) => asksWakeQuery(trigger, facts))) return [];
+  const types = [...new Set((unit.triggers ?? []).map(({ type }) => type))].join(", ");
   return [
     {
-      code: "deploy.scale-to-zero-missing-store-trigger",
-      severity: DeploySeverity.Error,
+      code: "deploy.wake-query-not-verified",
+      severity: DeploySeverity.Unverified,
       file,
-      message: `${name} may scale to zero and no KEDA trigger reads the application's store${facts.backend === undefined ? "" : ` (${facts.backend})`}: with no instance alive nothing sees a queued or handed-over execution, a due schedule or a due pause, and a metric the instances export is not there`,
+      message: `${name} may be at zero, and whether its triggers (${types}) see all the work that waits with no instance alive (queued and handed-over executions, due schedules, due pauses) is not checked. agboss deploy generate --keda writes the one that does; a minimum of 1 settles it too`,
     },
   ];
 }

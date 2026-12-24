@@ -187,8 +187,8 @@ describe("#1617: values by their type", () => {
 
   it("a key with nothing after it is one not given, as the platform reads it; zero is zero", () => {
     expect(check(workload({ spec: "  replicas:\n" }))).toMatchObject({
-      units: [{ minReplicas: 1 }],
-      codes: ["deploy.replicas-not-verified"],
+      units: [{ minReplicas: 1, replicasUnknown: expect.stringContaining("says no replicas") }],
+      codes: [],
     });
     expect(check(workload({ spec: "  replicas: 0\n" })).units[0]?.minReplicas).toBe(0);
   });
@@ -355,7 +355,7 @@ describe("#1617: every workload and container", () => {
       `${workload()}---\nkind: ${kind}\nmetadata: { name: other }\nspec: ${spec}\n`,
     );
     expect(severities(problems)).toEqual(["unverified deploy.workload-not-checked"]);
-    expect(problems[0]?.message).toBe(`${kind} other runs containers and is not checked`);
+    expect(problems[0]?.message).toContain(`${kind} other runs containers that may be`);
   });
 
   it("a kind that runs nothing is silent, and a document with no kind is said", () => {

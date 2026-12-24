@@ -19,7 +19,12 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { delivered, manifestsAt } from "./cli/deploy-files.js";
-import { countOption, deployRequestOf, drainTimeoutOption } from "./cli/deploy-options.js";
+import {
+  countOption,
+  deployRequestOf,
+  drainTimeoutOption,
+  workloadsOption,
+} from "./cli/deploy-options.js";
 import { CliError, usageError } from "./cli/errors.js";
 
 /**
@@ -67,11 +72,11 @@ const verdictOf = (problems: readonly DeployProblem[]): "agrees" | "unverified" 
   return problems.some(isUnverified) ? "unverified" : "agrees";
 };
 
-/** Prints what keeps the manifests from a pass, a line for each. */
+/** Prints what keeps the manifests from a pass, a line for each, with its file when that is not established. */
 function sayProblems(context: CommandContext, problems: readonly DeployProblem[]): void {
   for (const problem of problems.filter(isError)) context.say(lineOf(problem));
   for (const problem of problems.filter(isUnverified))
-    context.say(`not verified: ${lineOf(problem)}`);
+    context.say(`not verified: ${problem.file}: ${lineOf(problem)}`);
 }
 
 /** `--max-db-connections`: the budget is checked when it is given. */
@@ -140,18 +145,28 @@ const folderProblem =
     message: `${join(given, folder)} is a folder of its own, whose manifests are not read: check it by its path`,
   });
 
+/** What became of the connection budget: with no limit given a pass does not say that the pools fit. */
+function budgetStateOf(
+  { backend }: DeployFacts,
+  limit: number | undefined,
+): "checked" | "not-checked" | "not-needed" {
+  if (backend === undefined || backend === "sqlite") return "not-needed";
+  return limit === undefined ? "not-checked" : "checked";
+}
+
 /** The verdict on the manifests at `given`, printed: what `agboss deploy check` and `agboss check --deployment` answer. */
 export async function deploymentVerdict(
   context: CommandContext,
   given: string,
 ): Promise<CommandOutcome> {
   const facts = await factsOfApplication(context);
+  const options = budgetOf(context);
   const { files, folders } = manifestsAt(context, given);
-  const read = readDeployment(files);
+  const read = readDeployment(files, { workloads: workloadsOption(context) });
   const problems = [
     ...read.problems,
     ...folders.map(folderProblem(given)),
-    ...checkDeployment(read.units, facts, budgetOf(context)),
+    ...checkDeployment(read.units, facts, options),
   ];
   const failure = failureOf(problems);
   const warnings = problems.filter(isWarning).map(lineOf);
@@ -160,16 +175,20 @@ export async function deploymentVerdict(
   const result = {
     path: given,
     verdict: verdictOf(problems),
+    connectionBudget: budgetStateOf(facts, options.maxDbConnections),
     workloads: read.units.map(({ name, role }) => ({ name, role })),
     problems,
     drainTimeout,
   };
   if (failure !== undefined) return { result, warnings, failure };
-  context.say(
-    warnings.length === 0
-      ? `the manifests in ${given} agree with the application`
-      : `the manifests in ${given} agree with the application; ${String(warnings.length)} warning(s)`,
-  );
+  const said = [
+    `the manifests in ${given} agree with the application`,
+    ...(warnings.length === 0 ? [] : [`${String(warnings.length)} warning(s)`]),
+    ...(result.connectionBudget === "not-checked"
+      ? ["the connection budget was not checked: give --max-db-connections"]
+      : []),
+  ];
+  context.say(said.join("; "));
   return { result, warnings };
 }
 

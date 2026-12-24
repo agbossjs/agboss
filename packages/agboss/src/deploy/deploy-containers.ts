@@ -26,7 +26,7 @@ export const commandOf = (container: Parsed | undefined, reading: Reading): read
 ];
 
 /** The repository of an image: its name with no tag and no digest. */
-const repositoryOf = (container: Parsed): string | undefined =>
+export const repositoryOf = (container: Parsed | undefined): string | undefined =>
   textAt(container, "image")
     ?.replace(/@.*$/, "")
     .replace(/:[^/:]*$/, "");
@@ -49,7 +49,7 @@ function noteOthers(
     reading.note(
       isInstance ? "deploy.workload-not-checked" : "deploy.container-not-checked",
       isInstance ? DeploySeverity.Unverified : DeploySeverity.Warning,
-      `${workload}: ${nameOf(app)} is checked as the application, ${nameOf(one)} not${isInstance ? ", which may be an instance of it too" : ""}`,
+      `${workload}: ${nameOf(app)} is checked as the application, ${nameOf(one)} not${isInstance ? ", which may be an instance of it too: run it in a workload of its own" : ""}`,
     );
   }
 }
@@ -105,7 +105,7 @@ export function preStopSecondsOf(workload: string, container: Parsed, reading: R
   reading.note(
     "deploy.pre-stop-not-timed",
     DeploySeverity.Unverified,
-    `${workload} has a preStop hook that is not one sleep: its time is not counted in the grace period it needs`,
+    `${workload} has a preStop hook that is not one sleep: its time is not counted in the grace period it needs. Use lifecycle.preStop.sleep`,
   );
   return 0;
 }

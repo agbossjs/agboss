@@ -1,7 +1,7 @@
 import { DeploySeverity, DeployTarget, type DeployProbe } from "./deploy-model.js";
-import { appContainerOf, probeOf } from "./deploy-containers.js";
+import { appContainerOf, probeOf, repositoryOf } from "./deploy-containers.js";
 import { at, textAt, type Reading } from "./deploy-read.js";
-import { isMigrationJob, roleOf } from "./deploy-role.js";
+import { isMigrationJob, isMigrationTask, roleOf } from "./deploy-role.js";
 import { isOfApi, migrationUnit, nameOf, processOf, type UnitReader } from "./deploy-units.js";
 import {
   CLOUD_RUN_ROLE_LABEL,
@@ -21,9 +21,13 @@ const cloudRunLabelOf = (document: Parsed, reading: Reading): string | undefined
 /** The most instances a revision has when nothing says it. */
 const CLOUD_RUN_MOST = 100;
 
+/** The most instances of a service and of its revision: the lower of the two limits applies. */
+const lowerOf = (ofService = Infinity, ofRevision = CLOUD_RUN_MOST): number =>
+  Math.min(ofService, ofRevision);
+
 /**
  * The instances of a Cloud Run resource: the count of a manual scaling (the only one a `WorkerPool` has in its manifest), else what
- * its autoscaler keeps between — of a minimum of the service and one of the revision, the higher one counts.
+ * its autoscaler keeps between — of a minimum of the service and one of the revision the higher one counts, of two maximums the lower.
  */
 function instancesOf(document: Parsed, name: string, reading: Reading) {
   const own = (note: string) => reading.spelledCount(document, "metadata", "annotations", note);
@@ -36,7 +40,10 @@ function instancesOf(document: Parsed, name: string, reading: Reading) {
     own("run.googleapis.com/minScale") ?? 0,
     ofRevision("autoscaling.knative.dev/minScale") ?? 0,
   );
-  const max = ofRevision("autoscaling.knative.dev/maxScale") ?? CLOUD_RUN_MOST;
+  const max = lowerOf(
+    own("run.googleapis.com/maxScale"),
+    ofRevision("autoscaling.knative.dev/maxScale"),
+  );
   const isUnsaid = mode === "manual" || textAt(document, "kind") === "WorkerPool";
   return {
     minReplicas: isUnsaid ? undefined : min,
@@ -53,11 +60,10 @@ export const cloudRunUnit: UnitReader = (document, reading) => {
   const kind = textAt(document, "kind") ?? "";
   const name = nameOf(document);
   if (kind === "Job") {
-    const processes = reading
-      .list(document, ...POD, "template", "spec", "containers")
-      .map((one) => processOf(one, reading));
+    const containers = reading.list(document, ...POD, "template", "spec", "containers");
+    const processes = containers.map((one) => processOf(one, reading));
     return isMigrationJob(cloudRunLabelOf(document, reading), processes)
-      ? migrationUnit(reading.file, DeployTarget.CloudRun, name)
+      ? migrationUnit(reading.file, DeployTarget.CloudRun, name, containers[0])
       : undefined;
   }
   if (!["Service", "WorkerPool"].includes(kind)) return undefined;
@@ -69,6 +75,7 @@ export const cloudRunUnit: UnitReader = (document, reading) => {
     target: DeployTarget.CloudRun,
     name,
     kind,
+    image: repositoryOf(container),
     role: roleOf(
       name,
       { label: cloudRunLabelOf(document, reading), run: processOf(container, reading).run },
@@ -132,8 +139,9 @@ export const ecsUnit: UnitReader = (document, reading) => {
   );
   const tagged = { tag: Object.fromEntries(tags) as Parsed };
   const label = reading.text(tagged, "tag", ROLE_LABEL);
-  const { run } = processOf(container, reading);
-  if (run.kind === "migration") return migrationUnit(reading.file, DeployTarget.Ecs, name);
+  const { words, run } = processOf(container, reading);
+  if (isMigrationTask(label, words, run))
+    return migrationUnit(reading.file, DeployTarget.Ecs, name, container);
   const min = reading.spelledCount(tagged, "tag", MIN_REPLICAS_LABEL);
   const most = reading.spelledCount(tagged, "tag", MAX_REPLICAS_LABEL);
   const fargate = reading.words(document, "requiresCompatibilities").includes("FARGATE");
@@ -142,6 +150,7 @@ export const ecsUnit: UnitReader = (document, reading) => {
     target: DeployTarget.Ecs,
     name,
     kind: "TaskDefinition",
+    image: repositoryOf(container),
     role: roleOf(name, { label, run }, reading),
     minReplicas: min ?? 1,
     maxReplicas: Math.max(most ?? 1, min ?? 1),

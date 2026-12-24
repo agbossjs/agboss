@@ -12,6 +12,7 @@ import {
   type DeployUnit,
 } from "./deploy-model.js";
 import { kedaProblems } from "./deploy-keda.js";
+import { isServingUnit } from "./deploy-ours.js";
 import { probeProblems } from "./deploy-probe-rules.js";
 import { sqliteProblems } from "./deploy-sqlite-rules.js";
 import { cloudRunProblemOf, isOverCloudRun, stopPartsOf } from "./deploy-stop.js";
@@ -31,7 +32,13 @@ const isBackground = (unit: DeployUnit): boolean =>
   unit.role === ExecutionRole.All || unit.role === ExecutionRole.Worker;
 
 /** A workload that serves until it is stopped: every one but the migration. */
-export const isServing = (unit: DeployUnit): boolean => unit.role !== "migrate";
+export const isServing = isServingUnit;
+
+/** Whether a rule counts connections: a database many instances share, and its limit given. */
+const hasBudget = (facts: DeployFacts, options: DeployCheckOptions): boolean =>
+  options.maxDbConnections !== undefined &&
+  facts.backend !== undefined &&
+  facts.backend !== "sqlite";
 
 const windowOf = (probe: DeployProbe): number => probe.periodSeconds * probe.failureThreshold;
 
@@ -133,7 +140,7 @@ export function connectionProblems(
   options: DeployCheckOptions,
 ): DeployProblem[] {
   const limit = options.maxDbConnections;
-  if (limit === undefined || facts.backend === undefined || facts.backend === "sqlite") return [];
+  if (limit === undefined || !hasBudget(facts, options)) return [];
   const serving = units.filter(isServing);
   const beside = Math.max(units.length - serving.length, sumOf(serving, surgeOf));
   const total = (sumOf(serving, mostOf) + beside) * facts.poolSize;
@@ -148,6 +155,27 @@ export function connectionProblems(
   ];
 }
 
+/** Replicas that no manifest says, when a rule counts them: the connections of a shared database, the one instance of SQLite. */
+const replicaProblems = (
+  units: readonly DeployUnit[],
+  facts: DeployFacts,
+  options: DeployCheckOptions,
+): DeployProblem[] =>
+  hasBudget(facts, options) || facts.backend === "sqlite"
+    ? units.flatMap(({ file, replicasUnknown }) =>
+        replicasUnknown === undefined
+          ? []
+          : [
+              {
+                code: "deploy.replicas-not-verified",
+                severity: DeploySeverity.Unverified,
+                file,
+                message: replicasUnknown,
+              },
+            ],
+      )
+    : [];
+
 /** Every rule over the workloads of a deployment (#1617). */
 export function checkDeployment(
   units: readonly DeployUnit[],
@@ -155,6 +183,7 @@ export function checkDeployment(
   options: DeployCheckOptions = {},
 ): DeployProblem[] {
   return [
+    ...replicaProblems(units, facts, options),
     ...unitProblems(units, facts),
     ...kedaProblems(units, facts),
     ...sqliteProblems(units.filter(isServing), facts),
