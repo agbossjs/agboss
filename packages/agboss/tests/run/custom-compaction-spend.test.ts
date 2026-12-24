@@ -9,7 +9,7 @@ import type { CompactionInput } from "../../src/memory/memory.decorator.js";
 import { CUSTOM_COMPACTION } from "../../src/memory/memory.decorator.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import type { CompactionRun } from "../../src/run/compaction.js";
-import { PiiKind } from "../../src/index.js";
+import { PiiKind, type PiiRule } from "../../src/index.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
 import { compactWithHandler } from "../../src/run/custom-compaction.js";
@@ -35,6 +35,8 @@ const turn = (id: string): Turn =>
 /** Policies whose every search costs a record named after the text it read. */
 const costing = (searches: string[]) => ({
   isEmpty: false,
+  maskCacheKeyOf: (text: string) => text,
+  previousMaskCacheKeyOf: () => undefined,
   findInKey: (key: string) => {
     searches.push(`key ${key}`);
     return Promise.resolve({ findings: [], usage: [record(0.125, `detect-key:${key}`)] });
@@ -107,34 +109,59 @@ describe("#1366: the usage of a custom compaction's masking", () => {
   });
 });
 
-describe("spec answer r2: a key of a turn's value", () => {
-  it("that holds a value of a policy refuses the compaction before compact() is called, and names the policy only", async () => {
-    const compact = vi.fn();
+describe("spec answer r3: a key of a turn's value that holds a value", () => {
+  const keyed = {
+    ...turn("a"),
+    task: `start begin: ${JSON.stringify({ by: { "alice@example.com": 1 } })}`,
+  };
+
+  function compacting(rule: PiiRule) {
+    const compact = vi.fn((input: CompactionInput) => [JSON.stringify(input.turnsToCompact)]);
+    const addSummary = vi.fn((_summary: unknown) => Promise.resolve());
     const policy = runtimePolicyOf({
-      meta: { name: "contact-pii-policy", rules: [PiiKind.Email.mask()], deps: [] },
+      meta: { name: "contact-pii-policy", rules: [rule], deps: [] },
       instance: {},
       key: "k",
     });
     const deps = {
       pii: { workflowPolicies: new PiiPolicySet([policy], "k") },
       graph: { dtos: new Map() },
-      turns: { latestSummaries: () => Promise.resolve([]) },
+      turns: {
+        latestSummaries: () => Promise.resolve([]),
+        addSummary,
+        turnNumber: () => Promise.resolve(1),
+      },
       config: { name: "bundle" },
       container: { get: () => ({ compact }) },
     };
-    const keyed = {
-      ...turn("a"),
-      task: `start begin: ${JSON.stringify({ by: { "alice@example.com": 1 } })}`,
-    };
     const compaction = { name: "graph", strategy: CUSTOM_COMPACTION, type: Object };
+    const done = () =>
+      compactWithHandler(deps as never, compaction as never, run().base, [keyed as Turn]);
+    return { compact, addSummary, done };
+  }
 
-    const failure: unknown = await compactWithHandler(
-      deps as never,
-      compaction as never,
-      run().base,
-      [keyed],
-    ).catch((error: unknown) => error);
+  it("is given to compact() as its surrogate, the same each time, the stored turn as it was", async () => {
+    const seen: unknown[] = [];
+    for (const _time of [1, 2]) {
+      const { compact, done } = compacting(PiiKind.Email.mask());
+      await done();
+      seen.push(compact.mock.calls[0]?.[0].turnsToCompact[0]?.input);
+    }
+    expect(JSON.stringify(seen[0])).toMatch(/^\{"by":\{"<email>#[0-9a-f]{8}":1\}\}$/);
+    expect(seen[1]).toEqual(seen[0]);
+    expect(keyed.task).toContain("alice@example.com");
+  });
 
+  it("is told back in the summary kept when the rule tokenizes, as a value is", async () => {
+    const { compact, addSummary, done } = compacting(PiiKind.Email.tokenize());
+    await done();
+    expect(JSON.stringify(compact.mock.calls)).not.toContain("alice");
+    expect(JSON.stringify(addSummary.mock.calls)).toContain("alice@example.com");
+  });
+
+  it("refuses the compaction under a block rule before compact() is called, and names the policy only", async () => {
+    const { compact, done } = compacting(PiiKind.Email.block());
+    const failure: unknown = await done().catch((error: unknown) => error);
     expect(failure).toMatchObject({
       refusal: expect.stringContaining("contact-pii-policy") as unknown,
     });

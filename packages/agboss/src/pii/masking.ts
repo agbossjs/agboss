@@ -17,7 +17,7 @@ export interface PiiFinding extends PiiMatch {
   readonly key: string;
   /** The key `key` rotates from (`previousSecret`): a token a thread holds under it is kept. */
   readonly previousKey?: string | undefined;
-  /** Found in the name of an object's field, which is never masked: it refuses the call, whatever the action (`searchedKeys`). */
+  /** Found in the name of an object's field: its refusal names the rule, never the key (`keyRefusalOf`). */
   readonly isInKey?: true;
   /** The more specific detector wins a tie (lower first). */
   readonly rank: number;

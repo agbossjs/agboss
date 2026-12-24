@@ -2,14 +2,14 @@ import { fieldsOf } from "../dto/metadata.js";
 import { isDtoOrPlainObject } from "../dto/plain.js";
 import type { DtoClass } from "../dto/types.js";
 import type { UsageRecord } from "../finops/usage.js";
-import { PiiActionKind } from "./actions.js";
 import { isFrameworkField } from "./framework-fields.js";
 import type { PiiFinding } from "./masking.js";
 import type { PiiPolicySet } from "./policy-set.js";
+import { revealedText, type PiiTokenMap } from "./tokens.js";
 
 /**
- * The keys of the objects a model reads (#1707, spec answer r2). A key is never masked: a masked one could merge with another and lose
- * a value, or no longer name the field it stands for — so one a policy finds a value in refuses the call. The names a schema
+ * The keys of the objects a model reads (#1707, spec answers r2 and r3). In a new call, one a policy finds a value in refuses the call; in
+ * the history and in a final answer it has a surrogate (`KeySurrogates`). The names a schema
  * declares are the project's code, sent to the model in that schema already: nobody searches them.
  */
 
@@ -34,22 +34,18 @@ export interface KeySearch {
   readonly usage: readonly UsageRecord[];
 }
 
-/** Whether a finding is a block rule's: the one kind that refuses what no model reads. */
-export const isBlocking = ({ action }: PiiFinding): boolean => action.kind === PiiActionKind.Block;
-
-/** The keys of `value` through every policy, one after the other, until one holds a value (`refuses` a finding: every one by default). */
+/** The keys of a new call's `value` through every policy, one after the other, until one holds a value; a token in a key (`known`) is read as its value. */
 export async function searchedKeys(
   set: PiiPolicySet,
   value: unknown,
   declared: ReadonlySet<string>,
-  refuses: (finding: PiiFinding) => boolean = () => true,
+  known: PiiTokenMap = {},
 ): Promise<KeySearch> {
   const usage: UsageRecord[] = [];
   if (set.isEmpty) return { findings: [], usage };
   for (const key of freeKeysOf(value, declared)) {
-    const search = await set.findInKey(key);
-    usage.push(...search.usage);
-    const findings = search.findings.filter(refuses);
+    const { findings, usage: cost } = await set.findInKey(revealedText(key, known).text);
+    usage.push(...cost);
     if (findings.length > 0) return { findings, usage };
   }
   return { findings: [], usage };

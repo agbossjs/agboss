@@ -4,8 +4,8 @@ import type { UsageRecord } from "../finops/usage.js";
 import type { PiiFinding } from "./masking.js";
 import type { PiiPolicySet } from "./policy-set.js";
 import { DetectionMode } from "./runtime-policy.js";
-import { maskedMessageOf, objectsOf } from "./message-mask.js";
-import { freeKeysOf } from "./object-keys.js";
+import { KeySurrogates } from "./key-surrogates.js";
+import { maskedMessageOf, messageWithKeys } from "./message-mask.js";
 import { asRecord, mappedStrings } from "./strings.js";
 import { revealedText, type PiiTokenMap } from "./tokens.js";
 
@@ -46,20 +46,7 @@ class MaskingPass {
     private readonly set: PiiPolicySet,
     private readonly known: PiiTokenMap,
     private readonly cache: PiiMaskCache,
-    private readonly declared: ReadonlySet<string>,
   ) {}
-
-  /** Refuses the request for a key of `value` that holds a value; a clean one is remembered as a masked text is, so it is searched once. */
-  async keys(value: unknown): Promise<void> {
-    for (const key of freeKeysOf(value, this.declared)) {
-      const known = this.set.maskCacheKeyOf(key, false);
-      if ((this.cache[known] ?? this.cached[known]) === key) continue;
-      const { findings, usage } = await this.set.findInKey(key);
-      this.usage.push(...usage);
-      this.blocked.push(...findings);
-      if (findings.length === 0) this.cached[known] = key;
-    }
-  }
 
   async text(text: string, isIncoming: boolean): Promise<string> {
     const key = this.set.maskCacheKeyOf(text, isIncoming);
@@ -81,25 +68,24 @@ class MaskingPass {
 const maskedMessage = (message: BaseMessage, pass: MaskingPass): Promise<BaseMessage> =>
   maskedMessageOf(message, (text, isIncoming) => pass.text(text, isIncoming));
 
-const NO_NAMES: ReadonlySet<string> = new Set();
-
 /**
  * The request through the policies; `known` = the execution's `piiTokens` so far, `declared` = the names of its tools' arguments, which
- * the model is sent anyway. A key of an object in it that a policy finds a value in is `blocked`: it cannot be masked.
+ * the model is sent anyway. A key of an object in it that a policy finds a value in has a surrogate (`KeySurrogates`); the messages given stay as they are.
  */
 export async function maskForModel(
   set: PiiPolicySet,
   messages: readonly BaseMessage[],
   known: PiiTokenMap,
   cache: PiiMaskCache = {},
-  declared: ReadonlySet<string> = NO_NAMES,
+  declared: ReadonlySet<string> = new Set(),
 ): Promise<MaskedRequest> {
   if (set.isEmpty) return { messages, tokens: {}, cache: {}, blocked: [], usage: [] };
-  const pass = new MaskingPass(set, known, cache, declared);
+  const pass = new MaskingPass(set, known, cache);
+  const keys = new KeySurrogates(set, pass, { known, cache, declared });
   const masked: BaseMessage[] = [];
   for (const message of messages) {
-    for (const value of objectsOf(message)) await pass.keys(value);
-    masked.push(await maskedMessage(message, pass));
+    const shown = await messageWithKeys(message, (value) => keys.shown(value));
+    masked.push(await maskedMessage(shown, pass));
   }
   const { tokens, cached, blocked, usage } = pass;
   return { messages: masked, tokens, cache: cached, blocked, usage };
@@ -209,6 +195,10 @@ export function modelReadingMaskOf(
   readingSets.set(mask, set);
   return mask;
 }
+
+/** The policies `mask` reads through; none for a reading made by hand. */
+export const policiesOfReading = (mask: ModelReadingMask): PiiPolicySet | undefined =>
+  readingSets.get(mask);
 
 /**
  * The reading of the agent whose step runs now (#708): set around the work that may call such a

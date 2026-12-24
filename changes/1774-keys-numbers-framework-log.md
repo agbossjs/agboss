@@ -5,10 +5,18 @@ issue: 1774
 
 **Keys, sensitive numbers and the framework's own log lines** (#1774, spec answers of 2026-12-24):
 
-- **Breaking:** a key of an object that a PII policy finds a value in refuses the model call or the tool call with `PiiError.Refused`,
-  whatever the rule does; before, the key went as it was. The refusal names the policy, never the key. The names a DTO or a schema
-  declares are not searched. Migration: keep such values in fields, not in the names of fields; a thread whose past tool call has such a key is
-  refused at its next model call.
+- **Breaking:** a new tool call, or a `DecisionModel` request, with a key of an object that a PII policy finds a value in is refused with
+  `PiiError.Refused`, whatever the rule does; before, the key went as it was. The refusal names the policy, never the key. The names a DTO
+  or a schema declares are not searched. Migration: keep such values in fields, not in the names of fields.
+- Such a key in the history a model reads — a past tool call, a turn a compaction reads — is replaced in the copy sent by a surrogate, the
+  same for the same key in every call (`<email>#7f3a91ab`, or its token under `tokenize()`); two that would be one name are numbered. The
+  stored history stays as it is. A `block` rule refuses. A new tool call with a surrogate for a key is refused.
+- **Breaking:** such a key in an agent's final answer (a record's or a map's, never a declared field's name) reaches the application as its
+  surrogate; before, as it was. A `block` rule refuses the answer.
+- A password written as JSON writes it (`"password": "…"`, also `passwd` and `pwd`) is masked to its closing quote, whatever it holds and
+  however deep the JSON is in other strings; one cut off is masked to the end of the text. A word under that name (`"password": "required"`
+  in a form's description) is masked too, and a `block` rule refuses it. A password with no quotes ends where the name comes again
+  (`password=a,password=b` is two).
 - A `sensitive` field that holds a number or a `bigint` is hidden in events, spans, records, history, log lines and requests to a model.
   No detector reads numbers: store cards, identity numbers and phones as strings, or mark the numeric field `sensitive`.
 - A line the framework writes to the log waits for a detector that answers later, in the order of the lines and within the detector's

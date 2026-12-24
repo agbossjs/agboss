@@ -23,13 +23,35 @@ const FILE_BLOCK_TYPES = new Set(["image_url", "file", "input_audio", "video_url
 export const isFileBlock = (block: ContentBlock): boolean =>
   partOfBlock(block) !== undefined || FILE_BLOCK_TYPES.has(block.type);
 
-/** What of a message is objects: the arguments of a move's calls, and the blocks that are neither a text nor a file. */
-export const objectsOf = (message: BaseMessage): readonly unknown[] => [
-  ...(message instanceof AIMessage ? (message.tool_calls ?? []).map(({ args }) => args) : []),
-  ...(typeof message.content === "string"
-    ? []
-    : message.content.filter((block) => !isFileBlock(block) && block.type !== "text")),
-];
+/** An object of a message (a call's arguments, a block that is neither a text nor a file) with its keys as they are to be shown. */
+export type ObjectKeyMask = (value: unknown) => Promise<unknown>;
+
+const isObjectBlock = (block: ContentBlock): boolean =>
+  !isFileBlock(block) && block.type !== "text";
+
+/** The content with the keys of its object blocks through `keys`. */
+export async function contentWithKeys(
+  content: MessageContent,
+  keys: ObjectKeyMask,
+): Promise<MessageContent> {
+  if (typeof content === "string") return content;
+  const blocks: typeof content = [];
+  for (const block of content)
+    blocks.push(isObjectBlock(block) ? ((await keys(block)) as ContentBlock) : block);
+  return blocks;
+}
+
+/** The message rebuilt of its kind with the keys of its objects through `keys`. */
+export async function messageWithKeys(
+  message: BaseMessage,
+  keys: ObjectKeyMask,
+): Promise<BaseMessage> {
+  const toolCalls = [];
+  if (message instanceof AIMessage)
+    for (const call of message.tool_calls ?? [])
+      toolCalls.push({ ...call, args: asRecord(await keys(call.args)) });
+  return messageLike(message, await contentWithKeys(message.content, keys), toolCalls);
+}
 
 /** What a file block shows in place of a file's bytes. */
 const BYTES = "[file bytes]";

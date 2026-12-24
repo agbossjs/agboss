@@ -52,6 +52,7 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
       "agboss/pii/policy-hash/v2",
       "agboss/files/cache-key/v2",
       "agboss/pii/mask-cache/v2",
+      "agboss/pii/key-surrogate/v1",
       "agboss/pii/key-id/v2",
       "agboss/pii/checkpoint-seal/v1",
       "agboss/pii/actor-anonymisation/v1",
@@ -90,6 +91,7 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
       purposeDigestOf(ROOT, PiiKeyPurpose.FileCache, text),
       purposeDigestOf(ROOT, PiiKeyPurpose.MaskCache, text),
       purposeDigestOf(ROOT, PiiKeyPurpose.KeyId, text),
+      purposeDigestOf(ROOT, PiiKeyPurpose.KeySurrogate, text),
       hmacHex(ROOT, text),
       sha256Hex(text),
     ];

@@ -6,6 +6,8 @@ import { tokenFieldMask } from "../../pii/field-masks.js";
 import type { PiiFinding } from "../../pii/masking.js";
 import { errorRecordOf, type ErrorRecord } from "../../core/error-record.js";
 import type { PiiPolicySet } from "../../pii/policy-set.js";
+import { surrogateKeyRefusalOf } from "../../pii/key-refusal.js";
+import { hasSurrogateKey } from "../../pii/key-surrogates.js";
 import { searchedKeys } from "../../pii/object-keys.js";
 import { DetectionMode } from "../../pii/runtime-policy.js";
 import { asRecord, mappedStringsAsync } from "../../pii/strings.js";
@@ -37,6 +39,8 @@ export interface ScreenedArguments {
   readonly masked: Record<string, unknown>;
   /** The findings of block rules. */
   readonly blocked: readonly PiiFinding[];
+  /** Whether a key is a surrogate the model read in the history: no tool runs with it. */
+  readonly hasSurrogateKey?: boolean;
   /** The tokens the masking made. */
   readonly tokens: PiiTokenMap;
   readonly usage: readonly UsageRecord[];
@@ -44,19 +48,20 @@ export interface ScreenedArguments {
 
 /**
  * Every string of a call's arguments searched, one after the other: the masked copy, the findings
- * of block rules, the tokens and the spend. A key that holds a value is a finding of any rule: the
- * model reads the call back at its next move, where no key can be masked, so the call is refused before
- * it runs. No policy: the arguments as they are.
+ * of block rules, the tokens and the spend. A key that holds a value is a finding of any rule, and a
+ * surrogate of the history (`piiMasked`) is refused as the value it stands for: a tool gets neither. No policy: the arguments as they are.
  */
 export async function screenedArguments(
   set: PiiPolicySet | undefined,
   args: Readonly<Record<string, unknown>>,
   known: PiiTokenMap,
   tool?: Pick<AnyTool, "input">,
+  piiMasked: Readonly<Record<string, string>> = {},
 ): Promise<ScreenedArguments> {
   if (set === undefined || set.isEmpty)
     return { masked: { ...args }, blocked: [], tokens: {}, usage: [] };
-  const keys = await searchedKeys(set, args, declaredNamesOfTool(tool));
+  const declared = declaredNamesOfTool(tool);
+  const keys = await searchedKeys(set, args, declared, known);
   const blocked: PiiFinding[] = [...keys.findings];
   const usage: UsageRecord[] = [...keys.usage];
   let tokens: PiiTokenMap = {};
@@ -67,7 +72,8 @@ export async function screenedArguments(
     tokens = { ...tokens, ...search.masked.tokens };
     return search.masked.text;
   });
-  return { masked: asRecord(masked), blocked, tokens, usage };
+  const isSurrogate = hasSurrogateKey(args, declared, piiMasked);
+  return { masked: asRecord(masked), blocked, hasSurrogateKey: isSurrogate, tokens, usage };
 }
 
 /** What refuses a call before it runs: the text the model reads and the error behind it. */
@@ -79,10 +85,12 @@ export interface ArgumentsRefusal {
 /** The refusal of a call whose arguments hold a blocked kind; none when it may run. */
 export async function argumentsRefusalOf(
   set: PiiPolicySet | undefined,
-  screened: Pick<ScreenedArguments, "blocked" | "usage">,
+  screened: Pick<ScreenedArguments, "blocked" | "hasSurrogateKey" | "usage">,
 ): Promise<ArgumentsRefusal | undefined> {
   if (set === undefined) return undefined;
-  const refused = await set.refusalError(screened.blocked, screened.usage);
+  const refused =
+    (await set.refusalError(screened.blocked, screened.usage)) ??
+    (screened.hasSurrogateKey === true ? surrogateKeyRefusalOf(screened.usage) : undefined);
   return refused === undefined
     ? undefined
     : { content: refusedCall(refused.refusal), refusal: refused };

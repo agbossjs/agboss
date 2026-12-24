@@ -1,16 +1,17 @@
 import {
+  AIMessage,
   HumanMessage,
   SystemMessage,
   ToolMessage,
-  type AIMessage,
   type BaseMessage,
 } from "../../langchain-adapter/messages.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { maskForModel, revealFromModel, type MaskedRequest } from "../../pii/model-boundary.js";
 import type { PiiFinding } from "../../pii/masking.js";
-import { isBlocking, searchedKeys } from "../../pii/object-keys.js";
+import { KeySurrogates } from "../../pii/key-surrogates.js";
+import { contentWithKeys } from "../../pii/message-mask.js";
 import { DetectionMode } from "../../pii/runtime-policy.js";
-import { mappedStringsAsync } from "../../pii/strings.js";
+import { asRecord, mappedStringsAsync } from "../../pii/strings.js";
 import type { PiiPolicySet } from "../../pii/policy-set.js";
 import { unknownTokenMessage } from "../../prompts/pii.js";
 import { reminderAnnouncement } from "../../prompts/agents.js";
@@ -74,14 +75,38 @@ const isFinal = (move: AIMessage, deps: AgentLoopDeps): boolean => {
   return calls.length === 0 || calls.some((call) => isAnswerCall(deps.agent, call));
 };
 
-/** A block rule in the model's final answer refuses the execution (in a tool call: the tool task). */
-async function checkAnswer(
+/** The final answer with a surrogate for each free key that holds a value; a call beside it that is no answer keeps its keys (the tool task refuses them). */
+async function answerWithKeys(
   move: AIMessage,
-  set: PiiPolicySet,
+  keys: KeySurrogates,
+  deps: AgentLoopDeps,
+): Promise<AIMessage> {
+  const calls = [];
+  for (const call of move.tool_calls ?? []) {
+    const args = asRecord(await keys.shown(call.args));
+    calls.push(isAnswerCall(deps.agent, { tool: call.name }) ? { ...call, args } : call);
+  }
+  return new AIMessage({
+    content: await contentWithKeys(move.content, (value) => keys.shown(value)),
+    tool_calls: calls,
+    invalid_tool_calls: move.invalid_tool_calls ?? [],
+  });
+}
+
+/** A final answer that passed its check: its keys as the caller gets them, and what the check cost. */
+interface CheckedAnswer {
+  readonly move: AIMessage;
+  readonly usage: readonly UsageRecord[];
+}
+
+/** A block rule in the model's final answer refuses the execution (in a tool call: the tool task). */
+async function checkedAnswer(
+  move: AIMessage,
+  request: MaskedRequest,
   state: AgentLoopStateType,
   deps: AgentLoopDeps,
-  spent: readonly UsageRecord[],
-): Promise<readonly UsageRecord[]> {
+  { set, spent }: { readonly set: PiiPolicySet; readonly spent: readonly UsageRecord[] },
+): Promise<CheckedAnswer> {
   const usage: UsageRecord[] = [];
   const blocked: PiiFinding[] = [];
   const check = async (text: string): Promise<string> => {
@@ -94,14 +119,20 @@ async function checkAnswer(
     [move.content, ...(move.tool_calls ?? []).map((call) => call.args)],
     check,
   );
-  // a key of the answer reaches the caller, no model: only a block rule refuses it
-  const args = (move.tool_calls ?? []).map((call) => call.args);
-  const keys = await searchedKeys(set, args, declaredNamesOf(deps.agent), isBlocking);
-  usage.push(...keys.usage);
-  blocked.push(...keys.findings);
+  // the names the answer's DTO declares are never replaced: the answer still fits it
+  const keys = new KeySurrogates(
+    set,
+    { tokens: {}, blocked, usage, cached: {} },
+    {
+      known: { ...state.piiTokens, ...request.tokens },
+      cache: { ...state.piiMasked, ...request.cache },
+      declared: declaredNamesOf(deps.agent),
+    },
+  );
+  const answer = await answerWithKeys(move, keys, deps);
   const refused = await set.refusalError(blocked, [...loopUsage(state), ...spent, ...usage]);
   if (refused !== undefined) throw refused;
-  return usage;
+  return { move: answer, usage };
 }
 
 /** What the model reads back for a move that used tokens nobody gave it. */
@@ -122,8 +153,10 @@ export async function outgoingMove(
 ): Promise<OutgoingMove> {
   const set = loopPoliciesOf(state, deps);
   if (set === undefined) return { kind: "move", move, usage: [] };
-  const usage = isFinal(move, deps) ? await checkAnswer(move, set, state, deps, spent) : [];
-  const revealed = revealFromModel(move, { ...state.piiTokens, ...request.tokens });
+  const { move: checked, usage } = isFinal(move, deps)
+    ? await checkedAnswer(move, request, state, deps, { set, spent })
+    : { move, usage: [] };
+  const revealed = revealFromModel(checked, { ...state.piiTokens, ...request.tokens });
   if (revealed.unknownTokens.length === 0) return { kind: "move", move: revealed.move, usage };
   const problem = unknownTokenMessage(revealed.unknownTokens);
   const messages = unknownTokenMessages(revealed.move, revealed.unknownTokens);

@@ -1,6 +1,6 @@
 /**
- * Spec answer r2 (#1707, 2026-12-24): a key of an object at the model boundary cannot be masked — a masked key could merge with another
- * and lose a value — so one a policy finds a value in refuses the call. The refusal names the policy, never the key.
+ * Spec answers r2 and r3 (#1707, 2026-12-24): a key of an object a policy finds a value in refuses a new call, whatever the rule does, and
+ * under a block rule the history too (what other rules make of it there: `key-surrogates.test.ts`). The refusal names the policy, never the key.
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -11,11 +11,7 @@ import { declaredNamesOf, declaredNamesOfTool } from "../../src/graph/agent-loop
 import { JudgeReading } from "../../src/graph/agent-loop/judge-reading.js";
 import { argumentsRefusalOf, screenedArguments } from "../../src/graph/agent-loop/tool-pii.js";
 import { AIMessage, HumanMessage } from "../../src/langchain-adapter/messages.js";
-import {
-  maskForModel,
-  modelReadingMaskOf,
-  type ModelReadingMask,
-} from "../../src/pii/model-boundary.js";
+import { maskForModel } from "../../src/pii/model-boundary.js";
 import { freeKeysOf, namesOfDtos, namesOfSchema } from "../../src/pii/object-keys.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
@@ -64,40 +60,24 @@ function refusedText(refusal: unknown): string {
 }
 
 describe("the messages a model is sent", () => {
-  it.each(RULES)(
-    "a past call's key refuses the request, whatever the rule does: %s",
-    async (_name, rule) => {
-      const set = setOf(rule);
-      for (const args of [
-        { [EMAIL]: 1 },
-        { by: { [EMAIL]: [] } },
-        { list: [{ [`to ${EMAIL}`]: 1 }] },
-      ]) {
-        const { blocked, messages } = await maskForModel(
-          set,
-          [new HumanMessage("hi"), callOf(args)],
-          {},
-        );
-        expect(messages).toHaveLength(2);
-        expect(refusedText(await set.refusalError(blocked, []))).toContain(
-          "the PII policy contact-pii-policy",
-        );
-      }
-    },
-  );
-
-  it("a key that holds a sensitive field's value names the field", async () => {
-    const set = setOf(PiiKind.Email.mask());
-    const { blocked } = await maskForModel(set, [callOf({ "quartz heron": 1 })], {});
-    expect(refusedText(await set.refusalError(blocked, []))).toContain(
-      "the sensitive field vault-phrase",
-    );
-  });
-
-  it("a block of a message that is neither a text nor a file is read as a call is", async () => {
-    const set = setOf(PiiKind.Email.mask());
-    const message = new HumanMessage({ content: [{ type: "custom", data: { [EMAIL]: 1 } }] });
-    expect((await maskForModel(set, [message], {})).blocked).toHaveLength(1);
+  it("a past call's key refuses the request under a block rule, at any depth", async () => {
+    const set = setOf(PiiKind.Email.block());
+    for (const args of [
+      { [EMAIL]: 1 },
+      { by: { [EMAIL]: [] } },
+      { list: [{ [`to ${EMAIL}`]: 1 }] },
+    ]) {
+      const { blocked, messages, cache } = await maskForModel(
+        set,
+        [new HumanMessage("hi"), callOf(args)],
+        {},
+      );
+      expect(messages).toHaveLength(2);
+      expect(JSON.stringify([messages, cache])).not.toContain(EMAIL);
+      expect(refusedText(await set.refusalError(blocked, []))).toContain(
+        "the PII policy contact-pii-policy",
+      );
+    }
   });
 
   it("clean keys refuse nothing, are searched once, and not when a tool declares them", async () => {
@@ -120,6 +100,14 @@ describe("the messages a model is sent", () => {
 });
 
 describe("a tool's call", () => {
+  it("names the sensitive field whose value its key holds", async () => {
+    const set = setOf(PiiKind.Email.mask());
+    const screened = await screenedArguments(set, { "quartz heron": 1 }, {});
+    expect(refusedText((await argumentsRefusalOf(set, screened))?.refusal)).toContain(
+      "the sensitive field vault-phrase",
+    );
+  });
+
   it.each(RULES)("is refused before it runs for a key: %s", async (_name, rule) => {
     const set = setOf(rule);
     const refusal = await argumentsRefusalOf(set, await screenedArguments(set, { [EMAIL]: 1 }, {}));
@@ -140,15 +128,20 @@ describe("a tool's call", () => {
 });
 
 describe("a judge's chat", () => {
-  it("is refused for a key of a past call, without the value", async () => {
-    const reading = new JudgeReading(
-      asFixture<ModelReadingMask>(modelReadingMaskOf(setOf(PiiKind.Email.mask()))),
+  it("through a reading of no known policies is refused for a key it would mask", async () => {
+    const reading = new JudgeReading((texts) =>
+      Promise.resolve({
+        texts: texts.map((text) => text.replace(EMAIL, "<email>")),
+        tokens: {},
+        usage: [],
+      }),
     );
     const refusal: unknown = await reading
       .input([callOf({ [EMAIL]: 1 })])
       .catch((error: unknown) => error);
     refusedText(refusal);
-    await expect(reading.input([callOf({ to: EMAIL })])).resolves.toHaveLength(1);
+    const [read] = await reading.input([callOf({ to: EMAIL })]);
+    expect((read as AIMessage).tool_calls?.[0]?.args).toEqual({ to: "<email>" });
   });
 });
 

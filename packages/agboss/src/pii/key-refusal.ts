@@ -14,7 +14,16 @@ export function keyRefusalOf(
   const rule = isPolicy ? `the PII policy ${policy}` : `the sensitive field ${label}`;
   return new PiiError.Refused({
     piiKind: label,
-    refusal: `a key of an object matches ${rule} (<${label}>): a key is never masked, so the call is refused — keep such a value in a field, not in a field's name`,
+    refusal: `a key of an object matches ${rule} (<${label}>): the call is refused — keep such a value in a field, not in a field's name`,
     usage,
   });
 }
+
+/** The refusal of a new call whose key is a surrogate the model read in the history: what it stands for is told to no one, so no tool gets it. */
+export const surrogateKeyRefusalOf = (usage: readonly UsageRecord[]): PiiError.Refused =>
+  new PiiError.Refused({
+    piiKind: "surrogate-key",
+    refusal:
+      "a key of an object stands for a hidden value: the call is refused — keep such a value in a field, not in a field's name",
+    usage,
+  });

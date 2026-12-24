@@ -347,8 +347,11 @@ whole. The digits of a card, an IBAN, an IP address or another numeric format ar
 
 A value is found at a word's boundary, in plain text and in text written as JSON or code: right after an escape (`\n`, `\t`, `\"`,
 `\u000a`, escaped once or more) and between the underscores of markdown. A digit or a letter right before it (`run4111…`, `order_123456782`)
-makes it no value. `Password` reads `password: …` and `password=…` in a text; the value of a JSON field named `password` is not found:
-mark such a field `sensitive`.
+makes it no value. `Password` reads `password: …` and `password=…` in a text; in JSON written as text, the string
+after `"password":` (also `passwd` and `pwd`) up to its closing quote, whatever it holds, and to the end of the text when it is cut off. It
+cannot tell a word from a weak password: `"password": "required"` in a schema's or a form's description shows as `"<password>"`, and a
+`block` rule refuses it; `"password": { … }`, a number and an empty string stay. An object's own field named `password` is no text: mark such
+a field `sensitive`.
 
 | Group (`PiiGroup`) | Kinds (`PiiKind`)                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
@@ -419,16 +422,16 @@ is used and never kept anywhere: HKDF-SHA256 of the root, the salt `agboss/pii-k
 purpose's label as `info`, 32 bytes. Each digest is an HMAC-SHA256 under that key — never a plain
 hash, so a digest of a guessable value (a phone number, a name) is no oracle for whoever reads it.
 
-| Purpose         | Label (`info`)                  | Root                                                                                                       | What it keys                                                                                                                                                                  |
-| --------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pseudonyms      | `agboss/pii/pseudonym/v2`       | a policy's `secret`; else the application's key (`piiSecret`); else the execution's own (#334, tests only) | `tokenize()` and `sensitive` tokens, `<email:7f3a91>`                                                                                                                         |
-| Policy hash     | `agboss/pii/policy-hash/v2`     | the application's key (else the instance's)                                                                | what a set of policies masks with — its rules, its token key's id, the execution's sensitive values: a cached file transcription's key ([Files for models](Files-for-models)) |
-| File cache      | `agboss/files/cache-key/v2`     | the application's key (else the instance's)                                                                | a cached redacted copy's key: the policies and the exact values the redactor was told                                                                                         |
-| Mask cache      | `agboss/pii/mask-cache/v2`      | the application's key (else the instance's)                                                                | an agent's loop's masked texts (`piiMasked`), by the text                                                                                                                     |
-| Key id          | `agboss/pii/key-id/v2`          | the token key                                                                                              | which key a policy set makes tokens with, inside its hash only                                                                                                                |
-| Checkpoint seal | `agboss/pii/checkpoint-seal/v1` | the application's key (`piiSecret`); none under an instance's own key                                      | AES-256-GCM over every channel value, pending write and `metadata.writes` a checkpoint holds (#1401)                                                                          |
-| Actor anonymisation | `agboss/pii/actor-anonymisation/v1` | `@DatabaseStorage({ anonymisationSecret })`, else the application's key (`piiSecret`); none under an instance's own key | the lookup hash, the pseudonym and the organisation's pseudonym of an actor, tenant-scoped ([Erasure](Erasure#anonymising-an-actor)) |
-| Erasure job seal | `agboss/pii/erasure-job-seal/v1` | the same root as the anonymisation | AES-256-GCM over an actor's id in its erasure job, for as long as the job runs |
+| Purpose             | Label (`info`)                      | Root                                                                                                                    | What it keys                                                                                                                                                                  |
+| ------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pseudonyms          | `agboss/pii/pseudonym/v2`           | a policy's `secret`; else the application's key (`piiSecret`); else the execution's own (#334, tests only)              | `tokenize()` and `sensitive` tokens, `<email:7f3a91>`                                                                                                                         |
+| Policy hash         | `agboss/pii/policy-hash/v2`         | the application's key (else the instance's)                                                                             | what a set of policies masks with — its rules, its token key's id, the execution's sensitive values: a cached file transcription's key ([Files for models](Files-for-models)) |
+| File cache          | `agboss/files/cache-key/v2`         | the application's key (else the instance's)                                                                             | a cached redacted copy's key: the policies and the exact values the redactor was told                                                                                         |
+| Mask cache          | `agboss/pii/mask-cache/v2`          | the application's key (else the instance's)                                                                             | an agent's loop's masked texts (`piiMasked`), by the text                                                                                                                     |
+| Key id              | `agboss/pii/key-id/v2`              | the token key                                                                                                           | which key a policy set makes tokens with, inside its hash only                                                                                                                |
+| Checkpoint seal     | `agboss/pii/checkpoint-seal/v1`     | the application's key (`piiSecret`); none under an instance's own key                                                   | AES-256-GCM over every channel value, pending write and `metadata.writes` a checkpoint holds (#1401)                                                                          |
+| Actor anonymisation | `agboss/pii/actor-anonymisation/v1` | `@DatabaseStorage({ anonymisationSecret })`, else the application's key (`piiSecret`); none under an instance's own key | the lookup hash, the pseudonym and the organisation's pseudonym of an actor, tenant-scoped ([Erasure](Erasure#anonymising-an-actor))                                          |
+| Erasure job seal    | `agboss/pii/erasure-job-seal/v1`    | the same root as the anonymisation                                                                                      | AES-256-GCM over an actor's id in its erasure job, for as long as the job runs                                                                                                |
 
 **A checkpoint is sealed at rest** (#1401): with a `piiSecret` (a test's fixed key included) every value a checkpoint holds — the agent loop's tool arguments, messages, results and PII tokens among them — is encrypted before it reaches any store and opened on the way back; the store keeps ciphertext only, whatever it is. A rotation (`previousPiiSecret`) opens what the old key sealed, and the next write seals under the new one. A value no key opens, or one that was never sealed, is a `CheckpointUnsealError` (`checkpoint.unseal-failed`): the resume fails closed, the checkpoint is not touched and its tree is not forgotten. Without a `piiSecret` (an instance's own key, or a `testWith` application that names none) nothing is sealed; a `testWith` application that declares `piiSecret` is sealed under the test's fixed key, rotation included. The decisions and approvals channels are sealed with the rest: an approver's override arguments are never plaintext in a checkpoint.
 
@@ -532,8 +535,8 @@ kind field as `<field-name>`.
 
 A `sensitive` field may be a number (`@Integer`, `@Float`) or a `bigint`: it is hidden everywhere the framework shows or sends it. No
 detector reads a number, whatever it looks like: store a card, an identity number or a phone as a string, or mark its numeric field
-`sensitive`. An object's key is never masked: one a policy finds a value in refuses the call
-([PII policies](Core-PII-Policies)).
+`sensitive`. A key of an object a policy finds a value in refuses a new tool call and is a surrogate in the history a
+model reads and in a final answer ([PII policies](Core-PII-Policies)).
 
 ### Testing
 

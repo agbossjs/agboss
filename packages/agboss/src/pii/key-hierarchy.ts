@@ -23,6 +23,8 @@ export enum PiiKeyPurpose {
   FileCache = "agboss/files/cache-key/v2",
   /** A text an agent's loop has masked already (its `piiMasked` channel). */
   MaskCache = "agboss/pii/mask-cache/v2",
+  /** What tells the surrogate of an object's key from every other (`KeySurrogates`): the key itself holds the value. */
+  KeySurrogate = "agboss/pii/key-surrogate/v1",
   /** Which token key a policy set makes tokens with, inside its hash (never shown). */
   KeyId = "agboss/pii/key-id/v2",
   /** What seals the values a checkpoint holds (#1401): AES-256-GCM, never a digest or a token key. */

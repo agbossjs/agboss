@@ -4,7 +4,9 @@ import { isMemoryError, memoryError } from "../memory/memory-error.js";
 import type { CustomCompactionInUse } from "../memory/plan.js";
 import { summaryTextsOf } from "../memory/stored-summaries.js";
 import type { UsageRecord } from "../finops/usage.js";
-import { namesOfDtos, searchedKeys } from "../pii/object-keys.js";
+import { KeySurrogates } from "../pii/key-surrogates.js";
+import type { PiiFinding } from "../pii/masking.js";
+import { namesOfDtos } from "../pii/object-keys.js";
 import { mappedStringsAsync } from "../pii/strings.js";
 import { revealedText, type PiiTokenMap } from "../pii/tokens.js";
 import type { Turn } from "../turns/index.js";
@@ -56,28 +58,43 @@ interface MaskedInput {
   readonly usage: readonly UsageRecord[];
 }
 
+/** The turns with their keys as `compact()` reads them, and the tokens and spend of the search. */
+interface TurnsWithKeys {
+  readonly turns: readonly CompactionTurn[];
+  readonly tokens: PiiTokenMap;
+  readonly usage: readonly UsageRecord[];
+}
+
 /**
- * Refuses the compaction for a turn with a key a policy finds a value in: `compact()` may hand the turns to a model, and a key is
- * never masked (`PiiError.Refused`). The names the workflow's DTOs declare are its code, and not searched.
+ * A surrogate for each key of a turn's value a policy finds a value in, the stored turn as it was: `compact()` may hand the turns to a
+ * model. A block rule refuses (`PiiError.Refused`). The names the workflow's DTOs declare are its code, and not searched.
  */
-async function assertCleanKeys<TName extends string>(
+async function turnsWithKeys<TName extends string>(
   deps: AgentExecutionDeps<TName>,
-  turns: readonly CompactionTurn[],
+  given: readonly CompactionTurn[],
   run: CompactionRun,
-): Promise<readonly UsageRecord[]> {
+): Promise<TurnsWithKeys> {
   const policies = deps.pii?.workflowPolicies;
-  if (policies === undefined) return [];
-  const values = turns.flatMap(({ input, output }) => [input, output]);
-  const { findings, usage } = await searchedKeys(
+  if (policies === undefined || policies.isEmpty)
+    return { turns: given, tokens: run.tokens, usage: [] };
+  const usage: UsageRecord[] = [];
+  const blocked: PiiFinding[] = [];
+  const tokens: Record<string, string> = {};
+  const keys = new KeySurrogates(
     policies,
-    values,
-    namesOfDtos(deps.graph.dtos.values()),
+    { tokens, usage, blocked, cached: {} },
+    { known: run.tokens, declared: namesOfDtos(deps.graph.dtos.values()) },
   );
+  const turns: CompactionTurn[] = [];
+  for (const turn of given) {
+    const input = await keys.shown(turn.input);
+    turns.push({ ...turn, input, output: await keys.shown(turn.output) });
+  }
   await run.record(usage);
   // the spend is recorded already: the error carries none
-  const refused = await policies.refusalError(findings, []);
+  const refused = await policies.refusalError(blocked, []);
   if (refused !== undefined) throw refused;
-  return usage;
+  return { turns, tokens: { ...run.tokens, ...tokens }, usage };
 }
 
 /** Every text of the input through the policies, one after the other (each may call a model). */
@@ -86,8 +103,9 @@ async function maskedInputOf<TName extends string>(
   input: CompactionInput,
   run: CompactionRun,
 ): Promise<MaskedInput> {
-  let tokens = run.tokens;
-  const usage = [...(await assertCleanKeys(deps, input.turnsToCompact, run))];
+  const keyed = await turnsWithKeys(deps, input.turnsToCompact, run);
+  let { tokens } = keyed;
+  const usage = [...keyed.usage];
   const mask = async (text: string): Promise<string> => {
     const masked = await maskedTextOf(deps, text, run, tokens);
     tokens = masked.tokens;
@@ -97,7 +115,7 @@ async function maskedInputOf<TName extends string>(
   const previousSummaries: string[] = [];
   for (const summary of input.previousSummaries) previousSummaries.push(await mask(summary));
   const turnsToCompact: CompactionTurn[] = [];
-  for (const turn of input.turnsToCompact) {
+  for (const turn of keyed.turns) {
     const value = await mappedStringsAsync(turn.input, mask);
     const output = await mappedStringsAsync(turn.output, mask);
     turnsToCompact.push({ ...turn, input: value, output });

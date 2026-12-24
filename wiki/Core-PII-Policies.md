@@ -19,16 +19,23 @@ its knowledge base's reranker, its judges' and its arbiters' models, and a `Deci
 of the agent asks (#1707). A tool's decision is read as a judge's: the request serialised, every
 string of its state and its questions masked (a png, jpeg or webp image as it is, any other media
 refused, #1703), and exactly that copy sent; a detector that fails or times out refuses the call
-(`PiiError.DetectionFailed`), never sends it unmasked. Keys are never masked: a key the policies
+(`PiiError.DetectionFailed`), never sends it unmasked. A decision's keys are never masked: a key the policies
 would change (at any depth, a question id or a choice's option too) refuses the call
 (`PiiError.Refused`), and an image's `detail` other than `auto`, `low` or `high` is refused as an
 unknown shape.
 
-**A key of an object is refused, never masked.** A masked key could merge with another and lose a value, so at the model boundary a
-key a policy finds a value in — in a tool call's arguments, a past call, a judge's or a compaction's input — refuses the call with
-`PiiError.Refused`, whatever the rule does (`mask`, `tokenize` or `block`). The refusal names the policy, never the key. The names a
-tool's, an answer's or a workflow's DTO declares are your code and are not searched. A refused tool call goes back to the model, which can
-write it again; a key already in a thread refuses each later call that reads it. Keep such a value in a field, not in a field's name.
+**A key of an object that holds a value** is refused in a new call and replaced in what is already there. A tool call whose arguments have a
+key a policy finds a value in is refused with `PiiError.Refused` before the tool runs, whatever the rule does (`mask`, `tokenize` or
+`block`): the refusal names the policy, never the key, and the model can write the call again. In the copy of the history a model reads — a
+past call, a judge's chat, a turn a custom compaction reads — the key is a surrogate: its masked form with a keyed digest
+(`<email>#7f3a91ab`), or its token under `tokenize()`. One key is one surrogate in every call, so a thread goes on and the model can refer
+to it; two keys that would be one name are numbered (`#2`), so no value is lost. The stored history stays as it is, and a tool call with a
+surrogate for a key is refused. The free keys of an agent's final answer (a record's, a map's) reach your code as the same surrogates. A
+`block` rule refuses all of these. The names a tool's, an answer's or a workflow's DTO declares are your code: never searched, never
+replaced, so the answer still fits its DTO. Keep such a value in a field, not in a field's name.
+
+The digest is made under the policy's `secret`, else the storage's `piiSecret`; with neither, a surrogate is the same within one execution
+(resumed after a restart too), as a token is.
 
 **Detection reads strings, never numbers.** A number that looks like a phone or a card is most often a timestamp or an id, so no detector
 is asked about it: store a card, an identity number or a phone as a string, or mark the numeric field `sensitive`. A `sensitive` number or

@@ -19,7 +19,7 @@ export function piiShard() {
       "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading,value-findings,observed-walk,opaque-value,framework-fields,free-keys,overlaps,overlap-actions}.ts",
       // spec answer r2 (#1774): what makes a sensitive number shown nowhere, a key of an object refuse the call, and a line of the
       // framework's log wait for its detectors
-      "src/pii/{sensitive-shapes,sensitive-text,object-keys,key-refusal,mask-failed-log}.ts",
+      "src/pii/{sensitive-shapes,sensitive-text,object-keys,key-refusal,key-surrogates,mask-failed-log}.ts",
       "src/{app/workflow-shapes,graph/agent-loop/declared-names,logging/line-mask}.ts",
       // the masking of a text under the policies: the lines of its walk, where a mutant is a value that goes unmasked
       "src/pii/masking.ts:33-78",

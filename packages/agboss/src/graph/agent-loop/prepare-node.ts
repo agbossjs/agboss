@@ -150,7 +150,7 @@ async function startedOf(site: PrepareSite, target: PrepareTarget, own: Own): Pr
   }
   const checked = tool.question === undefined ? args : { ...parsed.value };
   const set = loopPoliciesOf(state, deps);
-  const screened = await screenedArguments(set, checked, known, tool);
+  const screened = await screenedArguments(set, checked, known, tool, state.piiMasked);
   const refused = await refusedBy(set, screened);
   if (refused === undefined) return { checked, screened };
   return { end: own.end(refused, { usage: screened.usage }) };
@@ -189,12 +189,12 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
     return withRemote(own.end(end, { usage: spent, tokens: searched.tokens }), remote);
   // what an `allow({ input })` gave is searched again: it is what an approver sees and the tool gets
   const input = end.input as Record<string, unknown>;
+  const set = loopPoliciesOf(state, deps);
   const final =
     input === checked
       ? screened
-      : await screenedArguments(loopPoliciesOf(site.state, deps), input, target.known, target.tool);
-  const refusedFinal =
-    input === checked ? undefined : await refusedBy(loopPoliciesOf(state, deps), final);
+      : await screenedArguments(set, input, target.known, target.tool, state.piiMasked);
+  const refusedFinal = input === checked ? undefined : await refusedBy(set, final);
   const guides = end.guides.length === 0 ? {} : { guides: end.guides };
   const ready: PreparedCallEnd = refusedFinal ?? { kind: "ready", shown: final.masked, ...guides };
   const usage = input === checked ? spent : [...spent, ...final.usage];
