@@ -21,7 +21,6 @@ import type { BuildStore } from "../../src/turns/index.js";
 import { IN_MEMORY_DATABASE } from "../../src/infrastructure/in-memory-database.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
-import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { hours, Ttl, usd } from "../../src/units/index.js";
 import { readerApplication } from "../files/reader.factory.js";
@@ -129,7 +128,7 @@ describe("#1614 AC2: the checks, before anything is written", () => {
       const queue = app.resolve(RootExecutionQueueRepository);
       vi.spyOn(queue, "enqueue").mockResolvedValue({
         kind: "slot-taken",
-        row: queuedRoot("another-root"),
+        executionId: "another-root",
       });
 
       const refused = await app

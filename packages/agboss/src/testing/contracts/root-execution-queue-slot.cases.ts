@@ -17,7 +17,7 @@ const ROOT_QUEUE_SLOT_CASES: readonly ContractCase<RootExecutionQueueRepository>
 
       const again = await second.enqueue(root("r-2", { scheduleSlotKey: SLOT }));
 
-      expect(again).toMatchObject({ kind: "slot-taken", row: { executionId: "r-1" } });
+      expect(again).toEqual({ kind: "slot-taken", executionId: "r-1" });
       expect(await second.findByTenantIdAndExecutionId("default", "r-2")).toBeUndefined();
     },
   },
@@ -59,10 +59,22 @@ const ROOT_QUEUE_SLOT_CASES: readonly ContractCase<RootExecutionQueueRepository>
         ExecutionRecordStatus.Answered,
       );
 
-      expect(await second.enqueue(root("r-2", { scheduleSlotKey: SLOT }))).toMatchObject({
+      expect(await second.enqueue(root("r-2", { scheduleSlotKey: SLOT }))).toEqual({
         kind: "slot-taken",
-        row: { executionId: "r-1", status: ExecutionRecordStatus.Answered },
+        executionId: "r-1",
       });
+    },
+  },
+  {
+    name: "a slot another tenant's root holds is taken, and the answer says nothing of that root",
+    run: async ({ first, second }) => {
+      await first.enqueue(root("r-1", { scheduleSlotKey: SLOT, tenantId: "former" }));
+
+      expect(await second.enqueue(root("r-2", { scheduleSlotKey: SLOT }))).toEqual({
+        kind: "slot-taken",
+        executionId: undefined,
+      });
+      expect(await second.findByTenantIdAndExecutionId("default", "r-2")).toBeUndefined();
     },
   },
   {
