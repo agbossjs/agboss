@@ -60,7 +60,7 @@ export function anomalyOf(
   settings: ReflectionSettings,
   spendMicros: number,
 ): ReflectionAnomalySample | undefined {
-  if (settings.anomalyReservoirPerBucket === 0) return undefined;
+  if (settings.anomalyReservoirPerBucket === 0 || facts.isOwnerUnknown === true) return undefined;
   const found = kindOf(facts);
   if (found === undefined) return undefined;
   const errorCode: string | undefined = found.code === "" ? undefined : found.code;

@@ -7,6 +7,7 @@ import { summaryOf } from "./anomaly-sample.js";
 import { bucketKeyOf } from "./bucket-key.js";
 import { durationOf } from "./histogram.js";
 import type { EndedRunFacts, ReflectionSettings } from "./run-facts.js";
+import { isRunJudgedOk } from "./verdicts.js";
 
 /** What a feedback on a kept run adds to the rollups (#1664): its counters, and the disagreement of a judge and a person. */
 
@@ -25,18 +26,6 @@ export type FeedbackRollup =
     }
   | { readonly refused: string };
 
-/** Whether the run's judges passed it (`true`), failed it (`false`), or never looked (`undefined`). */
-function judgedOk(run: EndedRunFacts): boolean | undefined {
-  const verdicts = run.steps.flatMap((step) => step.judgeVerdicts);
-  if (verdicts.length === 0) return undefined;
-  const failed = run.steps.some((step) => {
-    if (step.judgeVerdicts.length === 0) return false;
-    const last = Math.max(...step.judgeVerdicts.map((verdict) => verdict.attempt));
-    return step.judgeVerdicts.some((verdict) => verdict.attempt === last && !verdict.passed);
-  });
-  return !failed;
-}
-
 /** The delta of a feedback on `run`, and the sample a bad score or a disagreement leaves. */
 export function feedbackRollupOf(
   run: EndedRunFacts,
@@ -47,7 +36,7 @@ export function feedbackRollupOf(
   if (!Number.isFinite(score)) return { refused: "the score is no number" };
   const key = bucketKeyOf(run, recordedAt, settings);
   if ("refused" in key) return key;
-  const isDisagreement = judgedOk(run) === score < 0 && score !== 0;
+  const isDisagreement = isRunJudgedOk(run.steps) === score < 0 && score !== 0;
   const delta: ReflectionFeedbackDelta = {
     ...key,
     rootExecutionId: run.executionId,
@@ -57,7 +46,8 @@ export function feedbackRollupOf(
     expiresAt: new Date(recordedAt.getTime() + settings.rollupTtlMs),
     anomalyReservoirPerBucket: settings.anomalyReservoirPerBucket,
   };
-  if (settings.anomalyReservoirPerBucket === 0 || !(isDisagreement || score < 0)) return { delta };
+  const hasSample = settings.anomalyReservoirPerBucket > 0 && run.isOwnerUnknown !== true;
+  if (!hasSample || !(isDisagreement || score < 0)) return { delta };
   const kind = isDisagreement ? "judge-human-disagreement" : "negative-feedback";
   return { delta, anomaly: sampleOf(run, kind, recordedAt, settings) };
 }

@@ -5,12 +5,20 @@ import type { ExecutionHistoryStatus } from "../infrastructure/execution-history
 
 /** What the recorder reads of an ended run, and how long its rollups live (#1664). */
 
+/** What a rollup reads of a visit: no hash, no text a model wrote but a judge's reason, which goes no further. */
+export type ReflectedStep = Pick<
+  ExecutionStepRecord,
+  "step" | "error" | "judgeVerdicts" | "guardrailDecisions" | "spend" | "startedAt" | "endedAt"
+>;
+
 /** The facts of one run that ended (or rests at a pause), as the history record and the instance tell them. */
 export interface EndedRunFacts {
   readonly tenantId: string;
   readonly executionId: string;
   readonly threadId: string;
   readonly ownerId?: string | undefined;
+  /** The owner could not be read: the run is counted and leaves no sample, as an erasure by owner would not find it. */
+  readonly isOwnerUnknown?: boolean | undefined;
   readonly workflow: string;
   readonly buildId: string;
   readonly profile: string;
@@ -21,16 +29,21 @@ export interface EndedRunFacts {
   readonly status: ExecutionHistoryStatus;
   readonly startedAt: Date;
   readonly endedAt: Date;
-  /** The time it ran, its human waits left out (`ExecutionTreeSummary.activeDurationMs`). */
-  readonly durationMs: number;
-  /** `claimedAt - queuedAt`; absent for a direct `execute()`. */
+  /** The time it ran, its human waits left out (`ExecutionTreeSummary.activeDurationMs`); `undefined` when it is not known. */
+  readonly durationMs: number | undefined;
+  /** `claimedAt - queuedAt`; absent when it is not known, and then in no histogram. */
   readonly queueWaitMs?: number | undefined;
-  readonly steps: readonly ExecutionStepRecord[];
+  readonly steps: readonly ReflectedStep[];
   readonly path: readonly string[];
   readonly spend: CostReport;
   /** What ended it; absent when it finished. */
   readonly error?: ErrorRecord | undefined;
 }
+
+/** The facts read after the run's caller was answered. */
+export type LateRunFacts = Partial<
+  Pick<EndedRunFacts, "ownerId" | "isOwnerUnknown" | "durationMs">
+>;
 
 /** The settings of the rollups, resolved: milliseconds and a ring size. */
 export interface ReflectionSettings {

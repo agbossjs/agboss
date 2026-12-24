@@ -16,6 +16,8 @@ export function reflectionShard() {
       "src/reflection/run-delta.ts",
       "src/reflection/feedback-delta.ts",
       "src/reflection/recorder.ts",
+      "src/reflection/repeat-ended.ts",
+      "src/reflection/verdicts.ts",
       "src/reflection/summary.ts",
       "src/reflection/service.ts",
       "src/reflection/record-facts.ts",

@@ -20,5 +20,10 @@ under `other`; a read's or sweep's `limit` is a whole number from 1. The contrac
 **The recorder and the reads** (#1664). A `ReflectionRecorder` turns an ended run (its steps, spend, errors, judge verdicts and guardrail
 decisions) and a feedback into the delta and the sample; a shadow dry run's sample is marked and stays out of the primary scope.
 `ReflectionService` reads `summarize`, `listAnomalies` and `getSample` at `$0` (no preview, no text); a percentile is interpolated inside
-its histogram bucket, `60 000` ms in the open last one and `0` with no runs. The recorder is called from the history's save of an ended
-run and from `app.recordFeedback`, and is not enabled yet: the `@Application` setting and `agboss reflect` follow.
+its histogram bucket, `60 000` ms in the open last one and `0` with no runs. The recorder is called at the end of a run
+and from `app.recordFeedback`, and neither waits for it: a rollup joins a queue of at most 1,000 in the process and is written in the
+background; the oldest is dropped, counted and named in one warning when the queue is full. A run counts the visit that ended it (its node,
+error, tokens and spend), the time a person was asked is left out of its duration, a judge or guardrail whose own model call failed counts as
+no verdict and no block, and a time nobody knows is in no histogram. A run is written again after a failed write, and the kept runs of the last
+47 hours again when an instance starts, as the store counts each once; a feedback is written once at most. It is not enabled yet: the
+`@Application` setting and `agboss reflect` follow.

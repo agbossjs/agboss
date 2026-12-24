@@ -1,7 +1,9 @@
 import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ReflectionRecorder } from "../reflection/recorder.js";
+import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import type { AppDeps } from "./app-deps.js";
+import type { Ended, EndedParts } from "./ended-expectations.js";
 import type { HistoryEnd } from "./execution-history.js";
 import type { RecordedState } from "./recorded-state.js";
 import type { TreeState } from "./tree-move-types.js";
@@ -14,7 +16,10 @@ export interface EndedRunObservers {
   readonly reflection?: ReflectionRecorder | undefined;
 }
 
-/** Hands the ended run to the reflection recorder (#1664), when the instance records: its module loads on the first one. */
+/**
+ * Hands the ended run to the reflection recorder (#1664), when the instance records: its module loads on the first one. It never
+ * throws — a rollup is worth no failed run — and reads no store: the recorder writes in the background.
+ */
 export async function reflected(
   deps: AppDeps,
   state: TreeState,
@@ -23,6 +28,25 @@ export async function reflected(
 ): Promise<void> {
   const clock = deps.executionHistory?.clock ?? deps.businessClock ?? deps.clock;
   if (deps.reflection === undefined || clock === undefined) return;
-  const { reflectEnded } = await lazyLoad(import("./reflection-hook.js"));
-  await reflectEnded(deps, state, values, end, clock.now());
+  try {
+    const { reflectEnded } = await lazyLoad(import("./reflection-hook.js"));
+    reflectEnded(deps, state, values, end, clock.now());
+  } catch {
+    const text = `the rollup of execution ${state.runId} could not be made`;
+    deps.log.warn("reflection.failed", text, {
+      executionId: state.runId,
+      tenantId: state.tenantId,
+    });
+  }
+}
+
+/** The ended tree's summary and what tells the instance of it: the module loads on the first ended execution, never with the root. */
+export async function endedOf(
+  deps: AppDeps,
+  state: TreeState,
+  parts: EndedParts,
+): Promise<Ended | undefined> {
+  if (deps.expectations === undefined || parts.end.status === ExecutionHistoryStatus.Paused)
+    return undefined;
+  return (await lazyLoad(import("./ended-expectations.js"))).endedOf(deps, state, parts);
 }
