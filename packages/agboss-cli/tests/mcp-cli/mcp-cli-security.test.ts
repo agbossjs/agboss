@@ -314,7 +314,8 @@ describe("AC6: a read-only server never lets a call decide the cassette mode", (
     expect(seen).toHaveLength(2);
     for (const one of seen) {
       expect(one.argv.filter((word) => word.startsWith("--vcr"))).toEqual(["--vcr=replay"]);
-      expect(one.io.env).toMatchObject({ AGBOSS_VCR_MODE: "replay", HOME: "/h" });
+      // CI: the runner writes no snapshot that is missing
+      expect(one.io.env).toMatchObject({ AGBOSS_VCR_MODE: "replay", HOME: "/h", CI: "1" });
       expect(one.io.env).not.toHaveProperty("AGBOSS_VCR_TARGETS");
       expect(one.io.trustedEnv).not.toHaveProperty("AGBOSS_VCR_TARGETS");
       // the project's own gated suites: a read-only call switches none on through the server's environment

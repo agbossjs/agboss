@@ -140,7 +140,7 @@ export const GATE_COMMAND: CommandSpec = {
       layer: "project-gate",
       cost: "llm",
       network: "optional",
-      mutates: "read-only",
+      mutates: "writes-external",
       interactive: "headless",
       exitCodes: [
         EXIT.ok,
@@ -150,6 +150,17 @@ export const GATE_COMMAND: CommandSpec = {
         EXIT.compatibility,
         EXIT.gate,
         EXIT.blocked,
+      ],
+      environmentVariables: [
+        {
+          name: "AGBOSS_NOTIFY_SLACK_WEBHOOK",
+          description: "the webhook of a gate's slack channel (notify: in gates.yaml)",
+        },
+        {
+          name: "AGBOSS_NOTIFY_TELEGRAM_TOKEN",
+          description: "the bot token of a gate's telegram channel",
+        },
+        { name: "AGBOSS_NOTIFY_TELEGRAM_CHAT", description: "the chat that channel writes to" },
       ],
       seeAlso: [
         "agboss gate check <trigger>",

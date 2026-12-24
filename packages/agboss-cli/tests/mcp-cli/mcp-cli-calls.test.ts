@@ -121,6 +121,18 @@ const entryOf = (name: string): ToolEntry => {
 };
 
 describe("the variables a call gets", () => {
+  it("the gate's own channels are the gate's: the project's code never sees their secrets", () => {
+    const given = {
+      AGBOSS_NOTIFY_SLACK_WEBHOOK: "s",
+      AGBOSS_NOTIFY_TELEGRAM_TOKEN: "t",
+      AGBOSS_NOTIFY_TELEGRAM_CHAT: "c",
+    };
+    const root = freshRoot("call-env-notify");
+
+    expect(environmentOf(given, entryOf("agboss_gate_run"), root).env).toEqual(given);
+    expect(environmentOf(given, entryOf("agboss_test"), root).env).toEqual({});
+  });
+
   const server = {
     PATH: "/bin",
     HOME: "/h",

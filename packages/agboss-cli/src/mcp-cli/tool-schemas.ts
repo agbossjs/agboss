@@ -1,6 +1,6 @@
 import type { CommandSpec, LeafCommandSpec } from "../cli/command-spec.js";
 import type { OptionSpec } from "../cli/options.js";
-import { refusedOptionsOf } from "./refused-options.js";
+import { isPaid, refusedOptionsOf } from "./refused-options.js";
 
 /**
  * The MCP tools of `agboss mcp-cli`, synthesized from `COMMANDS` (#1625): one tool per leaf command or subcommand,
@@ -117,7 +117,9 @@ function entryOf(
   readOnlyServer: boolean,
 ): ToolEntry {
   const restricted = readOnlyServer && READ_ONLY_RESTRICTED.has(toolNameOf(words));
-  const refused = readOnlyServer ? refusedOptionsOf(spec, restricted) : new Map<string, string>();
+  const refused = readOnlyServer
+    ? refusedOptionsOf(toolNameOf(words), spec, restricted)
+    : new Map<string, string>();
   const title = `agboss ${words.join(" ")}`;
   const readOnly = spec.mutates === "read-only";
   return {
@@ -147,7 +149,7 @@ function isTool(name: string, spec: LeafCommandSpec): boolean {
 
 /**
  * Every tool of the commands: leaves by name (`agboss_check`), subcommands by group and name
- * (`agboss_executions_pending_outbound`); with `readOnly`, only the commands that change nothing.
+ * (`agboss_executions_pending_outbound`); with `readOnly`, only the commands that change nothing and spend nothing.
  */
 export function toolEntriesOf(
   commands: Readonly<Record<string, CommandSpec>>,
@@ -165,7 +167,10 @@ export function toolEntriesOf(
           .map(([sub, leaf]) => entryFor([name, sub], leaf)),
   );
   return readOnly
-    ? entries.filter((one) => one.tool.annotations.readOnlyHint || one.restricted)
+    ? entries.filter(
+        ({ tool, spec, restricted }) =>
+          restricted || (tool.annotations.readOnlyHint && !isPaid(tool.name, spec)),
+      )
     : entries;
 }
 

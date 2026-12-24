@@ -38,9 +38,9 @@ const CI_RUN = new Set([
   "CI_COMMIT_REF_PROTECTED",
 ]);
 
-/** What the framework and its commands read: their own variables, and which CI run this is (never its token). */
+/** What the framework and its commands read: their own variables, and which CI run this is (never its token). The gate's channels are the gate's alone: `gate run` declares them. */
 const isOurs = (name: string): boolean =>
-  name.startsWith("AGBOSS_") ||
+  (name.startsWith("AGBOSS_") && !name.startsWith("AGBOSS_NOTIFY_")) ||
   name.startsWith("XDG_") ||
   CI_RUN.has(name) ||
   (name.startsWith("GITHUB_") && !name.includes("TOKEN"));

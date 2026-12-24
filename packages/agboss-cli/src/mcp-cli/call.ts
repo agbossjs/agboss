@@ -68,11 +68,13 @@ function envelopeIn(command: string, stdout: string): Envelope {
   return failure(command, "mcp-cli.no-envelope", "the command wrote no JSON envelope on stdout");
 }
 
-/** A fresh copy of the trusted environment; for a restricted command (a read-only server) the cassette mode is replay, no target is set and no fuzz or chaos suite is switched on. */
+/** A fresh copy of the trusted environment; for a restricted command (a read-only server) the cassette mode is replay, no snapshot is written, no target is set and no fuzz or chaos suite is switched on. */
 function callEnv(trusted: NodeJS.ProcessEnv, entry: ToolEntry): NodeJS.ProcessEnv {
   const env = { ...trusted };
   if (!entry.restricted) return env;
   env.AGBOSS_VCR_MODE = READ_ONLY_VCR;
+  // under CI the project's runner writes no snapshot that is missing
+  env.CI = "1";
   delete env.AGBOSS_VCR_TARGETS;
   // the project's own suites read these: what the call is refused, the server's environment does not switch on either
   delete env.AGBOSS_FUZZ;

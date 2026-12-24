@@ -12,7 +12,7 @@ import { COMMANDS } from "../../src/cli/commands.js";
 import type { CommandSpec, LeafCommandSpec } from "../../src/cli/command-spec.js";
 import { EXIT } from "../../src/cli/command-spec.js";
 import type { CliIo } from "../../src/cli/context.js";
-import { confinedCwd, escapes, realRoot } from "../../src/mcp-cli/confine.js";
+import { confinedCwd, escapes, namesPath, realRoot } from "../../src/mcp-cli/confine.js";
 import { isInside } from "../../src/refactor/inside.js";
 import { PROTOCOL_VERSIONS } from "../../src/mcp-cli/server.js";
 import {
@@ -573,12 +573,36 @@ describe("AC6: a file a command would write", () => {
         .map((option) => `${tool.name} ${option.name} ${String(refused.has(option.name))}`),
     );
 
-    expect(writing).toEqual([
-      "agboss_eval_matrix report true",
-      "agboss_eval_shadow_replay report true",
-      "agboss_describe output true",
-      "agboss_executions_get output true",
-    ]);
+    expect(writing).toEqual(["agboss_describe output true", "agboss_executions_get output true"]);
+  });
+
+  it("the path options a read-only server has, every one read by its command: a new one is looked at here", () => {
+    const names = toolEntriesOf(COMMANDS, { readOnly: true }).flatMap(({ spec, refused }) =>
+      spec.options
+        .filter((option) => namesPath(option) && !refused.has(option.name))
+        .map((option) => `${option.name} ${String(option.value)}`),
+    );
+
+    expect([...new Set(names)].sort()).toMatchInlineSnapshot(`
+      [
+        "application <path>",
+        "base-snapshot <file>",
+        "baseline-dir <dir>",
+        "candidate-snapshot <file>",
+        "dir <dir>",
+        "fixtures <path>",
+        "from-file <manifest.jsonl>",
+        "holdout-store <dir>",
+        "labels <file-or-dir>",
+        "ledger <file>",
+        "pr <dir>",
+        "project <dir>",
+        "report <run.json>",
+        "signers <file>",
+        "stats <path>",
+        "traces <jsonl>",
+      ]
+    `);
   });
 
   it("is one of any other server", () => {
@@ -589,7 +613,62 @@ describe("AC6: a file a command would write", () => {
   });
 });
 
+describe("AC6: what a read-only server leaves out", () => {
+  const tools = new Map(
+    toolEntriesOf(COMMANDS, { readOnly: true }).map((one) => [one.tool.name, one] as const),
+  );
+
+  it("the gate and the matrix: they run the policy's commands and the application's own actions", () => {
+    expect([...tools.keys()]).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^agboss_(?:gate_run|eval_matrix)$/)]),
+    );
+    expect(tools.has("agboss_gate_check")).toBe(true);
+    for (const { tool } of toolEntriesOf(COMMANDS))
+      if (/^agboss_(?:gate_run|eval_matrix)$/.test(tool.name))
+        expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+  });
+
+  it("what spends money: a client approves a read-only tool by itself", () => {
+    const calibrate = tools.get("agboss_eval_calibrate");
+
+    expect(tools.has("agboss_eval_shadow_replay")).toBe(false);
+    expect(calibrate && problemsOf(calibrate, { live: true })).toEqual([
+      "live: calls a model for money, and the server is --read-only",
+    ]);
+    expect(calibrate && problemsOf(calibrate, { report: "run.json" })).toEqual([]);
+    expect(
+      [...tools.values()].filter((one) => one.spec.cost === "llm").map((one) => one.tool.name),
+    ).toEqual(["agboss_eval_calibrate", "agboss_test"]);
+  });
+});
+
 describe("AC6: the folder a call is confined to", () => {
+  it("every option that names a file is confined, whatever its placeholder reads", () => {
+    const root = realRoot(tmp());
+    const refused = (tool: string, args: Record<string, unknown>): number => {
+      const entry = toolEntriesOf(COMMANDS).find((one) => one.tool.name === tool);
+      return entry === undefined ? -1 : escapes(root, root, entry, args).length;
+    };
+
+    expect(refused("agboss_eval_run", { report: "/etc/run.json" })).toBe(1);
+    expect(refused("agboss_eval_calibrate", { traces: "../t.jsonl" })).toBe(1);
+    expect(refused("agboss_eval_shadow_replay", { records: "/etc/x.jsonl" })).toBe(1);
+    expect(refused("agboss_eval_migrate_cases", { transform: "../x.ts" })).toBe(1);
+    expect(refused("agboss_eval_coverage", { reports: "/etc/*.json" })).toBe(1);
+    expect(refused("agboss_create", { rag: "/etc" })).toBe(1);
+    expect(refused("agboss_run", { "mock-tool": ["a=@/etc/passwd"] })).toBe(1);
+    expect(refused("agboss_run", { "mock-tool": ["a=@mocks/a.json", 'b={"to":"/etc"}'] })).toBe(0);
+    expect(refused("agboss_run", { input: '{"path":"/etc"}', owner: "/x" })).toBe(0);
+  });
+
+  it("a placeholder nobody has looked at is taken for a path", () => {
+    const unknown = { name: "x", type: "string", value: "<thing>", help: "x" } as const;
+
+    expect(namesPath(unknown)).toBe(true);
+    expect(namesPath({ ...unknown, choices: ["a"] })).toBe(false);
+    expect(namesPath({ ...unknown, type: "boolean" })).toBe(false);
+  });
+
   it("AC6: isInside resolves symlinks and a path that does not exist yet by its nearest folder", () => {
     const root = realRoot(tmp());
     const outside = realRoot(tmp());

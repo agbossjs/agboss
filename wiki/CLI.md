@@ -395,9 +395,12 @@ startup, so one call's `.env` is in no other call, and of that only what the com
 agboss and its CI, for a command that calls out the proxy and cloud identity an SDK reads by itself, and those a file of the
 project names (code, configuration or `.env.example`), read in the call's own folder and never above the server's; which CI run this is reaches every
 command, so the rules that are stricter there hold. The server names what it holds back once on its stderr, and a failed call that names such a
-variable says so in `warnings`: name it in `.env.example`. With `--read-only` only the commands that change nothing are tools and
+variable says so in `warnings`: name it in `.env.example`. With `--read-only` only the commands that change nothing and spend nothing are tools (not `gate run`, which runs the
+policy's own commands, not `eval matrix`, which runs the application's actions, not `eval shadow-replay`; `eval calibrate` has no `live`) and
 `agboss_test` runs replay only, without `fuzz` and `chaos` (they run the application's own code, unmocked), whatever `AGBOSS_VCR_*`,
-`AGBOSS_FUZZ` or `AGBOSS_CHAOS` the server was started with, and no tool has an option that writes a file (`output` of `describe` and `executions get`, `report` of `eval matrix` and `eval shadow-replay`). A project's `.mcp.json`:
+`AGBOSS_FUZZ` or `AGBOSS_CHAOS` the server was started with, and no tool has an option that writes a file (`output` of `describe` and `executions get`); the project's tests run as in CI, so a missing snapshot is not written.
+A command that reads executions, pauses, threads, health or snapshots opens the application's store as the application does: a SQLite file that is
+missing is made, and one of an older version is migrated. A project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }
@@ -675,7 +678,7 @@ an agent needs no skill and no guess:
   At least two distinct profiles (`usage.option-value`, exit 2; an unknown one is exit 2 before any model is called). Exit 0 with
   the regressions in `result.comparisons` — a diagnostic; the cap reached is exit 8 (`eval.budget-exceeded`) and a profile it
   cut short or never started is not compared. It reads and writes no baseline and no profile file; `--report` writes the matrix
-  and every run's artifact. `cost: llm`, `mutates: read-only`.
+  and every run's artifact. `cost: llm`, `mutates: writes-external`: the application's own actions run.
 - `agboss eval triage --report <run.json> [--answers <answers.json>] [--write-intents [--cohort-wide]] [--per-case] [--show-text] [--application <path>] [--project <dir>] [--json]` (#1558) —
   the failed (and stale) approved cases of a saved run sorted at `$0`, offline, into `regression` (a code or prompt fix),
   `intent-change-candidate` (the business rule intentionally moved for a cohort), `structural` and `undecided`

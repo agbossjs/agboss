@@ -111,6 +111,20 @@ describe("the command spec of agboss gate (#1464)", () => {
             "category": "Trust & Governance",
             "cost": "llm",
             "description": "Runs the stages the trigger declares in gates.yaml in one process, in a fixed order: the language (agboss check), the compatibility stage (compatibility.against), then gate check, then — on a protected ref or a release — supply-chain (every @agboss/* package of the lockfile verified against npm's Sigstore provenance, before any test or eval runs; the one stage that asks the network), then the tests, then build and attest (the manifest of the profiles the trigger attests, signed with the attester's key). A stage this version does not run yet is named in result.pending, never silently passed. Accepts no report committed to the repository as evidence. With --pr the gate runs from a trusted checkout of the base branch and reads the pull request's tree as data: only the trust checks run, and the stages that load its code (language, compatibility, tests, build) are named in result.deferred, to run in its own checkout afterwards (ADR-0038). The model-switch gate (#726) compares --base-profile with --candidate-profile: the candidate's shadow replay of production first (shadow:, $0), then the suites under both profiles on one meter (eval matrix's machinery, no replay cache); a regression is exit 5. Where gates.yaml limits the evals per period (maxSpendPerPeriod, with a spendStore) the stage's limits are clamped to what the window has left, and nothing left is exit 8 at $0. A gate with notify: tells its channel of a failure (exit 8 never: an inconclusive run is no regression).",
+            "environmentVariables": [
+              {
+                "description": "the webhook of a gate's slack channel (notify: in gates.yaml)",
+                "name": "AGBOSS_NOTIFY_SLACK_WEBHOOK",
+              },
+              {
+                "description": "the bot token of a gate's telegram channel",
+                "name": "AGBOSS_NOTIFY_TELEGRAM_TOKEN",
+              },
+              {
+                "description": "the chat that channel writes to",
+                "name": "AGBOSS_NOTIFY_TELEGRAM_CHAT",
+              },
+            ],
             "examples": [
               {
                 "command": "agboss gate run pull-request --json",
@@ -159,7 +173,7 @@ describe("the command spec of agboss gate (#1464)", () => {
             ],
             "interactive": "headless",
             "layer": "project-gate",
-            "mutates": "read-only",
+            "mutates": "writes-external",
             "network": "optional",
             "options": [
               {
