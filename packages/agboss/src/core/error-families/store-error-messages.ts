@@ -113,4 +113,5 @@ export const STORE_ERROR_VARIANTS = {
   PayloadTooLarge: [payloadTooLargeMessageOf],
   UnknownCompressionCodec: [unknownCompressionCodecMessageOf],
   DatabaseAuthFailed: ["the cloud login of a database gave no credential"],
+  CredentialsUnavailable: ["the store could not get the credentials it signs with"],
 } satisfies Readonly<Record<string, VariantSpec>>;

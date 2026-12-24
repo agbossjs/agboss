@@ -154,8 +154,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,960 at #1619 (the root loads 1,948 here): the secrets a cloud store rotates — the start's fetch and its bound, the live
  * cell and what a server says of it, the groups, the payload, the places and the values a storage's key is compared by, the
  * per-attempt signal — a module each under the line limits. The stores, the cloud logins and a refusal's scrub load on first use.
+ * 1,970 at #1400 over #1619: the S3 file store's driver, its purge and the reading of its answers, split
+ * out under the line limits, and the auth settings and bounded body reader it shares with the models' clouds; its signer
+ * and credential chain load on the first request.
  */
-const MODULE_BUDGET = 1_960;
+const MODULE_BUDGET = 1_970;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

@@ -9,7 +9,7 @@ import { secret } from "../../../src/environments/secret.js";
 import { resolveReferences } from "../../../src/environments/define-env.js";
 import type { ResolvedSettings } from "../../../src/storage/settings.js";
 import { S3FileRepository } from "../../../src/infrastructure/s3/s3-file.repository.js";
-import { authorizationOf } from "../../../src/infrastructure/s3/s3-signing.js";
+import { signAwsRequest } from "../../../src/cloud/aws-sigv4.js";
 import { fileContract } from "../../../src/testing/contracts/index.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { FakeS3, S3_BUCKET, S3_ENDPOINT, S3_KEYS, S3_REGION } from "./fake-s3.js";
@@ -43,20 +43,15 @@ fileContract({
 
 describe("#859: S3FileRepository", () => {
   it("signs as AWS documents it (the GET-object example of Signature Version 4)", () => {
-    const authorization = authorizationOf(
+    const signed = signAwsRequest(
       {
         method: "GET",
-        url: new URL("https://examplebucket.s3.amazonaws.com/test.txt"),
-        headers: {
-          host: "examplebucket.s3.amazonaws.com",
-          range: "bytes=0-9",
-          "x-amz-content-sha256":
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "x-amz-date": "20130524T000000Z",
-        },
-        payloadHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        host: "examplebucket.s3.amazonaws.com",
+        path: "/test.txt",
+        headers: { range: "bytes=0-9" },
+        service: "s3",
         region: "us-east-1",
-        amzDate: "20130524T000000Z",
+        now: new Date("2013-05-24T00:00:00.000Z"),
       },
       {
         accessKeyId: "AKIAIOSFODNN7EXAMPLE",
@@ -64,7 +59,7 @@ describe("#859: S3FileRepository", () => {
       },
     );
 
-    expect(authorization).toBe(
+    expect(signed.authorization).toBe(
       "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
     );
   });

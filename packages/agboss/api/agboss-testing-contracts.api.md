@@ -156,6 +156,7 @@ export function erasureContract(target: ErasureContractTarget): void;
 
 // @public
 export interface ErasureContractTarget {
+    readonly fencesLateFiles?: boolean;
     readonly name: string;
     reset?(): void | Promise<void>;
     readonly unplantable?: ReadonlyMap<string, string>;

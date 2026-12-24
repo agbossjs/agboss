@@ -153,6 +153,20 @@ describe("#859 AC4: files above 256 KB on leases the instances share", () => {
     ).toEqual([]);
   });
 
+  it("#1400 AC4: in the database's own file store (postgres, mongodb, mysql) or a bucket's: assembled", async () => {
+    for (const backend of ["postgres", "mongodb", "mysql", "s3"]) {
+      @Injectable({ deps: [IN_MEMORY_DATABASE] })
+      class DatabaseA2AFiles extends InMemoryFileRepository {
+        static override readonly store: StoreDescriptor = { backend };
+      }
+
+      expect(
+        (await outcomeOf(appWith(sized(1024), [...shared, DatabaseA2AFiles]))).violations,
+        backend,
+      ).toEqual([]);
+    }
+  });
+
   it("on the in-memory leases of one instance, any store is its own: assembled", async () => {
     expect((await outcomeOf(appWith(sized(1024), [InMemoryFileRepository]))).violations).toEqual(
       [],

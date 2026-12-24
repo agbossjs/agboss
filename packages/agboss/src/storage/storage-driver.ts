@@ -48,6 +48,13 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
    * child queue, the rate limits —: a `@ClusterStorage` takes their place when the application has one.
    */
   readonly coordinationStores?: readonly Class[] | undefined;
+  /**
+   * An object driver that keeps its files in the application's own database — over the pool of its
+   * `@DatabaseStorage`, with no connection of its own (`PostgresObjectDriver()` with no `url`): the backend of the database
+   * driver it shares (`"postgres"`). `[storage.object-driver-needs-database]` when the application's database is another.
+   * A driver with its own connection, or that needs none, leaves it out.
+   */
+  readonly needsDatabaseBackend?: string | undefined;
   /** A database driver's durable lease store: where a cluster's lease keeps its ids and its marks. */
   readonly leaseStore?: Class | undefined;
   /**

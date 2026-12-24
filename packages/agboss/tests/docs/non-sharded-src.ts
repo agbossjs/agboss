@@ -1073,9 +1073,17 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 31 mutants, 30 killed in the final run; the 13 that had lived in the first run each got a test (13), an equivalence reason (0) or was classed message text (0); covered by tests/sweep-1366h/infrastructure/sqlite/execution-record-delegation-1366h.test.ts, tests/infrastructure/store-conformance.sqlite.test.ts, tests/app/cancel-paused-crash.sqlite.test.ts; survivors listed in the #1366 round-8 notes",
     ["src/infrastructure/sqlite/sqlite-execution-record.repository.ts"],
   ),
-  ...reviewed("the S3 file store: a store of no spend, lease or cancel state", [
-    "src/infrastructure/s3/**",
-  ]),
+  ...reviewed(
+    "the S3 file store's keys, sweeps and purge: a store of no spend, lease or cancel state; what signs its requests — s3-answers, s3-auth, s3-client, s3-file-location and the driver — is in the cloud-auth shard (#1400)",
+    [
+      "src/infrastructure/s3/s3-erasure.ts",
+      "src/infrastructure/s3/s3-file-layout.ts",
+      "src/infrastructure/s3/s3-file-sweeps.ts",
+      "src/infrastructure/s3/s3-file.repository.ts",
+      "src/infrastructure/s3/s3-owner-purge.ts",
+      "src/infrastructure/s3/s3-records.ts",
+    ],
+  ),
   ...reviewed(
     "the SQLite stores of history, ids and the queue, and the schema version: no spend, lease or cancel state",
     [

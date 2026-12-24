@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { S3Client, isS3RequestError } from "@agboss/core/internal";
+import { S3Client, SystemClock, isS3RequestError } from "@agboss/core/internal";
 import { CliError } from "../cli/errors.js";
 import type { GatesPolicy } from "../cli/gates-policy.js";
 import type { SpendStore } from "./period-spend-ledger.js";
@@ -128,9 +128,9 @@ export function spendLedgerOf(
       bucket: spendStore.bucket,
       region,
       endpoint: spendStore.endpoint,
-      credentials: { accessKeyId, secretAccessKey },
+      auth: { kind: "credentials", keys: { accessKeyId, secretAccessKey } },
     },
-    { now: () => new Date() },
+    new SystemClock(),
     fetcher,
   );
   return { store: s3Store(client), prefix: spendStore.prefix ?? "agboss-eval-spend" };

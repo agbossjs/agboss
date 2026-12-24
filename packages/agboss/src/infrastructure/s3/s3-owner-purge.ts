@@ -1,0 +1,139 @@
+import {
+  indexEntryOf,
+  completedKeyOf,
+  completionMarkKeyOf,
+  expiresKeyOf,
+  fileKeyOf,
+  ownerFolderOf,
+  segmentOf,
+  type StoredMetadata,
+} from "./s3-file-layout.js";
+import type { FileOwner, FileOwnerCompletion } from "../file.repository.js";
+import type { S3FileRecords } from "./s3-records.js";
+
+/** One purge in progress: whose, the completion it knows, and what it has removed so far. */
+export interface Purge {
+  readonly owner: FileOwner;
+  readonly completion: FileOwnerCompletion | undefined;
+  /** What was removed, by the file's id: one saved again meanwhile is one file. */
+  readonly files: Map<string, StoredMetadata>;
+}
+
+/**
+ * What removes an owner's files from the bucket and every key that names them (#1400): the index entries of
+ * `owners/`, `expires/` (the files with a ttl of their own) and `completed/`, and the `completion/` mark —
+ * so an erasure, an orphan sweep and a workflow's sweep leave the same nothing. What names a file goes after it: a
+ * purge that dies anywhere is found again, and one whose delete fails has not forgotten the file.
+ *
+ * A save writes the object, then its index entry; a purge deletes the entry, then looks for the object once more. So
+ * whichever way the two interleave, the purge sees the object or its entry outlives the purge: no file is left that
+ * nothing names.
+ */
+export class S3OwnerPurge {
+  constructor(private readonly records: S3FileRecords) {}
+
+  /**
+   * Everything of an owner that its index names removed: each file's `expires/` entry (when its ttl was indexed), its
+   * object and its index entry, in that order, and last the owner's `completed/` entry and `completion/` mark, read
+   * from the mark (or from `known`, a sweep's own read of the `completed/` entry). What it removed.
+   */
+  async purgeOwner(owner: FileOwner, known?: FileOwnerCompletion): Promise<Purge> {
+    const completion = (await this.records.markOf(owner)) ?? known;
+    const purge: Purge = { owner, completion, files: new Map() };
+    await this.#removeIndexed(purge);
+    // read again: the owner may have completed while its files went
+    const last = (await this.records.markOf(owner)) ?? completion;
+    if (last === undefined) return purge;
+    await this.#removeCompletion(purge, last);
+    // a file saved until the mark went may have an `expires/` entry, which only the completion names
+    const ended: Purge = { ...purge, completion: last };
+    await this.#removeIndexed(ended);
+    return ended;
+  }
+
+  #delete(key: string): Promise<void> {
+    return this.records.client.delete(`${this.records.prefix}${key}`);
+  }
+
+  /** The keys below a folder, without the driver's prefix. */
+  async *#keys(folder: string): AsyncGenerator<string> {
+    const { client, prefix } = this.records;
+    for await (const key of client.keys(`${prefix}${folder}`)) yield key.slice(prefix.length);
+  }
+
+  /** The files the owner's index names, each with its entry; another owner's file (a save it was refused for) stays. */
+  async #removeIndexed(purge: Purge): Promise<void> {
+    for await (const key of this.#keys(ownerFolderOf(purge.owner))) {
+      const entry = indexEntryOf(key);
+      if (entry === undefined) continue;
+      const object = fileKeyOf(entry.tenant, entry.file);
+      const stored = await this.records.storedOrGone(object);
+      if (stored !== undefined) await this.removeOwn(purge, object, stored);
+      // asked though it is not there: a bucket that keeps versions says so again, and the entry is not lost
+      else await this.#delete(object);
+      await this.#delete(key);
+      // a save may have ended between the look and the entry's delete: its entry is gone, the file is not
+      const landed = await this.records.storedAt(object);
+      if (landed !== undefined) await this.removeOwn(purge, object, landed);
+    }
+  }
+
+  /** An object removed when it is the owner's, its `expires/` entry first. */
+  async removeOwn(purge: Purge, object: string, stored: StoredMetadata): Promise<void> {
+    if (stored.ownerId !== purge.owner.ownerId) return;
+    purge.files.set(stored.fileId, stored);
+    for (const key of expiriesOf(purge.owner, purge.completion, [stored])) await this.#delete(key);
+    await this.#delete(object);
+  }
+
+  /**
+   * The keys of a completion and its mark removed — and the keys once more: a completion told a second time may have
+   * written them again until its mark went, and one that ends after that takes its own back.
+   */
+  async #removeCompletion(purge: Purge, completion: FileOwnerCompletion): Promise<void> {
+    const keys = [
+      completedKeyOf(completion),
+      ...expiriesOf(purge.owner, completion, [...purge.files.values()]),
+    ];
+    for (const key of keys) await this.#delete(key);
+    await this.#delete(completionMarkKeyOf(purge.owner));
+    for (const key of keys) await this.#delete(key);
+  }
+
+  /** One file of an owner removed, with every index entry that names it (one per save of it); whether it was there. */
+  async removedFile(owner: FileOwner, fileId: string): Promise<boolean> {
+    const file = segmentOf(fileId);
+    const object = fileKeyOf(segmentOf(owner.tenantId), file);
+    const isRemoved = async (): Promise<boolean> => {
+      if ((await this.records.storedAt(object))?.ownerId !== owner.ownerId) return false;
+      await this.#delete(object);
+      return true;
+    };
+    const wasThere = await isRemoved();
+    for await (const key of this.#keys(ownerFolderOf(owner)))
+      if (indexEntryOf(key)?.file === file) await this.#delete(key);
+    // looked for again once its entries are gone, as `purgeOwner` does
+    return (await isRemoved()) || wasThere;
+  }
+
+  /** The owner's completion ended when it has no file left: its mark and its index entry go. */
+  async endedIfEmpty(completion: FileOwnerCompletion): Promise<void> {
+    for await (const key of this.#keys(ownerFolderOf(completion)))
+      if (indexEntryOf(key) !== undefined) return;
+    await this.#delete(completedKeyOf(completion));
+    await this.#delete(completionMarkKeyOf(completion));
+  }
+}
+
+/** The `expires/` keys of the files with a ttl of their own, from the owner's completion. */
+function expiriesOf(
+  owner: FileOwner,
+  completion: FileOwnerCompletion | undefined,
+  files: readonly StoredMetadata[],
+): readonly string[] {
+  if (completion === undefined) return [];
+  const from = completion.completedAt.getTime();
+  return files.flatMap(({ ttl, fileId }) =>
+    ttl === undefined ? [] : [expiresKeyOf(new Date(from + ttl), owner, fileId)],
+  );
+}

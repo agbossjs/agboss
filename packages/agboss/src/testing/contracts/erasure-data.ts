@@ -81,6 +81,11 @@ export interface ErasureContractTarget {
    * `UNPLANTABLE` names the SQLite collections; a backend whose collections are named otherwise lists its columns here.
    */
   readonly unplantable?: ReadonlyMap<string, string>;
+  /**
+   * The world's file store keeps its rows in a database and refuses a file saved for an erased tree (#1400): the contract
+   * adds the frozen writer of `a2aFiles.save` to its late cases. The stores of one host and of a bucket have no fence: leave it out.
+   */
+  readonly fencesLateFiles?: boolean;
 }
 
 /** Every text a canary starts with: what the sweep looks for. */

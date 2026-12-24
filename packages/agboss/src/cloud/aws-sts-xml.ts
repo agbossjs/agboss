@@ -1,5 +1,4 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
-import { awsErrorTextOf } from "./aws-error-text.js";
 import type { AwsTemporaryCredentials } from "./aws-sigv4.js";
 import { headerValueOf } from "./credential-fetch.js";
 
@@ -45,12 +44,6 @@ export function credentialsOfStsXml(xml: string): AwsTemporaryCredentials {
   };
 }
 
-/** The most of a refusal's message quoted. */
-const MOST_SHOWN = 200;
-
-/** What a refused STS call says: its error code and its message's first line, never a canonical request it quotes. */
-export function refusalOfStsXml(status: number, xml: string): ConfigError.ModelProvider {
-  const code = tagOf(xml, "Code") ?? "no error code";
-  const message = awsErrorTextOf(tagOf(xml, "Message") ?? "", MOST_SHOWN);
-  return refused(`STS answered ${String(status)} (${code}${message === "" ? "" : `: ${message}`})`);
-}
+/** What a refused STS call says: its status and error code. Not its message, which names the role and the account. */
+export const refusalOfStsXml = (status: number, xml: string): ConfigError.ModelProvider =>
+  refused(`STS answered ${String(status)} (${tagOf(xml, "Code") ?? "no error code"})`);

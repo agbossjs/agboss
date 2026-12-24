@@ -33,7 +33,8 @@ export type StoreError =
   | StoreError.LockTimeout
   | StoreError.PayloadTooLarge
   | StoreError.UnknownCompressionCodec
-  | StoreError.DatabaseAuthFailed;
+  | StoreError.DatabaseAuthFailed
+  | StoreError.CredentialsUnavailable;
 
 /** The variants of `StoreError`, each with the facts it carries. */
 export declare namespace StoreError {
@@ -188,6 +189,11 @@ export declare namespace StoreError {
     /** The codec id the payload names (the id is text the application wrote, never the payload). */
     readonly codec: string;
   };
+  /** The store could not get the credentials it signs with (#1400): its credential source failed — the original error is the `cause`, never a key in the message. */
+  export type CredentialsUnavailable = ErrorVariant<
+    StoreErrorKind.CredentialsUnavailable,
+    "store.credentials-unavailable"
+  >;
 }
 
 /** `StoreError`: the family's constructor and its variants'. */
@@ -217,6 +223,7 @@ export const StoreError: FamilyConstructor<
     PayloadTooLarge: StoreError.PayloadTooLarge;
     UnknownCompressionCodec: StoreError.UnknownCompressionCodec;
     DatabaseAuthFailed: StoreError.DatabaseAuthFailed;
+    CredentialsUnavailable: StoreError.CredentialsUnavailable;
   }
 > &
   StoreErrorStatics = withOf(

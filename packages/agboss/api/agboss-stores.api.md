@@ -3729,6 +3729,7 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
     readonly inspectSchema?: StorageInspectSchema | undefined;
     readonly leaseStore?: Class | undefined;
     readonly migrate?: StorageMigrate | undefined;
+    readonly needsDatabaseBackend?: string | undefined;
     readonly providers: readonly Provider[];
     // (undocumented)
     readonly role: TRole;
@@ -3813,7 +3814,7 @@ export const storedKeyFactsOf: (key: EffectKey) => {
 };
 
 // @public
-export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec | StoreError.DatabaseAuthFailed;
+export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec | StoreError.DatabaseAuthFailed | StoreError.CredentialsUnavailable;
 
 // @public
 export namespace StoreError {
@@ -3828,6 +3829,7 @@ export namespace StoreError {
     export type DatabaseAuthFailed = ErrorVariant<StoreErrorKind.DatabaseAuthFailed, "store.database-auth-failed"> & {
         readonly provider: string;
     };
+    export type CredentialsUnavailable = ErrorVariant<StoreErrorKind.CredentialsUnavailable, "store.credentials-unavailable">;
     export type DeploymentUnsupported = ErrorVariant<StoreErrorKind.DeploymentUnsupported, "store.deployment-unsupported">;
     export type DurabilityInsufficient = ErrorVariant<StoreErrorKind.DurabilityInsufficient, "store.durability-insufficient">;
     export type LeaseKeyConflict = ErrorVariant<StoreErrorKind.LeaseKeyConflict, "store.lease-key-conflict">;
@@ -3901,6 +3903,7 @@ export const StoreError: FamilyConstructor<StoreError, {
     PayloadTooLarge: StoreError.PayloadTooLarge;
     UnknownCompressionCodec: StoreError.UnknownCompressionCodec;
     DatabaseAuthFailed: StoreError.DatabaseAuthFailed;
+    CredentialsUnavailable: StoreError.CredentialsUnavailable;
 }> & StoreErrorStatics;
 
 // @public
@@ -3913,6 +3916,7 @@ export enum StoreErrorKind {
     CollationInvalid = "collation-invalid",
     // (undocumented)
     DatabaseAuthFailed = "database-auth-failed",
+    CredentialsUnavailable = "credentials-unavailable",
     // (undocumented)
     DeploymentUnsupported = "deployment-unsupported",
     // (undocumented)
@@ -4324,6 +4328,7 @@ export interface WrittenTree {
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "PayloadTooLarge".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "UnknownCompressionCodec".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "DatabaseAuthFailed".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "CredentialsUnavailable".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-record.ts - (ae-undocumented) Missing documentation for "name".
