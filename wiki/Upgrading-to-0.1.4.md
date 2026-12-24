@@ -128,9 +128,9 @@ agboss db check              # exit 0: the schema is current
 
 | Store | Command | At the start of the application instead |
 | --- | --- | --- |
-| PostgreSQL | `agboss db migrate`, or `npx agboss-postgres migrate --url "$DATABASE_URL"` | `SchemaSetup.MigrateOnStart`, for a single instance |
-| MySQL | `agboss db migrate`, or `npx agboss-mysql migrate` | `SchemaSetup.MigrateOnStart`, for a single instance |
-| MongoDB | `agboss db migrate`, or `npx agboss-mongodb migrate` | `SchemaSetup.MigrateOnStart`, for a single instance |
+| PostgreSQL | `agboss db migrate`, or `npx agboss-postgres migrate` with `POSTGRES_URL` set | `SchemaSetup.MigrateOnStart`, for a single instance |
+| MySQL | `agboss db migrate`, or `npx agboss-mysql migrate` with `MYSQL_URL` set | `SchemaSetup.MigrateOnStart`, for a single instance |
+| MongoDB | `agboss db migrate`, or `npx agboss-mongodb migrate` with `MONGODB_URL` set | `SchemaSetup.MigrateOnStart`, for a single instance |
 | SQLite | `agboss db migrate`, or nothing | always: the first start migrates the file |
 
 Without a migration a start on PostgreSQL, MySQL or MongoDB is refused.
@@ -255,7 +255,7 @@ A `switch` that covers every value of one of these no longer compiles, or falls 
 | `ConfigErrorKind` | `CredentialsUnavailable` |
 | `HoldReason` | `AnswerNotTaken` |
 | `CostSource` | `Estimated`: the provider billed a call and reported no usage |
-| `ThreadStatus` | `Queued` |
+| `ThreadStatus`, `StatusTrigger` | `Queued`, `Enqueue` |
 
 #### Stricter arguments
 
@@ -389,7 +389,7 @@ tenant, or say that it serves all of them. The options are in the README of each
 | 0.1.3 | 0.1.4 |
 | --- | --- |
 | `agboss migrate db` | `agboss db migrate`; the old name works and warns |
-| exit codes up to 8 | also 9 (a change sent with `--remote`, outcome unknown) and 10 (`agboss deploy check` could not verify) |
+| — | new exit codes: 9 (a change sent with `--remote`, outcome unknown) and 10 (`agboss deploy check` could not verify) |
 | the global `console` in a component | the warning `[log.raw-console]`; use `StepLogger` ([Observability](Observability)) |
 | an intent that names `scope.nodes` covers all nodes | it covers those nodes only: `[eval.intent-scope]` (#1589) |
 | an intent signed after the record it covers | refused: `[eval.intent-after-record]`, exit 7 (#1590) |
@@ -428,7 +428,7 @@ Nothing here breaks your build. Read it before somebody asks why.
 - More calls are recorded: answers that could not be used, attempts that were billed and made again, providers of a fallback chain that failed
   (#1399). Your spend can look higher for the same traffic, and a budget can be reached earlier.
 - A cancel ends the wait before a retry at once, and a cancelled run asks no fallback.
-- The metrics of model calls count every call, and have a label of their own for a judge, a router, a guardrail's detector and others instead of `agent`
+- The metrics of model calls count every call, and have a label of their own for a judge, a router, a PII detector and others instead of `agent`
   (#1691). Check dashboards and alerts that filter by `operation`.
 
 **Personal data**
