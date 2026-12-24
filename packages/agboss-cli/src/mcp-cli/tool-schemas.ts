@@ -1,5 +1,6 @@
 import type { CommandSpec, LeafCommandSpec } from "../cli/command-spec.js";
 import type { OptionSpec } from "../cli/options.js";
+import { REMOTE_OPTIONS } from "../cli/operator-option-specs.js";
 
 /**
  * The MCP tools of `agboss mcp-cli`, synthesized from `COMMANDS` (#1625): one tool per leaf command or subcommand,
@@ -27,6 +28,14 @@ const READ_ONLY_RESTRICTED: ReadonlySet<string> = new Set(["agboss_test"]);
 
 /** The options that make a restricted command record, whatever their value. */
 const RECORDING_OPTIONS: ReadonlySet<string> = new Set(["vcr-node"]);
+
+/**
+ * The options that say where a command goes and who it says it is (#1626): never a tool's argument. A call that could name `--remote` and
+ * `--token-env` would send any variable of the server's environment to any host. The remote is the server's start's, not a call's.
+ */
+export const REMOTE_OPTION_NAMES: ReadonlySet<string> = new Set(
+  REMOTE_OPTIONS.map((option) => option.name),
+);
 
 /** The only cassette mode a read-only server runs a restricted command in. */
 export const READ_ONLY_VCR = "replay";
@@ -76,14 +85,18 @@ function inputSchemaOf(
   spec: LeafCommandSpec,
   restricted: boolean,
 ): Pick<ToolEntry["tool"], "inputSchema"> & { readonly names: ReadonlyMap<string, OptionSpec> } {
-  const names = new Map(spec.options.map((option) => [option.name, option] as const));
+  const names = new Map(
+    spec.options
+      .filter((option) => !REMOTE_OPTION_NAMES.has(option.name))
+      .map((option) => [option.name, option] as const),
+  );
   const properties: Record<string, unknown> = {
     cwd: {
       type: "string",
       description: "the working directory of the call (default: the folder mcp-cli was started in)",
     },
   };
-  for (const option of spec.options)
+  for (const option of names.values())
     if (!(restricted && RECORDING_OPTIONS.has(option.name)))
       properties[option.name] = propertyOf(option, restricted);
   if (spec.positionals !== undefined)
@@ -200,6 +213,8 @@ function argumentProblem(
     return typeof value === "string" && value !== "" ? undefined : "cwd is a non-empty string";
   if (key === "args") return positionalsProblem(entry, value);
   const option = names.get(key);
+  if (REMOTE_OPTION_NAMES.has(key))
+    return `${key}: a call does not say where a command goes; the server's own start does`;
   return option === undefined ? `${key}: no such option` : optionProblem(key, option, value);
 }
 
@@ -241,7 +256,7 @@ export function argvOf(entry: ToolEntry, args: Readonly<Record<string, unknown>>
   // a read-only server never lets a call decide the mode: replay, whatever (or nothing) was asked
   const forced = entry.restricted ? [`--vcr=${READ_ONLY_VCR}`] : [];
   const options = entry.spec.options
-    .filter((option) => !(entry.restricted && option.name === "vcr"))
+    .filter(({ name }) => !REMOTE_OPTION_NAMES.has(name) && !(entry.restricted && name === "vcr"))
     .flatMap((option) => optionArgv(option, args[option.name]));
   const positionals = isStrings(args.args) && args.args.length > 0 ? ["--", ...args.args] : [];
   return [...entry.words, ...options, ...forced, "--json", "--quiet", ...positionals];

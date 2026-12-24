@@ -291,8 +291,8 @@ export class ChannelSimulator {
     bind(app: () => TestApp): void;
     get cards(): readonly SimulatedCard[];
     cardsFor<const TTarget extends Class>(target: TTarget): readonly SimulatedCard<InstanceType<TTarget>>[];
-    decide<const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
-    decide<TTarget>(card: SimulatedCard<TTarget>, decision: PauseOutputOf<TTarget>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    decide<const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: SimulatedAnswerOptions): Promise<ExecutionOutput>;
+    decide<TTarget>(card: SimulatedCard<TTarget>, decision: PauseOutputOf<TTarget>, options?: SimulatedAnswerOptions): Promise<ExecutionOutput>;
     enqueuePoll<const TTarget extends Class>(target: TTarget, outcome: ChannelPollOutcome<InstanceType<TTarget>>): void;
     static for(target: Class, options?: ChannelSimulatorForOptions): Class;
     static isSimulated(cls: unknown): boolean;
@@ -301,7 +301,7 @@ export class ChannelSimulator {
     reassign<const TTarget extends Class>(target: CardRef<TTarget>, request: Omit<ReassignPauseRequest, "pauseId"> & {
         readonly actor?: PauseActor | undefined;
     }): Promise<SimulatedCard<InstanceType<TTarget>>>;
-    reply<const TTarget extends Class>(target: CardRef<TTarget>, text: string, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    reply<const TTarget extends Class>(target: CardRef<TTarget>, text: string, options?: SimulatedAnswerOptions): Promise<ExecutionOutput>;
     setTimeout<const TTarget extends Class>(target: CardRef<TTarget>, ttl: Milliseconds | WorkingDuration | null, options?: {
         readonly actor?: PauseActor | undefined;
     }): Promise<SimulatedCard<InstanceType<TTarget>>>;
@@ -1422,9 +1422,15 @@ export interface SignedMeshEnvelopeOptions {
 }
 
 // @public
+export interface SimulatedAnswerOptions extends EvalPauseOptions {
+    readonly groups?: readonly string[] | undefined;
+}
+
+// @public
 export interface SimulatedCard<TTarget = unknown> {
     // (undocumented)
     readonly askedAt: Date;
+    readonly assigneeGroups?: readonly string[];
     // (undocumented)
     readonly assignees?: readonly string[];
     readonly buttonsEnabled: boolean;
@@ -1565,7 +1571,7 @@ export interface TestAgentOptions extends Omit<TestModuleOptions, "components"> 
 }
 
 // @public
-export interface TestApp extends Pick<AnyTenantApp, "execute" | "enqueue" | "enqueueResume" | "role" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
+export interface TestApp extends Pick<AnyTenantApp, "execute" | "enqueue" | "enqueueResume" | "role" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "fork" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
     // (undocumented)
     readonly clock: VirtualClock;
     get<TToken extends Token>(token: TToken): Resolved<TToken>;
@@ -1668,6 +1674,7 @@ export interface TestFailureOptions {
 
 // @public
 export interface TestFenceOptions {
+    readonly holderInstanceId?: string;
     readonly isLost?: boolean;
     readonly leaseExecutionId?: string;
     readonly renewNowFails?: boolean | Error;

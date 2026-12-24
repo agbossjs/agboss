@@ -1,3 +1,4 @@
+import { holdsNoTreeData } from "./in-memory-tree-probe.js";
 import { erasing, erasedMeshRequests } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { MESH_REQUEST_DATA_MAP } from "./service-data-maps.js";
@@ -170,4 +171,7 @@ export class InMemoryMeshRequestRepository extends MeshRequestRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedMeshRequests);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = holdsNoTreeData;
 }

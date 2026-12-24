@@ -16,7 +16,8 @@ import type { McpCaller } from "./mcp-service-helpers.js";
 export interface McpSessionLimits {
   /**
    * How long a session may sit with no request in flight and no call at work before the listener closes it; each request
-   * (and each open stream) renews it. By default `minutes(30)`.
+   * (and each open stream) renews it. By default `minutes(30)`. A call that never settles keeps its session open:
+   * `maxSessionsPerCaller` and `maxSessions` bound how many.
    */
   readonly sessionIdleTimeout?: Milliseconds;
   /** The sessions one caller (its peer, owner and tenant; every anonymous caller counts as one) may keep open: over it `429`. By default 100. */

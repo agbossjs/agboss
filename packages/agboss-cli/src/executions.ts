@@ -18,6 +18,7 @@ import {
 import { tenantOptionOf, CliError, usageError } from "./cli/errors.js";
 import { executionStats } from "./executions-stats.js";
 import { executionsRead, isRead } from "./executions-read.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss executions export (--tenant <id> | --all-tenants) --out <file.jsonl> [--since <date>]
@@ -92,6 +93,7 @@ async function writeRecords(
 export const handle: CommandHandler = async (context) => {
   // list, get, audit, outbound, pending-outbound, feedback: the operator surface's reads (#1624)
   if (isRead(context.positionals[0])) return executionsRead(context);
+  refuseRemote(context);
   if (context.positionals[0] === "watch")
     return (await import("./executions/watch.js")).executionWatch(context);
   if (context.positionals[0] === "stats" && context.positionals.length === 1)

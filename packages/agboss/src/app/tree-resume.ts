@@ -1,5 +1,6 @@
 import type * as LostPassesAtTake from "./lost-passes-at-take.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { pauseKeyOf } from "../infrastructure/pause-record.js";
 import { ResumeReason } from "../core/observability.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
@@ -36,14 +37,35 @@ export async function treeResumeNow(
   return treeResumeOf(interrupts, records, passed);
 }
 
-/** Marks the pauses a pass took `Taken`, once their steps are stored (the pass returned). */
+/**
+ * Marks the pauses a pass took `Taken`, once their steps are stored (the pass returned). After a pass that rests, one whose
+ * interrupt still waits was given to no step: it stays `Resolved`, and the log says so — a pause marked `Taken` that nothing
+ * took would leave the run paused for ever, with nothing left to answer. `true` when the pass moved none of its answers: the
+ * next one could only repeat it, and is not made (`drain-passes.ts` holds the tree). After one that moved some, the rest is
+ * given to a later pass (`answered-wake.ts`).
+ */
 export async function markTaken(
   deps: AgentExecutionDeps<string>,
   resume: TreeResume,
-): Promise<void> {
-  for (const { tenantId, pauseId } of resume.taken) {
-    await deps.pause?.pauses.markTakenByTenantIdAndPauseId(tenantId, pauseId);
+  rests: boolean,
+): Promise<boolean> {
+  const [first] = resume.taken;
+  if (first === undefined) return false;
+  const tree = { tenantId: first.tenantId, runId: first.rootExecutionId };
+  const left = rests ? await treeResumeNow(deps, tree) : undefined;
+  // a step marks what it takes itself: only what is still `Resolved` reached none
+  const untaken = new Set(left?.taken.map((pause) => pause.pauseId));
+  for (const { tenantId, pauseId, step } of resume.taken) {
+    if (!untaken.has(pauseId)) {
+      await deps.pause?.pauses.markTakenByTenantIdAndPauseId(tenantId, pauseId);
+      continue;
+    }
+    // by its key: a pause's id is the right to answer it
+    const text = `an answer for ${step} of execution ${tree.runId} reached no step: it stays recorded (pauseKey ${pauseKeyOf(tenantId, pauseId)})`;
+    deps.log?.warn("pause.answer-not-taken", text, { executionId: tree.runId, tenantId });
   }
+  const isUnmoved = resume.pauseIds.every((id) => left?.pauseIds.includes(id) === true);
+  return isUnmoved && resume.taken.every((pause) => untaken.has(pause.pauseId));
 }
 
 /** One `onExecutionResume` event as `announceResume` tells it. */

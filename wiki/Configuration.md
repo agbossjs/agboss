@@ -196,6 +196,13 @@ executions of a tree — the root and its child workflows — work at once; the 
 action steps of one application instance work at once, over every tree and tenant; the rest wait
 in its queue, a full instance is `Degraded` in readiness and leaves orphaned executions to the others
 ([Several instances → An instance's cap on steps](Several-instances#an-instances-cap-on-steps-332)).
+`@Application({ queueFairness })` (#1616, unset → the order of 0.1.3): how the workers of the cluster share what waits in the
+durable queues — roots queued by `app.enqueue` and `@Schedule`, and `AnyWorker` children — between tenants. `balancing` is a
+`QueueBalancingStrategy` (default `TenantRoundRobin` when `tenantContext` is declared, else `Fifo`);
+`maxConcurrentPerTenant` and `maxConcurrentPerTenantOnInstance` are the most queued executions one tenant may have running in the whole cluster
+and on one instance — each a whole number from 1, the instance's at most `executionLimits.maxConcurrentSteps`
+(`[limits.max-concurrent-per-tenant-invalid]`). A profile sets the same fields (`queueFairness` in a `.config.ts` or
+`.config.yaml`, field by field, a later profile winning per field); the declared `@Application` is never changed.
 `@Application({ executionLimits: { compensationTimeout } })` (#340, default `seconds(15)`) bounds each automatic undo
 action: its clean-up signal aborts after it ([Rollback](Rollback#a-failed-join-undoes-its-finished-branches)).
 A profile changes any of a workflow's limits (`workflows.<name>.executionLimits` in a `.config.ts` or
@@ -355,8 +362,10 @@ The sweep drains the rows past their retention in batches (250 ended trees, 100 
 again while a batch comes back full and yielding the event loop between asks, until it is caught up or `sweepBudgetPerTick` is
 spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the longest of its run TTLs and the execution record, audit log and ledger-entry
 retentions (never less than two leases), its lease row and its build identity are removed — never while the tree is held or
-live, never an erased tree. Its fence row (the owner and thread keys, the `erased_at` tombstone) and its execution ids stay: they
-are how `eraseData` by owner, thread or tenant finds a tree's data, which other stores may still hold.
+live, never an erased tree. Its fence row (the owner and thread keys, the `erased_at` tombstone) is how `eraseData` by owner or
+thread finds a tree's data, so it stays while any store holds data of the tree or, for the last row of a thread, of the thread;
+after that it goes too, erased and held trees' rows aside (#1689, [Your own store](Your-own-store#ended-trees-fence-rows-holdsdataof-1689)).
+Its execution ids stay for good. With leases in a cluster (Redis) neither row is ever removed.
 
 Each is a positive, finite duration (`idleThreadTtl` and `fullPayloadGraceWindow` may also be `Ttl.Forever`, their default: a workflow's own
 `@Memory({ ttl })` wins over it); `fencedEffects`, `outboundCalls` and `costLedgerEntries` are

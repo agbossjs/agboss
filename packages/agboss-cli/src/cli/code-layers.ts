@@ -8,9 +8,9 @@ import { EXIT_CODES, type CliErrorKind } from "./errors.js";
  * - `compatibility` — `agboss check --against`: a contract against another build's snapshot (exit 6);
  * - `project-gate` — `agboss gate check` / `gate run`: what the repository, git or the process say (exit 7);
  * - `runtime` — an error a running application throws: no CLI exit code;
- * - `usage`, `conflict`, `quality`, `eval-blocked`, `unverified`, `internal` — the other ways a command ends (#1494):
- *   a wrong command line (2), a file that exists (4), an eval that regressed (5) or was stopped (8), manifests that
- *   leave something open (10), a bug (1).
+ * - `usage`, `conflict`, `quality`, `eval-blocked`, `outcome-unknown`, `unverified`, `internal` — the other ways a command
+ *   ends (#1494): a wrong command line (2), a file that exists (4), an eval that regressed (5) or was stopped (8),
+ *   a remote change whose answer was lost (9), manifests that leave something open (10), a bug (1).
  */
 export type CodeLayer =
   | "language"
@@ -21,6 +21,7 @@ export type CodeLayer =
   | "conflict"
   | "quality"
   | "eval-blocked"
+  | "outcome-unknown"
   | "unverified"
   | "internal";
 
@@ -34,6 +35,7 @@ export const EXIT_CODE_OF_LAYER: Readonly<Record<CodeLayer, number | undefined>>
   conflict: EXIT_CODES.conflict,
   quality: EXIT_CODES.quality,
   "eval-blocked": EXIT_CODES["eval-blocked"],
+  "outcome-unknown": EXIT_CODES["outcome-unknown"],
   unverified: EXIT_CODES.unverified,
   internal: EXIT_CODES.internal,
 };
@@ -48,6 +50,7 @@ export const LAYER_OF_KIND: Readonly<Record<CliErrorKind, CodeLayer>> = {
   compatibility: "compatibility",
   gate: "project-gate",
   "eval-blocked": "eval-blocked",
+  "outcome-unknown": "outcome-unknown",
   unverified: "unverified",
 };
 

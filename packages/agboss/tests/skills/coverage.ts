@@ -33,6 +33,7 @@ export const SKILL_COVERAGE: SkillCoverage = {
     "ToolCallStatus",
     "toolCallsOf",
   ],
+  "references/00-quiz-protocol.md": [],
   "references/01-composition-and-architecture.md": [
     "Agent",
     "Action",

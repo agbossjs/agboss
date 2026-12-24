@@ -1,7 +1,16 @@
 import type { PauseActor, PauseCallerOptions } from "@agboss/core";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { tenantOptionOf, usageError } from "./errors.js";
-export { ACTOR, ALL_TENANTS, OPERATOR_BASE, ORG, TENANT, YES } from "./operator-option-specs.js";
+export {
+  ACTOR,
+  ALL_TENANTS,
+  OPERATOR_BASE,
+  OPERATOR_REMOTE,
+  ORG,
+  REMOTE_OPTIONS,
+  TENANT,
+  YES,
+} from "./operator-option-specs.js";
 import { actorFromOption, checkedKeyOption } from "./run-context.js";
 
 /** The options and checks the operator commands share (#1624): the tenant, the audited actor and the confirmation. */
@@ -66,7 +75,25 @@ export function idArgument(context: CommandContext, command: string, what: strin
   return checkedKeyOption(command, what, id);
 }
 
-/** Who calls: `--answered-by <actor> [--org]` for a channel's pause, `--owner <ownerId>` for an owner's, or neither. */
+/** `--any-assignee` as the call takes it: only beside `--answered-by`, so the operator who overrides is named. */
+function anyAssigneeOption(
+  context: CommandContext,
+  command: string,
+  answeredBy: string | undefined,
+): { readonly anyAssignee?: true } {
+  if (!flagOption(context.values, "any-assignee")) return {};
+  if (answeredBy !== undefined) return { anyAssignee: true };
+  throw usageError(
+    command,
+    "usage.option-value",
+    "option --any-assignee needs --answered-by <actor>: name the operator",
+  );
+}
+
+/**
+ * Who calls: `--answered-by <actor> [--org]` for a channel's pause, `--owner <ownerId>` for an owner's, or neither;
+ * `--any-assignee` (only with `--answered-by`) lets that operator act on a pause assigned to someone else.
+ */
 export function pauseCallerOf(context: CommandContext, command: string): PauseCallerOptions {
   const tenantId = tenantOf(context, command);
   const owner = textOption(context.values, "owner");
@@ -80,12 +107,14 @@ export function pauseCallerOf(context: CommandContext, command: string): PauseCa
     );
   if (org !== undefined && given === undefined)
     throw usageError(command, "usage.option-value", "option --org needs --answered-by <actor>");
+  const override = anyAssigneeOption(context, command, given);
   const actor = actorFromOption(command, given);
   const base = tenantId === undefined ? {} : { tenantId };
   if (actor !== undefined)
     return {
       ...base,
       actor: org === undefined ? actor : { ...actor, orgId: checkedKeyOption(command, "org", org) },
+      ...override,
     };
   return owner === undefined
     ? base

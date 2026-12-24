@@ -107,6 +107,9 @@ export class HoldMissingInputFieldDto {
   @Text({ prompt: "the expected DTO or wrapper shape name" })
   dtoName!: string;
 
+  @Text({ prompt: "what the field means: its DTO's fields with their prompts" })
+  description!: string;
+
   @List(Text, { prompt: "the upstream node ids expected to produce this slot" })
   producers!: string[];
 }
@@ -114,7 +117,7 @@ export class HoldMissingInputFieldDto {
 /**
  * What the ask tells: where inputs are missing and what is expected, never a value of the run. `workflow`, `node` and
  * `fields` are the ask's identity — a re-entry, a takeover or a resume on another build finds the same pause by them;
- * `expected` is told only, so a build that adds a producer edge still takes the answer.
+ * `expected` and `expectedReply` are told only, so a build that adds a producer edge still takes the answer.
  */
 export class HoldMissingInputAskDto {
   @Text({ prompt: "the workflow whose node lacks required inputs" })
@@ -130,6 +133,10 @@ export class HoldMissingInputAskDto {
     prompt: "each missing field: its slot, its shape and its producers",
   })
   expected!: HoldMissingInputFieldDto[];
+
+  /** For the card: `a plain value: <whole number>` for one plain field, else `a JSON object: {"order": …}`. */
+  @Text({ prompt: "what a free-text reply must look like" })
+  expectedReply!: string;
 }
 
 /**

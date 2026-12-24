@@ -6,7 +6,12 @@ import {
   type ScopedTree,
 } from "../infrastructure/execution-erasure.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
-import type { ActorSelection, EraseSelection, ProvenanceSink } from "./erase-types.js";
+import type {
+  ActorSelection,
+  EraseOptions,
+  EraseSelection,
+  ProvenanceSink,
+} from "./erase-types.js";
 
 /** The scope of an erasure request, and the trees and keys it reaches (#1471, ADR-0037). */
 
@@ -44,15 +49,73 @@ export class ErasureBlockedByPausesError extends ErasureError {
   }
 }
 
+/** Where an erasure failed at a tree, which decides what an operator can do about it. */
+export enum ErasureStep {
+  /** Phase 1: a cancel or a read of its state failed until the drain's end. `abandonUndo` goes on without its undo. */
+  Cancel = "cancel",
+  /** Phase 2: its `erased_at` could not be set. Nothing goes past it: no store erases before every tree is marked. */
+  Mark = "mark",
+}
+
+/**
+ * Trees of the selector that could not be cancelled, read or marked: the request (`jobId`) is not finished and its block
+ * stays, while every other tree had its turn. `executionIds` names all of them, the message the first ones; `cause` is what
+ * the first failed on. Asked again, at once or by the recovery sweep, it tries them again; `step` says whether
+ * `abandonUndo` goes past them.
+ */
+export class ErasureTreesFailedError extends ErasureError {
+  static override readonly code: string = "erasure.trees-failed";
+  readonly executionIds: readonly string[];
+  readonly jobId: string;
+  readonly step: ErasureStep;
+
+  constructor(
+    failed: ReadonlyMap<string, unknown>,
+    at: { readonly jobId: string; readonly step: ErasureStep },
+  ) {
+    const executionIds = [...failed.keys()];
+    const [cause] = failed.values();
+    const shown = executionIds.slice(0, SHOWN).join(", ");
+    super(
+      `${String(failed.size)} execution(s) of request ${at.jobId} failed (${shown}${failed.size > SHOWN ? ", …" : ""}): it is not finished and its block stays — ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
+    this.executionIds = executionIds;
+    this.jobId = at.jobId;
+    this.step = at.step;
+  }
+}
+
+/** What failed at a tree, by its root: one tree never keeps the others from their turn, and none is left unsaid. */
+export type TreeFailures = Map<string, unknown>;
+
+/** How many ids a message names. */
+const SHOWN = 10;
+
 export const SAMPLE = 100;
 const PAGE = 500;
+
+/**
+ * An erasure cannot be undone, so nothing of its request is passed over: a selection names one of an owner, a thread and an
+ * actor (none: the tenant), and an option only an actor request reads is refused of any other.
+ */
+export function assertOneSelector(selection: EraseSelection, options: EraseOptions): void {
+  const { ownerId, threadId, actorId }: Partial<Record<string, unknown>> = { ...selection };
+  if ([ownerId, threadId, actorId].filter((key) => key !== undefined).length > 1)
+    throw new ErasureError(
+      "erase an owner, a thread or an actor, one of them: they are three selectors",
+    );
+  if (actorId !== undefined) return;
+  if (options.anonymiseOrgId === true || options.reassignOpenPausesTo !== undefined)
+    throw new ErasureError(
+      "anonymiseOrgId and reassignOpenPausesTo are an actor request's: name an actorId",
+    );
+}
 
 /** The scope a selection names (`tenantId` defaults to `"default"`); a key that is no text is refused. */
 export function scopeOf(selection: Exclude<EraseSelection, ActorSelection>): ErasureScope {
   const tenantId = selection.tenantId ?? "default";
   const { ownerId, threadId }: { ownerId?: string; threadId?: string } = selection;
-  if (ownerId !== undefined && threadId !== undefined)
-    throw new ErasureError("erase an owner or a thread, not both: they are two selectors");
   for (const [name, value] of Object.entries({ tenantId, ownerId, threadId }))
     if (value !== undefined && (typeof value !== "string" || value === ""))
       throw new ErasureError(`${name} is a non-empty text`);

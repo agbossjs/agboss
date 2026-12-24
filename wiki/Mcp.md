@@ -97,6 +97,38 @@ createServer(handle).listen(3001);
 `connectMcp(app, { endpoint, transport, session })` takes any MCP wire transport instead (e.g. in
 tests, an in-memory pair).
 
+### When a call fails (#1619)
+
+`McpServerClient.call` throws `McpError.Unavailable` for a call its server failed. Its
+`isNotExecuted` is `true` only when the call certainly did not run:
+
+- it never left: a `getHeaders()` that throws, a server not connected, or no connection to it (DNS, a
+  refused connection, a failed TLS handshake) as long as no request of the call was ever written;
+- the server could not read it: a JSON-RPC error `-32700` or `-32600` under a **null** `id`, as plain
+  JSON with a 200, 400, 404, 405, 413, 415 or 422;
+- the listener of an AGBoss application refused it before any work (`mcp.body-not-json`,
+  `mcp.session-not-found`, `mcp.not-found`), when the class declares it as one (`target.application`).
+
+Without it **the call may have run**: a 401, a 403, a 429, a 5xx, a gateway's page, a reset connection,
+an error that comes in an event stream, an `isError` result, any error over stdio, and every JSON-RPC
+error under the request's own `id`. `-32602` is no exception: servers on the official SDKs answer it
+after the tool ran, for a result that fails its output schema. The framework never makes a failed call
+again: the step fails with the error, the steps before it are undone, and
+`.onError(McpError.Unavailable, …)` takes it. A model whose tool made the call reads that it may have
+run and must not be made again before its effect is checked.
+
+A call that moves money goes through [`Idempotency.sendOnce`](Several-instances), which keeps an
+unknown one on the operator's list (`app.pendingOutboundCallsOf`) and asks its `recovery` before
+anything is sent again:
+
+```ts
+import { McpError } from "@agboss/core/mcp";
+
+// an option of `sendOnce`: only what certainly never ran is a definite failure
+export const isDefiniteFailure = (error: unknown): boolean =>
+  error instanceof McpError.Unavailable && error.isNotExecuted === true;
+```
+
 ## 4. Calls between AGBoss applications — `_meta` (#398)
 
 An AGBoss application's `@McpServer` calls made inside an execution send `_meta`:

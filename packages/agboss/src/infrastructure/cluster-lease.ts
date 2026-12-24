@@ -66,6 +66,10 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
 
   static override readonly store: StoreDescriptor = { backend: "cluster" };
 
+  /** #1689: the leases are the cluster's, so no ended lease is swept from the database and no fence row is stamped as ended. */
+  override readonly keepsFenceRows =
+    "its leases are kept in the cluster: no ended lease is swept, so no fence row is ever collected";
+
   constructor(
     private readonly cluster: ClusterLeaseCoordinator,
     database: ExecutionIdStore,

@@ -13,6 +13,7 @@ export type CliErrorKind =
   | "compatibility"
   | "gate"
   | "eval-blocked"
+  | "outcome-unknown"
   | "unverified";
 
 /**
@@ -21,9 +22,9 @@ export type CliErrorKind =
  * (a scaffold would overwrite a file) · 5 quality (#396: an eval case regressed against its
  * baseline — the agent got worse, the project still loads) · 6 compatibility (`agboss check
  * --against`) · 7 project gate (`agboss gate check` / `gate run`) · 8 eval blocked (a judge, a
- * budget, a holdout or a simulator stopped the eval before it could say) · 10 unverified (`agboss deploy
- * check`: no rule is broken, but something a rule needs could not be established — not a pass). 9 is
- * kept for `remote.outcome-unknown` (#1626).
+ * budget, a holdout or a simulator stopped the eval before it could say) · 9 outcome unknown (#1626: a change sent to
+ * a remote control plane whose answer was lost — it may have run: read the state before asking again) · 10 unverified
+ * (`agboss deploy check`: no rule is broken, but something a rule needs could not be established — not a pass).
  */
 export const EXIT_CODES: Readonly<Record<CliErrorKind, number>> = {
   internal: 1,
@@ -34,6 +35,7 @@ export const EXIT_CODES: Readonly<Record<CliErrorKind, number>> = {
   compatibility: 6,
   gate: 7,
   "eval-blocked": 8,
+  "outcome-unknown": 9,
   unverified: 10,
 };
 

@@ -10,7 +10,7 @@ import type { AttemptTap, StreamTap } from "../run/stream/stream-tap.js";
 import type { StreamDiscardReason, StreamStep } from "../run/types.js";
 import { StreamRetention } from "../application/retention.js";
 import { ms, type Milliseconds } from "../units/index.js";
-import { StreamRecorder, type RecordedEvent } from "./stream-recorder.js";
+import { keyOf, StreamRecorder, type RecordedEvent, type RecordedTree } from "./stream-recorder.js";
 
 /**
  * The execution stream of an application that records it (#1613): one recorder per tree on this instance, shared by
@@ -33,15 +33,6 @@ export interface StreamRecordingParts {
   ) => Promise<{ readonly threadId?: string | undefined; readonly ownerId?: string | undefined }>;
 }
 
-/** The tree a recorder writes: where it is, and whose thread. */
-export interface RecordedTree {
-  readonly tenantId: string;
-  readonly rootExecutionId: string;
-  readonly threadId: string;
-  /** The root's workflow: what the thread's owner is read by. */
-  readonly workflow: string;
-}
-
 /** How often the identity of a tree is asked for before the events of it are given up on (they are asked again with the next event). */
 const IDENTITY_TRIES = 3;
 
@@ -51,6 +42,8 @@ export const BUFFER_LIMIT = 2000;
 export class StreamRecording {
   readonly #recorders = new Map<string, Promise<StreamRecorder>>();
   readonly #isReported = new Set<string>();
+  /** The executions of a tree that run on this instance now (#1613): its recorder is let go when the last of them leaves. */
+  readonly #active = new Map<string, Set<string>>();
 
   constructor(private readonly parts: StreamRecordingParts) {}
 
@@ -64,7 +57,7 @@ export class StreamRecording {
    * events are not written (the recorder is asked for again with the next one), and it is told once per tree (`stream.persist-failed`).
    */
   recorderOf(tree: RecordedTree): Promise<StreamRecorder> {
-    const key = `${tree.tenantId}\u0000${tree.rootExecutionId}`;
+    const key = keyOf(tree);
     const found = this.#recorders.get(key);
     if (found !== undefined) return found;
     const made = this.#made(tree).catch((error: unknown) => {
@@ -119,9 +112,27 @@ export class StreamRecording {
     );
   }
 
+  /** An execution of the tree runs on this instance: until it leaves, another one's leaving does not let the recorder go. */
+  began(tree: RecordedTree, executionId: string): void {
+    const key = keyOf(tree);
+    const active = this.#active.get(key) ?? new Set<string>();
+    this.#active.set(key, active.add(executionId));
+  }
+
+  /**
+   * An execution of the tree stopped on this instance (paused, ended, failed, handed over): the recorder is let go with the
+   * tree's root, or with the last of its executions here — a child on a worker, whose root ends elsewhere, never leaves one behind.
+   */
+  async left(tree: RecordedTree, executionId: string, isRoot: boolean): Promise<void> {
+    const active = this.#active.get(keyOf(tree));
+    active?.delete(executionId);
+    if (isRoot || active === undefined || active.size === 0) await this.closed(tree);
+  }
+
   /** The tree's events written and the recorder let go: a paused or ended tree keeps no recorder in memory. */
   async closed(tree: RecordedTree): Promise<void> {
-    const key = `${tree.tenantId}\u0000${tree.rootExecutionId}`;
+    const key = keyOf(tree);
+    this.#active.delete(key);
     const recorder = await this.#recorders.get(key)?.catch(() => undefined);
     this.#recorders.delete(key);
     await recorder?.flush();
