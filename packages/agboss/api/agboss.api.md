@@ -2666,6 +2666,7 @@ export const CostReport: {
 // @public
 export enum CostSource {
     Api = "api",
+    Estimated = "estimated",
     PriceTable = "price-table",
     Tool = "tool",
     Unknown = "unknown",
