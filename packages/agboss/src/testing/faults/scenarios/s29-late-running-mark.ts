@@ -10,6 +10,7 @@ import type { RunnableFaultScenario } from "../scenario.js";
 import { StoreHoldPoint } from "../../holds/store-points.js";
 import { endedOn, eventsOf, expectThat, heldAt, holdStore, release, takenOverBy } from "./kit.js";
 import { answerOn, pausedOrderOn, pauseStateOn, resumeFinished } from "./pause-kit.js";
+import { holdAcquires } from "./s18-leases.js";
 
 /**
  * Scenarios 29, 29b, 29c and 29d (#1179, #850): a resume's `running` mark and the pod that makes it.
@@ -111,7 +112,14 @@ export const s29LateRunningMark: RunnableFaultScenario = {
     // read, not sampled: the tree has a closed first pause beside its open second one
     const state = await pauseStateOn(b, key);
     expectRestedAtSecond(cluster, state);
-    await finishedBy(cluster, b, key, state);
+    // a's sweep may take a recorded answer before the call that recorded it asks for the lease (that
+    // is how it took the first one): kept out, the second answer's end is b's on any machine
+    const releaseSweep = await holdAcquires(cluster, [a], key);
+    try {
+      await finishedBy(cluster, b, key, state);
+    } finally {
+      await releaseSweep();
+    }
     return b;
   },
 };

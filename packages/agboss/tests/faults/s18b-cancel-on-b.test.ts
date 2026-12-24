@@ -3,7 +3,7 @@ import { EXECUTION_LEASE } from "../../src/app/lease-fence.js";
 import { systemClock, waitOf } from "../../src/infrastructure/clock.js";
 import { HoldPhase } from "../../src/testing/holds/hold-points.js";
 import { runFaultScenario, type RunnableFaultScenario } from "../../src/testing/faults/scenario.js";
-import { expectThat, heldAt, holdStore } from "../../src/testing/faults/scenarios/kit.js";
+import { expectThat, heldAt, holdStore, release } from "../../src/testing/faults/scenarios/kit.js";
 import {
   canceledOnBoth,
   isCanceled,
@@ -21,6 +21,9 @@ import { sqliteFaultTarget } from "./sqlite-target.js";
  * CI a's sweep came in that window, ended the tree and withdrew the pause in b's place (`a's resolve
  * [], b's cancel []`). Here b is held right after its mark is durable for longer than a sweep period,
  * its own sweep's takes held meanwhile, so only a's sweep can look: `cancelOnB` must keep it out.
+ *
+ * b's own sweep stays held while b's cancel goes on: a take of it let go together with the mark would
+ * end the tree itself, and the cancel then answers, rightly, `WORKING` — the end is another mover's.
  */
 const fenced: RunnableFaultScenario = {
   id: "s18b-cancel-on-b-fenced",
@@ -29,14 +32,18 @@ const fenced: RunnableFaultScenario = {
     const race = await raced(cluster, "o-18f", StoreHoldPoint.PauseFind, HoldPhase.Before);
     const { a, b, taskId } = race;
     await holdStore(b, StoreHoldPoint.LeaseRequestCancel, taskId, { phase: HoldPhase.After });
-    await holdStore(b, StoreHoldPoint.LeaseAcquire, taskId, { times: 1000 });
+    const takes = String(await holdStore(b, StoreHoldPoint.LeaseAcquire, taskId, { times: 1000 }));
     const cancelling = cancelOnB(cluster, { a, b }, taskId);
-    await heldAt(cluster, b, StoreHoldPoint.LeaseRequestCancel, taskId);
+    const mark = await heldAt(cluster, b, StoreHoldPoint.LeaseRequestCancel, taskId);
     // a lease and a half of the pods' clock: more than one look of a's sweep
     await systemClock.sleep(waitOf((1.5 * EXECUTION_LEASE) / cluster.options.timeScale));
-    // b's mark, and any take of its own sweep (stale by now: it fails closed), let go together
-    await b.command({ op: "release-all" });
+    // b's sweep looks one tree after another: waiting at a take of this one, it asks no other
+    // while b's cancel, whose own take is free from here on, ends the tree
+    await heldAt(cluster, b, StoreHoldPoint.LeaseAcquire, taskId);
+    await b.command({ op: "disarm", armId: takes });
+    await release(b, mark);
     const cancel = await cancelling;
+    await b.command({ op: "release-all" });
     expectThat(cluster, isCanceled(cancel), `b's cancel answered ${JSON.stringify(cancel)}`);
     expectThat(
       cluster,

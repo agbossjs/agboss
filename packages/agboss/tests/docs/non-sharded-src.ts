@@ -1461,6 +1461,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/run/waiting-pauses.ts",
   ]),
   ...reviewed("the store assemblies: wiring", [
+    "src/stores/a2a-contract-types.ts",
     "src/stores/contract-types.ts",
     "src/stores/pause-contract-types.ts",
     "src/stores/schema-setup.ts",

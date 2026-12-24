@@ -39,18 +39,16 @@ function seeds(): readonly number[] {
 }
 
 for (const storage of ["memory", "sqlite"] as const)
-  // a seed is hours of virtual time in thousands of turns: how long that takes says how busy the machine is, nothing of the schedule
-  describe(
-    `#1615: random crashes and interleavings of a schedule's fires (${storage})`,
-    { timeout: 300_000 },
-    () => {
-      for (const seed of seeds()) {
-        const draws = drawsOf(seed);
-        const policies = policiesOf(draws);
-        testWith(scheduledApplication(storage, [scheduleWith(policies)], [RecordingLogger]), {
-          storage: "listed",
-          instances: workersOf(draws),
-        })(`seed ${String(seed)}`, async ({ apps, clock }) => {
+  describe(`#1615: random crashes and interleavings of a schedule's fires (${storage})`, () => {
+    for (const seed of seeds()) {
+      const draws = drawsOf(seed);
+      const policies = policiesOf(draws);
+      testWith(scheduledApplication(storage, [scheduleWith(policies)], [RecordingLogger]), {
+        storage: "listed",
+        instances: workersOf(draws),
+      })(
+        `seed ${String(seed)}`,
+        async ({ apps, clock }) => {
           const name = `FIRING_SEARCH_SEED=${String(seed)} (${storage}) ${JSON.stringify(policies)}`;
           const trial = await firingTrialOf(draws, { apps, clock }).catch((error: unknown) => {
             throw new Error(toldStory(name, [String(error)], []));
@@ -64,10 +62,13 @@ for (const storage of ["memory", "sqlite"] as const)
           if (FIRING_SEARCH_KEEP !== undefined)
             toldStory(`kept ${name}`, problems, trial.stores.story);
           expect(problems, story).toEqual([]);
-        });
-      }
-    },
-  );
+        },
+        // a seed is hours of virtual time in thousands of turns: how long that takes says how busy the machine is, nothing of the
+        // schedule. On the test itself: a describe's timeout does not reach a test of `testWith`
+        300_000,
+      );
+    }
+  });
 
 describe("#1615: what the random search reached", () => {
   it.skipIf(FIRING_SEARCH_SEED !== undefined)(
