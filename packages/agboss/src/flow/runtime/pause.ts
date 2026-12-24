@@ -264,7 +264,8 @@ export async function pauseStep(site: PauseStepSite, question: PauseQuestion): P
   let resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
   // a resume's value names the pause it answers: one that names an earlier pause of this step that is spent — closed,
   // or its answer taken (#1571: an ask expired before a lift; an approval taken before the move's next) — was that
-  // pause's, so this one waits at the step's next interrupt, under an id of its own; any other value is a bug, loud
+  // pause's, so this one waits at the step's next interrupt (its LangGraph id may be the earlier one's: the floor gives a
+  // task's interrupts one id); any other value is a bug, loud
   while (await isSpentPauseOfStep(site.pauses, pause, resumed))
     resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
   // a resume answers a pause through its record, never through the interrupt's value
