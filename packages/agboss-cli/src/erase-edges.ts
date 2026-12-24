@@ -45,7 +45,7 @@ export function erasureFailure(error: unknown, flags: string): unknown {
       "erase.running",
       `another instance runs this request (job ${jobId}), which is open without --abandon-undo: the option was not kept`,
       {
-        hint: "run the same command again once agboss erase status shows blocked-by-undo",
+        hint: "run the same command again in a moment",
         nextCommand: `agboss erase status ${jobId}`,
         details: { jobId },
       },

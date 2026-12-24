@@ -31,6 +31,30 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(await look(jobId)).toEqual(GIVEN_UP);
     });
 
+    it("at once after a run that ended blocked: nobody runs the request any more", async () => {
+      const { surfaceOf } = await erasureWorld(make, { ids: ["live"] });
+      const blocked = await eraseDataIn(surfaceOf(), ANN);
+      expect(blocked.status).toBe(EraseStatus.BlockedByUndo);
+
+      const report = await eraseDataIn(surfaceOf(), ANN, { abandonUndo: true });
+
+      expect(report).toMatchObject({
+        jobId: blocked.jobId,
+        status: EraseStatus.Completed,
+        unfinishedUndo: ["live"],
+      });
+    });
+
+    it("at once after a sweep's look that ended blocked, by an instance that runs no jobs", async () => {
+      const { surfaceOf, opened, look } = await erasureWorld(make, { ids: ["live"] });
+      const jobId = await opened({});
+      expect(await look(jobId)).toEqual(BLOCKED);
+
+      const again = await eraseDataIn(surfaceOf({ runsJobs: false }), ANN, { abandonUndo: true });
+
+      expect(again).toMatchObject({ jobId, status: EraseStatus.Running });
+    });
+
     it("with its own drain time, which a look goes by", async () => {
       const { clock, surfaceOf, opened, look } = await erasureWorld(make, { ids: ["live"] });
       const jobId = await opened({ undoDrainTimeout: seconds(1) });

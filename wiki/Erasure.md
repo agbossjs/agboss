@@ -6,14 +6,14 @@ person, not a company: one owner of a tenant, sometimes one conversation, someti
 
 ## What an operator runs
 
-| Command                                                                          | What it does                                                                |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `agboss erase tenant --tenant <id> --dry-run`                                    | what the selector reaches; no job, no block                                 |
-| `agboss erase owner --tenant <id> --owner <id> --confirm owner:<tenant>/<id>`    | erases the threads that owner holds and everything under them               |
-| `agboss erase thread --tenant <id> --thread <id> --confirm thread:<tenant>/<id>` | erases one thread                                                           |
-| `agboss erase actor --tenant <id> --actor <id> --confirm actor:<tenant>/<id>`    | anonymises one actor: its id is replaced by a pseudonym, nothing is deleted |
-| `agboss erase status <jobId>`                                                    | where a request is: the final report, or its progress                       |
-| `agboss erase cancel <jobId> --yes`                                              | calls off a request still in phase 1                                        |
+| Command | What it does |
+| --- | --- |
+| `agboss erase tenant --tenant <id> --dry-run` | what the selector reaches; no job, no block |
+| `agboss erase owner --tenant <id> --owner <id> --confirm owner:<tenant>/<id>` | erases the threads that owner holds and everything under them |
+| `agboss erase thread --tenant <id> --thread <id> --confirm thread:<tenant>/<id>` | erases one thread |
+| `agboss erase actor --tenant <id> --actor <id> --confirm actor:<tenant>/<id>` | anonymises one actor: its id is replaced by a pseudonym, nothing is deleted |
+| `agboss erase status <jobId>` | where a request is: the final report, or its progress |
+| `agboss erase cancel <jobId> --yes` | calls off a request still in phase 1 |
 
 `--provenance-manifest-out <file.jsonl>` on `tenant`, `owner` and `thread` streams every execution tree and thread the
 request reaches, before anything is erased; `agboss eval find-provenance (--execution <ids> | --thread <ids> |
@@ -107,7 +107,7 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   times, every other actor and every other tenant are as they were. The organisation (`PauseActor.orgId`) stays unless
   `anonymiseOrgId: true` (`--anonymise-org-id`).
 - **The pseudonym.** One per actor and tenant, deterministic and one-way: `"anon:" + HMAC(key, ["actor-pseudonym",
-tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenantId, actorId])` and an organisation's
+  tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenantId, actorId])` and an organisation's
   `"anon-org:" + HMAC(key, ["actor-org", tenantId, orgId])` each over a JSON array, so a colon in an id never
   collides and one person's pseudonyms of two tenants cannot be linked. The key is
   `@DatabaseStorage({ anonymisationSecret })` when the storage names one (never rotated), else derived from `piiSecret`
