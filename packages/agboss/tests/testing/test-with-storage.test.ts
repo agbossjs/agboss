@@ -3,7 +3,13 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Application, type ApplicationOptions } from "../../src/application/application.js";
 import type { ExecutionOutput } from "../../src/app/types.js";
-import { InjectionToken, provide, type Class, type Token } from "../../src/components/injection.js";
+import {
+  InjectionToken,
+  provide,
+  type Class,
+  type Provider,
+  type Token,
+} from "../../src/components/injection.js";
 import {
   Action,
   Agent,
@@ -250,7 +256,7 @@ function workflowInjecting(dep: Token, providers: readonly Class[] = []): Class 
 }
 
 /** A workflow that lists `providers` and uses none of them. */
-function workflowListing(providers: readonly Class[]): Class {
+function workflowListing(providers: readonly Provider[]): Class {
   @WorkflowStart({ name: "listing-workflow-start", description: "An order", input: StampDto })
   class ListingWorkflowStart {}
   @WorkflowFinish({ name: "listing-workflow-finish", description: "Kept", output: StampDto })
@@ -305,6 +311,67 @@ describe("only: what a workflow that is left out lists", () => {
     await expect(TestEnvironment.of(application, { only: [reading] })).rejects.toThrow(
       /OrderRepository injects SqliteConnection/u,
     );
+  });
+
+  describe("behind what a workflow of the test injects", () => {
+    @Port({ effect: "reads" })
+    abstract class OrdersPort {
+      abstract count(): number;
+    }
+    @Injectable()
+    abstract class BaseOrders {
+      abstract count(): number;
+    }
+    @Injectable({ deps: [OwnLedger], injectAs: OrdersPort, effect: "reads" })
+    class PortOrders extends OrdersPort {
+      count(): number {
+        return 1;
+      }
+    }
+    @Injectable({ deps: [OwnLedger] })
+    class ExtendedOrders extends BaseOrders {
+      count(): number {
+        return 1;
+      }
+    }
+    @Injectable({ injectAs: OrdersPort, effect: "reads" })
+    class FakeOrders extends OrdersPort {
+      count(): number {
+        return 0;
+      }
+    }
+    const ORDERS = new InjectionToken<BaseOrders>("ORDERS", { effect: "reads" });
+    const splitBy = (dep: Token, listed: readonly Provider[]) => {
+      const kept = workflowInjecting(dep);
+      const workflows = [workflowListing(listed), kept];
+      const application = applicationOf({ workflows, providers: [LedgerConnection, OwnLedger] });
+      return { application, only: [kept] };
+    };
+
+    it.each([
+      ["its port", OrdersPort, PortOrders, PortOrders],
+      ["its base class", BaseOrders, ExtendedOrders, ExtendedOrders],
+      ["its token", ORDERS, provide(ORDERS, ExtendedOrders), ExtendedOrders],
+    ] as const)("a class found by %s is refused by name", async (_by, dep, listed, cls) => {
+      const { application, only } = splitBy(dep, [listed]);
+
+      await expect(TestEnvironment.of(application, { only })).rejects.toThrow(
+        new RegExp(`${cls.name} injects OwnLedger.*storage: "listed"`, "su"),
+      );
+      expect(made).toEqual([]);
+    });
+
+    it.each([
+      ["port", OrdersPort, PortOrders, FakeOrders],
+      ["token", ORDERS, provide(ORDERS, ExtendedOrders), provide(ORDERS, new FakeOrders())],
+    ] as const)("with a stand-in for the %s it is not refused", async (_by, dep, listed, fake) => {
+      const { application, only } = splitBy(dep, [listed]);
+
+      await expect(
+        TestEnvironment.of(application, { only, services: [fake] }),
+      ).resolves.toBeDefined();
+      expect(made).toEqual([]);
+    });
   });
 
   it("without only every workflow's providers are constructed at start, as in the application", async () => {
