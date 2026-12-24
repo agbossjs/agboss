@@ -20,6 +20,7 @@ import {
   cutAt,
   forever,
   foldersOf,
+  gate,
   keysOf,
   nth,
   OWNER,
@@ -149,22 +150,22 @@ describe("#1400: an erasure cut at any request", () => {
 describe("#1400: an upload in flight while the erasure runs", () => {
   /** A save held just before its `held`-th request; `go` lets it run on. */
   async function heldSave(bucket: FakeS3, held: number) {
-    const reached = Promise.withResolvers<undefined>();
-    const gate = Promise.withResolvers<undefined>();
+    const reached = gate();
+    const allowed = gate();
     let asked = 0;
     const fetcher: typeof fetch = async (input, init) => {
       asked += 1;
       if (asked === held) {
-        reached.resolve(undefined);
-        await gate.promise;
+        reached.open();
+        await allowed.opened;
       }
       return await bucket.fetcher(input, init);
     };
     const saved = storeOn(fetcher).save(PASSPORT);
-    await reached.promise;
+    await reached.opened;
     return {
       finish: async () => {
-        gate.resolve(undefined);
+        allowed.open();
         await saved;
       },
     };

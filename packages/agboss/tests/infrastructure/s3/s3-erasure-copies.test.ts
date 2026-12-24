@@ -16,7 +16,18 @@ import {
   ofText,
 } from "../../../src/testing/contracts/file-contract-support.js";
 import { PlainBucket, Versioning } from "./s3-bucket.js";
-import { at, forever, OWNER, PREFIX, RUN, SCOPES, storeOn, TENANT, urlOf } from "./s3-world.js";
+import {
+  at,
+  forever,
+  gate,
+  OWNER,
+  PREFIX,
+  RUN,
+  SCOPES,
+  storeOn,
+  TENANT,
+  urlOf,
+} from "./s3-world.js";
 
 const hexOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 const passport = (fileId: string, ownerId = "run-1"): NewFile =>
@@ -35,20 +46,6 @@ const erasureOf = (...roots: readonly string[]): ErasureTarget => ({
 async function stranded(bucket: PlainBucket, file: NewFile): Promise<void> {
   await storeOn(bucket.fetcher).save(file);
   for (const key of bucket.keys()) if (key.includes("/owners/")) bucket.objects.delete(key);
-}
-
-/** A door that one side waits at until the other opens it. */
-function gate(): { readonly opened: Promise<void>; readonly open: () => void } {
-  let open = (): void => undefined;
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return {
-    opened,
-    open: () => {
-      open();
-    },
-  };
 }
 
 /** A save that ends well while `purge` runs: its object lands after the purge looked for it, before the entry goes. */

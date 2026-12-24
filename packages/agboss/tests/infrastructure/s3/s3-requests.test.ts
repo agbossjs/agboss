@@ -12,7 +12,7 @@ import { VirtualClock } from "../../../src/testing/clock.js";
 import { fileOf, NINE, ofText } from "../../../src/testing/contracts/file-contract-support.js";
 import { seconds } from "../../../src/units/index.js";
 import { FakeS3 } from "./fake-s3.js";
-import { RUN, storeOn, TENANT, urlOf } from "./s3-world.js";
+import { gate, RUN, storeOn, TENANT, urlOf } from "./s3-world.js";
 
 const FILE = fileOf({ ...RUN, fileId: "run-1.0", ...ofText("PASSPORT") });
 
@@ -100,13 +100,13 @@ describe("#1400: S3Driver's commandTimeout", () => {
   /** A bucket that never answers, or whose body never ends, and whether each request was told to stop. */
   function stalled(answer: () => Promise<Response>) {
     const signals: (AbortSignal | null | undefined)[] = [];
-    const asked = Promise.withResolvers<undefined>();
+    const asked = gate();
     const fetcher: typeof fetch = (_input, init) => {
       signals.push(init?.signal);
-      asked.resolve(undefined);
+      asked.open();
       return answer();
     };
-    return { fetcher, signals, asked: asked.promise };
+    return { fetcher, signals, asked: asked.opened };
   }
 
   const NEVER: readonly (readonly [string, () => Promise<Response>])[] = [

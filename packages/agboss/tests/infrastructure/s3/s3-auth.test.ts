@@ -22,7 +22,7 @@ const NOW = new Date("2026-01-05T09:00:00.000Z");
 
 /** The settings `S3Driver(options)` resolves to, with the process's variables given. */
 const settingsOf = (
-  options: Parameters<typeof S3Driver>[0],
+  options: Omit<Parameters<typeof S3Driver>[0], "bucket">,
   processEnv: NodeJS.ProcessEnv = {},
 ): ResolvedSettings =>
   resolveReferences(

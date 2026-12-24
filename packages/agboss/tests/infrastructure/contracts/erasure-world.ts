@@ -13,6 +13,7 @@ import {
   ErasureAction,
   type DataMap,
 } from "../../../src/infrastructure/data-map.js";
+import type { FileRepository } from "../../../src/infrastructure/file.repository.js";
 import { LocalDiskFileRepository } from "../../../src/infrastructure/local-disk-file.repository.js";
 import { SqliteA2ADirectMessageRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 import { SqliteA2ATaskRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";

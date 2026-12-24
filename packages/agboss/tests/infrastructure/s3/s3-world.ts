@@ -109,3 +109,17 @@ export function versionedBucket(
   };
   return { fetcher, versions };
 }
+
+/** A door that one side waits at until the other opens it. */
+export function gate(): { readonly opened: Promise<void>; readonly open: () => void } {
+  let open = (): void => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    opened,
+    open: () => {
+      open();
+    },
+  };
+}
