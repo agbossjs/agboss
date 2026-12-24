@@ -14,7 +14,7 @@ import type { DtoClass } from "../../../../src/dto/types.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { days, seconds } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
-import { onStart, toAction, toFinish } from "../../../helpers/flow.js";
+import { onStart, toAction, toFinish, toWorkflow } from "../../../helpers/flow.js";
 
 /** #1873: joins whose `.onError` is reached only when a branch fails, launched by a start or by an action. */
 
@@ -33,6 +33,9 @@ class CarDto {
 
 export class BookingError extends Error {
   override name = "BookingError";
+}
+export class SoldOutError extends Error {
+  override name = "SoldOutError";
 }
 
 type Shape = Parameters<typeof Action>[0]["input"];
@@ -57,6 +60,9 @@ const TripleAction = action(
   { flight: FlightDto, hotel: HotelDto, car: CarDto },
   FlightDto,
 );
+/** Its trip replaces the start's, so the way through and the error path can meet at one step. */
+const RebookAction = action("rebook-action", { flight: FlightDto, hotel: HotelDto }, TripDto);
+const NotifyAction = action("notify-action", { trip: TripDto }, CarDto);
 const CountAction = action("count-action", { flights: listOf(FlightDto) }, FlightDto);
 
 @WorkflowStart({ name: "joins-workflow-start", description: "A trip", input: TripDto })
@@ -145,5 +151,80 @@ export const itemsByStart = joinsApplication("items-by-start", [
     .onError(BookingError, toFinish(TripsFailedFinish))
     .onError(LimitError.Items, toFinish(TooManyFinish))
     .toAction(CountAction)
+    .toFinish(BookedFinish),
+]);
+
+@WorkflowFinish({ name: "joins-notified-workflow-finish", description: "Told", output: CarDto })
+class NotifiedFinish {}
+
+/** The way through ends at the step the error path starts with. */
+export const meetingByStart = joinsApplication("meeting-by-start", [
+  onStart(TripStart)
+    .inParallel([toAction(FlightAction), toAction(HotelAction)])
+    .join()
+    .onError(BookingError, toAction(NotifyAction))
+    .toAction(RebookAction)
+    .toAction(NotifyAction)
+    .toFinish(NotifiedFinish),
+]);
+
+export const meetingByAction = joinsApplication("meeting-by-action", [
+  onStart(TripStart)
+    .toAction(AcceptAction)
+    .inParallel([toAction(FlightAction), toAction(HotelAction)])
+    .join()
+    .onError(BookingError, toAction(NotifyAction))
+    .toAction(RebookAction)
+    .toAction(NotifyAction)
+    .toFinish(NotifiedFinish),
+]);
+
+/** Two errors that lead to one step. */
+export const twoErrorsByStart = joinsApplication("two-errors-by-start", [
+  onStart(TripStart)
+    .inParallel([toAction(FlightAction), toAction(HotelAction)])
+    .join()
+    .onError(BookingError, toAction(NotifyAction))
+    .onError(SoldOutError, toAction(NotifyAction))
+    .toAction(RebookAction)
+    .toAction(NotifyAction)
+    .toFinish(NotifiedFinish),
+]);
+
+@WorkflowStart({ name: "joins-hotel-workflow-start", description: "A trip", input: TripDto })
+class HotelStart {}
+
+@WorkflowFinish({ name: "joins-hotel-workflow-finish", description: "Ok", output: HotelDto })
+class HotelFinish {}
+
+@Workflow({
+  name: "joins-hotel-workflow",
+  version: "1.0.0",
+  modelProvider: TestModelProvider,
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  flow: [onStart(HotelStart).toAction(HotelAction).toFinish(HotelFinish)],
+})
+class HotelWorkflow {}
+
+/** One branch is a child workflow, which the fuzzer gives no order: the other one has to fail. */
+export const childBesideAction = joinsApplication("child-beside-action", [
+  onStart(TripStart)
+    .inParallel([toAction(FlightAction), toWorkflow(HotelWorkflow)])
+    .join()
+    .onError(BookingError, toFinish(FailedFinish))
+    .toAction(PairAction)
+    .toFinish(BookedFinish),
+]);
+
+const HotelsAction = action("hotels-action", { hotels: listOf(HotelDto) }, FlightDto);
+
+/** Every branch is a child workflow: none can be made to fail. */
+export const childrenOnly = joinsApplication("children-only", [
+  onStart(TripsStart)
+    .forEachItem(toWorkflow(HotelWorkflow), { maxItems: 4 })
+    .join()
+    .onError(BookingError, toFinish(TripsFailedFinish))
+    .toAction(HotelsAction)
     .toFinish(BookedFinish),
 ]);

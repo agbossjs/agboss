@@ -225,12 +225,32 @@ class AskDto {
   @KeyText({ maxLength: 24 }) askId!: string;
 }
 
+/** It cannot be without its file: the answer goes without the cover. */
+class CoverDto {
+  @Nested(FileDto, { prompt: "the scan" })
+  scan!: FileDto;
+}
+
+/** It can: the answer keeps its chapters, each without a file. */
+class ChapterDto {
+  @KeyText({ maxLength: 24 }) chapterId!: string;
+
+  @Nested(FileDto, { prompt: "the scan", optional: true })
+  scan?: FileDto;
+}
+
 class GivenDto {
   @Nested(FileDto, { prompt: "the scan", optional: true })
   scan?: FileDto;
 
-  @List(FileDto, { prompt: "more scans", optional: true })
+  @List(FileDto, { prompt: "more scans", optional: true, minItems: 1 })
   pages?: FileDto[];
+
+  @Nested(CoverDto, { prompt: "the cover", optional: true })
+  cover?: CoverDto;
+
+  @List(ChapterDto, { prompt: "the chapters", minItems: 1 })
+  chapters!: ChapterDto[];
 
   @KeyText({ maxLength: 24 }) givenId!: string;
 }

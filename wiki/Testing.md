@@ -1528,6 +1528,7 @@ expect(shortlists.length).toBeGreaterThan(0);
   | `.joinQuorumGroups(…)` whose groups are complete at once: the first by `priority` always wins | `fuzz.uncovered-edges` |
   | an external task or a tool approval: nobody answers, so the run stops there | `fuzz.uncovered-edges` |
   | `.onFinish(F, …)` or `.onError(…)` after `.toWorkflow(W)` | `fuzz.uncovered-edges` |
+  | `.join().onError(…)` over branches that are all child workflows: none is made to fail | `fuzz.uncovered-edges` |
   | a model router in `toRouter(R).chooseMany([…])` | `fuzz.uncovered-edges` |
 
   Give such a workflow a test of its own: script the arbiter with `mockModel(TheArbiter)`, answer the pause, make one group late. In a fuzz suite

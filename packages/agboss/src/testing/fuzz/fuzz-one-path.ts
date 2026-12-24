@@ -67,7 +67,7 @@ async function runSteered(
   // a workflow has a start
   const start = defined(graph.starts[steered.pathIndex % graph.starts.length]);
   const rng = new FuzzRng(seed).fork(`${graph.workflow}:${String(steered.pathIndex)}`);
-  const director = new PathDirector(graph, steered.covered, rng, setup.maxLoopVisits);
+  const director = new PathDirector(graph, steered.covered, rng, setup.maxLoopVisits, setup.real);
   const outcome = await runPath({
     ...setup,
     start,
@@ -177,7 +177,7 @@ function endedPathOf(
   return {
     ...basePathOf(place, start, outcome),
     visitedNodes: output.path,
-    traversedEdges: traversedEdgesOf(director.graph, output.path, director.chosen),
+    traversedEdges: traversedEdgesOf(director.graph, output.path, director.taken()),
     status: output.status,
     finish: output.finish?.name,
   };

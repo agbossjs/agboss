@@ -1,5 +1,6 @@
-import type { DtoClass } from "../../dto/types.js";
-import { fileFieldsOf } from "../../dto/standard/file.js";
+import { fieldsOf } from "../../dto/metadata.js";
+import { hasFileAtAnyDepth, isFileDto } from "../../dto/standard/file.js";
+import type { DtoClass, FieldSpec } from "../../dto/types.js";
 import { mapFileFields } from "../../files/answer-files.js";
 import { AnswerFiles } from "../../files/model-files.js";
 import type { AssembledWorkflow } from "../../workflow.js";
@@ -24,15 +25,39 @@ export const pickingAgentsOf = (
 /** The heading of the first file a model is shown (`file-pieces.ts`). */
 const FIRST_FILE = /, file 1(?: of \d+)?: /u;
 
+/** The DTO a field holds, one or a list of them, when a file sits in it. */
+function fileHolderOf({ element }: FieldSpec): DtoClass | undefined {
+  return element?.kind === "dto" && hasFileAtAnyDepth(element.dto) ? element.dto : undefined;
+}
+
+/** Whether a value of `dto` can go without a file: each one it holds is optional, or in a list. */
+const canLackFiles = (dto: DtoClass): boolean =>
+  !isFileDto(dto) &&
+  fieldsOf(dto).every((field) => {
+    const holder = fileHolderOf(field);
+    return (
+      holder === undefined || field.optional || field.kind === "list-of" || canLackFiles(holder)
+    );
+  });
+
+/** `held`, the value of `field`, without files: an optional one is left out first, whatever its list must hold. */
+function fieldWithoutFiles(field: FieldSpec, holder: DtoClass, held: unknown): unknown {
+  if (field.optional) return undefined;
+  if (field.kind !== "list-of") return withoutFiles(holder, held as object);
+  const items = canLackFiles(holder) ? (held as readonly object[]) : [];
+  return items.map((item) => withoutFiles(holder, item));
+}
+
 /** `value` without the files it need not hold: what an agent that was shown none can answer. */
-const withoutFiles = (dto: DtoClass, value: object): object => ({
-  ...value,
-  ...Object.fromEntries(
-    fileFieldsOf(dto)
-      .filter((field) => field.isOptional || field.isList)
-      .map((field) => [field.name, field.isList ? [] : undefined]),
-  ),
-});
+function withoutFiles(dto: DtoClass, value: object): object {
+  const given: Record<string, unknown> = { ...value };
+  for (const field of fieldsOf(dto)) {
+    const holder = fileHolderOf(field);
+    if (holder !== undefined)
+      given[field.name] = fieldWithoutFiles(field, holder, given[field.name]);
+  }
+  return given;
+}
 
 /** `value`, an answer of `dto`, as the model that got `request` gives it: each file is the first it was shown. */
 export function pickedAnswerOf(dto: DtoClass, value: object, request: unknown): object {

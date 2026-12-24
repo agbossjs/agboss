@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { defined } from "../../../src/testing/defined.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
-import { EdgeKind, edgeKey, type FlowEdge } from "../../../src/flow/analyse/flow-graph.js";
+import {
+  EdgeKind,
+  edgeKey,
+  type FlowEdge,
+  type FlowLaunch,
+} from "../../../src/flow/analyse/flow-graph.js";
+import type { Class } from "../../../src/components/injection.js";
 import type { ErrorClass } from "../../../src/flow/ast.js";
 import type { RuntimeGraph } from "../../../src/flow/runtime/graph-model.js";
 import { TestEnvironment } from "../../../src/testing/environment.js";
@@ -118,9 +124,11 @@ describe("PathDirector", () => {
     expect(director.orderFor("list-lines-action")).toEqual({ kind: "give", items: 3 });
     expect(director.orderFor("pack-line-action")).toEqual({ kind: "give" });
     expect(director.orderFor("pack-line-action")).toEqual({ kind: "give" });
+    expect(director.taken()).toEqual([]);
     expect(director.orderFor("pack-line-action")).toEqual({ kind: "throw", error: PackingError });
     expect(director.orderFor("pack-line-action")).toEqual({ kind: "give" });
     expect(director.chosen).toEqual([{ node: "list-lines-action", edge: packing }]);
+    expect(director.taken()).toEqual(director.chosen);
   });
 
   it("gives a plain value at a node of one way, nothing at a node of another graph", () => {
@@ -162,7 +170,11 @@ interface Bound {
 }
 
 /** The shop's graph cut to its launcher's join error, which catches `error`, over a launch of `bound`. */
-function launchGraphOf(error: ErrorClass, bound: Bound): RuntimeGraph {
+function launchGraphOf(
+  error: ErrorClass,
+  bound: Bound,
+  over: Partial<Pick<FlowLaunch, "listed" | "form">> = {},
+): RuntimeGraph {
   const joinError = edgeOf(
     shop,
     "list-lines-action",
@@ -170,7 +182,7 @@ function launchGraphOf(error: ErrorClass, bound: Bound): RuntimeGraph {
     EdgeKind.JoinError,
   );
   const { launcher, call, form, branches, listed, isRouterLaunch } = defined(joinError.launch);
-  const launch = { launcher, call, form, branches, listed, isRouterLaunch, ...bound };
+  const launch = { launcher, call, form, branches, listed, isRouterLaunch, ...bound, ...over };
   const edges = [{ ...joinError, error, launch }];
   return { ...shop, analysis: { ...shop.analysis, graph: { ...shop.analysis.graph, edges } } };
 }
@@ -194,6 +206,52 @@ describe("PathDirector over a launch's bounds", () => {
     expect(orderOfLauncher(PackingError, { maxItems: 2 })).toEqual({ kind: "give", items: 2 });
     expect(orderOfLauncher(PackingError, { maxItems: 5 })).toEqual({ kind: "give", items: 3 });
     expect(orderOfLauncher(PackingError, { takeFirst: 2 })).toEqual({ kind: "give", items: 2 });
+  });
+
+  it("orders a failure of the launch's own branches only: another launch's are not failed by it", () => {
+    const graph = launchGraphOf(PackingError, {}, { listed: ["reserve-stock-action"] });
+    const director = new PathDirector(graph, new Set(), new FuzzRng(1), 1);
+    expect(director.orderFor("list-lines-action")).toEqual({ kind: "give", items: 3 });
+
+    for (let visit = 0; visit < 4; visit += 1)
+      expect(director.orderFor("pack-line-action")).toEqual({ kind: "give" });
+    expect(director.taken()).toEqual([]);
+  });
+
+  it("drops a failure no branch threw when its launcher is asked again", () => {
+    const failing = launchGraphOf(PackingError, {});
+    const { graph } = failing.analysis;
+    const [joinError] = graph.edges;
+    const joined = edgeOf(shop, "list-lines-action", "seal-box-action", EdgeKind.Join);
+    const edges = [defined(joinError), joined];
+    const both = { ...failing, analysis: { ...failing.analysis, graph: { ...graph, edges } } };
+    const covered = new Set([edgeKey(joined)]);
+    const director = new PathDirector(both, covered, new FuzzRng(1), 1);
+    expect(director.orderFor("list-lines-action")).toEqual({ kind: "give", items: 3 });
+
+    // the way through is the one left once the error's target was visited
+    director.orderFor("rejected-workflow-finish");
+    expect(director.orderFor("list-lines-action")).toEqual({ kind: "give" });
+    for (let visit = 0; visit < 4; visit += 1)
+      expect(director.orderFor("pack-line-action")).toEqual({ kind: "give" });
+    expect(director.taken().map(({ edge }) => edge.kind)).toEqual([EdgeKind.Join]);
+  });
+
+  it("counts the branches the fuzzer drives, and picks no join error when it drives none", () => {
+    const packer = defined(shop.nodes.get("pack-line-action")).component;
+    const orderOf = (listed: readonly string[], real: readonly Class[]) =>
+      new PathDirector(
+        launchGraphOf(PackingError, {}, { form: "in-parallel", listed }),
+        new Set(),
+        new FuzzRng(1),
+        1,
+        new Set(real),
+      ).orderFor("list-lines-action");
+
+    const both = ["pack-line-action", "reserve-stock-action"];
+    expect(orderOf(both, [])).toEqual({ kind: "give", items: 2 });
+    expect(orderOf(both, [packer])).toEqual({ kind: "give", items: 1 });
+    expect(orderOf(["pack-line-action"], [packer])).toEqual({ kind: "give" });
   });
 
   it("passes a strict maxItems for LimitError.Items, and never a bound that only slices", () => {
