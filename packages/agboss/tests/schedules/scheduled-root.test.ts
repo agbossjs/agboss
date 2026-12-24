@@ -47,7 +47,7 @@ const queuedBy = (app: TestApp) =>
 
 describe("#1615: a schedule's root in the queue", () => {
   testWith(scheduledApplication("memory", [scheduleWith()], [RecordingLogger]), WORKER)(
-    "is app.enqueue's row with the slot's key added",
+    "is app.enqueue's row with the slot's key added, and the end of the claim until which it may be queued",
     async ({ app, clock }) => {
       await app.ready();
       const { calls } = queuedBy(app);
@@ -62,7 +62,10 @@ describe("#1615: a schedule's root in the queue", () => {
       expect(scheduled?.scheduleSlotKey).toBe(
         `scheduled-application:five-schedule:${String(Date.parse("2026-01-05T09:05:00.000Z"))}`,
       );
-      const { scheduleSlotKey, executionId, threadId, ...said } = scheduled ?? {};
+      const { scheduleSlotKey, executionId, threadId, enqueueUntil, ...said } = scheduled ?? {};
+      // claimed at 09:05, for the schedule's 15 s and the store's 15 s
+      expect(enqueueUntil).toEqual(new Date("2026-01-05T09:05:30.000Z"));
+      expect(asked?.enqueueUntil).toBeUndefined();
       expect([scheduleSlotKey, executionId, threadId].every((one) => one !== undefined)).toBe(true);
       expect(asked).toMatchObject(said);
       expect(said).toMatchObject({ tenantId: "default", tenantWeight: 1, status: "queued" });
