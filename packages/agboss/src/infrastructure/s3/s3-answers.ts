@@ -42,12 +42,24 @@ export const isS3RequestError = (error: unknown): error is S3RequestError =>
 
 /** What an answer that refuses expired keys says. */
 const EXPIRED_KEYS = /<Code>(?:ExpiredToken|InvalidToken)<\/Code>/;
-const REFUSED_STATUSES = new Set([400, 401, 403]);
+/** What an answer that knows no such key, or a signature of another secret, says: a rotated key deleted at once. */
+const UNKNOWN_KEYS = /<Code>(?:InvalidAccessKeyId|SignatureDoesNotMatch)<\/Code>/;
+const HTTP_UNAUTHORIZED = 401;
+const REFUSED_STATUSES = new Set([400, HTTP_UNAUTHORIZED, 403]);
+
+const saysOf = (answer: S3Answer, codes: RegExp): boolean =>
+  REFUSED_STATUSES.has(answer.status) && codes.test(Buffer.from(answer.body).toString("utf8"));
 
 /** Whether an answer refuses the keys as expired: its status, then its error code. */
-export const isExpiredKeys = (answer: S3Answer): boolean =>
-  REFUSED_STATUSES.has(answer.status) &&
-  EXPIRED_KEYS.test(Buffer.from(answer.body).toString("utf8"));
+export const isExpiredKeys = (answer: S3Answer): boolean => saysOf(answer, EXPIRED_KEYS);
+
+/** Whether an answer refuses the keys before anything of the request ran, so that it may go once more: a `401`, or expired ones. */
+export const isRepeatableRefusal = (answer: S3Answer): boolean =>
+  answer.status === HTTP_UNAUTHORIZED || isExpiredKeys(answer);
+
+/** Whether an answer refuses the keys at all: these, or a key or a signature the service does not know. */
+export const isRefusedKeys = (answer: S3Answer): boolean =>
+  isRepeatableRefusal(answer) || saysOf(answer, UNKNOWN_KEYS);
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   lt: "<",

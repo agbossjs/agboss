@@ -29,6 +29,9 @@ function locationOfSettings(settings: ResolvedSettings): S3Location & { readonly
     if (value instanceof Secret) return value.reveal();
     return typeof value === "string" && value !== "" ? value : undefined;
   };
+  const secrets = ["accessKeyId", "secretAccessKey", "sessionToken"]
+    .map((name) => settings[name])
+    .filter((value) => value instanceof Secret);
   const required = (name: string): string => {
     const value = text(name);
     if (value === undefined) throw new ConfigError.Option({ message: `S3Driver needs ${name}` });
@@ -40,6 +43,7 @@ function locationOfSettings(settings: ResolvedSettings): S3Location & { readonly
     region: required("region"),
     endpoint: text("endpoint"),
     auth: authOf(settings, text, required),
+    secrets,
     ...(typeof commandTimeout === "number"
       ? { commandTimeout: commandTimeout as Milliseconds }
       : {}),
@@ -64,12 +68,17 @@ function authOf(
       metadataTimeout: milliseconds("metadataTimeout"),
       exchangeTimeout: milliseconds("exchangeTimeout"),
     };
+  const keysNow = () => ({
+    accessKeyId: required("accessKeyId"),
+    secretAccessKey: required("secretAccessKey"),
+    sessionToken: text("sessionToken"),
+  });
+  // a key that is not there fails the start; read again for each request, for a cloud store may rotate them (#1619)
+  keysNow();
   return {
     kind: "credentials",
-    keys: {
-      accessKeyId: required("accessKeyId"),
-      secretAccessKey: required("secretAccessKey"),
-      sessionToken: text("sessionToken"),
+    get keys() {
+      return keysNow();
     },
   };
 }
