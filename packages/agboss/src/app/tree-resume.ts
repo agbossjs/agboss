@@ -1,5 +1,6 @@
 import type * as LostPassesAtTake from "./lost-passes-at-take.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { pauseKeyOf } from "../infrastructure/pause-record.js";
 import { ResumeReason } from "../core/observability.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
@@ -60,7 +61,9 @@ export async function markTaken(
       continue;
     }
     const text = `an answer for ${step} of execution ${tree.runId} reached no step: it stays recorded`;
-    deps.log?.warn("pause.answer-not-taken", text, { executionId: tree.runId, tenantId, pauseId });
+    // by its key: a pause's id is the right to answer it
+    const pauseKey = pauseKeyOf(tenantId, pauseId);
+    deps.log?.warn("pause.answer-not-taken", text, { executionId: tree.runId, tenantId, pauseKey });
   }
   const isUnmoved = resume.pauseIds.every((id) => left?.pauseIds.includes(id) === true);
   return isUnmoved && resume.taken.every((pause) => untaken.has(pause.pauseId));

@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { markTaken } from "../../src/app/tree-resume.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
-import { NO_RECIPIENTS, PauseStatus } from "../../src/infrastructure/pause-record.js";
+import { NO_RECIPIENTS, pauseKeyOf, PauseStatus } from "../../src/infrastructure/pause-record.js";
 import { treeResumeOf } from "../../src/run/resume-map.js";
 import type { WaitingInterrupt } from "../../src/run/waiting-pauses.js";
 import { MID, pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
@@ -68,7 +68,7 @@ describe("the answers a pass took", () => {
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "pause.answer-not-taken",
       expect.stringContaining("execution run-1 reached no step: it stays recorded"),
-      { executionId: "run-1", tenantId: "default", pauseId: "p-2" },
+      { executionId: "run-1", tenantId: "default", pauseKey: pauseKeyOf("default", "p-2") },
     );
   });
 
