@@ -127,8 +127,19 @@ async function queuedRowOf(
 }
 
 /**
+ * The id claimed for a root that was not queued is closed (#1689): nothing runs under it, so its fence row goes with the next sweep
+ * past the horizon instead of staying for good. Never after a save whose outcome is unknown: that root may be there. Best effort —
+ * a row that stays is harmless.
+ */
+export const closedUnused = (
+  parts: EnqueueParts,
+  call: EnqueueOptions,
+  { tenantId, executionId }: Pick<OpenedRoot, "tenantId" | "executionId">,
+): Promise<void> => parts.closeUnused(call, { tenantId, executionId }).catch(() => undefined);
+
+/**
  * The root's id claimed, its budgets checked, its inline files offloaded under the id, and its row built — nothing of it
- * queued yet. A refusal before the offload leaves no blob; the checks that come after it are none.
+ * queued yet. A refusal before the offload leaves no blob; the checks that come after it are none. Any refusal closes the id.
  */
 export async function openedRoot(
   parts: EnqueueParts,
@@ -136,10 +147,31 @@ export async function openedRoot(
   checked: CheckedEnqueue,
   requested: ExecutionRequest,
 ): Promise<OpenedRoot> {
-  const { tenantId, ownerId } = checked.access;
-  const { deps } = parts;
+  const { tenantId } = checked.access;
   const threadId = await threadOfNewRoot(parts, call, tenantId);
   const executionId = await parts.newRunId({ ...call }, tenantId, threadId);
+  try {
+    return await openedAs(parts, call, { checked, requested, executionId, threadId });
+  } catch (error) {
+    await closedUnused(parts, call, { tenantId, executionId });
+    throw error;
+  }
+}
+
+/** The root under the id claimed for it: its budgets, its blobs, its row. */
+async function openedAs(
+  parts: EnqueueParts,
+  call: EnqueueOptions,
+  root: {
+    readonly checked: CheckedEnqueue;
+    readonly requested: ExecutionRequest;
+    readonly executionId: string;
+    readonly threadId: string;
+  },
+): Promise<OpenedRoot> {
+  const { checked, requested, executionId, threadId } = root;
+  const { tenantId, ownerId } = checked.access;
+  const { deps } = parts;
   // before anything is written: each budget's `maxSpend()` once, an exhausted one rejects the root
   await parts.admit({ ...requested, tenantId }, () =>
     openExecutionBudgets(deps, {

@@ -5,26 +5,36 @@ import { inTransaction } from "./builds-rows.js";
 
 /** The keyset of a page: `["tenant", "root"]` from the page before. */
 const KEYSET = z.tuple([z.string(), z.string()]);
-const TreeRow = z.object({ tenant_id: z.string(), root_execution_id: z.string() });
+const LookedAt = z.object({
+  tenant_id: z.string(),
+  root_execution_id: z.string(),
+  is_unrecorded: z.number(),
+});
 
-/** The application's build identities whose root has no record (#1689), by tenant and root. */
+/**
+ * The application's build identities whose root has no record (#1689), among the `limit` rows of the table that come next by its
+ * key. The rows looked at are bounded, not the ones found: nearly every build has its record, and a look for the next one
+ * without would read the whole table in one statement.
+ */
 function unrecordedPage(
   db: DatabaseSync,
   { application, limit, after }: UnrecordedBuildQuery,
 ): UnrecordedBuildPage {
   const [tenant, root] = after === undefined ? ["", ""] : KEYSET.parse(JSON.parse(after));
-  const rows = db
+  const looked = db
     .prepare(
-      `SELECT b.tenant_id, b.root_execution_id FROM agboss_execution_builds b
-       WHERE b.application_name = ? AND (b.tenant_id, b.root_execution_id) > (?, ?)
-         AND NOT EXISTS (SELECT 1 FROM terns t WHERE t.tenant_id = b.tenant_id AND t.run_id = b.root_execution_id)
+      `SELECT b.tenant_id, b.root_execution_id, b.application_name = ? AND NOT EXISTS (
+         SELECT 1 FROM terns t WHERE t.tenant_id = b.tenant_id AND t.run_id = b.root_execution_id) AS is_unrecorded
+       FROM agboss_execution_builds b WHERE (b.tenant_id, b.root_execution_id) > (?, ?)
        ORDER BY b.tenant_id, b.root_execution_id LIMIT ?`,
     )
     .all(application, tenant, root, limit)
-    .map((row) => TreeRow.parse(row));
-  const last = rows.length < limit ? undefined : rows.at(-1);
+    .map((row) => LookedAt.parse(row));
+  const last = looked.length < limit ? undefined : looked.at(-1);
   return {
-    items: rows.map((row) => ({ tenantId: row.tenant_id, rootExecutionId: row.root_execution_id })),
+    items: looked
+      .filter((row) => row.is_unrecorded === 1)
+      .map((row) => ({ tenantId: row.tenant_id, rootExecutionId: row.root_execution_id })),
     ...(last === undefined
       ? {}
       : { next: JSON.stringify([last.tenant_id, last.root_execution_id]) }),

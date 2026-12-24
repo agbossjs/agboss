@@ -3,7 +3,7 @@ import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import type { InlineFiles } from "../files/inline-offload.js";
 import type { Clock, IdGenerator } from "../infrastructure/clock.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
-import type { ClaimedExecution } from "../infrastructure/tree-gone.js";
+import type { ClaimedExecution, TreeGone } from "../infrastructure/tree-gone.js";
 import type { AppDeps } from "./app-deps.js";
 import type { CancelParts } from "./cancel-requests.js";
 import type { OwnBuild } from "./own-build.js";
@@ -27,6 +27,8 @@ export interface EnqueueParts {
   readonly accepting: () => void;
   /** A new root's id, claimed in the lease store (an erasure block on its tenant, owner or thread refuses it). */
   readonly newRunId: (call: object, tenantId: string, threadId: string) => Promise<string>;
+  /** Whether a root's tree was erased, or ended and was collected (#1689): which of the two refused a write of it. */
+  readonly treeGoneOf: (execution: ClaimedExecution) => Promise<TreeGone | undefined>;
   /** Closes the id of a root the queue did not take (#1689), unless a transport reserved it: that id is its task's. */
   readonly closeUnused: (call: object, execution: ClaimedExecution) => Promise<void>;
 }

@@ -3,7 +3,7 @@
  * were its own — by the build identity in its own records — or that nothing ever ran under; any other row stays and is counted.
  * Judged by the application's own rule (`retentionSourcesOf`), on both core stores.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AssembledApplication } from "../../src/application/assemble.js";
 import { retentionSourcesOf } from "../../src/application/retention-sources.js";
 import type { Infrastructure } from "../../src/infrastructure/contracts.js";
@@ -224,6 +224,20 @@ describe.each(TARGETS)("#1689 the ended trees of an application, %s", (_name, ta
       expect(of(swept, LEASES)?.notOurs).toBeUndefined();
       expect(of(swept, FENCES)).toEqual({ what: FENCES, removed: 0 });
       expect(await gone(leases, "erased")).toBe(TreeGone.Erased);
+    }));
+
+  it("a look past its budget asks nothing about builds left behind: the next one does", () =>
+    inShared(async ({ ours, world }) => {
+      const fences = endedTreeExpiries({ endedTrees: ours.endedTrees }).find(
+        ({ what }) => what === FENCES,
+      );
+      const asked = vi.spyOn(ours.records.builds, "unrecordedBuilds");
+
+      await fences?.remove?.(world.clock.now(), () => true);
+      expect(asked).not.toHaveBeenCalled();
+
+      await fences?.remove?.(world.clock.now(), () => false);
+      expect(asked).toHaveBeenCalledTimes(1);
     }));
 
   it("the count is of one look, and starts again at the next", () =>

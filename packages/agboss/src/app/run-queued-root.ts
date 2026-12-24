@@ -173,6 +173,9 @@ async function preparedRoot(
     const turn = await ensuredQueuedRecord(deps, root);
     return { state, contexts, input, turnId: turn.id };
   } catch (error) {
+    // its tree is over for good (#1689): erased, or ended and collected. No worker can run the row, so it ends, and its business
+    // key stays used: the root may have run before, and a repeat under the key must not run it again
+    if (error instanceof ExecutionError.Erased) return failed;
     // another owner's thread is never adopted (two owners raced one id): the root is refused
     if (!(error instanceof ExecutionError.ThreadOwnerMismatch)) throw error;
     // it can never run: its business key is given back (#1609), as the ingress that queued it would have

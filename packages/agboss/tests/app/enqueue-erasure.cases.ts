@@ -1,9 +1,10 @@
 import { expect, vi, type TestAPI } from "vitest";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
-import type { WorkflowFixtures } from "../../src/testing/index.js";
+import { replyWith, type WorkflowFixtures } from "../../src/testing/index.js";
 import { ms, seconds } from "../../src/units/index.js";
-import { SearchStart, seen } from "./fixtures/run-input.workflow.js";
+import { collectedTreesOf } from "./support/collected-trees.js";
+import { Searcher, SearchStart, seen, ShortlistDto } from "./fixtures/run-input.workflow.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 
@@ -299,4 +300,35 @@ export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): 
       ).toBeUndefined();
     },
   );
+
+  for (const [what, method, options] of [
+    ["its record", "appendIfRunAbsent", {}],
+    ["the thread of a business key", "createThread", { idempotencyKey: "order:late" }],
+  ] as const)
+    makeTest()(
+      `#1689: an enqueue that stood still before ${what} until its root ran and was collected: told that the root was accepted and has ended, not that it was erased`,
+      async ({ apps, mockModel }) => {
+        mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
+        const { ingress, worker } = instancesOf({ apps });
+        await ingress.ready();
+        const records = ingress.resolve(ExecutionRecordRepository);
+        const real = (records[method] as (...args: unknown[]) => Promise<never>).bind(records);
+        vi.spyOn(records, method).mockImplementationOnce(async (...args: unknown[]) => {
+          await worker.ready();
+          await poll(() => seen.actions.length).toBe(1);
+          await poll(async () => (await collectedTreesOf(worker)).length).toBe(1);
+          return real(...args);
+        });
+
+        const refusal: unknown = await ingress
+          .enqueue(SearchStart, INPUT as never, { ...options, threadId: "t-frozen" })
+          .catch((error: unknown) => error);
+
+        expect(refusal).toBeInstanceOf(ExecutionError.AlreadyTerminal);
+        expect((refusal as Error).message).toContain("was accepted and its execution has ended");
+        expect((refusal as Error).message).toContain("would be a second execution");
+        expect(refusal).toMatchObject({ details: { wasAccepted: true, threadId: "t-frozen" } });
+        expect(seen.actions).toHaveLength(1);
+      },
+    );
 }

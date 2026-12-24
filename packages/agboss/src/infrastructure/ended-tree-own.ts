@@ -54,7 +54,7 @@ export const ownHeld =
   };
 
 /** How many build identities without a record one ask looks at, and where the last one stopped. */
-const LOOKED_PER_ASK = 100;
+const LOOKED_PER_ASK = 1000;
 const stoppedAt = new WeakMap<EndedTreeSources, string | undefined>();
 
 /** The build identities a sweep left that died after it collected their trees' fence rows: found among those without a record, and forgotten. */

@@ -45,6 +45,7 @@ export function intakeCallsOf(
       ownBuild: parts.ownBuild,
       newRunId: (call, tenantId, threadId) =>
         runIdOf({ ...call, threadId }, tenantId, deps.executionIds, byId.reservedIds),
+      treeGoneOf: (execution) => infrastructure.executionLeases.treeGoneOf(execution),
       closeUnused: async (call, execution) => {
         if (reservedExecutionIdOf(call) === undefined)
           await deps.executionIds?.closeUnused?.(execution);

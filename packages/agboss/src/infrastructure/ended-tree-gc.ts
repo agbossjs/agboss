@@ -207,7 +207,8 @@ export const fenceRowsExpiry = ({
         );
         // the fence rows first, the proof last: a sweep that dies in between leaves a build identity the next looks find
         if (gone.length > 0) await endedTrees.builds?.forgetExecutionBuilds(gone);
-        await forgottenCollected(endedTrees);
+        // a look past its budget leaves them to the next one
+        if (isOver?.() !== true) await forgottenCollected(endedTrees);
         return gone.length;
       }),
     retention: endedTrees && Math.max(endedTrees.horizon, MIN_TREE_METADATA_HORIZON),

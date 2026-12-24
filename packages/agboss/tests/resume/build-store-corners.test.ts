@@ -235,7 +235,7 @@ describe("#1609 the stamp of an erased tree", () => {
 });
 
 describe("#1689 the build identities whose root has no record", () => {
-  it("come in pages by tenant and root, of the application asked alone, each once; one with a record is left out", async () => {
+  it("come in pages by tenant and root, of the application asked alone, each once; a page looks at no more than its limit, found or not", async () => {
     const clock = new VirtualClock();
     const records = new TurnStoreRecordRepository(
       createSqliteTurnStore(":memory:", () => clock.now()),
@@ -264,6 +264,7 @@ describe("#1689 the build identities whose root has no record", () => {
       after = page?.next;
     } while (after !== undefined);
 
-    expect(pages).toEqual([["t-a/r-1", "t-a/r-2"], ["t-b/r-1", "t-c/r-9"], []]);
+    // in order: default/has-a-record, t-a/r-1 | t-a/r-2, t-a/r-3 of another application | t-b/r-1, t-c/r-9 | the end
+    expect(pages).toEqual([["t-a/r-1"], ["t-a/r-2"], ["t-b/r-1", "t-c/r-9"], []]);
   });
 });

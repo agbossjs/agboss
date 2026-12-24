@@ -10,7 +10,10 @@ import {
   ExecutionRecordRepository,
   InMemoryExecutionRecordRepository,
 } from "../../src/infrastructure/execution-record.repository.js";
-import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import {
+  IN_MEMORY_DATABASE,
+  type InMemoryDatabase,
+} from "../../src/infrastructure/in-memory-database.js";
 import { BaseCheckpointSaver } from "../../src/langchain-adapter/checkpoints.js";
 import { callTool, replyWith, testWith, type TestApp } from "../../src/testing/index.js";
 import { asFixture } from "../helpers/as-fixture.js";

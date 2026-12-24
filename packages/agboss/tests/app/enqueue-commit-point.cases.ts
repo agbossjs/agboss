@@ -1,8 +1,10 @@
 import { expect, vi, type TestAPI } from "vitest";
+import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { replyWith, type WorkflowFixtures } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
+import { collectedTreesOf } from "./support/collected-trees.js";
 import { Searcher, SearchStart, seen, ShortlistDto } from "./fixtures/run-input.workflow.js";
 
 /**
@@ -194,6 +196,49 @@ export function enqueueCommitPointCases(makeTest: () => TestAPI<WorkflowFixtures
       expect((await records.findByTenantIdAndRunId("default", root.executionId))?.status).toBe(
         "cancelled",
       );
+    },
+  );
+
+  makeTest()(
+    "#1689: a row whose tree was collected is claimed once and ends: no worker could ever run it",
+    async ({ apps, clock }) => {
+      const { ingress, worker } = instancesOf({ apps });
+      await ingress.ready();
+      const root = await ingress.enqueue(SearchStart, INPUT as never);
+      const leases = ingress.resolve(ExecutionLeaseRepository);
+      const lease = await leases.acquire("default", root.executionId, seconds(30));
+      if (lease === undefined) throw new Error("the lease is free");
+      await leases.release(lease);
+      expect(await collectedTreesOf(ingress)).toEqual([root.executionId]);
+      const queue = ingress.resolve(RootExecutionQueueRepository);
+      const ends = vi.spyOn(
+        Object.getPrototypeOf(queue) as RootExecutionQueueRepository,
+        "completeIfClaimed",
+      );
+
+      await worker.ready();
+      await clock.advance(seconds(31));
+
+      await poll(
+        async () => (await queue.findByTenantIdAndExecutionId("default", root.executionId))?.status,
+      ).toBe("failed");
+      await clock.advance(seconds(61));
+      expect(ends).toHaveBeenCalledTimes(1);
+      expect(seen.actions).toHaveLength(0);
+    },
+  );
+
+  makeTest()(
+    "#1689: the id of an enqueue refused before the queue's row is closed: the sweep collects its tree",
+    async ({ apps }) => {
+      const { ingress } = instancesOf({ apps });
+      await ingress.ready();
+      const records = ingress.resolve(ExecutionRecordRepository);
+      vi.spyOn(records, "createThread").mockRejectedValueOnce(new Error("the store blinked"));
+
+      await expect(ingress.enqueue(SearchStart, INPUT as never)).rejects.toThrow("blinked");
+
+      expect(await collectedTreesOf(ingress)).toHaveLength(1);
     },
   );
 }
