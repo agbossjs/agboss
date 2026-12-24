@@ -10,7 +10,7 @@ import {
   type MetadataIo,
 } from "./aws-metadata.js";
 import { signAwsRequest, type AwsTemporaryCredentials } from "./aws-sigv4.js";
-import { isRegionName } from "./aws-region.js";
+import { awsHostOf, isRegionName } from "./aws-region.js";
 import { credentialsOfStsXml, refusalOfStsXml } from "./aws-sts-xml.js";
 import {
   credentialFetchOf,
@@ -92,7 +92,7 @@ const refused = (what: string): ConfigError.ModelProvider =>
  */
 export function stsEndpointOf(region: string): string {
   if (!isRegionName(region)) throw refused("the region is not a region name (us-east-1)");
-  return `https://sts.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}/`;
+  return `https://${awsHostOf("sts", region)}/`;
 }
 
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";

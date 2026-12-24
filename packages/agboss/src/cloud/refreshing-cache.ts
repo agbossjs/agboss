@@ -8,6 +8,8 @@ import { systemClock, type Clock } from "../infrastructure/clock.js";
  * - A value with more than `REFRESH_AHEAD_MS` left is used as it is.
  * - A value that is still valid but within `REFRESH_AHEAD_MS` of its end is used as it is too, while one
  *   exchange renews it in the background: a slow token service never delays a call that has a valid token.
+ * - A value within `LEAST_LEFT_MS` of its end may end on its way to the server: its callers wait for that exchange, and use the
+ *   value when it fails. The half-life rule below comes first, so a value that never lives longer is no exchange per call.
  * - With no valid value, the callers wait for one exchange together (single flight).
  * - An exchange that fails is not tried again before its backoff ends — `FIRST_BACKOFF_MS`, doubled after each
  *   failure in a row up to `MOST_BACKOFF_MS`: until then a caller with no valid value gets the same failure at
@@ -22,6 +24,8 @@ import { systemClock, type Clock } from "../infrastructure/clock.js";
 
 /** A token with less than this left is renewed. */
 export const REFRESH_AHEAD_MS = 5 * 60_000;
+/** A token with less than this left is not handed out while it can be renewed: a connect takes seconds. */
+export const LEAST_LEFT_MS = 10_000;
 /** How long after a failed exchange the next one waits. */
 export const FIRST_BACKOFF_MS = 1_000;
 /** The longest wait between failed exchanges. */
@@ -71,22 +75,37 @@ export class RefreshingCache<T> {
     this.#clock = clock;
   }
 
-  /** A valid value: the one in hand (renewed behind it when it nears its end), else one exchange all callers wait for. */
+  /** A valid value: the one in hand (renewed behind it when it nears its end, before it at its very end), else one exchange all callers wait for. */
   async get(): Promise<T> {
     const held = this.#held;
-    if (held !== undefined && this.#remaining(held) > 0) {
-      const now = this.#clock.monotonicNow();
-      if (
-        this.#remaining(held) <= REFRESH_AHEAD_MS &&
-        now >= held.renewableAt &&
-        this.#backingOff() === undefined
-      )
-        this.#refresh().catch(() => undefined);
-      return held.value;
+    if (held === undefined || this.#remaining(held) <= 0) {
+      const failed = this.#backingOff();
+      if (failed !== undefined) throw failed.error;
+      return (await this.#refresh()).value;
     }
-    const failed = this.#backingOff();
-    if (failed !== undefined) throw failed.error;
-    return (await this.#refresh()).value;
+    const renewal = this.#renewalOf(held);
+    if (renewal === undefined) return held.value;
+    const renewed = renewal.then(
+      (fresh) => fresh.value,
+      (error: unknown) => {
+        // refused or ended meanwhile: it is no value any more
+        if (this.#held === held && this.#remaining(held) > 0) return held.value;
+        throw error;
+      },
+    );
+    if (this.#remaining(held) <= LEAST_LEFT_MS) return await renewed;
+    renewed.catch(() => undefined);
+    return held.value;
+  }
+
+  /** The exchange that renews `held`: the one that runs, or a new one when it nears its end and one may be tried. */
+  #renewalOf(held: Held<T>): Promise<Held<T>> | undefined {
+    if (this.#refreshing !== undefined) return this.#refreshing;
+    const isDue =
+      this.#remaining(held) <= REFRESH_AHEAD_MS &&
+      this.#clock.monotonicNow() >= held.renewableAt &&
+      this.#backingOff() === undefined;
+    return isDue ? this.#refresh() : undefined;
   }
 
   /** How long the value in hand still holds, on the clock's monotonic time; none when there is no valid one. */

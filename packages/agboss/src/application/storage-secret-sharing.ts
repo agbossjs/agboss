@@ -10,6 +10,7 @@ import {
   coordinateOf,
   isOneSecret,
   isOneVersion,
+  wayOutOf,
   placeTextOf,
   variableOfBinding,
 } from "./secret-coordinates.js";
@@ -98,7 +99,7 @@ function sharedPlaceViolations(
     return [
       violation(
         "storage.secret-shared",
-        `the storage's ${option} is held where ${other.keyed.key} is: ${placeTextOf(other.keyed)} — give the key a secret of its own: rotating it would change every stored value made with it, and the other reader's with it`,
+        `the storage's ${option} is held where ${other.keyed.key} is: ${placeTextOf(other.keyed)} — give the key a secret of its own: rotating it would change every stored value made with it, and the other reader's with it${wayOutOf(other.keyed)}`,
         [assembled.name],
       ),
     ];

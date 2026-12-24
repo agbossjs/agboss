@@ -1,5 +1,5 @@
 import { AwsAuth } from "../../cloud/auth-descriptors.js";
-import { isRegionName } from "../../cloud/aws-region.js";
+import { awsHostOf, isRegionName } from "../../cloud/aws-region.js";
 import { awsSettingsOf } from "../../cloud/auth-settings.js";
 import { recordOptionKeys, type OptionKeys } from "../../components/option-keys.js";
 import {
@@ -59,7 +59,7 @@ export function bedrockEndpointOf(parameters: Readonly<Record<string, string>>):
     throw new ConfigError.ModelProvider({
       message: "BedrockDriver: region is not a region name (us-east-1)",
     });
-  return `https://bedrock-runtime.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}`;
+  return `https://${awsHostOf("bedrock-runtime", region)}`;
 }
 
 function recorded<T extends object>(

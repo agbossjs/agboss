@@ -78,9 +78,15 @@ const placeSettingsOf = (
 /** Where a binding's secret is, in one spelling: a driver's by its kind and settings, any other store's by what it says of itself. */
 function canonicalOf({ source, target }: SecretKeyBinding, values: Values): CanonicalPlace {
   const id = secretIdTextOf(target, values);
-  return "create" in source
-    ? canonicalPlaceOf(source.kind, placeSettingsOf(source, values), id)
-    : { store: [source.kind, source.describes].join("|"), id };
+  if ("create" in source) {
+    const role = source.parameters["aws.roleArn"];
+    const settings = placeSettingsOf(source, values);
+    return canonicalPlaceOf(
+      { kind: source.kind, settings, roleArn: role === undefined ? role : textOf(role, values) },
+      id,
+    );
+  }
+  return { store: [source.kind, source.describes].join("|"), id };
 }
 
 /** The place and the version a binding stands for, as written: what tells two bindings of one variable apart. */
@@ -116,10 +122,19 @@ export function isOneSecret(
   return (
     a.store === b.store &&
     a.id === b.id &&
-    // two ARNs of two accounts are two secrets; a name does not say its account
+    // two accounts are two secrets; a name asked under no named role does not say its account
     (a.account === undefined || b.account === undefined || a.account === b.account) &&
     (key === undefined || otherKey === undefined || key === otherKey)
   );
+}
+
+/** What tells two secrets the place takes for one apart: a name does not say its account, nor a store of one's own which it is. */
+export function wayOutOf({ source }: SecretKeyBinding): string {
+  if (source.kind === "aws-secrets-manager")
+    return " (two secrets of one name in two accounts: name each by its full ARN)";
+  return "create" in source
+    ? ""
+    : " (two stores that describe themselves alike: give each a `describes` of its own)";
 }
 
 /** Whether two bindings of one secret name one version of it. */

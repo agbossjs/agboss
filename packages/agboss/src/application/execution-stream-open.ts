@@ -5,7 +5,7 @@ import type { AnyTenantApp } from "../app/types.js";
 import type { ExecutionStreamRepository } from "../infrastructure/execution-stream.repository.js";
 import { resolvedStorageOf } from "../storage/storage-assembly.js";
 import { applicationContainerOf, resolveInfrastructure } from "./application-container.js";
-import { openedApplicationEnv } from "./application-env.js";
+import { openedApplicationEnv, openedOrStopped } from "./application-env.js";
 import { applicationOf } from "./assemble.js";
 import type { BuildApplicationOptions } from "./create-app.js";
 import { contextsOf } from "./instance-contexts.js";
@@ -49,28 +49,30 @@ export async function openExecutionStream(
   );
   const env = await openedApplicationEnv(assembled, options);
   const { clock, created, envOf } = env;
-  const onCreate = (instance: unknown): void => {
-    created.push(instance);
-  };
-  const contexts = contextsOf(assembled, options, {}, clock);
-  const storage = resolvedStorageOf(assembled.storage, env.processEnv);
-  const sources = { modules: assembled.modules, clock, contexts, storage };
-  const shared = applicationContainerOf(sources, { onCreate, envOf });
-  const infrastructure = resolveInfrastructure(shared, { application: shared, onCreate, envOf });
-  await startComponents(created);
-  return {
-    application: assembled.name,
-    hasTenantContext: assembled.hasTenantContext,
-    isRecorded: recordsStreams(assembled),
-    streams: infrastructure.executionStreams,
-    clock: infrastructure.clock,
-    watchExecution: watchExecutionOf({
-      executionStreams: infrastructure.executionStreams,
-      records: infrastructure.records,
+  return openedOrStopped(created, async () => {
+    const onCreate = (instance: unknown): void => {
+      created.push(instance);
+    };
+    const contexts = contextsOf(assembled, options, {}, clock);
+    const storage = resolvedStorageOf(assembled.storage, env.processEnv);
+    const sources = { modules: assembled.modules, clock, contexts, storage };
+    const shared = applicationContainerOf(sources, { onCreate, envOf });
+    const infrastructure = resolveInfrastructure(shared, { application: shared, onCreate, envOf });
+    await startComponents(created);
+    return {
+      application: assembled.name,
+      hasTenantContext: assembled.hasTenantContext,
+      isRecorded: recordsStreams(assembled),
+      streams: infrastructure.executionStreams,
       clock: infrastructure.clock,
-    }),
-    close: () => stopComponents(created),
-  };
+      watchExecution: watchExecutionOf({
+        executionStreams: infrastructure.executionStreams,
+        records: infrastructure.records,
+        clock: infrastructure.clock,
+      }),
+      close: () => stopComponents(created),
+    };
+  });
 }
 
 /** Serves one execution's stream as server-sent events from an opened store (the CLI's inspector). */

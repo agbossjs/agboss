@@ -16,6 +16,7 @@ const state: {
   migrateOptions: unknown[];
   profiles: unknown[];
   envs: unknown[];
+  reads: unknown[];
 } = {
   report: undefined,
   run: undefined,
@@ -23,6 +24,7 @@ const state: {
   migrateOptions: [],
   profiles: [],
   envs: [],
+  reads: [],
 };
 
 vi.mock("@agboss/core/internal", async (importOriginal) => ({
@@ -30,9 +32,12 @@ vi.mock("@agboss/core/internal", async (importOriginal) => ({
   // the environment of the application, made of the process's (#1619)
   withApplicationEnv: (
     _assembled: unknown,
-    options: { readonly processEnv: NodeJS.ProcessEnv },
+    options: { readonly processEnv: NodeJS.ProcessEnv; readonly reads?: string },
     work: (env: NodeJS.ProcessEnv) => Promise<unknown>,
-  ) => work({ ...options.processEnv, FROM: "application" }),
+  ) => {
+    state.reads.push(options.reads);
+    return work({ ...options.processEnv, FROM: "application" });
+  },
   inspectedDatabaseOf: (_storage: unknown, env: unknown) => {
     state.envs.push(env);
     return state.failure === undefined
@@ -90,6 +95,7 @@ beforeEach(() => {
   state.migrateOptions = [];
   state.profiles = [];
   state.envs = [];
+  state.reads = [];
   said.length = 0;
   warned.length = 0;
 });
@@ -103,6 +109,8 @@ describe("#1619: the environment of agboss db", () => {
     await handle(contextOf(["migrate"]));
     await migrateDatabase(contextOf(["db"]));
     expect(state.envs).toEqual(Array.from({ length: 4 }, () => ({ FROM: "application" })));
+    // and asks for the database's secrets, no other: a migration's role may read nothing else
+    expect(state.reads).toEqual(Array.from({ length: 4 }, () => "database"));
   });
 });
 
