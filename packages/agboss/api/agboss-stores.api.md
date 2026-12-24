@@ -1601,7 +1601,9 @@ export type ExecutionTimelineEvent = {
     readonly kind: "cursor-expired";
     readonly requestedAfterSequence: number;
     readonly firstAvailableSequence: number;
-} | {
+}
+/** At least once per execution, as `onExecutionStart` is (#1609): a root begun again tells it again. */
+| {
     readonly kind: "execution-started";
     readonly start: string;
     readonly threadId: string;
@@ -2011,6 +2013,9 @@ export const isSeenAs: typeof isAsSeen;
 
 // @public
 export const isStoreOutcomeUnknown: (error: unknown) => error is StoreOutcomeUnknown;
+
+// @public
+export const isStoreWithoutVerdict: (error: unknown) => error is StoreWithoutVerdict;
 
 // @public
 export type IsSweepOver = () => boolean;
@@ -3415,7 +3420,6 @@ export abstract class RootExecutionQueueRepository {
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
-    abstract withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
 }
 
 // @public
@@ -4008,7 +4012,7 @@ export const storedKeyFactsOf: (key: EffectKey) => {
 };
 
 // @public
-export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec;
+export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.Unavailable | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec;
 
 // @public
 export namespace StoreError {
@@ -4056,6 +4060,7 @@ export namespace StoreError {
         readonly store?: string | undefined;
     };
     export type SettingsInvalid = ErrorVariant<StoreErrorKind.SettingsInvalid, "store.settings-invalid">;
+    export type Unavailable = ErrorVariant<StoreErrorKind.Unavailable, "store.unavailable"> & Pick<OutcomeUnknown, "store" | "operation" | "source">;
     export type UnknownCompressionCodec = ErrorVariant<StoreErrorKind.UnknownCompressionCodec, "store.unknown-compression-codec"> & {
         readonly codec: string;
     };
@@ -4072,6 +4077,7 @@ export namespace StoreError {
 export const StoreError: FamilyConstructor<StoreError, {
     OutcomeUnknown: StoreError.OutcomeUnknown;
     CallTimeout: StoreError.CallTimeout;
+    Unavailable: StoreError.Unavailable;
     UnreadableRecord: StoreError.UnreadableRecord;
     Mismatch: StoreError.Mismatch;
     LiveLeases: StoreError.LiveLeases;
@@ -4136,6 +4142,8 @@ export enum StoreErrorKind {
     SchemaTooNew = "schema-too-new",
     // (undocumented)
     SettingsInvalid = "settings-invalid",
+    // (undocumented)
+    Unavailable = "unavailable",
     // (undocumented)
     UnknownCompressionCodec = "unknown-compression-codec",
     // (undocumented)
@@ -4214,11 +4222,15 @@ export enum StoreHoldPoint {
 export enum StoreOutcomeSource {
     Command = "command",
     Framework = "framework",
+    Store = "store",
     Transport = "transport"
 }
 
 // @public
 export type StoreOutcomeUnknown = StoreError.OutcomeUnknown | StoreError.CallTimeout;
+
+// @public
+export type StoreWithoutVerdict = StoreOutcomeUnknown | StoreError.Unavailable | StoreError.LockTimeout;
 
 // @public
 export interface Summary {
@@ -4478,6 +4490,7 @@ export interface WrittenTree {
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "OutcomeUnknown".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "CallTimeout".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "Unavailable".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "UnreadableRecord".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "Mismatch".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LiveLeases".

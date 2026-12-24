@@ -449,6 +449,25 @@ Limits — what Unknown does not say:
 - The metric counts what each pass records: a re-run lost again before its checkpoint has its taker
   record the same entries again — written once in the ledger, counted again in the metric.
 
+#### A queued root begun again (#1609)
+
+A root of `app.enqueue` may be begun more than once: when a store does not answer before its first checkpoint, or its worker
+dies there, it goes back to the queue. No step ran, but a memory compaction may have, and it is a paid model call. Each such
+payment is written to the ledger and then to the root's record at once; the next try starts from the record's amount, listed as
+`memory:earlier-tries` in its costs, and does not write it to the ledger again. So `costUsd` and the budgets of the run, the
+tenant and the application hold every payment once, and a budget the first try used up refuses the next.
+
+- **A stored summary is not paid for again.** One whose own write was lost is made again: two payments, both counted.
+- **Only a budget stops the tries.** A store whose answer to the summary's write is lost every time costs one model call per
+  try: about every 30 seconds when it does not answer, about every 16 when the connection drops at once. Give the workflow a
+  budget (`@Budget`), so that such a root ends `failed` with what it spent. A store that refuses the write ends it at once.
+- **What can be missed.** The ledger and the record are two writes. A worker that dies between the provider's answer and the
+  ledger's write leaves a payment nobody counted; one that dies between the two leaves it in the budgets and not in `costUsd`.
+- **What the record does not say.** `memory:earlier-tries` is an amount without tokens, and its `costSource` is `api` whatever the
+  provider's was: the run's own report shows fewer tokens than were used. Token budgets are right, since they read the ledger.
+- **What tells you.** An amount a live worker could not write is the warning `root-queue.spend-not-recorded`, with the amount and
+  the execution's id. The provider's invoice is the last word.
+
 #### Pruning the entries (#771)
 
 An entry exists so that a write retried after its answer was lost counts once. Only the pass that

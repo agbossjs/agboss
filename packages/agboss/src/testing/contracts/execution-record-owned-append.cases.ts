@@ -71,6 +71,32 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
+    name: "a thread id of another workflow is kept as it is, swept or not: never made again for the asker, nothing told of its owner",
+    run: async ({ first, second }) => {
+      const at = { tenantId: "default", threadId: "t-of-another-workflow" };
+      await first.createThread({ ...at, workflow: WORKFLOW, ownerId: "ann" });
+      const asked = async (): Promise<void> => {
+        for (const ownerId of ["ann", "bob", undefined])
+          expect(await second.createThread({ ...at, workflow: "other-workflow", ownerId })).toBe(
+            at.threadId,
+          );
+        expect(
+          await second.threadOwner("other-workflow", at.tenantId, at.threadId),
+        ).toBeUndefined();
+      };
+
+      await asked();
+      expect(await first.threadOwner(WORKFLOW, at.tenantId, at.threadId)).toEqual({ owner: "ann" });
+      const cutoffs = new Map([[WORKFLOW, new Date("2100-01-01T00:00:00.000Z")]]);
+      expect(await first.deleteIdleThreads(cutoffs, () => Promise.resolve(true))).toBe(1);
+      await asked();
+      expect(await first.threadOwner(WORKFLOW, at.tenantId, at.threadId)).toEqual({
+        owner: "ann",
+        isSwept: true,
+      });
+    },
+  },
+  {
     name: "a record of another workflow than its thread's is refused",
     run: async ({ first }) => {
       const thread = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });

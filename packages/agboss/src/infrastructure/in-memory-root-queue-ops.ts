@@ -88,40 +88,12 @@ export function enqueuedIn(
   return { kind: "enqueued", row };
 }
 
-/** Removes a queued row — or, with a business key, keeps it `Cancelled` with no payload; the row as it was. */
-function withdrawnRow(
-  database: InMemoryDatabase,
-  now: Date,
-  root: QueuedRootExecution,
-): QueuedRootExecution {
-  const key = treeKeyOf(root.tenantId, root.executionId);
-  if (root.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
-  else
-    database.rootQueue.set(key, {
-      ...root,
-      status: ExecutionRecordStatus.Cancelled,
-      payload: null,
-      endedAt: now,
-    });
-  return root;
-}
-
 /** Whether a row is one of those `roots` names: its tenant, thread and workflow, and its owner unless any owner's are. */
 const isOneOf = (roots: QueuedRootsOfThread, row: QueuedRootExecution): boolean =>
   row.tenantId === roots.tenantId &&
   row.threadId === roots.threadId &&
   row.workflow === roots.workflow &&
   (roots.anyOwner === true || row.ownerId === roots.ownerId);
-
-/** The queued roots of a thread, withdrawn. */
-export const withdrawnOfThreadIn = (
-  database: InMemoryDatabase,
-  now: Date,
-  roots: QueuedRootsOfThread,
-): readonly QueuedRootExecution[] =>
-  [...database.rootQueue.values()]
-    .filter((root) => root.status === ExecutionRecordStatus.Queued && isOneOf(roots, root))
-    .map((root) => withdrawnRow(database, now, root));
 
 /** The roots of a thread that are not over: `Queued` and `Running`. */
 export const openOfThreadIn = (
@@ -146,15 +118,23 @@ export function releasedKeyIn(
     database.rootQueue.set(key, withoutKey(stored));
 }
 
-/** One queued root, withdrawn; `true` when this call did. */
+/** One queued root removed — or, with a business key, kept `Cancelled` with no payload; `true` when this call did. */
 export function withdrawnRootIn(
   database: InMemoryDatabase,
   now: Date,
   root: { readonly tenantId: string; readonly executionId: string },
 ): boolean {
-  const stored = database.rootQueue.get(treeKeyOf(root.tenantId, root.executionId));
+  const key = treeKeyOf(root.tenantId, root.executionId);
+  const stored = database.rootQueue.get(key);
   if (stored?.status !== ExecutionRecordStatus.Queued) return false;
-  withdrawnRow(database, now, stored);
+  if (stored.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
+  else
+    database.rootQueue.set(key, {
+      ...stored,
+      status: ExecutionRecordStatus.Cancelled,
+      payload: null,
+      endedAt: now,
+    });
   return true;
 }
 

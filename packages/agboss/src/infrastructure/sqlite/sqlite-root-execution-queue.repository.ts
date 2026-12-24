@@ -23,7 +23,7 @@ import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
 import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
-import { openOfThread, withdrawnOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
+import { openOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -150,11 +150,6 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   ): Promise<boolean> {
     const { changes } = this.connection.database.prepare(sql).run(...first, ...then);
     return Promise.resolve(Number(changes) === 1);
-  }
-
-  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
-    const at = this.clock.now().getTime();
-    return Promise.resolve(withdrawnOfThread(this.connection, at, roots));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {

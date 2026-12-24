@@ -4645,7 +4645,9 @@ export type ExecutionTimelineEvent = {
     readonly kind: "cursor-expired";
     readonly requestedAfterSequence: number;
     readonly firstAvailableSequence: number;
-} | {
+}
+/** At least once per execution, as `onExecutionStart` is (#1609): a root begun again tells it again. */
+| {
     readonly kind: "execution-started";
     readonly start: string;
     readonly threadId: string;
@@ -6841,6 +6843,9 @@ type IsSeveral<TOutput> = TOutput extends readonly unknown[] ? number extends TO
 
 // @public
 export const isStoreOutcomeUnknown: (error: unknown) => error is StoreOutcomeUnknown;
+
+// @public
+export const isStoreWithoutVerdict: (error: unknown) => error is StoreWithoutVerdict;
 
 // @public
 export type IsSweepOver = () => boolean;
@@ -10575,7 +10580,6 @@ export abstract class RootExecutionQueueRepository {
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
-    abstract withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
 }
 
 // @public
@@ -11819,8 +11823,6 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
-    // (undocumented)
-    withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
 }
 
 // @public
@@ -12427,6 +12429,7 @@ export interface StoreErasure {
 export enum StoreOutcomeSource {
     Command = "command",
     Framework = "framework",
+    Store = "store",
     Transport = "transport"
 }
 
@@ -12454,6 +12457,9 @@ export enum StoreTimeSource {
     Host = "host",
     Test = "test"
 }
+
+// @public
+export type StoreWithoutVerdict = StoreOutcomeUnknown | StoreError.Unavailable | StoreError.LockTimeout;
 
 // @public
 export interface StrandedQuery {
@@ -15299,7 +15305,6 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
-// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByThread".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByExecutionId".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findOpenByThread".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releaseKey".

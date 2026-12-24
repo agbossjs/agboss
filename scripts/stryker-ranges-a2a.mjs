@@ -40,6 +40,7 @@ export function a2aServerShard() {
     configFile: "vitest.mutation-a2a-server.config.ts",
     mutate: [
       "src/a2a/server/a2a-accept.ts",
+      "src/a2a/server/a2a-refused-start.ts",
       "src/a2a/server/a2a-follow-up.ts",
       "src/a2a/server/a2a-follow-up-outcome.ts",
       "src/a2a/server/a2a-cancel-task.ts",
