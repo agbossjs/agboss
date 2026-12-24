@@ -42,6 +42,7 @@ import type { ContractTarget, StoreInstanceContext } from "./instance-context.js
 import { checkStoreSet, type LeftOutContract } from "./store-conformance-check.js";
 import { registerInterleavings, type InterleavingOptions } from "./explorer/register.js";
 import { registerInterleavingsOff } from "./explorer/floor.js";
+import { erasedTreesFinishedContract } from "./erased-trees-finished.contract.js";
 import { erasureContract } from "./erasure.contract.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
 import { registerStoreSet } from "./store-set.cases.js";
@@ -153,6 +154,8 @@ function targetOf<TStore>(
 function registerErasure(target: ErasureContractTarget | undefined): void {
   if (target !== undefined) {
     erasureContract(target);
+    // the target gives the fence rows and the queue and stream rows of one backing store
+    erasedTreesFinishedContract(target);
     return;
   }
   it("erasure is not proven: no erasure target given", (context) => {

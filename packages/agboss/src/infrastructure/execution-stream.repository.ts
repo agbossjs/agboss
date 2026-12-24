@@ -1,4 +1,5 @@
 import type { DataMap } from "./data-map.js";
+import { markedStreamsErased } from "./in-memory-erase-marked.js";
 import { EXECUTION_STREAM_DATA_MAP } from "./execution-stream-data-map.js";
 import { Injectable } from "../components/decorators.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
@@ -59,7 +60,9 @@ export abstract class ExecutionStreamRepository {
 
   /**
    * Removes the streams whose `expiresAt` is before `cutoff` and whose tree `isEnded` says ended (a tree that
-   * has not ended is never removed, whatever its expiry); gives how many streams went.
+   * has not ended is never removed, whatever its expiry); gives how many streams went. First, in batches, the streams of
+   * the trees whose fence row has `erased_at`, whatever the cutoff and `isEnded` say: an erasure run by an instance of an
+   * older release leaves them. They count, and a warning says how many, with no data of whose they were.
    */
   abstract deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
 
@@ -188,7 +191,7 @@ export class InMemoryExecutionStreamRepository extends ExecutionStreamRepository
   }
 
   async deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number> {
-    let removed = 0;
+    let removed = markedStreamsErased(this.database);
     for (const [key, stream] of [...this.database.executionStreams]) {
       if (stream.expiresAt === undefined || stream.expiresAt >= cutoff.getTime()) continue;
       // an ended tree stays ended: asked before the rows go, never a live tree's are removed

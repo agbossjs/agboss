@@ -1,0 +1,11 @@
+---
+section: Fixed
+issue: 1614
+---
+
+**The sweeps erase what an older instance's erasure left** (#1614, #1613, #1471): an instance of 0.1.3 does not know the root queue and the
+execution streams. **Run no `app.eraseData` during a rollout from 0.1.3**, until its last instance has stopped. If one ran all the same, the
+retention sweeps of this release erase the queued roots and the streams of every tree already marked erased, whatever their retention, and the
+process is warned with the number of rows and the table (`AGBOSS_ERASURE_FINISHED`). `storeConformance` checks it on the stores of the set's
+`erasure` target (`rows of erased trees (<name>)`): `deleteExpiredBefore` of a `RootExecutionQueueRepository` and `deleteExpired` of an
+`ExecutionStreamRepository` of your own do the same.
