@@ -24,7 +24,6 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { CLUSTER_LEASE_EXPIRY } from "../../../src/infrastructure/cluster-lease-types.js";
 import { SqliteDriver } from "../../../src/storage/drivers.js";
-import type { ResolvedSettings } from "../../../src/storage/settings.js";
 import { assembledStorageOf } from "../../../src/storage/storage-assembly.js";
 import { migratedDatabaseOf } from "../../../src/storage/storage-migrate.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
@@ -205,7 +204,7 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
   /** The wait on a virtual clock that starts at 0; `isOver` tells whether it ended. */
   function startOn(
     path: string,
-    settings: Pick<ResolvedSettings, "isTemporary" | "isReadOnly"> = {},
+    settings: { readonly isTemporary?: boolean; readonly isReadOnly?: boolean } = {},
   ) {
     const clock = new VirtualClock(new Date(0));
     const state = { isOver: false };
