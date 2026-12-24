@@ -22,8 +22,8 @@ issue: 1774
   `PiiError.DetectionFailed` at the model boundary.
 - The address and the name of a file block in a model's message are masked, its bytes shown as `[file bytes]`; a function is `[function]`.
 - A password waits in the stream until a whitespace follows it, and is found after a name said twice (`password: password: …`).
-- A line of the framework's log is `<masked: the PII mask failed>` when a project's detector answers with a promise, throws or
-  breaks its `maxMatchLength`: such a detector cannot tell it at once. The entry's code, execution and tenant stay.
+- A line of the framework's log is `<masked: the PII mask failed>` when a project's detector throws, breaks its `maxMatchLength` or runs
+  past its `timeout`. The entry's code, execution and tenant stay.
 - `PiiKind.Email` reads a long run of letters and digits once; its time grew with the square of the run's length.
 
 **Migration:** an observer that compared an event's error or class instance by identity gets a masked copy of the same class. The copy has

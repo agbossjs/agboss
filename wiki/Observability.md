@@ -510,8 +510,10 @@ rest is `<masked: the PII mask failed>`. **The copy of an instance or an error h
 that reads a `#field` throws. `status`, `statusCode`, `statusText`, `statusMessage`, `ok`, `code`, `type`, `url`, `method` and `redirected` given
 by a getter are kept as plain fields, so `error.response.status` can be read. An event that cannot be masked at all is not
 given to the observers; the log is told (`observer.failed`), and the execution goes on with its own result or error.
-**A line of the framework's own log is masked at once**, so with a project detector that answers with a promise (or throws) its
-message is `<masked: the PII mask failed>`; its `code`, execution and tenant stay. A component's `Logger` waits for the detector. A trace of the graph's state also hides
+**A line of the framework's own log waits for a project's detector**, as a component's `Logger` does: it is written in the order of the
+lines, within the detector's `timeout`; past it, or when the detector throws, its message is `<masked: the PII mask failed>`, and its `code`,
+execution and tenant stay. A detector that ran out of time is not asked again for a while — one timeout, then twice as long each time,
+up to a minute — and the lines of that while are the placeholder at once, so a stuck detector holds the log up once, not once a line. A trace of the graph's state also hides
 the execution's own PII channels: the token map's values (`piiTokens`), the sensitive values
 (`piiValues`) and the context fields marked `sensitive`. The tool itself, the scope and the
 checkpoint keep the real values ([Guards → PII policies](Guards#pii-policies)).

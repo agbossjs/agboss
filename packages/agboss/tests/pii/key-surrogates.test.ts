@@ -3,7 +3,7 @@
  * same key in every request, turn and process — so a thread never gets stuck on a past call; a final answer's free keys are the same
  * surrogates. A block rule still refuses, and the stored history stays as it is.
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   Agent,
@@ -33,16 +33,19 @@ import { maskForModel, modelReadingMaskOf } from "../../src/pii/model-boundary.j
 import type { ModelReadingMask } from "../../src/pii/model-boundary.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
-import { createTestAppWith } from "../../src/testing/create-app-with.js";
-import { callTool, replyWith } from "../../src/testing/index.js";
-import { ScriptBook } from "../../src/testing/script-book.js";
+import { callTool, replyWith, replyWithInvalidAnswer, testWith } from "../../src/testing/index.js";
 import { ScriptedChatModel } from "../../src/testing/scripted-chat-model.js";
-import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { days } from "../../src/units/index.js";
+import {
+  ApprovalDesk,
+  ChatAppChannel,
+  ChatAppToolApproval,
+} from "../channels/approval.workflow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { asFixture } from "../helpers/as-fixture.js";
-import { execute, onStart } from "../helpers/flow.js";
+import { answerOf, execute, onStart } from "../helpers/flow.js";
+import { SharedExecutionRecordRepository } from "../helpers/shared-infrastructure.js";
 
 const ALICE = "alice@example.com";
 const BOB = "bob@example.com";
@@ -348,9 +351,11 @@ const paid: TotalsDto[] = [];
 @Tool({
   name: "pay-tool",
   description: "Pays",
-  effect: "read-only",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: TotalsDto,
   output: TotalsDto,
+  approval: ChatAppToolApproval,
 })
 class PayTool {
   execute(input: TotalsDto): Promise<TotalsDto> {
@@ -389,6 +394,7 @@ class TotalsFinish {}
   runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(TotalsStart).toAgent(TotalsAgent).toFinish(TotalsFinish)],
+  providers: [ApprovalDesk],
   defaults: { models: { maxTokens: 1000, temperature: 0 } },
 })
 class TotalsWorkflow {}
@@ -399,36 +405,53 @@ class TotalsWorkflow {}
   version: "1.0.0",
   workflows: [TotalsWorkflow],
   piiPolicies: [MailPolicy],
+  channels: [ChatAppChannel],
+  providers: [SharedExecutionRecordRepository],
   budgets: TEST_BUDGETS,
 })
 class TotalsApplication {}
 
-it("an agent whose call was refused for its key goes on: one surrogate in every request, and an answer that fits its DTO", async () => {
-  const book = new ScriptBook();
-  const script = book.scriptOf("agent:totals-agent");
-  script.thenReturn(
-    callTool(PayTool, { owner: "Ann", totals: { [ALICE]: 5 } }),
-    callTool(PayTool, { owner: "Ann", totals: { rent: 5 } }),
-    replyWith(TotalsDto, { owner: "Ann", totals: { [ALICE]: 5, rent: 1 } }),
-  );
-  // the script keeps the text of each message only: here the calls are read as well
+describe("an agent whose call and whose answer had such a key", () => {
+  const test = testWith(TotalsApplication);
   const generate = vi.spyOn(ScriptedChatModel.prototype, "_generate");
-  const app = await createTestAppWith(TotalsApplication, {
-    processEnv: { KEYS_PII_KEY: "test-key" },
-    gateway: createScriptedGateway(book),
+  beforeEach(() => {
+    vi.stubEnv("KEYS_PII_KEY", "test-key");
+    generate.mockClear();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  const { output } = await execute(app, TotalsStart, { text: "pay" });
-  await app.close();
-  const sent = generate.mock.calls.map(([messages]) => JSON.stringify(messages));
-  generate.mockRestore();
+  test("goes on, over a pause and a restart: the refused call without its arguments, the answer with one surrogate in every request", async ({
+    app,
+    mockModel,
+    recoverApp,
+  }) => {
+    const script = mockModel(TotalsAgent);
+    script.respondWith(() => {
+      const turns = [
+        callTool(PayTool, { owner: "Ann", totals: { [ALICE]: 5 } }),
+        replyWithInvalidAnswer(TotalsDto, { totals: { [ALICE]: 5 } }),
+        callTool(PayTool, { owner: "Ann", totals: { rent: 5 } }),
+      ] as const;
+      const last = replyWith(TotalsDto, { owner: "Ann", totals: { [ALICE]: 5, rent: 1 } });
+      return turns[script.requests.length - 1] ?? last;
+    });
 
-  expect(paid.map(({ totals }) => Object.keys(totals))).toEqual([["rent"]]);
-  const surrogates = sent.map((request) => [
-    ...new Set(request.match(/<email>#[0-9a-f]{8}/g) ?? []),
-  ]);
-  expect(surrogates).toEqual([[], [expect.any(String)], surrogates[1]]);
-  expect(sent.join()).not.toContain("alice");
-  expect(output).toBeInstanceOf(TotalsDto);
-  expect(output).toEqual({ owner: "Ann", totals: { [surrogates[1]?.[0] ?? ""]: 5, rent: 1 } });
+    const paused = await execute(app, TotalsStart, { text: "pay" });
+    const restarted = await recoverApp();
+    const { output } = await restarted.resume(answerOf(paused, { approved: true }));
+
+    // the script keeps the text of each message only: here the calls are read as well
+    const sent = generate.mock.calls.map(([messages]) => JSON.stringify(messages));
+    expect(paid.map(({ totals }) => Object.keys(totals))).toEqual([["rent"]]);
+    expect(sent[1]).toContain("the PII policy mail-pii-policy");
+    const surrogates = sent.map((request) => [
+      ...new Set(request.match(/<email>#[0-9a-f]{8}/g) ?? []),
+    ]);
+    expect(surrogates).toEqual([[], [], [expect.any(String)], surrogates[2]]);
+    expect(sent.join()).not.toContain("alice");
+    expect(output).toBeInstanceOf(TotalsDto);
+    expect(output).toEqual({ owner: "Ann", totals: { [surrogates[2]?.[0] ?? ""]: 5, rent: 1 } });
+  });
 });

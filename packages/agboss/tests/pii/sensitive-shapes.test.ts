@@ -208,3 +208,66 @@ describe("the fields hidden in a text that is not JSON as a whole", () => {
     expect((long ?? 0) / Math.max(short ?? 0, 0.05)).toBeLessThan(10);
   });
 });
+
+describe("a value of a field in a text that is no JSON as a whole", () => {
+  const hide = textHiderOf(new Map([["account", () => "<account>"]]));
+  /** `value` written `depth` strings deep. */
+  const nested = (value: unknown, depth: number): string =>
+    depth === 0 ? JSON.stringify(value) : JSON.stringify(nested(value, depth - 1));
+
+  const VALUES = [
+    'about 5\nand "six"',
+    "back\\slash \\",
+    ["one", 'two "]" three', { deep: [4] }],
+    { iban: "GB82 }", owner: { name: 'Zoe "Z" ]' } },
+    [],
+    true,
+    false,
+    12.5,
+  ];
+
+  it("is hidden whole at every depth, whatever it holds, and the text around it stays", () => {
+    for (const depth of [0, 1, 2, 3, 4])
+      for (const value of VALUES) {
+        const line = (account: unknown): string =>
+          `finish desk: ${nested({ before: 1, account, after: "kept" }, depth)} done`;
+        expect(hide(line(value))).toBe(line("<account>"));
+      }
+  });
+
+  it("cut off anywhere shows nothing of itself", () => {
+    const secret = ["alpha", { b: 'bravo "charlie" }' }, "delta\necho"];
+    for (const depth of [0, 1, 2]) {
+      const whole = `r: ${nested({ account: secret, after: 1 }, depth)}`;
+      for (let end = whole.indexOf("alpha"); end <= whole.length; end += 1)
+        expect(hide(whole.slice(0, end))).not.toMatch(/alp|bra|char|del|ech/);
+    }
+  });
+
+  it("ends where the text around it was cut off", () => {
+    const cut = JSON.stringify({ r: '{"account": ["alpha', next: "kept" });
+    expect(hide(`x ${cut}`)).toBe(String.raw`x {"r":"{\"account\": \"<account>\"","next":"kept"}`);
+  });
+
+  it("is nothing for a null", () => {
+    expect(hide('x {"account": null}')).toBe('x {"account": null}');
+  });
+});
+
+describe("an instance of a DTO that marks nothing", () => {
+  class QuoteDto {
+    @Integer({ prompt: "the price" })
+    refund!: number;
+
+    @Text({ prompt: "free", optional: true })
+    note?: unknown;
+  }
+
+  it("keeps its fields, whatever another DTO marks; what is in them is still read", () => {
+    const quote = hydrated(QuoteDto, { refund: 42 });
+    expect(shapes.hiddenIn({ quote })).toEqual({ quote });
+    expect(shapes.hiddenIn({ quote: { refund: 42 } })).toEqual({ quote: { refund: "<refund>" } });
+    const holder = Object.assign(new QuoteDto(), { refund: 1, note: { refund: 2 } });
+    expect(shapes.hiddenIn(holder)).toEqual({ refund: 1, note: { refund: "<refund>" } });
+  });
+});

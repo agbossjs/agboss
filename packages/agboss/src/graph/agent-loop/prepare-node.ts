@@ -8,7 +8,6 @@ import { errorRecordOf } from "../../core/error-record.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
 import { type UsageRecord } from "../../finops/usage.js";
 import { inToolCallFrame } from "../../flow/context/frame.js";
-import type { PiiPolicySet } from "../../pii/policy-set.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { AnyTool } from "../../tools/index.js";
 import type { AsyncNode } from "../types.js";
@@ -28,7 +27,8 @@ import {
 } from "./state.js";
 import { loopPoliciesOf } from "./model-pii.js";
 import { beforeCall, interceptorsOf } from "./tool-interception.js";
-import { argumentsRefusalOf, screenedArguments, type ScreenedArguments } from "./tool-pii.js";
+import { refusedBy } from "./refused-calls.js";
+import { screenedArguments, type ScreenedArguments } from "./tool-pii.js";
 import { keepStopCause } from "./tool-stops.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
@@ -39,7 +39,8 @@ import { lazyLoad } from "../../infrastructure/clock.js";
  * refuses the call, everything else is masked for whoever is asked), then given to the tool
  * interceptors' `before` hooks (`beforeAnyTool`, then the tool's `@BeforeTool`; a `reply` or
  * `block` ends the call, an `allow({ input })` replaces the arguments, validated again and searched
- * once more). A call that does not pass never waits for an approval and never runs its tool.
+ * once more). A call that does not fit its input is searched as well: the model is sent it back (#1774).
+ * A call that does not pass never waits for an approval and never runs its tool.
  * What became of each call is kept by its call id in the loop's `prepared`: a pause at an approval
  * and its resume — or a restart — take it as it is, nothing is checked, masked or asked of an
  * interceptor twice. An approver's `overrideInput` are arguments nobody checked: the call is
@@ -121,17 +122,6 @@ function argumentsOf(
     : { args: { ...override }, from: PreparedFrom.Approver };
 }
 
-/** The first of the arguments' searches that a block rule refused, as the call's end. */
-async function refusedBy(
-  set: PiiPolicySet | undefined,
-  screened: ScreenedArguments,
-): Promise<PreparedCallEnd | undefined> {
-  const refused = await argumentsRefusalOf(set, screened);
-  return refused === undefined
-    ? undefined
-    : { kind: "refused", content: refused.content, refusal: errorRecordOf(refused.refusal) };
-}
-
 /** The call's end that needs no hook, or what the hooks are given: its arguments checked and searched. */
 type Started =
   | { readonly end: PreparedResult }
@@ -144,16 +134,18 @@ async function startedOf(site: PrepareSite, target: PrepareTarget, own: Own): Pr
   const args = own.args;
   // a question role's arguments are its ask: strict, and no tool runs (#712)
   const parsed = askOf(tool, args);
-  if (parsed.kind === "invalid") {
-    const asked = { tool: tool.name, problem: parsed.problem };
-    return { end: own.end({ kind: "invalid" }, tool.question === undefined ? {} : { asked }) };
-  }
-  const checked = tool.question === undefined ? args : { ...parsed.value };
+  const isInvalid = parsed.kind === "invalid";
+  const checked = tool.question === undefined || isInvalid ? args : { ...parsed.value };
   const set = loopPoliciesOf(state, deps);
+  // an invalid call is searched too: the model is sent it back like any other (#1774)
   const screened = await screenedArguments(set, checked, known, tool, state.piiMasked);
+  const { usage } = screened;
   const refused = await refusedBy(set, screened);
-  if (refused === undefined) return { checked, screened };
-  return { end: own.end(refused, { usage: screened.usage }) };
+  if (refused !== undefined) return { end: own.end(refused, { usage }) };
+  if (!isInvalid) return { checked, screened };
+  const asked = { tool: tool.name, problem: parsed.problem };
+  const spent = tool.question === undefined ? { usage } : { usage, asked };
+  return { end: own.end({ kind: "invalid" }, spent) };
 }
 
 /** How a call's results are made: its arguments and a result of the end it came to. */

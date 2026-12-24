@@ -1,5 +1,8 @@
 /** Review 0.1.4 (E3): an answer of a project's detector that is no list of ranges inside the text is a failure, never "nothing found". */
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
+import { PiiError } from "../../src/core/error-families/limit-errors.js";
+import { PiiKind } from "../../src/pii/kinds.js";
 import { PiiAction } from "../../src/index.js";
 import { HumanMessage } from "../../src/langchain-adapter/messages.js";
 import { MASK_FAILED } from "../../src/pii/detector-timeout.js";
@@ -54,4 +57,46 @@ it("a list of ranges is taken as it is", async () => {
     "<person> pays",
   );
   expect(await observabilityMaskOf(setOf(() => [])).value(TEXT)).toBe(TEXT);
+});
+
+describe("an error of the project's own code never reaches the caller: it may quote the text", () => {
+  const thrown = (error: unknown) => () => {
+    throw error;
+  };
+  const errors: [string, () => unknown][] = [
+    ["thrown", thrown(new Error(`saw ${TEXT}`, { cause: TEXT }))],
+    ["rejected", () => Promise.reject(new Error(`saw ${TEXT}`))],
+    ["a text", thrown(TEXT)],
+    ["one of the framework's", thrown(new PiiError.DetectionFailed({ message: TEXT, usage: [] }))],
+    [
+      "of a range that is read",
+      () => [Object.defineProperty({ end: 3 }, "start", { get: thrown(new Error(TEXT)) })],
+    ],
+  ];
+  const caught = (run: Promise<unknown>): Promise<unknown> =>
+    run.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+  it.each(errors)("%s: the error names the policy", async (_name, answer) => {
+    const error = await caught(maskForModel(setOf(answer), [new HumanMessage(TEXT)], {}));
+
+    expect(error).toBeInstanceOf(PiiError.DetectionFailed);
+    expect(String(error)).toContain("person-pii-policy");
+    expect(inspect(error, { depth: 9, showHidden: true })).not.toContain(TEXT);
+    expect(await observabilityMaskOf(setOf(answer)).value(TEXT)).toBe(MASK_FAILED);
+  });
+
+  it("a refusal text's error too", async () => {
+    const policy = runtimePolicyOf({
+      meta: { name: "card-pii-policy", rules: [PiiKind.CardNumber.block()] },
+      instance: { refusal: thrown(new Error(`saw ${TEXT}`)) },
+      key: "k",
+    });
+    const error = await caught(policy.refusalOf(PiiKind.CardNumber, PiiAction.block()));
+
+    expect(error).toBeInstanceOf(PiiError.DetectionFailed);
+    expect(inspect(error, { depth: 9 })).not.toContain(TEXT);
+  });
 });

@@ -20,7 +20,15 @@ issue: 1774
 - A `sensitive` field that holds a number or a `bigint` is hidden in events, spans, records, history, log lines and requests to a model.
   No detector reads numbers: store cards, identity numbers and phones as strings, or mark the numeric field `sensitive`.
 - A line the framework writes to the log waits for a detector that answers later, in the order of the lines and within the detector's
-  `timeout`, instead of being replaced by `<masked: the PII mask failed>` at once.
+  `timeout`, instead of being replaced by `<masked: the PII mask failed>` at once. After a timeout the detector is not asked for a while (one
+  timeout, doubling up to a minute), and the lines of that while are the placeholder at once.
+- A tool call a policy refuses goes back to the model without its arguments, also when the call does not fit its tool's input or names no
+  tool: the model reads the refusal, which names the policy, and writes the call again within the agent's limits. The execution's record keeps
+  the arguments.
+- An error that a project's detector or refusal text throws is a `PiiError.DetectionFailed` that names the policy, without the error's own
+  message and cause: they may quote the text. Migration: catch `PiiError.DetectionFailed`, and log the detector's errors in the detector.
+- In a text that is not JSON as a whole, a `sensitive` field is hidden to the end of its value: a text with escaped quotes, a list, an
+  object, a boolean. An instance of a DTO that marks nothing keeps its fields, though another DTO marks fields of the same names.
 - A stream whose detector declares `maxMatchLength` asks it at most eleven times for one look, and looks less often while no place to
   cut is proven.
 - A worker that skips roots whose codec it has no decoder for tells their number again when it has at least doubled. An application with

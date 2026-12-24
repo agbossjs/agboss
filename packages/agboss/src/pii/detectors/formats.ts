@@ -1,7 +1,8 @@
 import { PiiKind } from "../kinds.js";
 import { endBefore, runStart, SPACE, startAfter } from "./boundary.js";
 import { PRIVATE_KEY, privateKeyEndOf } from "./private-key.js";
-import { QUOTED_PASSWORD, quotedValueEndOf } from "./quoted-password.js";
+import { QUOTED_PASSWORD } from "./quoted-password.js";
+import { quotedValueEndOf } from "./quoted-string.js";
 import {
   isGeoValid,
   isIbanValid,
