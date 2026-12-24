@@ -5629,7 +5629,7 @@ export interface WorkflowProofs {
     // (undocumented)
     readonly fuzzWorkflow: typeof fuzzWorkflow;
     // (undocumented)
-    readonly verifyWorkflowRecovery: typeof verifyWorkflowRecovery;
+    readonly verifyWorkflowRecovery: typeof recoverWorkflow;
     // (undocumented)
     readonly workflowClassOf: typeof workflowClassOf;
     // (undocumented)

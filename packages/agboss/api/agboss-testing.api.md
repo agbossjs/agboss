@@ -747,6 +747,7 @@ export interface FuzzWorkflowPathsOptions extends FuzzDtoOptions {
     readonly execution?: Readonly<Record<string, unknown>>;
     readonly maxLoopVisits?: number;
     readonly maxPathsPerWorkflow?: number;
+    readonly profile?: ProfileSelection | undefined;
     readonly realComponents?: readonly Class[];
     readonly requireFullEdgeCoverage?: boolean;
     readonly services?: readonly ServiceEntry[];
