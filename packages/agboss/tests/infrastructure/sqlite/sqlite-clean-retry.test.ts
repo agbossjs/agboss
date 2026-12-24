@@ -265,6 +265,7 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "turns/builds-executions.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-forget.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-rows.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/builds-stamp.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/idle-threads.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/prune-turns.ts": "the turns store's own file (see turns/sqlite-store)",
