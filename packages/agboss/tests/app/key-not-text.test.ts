@@ -36,7 +36,10 @@ const failureOf = (work: () => Promise<unknown>): Promise<unknown> =>
       (error: unknown) => error,
     );
 
-type Ids = { readonly tenantId?: string; readonly ownerId?: string };
+interface Ids {
+  readonly tenantId?: string;
+  readonly ownerId?: string;
+}
 
 /** Every entry that finds a thread by its id. */
 const byThread = (
