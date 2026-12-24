@@ -101,7 +101,9 @@ export const ForkError: FamilyConstructor<
   code: "fork",
   kinds: ForkErrorKind,
   variants: {
-    SourceNotFound: ["no kept record of the execution: it was never kept, has expired or was erased"],
+    SourceNotFound: [
+      "no kept record of the execution: it was never kept, has expired or was erased",
+    ],
     UnknownStep: ["the step is not a visit the source execution can be forked from"],
     AmbiguousVisit: ["the node ran more than once: name the visit to fork from"],
     ParallelBranchStep: [

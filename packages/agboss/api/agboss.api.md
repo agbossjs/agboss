@@ -646,6 +646,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
     execute<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: ExecutionOptionsArgs<InstanceType<TStart>>): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
     executionExpectations(query?: ExpectationQuery): Promise<readonly StartExpectationStats[]>;
     flushLogs(): Promise<void>;
+    fork(...request: TenantRequestArgs<TApp, ForkExecutionRequest>): Promise<ForkExecutionOutput>;
     getExecution(executionId: string, ...options: TenantPointArgs<TApp>): Promise<ExecutionHistoryRecord | undefined>;
     getStatusHistory(threadId: string, ...options: TenantPointArgs<TApp>): Promise<readonly ThreadStatusTransition[]>;
     hasTool(name: string): boolean;
@@ -5287,7 +5288,7 @@ export interface ForEachItemStep {
 }
 
 // @public
-export type ForkError = ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.SurrogateLiveRefused | ForkError.UnknownOverrideTarget;
+export type ForkError = ForkError.SourceNotFound | ForkError.UnknownStep | ForkError.AmbiguousVisit | ForkError.ParallelBranchStep | ForkError.PayloadCompacted | ForkError.CheckpointUnreadable | ForkError.RunningHeader | ForkError.SurrogateLiveRefused | ForkError.UnknownOverrideTarget;
 
 // @public
 export namespace ForkError {
@@ -5308,6 +5309,9 @@ export namespace ForkError {
     export type RunningHeader = ErrorVariant<ForkErrorKind.RunningHeader, "fork.running-header"> & {
         readonly executionId: string;
     };
+    export type SourceNotFound = ErrorVariant<ForkErrorKind.SourceNotFound, "fork.source-not-found"> & {
+        readonly executionId: string;
+    };
     export type SurrogateLiveRefused = ErrorVariant<ForkErrorKind.SurrogateLiveRefused, "fork.surrogate-live-refused"> & {
         readonly sourceKind: string;
     };
@@ -5323,6 +5327,7 @@ export namespace ForkError {
 
 // @public
 export const ForkError: FamilyConstructor<ForkError, {
+    SourceNotFound: ForkError.SourceNotFound;
     UnknownStep: ForkError.UnknownStep;
     AmbiguousVisit: ForkError.AmbiguousVisit;
     ParallelBranchStep: ForkError.ParallelBranchStep;
@@ -5345,6 +5350,8 @@ export enum ForkErrorKind {
     PayloadCompacted = "payload-compacted",
     // (undocumented)
     RunningHeader = "running-header",
+    // (undocumented)
+    SourceNotFound = "source-not-found",
     // (undocumented)
     SurrogateLiveRefused = "surrogate-live-refused",
     // (undocumented)
@@ -13517,6 +13524,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "usage".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "spend".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "cause".
+// src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "SourceNotFound".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "UnknownStep".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "AmbiguousVisit".
 // src/core/error-families/fork-errors.ts - (ae-undocumented) Missing documentation for "ParallelBranchStep".

@@ -76,6 +76,10 @@ const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => (
     need(TenantOperation.GetStatusHistory, tenantIdOf(options));
     return app.getStatusHistory(threadId, options);
   },
+});
+
+/** The calls on an execution the history keeps, gated: feedback on it (#1030) and a fork of it (#1621). */
+const keptCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
   recordFeedback: async (request) => {
     need(TenantOperation.RecordFeedback, tenantIdOf(request));
     return app.recordFeedback(request);
@@ -168,6 +172,7 @@ export function tenantGated(tenanted: boolean, app: AnyTenantApp): AnyTenantApp 
   return {
     ...app,
     ...pointCallsOf(app, need),
+    ...keptCallsOf(app, need),
     ...simulateOf(app, need),
     ...steerOf(app, need),
     ...readsOf(app, need),

@@ -67,7 +67,7 @@ async function sourceOf(
 
 /** The mocks a request lays over a dry run, by `group.name`. */
 const mockNamesOf = (mocks: DryRunMocks | undefined): readonly string[] =>
-  Object.entries(mocks ?? {}).flatMap(([group, table]) =>
+  Object.entries<unknown>({ ...mocks }).flatMap(([group, table]) =>
     typeof table === "object" && table !== null
       ? Object.keys(table).map((name) => `${group}.${name}`)
       : [],
