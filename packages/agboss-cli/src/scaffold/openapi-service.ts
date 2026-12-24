@@ -64,7 +64,13 @@ function oauthMember(auth: AuthModel): string {
       const said = withoutCredentials(text, [secret]);
       throw new Error(\`token request answered \${String(response.status)}: \${said.slice(0, 200)}\`);
     }
-    const token = JSON.parse(text) as { access_token: string; expires_in?: number };
+    let token: { access_token: string; expires_in?: number };
+    try {
+      token = JSON.parse(text) as typeof token;
+    } catch {
+      // the parser's own message quotes the body, which may hold the token
+      throw new Error(\`token request answered \${String(response.status)} with a body that is not JSON\`);
+    }
     this.${method}Cache = {
       value: token.access_token,
       expiresAt: Date.now() + (token.expires_in ?? 300) * 1000,
