@@ -19,9 +19,9 @@ means that there is no public page for it yet.
 | [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | Run | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
 | [A cancel can miss the undo of a running action](#a-cancel-can-miss-the-undo-of-a-running-action) | core 0.1.1 to 0.1.3 | Run in part | [#1850](https://github.com/agbossjs/agboss/issues/1850), [#1852](https://github.com/agbossjs/agboss/issues/1852) |
 | [An undo can be sent twice after a cancel](#an-undo-can-be-sent-twice-after-a-cancel) | core 0.1.1 to 0.1.3 | Run | [#1868](https://github.com/agbossjs/agboss/issues/1868) |
-| [An automatic undo cannot send its call under a PII policy](#an-automatic-undo-cannot-send-its-call-under-a-pii-policy) | core 0.1.1 to 0.1.3 | Run | [#1860](https://github.com/agbossjs/agboss/issues/1860) |
-| [The undo call of a child workflow is not listed with its run](#the-undo-call-of-a-child-workflow-is-not-listed-with-its-run) | core 0.1.1 to 0.1.3 | Run | [#1860](https://github.com/agbossjs/agboss/issues/1860) |
-| [A failed undo of a child workflow is not reported](#a-failed-undo-of-a-child-workflow-is-not-reported) | core 0.1.1 to 0.1.3 | Run in part | [#1860](https://github.com/agbossjs/agboss/issues/1860) |
+| [An automatic undo cannot send its call under a PII policy](#an-automatic-undo-cannot-send-its-call-under-a-pii-policy) | core 0.1.1 to 0.1.3 | Run | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
+| [The undo call of a child workflow is not listed with its run](#the-undo-call-of-a-child-workflow-is-not-listed-with-its-run) | core 0.1.1 to 0.1.3 | Run | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
+| [A failed undo of a child workflow is not reported](#a-failed-undo-of-a-child-workflow-is-not-reported) | core 0.1.1 to 0.1.3 | Run in part | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
 | [Pause and stop do not reach a queued child in time](#pause-and-stop-do-not-reach-a-queued-child-in-time) | core 0.1.1 to 0.1.3 | Run in part | [#1859](https://github.com/agbossjs/agboss/issues/1859), [#1861](https://github.com/agbossjs/agboss/issues/1861) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | Run | [#1853](https://github.com/agbossjs/agboss/pull/1853) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | Read | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
@@ -88,7 +88,9 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **What you see.** A step is undone twice, for example a refund is sent twice. The run ends `cancelled`, and nothing tells of the second call.
 - **Who is affected.** Runs with a child workflow on `AnyWorker` that has a child of its own, when three things come together: a step of the inner child is
   being undone, the instance that does it stops during the undo or right after it, and the run is cancelled before another instance takes the
-  child over. If another instance takes the child over first, the undo is sent once.
+  child over. If another instance takes the child over first, the undo is sent once. The steps of the child on `AnyWorker` itself are not
+  affected. We ran this with `Idempotency.sendOnce`. From the code, `Idempotency.runOnce` in an undo step has the same defect, unless it has a
+  business key (`key`).
 - **Until 0.1.4.** Send the `idempotencyKey` of the call to the outside system, and let that system refuse a repeat: both calls have the same
   key. If it cannot do this, let the undo step ask it by this key before it sends.
 - **After the upgrade.** Check the runs that were cancelled soon after an instance stopped.
