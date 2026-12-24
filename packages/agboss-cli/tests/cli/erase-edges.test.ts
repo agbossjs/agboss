@@ -45,6 +45,20 @@ describe("#1471: the executions an erasure failed at", () => {
     );
   });
 
+  it("an --abandon-undo that could not be added to a running request is said, never dropped", () => {
+    const engine = Object.assign(new Error("open"), {
+      code: "erasure.abandon-not-kept",
+      jobId: "job-1",
+    });
+    const failure = erasureFailure(engine, "") as CliError;
+    expect(failure).toMatchObject({
+      code: "erase.running",
+      kind: "conflict",
+      advice: { nextCommand: "agboss erase status job-1", details: { jobId: "job-1" } },
+    });
+    expect(failure.message).toContain("the option was not kept");
+  });
+
   it("any other failure is the engine's own", () => {
     const other = new Error("down");
     expect(erasureFailure(other, "")).toBe(other);

@@ -40,6 +40,9 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    own `undoDrainTimeout` has passed over its looks. That time starts anew
    when a live tree could be told to stop only by a later look, after an instance died in this phase, or when nobody looked
    for ten minutes.
+   `--abandon-undo` given to a request that is open already is kept with it, whichever instance runs it next, also when the
+   call is made on an `Ingress` instance; while another instance runs the request the call fails instead
+   (`erasure.abandon-not-kept`, `erase.running`). A later call without it does not take it back.
    A start that was refused (an exhausted budget) or lost before it had a thread left a claimed id and nothing else: it
    is erased like any other tree, and `trees.cancelled` does not count it.
 2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no
