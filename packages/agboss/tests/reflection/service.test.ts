@@ -5,7 +5,7 @@ import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js
 import { InMemoryReflectionRollupRepository } from "../../src/infrastructure/in-memory-reflection-rollup.repository.js";
 import { ReflectionRecorder } from "../../src/reflection/recorder.js";
 import { ReflectionService, type ReflectionAnomalyRequest } from "../../src/reflection/service.js";
-import { errorOf, runOf, SETTINGS, visit } from "./run-facts.js";
+import { errorOf, recordNow, runOf, SETTINGS, visit } from "./run-facts.js";
 
 const HOUR = Date.UTC(2026, 11, 23, 10);
 
@@ -18,10 +18,12 @@ function world() {
 describe("ReflectionService.summarize (#1664)", () => {
   it("adds the buckets of the window into totals and per workflow, with p50 and p95 of the durations", async () => {
     const { recorder, service } = world();
-    await recorder.recordEnded(
+    await recordNow(
+      recorder,
       runOf([visit("triage", 100, { tokens: [10, 2, 4], usd: 0.5 })], { durationMs: 100 }),
     );
-    await recorder.recordEnded(
+    await recordNow(
+      recorder,
       runOf([visit("triage", 3000)], {
         executionId: "run-2",
         durationMs: 3000,
@@ -29,7 +31,8 @@ describe("ReflectionService.summarize (#1664)", () => {
         error: errorOf("model.timeout"),
       }),
     );
-    await recorder.recordEnded(
+    await recordNow(
+      recorder,
       runOf([visit("lookup", 40)], { executionId: "run-3", workflow: "billing", durationMs: 40 }),
     );
 
@@ -56,11 +59,12 @@ describe("ReflectionService.summarize (#1664)", () => {
 
   it("leaves a canary slice and a shadow run out unless asked, and names the window", async () => {
     const { recorder, service } = world();
-    await recorder.recordEnded(runOf([visit("a", 1)]));
-    await recorder.recordEnded(
+    await recordNow(recorder, runOf([visit("a", 1)]));
+    await recordNow(
+      recorder,
       runOf([visit("a", 1)], { executionId: "r2", experimentId: "exp-1", variantId: "b" }),
     );
-    await recorder.recordEnded(runOf([visit("a", 1)], { executionId: "r3", isShadowDryRun: true }));
+    await recordNow(recorder, runOf([visit("a", 1)], { executionId: "r3", isShadowDryRun: true }));
 
     expect((await service.summarize({ tenantId: "acme" })).totals.totalRuns).toBe(1);
     expect(await service.summarize({ tenantId: "acme", scope: "include-canaries" })).toMatchObject({
@@ -94,8 +98,8 @@ describe("ReflectionService.summarize (#1664)", () => {
 
   it("filters by workflow and build", async () => {
     const { recorder, service } = world();
-    await recorder.recordEnded(runOf([visit("a", 1)]));
-    await recorder.recordEnded(runOf([visit("a", 1)], { executionId: "r2", buildId: "build-2" }));
+    await recordNow(recorder, runOf([visit("a", 1)]));
+    await recordNow(recorder, runOf([visit("a", 1)], { executionId: "r2", buildId: "build-2" }));
 
     expect(
       (await service.summarize({ tenantId: "acme", buildId: "build-2" })).totals.totalRuns,
@@ -109,7 +113,8 @@ describe("ReflectionService.summarize (#1664)", () => {
 describe("ReflectionService samples (#1664)", () => {
   async function failing() {
     const w = world();
-    await w.recorder.recordEnded(
+    await recordNow(
+      w.recorder,
       runOf([visit("agent", 5, { error: errorOf("limit.tool-spin") })], {
         status: ExecutionHistoryStatus.Failed,
       }),
@@ -137,8 +142,9 @@ describe("ReflectionService samples (#1664)", () => {
     const failed = [visit("agent", 5, { error: errorOf("limit.tool-spin") })];
     const status = ExecutionHistoryStatus.Failed;
     const slice = { experimentId: "exp-1", variantId: "b", status };
-    await recorder.recordEnded(runOf(failed, { ...slice, executionId: "canary" }));
-    await recorder.recordEnded(
+    await recordNow(recorder, runOf(failed, { ...slice, executionId: "canary" }));
+    await recordNow(
+      recorder,
       runOf(failed, { ...slice, executionId: "shadow", isShadowDryRun: true }),
     );
     const listed = async (more: Partial<ReflectionAnomalyRequest>) =>

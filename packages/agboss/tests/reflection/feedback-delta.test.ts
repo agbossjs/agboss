@@ -56,6 +56,24 @@ describe("the delta of a feedback (#1664)", () => {
     expect(feedback(judged(true), 0).delta.judgeHumanDisagreements).toBe(0);
   });
 
+  it("counts no disagreement with a judge whose own call failed: it gave no verdict", () => {
+    const run = runOf([
+      visit("writer", 1, {
+        judgeVerdicts: [{ judge, attempt: 0, passed: false, isCallFailure: true }],
+      }),
+    ]);
+
+    expect(feedback(run, 1).delta.judgeHumanDisagreements).toBe(0);
+    expect(feedback(run, 1).anomaly).toBeUndefined();
+  });
+
+  it("keeps no sample of a run whose owner could not be read", () => {
+    const made = feedback({ ...judged(true), isOwnerUnknown: true }, -1);
+
+    expect(made.delta.feedbackNegative).toBe(1);
+    expect(made.anomaly).toBeUndefined();
+  });
+
   it("counts no disagreement for a run no judge looked at", () => {
     expect(feedback(runOf([visit("a", 1)]), -1).delta.judgeHumanDisagreements).toBe(0);
   });

@@ -66,12 +66,14 @@ describe("the delta of an ended run (#1664)", () => {
     expect(anomaly).toBeUndefined();
   });
 
-  it("puts the active duration and the queue wait in their histograms: a direct run waited 0", () => {
+  it("puts the active duration and the queue wait in their histograms: what nobody knows is in none", () => {
     const direct = rollupOf([visit("a", 1)], { durationMs: 300 });
+    const unknown = rollupOf([visit("a", 1)], { endedAt: new Date(0), durationMs: undefined });
     const queued = rollupOf([visit("a", 1)], { durationMs: 70_000, queueWaitMs: 1200 });
 
     expect(direct.delta.metrics.durationBuckets).toEqual([0, 0, 1, 0, 0, 0, 0, 0, 0]);
-    expect(direct.delta.metrics.queueWaitBuckets).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(unknown.delta.metrics.durationBuckets).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(direct.delta.metrics.queueWaitBuckets).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(queued.delta.metrics.durationBuckets).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1]);
     expect(queued.delta.metrics.queueWaitBuckets).toEqual([0, 0, 0, 0, 1, 0, 0, 0, 0]);
   });
@@ -123,6 +125,74 @@ describe("the delta of an ended run (#1664)", () => {
     });
 
     expect(delta.metrics.errorCodeCounts).toEqual({ "model.timeout": 1 });
+  });
+
+  it("counts the error of the visit that ended the run once, not again as the run's own", () => {
+    const { delta } = rollupOf(
+      [
+        visit("a", 1, { error: errorOf("tool.failed") }),
+        visit("b", 1, { error: errorOf("limit.visits") }),
+      ],
+      { status: ExecutionHistoryStatus.Failed, error: errorOf("limit.visits") },
+    );
+
+    expect(delta.metrics.errorCodeCounts).toEqual({ "tool.failed": 1, "limit.visits": 1 });
+  });
+
+  it("names the run and its phase, so a store counts a repeat of it once for 48 hours", () => {
+    const ended = rollupOf([visit("a", 1)], { endedAt: new Date(Date.UTC(2026, 11, 23, 10)) });
+    const held = rollupOf([visit("a", 1)], { status: ExecutionHistoryStatus.Paused });
+
+    expect(ended.delta).toMatchObject({
+      rootExecutionId: "run-1",
+      runPhase: "ended",
+      countedUntil: new Date(Date.UTC(2026, 11, 25, 10)),
+    });
+    expect(held.delta.runPhase).toBe("held");
+  });
+
+  it("counts no verdict and no block of a judge and a guardrail whose own call failed", () => {
+    const judge = bareRecordOf("tone-judge", ComponentKind.Judge);
+    const guardrail = bareRecordOf("safe", ComponentKind.Guardrail);
+    const { delta } = rollupOf([
+      visit("writer", 1, {
+        judgeVerdicts: [{ judge, attempt: 0, passed: false, isCallFailure: true }],
+        guardrailDecisions: [
+          { guardrail, side: GuardrailSide.Input, isBlocked: true, isCallFailure: true },
+        ],
+      }),
+    ]);
+
+    expect(delta.metrics.nodes.writer).toMatchObject({ judgeFailures: 0, guardrailBlocks: 0 });
+    expect(delta.metrics).toMatchObject({
+      judgePassedRuns: 0,
+      judgeFailedRuns: 0,
+      guardrailBlockedRuns: 0,
+    });
+  });
+
+  it("holds a visit to its last verdict: a judge that failed to answer the retry leaves the verdict before it", () => {
+    const judge = bareRecordOf("tone-judge", ComponentKind.Judge);
+    const { delta } = rollupOf([
+      visit("writer", 1, {
+        judgeVerdicts: [
+          { judge, attempt: 0, passed: true },
+          { judge, attempt: 1, passed: false, isCallFailure: true },
+        ],
+      }),
+    ]);
+
+    expect(delta.metrics).toMatchObject({ judgePassedRuns: 1, judgeFailedRuns: 0 });
+  });
+
+  it("keeps no sample of a run whose owner could not be read: the run still counts", () => {
+    const { delta, anomaly } = rollupOf([visit("a", 1, { error: errorOf("limit.visits") })], {
+      status: ExecutionHistoryStatus.Failed,
+      isOwnerUnknown: true,
+    });
+
+    expect(delta.metrics.failedRuns).toBe(1);
+    expect(anomaly).toBeUndefined();
   });
 
   it("counts the retries a judge caused and a visit whose last verdict failed", () => {
