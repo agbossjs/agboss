@@ -2,7 +2,7 @@
 import type { ExitCodeDoc, LeafCommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
-import { OPERATOR_REMOTE, TENANT } from "./operator-options.js";
+import { OPERATOR_REMOTE, REMOTE_OPTIONS, TENANT } from "./operator-options.js";
 
 /** What a read of the kept executions exits with: records the application does not keep are a language problem (#401). */
 export const READ_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
@@ -37,6 +37,7 @@ const EXPORT_STATS_OPTIONS: readonly OptionSpec[] = [
   text("until", "<date>", "records started before this ISO 8601 date or time"),
   flag("include-running", "also the header rows of executions still running (left out by default)"),
   ...PROFILE_OPTIONS,
+  ...REMOTE_OPTIONS,
 ];
 
 export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = {

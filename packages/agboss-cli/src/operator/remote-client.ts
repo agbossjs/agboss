@@ -1,6 +1,13 @@
 import { CliError } from "../cli/errors.js";
 import type { RemoteTarget } from "./remote-options.js";
-import { answeredOf, envelopeOf, failureOf, type Envelope } from "./remote-answer.js";
+import {
+  answeredOf,
+  bareRefusalOf,
+  envelopeOf,
+  failureOf,
+  type Envelope,
+} from "./remote-answer.js";
+import { IdleLimit, linesOf } from "./remote-lines.js";
 import {
   isChange,
   mayHaveRun,
@@ -15,6 +22,12 @@ import {
  * followed (the token would go with it), and no call is made twice.
  */
 
+/** A command to run next: its words and options, and the id it is for. */
+export interface CommandWords {
+  readonly command: readonly string[];
+  readonly id?: string;
+}
+
 /** One call. */
 export interface RemoteCall {
   readonly method: "GET" | "POST";
@@ -25,10 +38,14 @@ export interface RemoteCall {
   readonly body?: Readonly<Record<string, unknown>>;
   /** What `--actor` (and `--org`) said: the identity the user expects to act as. */
   readonly expectedActor?: { readonly id: string; readonly orgId?: string | undefined } | undefined;
-  /** The read-only command that shows what this change did, when its answer is lost: its words and options, and the id it is for. */
-  readonly check?: { readonly command: readonly string[]; readonly id?: string };
+  /** The read-only command that shows what this change did, when its answer is lost. */
+  readonly check?: CommandWords;
   /** A refusal of the application, told as the thread's `stop` does. */
   readonly command?: "stop";
+  /** The application's codes the command words itself: they reach it as an `ApplicationRefusal`. */
+  readonly ownCodes?: ReadonlySet<string>;
+  /** A `POST` that writes nothing in the application (the export): when its answer is lost, nothing was changed. */
+  readonly isRead?: true;
 }
 
 /** The largest answer read: a page of records, not a store. */
@@ -64,20 +81,27 @@ const headersOf = (
 /** The control plane at a target. */
 export class RemoteClient {
   constructor(
-    private readonly target: RemoteTarget,
+    readonly target: RemoteTarget,
     private readonly fetchWith: typeof fetch,
+    /** Told when an answer says the change ran without its audit entry, whatever the answer is. */
+    private readonly onAuditDegraded: () => void = () => undefined,
   ) {}
 
   /** The `Response` of a call, its status not yet read. */
-  async send(call: RemoteCall): Promise<Response> {
+  async send(
+    call: RemoteCall,
+    signal: AbortSignal = AbortSignal.timeout(CALL_TIMEOUT_MS),
+  ): Promise<Response> {
     try {
-      return await this.fetchWith(urlOf(this.target, call), {
+      const response = await this.fetchWith(urlOf(this.target, call), {
         method: call.method,
         headers: headersOf(this.target, call),
         redirect: "error",
-        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        signal,
         ...(call.method === "GET" ? {} : { body: JSON.stringify(call.body ?? {}) }),
       });
+      if (response.headers.get("x-agboss-audit-degraded") === "true") this.onAuditDegraded();
+      return response;
     } catch (error) {
       if (isChange(call) && !wasNeverSent(error)) throw outcomeUnknown(this.target, call);
       throw unreachable();
@@ -93,15 +117,33 @@ export class RemoteClient {
     return envelope.data as T;
   }
 
+  /**
+   * The lines of a streamed answer, as they come: a stream has no longest time, only a longest silence. One that did not
+   * open is the call's failure; one that breaks throws what broke it, for the caller to say what that means.
+   */
+  async *lines(call: RemoteCall, stop?: AbortSignal): AsyncGenerator<string> {
+    const idle = new IdleLimit(CALL_TIMEOUT_MS, stop);
+    try {
+      const response = await this.send(call, idle.signal);
+      if (response.status !== 200) {
+        const text = await this.#textOf(response, call);
+        throw this.#failureOf(response.status, envelopeOf(text) ?? bareRefusalOf(text), call);
+      }
+      yield* linesOf(response, idle, MAX_ANSWER_BYTES);
+    } finally {
+      idle.release();
+    }
+  }
+
   /** What an answer that is no result comes to; of a change, only a refusal says that nothing was changed. */
-  #failureOf(status: number, envelope: Envelope | undefined, call: RemoteCall): CliError {
+  #failureOf(status: number, envelope: Envelope | undefined, call: RemoteCall): Error {
     if (isChange(call)) {
       // a page that is not the control plane's says nothing of the change, unless its status is a refusal
       if (envelope === undefined && status < 400) return outcomeUnknown(this.target, call);
       if (mayHaveRun(status, envelope?.error))
         return outcomeUnknown(this.target, call, answeredOf(status, envelope));
     }
-    return failureOf(status, envelope, call.command);
+    return failureOf(status, envelope, call);
   }
 
   /** The answer's text; of a change's that did not arrive whole, nothing is known. */

@@ -1,4 +1,5 @@
 import { closeSync, openSync, writeSync } from "node:fs";
+import { resolve } from "node:path";
 import { type ProvenanceSink } from "@agboss/core";
 import { textOption, type CommandContext } from "./cli/context.js";
 import { CliError } from "./cli/errors.js";
@@ -11,7 +12,7 @@ export function manifestOf(
 ): { readonly sink: ProvenanceSink; readonly close: () => void } | undefined {
   const file = textOption(context.values, "provenance-manifest-out");
   if (file === undefined) return undefined;
-  const fd = openSync(file, "w");
+  const fd = openSync(resolve(context.io.cwd, file), "w");
   return {
     sink: (entry) => {
       writeSync(fd, `${JSON.stringify(entry)}\n`);

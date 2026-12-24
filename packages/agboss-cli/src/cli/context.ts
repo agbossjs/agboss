@@ -1,5 +1,6 @@
 import type { SupplyChainPorts } from "../supply-chain/verify-package.js";
 import type { CliError } from "./errors.js";
+import type { RemoteTarget } from "./remote-target.js";
 
 /** Where a CLI call reads and writes: the process in `agboss`, buffers in tests. */
 export interface CliIo {
@@ -28,6 +29,11 @@ export interface CliIo {
    * and they use the global `fetch`; a test hands in a recorded one.
    */
   readonly fetch?: typeof fetch;
+  /**
+   * The control plane every command of this call goes to (#1626): `agboss mcp-cli --remote` resolves it once, at its start, so that
+   * no tool call says where it goes or as whom.
+   */
+  readonly remote?: RemoteTarget;
 }
 
 /** The environment the trigger of a run is read from: the process's own, never the project's `.env`. */
@@ -49,6 +55,8 @@ export interface CommandContext {
   readonly say: (line: string) => void;
   /** Diagnostics: always stderr. */
   readonly warn: (line: string) => void;
+  /** Tells that the control plane ran a change without its audit entry (#1626): a warning, and `auditDegraded` in the envelope. */
+  readonly auditDegraded?: () => void;
 }
 
 /** What a command reports; the CLI wraps it into the JSON envelope. */

@@ -31,11 +31,6 @@ export const DAY2_CODES: readonly CliCode[] = [
       "the error names the closest; agboss describe --json lists every name",
     ],
     [
-      "mcp-cli.remote-unavailable",
-      "mcp-cli --remote needs the authenticated control plane, which this build does not have",
-      "run mcp-cli on the project's own machine, without --remote",
-    ],
-    [
       "refactor.path-outside",
       "a file the change would write or delete is outside the project (absolute, climbing out with .., or through a symlink)",
       "nothing was written; check what named the path",

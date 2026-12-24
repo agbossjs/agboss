@@ -1,8 +1,8 @@
 import { type EraseReport } from "@agboss/core";
-import { createAppWith } from "@agboss/core/internal";
-import { loadCliApplication } from "./cli/cli-application.js";
-import { flagOption, textOption, type CommandContext, type CommandOutcome } from "./cli/context.js";
+import { flagOption, type CommandContext, type CommandOutcome } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { openControlApp, type ControlApp } from "./operator/control-app.js";
+import { remoteSuffixOf } from "./operator/remote-options.js";
 
 /** `agboss erase status|cancel <jobId>` (#1471, #1453 decision 116): an erasure request by its id, after it was made. */
 
@@ -11,7 +11,7 @@ const COMMAND = "erase";
 /** Calls the request off; one past phase 1 is `erase.cannot-cancel` (exit 4). */
 async function cancelled(
   context: CommandContext,
-  app: Awaited<ReturnType<typeof createAppWith>>,
+  app: ControlApp,
   known: EraseReport,
 ): Promise<CommandOutcome> {
   try {
@@ -46,13 +46,9 @@ export async function handleJob(
       COMMAND,
       "usage.confirmation-required",
       `agboss erase cancel releases the block of request ${jobId}: add --dry-run to see it, or --yes`,
-      { nextCommand: `agboss erase cancel ${jobId} --dry-run` },
+      { nextCommand: `agboss erase cancel ${jobId}${remoteSuffixOf(context)} --dry-run` },
     );
-  const { application } = await loadCliApplication(context);
-  const app = await createAppWith(application, {
-    profile: textOption(context.values, "profile"),
-    processEnv: context.io.env,
-  });
+  const app = await openControlApp(context);
   try {
     const known = await app.erasureStatus(jobId);
     if (known === undefined)

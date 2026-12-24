@@ -370,16 +370,18 @@ a name that is nothing is exit 2 (`test.target-not-found`). `--vcr` is the `AGBO
 record-stale, update-missing) and `--vcr-node` the `AGBOSS_VCR_TARGETS`. Everything but replay can call live models and writes
 cassettes: the command is labelled `writes-repo` and `llm`. Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
-**`agboss mcp-cli [--cwd <dir>] [--read-only]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
+**`agboss mcp-cli [--cwd <dir>] [--read-only] [--remote <url>]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
 protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and
 `agboss_<group>_<subcommand>` per subcommand, the input schema read 1:1 from the options, `readOnlyHint`, `destructiveHint` and
-`openWorldHint` from the command's labels; `chat`, `dev`, `studio`, `eval ui`, `hub ui`, `mcp-cli` and the commands that need a
+`openWorldHint` from the command's labels; `chat`, `dev`, `studio`, `eval ui`, `hub ui`, `executions watch`, `mcp-cli` and the commands that need a
 hardware-key touch are not tools. `tools/call` runs the command in the same process (no shell, nothing to escape) and returns the
 envelope as `structuredContent`; stdout carries only protocol (a dependency's `console.log` goes to stderr). The server has no
 shell and no file tool of its own: a call's `cwd`, every path option and every positional are confined to the folder the
 server started in (`..`, absolute paths, `~` and symlinks out are `-32602`); a call gets a fresh copy of the environment taken at
 startup, so one call's `.env` is in no other call. With `--read-only` only the commands that change nothing are tools and
-`agboss_test` runs replay only. A project's `.mcp.json`:
+`agboss_test` runs replay only. With `--remote <url>` (and `--token-env` or `--token-file`; never stdin, which is the protocol's) the tools are
+the operator commands alone, all against that instance's [control plane](Context-And-Authorization) and as the token's principal; the token is
+read once, when the server starts, so restart it when the token changes. Give an agent a token of the role it needs. A project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }
@@ -529,7 +531,7 @@ goes or what time it is (`GITHUB_*`, `AGBOSS_*`, `HOME`, `PATH`, `HTTP_PROXY`, `
 
 ### `--remote`: the operator commands against a running instance (#1626)
 
-`agboss health`, `pauses`, `threads` and `executions` (`list`, `get`, `audit`, `outbound`, `pending-outbound`, `feedback`) take
+`agboss health`, `pauses`, `threads`, `executions`, `holds`, `steer`, `erase`, `snapshots` and `mcp-cli` take
 `--remote <url>` (or `AGBOSS_REMOTE_URL`): they call the instance's [control plane](Context-And-Authorization) instead of booting
 the project's application, so they need no project files and no database credentials — a URL and a token — and run from any
 directory. The answers are the same envelope and the same exit codes as a local call.
@@ -547,6 +549,7 @@ directory. The answers are the same envelope and the same exit codes as a local 
 - **Where a remote comes from**: `--remote`, or `AGBOSS_REMOTE_URL` / the token's variable *of the environment the CLI was started with* — never
   of a project's `.env`, which a change under review can write. `agboss mcp-cli` offers none of these options as a tool argument and refuses
   them in a call, and its calls never see `AGBOSS_REMOTE_URL` or `AGBOSS_REMOTE_TOKEN`: where a command goes is not an agent's to choose.
+  `agboss mcp-cli --remote <url>` says it once, at the start.
 - **A pause is changed as the operator**: `--owner` is refused remotely (`remote.owner-unsupported`). An answer is read up to 8 MB and for at
   most two minutes; a code the server sends is shown only if it is of the vocabulary's alphabet.
 
@@ -561,11 +564,15 @@ directory. The answers are the same envelope and the same exit codes as a local 
     acts on whatever the thread runs by then;
   - recorded a second time: `steer`, `executions feedback`. Read the state first.
 - **A change that cannot be audited does not run**: `remote.audit-unavailable` (exit 1), nothing was changed. `threads stop`, `pause` and
-  `cancel` run all the same.
+  `cancel` run all the same: then the command warns on stderr and its envelope has `auditDegraded: true`, whatever became of the change.
+  See to the instance's `Logger`, and record yourself who did it and why.
+- **What differs from a local call**: `steer` needs no `--actor`; `holds lift | cancel` with no selector says `all` to the control plane;
+  `executions stats` has the figures of the instance that answered (its window of ended executions) and names the host instead of the
+  application; `executions export` leaves no file when its stream breaks, and `executions watch` ends with `remote.stream-broken` and the
+  command that goes on after the last event; `executions watch --no-follow` is refused (`remote.option-unsupported`), and so is an override of a pause's assignees or organisation.
 
-The other operator commands (`holds`, `steer`, `erase`, `snapshots`, `doctor`, `db`, `executions export | stats | watch`) and `agboss mcp-cli` do not
-take `--remote` yet; the control plane has the routes of the first five. With `AGBOSS_REMOTE_URL` set they refuse (`remote.command-unsupported`,
-exit 2) instead of acting on the project's own application.
+`doctor` and `db` never go to a control plane: they look at this machine and at the project's own database. With `AGBOSS_REMOTE_URL` set they
+refuse (`remote.command-unsupported`, exit 2).
 
 ### The CLI an agent operates (#1494)
 

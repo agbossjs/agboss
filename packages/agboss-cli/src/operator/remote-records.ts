@@ -1,0 +1,156 @@
+import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { dirname } from "node:path";
+import type { SequencedExecutionEvent, StartExpectationStats } from "@agboss/core";
+import { ApplicationRefusal } from "./remote-answer.js";
+import type { RemoteCall, RemoteClient } from "./remote-client.js";
+import { commandOf, streamBroken } from "./remote-outcome.js";
+import { kindLineOf, unbrokenLines } from "./remote-stream.js";
+import { bodyOf, paramsOf } from "./remote-values.js";
+
+/** The kept executions of a control plane's application (#1626): exported to a file, summarised, and one of them followed. */
+
+/** Which records are exported, as `POST /executions/export` takes them. */
+export interface RemoteExportQuery {
+  readonly tenantId?: string | undefined;
+  readonly allTenants?: true | undefined;
+  readonly since?: string | undefined;
+  readonly until?: string | undefined;
+  readonly includeRunning?: true | undefined;
+}
+
+/** Writes the records to `file`, one line each; how many. The file has its name once it is whole: a stream that broke leaves none. */
+export async function exportedTo(
+  client: RemoteClient,
+  query: RemoteExportQuery,
+  file: string,
+): Promise<number> {
+  const call: RemoteCall = {
+    method: "POST",
+    path: "/executions/export",
+    isRead: true,
+    body: bodyOf(query),
+  };
+  mkdirSync(dirname(file), { recursive: true });
+  const partial = `${file}.${String(process.pid)}.partial`;
+  const handle = openSync(partial, "w");
+  let count = 0;
+  try {
+    for await (const line of unbrokenLines(client, call, () => streamBroken())) {
+      if (kindLineOf(line)?.kind !== "agboss.execution-record") throw streamBroken();
+      writeSync(handle, `${line}\n`);
+      count += 1;
+    }
+    renameSync(partial, file);
+  } finally {
+    closeSync(handle);
+    rmSync(partial, { force: true });
+  }
+  return count;
+}
+
+/** The expected figures of each start, from the ended executions the answering instance has in its window. */
+export const statsOf = (
+  client: RemoteClient,
+  query: Readonly<Record<string, string | number | boolean | undefined>>,
+): Promise<readonly StartExpectationStats[]> =>
+  client.call({ method: "GET", path: "/executions/stats", query: paramsOf(query) });
+
+/** The codes the watch words itself, before the stream opens and while it runs. */
+const STREAM_REFUSALS: ReadonlySet<string> = new Set([
+  "execution.erased",
+  "execution.unknown-execution",
+]);
+
+interface Frame {
+  readonly event: string;
+  readonly data: string;
+}
+
+/** The server-sent events of the lines: a blank line ends one, a comment or a hint is none. One cut before its end is `broken`. */
+async function* framesOf(lines: AsyncIterable<string>, broken: () => Error): AsyncGenerator<Frame> {
+  let event = "";
+  let data: string[] = [];
+  for await (const line of lines) {
+    if (line.startsWith("event: ")) event = line.slice(7);
+    else if (line.startsWith("data: ")) data.push(line.slice(6));
+    else if (line === "") {
+      if (data.length > 0) yield { event, data: data.join("\n") };
+      event = "";
+      data = [];
+    }
+  }
+  if (data.length > 0) throw broken();
+}
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null;
+
+/** The kinds an object has of itself: a name of its prototype is no event. */
+const KIND = /^[a-z]+(?:-[a-z]+)*$/u;
+
+/** Whether a frame's value is an event of an execution. */
+const isEvent = (value: unknown): value is SequencedExecutionEvent =>
+  isRecord(value) &&
+  typeof value.sequence === "number" &&
+  typeof value.at === "string" &&
+  isRecord(value.event) &&
+  typeof value.event.kind === "string" &&
+  KIND.test(value.event.kind);
+
+/** The event a frame carries; `undefined` for one that is none. */
+function eventOf(text: string): SequencedExecutionEvent | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    return isEvent(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The refusal an `event: error` frame says, when it is one of the stream's own. */
+function refusalIn(text: string): ApplicationRefusal | undefined {
+  try {
+    const code: unknown = (JSON.parse(text) as { code?: unknown } | null)?.code;
+    return typeof code === "string" && STREAM_REFUSALS.has(code)
+      ? new ApplicationRefusal(code, `the control plane ended the stream (${code})`)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The events of one execution after `afterSequence`, until it ends or `signal` stops the reading. */
+export async function* watchedOf(
+  client: RemoteClient,
+  executionId: string,
+  options: {
+    readonly tenantId?: string;
+    readonly afterSequence?: number;
+    readonly signal: AbortSignal;
+  },
+): AsyncGenerator<SequencedExecutionEvent> {
+  const { tenantId, signal } = options;
+  let last = options.afterSequence;
+  const broken = (): Error => {
+    const after = last === undefined ? [] : ["--after", String(last)];
+    const command = ["executions", "watch", ...after];
+    return streamBroken(commandOf(client.target, { command, id: executionId }, tenantId));
+  };
+  const call: RemoteCall = {
+    method: "GET",
+    path: `/executions/${encodeURIComponent(executionId)}/stream`,
+    ownCodes: STREAM_REFUSALS,
+    query: { tenantId, afterSequence: last },
+  };
+  try {
+    for await (const frame of framesOf(unbrokenLines(client, call, broken, signal), broken)) {
+      const event = frame.event === "error" ? undefined : eventOf(frame.data);
+      if (event === undefined) throw refusalIn(frame.data) ?? broken();
+      last = event.sequence;
+      yield event;
+    }
+  } catch (error) {
+    // the user stopped the watch (Ctrl-C): that is its end, not a failure
+    if (!signal.aborted) throw error;
+  }
+}

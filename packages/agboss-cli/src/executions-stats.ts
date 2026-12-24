@@ -13,6 +13,9 @@ import type { StartExpectationStats } from "@agboss/core";
 import { loadCliApplication } from "./cli/cli-application.js";
 import { textOption, type CommandContext, type CommandOutcome } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { remoteClientOf } from "./operator/open-surface.js";
+import { isRemote } from "./operator/remote-options.js";
+import { statsOf } from "./operator/remote-records.js";
 
 /**
  * `agboss executions stats (--tenant <id> | --all-tenants) [--window 7d] [--max-samples 1000]
@@ -82,11 +85,53 @@ async function computedOf(
   );
 }
 
+/** The snapshot as the result, or in the file `--output` names. */
+function written(
+  context: CommandContext,
+  snapshot: ReturnType<typeof expectationSnapshotOf>,
+): CommandOutcome {
+  const output = textOption(context.values, "output");
+  if (output === undefined) return { result: snapshot };
+  const file = resolve(context.io.cwd, output);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(snapshot, null, 2)}\n`);
+  const starts = snapshot.stats.length;
+  context.say(`stats: ${String(starts)} starts → ${output}`);
+  return { result: { starts, file: output }, created: [output] };
+}
+
+/**
+ * The stats of `--remote` (#1626): what the answering instance has in its window of ended executions. The control plane answers the
+ * figures alone, so the snapshot names the host they came from where a local one names the application.
+ */
+async function remoteStats(
+  context: CommandContext,
+  tenantId: string | undefined,
+): Promise<CommandOutcome> {
+  const window = windowOf(textOption(context.values, "window"));
+  const maxSamples = maxSamplesOf(textOption(context.values, "max-samples"));
+  const client = await remoteClientOf(context);
+  const stats = await statsOf(client, {
+    ...(tenantId === undefined ? { allTenants: true } : { tenantId }),
+    window: window === undefined ? undefined : textOption(context.values, "window"),
+    maxSamples,
+    build: textOption(context.values, "build"),
+  });
+  const snapshot = expectationSnapshotOf({
+    application: new URL(client.target.base).host,
+    generatedAt: new Date(),
+    source: "execution-history",
+    stats,
+  });
+  return written(context, snapshot);
+}
+
 /** The command: opens the history, computes, and writes the file or gives the stats. */
 export async function executionStats(
   context: CommandContext,
   tenantId: string | undefined,
 ): Promise<CommandOutcome> {
+  if (isRemote(context)) return remoteStats(context, tenantId);
   const { application } = await loadCliApplication(context);
   const opened = await openExecutionHistory(application, {
     profile: textOption(context.values, "profile"),
@@ -108,13 +153,7 @@ export async function executionStats(
       snapshotHash: opened.snapshotHash,
       stats,
     });
-    const output = textOption(context.values, "output");
-    if (output === undefined) return { result: snapshot };
-    const file = resolve(context.io.cwd, output);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(snapshot, null, 2)}\n`);
-    context.say(`stats: ${String(stats.length)} starts → ${output}`);
-    return { result: { starts: stats.length, file: output }, created: [output] };
+    return written(context, snapshot);
   } finally {
     await opened.close();
   }

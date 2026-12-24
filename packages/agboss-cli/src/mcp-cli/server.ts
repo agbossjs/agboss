@@ -115,7 +115,7 @@ async function callTool(
 /** A fresh copy of the trusted environment; for a restricted command (a read-only server) the cassette mode is replay and no target is set. */
 function callEnv(trusted: NodeJS.ProcessEnv, entry: ToolEntry): NodeJS.ProcessEnv {
   const env = { ...trusted };
-  // a call never reaches a control plane by the server's environment: where a command goes is no tool's business
+  // a call never reaches a control plane by the server's environment: only by the `--remote` the server was started with
   delete env.AGBOSS_REMOTE_URL;
   delete env.AGBOSS_REMOTE_TOKEN;
   if (!entry.restricted) return env;
@@ -148,6 +148,7 @@ async function runIn(
         : { registerTypeScript: options.io.registerTypeScript }),
       ...(options.io.supplyChain === undefined ? {} : { supplyChain: options.io.supplyChain }),
       ...(options.io.fetch === undefined ? {} : { fetch: options.io.fetch }),
+      ...(options.io.remote === undefined ? {} : { remote: options.io.remote }),
     }),
   );
   return stdout.trim() === ""

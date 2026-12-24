@@ -1,7 +1,7 @@
 import { CliError } from "../cli/errors.js";
 import { shellWordOf } from "../cli/shell-quote.js";
 import type { Envelope } from "./remote-answer.js";
-import type { RemoteCall } from "./remote-client.js";
+import type { CommandWords, RemoteCall } from "./remote-client.js";
 import type { RemoteTarget } from "./remote-options.js";
 
 /**
@@ -46,20 +46,19 @@ export const wasNeverSent = (error: unknown): boolean =>
 
 /** Whether a call may change something: a dry run is a `POST` that writes nothing. */
 export const isChange = (call: RemoteCall): boolean =>
-  call.method === "POST" && call.body?.dryRun !== true;
+  call.method === "POST" && call.isRead !== true && call.body?.dryRun !== true;
 
 /** An option and its value as a command line takes them: a value that begins with a dash is no option of its own. */
-const optionOf = (name: string, value: string): readonly string[] =>
+export const optionOf = (name: string, value: string): readonly string[] =>
   value.startsWith("-") ? [`--${name}=${value}`] : [`--${name}`, value];
 
-/** The read-only command that shows what a change did, as it was called: the same remote, token source and tenant; its id last. */
-function checkOf(
+/** An `agboss` command line on the same remote, by the same token source and within the tenant; the id it is for comes last. */
+export const commandOf = (
   target: RemoteTarget,
-  { check = { command: ["pauses", "list"] }, body }: RemoteCall,
-): string {
-  const tenant = body?.tenantId;
-  const { command, id } = check;
-  return [
+  { command, id }: CommandWords,
+  tenant: unknown,
+): string =>
+  [
     "agboss",
     ...command,
     "--remote",
@@ -72,7 +71,10 @@ function checkOf(
   ]
     .map(shellWordOf)
     .join(" ");
-}
+
+/** The read-only command that shows what a change did, as it was called. */
+const checkOf = (target: RemoteTarget, call: RemoteCall): string =>
+  commandOf(target, call.check ?? { command: ["pauses", "list"] }, call.body?.tenantId);
 
 /** The refusals of a server error's status that come before the application is asked: nothing was changed. */
 const BEFORE_THE_CHANGE: ReadonlySet<string> = new Set([
@@ -94,6 +96,15 @@ export const outcomeUnknown = (
     hint: "read the state before you ask again: the change was sent once and is not retried",
     nextCommand: checkOf(target, call),
   });
+
+/** A stream that ended before it was whole: what it brought is not all there is. */
+export const streamBroken = (nextCommand?: string): CliError =>
+  new CliError(
+    "internal",
+    "remote.stream-broken",
+    "the control plane's stream broke before its end: what came is not all of it",
+    { hint: "run it again", ...(nextCommand === undefined ? {} : { nextCommand }) },
+  );
 
 /** A call that surely changed nothing: it is a read, or it never left. */
 export const unreachable = (): CliError =>

@@ -17,6 +17,7 @@ const LONG_LIVED: ReadonlySet<string> = new Set([
   "mcp-cli",
   "eval ui",
   "hub ui",
+  "executions watch",
 ]);
 
 /**
@@ -123,7 +124,6 @@ function entryOf(
   readOnlyServer: boolean,
 ): ToolEntry {
   const restricted = readOnlyServer && READ_ONLY_RESTRICTED.has(toolNameOf(words));
-  const title = `agboss ${words.join(" ")}`;
   const readOnly = spec.mutates === "read-only";
   return {
     words,
@@ -134,7 +134,7 @@ function entryOf(
       description: `${spec.summary}. ${spec.description}`,
       inputSchema: inputSchemaOf(spec, restricted).inputSchema,
       annotations: {
-        title,
+        title: `agboss ${words.join(" ")}`,
         readOnlyHint: readOnly,
         destructiveHint: !readOnly,
         openWorldHint: spec.network !== "offline" || spec.cost === "llm",

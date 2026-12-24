@@ -2,6 +2,7 @@ import { Timeout, type ExecutionTreeQuery } from "@agboss/core";
 import { CliError } from "../cli/errors.js";
 import type { OperatorSurface } from "./operator-surface.js";
 import type { RemoteCall, RemoteClient } from "./remote-client.js";
+import { bodyOf, paramsOf } from "./remote-values.js";
 
 /**
  * The operator surface on a remote control plane (#1626): the same calls the commands make of the local one, each one
@@ -9,28 +10,28 @@ import type { RemoteCall, RemoteClient } from "./remote-client.js";
  * server refuses a mismatch before it runs anything.
  */
 
-/** A value as a query parameter: an instant as ISO text, a list as repeated names; nothing for an absent one. */
-const param = (value: unknown): string | number | boolean | readonly string[] | undefined => {
-  if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(String);
-  return value === undefined || value === null ? undefined : (value as string | number | boolean);
-};
-
-const paramsOf = (query: object) =>
-  Object.fromEntries(Object.entries(query).map(([name, value]) => [name, param(value)]));
-
-/** The fields of a request that are given, as a body. */
-const bodyOf = (fields: object): Record<string, unknown> =>
-  Object.fromEntries(
-    Object.entries(fields).filter(([, value]: [string, unknown]) => value !== undefined),
-  );
-
 type Expected = { readonly id: string; readonly orgId?: string | undefined } | undefined;
 
 const actorOf = (caller: { readonly actor?: Expected }): Expected => caller.actor;
 
-/** A pause is changed as the operator: a remote call names no owner to answer it as. */
-function noOwner(caller: { readonly ownerId?: string | undefined }): void {
+/** What would override a pause's assignees or its organisation (#1520), and the option that says it. */
+const OVERRIDES = [
+  ["anyAssignee", "--any-assignee"],
+  ["anyOrg", "--any-org"],
+] as const;
+
+/**
+ * A pause is changed as the operator: a remote call names no owner to answer it as, and no override. The control plane
+ * takes neither; an override is refused here and not dropped, so nobody thinks that it was passed on.
+ */
+function asOperator(request: object, caller: { readonly ownerId?: string | undefined }): void {
+  for (const [name, option] of OVERRIDES)
+    if (Reflect.get(caller, name) === true || Reflect.get(request, name) === true)
+      throw new CliError(
+        "usage",
+        "remote.option-unsupported",
+        `${option} is not taken remotely: the control plane holds an operator to the pause's assignees and organisation`,
+      );
   if (caller.ownerId !== undefined)
     throw new CliError(
       "usage",
@@ -56,7 +57,7 @@ const pauseCalls = (
   listPauses: (query) => client.call({ method: "GET", path: "/pauses", query: paramsOf(query) }),
   answerPause: (request, caller) => {
     const { pauseId, ...answer } = request;
-    noOwner(caller);
+    asOperator(request, caller);
     return client.call({
       method: "POST",
       path: pause(pauseId, "answer"),
@@ -70,7 +71,7 @@ const pauseCalls = (
   },
   reassignPause: (request, caller) => {
     const { pauseId, ...change } = request;
-    noOwner(caller);
+    asOperator(request, caller);
     return client.call({
       method: "POST",
       path: pause(pauseId, "reassign"),
@@ -80,7 +81,7 @@ const pauseCalls = (
   },
   setPauseTimeout: (request, caller) => {
     const { pauseId, timeout, ...rest } = request;
-    noOwner(caller);
+    asOperator(request, caller);
     return client.call({
       method: "POST",
       path: pause(pauseId, "timeout"),

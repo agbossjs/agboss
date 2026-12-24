@@ -108,7 +108,9 @@ describe("AC6: agboss mcp-cli protocol", () => {
         ([name, leaf]) =>
           leaf.interactive !== "tty-required" &&
           leaf.humanOnly !== true &&
-          !["dev", "studio", "mcp-cli", "eval ui", "hub ui", "chat"].includes(name),
+          !["dev", "studio", "mcp-cli", "eval ui", "hub ui", "chat", "executions watch"].includes(
+            name,
+          ),
       )
       .map(([name]) => `agboss_${name.replaceAll(" ", "_").replaceAll("-", "_")}`);
 
@@ -294,12 +296,12 @@ describe("AC6: agboss mcp-cli tools/call", () => {
 });
 
 describe("AC6: agboss mcp-cli the command", () => {
-  it("AC6: --remote is refused until the control plane exists; --json changes nothing (stdout is protocol)", async () => {
+  it("AC6: --remote needs a token (#1626); --json changes nothing (stdout is protocol)", async () => {
     const remote = await agboss(["mcp-cli", "--remote", "https://example.test"]);
     const json = await agboss(["mcp-cli", "--json"]);
 
     expect(remote.code).toBe(2);
-    expect(remote.stderr).toContain("--remote");
+    expect(remote.stderr).toContain("no token");
     expect(JSON.parse(json.stdout)).toMatchObject({
       ok: false,
       error: { code: "mcp-cli.no-stdin" },

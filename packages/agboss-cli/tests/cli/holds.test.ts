@@ -250,3 +250,28 @@ describe("#1552 AC3: agboss holds list groups", () => {
     expect(run.stdout).toContain("g-1");
   });
 });
+
+describe("agboss holds --thread", () => {
+  it("changes only the thread it names, never every held execution of the tenant", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "agboss-holds-thread-"));
+    const env = { ...ENV, AGBOSS_SQLITE_TEST_PATH: join(cwd, "app.db") };
+    const app = await createAppWith(SqliteCheckoutApplication, { processEnv: env });
+    try {
+      await app
+        .resolve(ExecutionLeaseRepository)
+        .raiseFrameworkHold(
+          { tenantId: "default", rootExecutionId: "run-other" },
+          { reason: HoldReason.CheckpointUnreadable },
+        );
+    } finally {
+      await app.close();
+    }
+    const selected = ["--thread", "no-such-thread", ...BASE, "--json"];
+
+    const listed = envelope(await agboss(["holds", "list", ...selected], cwd, env));
+    const lifted = envelope(await agboss(["holds", "lift", "--yes", ...selected], cwd, env));
+
+    expect((listed.result as Listed).items).toEqual([]);
+    expect(lifted.result).toMatchObject({ matched: 0, changed: 0 });
+  });
+});

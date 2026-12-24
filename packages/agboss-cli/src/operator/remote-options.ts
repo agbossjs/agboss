@@ -1,5 +1,7 @@
 import { flagOption, textOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
+import type { RemoteTarget } from "../cli/remote-target.js";
+import { shellWordOf } from "../cli/shell-quote.js";
 import { remoteTokenOf } from "./token-source.js";
 
 /**
@@ -14,21 +16,17 @@ const LOOPBACK: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"
 /** What `--remote` has no use for: they say which application to boot, and there is none. */
 const LOCAL_ONLY = ["profile", "application", "ephemeral"] as const;
 
-/** Where a command goes and who it says it is. */
-export interface RemoteTarget {
-  /** The control plane's base URL, without a trailing slash. */
-  readonly base: string;
-  readonly token: string;
-  /** The options that said where the token is and what is allowed, as given: a command to run next repeats them. */
-  readonly flags: readonly string[];
-}
+export type { RemoteTarget };
 
 const refusal = (code: string, message: string, hint?: string): CliError =>
   new CliError("usage", code, message, hint === undefined ? {} : { hint });
 
-/** The URL asked for: `--remote`, else `AGBOSS_REMOTE_URL`; `undefined` for a local command. */
+/** The URL asked for: the call's own remote (`mcp-cli --remote`), `--remote`, else `AGBOSS_REMOTE_URL`; `undefined` for a local command. */
 export const remoteUrlOf = (context: CommandContext): string | undefined => {
-  const given = textOption(context.values, "remote") ?? trustedEnvOf(context.io).AGBOSS_REMOTE_URL;
+  const given =
+    context.io.remote?.base ??
+    textOption(context.values, "remote") ??
+    trustedEnvOf(context.io).AGBOSS_REMOTE_URL;
   return given === undefined || given === "" ? undefined : given;
 };
 
@@ -79,6 +77,7 @@ export async function remoteTargetOf(context: CommandContext): Promise<RemoteTar
         "drop it, or drop --remote",
       );
   }
+  if (context.io.remote !== undefined) return context.io.remote;
   const base = baseOf(text, flagOption(context.values, "allow-insecure-http"));
   return { base, token: await remoteTokenOf(context), flags: flagsOf(context) };
 }
@@ -95,7 +94,18 @@ const flagsOf = ({ values }: CommandContext): readonly string[] => [
 ];
 
 /**
- * Refuses a command that is not on `--remote` yet when a remote is named (by `AGBOSS_REMOTE_URL`: the option is no option of
+ * The `--remote` of the command as given, to repeat in the command that follows (` --remote https://… --token-env X`); empty when
+ * it was not an option: the environment that named the remote names it again.
+ */
+export function remoteSuffixOf(context: CommandContext): string {
+  const url = textOption(context.values, "remote");
+  return url === undefined
+    ? ""
+    : ` ${["--remote", url, ...flagsOf(context)].map(shellWordOf).join(" ")}`;
+}
+
+/**
+ * Refuses a command that never goes to a remote when one is named (by `AGBOSS_REMOTE_URL`: the option is no option of
  * these commands): it would act on the project's own application while the user thinks of production.
  */
 export function refuseRemote(context: CommandContext): void {
@@ -103,7 +113,7 @@ export function refuseRemote(context: CommandContext): void {
     throw new CliError(
       "usage",
       "remote.command-unsupported",
-      `agboss ${context.command} does not go to a remote control plane yet: it acts on this project's application`,
+      `agboss ${context.command} does not go to a remote control plane: it acts on this project's application`,
       { hint: "unset AGBOSS_REMOTE_URL to run it locally" },
     );
 }

@@ -10,6 +10,9 @@ import {
 } from "../cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "../cli/errors.js";
 import { printableDeep } from "../cli/printable.js";
+import { remoteClientOf } from "../operator/open-surface.js";
+import { isRemote } from "../operator/remote-options.js";
+import { watchedOf } from "../operator/remote-records.js";
 
 /**
  * `agboss executions watch <executionId> [--tenant <id>] [--after <seq>] [--no-follow]` (#1613): tails the execution's stream —
@@ -100,6 +103,39 @@ function print(context: CommandContext, event: SequencedExecutionEvent): void {
   if (line !== undefined) context.say(line);
 }
 
+/** What is watched: the application's stream store, or the stream of a control plane (#1626). */
+type Watched = Pick<
+  Awaited<ReturnType<typeof openExecutionStream>>,
+  "application" | "isRecorded" | "watchExecution" | "close"
+>;
+
+/** The stream of `--remote`: it is followed until the execution ends, so `--no-follow` has nothing to ask it with. */
+async function remoteStream(context: CommandContext): Promise<Watched> {
+  if (flagOption(context.values, "no-follow"))
+    throw usageError(
+      commandOf(),
+      "remote.option-unsupported",
+      "--no-follow is not taken remotely: the control plane streams until the execution ends",
+    );
+  const client = await remoteClientOf(context);
+  return {
+    application: client.target.base,
+    isRecorded: true,
+    watchExecution: (executionId, options) =>
+      watchedOf(client, executionId, { signal: new AbortController().signal, ...options }),
+    close: () => Promise.resolve(),
+  };
+}
+
+async function localStream(context: CommandContext): Promise<Watched> {
+  const { application } = await loadCliApplication(context);
+  return openExecutionStream(application, {
+    profile: textOption(context.values, "profile"),
+    processEnv: context.io.env,
+    command: "agboss executions watch",
+  });
+}
+
 export async function executionWatch(context: CommandContext): Promise<CommandOutcome> {
   const [, executionId, ...rest] = context.positionals;
   if (executionId === undefined || rest.length > 0)
@@ -110,12 +146,7 @@ export async function executionWatch(context: CommandContext): Promise<CommandOu
     );
   const tenantId = tenantOptionOf(commandOf(), textOption(context.values, "tenant"));
   const afterSequence = afterOf(textOption(context.values, "after"));
-  const { application } = await loadCliApplication(context);
-  const opened = await openExecutionStream(application, {
-    profile: textOption(context.values, "profile"),
-    processEnv: context.io.env,
-    command: "agboss executions watch",
-  });
+  const opened = await (isRemote(context) ? remoteStream(context) : localStream(context));
   const stop = new AbortController();
   const interrupt = (): void => {
     stop.abort();

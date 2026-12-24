@@ -1,5 +1,6 @@
 import { CliError } from "../cli/errors.js";
 import { operatorErrorByCode } from "./refusals.js";
+import type { RemoteCall } from "./remote-client.js";
 
 /** An answer of the control plane (#1626): its `{ ok, data }` envelope as a local call would give it, and a refusal as the CLI's own error. */
 
@@ -10,7 +11,7 @@ const DATE_FIELDS = /^(at|[a-z]+At|previousExpiresAt)$/u;
 const TEXT_FIELDS: ReadonlySet<string> = new Set(["startedAt", "endedAt"]);
 
 /** What `JSON.parse` revives: an instant in a field that is a `Date` locally. */
-const revived = (key: string, value: unknown): unknown =>
+export const revived = (key: string, value: unknown): unknown =>
   typeof value === "string" && INSTANT.test(value) && DATE_FIELDS.test(key) && !TEXT_FIELDS.has(key)
     ? new Date(value)
     : value;
@@ -34,6 +35,17 @@ const REMOTE_CODES: ReadonlyMap<string, readonly [CliError["kind"], string]> = n
   ["control.rate-limited", ["conflict", "remote.rate-limited"]],
   ["control.audit-unavailable", ["internal", "remote.audit-unavailable"]],
 ]);
+
+/** A refusal of the application under its own code, for a command that words it itself: what a local call would have thrown. */
+export class ApplicationRefusal extends Error {
+  override name = "ApplicationRefusal";
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 /** A code of the control plane or the application as a terminal may be shown it: the ones this vocabulary writes, nothing else. */
 const SAFE_CODE = /^[a-z0-9][a-z0-9.-]{0,63}$/u;
@@ -66,13 +78,14 @@ const unauthenticated = (): CliError =>
 export function failureOf(
   status: number,
   envelope: Envelope | undefined,
-  command?: "stop",
-): CliError {
+  { command, ownCodes }: Pick<RemoteCall, "command" | "ownCodes"> = {},
+): Error {
   const code = codeOf(envelope);
   const text = answeredOf(status, envelope);
   const known = REMOTE_CODES.get(code);
   if (known !== undefined) return new CliError(known[0], known[1], text);
   if (status === 401) return unauthenticated();
+  if (ownCodes?.has(code) === true) return new ApplicationRefusal(code, text);
   return operatorErrorByCode(code, text, command) ?? failureByStatus(status, code, text);
 }
 
@@ -81,6 +94,16 @@ export function envelopeOf(text: string): Envelope | undefined {
   try {
     const parsed = JSON.parse(text, revived) as Envelope | null;
     return typeof parsed?.ok === "boolean" ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The code of a refusal that is `{ "code": … }` alone, as the event stream's are, as an envelope. */
+export function bareRefusalOf(text: string): Envelope | undefined {
+  try {
+    const code: unknown = (JSON.parse(text) as { code?: unknown } | null)?.code;
+    return typeof code === "string" ? { ok: false, error: { code } } : undefined;
   } catch {
     return undefined;
   }

@@ -1,6 +1,4 @@
-import { HeldChangeOutcome, HoldReason } from "@agboss/core";
-import { createAppWith } from "@agboss/core/internal";
-import { loadCliApplication } from "./cli/cli-application.js";
+import { HeldChangeOutcome, HoldReason, type HeldSelection } from "@agboss/core";
 import {
   flagOption,
   textOption,
@@ -11,7 +9,9 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { actorOf } from "./cli/operator-options.js";
 import { changeLines, groupHeld, groupLines, heldLine } from "./holds-groups.js";
-import { refuseRemote } from "./operator/remote-options.js";
+import type { TenantScope } from "./operator/operator-surface.js";
+import { openControlApp, type ControlApp } from "./operator/control-app.js";
+import { remoteSuffixOf } from "./operator/remote-options.js";
 
 /**
  * `agboss holds list | lift | cancel` (#1458): the application started as `agboss run` starts it, its
@@ -52,8 +52,8 @@ function reasonOf(context: CommandContext): HoldReason | undefined {
   return reason;
 }
 
-/** The selection the options say: tenant or all tenants, execution, thread, reason, build. */
-function selectionOf(context: CommandContext) {
+/** The scope the options say: a tenant, or every tenant; a thread is one tenant's. */
+function scopeOf(context: CommandContext) {
   const tenant = tenantOptionOf(COMMAND, textOption(context.values, "tenant"));
   const isAll = flagOption(context.values, "all-tenants");
   if (tenant !== undefined && isAll)
@@ -68,22 +68,23 @@ function selectionOf(context: CommandContext) {
       "usage.option-value",
       "name --thread within one tenant (--tenant <id>), not with --all-tenants",
     );
+  return isAll ? { allTenants: true as const } : tenant === undefined ? {} : { tenantId: tenant };
+}
+
+/** The selection the options say: tenant or all tenants, execution, thread, reason, build. */
+function selectionOf(context: CommandContext) {
+  const scope = scopeOf(context);
   const reason = reasonOf(context);
-  const text = (name: string): Readonly<Record<string, string>> => {
-    const value = textOption(context.values, name);
-    return value === undefined ? {} : { [name]: value };
-  };
+  const executionId = textOption(context.values, "execution");
+  const threadId = textOption(context.values, "thread");
+  const heldByBuildId = textOption(context.values, "build");
   return {
-    ...(isAll ? { allTenants: true as const } : tenant === undefined ? {} : { tenantId: tenant }),
-    ...(textOption(context.values, "execution") === undefined
-      ? {}
-      : { executionId: textOption(context.values, "execution") }),
-    ...text("thread"),
+    ...scope,
+    ...(executionId === undefined ? {} : { executionId }),
+    ...(threadId === undefined ? {} : { threadId }),
     ...(reason === undefined ? {} : { reason }),
-    ...(textOption(context.values, "build") === undefined
-      ? {}
-      : { heldByBuildId: textOption(context.values, "build") }),
-  };
+    ...(heldByBuildId === undefined ? {} : { heldByBuildId }),
+  } satisfies HeldSelection & TenantScope;
 }
 
 /** A change is a dry run, or confirmed (`--yes`); never an unconfirmed one where nobody can answer. */
@@ -106,20 +107,24 @@ function selectionText(context: CommandContext): string {
     const value = textOption(context.values, name);
     return value === undefined ? [] : [`--${name} ${value} `];
   });
-  return [...given, ...(flagOption(context.values, "all-tenants") ? ["--all-tenants "] : [])].join(
-    "",
-  );
+  const isAll = flagOption(context.values, "all-tenants");
+  const remote = remoteSuffixOf(context).trimStart();
+  return [
+    ...given,
+    ...(isAll ? ["--all-tenants "] : []),
+    ...(remote === "" ? [] : [`${remote} `]),
+  ].join("");
 }
 
-/** The tenant options of the list, repeated in the commands its groups recommend. */
+/** The tenant and the remote of the list, repeated in the commands its groups recommend. */
 function tenantSelectionOf(context: CommandContext): string {
-  if (flagOption(context.values, "all-tenants")) return " --all-tenants";
+  const remote = remoteSuffixOf(context);
+  if (flagOption(context.values, "all-tenants")) return ` --all-tenants${remote}`;
   const tenant = textOption(context.values, "tenant");
-  return tenant === undefined ? "" : ` --tenant ${tenant}`;
+  return `${tenant === undefined ? "" : ` --tenant ${tenant}`}${remote}`;
 }
 
 export const handle: CommandHandler = async (context) => {
-  refuseRemote(context);
   const [subcommand] = context.positionals;
   if (subcommand !== "list" && subcommand !== "lift" && subcommand !== "cancel")
     throw usageError(
@@ -130,11 +135,7 @@ export const handle: CommandHandler = async (context) => {
   if (subcommand !== "list") assertConfirmed(context, subcommand);
   const selection = selectionOf(context);
   const limit = limitOf(context);
-  const { application } = await loadCliApplication(context);
-  const app = await createAppWith(application, {
-    profile: textOption(context.values, "profile"),
-    processEnv: context.io.env,
-  });
+  const app = await openControlApp(context);
   try {
     return await run(context, app, { subcommand, selection, limit });
   } finally {
@@ -145,7 +146,7 @@ export const handle: CommandHandler = async (context) => {
 /** `holds list`: one page of the held executions; `truncated` and `nextCursor` say where it goes on (#1494). */
 async function listPage(
   context: CommandContext,
-  app: Awaited<ReturnType<typeof createAppWith>>,
+  app: ControlApp,
   selection: ReturnType<typeof selectionOf>,
   limit: number,
 ): Promise<CommandOutcome> {
@@ -177,7 +178,7 @@ async function listPage(
 
 async function run(
   context: CommandContext,
-  app: Awaited<ReturnType<typeof createAppWith>>,
+  app: ControlApp,
   call: {
     readonly subcommand: "list" | "lift" | "cancel";
     readonly selection: ReturnType<typeof selectionOf>;
