@@ -11,6 +11,7 @@ import { bodyWithin } from "../a2a/server/a2a-http-io.js";
 import type { AnyTenantApp, App } from "../app/types.js";
 import type { Class } from "../components/injection.js";
 import type { HttpCaller } from "../http/http-auth.js";
+import { cutAfterDrain, RETRY_FRAME, streamDrainOf } from "../http/stream-drain.js";
 import { Clock } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { meshSettingsOf } from "../mesh/mesh-settings.js";
@@ -119,6 +120,9 @@ interface Listening {
   readonly maxBody: Bytes;
   readonly log: ReturnType<typeof frameworkLogOf>;
   readonly sessions: McpSessions;
+  readonly clock: Clock;
+  /** Aborts when the instance stops serving its streams (#1617). */
+  readonly drain: AbortSignal;
 }
 
 /**
@@ -243,6 +247,16 @@ async function serve(l: Listening, req: IncomingMessage, res: ServerResponse): P
   }
   const served = transportOf(l, { req, res }, identity);
   if (served === undefined) return;
+  if (req.method === "GET") {
+    if (l.drain.aborted) {
+      // as every stream asked for during a drain: opened and ended with the hint of when to come back
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      res.end(RETRY_FRAME);
+      return;
+    }
+    // one that is only being opened when the drain begins, or that its client does not take, is cut after the grace
+    res.once("close", cutAfterDrain(l.drain, l.clock, res));
+  }
   carrying(req, served.identity); // this message runs as the session's caller
   await served.transport.handleRequest(req, res, parsed?.value);
 }
@@ -252,6 +266,9 @@ export function mcpHttpListener<TApp>(
   app: App<TApp>,
   options: McpHttpListenerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
+  const clock = app.resolve(Clock);
+  const drain = streamDrainOf(app);
+  const sessions = new McpSessions(options, clock);
   const listening: Listening = {
     app,
     options,
@@ -260,9 +277,16 @@ export function mcpHttpListener<TApp>(
     origin: originFn(app, options.publicUrl),
     base: options.base ?? "/",
     maxBody: options.maxBodySize ?? kilobytes(1024),
-    log: frameworkLogOf(app.resolve(Logger), app.resolve(Clock)),
-    sessions: new McpSessions(options, app.resolve(Clock)),
+    log: frameworkLogOf(app.resolve(Logger), clock),
+    sessions,
+    clock,
+    drain,
   };
+  const stopping = (): void => {
+    sessions.drain();
+  };
+  if (drain.aborted) stopping();
+  else drain.addEventListener("abort", stopping, { once: true });
   return (req, res) => {
     serve(listening, req, res).catch((error: unknown) => {
       failedRequest({ log: listening.log, onError: options.onError }, error, req, res);

@@ -50,6 +50,26 @@ describe("#1617: an A2A stream at a drain", () => {
     expect(state.isLeft).toBe(true);
   });
 
+  it("a store that does not answer the read under way holds neither the end nor the listener", async () => {
+    const drain = new AbortController();
+    const events = async function* (): AsyncGenerator {
+      yield { kind: "task", id: "task-1" };
+      await new Promise<never>(() => undefined);
+    };
+    const server = await sseServer(events, new VirtualClock(), drain.signal);
+    servers.push(server);
+    const client = await sseClient(server.port);
+    const seen = received(client);
+    const ended = new Promise<void>((resolve) => client.once("end", resolve));
+    await seen.until("task-1");
+
+    drain.abort();
+    await ended;
+    await server.answered();
+
+    expect(seen.text().endsWith(RETRY)).toBe(true);
+  });
+
   it("one with no event yet is not ended: its first event is waited for, then the hint", async () => {
     const drain = new AbortController();
     let begin: () => void = () => undefined;

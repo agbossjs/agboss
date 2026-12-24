@@ -8,7 +8,8 @@ import type { McpCaller } from "./mcp-service-helpers.js";
 /**
  * How many MCP sessions a listener keeps open, and for how long (#1319): a session is kept in memory
  * (a server and a transport) until its client closes it, so an idle lifetime, a cap per caller and a
- * cap in all bound what a crashed or hostile client leaves behind.
+ * cap in all bound what a crashed or hostile client leaves behind. When its instance stops (#1617) none is opened, and each open one
+ * loses its notification stream at once and closes with its last call.
  */
 
 /** The limits of a listener's sessions; every field has a default (`mcpHttpListener`'s options). */
@@ -44,6 +45,13 @@ export const SESSION_LIMIT_REFUSALS = {
       error: "the MCP server has no room for another session: try again later",
     },
   },
+  draining: {
+    status: 503,
+    body: {
+      code: "mcp.instance-stopping",
+      error: "this instance is stopping: open the session again, on another one",
+    },
+  },
 } as const;
 
 /** One open session as the listener tracks it. */
@@ -77,6 +85,9 @@ export class McpSessions {
   readonly #open = new Map<string, TrackedSession>();
   /** The sessions opened by a request still being served: counted, so a burst cannot pass the caps together. */
   readonly #opening = new Map<string, string>();
+  /** The sessions whose opening request is not answered yet. */
+  readonly #unanswered = new Set<string>();
+  #isDraining = false;
   readonly #idleTimeout: number;
   readonly #perCaller: number;
   readonly #inAll: number;
@@ -110,6 +121,7 @@ export class McpSessions {
   refusalFor(
     callerKey: string,
   ): (typeof SESSION_LIMIT_REFUSALS)[keyof typeof SESSION_LIMIT_REFUSALS] | undefined {
+    if (this.#isDraining) return SESSION_LIMIT_REFUSALS.draining;
     if (this.#open.size + this.#opening.size >= this.#inAll) return SESSION_LIMIT_REFUSALS.inAll;
     let mine = 0;
     for (const session of this.#open.values()) if (session.callerKey === callerKey) mine += 1;
@@ -120,7 +132,12 @@ export class McpSessions {
   /** Counts a session being opened until its request is over (it is then open, or never was). */
   opening(id: string, callerKey: string, res: ServerResponse): void {
     this.#opening.set(id, callerKey);
-    res.once("close", () => this.#opening.delete(id));
+    this.#unanswered.add(id);
+    res.once("close", () => {
+      this.#opening.delete(id);
+      this.#unanswered.delete(id);
+      if (this.#isDraining) this.#closeIdle();
+    });
   }
 
   /** The session is initialized: kept, and its idle clock started. */
@@ -145,8 +162,24 @@ export class McpSessions {
     // a session removed meanwhile is not re-armed: `#arm` refuses a closed one
     res.once("close", () => {
       session.inFlight -= 1;
-      this.#arm(session);
+      if (this.#isDraining) this.#closeIdle();
+      else this.#arm(session);
     });
+  }
+
+  /**
+   * The instance stops: the notification stream of every session is ended, whatever else the session does — the answers of its
+   * calls, and what the server says of a call, go over the call's own request — and a session closes once no request of it is left.
+   */
+  drain(): void {
+    this.#isDraining = true;
+    for (const { transport } of this.#open.values()) transport.closeStandaloneSSEStream();
+    this.#closeIdle();
+  }
+
+  #closeIdle(): void {
+    for (const [id, session] of [...this.#open])
+      if (session.inFlight === 0 && !this.#unanswered.has(id)) void session.transport.close();
   }
 
   #arm(session: TrackedSession): void {

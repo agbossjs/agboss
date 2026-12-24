@@ -206,8 +206,10 @@ an `EventSource` by itself with `Last-Event-ID`, an A2A client with `SubscribeTo
   and `afterSequence` wins over that header, so pass it only when the header is not there:
   `afterSequence: req.headers["last-event-id"] === undefined ? after : undefined`. Else the page gets events a second time.
 - **An A2A task that ended meanwhile** has no stream any more: `SubscribeToTask` answers `-32004`, and `GetTask` gives its result.
-- **The notification stream of an MCP session** (`GET` on an `@McpEndpoint`) is not such a stream: nothing resumes it. One that is open
-  holds the stop until `drainTimeout`, and the exit code is then `1`.
+- **An MCP client** (`@McpEndpoint`) loses its notification stream (`GET`) at the same moment, so a client that is only connected does
+  not hold the stop. A tool call that runs is waited for like any other request, and its session closes after the answer. A session lives in the
+  memory of one instance: the client opens a new one elsewhere, as the `404` of the old id tells it to. While the instance stops,
+  a new session is refused with `503` (`mcp.instance-stopping`).
 - **On a server of your own** `handler.drain()` ends them after `preStopDrainDelay`. A stream asked for after that is opened and ended
   with the hint, so stop listening first.
 

@@ -153,7 +153,10 @@ export async function sendEvents(
     await writeEvents(res, iterator, first, answer);
   } finally {
     release();
-    await iterator.return?.();
+    // it returns only once the read it is in has ended: a drain does not wait for a store that answers late
+    const returned = iterator.return?.();
+    if (answer.drain.aborted) returned?.catch(() => undefined);
+    else await returned;
     if (!res.writableEnded) res.end();
   }
 }
