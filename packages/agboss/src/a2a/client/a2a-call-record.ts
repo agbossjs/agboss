@@ -35,20 +35,25 @@ interface Facts {
   readonly input: unknown;
   readonly taskId?: string;
   readonly key?: string | undefined;
+  readonly contextId?: string | undefined;
 }
 
 type Method = (this: object, ...args: never[]) => Promise<unknown>;
 
-const keyOf = (call: unknown): string | undefined => (call as A2AClientCall | undefined)?.key;
+/** What a record keeps of a call's options: its key and the conversation it continues. */
+const namedOf = (call: unknown): Pick<Facts, "key" | "contextId"> => {
+  const { key, contextId } = (call as A2AClientCall | undefined) ?? {};
+  return { key, contextId };
+};
 
 /** How each recorded method's arguments read as the record's facts. */
 const FACTS: Readonly<Record<A2ACallOperation, (args: readonly unknown[]) => Facts>> = {
-  [A2ACallOperation.Execute]: ([input, call]) => ({ input, key: keyOf(call) }),
-  [A2ACallOperation.Send]: ([message, call]) => ({ input: message, key: keyOf(call) }),
+  [A2ACallOperation.Execute]: ([input, call]) => ({ input, ...namedOf(call) }),
+  [A2ACallOperation.Send]: ([message, call]) => ({ input: message, ...namedOf(call) }),
   [A2ACallOperation.Reply]: ([taskId, answer, call]) => ({
     input: { taskId, answer },
     taskId: taskId as string,
-    key: keyOf(call),
+    ...namedOf(call),
   }),
   [A2ACallOperation.GetTask]: ([taskId]) => ({ input: { taskId }, taskId: taskId as string }),
   [A2ACallOperation.Cancel]: ([taskId]) => ({ input: { taskId }, taskId: taskId as string }),
@@ -74,6 +79,7 @@ async function recorded(
     operation,
     ...(facts.taskId === undefined ? {} : { taskId: facts.taskId }),
     ...(facts.key === undefined ? {} : { key: facts.key }),
+    ...(facts.contextId === undefined ? {} : { contextId: facts.contextId }),
     input: facts.input,
     startedAt: startedAt.toISOString(),
     endedAt: clock.now().toISOString(),

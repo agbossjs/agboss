@@ -146,6 +146,8 @@ export const SHARDS = {
   "budget-loop": ranges.budgetLoopShard(),
   "budget-flow": ranges.budgetFlowShard(),
   "budget-reply": ranges.budgetReplyShard(),
+  // #1520, #1571: what a channel's message is matched to and what a person's reply is read as
+  "channel-answers": ranges.channelAnswersShard(),
   // the assembly's rules on a limit or a price, mutated whole (#1366)
   "assembly-rules": ranges.assemblyRulesShard(),
   // the rest of what `assembly-rules` held before its cold run hit the job's 4 h limit (#1356)
@@ -186,6 +188,8 @@ export const SHARDS = {
   steer: ranges.steerShard(),
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
   "root-queue": ranges.rootQueueShard(),
+  // #1616: the tenants' share of the durable queues — the options, the claim order, the virtual time, the cap per tenant
+  "queue-fairness": ranges.queueFairnessShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {

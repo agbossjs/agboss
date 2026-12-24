@@ -10,6 +10,7 @@ import { A2AError } from "../../core/error-families/remote-errors.js";
 import { A2AOriginSite } from "./a2a-guard-errors.js";
 import { observeEcho, type EchoWatch } from "./a2a-echo.js";
 import { originRefusalOf, type OriginPolicy } from "./a2a-origins.js";
+import { isJsonRpcBody, judgedAnswer } from "../../mesh/remote-answer-watch.js";
 import { MESH_HTTP_HEADER } from "../../mesh/mesh-http.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
 
@@ -64,19 +65,6 @@ const bodyOf = (response: Response): Promise<unknown> =>
 /** A request's body as text: itself when it is a string, nothing for bytes, a form or a stream. */
 export const bodyTextOf = (body: unknown): string | undefined =>
   typeof body === "string" ? body : undefined;
-
-/** Whether a request is a JSON-RPC one (its body names `jsonrpc`), else an HTTP+JSON one. */
-function isJsonRpcRequest(init: RequestInit | undefined): boolean {
-  const text = bodyTextOf(init?.body);
-  try {
-    // a body that is no text (bytes, a form, a stream) is no JSON-RPC
-    // Stryker disable next-line StringLiteral: no text is no JSON, as is any text that is none
-    const body: unknown = JSON.parse(text ?? "");
-    return isRecord(body) && "jsonrpc" in body;
-  } catch {
-    return false; // no JSON body (the card, an HTTP+JSON GET): not JSON-RPC
-  }
-}
 
 /**
  * Whether a failed response's body is an A2A error the request's binding reads itself: a JSON-RPC
@@ -161,18 +149,26 @@ function hopInitOf(
   return { ...init, headers, redirect: "manual" };
 }
 
-/** One fetch: a network failure as `A2ANetworkError`, an aborted one as its reason. */
-async function fetchedOnce(
-  fetcher: typeof fetch,
-  url: string,
-  init: RequestInit,
-): Promise<Response> {
+/** One fetch: a network failure as `A2ANetworkError`, one a `fetcher` says it never sent as `A2ANotSentError`, an aborted one as its reason. */
+async function fetchedOnce(init: RequestInit, send: () => Promise<Response>): Promise<Response> {
   try {
-    return await fetcher(url, init);
+    return await send();
   } catch (error) {
     if (init.signal?.aborted === true) throw init.signal.reason;
+    // the client's own `fetcher` says that it sent nothing
+    if (error instanceof A2AError.Unavailable && error.sent === false)
+      throw new A2ANotSentError(error);
     throw new A2ANetworkError(error);
   }
+}
+
+/** `fetchedOnce`, its answer judged: whether it proves that nothing ran (`isNotExecutedAnswer`). */
+function judgedFetch(fetcher: typeof fetch, url: string, init: RequestInit, isJsonRpc: boolean) {
+  const binding = isJsonRpc ? "a2a-json-rpc" : "a2a-rest";
+  const prepare = () => Promise.resolve(); // the headers are there: their failure is `A2ANotSentError`
+  const request = { binding, body: init.body, prepare, isOwnFetch: fetcher === fetch } as const;
+  // judged by the fetch's own error: what proves that nothing left is its cause
+  return fetchedOnce(init, () => judgedAnswer(request, () => fetcher(url, init)));
 }
 
 /** Where a hop of a request is: its URL, its method, the redirects followed so far. */
@@ -236,10 +232,10 @@ export function wireFetchOf(
     const home = url;
     const headers = await headersFor(headersOf, init);
     const isGet = (init?.method ?? "GET").toUpperCase() === "GET";
-    const isJsonRpc = isJsonRpcRequest(init);
+    const isJsonRpc = isJsonRpcBody(init?.body);
     for (let redirects = 0; ; redirects += 1) {
       const hop = hopInitOf(init, headers, audience, { url, home });
-      const response = await fetchedOnce(fetcher, url, hop);
+      const response = await judgedFetch(fetcher, url, hop, isJsonRpc);
       const answer = await answerOf(policy, response, { url, isGet, isJsonRpc, redirects });
       if (answer instanceof Response) {
         if (echo !== undefined) {

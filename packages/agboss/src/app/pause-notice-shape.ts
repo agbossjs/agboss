@@ -1,7 +1,9 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import type {
   PauseActor,
   PauseToolCallSummary,
   PauseTrailEntry,
+  PauseAssignment,
 } from "../channels/pause-contexts.js";
 import type { PauseNotice } from "../infrastructure/pause-notices.js";
 import { copyOf } from "../infrastructure/instants.js";
@@ -41,21 +43,27 @@ export async function listenedOf(
   pause: PauseRecord,
   masked: (value: unknown) => Promise<unknown>,
 ): Promise<
-  Pick<ChannelListenerEventBase, "input" | "toolCall" | "assignees" | "externalRef" | "trail">
+  Pick<
+    ChannelListenerEventBase,
+    "input" | "toolCall" | keyof PauseAssignment | "externalRef" | "trail"
+  >
 > {
   const shown = (await masked({
     input: pause.input,
     toolCall: pause.toolCall,
-    assignees: pause.assignees,
+    ...assignmentOf(pause),
     externalRef: pause.externalRef,
     trail: pause.trail,
-  })) as Pick<ChannelListenerEventBase, "input" | "toolCall" | "assignees" | "externalRef"> & {
+  })) as Pick<
+    ChannelListenerEventBase,
+    "input" | "toolCall" | keyof PauseAssignment | "externalRef"
+  > & {
     readonly trail: readonly PauseTrailEntry[];
   };
   return {
     input: shown.input,
     ...(shown.toolCall === undefined ? {} : { toolCall: shown.toolCall }),
-    ...(shown.assignees === undefined ? {} : { assignees: shown.assignees }),
+    ...assignmentOf(shown),
     ...(shown.externalRef === undefined ? {} : { externalRef: shown.externalRef }),
     trail: copiedTrail(shown.trail),
   };

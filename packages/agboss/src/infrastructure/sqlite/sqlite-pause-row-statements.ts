@@ -124,6 +124,8 @@ const storedOf = (pause: PauseRecord): string => {
     expiryProblem: pause.expiryProblem,
     closedFirst: pause.closedFirst,
     assignees: pause.assignees,
+    assigneeGroups: pause.assigneeGroups,
+    assigneeOrgId: pause.assigneeOrgId,
     reassignedTo: pause.reassignedTo,
     reassignedFrom: pause.reassignedFrom,
     traceparent: pause.traceparent,

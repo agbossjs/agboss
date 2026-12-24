@@ -116,6 +116,8 @@ export function targetsOfUses(uses: readonly ChannelUse[]): readonly FoundPauseT
 export interface AssembledReplyInterpreter {
   /** The target's name: what a pause record names as its `target`. */
   readonly target: string;
+  /** Only for the pauses of this workflow: the interpreter its hold policy's ask names; absent: any workflow's. */
+  readonly workflow?: string;
   /** The interpreter class (a code one is created by the container). */
   readonly interpreter: Class;
   readonly name: string;
@@ -137,7 +139,7 @@ export interface AssembledReplyInterpreter {
 }
 
 /** A target with an interpreter that `@ChannelInterpreter` describes. */
-interface InterpretedTarget {
+export interface InterpretedTarget {
   readonly found: FoundPauseTarget;
   readonly interpreter: Class;
   readonly declaration: ChannelInterpreterDeclaration;
@@ -150,8 +152,12 @@ const answerOf = ({ options }: FoundPauseTarget): DtoClass =>
   isExternalTask(options) ? options.output : ToolCallApprovalDecisionDto;
 
 /** The targets of the uses that name an interpreter, each with it (an undecorated one has none). */
-export function interpretedTargetsOf(uses: readonly ChannelUse[]): readonly InterpretedTarget[] {
-  return targetsOfUses(uses).flatMap((found) => {
+export const interpretedTargetsOf = (uses: readonly ChannelUse[]): readonly InterpretedTarget[] =>
+  interpretedOf(targetsOfUses(uses));
+
+/** The targets among `targets` that name an interpreter, each with it. */
+export function interpretedOf(targets: readonly FoundPauseTarget[]): readonly InterpretedTarget[] {
+  return targets.flatMap((found) => {
     const interpreter = found.options.channelInterpreter;
     const declaration = interpreter === undefined ? undefined : channelInterpreterOf(interpreter);
     return interpreter === undefined || declaration === undefined
@@ -193,14 +199,18 @@ function declarationViolations({
 }
 
 /** Every interpreter rule over a workflow's pause-target uses. */
-export function replyInterpreterViolations(uses: readonly ChannelUse[]): RuleViolation[] {
-  const undecorated = targetsOfUses(uses).flatMap(({ options }) => {
+export const replyInterpreterViolations = (uses: readonly ChannelUse[]): RuleViolation[] =>
+  interpreterViolationsOf(targetsOfUses(uses));
+
+/** Every interpreter rule over the targets themselves. */
+export function interpreterViolationsOf(targets: readonly FoundPauseTarget[]): RuleViolation[] {
+  const undecorated = targets.flatMap(({ options }) => {
     const interpreter = options.channelInterpreter;
     if (interpreter === undefined || channelInterpreterOf(interpreter) !== undefined) return [];
     const message = `pause target ${options.name} names ${nameOf(interpreter)} as its interpreter, but it has no @ChannelInterpreter — decorate it`;
     return [violation("channel-interpreter.not-an-interpreter", message, [options.name])];
   });
-  return [...undecorated, ...interpretedTargetsOf(uses).flatMap(declarationViolations)];
+  return [...undecorated, ...interpretedOf(targets).flatMap(declarationViolations)];
 }
 
 /** One target's interpreter as the tree's reader runs it, a model one's instructions loaded by `loader`. */

@@ -2,7 +2,7 @@ import { expect } from "vitest";
 import { PauseResolution, PauseStatus } from "../../infrastructure/paused-execution.repository.js";
 import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
-import { CHANNEL_KEY, DECIDED_ANSWER, RECIPIENTS } from "./paused-execution-data.js";
+import { CHANNEL_KEY, DECIDED_ANSWER, RECIPIENTS, seenNow } from "./paused-execution-data.js";
 import { kindsOf, peeker } from "./paused-execution-mailboxes.js";
 import { claim, DEFAULT, minute, polled, read, type Store } from "./paused-execution-poll-data.js";
 
@@ -30,6 +30,7 @@ export const POLL_ACTOR_CASES: readonly ContractCase<Store>[] = [
         RECIPIENTS,
         "mine",
         verified,
+        await seenNow(second, "p1"),
       );
       const withoutOrg = await second.resolveOnPollByTenantIdAndPauseId(
         DEFAULT,
@@ -39,6 +40,7 @@ export const POLL_ACTOR_CASES: readonly ContractCase<Store>[] = [
         RECIPIENTS,
         "mine",
         { id: "github:hubot" },
+        await seenNow(second, "p2"),
       );
 
       expect(resolved).toMatchObject({
@@ -66,6 +68,7 @@ export const POLL_ACTOR_CASES: readonly ContractCase<Store>[] = [
         RECIPIENTS,
         "theirs",
         { id: "github:octocat" },
+        await seenNow(second, "p1"),
       );
 
       expect(stale).toBeUndefined();
@@ -79,6 +82,7 @@ export const POLL_ACTOR_CASES: readonly ContractCase<Store>[] = [
     run: async ({ first, second }: Instances): Promise<void> => {
       await polled(first, "p1", 5);
       await claim(first, "p1", 6, 9, "mine");
+      const seen = await seenNow(first, "p1");
 
       const outcomes = await Promise.all(
         [first, second].map((store, at) =>
@@ -90,6 +94,7 @@ export const POLL_ACTOR_CASES: readonly ContractCase<Store>[] = [
             RECIPIENTS,
             "mine",
             { id: `github:actor-${String(at)}` },
+            seen,
           ),
         ),
       );

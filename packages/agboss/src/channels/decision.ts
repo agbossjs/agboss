@@ -1,4 +1,5 @@
 import { HOLD_MISSING_INPUT_TARGET } from "./hold-targets.js";
+import { droppedKeysOf, wholeValueOf } from "../dto/dropped-keys.js";
 import { pathOf, invalidDto } from "../dto/errors.js";
 import { validate } from "../dto/schema.js";
 import { ToolCallApprovalDecisionDto } from "../dto/standard/framework.js";
@@ -41,6 +42,18 @@ export function approvalDecisionOf(
   };
 }
 
+/**
+ * A decision on a tool call as it comes from outside (`app.resume`, a channel, a reply's interpreter): `validDecisionOf`, and a
+ * key no decision has is refused — dropped, a misspelt `overrideInput` would approve the call uncorrected (#1520).
+ */
+export function givenDecisionOf(
+  decision: unknown,
+  tool: Pick<AnyTool, "input">,
+): ToolCallApprovalDecisionDto {
+  wholeValueOf(ToolCallApprovalDecisionDto, decision);
+  return validDecisionOf(decision, tool);
+}
+
 /** The decision as a `ToolCallApprovalDecisionDto`, its `overrideInput` checked by the tool's input. */
 export function validDecisionOf(
   decision: unknown,
@@ -51,7 +64,7 @@ export function validDecisionOf(
   const checked = tool.input.safeParse(valid.overrideInput);
   if (checked.success) {
     // strict (#688): a key the tool's input does not have, at any depth, is refused — never dropped
-    const dropped = droppedKeysOf(valid.overrideInput, checked.data, []);
+    const dropped = droppedKeysOf(valid.overrideInput, checked.data);
     if (dropped.length > 0)
       throw invalidDto({
         dto: ToolCallApprovalDecisionDto.name,
@@ -69,24 +82,6 @@ export function validDecisionOf(
       reason: issue.message,
     })),
   });
-}
-
-const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** The paths of `raw` the validated `parsed` does not have: keys a schema dropped, at any depth. */
-function droppedKeysOf(raw: unknown, parsed: unknown, at: readonly (string | number)[]) {
-  const dropped: (readonly (string | number)[])[] = [];
-  if (Array.isArray(raw) && Array.isArray(parsed))
-    raw.forEach((item, index) =>
-      dropped.push(...droppedKeysOf(item, parsed[index], [...at, index])),
-    );
-  else if (isPlainObject(raw) && isPlainObject(parsed))
-    for (const [key, item] of Object.entries(raw))
-      if (Object.hasOwn(parsed, key))
-        dropped.push(...droppedKeysOf(item, parsed[key], [...at, key]));
-      else dropped.push([...at, key]);
-  return dropped;
 }
 
 /** Where a pause's answer is checked: its tool, or its question's answer DTO (#659). */
@@ -108,7 +103,8 @@ export interface AnswerChecks {
 /**
  * How a pause's answer is validated: a tool call's decision against the tool (#267 AC7); a question
  * role's (#659) as the role's `answer` DTO — a question step's, or the question tool of the agent
- * that asked it (#712), by the role's name on the pause's component.
+ * that asked it (#712), by the role's name on the pause's component. Whole or not at all: a key the answer does not have is
+ * refused (`wholeValueOf`), whoever gives it — a call, a poll, a reply's interpreter, an expiry handler.
  */
 export function answerValidatorOf(
   pause: PauseRecord,
@@ -116,7 +112,7 @@ export function answerValidatorOf(
 ): (decision: unknown) => unknown {
   if (isApprovalPause(pause)) {
     const tool = checks.tools(pause.toolCall.tool);
-    return (decision) => validDecisionOf(decision, tool);
+    return (decision) => givenDecisionOf(decision, tool);
   }
   if (pause.target === HOLD_MISSING_INPUT_TARGET) {
     const { fields } = pause.input;
@@ -131,7 +127,7 @@ export function answerValidatorOf(
   const answer = checks.questions?.(pause.workflow, pause.step) ?? askedByAgent(pause, checks);
   if (answer === undefined)
     throw new TypeError(`pause ${pause.pauseId}: ${pause.step} is no question of this tree`);
-  return (decision) => validate(answer, decision);
+  return (decision) => wholeValueOf(answer, decision);
 }
 
 /** The answer of a question role an agent asked through its tool loop (#712): its tool's. */

@@ -124,6 +124,10 @@ notification that cannot be sent is a warning). Under `--pr` nothing is sent: th
 own, and a channel is a side effect of the trusted gates only (a warning says so). An inconclusive run (exit 8: a cap, a judge the Judge Gate did not
 trust, a hidden set out of reach) is never told: it is no regression, and on a schedule no drift.
 
+A failed gate is told in the job summary as well, with no channel to set up (#1629): `agboss gate run` appends a Markdown
+verdict to `$GITHUB_STEP_SUMMARY` — the failed cases with their `FailureAttribution` and the command that settles each, and
+the approvals that held the gate — built from names and codes only ([CI](CI#the-job-summary)).
+
 - `github` — one issue per gate and suite (the suites that regressed, else the stage that failed), labelled
   `agboss:drift` on a schedule and `agboss:gate` elsewhere, found again by the marker
   `<!-- agboss-drift:schedule:<suite> -->` in its body: a later failure comments on it while it is open, and opens a

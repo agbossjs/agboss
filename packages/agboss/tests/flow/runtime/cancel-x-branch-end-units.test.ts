@@ -17,9 +17,12 @@ import {
   executionSignalOf,
   failedStatusOf,
   failureOfBranch,
+  passThroughRefused,
   passThroughStops,
 } from "../../../src/flow/runtime/launch/branch-end.js";
 import { BranchStatus } from "../../../src/flow/runtime/launch/records.js";
+import { ExecutionPausedError, ExecutionStoppedError } from "../../../src/app/lease-stopped.js";
+import { undrained } from "../../../src/flow/runtime/drained.js";
 
 const stepFailed = (): Error => new StepError.Action({ action: "x-action", cause: "boom" });
 const arbiterFailed = (): Error => Object.create(StepError.Arbiter.prototype) as Error;
@@ -34,6 +37,34 @@ function siteOf(options: { aborted?: boolean; skip?: readonly string[]; isQuorum
     isQuorum: options.isQuorum ?? false,
   } as never;
 }
+
+describe("#1341c: a pause or a stop that refused a branch's step", () => {
+  const liveOf = (aborted: boolean) =>
+    ({
+      controller: { signal: aborted ? AbortSignal.abort() : new AbortController().signal },
+    }) as never;
+  const thrownBy = (aborted: boolean, error: unknown): unknown => {
+    try {
+      passThroughRefused(liveOf(aborted), error);
+    } catch (thrown) {
+      return thrown;
+    }
+    return "nothing";
+  };
+
+  it("drains the pass, unless its launch was aborted first", () => {
+    for (const refused of [new ExecutionPausedError(), new ExecutionStoppedError()]) {
+      expect(undrained(thrownBy(false, refused))).toBe(refused);
+      expect(thrownBy(false, refused)).not.toBe(refused);
+      expect(thrownBy(true, refused)).toBe("nothing");
+    }
+  });
+
+  it("a cancel and a failure are not refusals", () => {
+    expect(thrownBy(false, new ExecutionCancelledError())).toBe("nothing");
+    expect(thrownBy(false, stepFailed())).toBe("nothing");
+  });
+});
 
 describe("#1366: the status of a branch that threw", () => {
   it("a pause that expired is the branch's own outcome, though its launch was aborted by then", () => {

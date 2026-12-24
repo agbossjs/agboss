@@ -1,6 +1,7 @@
 import type { Class } from "../../components/injection.js";
 import { nameOf } from "../../components/name-of.js";
 import type { RagSearchResultDto } from "../../rag/dto.js";
+import type { RagSearchIdentity } from "../../rag/search-identity.js";
 import type { RagSource } from "../../rag/rag-source.js";
 
 /**
@@ -43,6 +44,12 @@ export interface RagCallRecord {
   readonly retrievalMode?: "lexical" | "dense" | "hybrid";
   /** The fusion of a hybrid retrieval (#1551). */
   readonly fusion?: "rrf" | "weighted";
+  /**
+   * What it asked besides the query: `topK`, scope and filter, masked in a kept record as the query is. Absent in a
+   * record of 0.1.3, and for a filter with no comparable form: a replay (`agboss eval shadow-replay`) answers from no
+   * such record.
+   */
+  readonly search?: RagSearchIdentity;
 }
 
 /** A search as a tool call's end keeps it: the turn is the loop's to give, when the move is collected. */
@@ -56,6 +63,8 @@ export interface RagSearchReport {
   /** How the knowledge base retrieved (#1551), when its `@Rag` declares a retrieval. */
   readonly retrievalMode?: "lexical" | "dense" | "hybrid";
   readonly fusion?: "rrf" | "weighted";
+  /** What it asked besides the query. */
+  readonly search?: RagSearchIdentity;
 }
 
 /** An execution's own retrievals and its children's, nested (a result, a record, a child's record). */

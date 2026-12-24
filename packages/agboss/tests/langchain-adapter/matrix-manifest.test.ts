@@ -275,16 +275,18 @@ describe("#1553 AC3: the weekly ceiling bump", () => {
   };
 
   it("takes the newest stable release in each major old enough to install (#523), never a newer major", () => {
+    // versions of its own, never the matrix's: the bump moves those and then runs this test on them
     const ceiling = {
-      ...matrix.ceiling,
       "@langchain/core": "1.5.4",
       "@langchain/langgraph": "1.8.0",
+      "@langchain/langgraph-checkpoint": "1.2.3",
+      "@langchain/openai": "1.8.8",
     };
 
     expect(nextCeiling(ceiling, times, before)).toEqual({
       "@langchain/core": "1.6.0",
       "@langchain/langgraph": "1.8.0",
-      "@langchain/langgraph-checkpoint": matrix.ceiling["@langchain/langgraph-checkpoint"],
+      "@langchain/langgraph-checkpoint": "1.2.3",
       "@langchain/openai": "1.8.9",
     });
   });

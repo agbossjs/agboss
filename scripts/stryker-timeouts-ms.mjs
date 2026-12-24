@@ -37,6 +37,7 @@ export const TIMEOUTS_MS = {
   // 240 s: a mutant of the page cursor makes every paging test loop until vitest ends it (20 s each, 8 covering tests, #1366)
   pauses: 240_000,
   "pauses-sqlite": 120_000,
+  "queue-fairness": 120_000,
   "pause-notices": 180_000,
   "pause-poll": 120_000,
   "rate-limits": 120_000,
@@ -91,6 +92,7 @@ export const TIMEOUTS_MS = {
   "budget-loop": 120_000,
   "budget-flow": 120_000,
   "budget-reply": 120_000,
+  "channel-answers": 120_000,
   "assembly-rules": 120_000,
   "assembly-flow": 120_000,
   "assembly-infra": 120_000,

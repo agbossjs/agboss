@@ -99,6 +99,12 @@ interface ChildRun {
   readonly remote?: RemoteChildSite | undefined;
 }
 
+/** The end of a child's run: in this process, or on any instance and awaited here. */
+const endOfRun = (child: ChildGraph, parent: ChildParent, run: ChildRun) =>
+  run.remote === undefined
+    ? childEndOf(child, { ...run, pauses: parent.deps.pause?.pauses })
+    : remoteChildEndOf(child.graph, run.config, run.remote, parent.undo.budgets);
+
 /** One child execution, to its end: its value, or its failure thrown as the parent sees it. */
 async function runChild(
   child: ChildGraph,
@@ -110,10 +116,7 @@ async function runChild(
     const interrupted = { error: run.interrupted, last: undefined, announces: true };
     return failedChild(parent, ended, interrupted, run.config);
   }
-  const end =
-    run.remote === undefined
-      ? await childEndOf(child, run)
-      : await remoteChildEndOf(child.graph, run.config, run.remote, parent.undo.budgets);
+  const end = await endOfRun(child, parent, run);
   if (end.failed) {
     // #596: with tree keys the claim decides who announces it; without, the pass that saw it first
     const announces = end.announces || parent.deps.compensation?.trees !== undefined;

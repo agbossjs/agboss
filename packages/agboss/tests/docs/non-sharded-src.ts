@@ -1085,11 +1085,13 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/infrastructure/stored-calls.ts",
       "src/infrastructure/stored-ended.ts",
+      "src/infrastructure/stored-rag-call.ts",
       "src/infrastructure/stored-record-parts.ts",
     ],
   ),
   ...reviewed("the input of a run: types", ["src/input.ts"]),
   ...reviewed("an internal entry: exports", [
+    "src/channel-transport.ts",
     "src/internal-a2a.ts",
     "src/internal-cancel.ts",
     "src/internal-routers.ts",
