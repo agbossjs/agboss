@@ -119,6 +119,9 @@ export class OpsPagerChannel {
 - Logs: `hold.auto-lifted`, `hold.escalation-due`, `hold.notice-failed`, `hold.ttl-undo-blocked`, `hold.ttl-failed`,
   `hold.policy-failed`.
 
+The spend of a step a hold cut off is in the ledger and in the budget at once, and in the execution's record (`spend`)
+only when the step ends after the lift.
+
 An instance that registered no build (an operator's read of the store) acts on nothing. The look reads 50 held trees per
 tick of the pause timers (every 5 s) and carries its cursor across ticks.
 
