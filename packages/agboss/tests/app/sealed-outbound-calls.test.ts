@@ -2,7 +2,8 @@
  * #1763: an outbound call's request and result sealed at rest — what the store holds, which key opens it, what a seal
  * is bound to, what is refused, and that everything else is the store's own.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import {
   CheckpointUnsealError,
@@ -111,24 +112,57 @@ describe("#1763: what the store holds and what a read gives", () => {
     expect(it.rows()[0]).not.toHaveProperty("result");
   });
 
-  it("a call recorded in plain JSON before calls were sealed is read as it is, and completed sealed", async () => {
+  it.each([
+    ["JSON", REQUEST],
+    ["no JSON", "refused"],
+    ["a number", "7"],
+    ["null", "null"],
+    ["a text marked as written with no key", JSON.stringify({ "$agboss-sealed": 0, plain: "7" })],
+  ])("a call that was never sealed is refused under a key: %s", async (_, request) => {
     const it = world();
     const key = keyOf(await leaseOf(it));
-    await it.store.saveIfAbsent(key, intentOf(key, { request: REQUEST }));
-    const calls = it.sealing();
+    await it.store.saveIfAbsent(key, intentOf(key, { request }));
 
-    expect((await calls.findByKey(key))?.request).toBe(REQUEST);
-    expect(await calls.markCompleted(key, "owner-1", RESULT, null)).toBe(true);
-    expect(it.rows()[0]?.result).not.toContain(PIN);
-    expect(await calls.findByKey(key)).toMatchObject({ request: REQUEST, result: RESULT });
+    const error = await refusalOf(it.sealing().findByKey(key));
+    expect(error.reason).toBe(UnsealReason.Plain);
+    expect(holdReasonOf(error)).toBe(HoldReason.CheckpointUnreadable);
+    expect((await treeOf(it.sealing()))[0]).toMatchObject({ unreadable: true });
   });
 
-  it.each(["", "null", "[1]", '"text"', "7"])("a plain text %j is no envelope", async (text) => {
-    const it = world();
-    const key = keyOf(await leaseOf(it));
-    await it.store.saveIfAbsent(key, intentOf(key, { request: text }));
+  it.each([CURRENT, undefined])("a seal that was cut anywhere is refused (%j)", async (keys) => {
+    const { store, key, rows, tampered } = await completed();
+    const whole = rows()[0]?.result ?? "";
+    for (const length of [keys === undefined ? 18 : 2, 19, 30, whole.length - 1]) {
+      const request = keys === undefined ? REQUEST : (rows()[0]?.request ?? "");
+      tampered(() => ({ request, result: whole.slice(0, length) }));
+      const error = await refusalOf(new SealingOutboundCallsRepository(store, keys).findByKey(key));
+      expect(error.cause).toMatchObject({ fields: "result" });
+      if (keys === undefined) expect(error.reason).toBe(UnsealReason.Malformed);
+    }
+  });
 
-    expect((await it.sealing().findByKey(key))?.request).toBe(text);
+  it("a row its store cannot read is refused the same way on every call, its cause kept; another error is as it is", async () => {
+    const { store, key } = await completed();
+    const calls = new SealingOutboundCallsRepository(store, CURRENT);
+    const intent = intentOf(key, { request: REQUEST });
+    const claim = { attempt: 2, attemptOwner: "owner-2" };
+    const expected = { status: OutboundCallStatus.Failed, attempt: 1, attemptOwner: "owner-1" };
+    const every = (): readonly Promise<unknown>[] => [
+      calls.findByKey(key),
+      calls.saveIfAbsent(key, intent),
+      calls.markPending(key, expected, claim),
+      calls.markCompleted(key, "owner-1", RESULT, null),
+      calls.markFailed(key, "owner-1", FAILURE, null),
+    ];
+    const unreadable = new StoreError.UnreadableRecord({ record: "outbound call record" });
+    const down = new Error("the store is down");
+    for (const thrown of [unreadable, down]) {
+      for (const method of ["findByKey", "saveIfAbsent", "markPending"] as const)
+        vi.spyOn(store, method).mockRejectedValue(thrown);
+      for (const call of every())
+        if (thrown === down) await expect(call).rejects.toBe(down);
+        else expect(await refusalOf(call)).toMatchObject({ reason: "malformed", cause: thrown });
+    }
   });
 });
 
@@ -162,7 +196,7 @@ describe("#1763: the text of a failed call's error", () => {
     expect((await calls.findByKey(key))?.failure).toEqual({ ...FAILURE, message: "" });
   });
 
-  it("one recorded in clear is read as it is; no key any more writes it in clear", async () => {
+  it("one recorded with no key is in clear, and refused once there is a key", async () => {
     const it = world();
     const key = keyOf(await leaseOf(it));
     const plain = new SealingOutboundCallsRepository(it.store, undefined);
@@ -170,7 +204,8 @@ describe("#1763: the text of a failed call's error", () => {
     expect(await plain.markFailed(key, "owner-1", FAILURE, null)).toBe(true);
 
     expect(it.rows()[0]?.failure).toEqual(FAILURE);
-    expect((await it.sealing().findByKey(key))?.failure).toEqual(FAILURE);
+    expect((await plain.findByKey(key))?.failure).toEqual(FAILURE);
+    expect((await refusalOf(it.sealing().findByKey(key))).reason).toBe(UnsealReason.Plain);
   });
 
   it("a failure of no recorded call, or of an attempt another owner has, changes nothing", async () => {
@@ -251,8 +286,28 @@ describe("#1763: the keys", () => {
     await plain.saveIfAbsent(key, intentOf(key, { request }));
     await plain.markCompleted(key, "owner-1", result, null);
 
-    for (const calls of [plain, it.sealing()])
-      expect(await calls.findByKey(key)).toMatchObject({ request, result });
+    expect(await plain.findByKey(key)).toMatchObject({ request, result });
+  });
+
+  it.each(["", "null", "[1]", '"text"', "7", '{"$agboss-sealed":cut', "$agboss-sealed"])(
+    "with no key, any text is read back as it was written: %j",
+    async (message) => {
+      const it = world();
+      const key = keyOf(await leaseOf(it));
+      const plain = new SealingOutboundCallsRepository(it.store, undefined);
+      await plain.saveIfAbsent(key, intentOf(key, { request: REQUEST }));
+      await plain.markFailed(key, "owner-1", { ...FAILURE, message }, null);
+
+      expect((await plain.findByKey(key))?.failure?.message).toBe(message);
+    },
+  );
+
+  it("with no key, a mark of no known kind is refused", async () => {
+    const { store, key, tampered } = await completed();
+    tampered(() => ({ request: JSON.stringify({ "$agboss-sealed": 0, plain: 7 }) }));
+
+    const plain = new SealingOutboundCallsRepository(store, undefined);
+    expect((await refusalOf(plain.findByKey(key))).reason).toBe(UnsealReason.Malformed);
   });
 
   it("no key any more: a sealed call is refused, a plain one written and read as it is", async () => {

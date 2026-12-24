@@ -190,7 +190,29 @@ describe("#1366: the orphan look's end of a tree", () => {
     const { parts } = partsOf(undefined);
 
     expect(orphanEndsOf(parts, {} as never).wakeAnswered).toBe(mocks.wakeAnswered);
-    expect(orphanEndsOf(parts, {} as never).wakeParked).toBe(mocks.wakeParked);
+  });
+
+  it("the look at a parked root: the parked-wake of the same parts, unless a stop was asked while it was held", async () => {
+    const resting = record({ status: ExecutionRecordStatus.Paused });
+    const lookWith = (stop: unknown) => {
+      const { parts } = partsOf(undefined);
+      const findByIdInTree = vi.fn(() => Promise.resolve(stop));
+      Object.assign(parts, { trees: { findByIdInTree } });
+      return { findByIdInTree, look: orphanEndsOf(parts, {} as never).wakeParked };
+    };
+    mocks.wakeParked.mockResolvedValue(true);
+
+    const none = lookWith(undefined);
+    expect(await none.look(resting)).toBe(true);
+    const root = { tenantId: "acme", rootExecutionId: "root-1" };
+    expect(none.findByIdInTree).toHaveBeenCalledWith(root, "@agboss/held-stop");
+    expect(mocks.wakeParked).toHaveBeenCalledWith(resting);
+    expect(mocks.endRestingCancelled).not.toHaveBeenCalled();
+
+    mocks.wakeParked.mockClear();
+    expect(await lookWith({ kind: "stop" }).look(resting)).toBe(true);
+    expect(mocks.endRestingCancelled).toHaveBeenCalledOnce();
+    expect(mocks.wakeParked).not.toHaveBeenCalled();
   });
 });
 

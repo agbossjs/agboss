@@ -2,15 +2,14 @@ import type { EndedChildRecord } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";
 import { carriedRecordsOf, type CarriedRecords } from "./carried-records.js";
 import { currentTenantId } from "../../pii/observed-value.js";
-import {
-  maskedSensitiveValue,
-  storedFieldMask,
-  summaryScopeOf,
-} from "../../pii/final-output-mask.js";
+import { storedFieldMask, summaryScopeOf } from "../../pii/final-output-mask.js";
 import type { EndedChild } from "./child-exit.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
 import { maskedA2ACallOf } from "../../pii/a2a-call-mask.js";
+import { maskedSensitiveValue } from "../../pii/sensitive-parts.js";
+import { hiddenOr, NOT_HIDDEN } from "../../pii/hidden-on-failure.js";
 import { recordDtosOf } from "../../pii/record-dtos.js";
+import { ownValuesHidden, shownEntriesOf, type HideOwn } from "../../pii/known-records.js";
 import type { RecordNamesDeps } from "../../pii/sensitive-names.js";
 
 /**
@@ -76,17 +75,23 @@ type Own = Partial<ReturnType<typeof ownRecordsOf>>;
  * and outdated values' values and each action's `input` and `output` with the `sensitive` fields of `graph`'s DTOs and of
  * its A2A peers' contract DTOs (`recordDtosOf`, review-014 B2) through the stored field mask of `pii`; each A2A call by
  * the fields' names alone (`maskedA2ACallOf`, #1763). The scope's and the actions' values were checked against their DTOs,
- * which keeps no undeclared field at any depth. Without a PII runtime every such field is its placeholder.
+ * which keeps no undeclared field at any depth. Without a PII runtime every such field is its placeholder. Then `hideOwn`: a
+ * value the execution holds in such a field is hidden wherever another text of its records quotes it.
  */
 export function maskedOwnRecords<T extends Own>(
   deps: RecordNamesDeps & { readonly pii?: PiiRuntime | undefined },
   own: T,
   tenantId: string,
+  hideOwn: HideOwn = ownValuesHidden(deps, own),
 ): T {
   const mask = storedFieldMask(deps.pii);
   const summaryScope = summaryScopeOf(deps, tenantId);
   const dtos = recordDtosOf(deps.graph);
-  const hide = (value: unknown): unknown => maskedSensitiveValue(dtos, value, mask, summaryScope);
+  const hide = (value: unknown): unknown =>
+    hiddenOr(
+      () => maskedSensitiveValue(dtos, value, mask, summaryScope),
+      () => NOT_HIDDEN,
+    );
   const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),
@@ -98,31 +103,39 @@ export function maskedOwnRecords<T extends Own>(
     input: hide(call.input),
     ...("output" in call ? { output: hide(call.output) } : {}),
   });
+  const { scope, outdatedValues, actionCalls, a2aCalls, toolCalls, retrievals, steps } = own;
+  const shown = <V extends object>(entries: readonly V[]): V[] => shownEntriesOf(entries, hideOwn);
   return {
     ...own,
-    ...(own.scope === undefined ? {} : { scope: own.scope.map(valueOf) }),
-    ...(own.outdatedValues === undefined
-      ? {}
-      : { outdatedValues: own.outdatedValues.map(valueOf) }),
-    ...(own.actionCalls === undefined ? {} : { actionCalls: own.actionCalls.map(fieldsOf) }),
-    ...(own.a2aCalls === undefined
-      ? {}
-      : { a2aCalls: own.a2aCalls.map(maskedA2ACallOf(deps, tenantId)) }),
+    ...(scope && { scope: shown(scope.map(valueOf)) }),
+    ...(outdatedValues && { outdatedValues: shown(outdatedValues.map(valueOf)) }),
+    ...(actionCalls && { actionCalls: shown(actionCalls.map(fieldsOf)) }),
+    ...(a2aCalls && { a2aCalls: shown(a2aCalls.map(maskedA2ACallOf(deps, tenantId))) }),
+    ...(toolCalls && { toolCalls: shown(toolCalls) }),
+    ...(retrievals && { retrievals: shown(retrievals) }),
+    ...(steps && { steps: shown(steps) }),
   };
 }
+
+/** What masks a child's own data. */
+const ownDepsOf = ({ records, stored }: Pick<EndedChild, "stored" | "records">) => ({
+  graph: records.graph,
+  pii: stored?.pii,
+  contexts: stored?.contexts,
+});
+
+/** What hides the values a child holds — its input and its contexts among them — in its records and in its failure's text. */
+export const childValuesHidden = (
+  child: Pick<EndedChild, "stored" | "records">,
+  state: ExecutionStateType | undefined,
+  own: ReturnType<typeof ownRecordsOf>,
+): HideOwn => ownValuesHidden(ownDepsOf(child), [own, state?.startInput, state?.contexts]);
 
 /** What a child's own data outlives it as (#1586). */
 export const maskedOwnOf = (
   child: Pick<EndedChild, "stored" | "records">,
   own: ReturnType<typeof ownRecordsOf>,
+  hideOwn: HideOwn = childValuesHidden(child, undefined, own),
 ): ReturnType<typeof ownRecordsOf> =>
-  maskedOwnRecords(
-    {
-      graph: child.records.graph,
-      pii: child.stored?.pii,
-      contexts: child.stored?.contexts,
-    },
-    own,
-    // a child belongs to its root's tenant: the step that records it runs in it
-    currentTenantId(),
-  );
+  // a child belongs to its root's tenant: the step that records it runs in it
+  maskedOwnRecords(ownDepsOf(child), own, currentTenantId(), hideOwn);

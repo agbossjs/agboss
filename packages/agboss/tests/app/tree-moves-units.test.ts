@@ -73,7 +73,7 @@ vi.mock("../../src/app/current-output.js", async (actual) => ({
   currentOutputOf: mocks.currentOutputOf,
 }));
 vi.mock("../../src/app/result.js", () => ({
-  withPauseAnswers: (result: unknown) => Promise.resolve(result),
+  answeredResultOf: (result: unknown) => Promise.resolve(result),
 }));
 vi.mock("../../src/app/execution-history.js", () => ({
   keepExecutionRecord: () => Promise.resolve(),

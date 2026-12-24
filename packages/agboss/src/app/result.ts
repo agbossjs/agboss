@@ -6,6 +6,7 @@ import type { AgentExecutionDeps } from "../run/types.js";
 import type { AgentExecutionOutput } from "../run/types.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { AGBossError } from "../core/errors.js";
+import { errorRecordOf } from "../core/error-record.js";
 import type { ComponentRecord } from "../flow/runtime/records.js";
 import { NO_OBSERVABILITY_MASK } from "../pii/observability-mask.js";
 import { maskedEntries, maskedTreeRecordOf, treeMasksFor, type TreeDeps } from "./record-masks.js";
@@ -116,6 +117,51 @@ export async function maskedRecordOf(
     ...result,
     record: await maskedTreeRecordOf({ ...record, ...own }, masks, result.executionId, "value"),
   };
+}
+
+/** Tells that a finished pass is reported without a part of its record. */
+const partMissing = (
+  deps: ReportingDeps,
+  result: ExecutionOutput,
+  what: string,
+  error: unknown,
+) => {
+  const { executionId, tenantId } = result;
+  const text = `execution ${executionId} is reported without ${what}: ${errorRecordOf(error).code}`;
+  deps.log?.warn("execution.record-incomplete", text, { executionId, tenantId });
+};
+
+/** The deps of a workflow whose execution is reported, and the log that says what the report lacks. */
+type ReportingDeps = TreeDeps & Pick<AgentExecutionDeps<string>, "pause" | "log">;
+
+/**
+ * The result of a pass that ran, for its caller: its record masked — or left out, when it cannot be: what the pass did is
+ * done, and a rejected call would be made again (#1763).
+ */
+export async function reportedResultOf(
+  result: ExecutionOutput,
+  deps: ReportingDeps,
+): Promise<ExecutionOutput> {
+  try {
+    return await maskedRecordOf(result, deps);
+  } catch (error) {
+    partMissing(deps, result, "its record, which could not be masked", error);
+    const { record, ...rest } = result;
+    return record === undefined ? result : rest;
+  }
+}
+
+/** The result of a tree that rests or ended with who answered its pauses — or without them, when they cannot be read. */
+export async function answeredResultOf(
+  result: ExecutionOutput,
+  deps: ReportingDeps,
+): Promise<ExecutionOutput> {
+  try {
+    return await withPauseAnswers(result, deps);
+  } catch (error) {
+    partMissing(deps, result, "the answers of its pauses", error);
+    return result;
+  }
 }
 
 /**

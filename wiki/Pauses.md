@@ -1735,6 +1735,9 @@ cleared.
   checkpoint cannot be unsealed, or an undo step does not fit the running build) fails closed with
   `ExecutionError.HoldUndoBlocked` — its hold and checkpoint untouched, `forgetTree` never called. When a key is lost for good,
   `app.stop` overrides the hold, undoes nothing and keeps a header-only `Stopped` record flagged `checkpointUnreadable`.
+  An undo that meets a stored outbound call nothing can read holds its tree the same way, and `app.stop` ends that tree
+  also after a cancel, its record naming what is left undone
+  ([Rollback](Rollback#an-execution-that-ends-without-a-finish)).
 
 ## Steering an execution: `app.steer` (#1529)
 

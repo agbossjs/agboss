@@ -7,6 +7,7 @@ import type { CancelParts, SweptRoot } from "./cancel-requests.js";
 import { recordEndedOf } from "./recovery-pass.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { endedWithoutPass } from "./ended-tree.js";
+import { endedOrHeld } from "./held-undo.js";
 import type { ExecutionOutput } from "./types.js";
 import { treeOf } from "./tree-ends.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
@@ -70,6 +71,6 @@ export async function endUnwindingIfFree(
     isOver: recordEndedOf(parts.deps.turns, state.turnId),
   };
   const lease = await parts.leases.tryHold(treeOf(state), take);
-  if (lease !== undefined) await endedUnwindingAtTake(parts, state, lease);
+  if (lease !== undefined) await endedOrHeld(endedUnwindingAtTake(parts, state, lease));
   return true;
 }

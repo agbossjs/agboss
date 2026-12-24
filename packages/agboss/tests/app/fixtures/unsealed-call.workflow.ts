@@ -23,6 +23,7 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { days, hours, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, skip, toAction, toFinish } from "../../helpers/flow.js";
+import { RecordingLogger } from "../../helpers/log.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 
 export const paid: string[] = [];
@@ -379,6 +380,7 @@ class SkippedWorkflow {}
     BranchWorkflow,
     SkippedWorkflow,
   ],
+  providers: [RecordingLogger],
   budgets: TEST_BUDGETS,
   retention: { executionRecords: hours(24) },
 })

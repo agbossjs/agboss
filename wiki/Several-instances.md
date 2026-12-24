@@ -737,18 +737,24 @@ same on every attempt, replay and holder.
   opens them for a replay and a `reconcile`; a kept record, `app.outboundCallsOf` and `app.pendingOutboundCallsOf` show
   as a placeholder every field named like a `sensitive` one of the workflow's DTOs, its tools', its contexts' or its peers' —
   by name, at any depth, also in a request that is no DTO's value and in a text that is JSON — then mask by the workflow's
-  policies. A text that is not JSON as a whole and has such a name anywhere in it is hidden whole
+  policies. A text that is not JSON as a whole and names such a field is hidden whole
   (`<hidden: it may hold a sensitive field>`), as is one longer than 1 MiB, one of more than eight JSON texts one inside the
-  other, and one that is no JSON and writes letters as escapes (`\u0063`, `\x63`) or escapes an escape: a `sensitive` field named `id`, `name` or `text` hides many ordinary texts, so
-  give such a field a telling name (`cardNumber`). Prose that quotes a value **without** its field's name is not found by
-  name: that is the work of the PII policies, so declare one for the kinds you expect. The text of a
+  other, one more than 200 objects and lists deep, and one that is no JSON and writes letters as escapes (`\u0063`, `\x63`) or escapes an escape.
+  A name is found as whole words in every spelling (`cardNumber`, `card_number`, `CARD-NUMBER`, "card number"), as a key and in a sentence, with or
+  without a sign before the value, never inside another word; a name of several words or of six letters and more also with an ending when `:` or
+  `=` follows (`cardNumbers=`). A `sensitive` field named `id`, `name` or `text` still hides ordinary sentences with that word, so
+  give such a field a telling name (`cardNumber`). A value that the execution itself holds in such a field is hidden in every other text of
+  its record too, where nothing names it — `refused 4111…` reads `refused <card-number>` — from three characters on, up to seven as a whole
+  word only. A value the execution does not hold under such a name, and a text encoded twice (percent signs, octal, quoted-printable), are
+  the work of the PII policies: declare one for the kinds you expect. The text of a
   failed call's error may quote the request: when that holds such a field, or the A2A agent's contract declares one, it is
-  shown as `<hidden: it may quote a sensitive field>`, its `name` and `code` as they are. A call recorded in
-  plain JSON by an earlier version is read as it is. A sealed call that neither `piiSecret` nor `previousPiiSecret` opens is
-  never sent again or replayed: its execution is **held** (`isHeld`, `holdReason: "checkpoint-unreadable"`,
+  shown as `<hidden: it may quote a sensitive field>`, its `name` and `code` as they are. A stored call that
+  cannot be read is never sent again or replayed — one that neither `piiSecret` nor `previousPiiSecret` opens, one that is not
+  sealed although there is a `piiSecret`, one whose row or result is damaged: its execution is **held** (`isHeld`, `holdReason: "checkpoint-unreadable"`,
   [ADR-0040](ADR-0040-A-tree-that-cannot-be-continued-is-held-not-failed)). `CheckpointUnsealError` is no failure to handle:
   no `.onError`, tool answer, undo, join or parent takes it, and a component that catches it can make no other
-  `Idempotency` call and ends held all the same. Restore the key, then `app.liftHold`: the stored answer is replayed. An
+  `Idempotency` call and ends held all the same. Restore the key or the row, then `app.liftHold`: the stored answer is replayed; or end it with `app.stop`. Calls made before the
+  application had a `piiSecret` are in clear and hold an execution that meets them: let them pass their `ttl`, or remove their rows, before you add the secret. An
   operator's reads show such a call with `unreadable: true`, its texts replaced, the other calls as they are.
 - **Limits:** the call's `maxPayloadSize` (default `kilobytes(64)`), `timeout` (required, at most 24 hours: one attempt, from its start) and `ttl` (required) — a stored request or
   result above `maxPayloadSize` is `OutboundCallError.PayloadTooLarge`

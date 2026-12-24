@@ -1,4 +1,4 @@
-import { CheckpointUnsealError } from "../core/unseal-error.js";
+import { CheckpointUnsealError, UnsealReason } from "../core/unseal-error.js";
 import { HeldStepError } from "../flow/runtime/hold-errors.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
 import { errorOfClass } from "./handed-over-error.js";
@@ -7,17 +7,50 @@ import { errorOfClass } from "./handed-over-error.js";
 export const unsealErrorOf = (error: unknown): CheckpointUnsealError | undefined =>
   errorOfClass(error, CheckpointUnsealError);
 
+/** A stored outbound call that cannot be read (#1763): its row, or the result in it, is damaged; `cause` says where. */
+export const damagedCall = (cause: Error): CheckpointUnsealError =>
+  new CheckpointUnsealError({
+    reason: UnsealReason.Malformed,
+    subject: "an outbound call",
+    cause,
+  });
+
+/** An error that is a hold, and why the tree is held by it. */
+interface HoldFound {
+  readonly error: Error;
+  readonly reason: HoldReason;
+}
+
+/**
+ * Every kind of error that is a hold: how it is found behind another, and its reason. **The one place that says so** — an
+ * error added here is taken for a failure nowhere: not by `.onError`, a retry, a fallback, a tool's answer, an undo, a
+ * join, a parent, nor a component that swallows it; its execution is held, listed, and lifted or stopped.
+ */
+const HOLD_KINDS: readonly ((error: unknown) => HoldFound | undefined)[] = [
+  (error) => {
+    const found = errorOfClass(error, HeldStepError);
+    return found && { error: found, reason: found.reason };
+  },
+  (error) => {
+    const found = unsealErrorOf(error);
+    return found && { error: found, reason: HoldReason.CheckpointUnreadable };
+  },
+];
+
+const holdFoundOf = (error: unknown): HoldFound | undefined => {
+  for (const kind of HOLD_KINDS) {
+    const found = kind(error);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+};
+
 /**
  * What calls for the framework's hold behind `error` (#1458, #1763): a step that must not run, or a sealed value no key
  * opens — a checkpoint's, or an outbound call's. It is no failure of the step, the tool, the undo, the child or the
  * branch that met it: whoever catches it throws it on, so the pass ends held and nothing takes its place.
  */
-export const holdErrorOf = (error: unknown): HeldStepError | CheckpointUnsealError | undefined =>
-  errorOfClass(error, HeldStepError) ?? unsealErrorOf(error);
+export const holdErrorOf = (error: unknown): Error | undefined => holdFoundOf(error)?.error;
 
 /** The hold `cause` calls for: `undefined` when it is no reason to hold. */
-export function holdReasonOf(cause: unknown): HoldReason | undefined {
-  const found = holdErrorOf(cause);
-  if (found === undefined) return undefined;
-  return found instanceof HeldStepError ? found.reason : HoldReason.CheckpointUnreadable;
-}
+export const holdReasonOf = (cause: unknown): HoldReason | undefined => holdFoundOf(cause)?.reason;
