@@ -122,7 +122,11 @@ unknown one on the operator's list (`app.pendingOutboundCallsOf`) and asks its `
 anything is sent again:
 
 ```ts
-isDefiniteFailure: (error) => error instanceof McpError.Unavailable && error.isNotExecuted === true,
+import { McpError } from "@agboss/core/mcp";
+
+// an option of `sendOnce`: only what certainly never ran is a definite failure
+export const isDefiniteFailure = (error: unknown): boolean =>
+  error instanceof McpError.Unavailable && error.isNotExecuted === true;
 ```
 
 ## 4. Calls between AGBoss applications — `_meta` (#398)
