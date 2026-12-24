@@ -5,6 +5,7 @@ import { PauseClosedReason } from "../../infrastructure/pause-record.js";
 import { FakeTransportApp } from "./channel-transport-app.js";
 import {
   answerBy,
+  expectPassingTold,
   type ChannelTransportCase,
   type TransportCase,
 } from "./channel-transport-case.js";
@@ -60,18 +61,30 @@ async function toldOf(one: TransportCase, refusal: Error): Promise<string> {
   }
 }
 
+/** Nothing the person read of an answer that counts is a text of a refusal. */
+async function expectNoRefusalTold(one: TransportCase): Promise<void> {
+  const refusals: string[] = [];
+  for (const refusal of TOLD_REFUSALS) refusals.push(await toldOf(one, refusal()));
+  for (const text of one.harness.told())
+    expect(refusals, "the answer counts, and the person reads that it was refused").not.toContain(
+      text,
+    );
+}
+
 /** What the store's reply is when the connection broke after its write. */
 const lostReply = STORE_FAILURE[1];
 
 /** An answer the application recorded and then failed: the person must not read that it was refused. */
 const RECORDED_CASES: readonly ChannelTransportCase[] = [
   {
-    name: "an answer that was recorded before the application failed is a 5xx nobody is told of, and its redelivery is acknowledged",
-    run: async ({ harness, app }: TransportCase): Promise<void> => {
+    name: "an answer that was recorded before the application failed is a 5xx, its person reads of no refusal, and its redelivery is acknowledged",
+    run: async (one: TransportCase): Promise<void> => {
+      const { harness, app } = one;
       app.recordThenFailWith(lostReply());
       const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
       expect(await harness.handle(signed)).toBeGreaterThanOrEqual(500);
-      expect(harness.told(), "the answer counts, and the person was told otherwise").toEqual([]);
+      expectPassingTold(one);
+      await expectNoRefusalTold(one);
       expect(isAcknowledged(await harness.handle(await harness.redelivery(signed)))).toBe(true);
       expect(app.recorded).toHaveLength(1);
     },
@@ -87,12 +100,8 @@ const RECORDED_CASES: readonly ChannelTransportCase[] = [
       await pastTheRetries(one);
       expect(isAcknowledged(await harness.handle(await harness.redelivery(signed)))).toBe(true);
       expect(app.recorded).toHaveLength(1);
-      expect(harness.told()).toHaveLength(1);
-      const refusals: string[] = [];
-      for (const refusal of TOLD_REFUSALS) refusals.push(await toldOf(one, refusal()));
-      expect(refusals, "the answer counts, and the person reads that it was refused").not.toContain(
-        harness.told()[0],
-      );
+      expect(harness.told()).toHaveLength(one.target.neverRedelivers === true ? 2 : 1);
+      await expectNoRefusalTold(one);
     },
   },
 ];

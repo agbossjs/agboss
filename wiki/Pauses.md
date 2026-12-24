@@ -1693,7 +1693,7 @@ export class GithubCiChannel {
 `agbossjs/slack`; no vendor SDK) are channel transports: a `@Channel` for your target, a signed webhook listener
 (`githubWebhookListener`, `telegramWebhookListener`, `slackWebhookListener`, beside `mcpHttpListener`) and a mode with no
 inbound port (`startTelegramPolling(app, options)`, `startSlackSocketMode(app, options)`, or the channel's own `poll`). Each
-proves itself with `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` from
+proves itself with `channelTransportContract({ name, replayWindow?, neverRedelivers?, secretHeader?, harness })` from
 `@agboss/core/testing/contracts`: over its own fake of the vendor and a fake tenanted application the contract gives it
 (`ChannelTransportApp` — what a listener takes; an application of `createApp` is one: it has `enqueueResume` and no `resume`), a tampered request is `401`, one older
 than `replayWindow` on the application's clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id),
@@ -1748,10 +1748,13 @@ stores.
   never be answered costs a few failed deliveries and not the webhook. Vendors differ: Slack's Events API delivers again at once,
   after 1 minute and after 5, and may switch off the subscription of an app that gets 1,000 events an hour or more when over 95 % of
   its deliveries within 60 minutes fail; Telegram repeats an update and gives up after a number of attempts it does not name; GitHub never delivers again by
-  itself. Give a shorter `retryFor` where a delivery that waits holds up the others. It is more than zero, else
-  `channelRefusalOf` throws `ConfigError.Option` (`[channel.retry-for-not-positive]`): the first failure is always a `5xx`, because a
-  `2xx` would tell the vendor that an answer nobody recorded was taken. Where nothing is delivered again, answer the `5xx` too, so that
-  the vendor lists the delivery as failed, and tell the person at once that nobody knows whether the answer was saved. In a mode with no inbound port, keep such an answer beside the queue and read on.
+  itself. Give a shorter `retryFor` where a delivery that waits holds up the others: a finite time of more than zero, given to
+  `assertTakesChannelAnswers` too, which refuses any other at the start (`[channel.retry-for-invalid]`). In a mode with no inbound port, keep such an answer beside the queue and read on.
+- **Where the vendor never delivers again, tell the person at once.** GitHub repeats a failed delivery only when somebody asks it to, and
+  Slack never repeats a click. A failure within `retryFor` of the answer is a `5xx` there too, so that the vendor lists it as failed.
+  Nobody tries again, so do not say so: for `undefined` tell the person "We do not know whether your answer was saved. Look at the
+  card before you answer again.", and for `mayPass` "We could not check your answer. Look at the card before you answer again.", each
+  once for an answer. Set `neverRedelivers: true` on the contract's target: it then demands that text, where it otherwise demands that nobody is told of a failure that may pass.
 - **An answer to a pause of a renamed channel is not lost in silence.** `findChannelPauses` by a `pauseId` or an `externalRef` rejects with
   `PauseError.PermissionDenied` when the open pause it names was asked through a channel this build has no longer: give the error to
   `channelRefusalOf` as one of `app.enqueueResume`. The log says `pause.channel-not-found` with the old name and the listener's. A

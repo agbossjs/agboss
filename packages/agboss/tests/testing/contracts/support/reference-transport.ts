@@ -73,6 +73,10 @@ export interface Flaws {
   readonly tellsUnconfirmedAsRefused?: boolean;
   /** A failure that may pass is told at once as an answer nobody could confirm. */
   readonly tellsPassingFailure?: boolean;
+  /** No flaw for a vendor that never delivers again: the person of a failure that may pass is told once, at once. */
+  readonly tellsAtOnce?: boolean;
+  /** The same, in the words of a refusal. */
+  readonly tellsAtOnceAsRefused?: boolean;
   /** A delivery whose answer could not be recorded is remembered as done: its redelivery is dropped. */
   readonly remembersFailedDelivery?: boolean;
   /** A pause no lookup finds is a 404 the vendor delivers again. */
@@ -116,9 +120,11 @@ const sign = (timestamp: string, body: string): string =>
 
 const actorOf = (user: TransportUser) => ({ id: `vendor:${user}` });
 
-/** The two texts of an answer nobody could confirm: it may be recorded, so neither says that it was not taken. */
+/** The texts of an answer nobody could confirm: it may be recorded, so none says that it was not taken. */
 const MAY_STILL_COUNT =
   "We could not check your answer yet. We keep trying for a few minutes and it may still count; you need not answer again.";
+const NOT_KNOWN =
+  "We do not know whether your answer was saved. Look at the card before you answer again.";
 const UNCONFIRMED = "We could not confirm your answer. Look at the card before you answer again.";
 
 /** A refusal in the vendor's words. */
@@ -213,6 +219,14 @@ export function referenceHarness(
     if (refusal.mayPass && !flaws.acknowledgesNotNow) return 503;
     return flaws.failsOnRefusal ? 500 : 200;
   };
+  const toldAtOnce = (answer: Delivered): void => {
+    const key = `${answer.pauseId}:${answer.user}:${String(answer.at)}:at-once`;
+    if (!toldOf.has(key))
+      told.push(
+        flaws.tellsAtOnceAsRefused ? `Not taken: ${ChannelRefusalReason.WrongPerson}.` : NOT_KNOWN,
+      );
+    toldOf.add(key);
+  };
   /** The status an answer ends in: recorded or refused for good is acknowledged, anything else (told or not) is delivered again. */
   const failed = (error: unknown, answer: Delivered): number => {
     const now = clock.now();
@@ -220,6 +234,7 @@ export function referenceHarness(
     const refusal = channelRefusalOf(error, { answeredAt, now });
     if (refusal !== undefined) return refused(refusal, answer);
     if (flaws.tellsPassingFailure) told.push(UNCONFIRMED);
+    if (flaws.tellsAtOnce) toldAtOnce(answer);
     if (flaws.acknowledgesTyped && error instanceof AGBossError) return 200;
     return flaws.swallowsFailure ? 200 : 503;
   };

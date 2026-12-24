@@ -27,7 +27,7 @@ import {
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { hours, seconds } from "../../src/units/index.js";
+import { hours, seconds, type Milliseconds } from "../../src/units/index.js";
 import { until } from "../channels/fixtures/pause-scripts.js";
 import { execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
@@ -348,13 +348,27 @@ describe("an answer nobody could check", () => {
     }
   });
 
-  it("is never let go at its first failure: a retryFor of zero would acknowledge an answer nobody recorded", () => {
+  it.each([0, -1, Number.NaN, Infinity])("is not judged with a retryFor of %s", async (time) => {
+    const retryFor = time as Milliseconds;
     const down = new Error("ECONNRESET");
-    for (const error of [down, new PauseError.UnknownPause({ message: "no" })]) {
-      const atOnce = () => channelRefusalOf(error, { ...ago(0), retryFor: seconds(0) });
-      expect(atOnce).toThrow(ConfigError.Option);
-      expect(atOnce).toThrow("[channel.retry-for-not-positive]");
-      expect(atOnce).toThrow(expect.objectContaining({ cause: error }));
+    const judged = () => channelRefusalOf(down, { ...ago(0), retryFor });
+    expect(judged).toThrow(ConfigError.Option);
+    expect(judged).toThrow("[channel.retry-for-invalid]");
+    expect(judged).toThrow(expect.objectContaining({ cause: down }));
+    // refused for good: its person is told, whatever the listener was given
+    const gone = new PauseError.UnknownPause({ message: "no" });
+    expect(channelRefusalOf(gone, { ...ago(0), retryFor })).toEqual({ reason: "unknown-pause" });
+
+    // and no listener starts with it
+    const app = await createApp(ReviewMemoryApplication, { handleSignals: false });
+    const start = (scope: object) => () => {
+      assertTakesChannelAnswers(app, { isTenantNamed: true, ...scope });
+    };
+    try {
+      expect(start({ retryFor })).toThrow("[channel.retry-for-invalid]");
+      expect(start({ retryFor: seconds(10) })).not.toThrow();
+    } finally {
+      await app.close();
     }
   });
 

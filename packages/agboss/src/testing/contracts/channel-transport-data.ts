@@ -229,6 +229,12 @@ export interface ChannelTransportTarget {
    */
   readonly replayWindow?: Milliseconds;
   /**
+   * The vendor delivers a failed webhook again only when somebody asks it to (GitHub), or never (a Slack click). The webhook still
+   * answers a 5xx, which the vendor lists as failed, and the person is told at once, in one text, that nobody knows whether the
+   * answer was saved: nobody tries again for them. Absent: the vendor repeats it, and a failure that may pass is told to nobody.
+   */
+  readonly neverRedelivers?: true;
+  /**
    * The header that carries the webhook's shared secret (Telegram's `X-Telegram-Bot-Api-Secret-Token`) for a vendor that
    * signs nothing: its `webhookRequest` carries it, a request missing it or with another value is refused with 401 before
    * the body is read. Absent: the request is authenticated by a signature over its body, and a tampered body is refused.

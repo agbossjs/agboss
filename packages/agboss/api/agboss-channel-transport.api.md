@@ -10,6 +10,7 @@ export const ANSWER_RETRY_FOR: Milliseconds;
 // @public
 export function assertTakesChannelAnswers(app: object, scope: {
     readonly isTenantNamed: boolean;
+    readonly retryFor?: Milliseconds;
 }): void;
 
 // @public

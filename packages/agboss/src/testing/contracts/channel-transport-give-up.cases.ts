@@ -25,12 +25,20 @@ const FAILURES = [...NOT_NOW_FAILURES, STORE_FAILURE] as const;
 export const pastTheRetries = ({ clock }: TransportCase): Promise<void> =>
   clock.advance(seconds(ANSWER_RETRY_FOR / 1000 + 1));
 
-/** The person's texts of an answer nobody could confirm: that it may still count, where they were told so, and then that nobody knows. */
-function expectToldOnceEach({ harness }: TransportCase, failure: Error): void {
+/**
+ * The person's texts of an answer nobody could confirm: that of its first failure, where they were told one, and then that nobody
+ * could confirm it. `isReadAgain` as in `expectPassingTold`.
+ */
+function expectToldOnceEach(
+  { harness, target }: TransportCase,
+  failure: Error,
+  isReadAgain = false,
+): void {
   const told = harness.told();
-  expect(told, "the person was told nothing, or at every delivery").toHaveLength(
-    isNotNow(failure) ? 2 : 1,
-  );
+  const isToldAtOnce = isNotNow(failure) || target.neverRedelivers === true;
+  const allowed = isToldAtOnce ? [2] : [1];
+  if (isReadAgain && !isNotNow(failure)) allowed.push(1);
+  expect(allowed, "the person was told nothing, or at every delivery").toContain(told.length);
   expect(new Set(told).size, "one text says both that it may still count and that it may not").toBe(
     told.length,
   );
@@ -75,7 +83,7 @@ const givesUpReading = ([why, failure]: (typeof FAILURES)[number]): ChannelTrans
     await harness.natFreeAgain();
     expect(app.seen, "the answer is tried for ever").toHaveLength(length);
     expect(app.recorded).toStrictEqual([]);
-    expectToldOnceEach(one, failure());
+    expectToldOnceEach(one, failure(), true);
   },
 });
 

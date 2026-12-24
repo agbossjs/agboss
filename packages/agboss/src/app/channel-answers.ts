@@ -68,8 +68,9 @@ export interface ChannelAnswerAge {
   /** The application's now: `app.resolve(Clock).now()`. */
   readonly now: Date;
   /**
-   * How long it may be delivered again; default `ANSWER_RETRY_FOR`. More than zero (`ConfigError.Option`), for a vendor that never
-   * delivers twice too: the first failure is a `5xx`, since a `2xx` would say that an answer nobody recorded was taken.
+   * How long it may be delivered again; default `ANSWER_RETRY_FOR`. A finite time of more than zero, for a vendor that never delivers
+   * twice too: give it to `assertTakesChannelAnswers` as well, which refuses any other at the start. Here one throws
+   * `ConfigError.Option`, unless the answer was refused for good.
    */
   readonly retryFor?: Milliseconds;
 }
@@ -78,12 +79,13 @@ export interface ChannelAnswerAge {
 const isRetried = ({ answeredAt, now, retryFor = ANSWER_RETRY_FOR }: ChannelAnswerAge): boolean =>
   Math.abs(now.getTime() - answeredAt.getTime()) < retryFor;
 
-function assertRetried({ retryFor }: ChannelAnswerAge, cause: unknown): void {
-  if (retryFor === undefined || retryFor > 0) return;
+/** With no time to try again a failure is acknowledged though nobody recorded the answer; with no end to it, the webhook fails for ever. */
+function assertRetryFor(retryFor: Milliseconds | undefined, cause?: unknown): void {
+  if (retryFor === undefined || (Number.isFinite(retryFor) && retryFor > 0)) return;
   throw new ConfigError.Option({
     message:
-      "[channel.retry-for-not-positive] retryFor must be more than zero: an answer that could not be recorded is a 5xx the first time, or it is lost and the vendor told that it was taken; for a vendor that never delivers twice leave retryFor out and tell the person at once",
-    cause,
+      "[channel.retry-for-invalid] retryFor must be a finite time of more than zero: leave it out for ANSWER_RETRY_FOR, for a vendor that never delivers twice too",
+    ...(cause === undefined ? {} : { cause }),
   });
 }
 
@@ -123,9 +125,9 @@ export function channelRefusalOf(
   error: unknown,
   age: ChannelAnswerAge,
 ): ChannelRefusal | undefined {
-  assertRetried(age, error);
   const final = finalRefusalOf(error);
   if (final !== undefined) return final;
+  assertRetryFor(age.retryFor, error);
   if (!isRetried(age)) return refusedAs(ChannelRefusalReason.NotPossibleNow);
   return isNotNow(error)
     ? { reason: ChannelRefusalReason.NotPossibleNow, mayPass: true }
@@ -149,13 +151,15 @@ function finalRefusalOf(error: unknown): ChannelRefusal | undefined {
  *
  * It throws too when the application declares a `tenantContext` and the listener does not say whose pauses it looks up
  * (`scope.isTenantNamed`: it was given a tenant, a way to tell one, or every tenant): `findChannelPauses` would refuse each answer.
+ * And when `scope.retryFor`, the listener's own time for `channelRefusalOf`, is not a finite one of more than zero.
  *
  * **For channel transport packages only.** It reads how the instance is built, not which workers are alive now.
  */
 export function assertTakesChannelAnswers(
   app: object,
-  scope: { readonly isTenantNamed: boolean },
+  scope: { readonly isTenantNamed: boolean; readonly retryFor?: Milliseconds },
 ): void {
+  assertRetryFor(scope.retryFor);
   const { unansweredWhy, hasTenantContext } = channelSeamOf(app);
   if (unansweredWhy !== undefined)
     throw new ConfigError.Option({

@@ -58,6 +58,7 @@ export interface ChannelTransportHarness {
 export interface ChannelTransportTarget {
     harness(context: ChannelTransportContext): ChannelTransportHarness | Promise<ChannelTransportHarness>;
     readonly name: string;
+    readonly neverRedelivers?: true;
     readonly replayWindow?: Milliseconds;
     readonly secretHeader?: string;
 }
