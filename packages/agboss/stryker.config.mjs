@@ -13,6 +13,8 @@ import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
+import * as httpAdapter from "../../scripts/stryker-ranges-http.mjs";
+import * as deploy from "../../scripts/stryker-ranges-deploy.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -171,6 +173,10 @@ export const SHARDS = {
   "storage-compression": compression.storageCompressionShard(),
   // #1617: the schema stamp of a SQLite file with its min reader, and the report of it
   "storage-migrations": migrations.storageMigrationsShard(),
+  // #1617: the cloud HTTP adapter — probes, mounts, the drain, the fetch bridge
+  "http-adapter": httpAdapter.httpAdapterShard(),
+  // #1617: the deployment manifests, written and read back, and the rules of agboss deploy check — the grace, the liveness window, the probes, SQLite, billing, scale to zero, the connection budget
+  "deploy-rules": deploy.deployRulesShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it

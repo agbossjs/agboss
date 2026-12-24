@@ -744,6 +744,9 @@ export function checkBuildAtStart(input: BuildCheckInput): Promise<StartedBuild>
 export function checkCassettes(files: readonly string[], workflows: readonly CassetteHashSource[]): CassetteCheck;
 
 // @public
+export function checkDeployment(units: readonly DeployUnit[], facts: DeployFacts, options?: DeployCheckOptions): DeployProblem[];
+
+// @public
 export function checkedJudgeOf(where: string, cls: Class): JudgeClass;
 
 // @public
@@ -777,6 +780,12 @@ export function classIdOf(cls: abstract new (...args: never[]) => unknown): stri
 export function classifyRegression(facts: RegressionFacts): EvalDriftAssessment;
 
 // @public
+export const CLOUD_RUN_GRACE_SECONDS = 10;
+
+// @public
+export const CLOUD_RUN_MAX_STOP_SECONDS: number;
+
+// @public
 export function cohortsOf(suite: {
     readonly slices?: Readonly<Record<string, string>> | undefined;
     readonly tenant?: unknown;
@@ -806,6 +815,9 @@ export function configJsonSchemaOf(assembled: AssembledApplication): Schema;
 
 // @public
 export const configSnapshot: <TName extends string>(deps: SnapshotDeps<TName>, children?: ChildSnapshotSources | undefined) => unknown;
+
+// @public
+export function connectionProblems(units: readonly DeployUnit[], facts: DeployFacts, options: DeployCheckOptions): DeployProblem[];
 
 // @public
 export function contextsOutsideExecution(workflow: {
@@ -990,6 +1002,12 @@ export const DEFAULT_HOLDOUT_BUDGET = 10;
 export const DEFAULT_HOLDOUT_MAX_GAP = 0.1;
 
 // @public
+export const DEFAULT_POOL_SIZE = 10;
+
+// @public
+export const defaultImageOf: (facts: DeployFacts) => string;
+
+// @public
 export enum DefaultsLevel {
     // (undocumented)
     Application = "application",
@@ -1034,6 +1052,154 @@ export interface DependencyFacts {
         readonly name: string;
         readonly isPinned: boolean;
     }[];
+}
+
+// @public
+export const DEPLOY_PORT = 8080;
+
+// @public
+export interface DeployCheckOptions {
+    readonly maxDbConnections?: number | undefined;
+}
+
+// @public
+export interface DeployFacts {
+    // (undocumented)
+    readonly applicationName: string;
+    // (undocumented)
+    readonly applicationVersion: string;
+    readonly backend: string | undefined;
+    readonly drainTimeoutMs: number;
+    // (undocumented)
+    readonly maxConcurrentSteps: number | undefined;
+    readonly poolSize: number;
+    readonly scaleToZero: boolean;
+    readonly shutdownTimeoutMs: number;
+    readonly sqliteFile: SqliteFile | undefined;
+}
+
+// @public
+export function deployFactsOf(assembled: AssembledApplication, http?: DeployHttpOptions): DeployFacts;
+
+// @public
+export interface DeployHttpOptions {
+    readonly drainTimeout?: Milliseconds | undefined;
+}
+
+// @public
+export interface DeployMount {
+    readonly keeps: boolean | undefined;
+    // (undocumented)
+    readonly path: string;
+    readonly what: string;
+}
+
+// @public
+export interface DeployProbe {
+    readonly elsewhere?: string | undefined;
+    // (undocumented)
+    readonly failureThreshold: number;
+    readonly graceSeconds?: number | undefined;
+    // (undocumented)
+    readonly path: string | undefined;
+    // (undocumented)
+    readonly periodSeconds: number;
+    // (undocumented)
+    readonly timeoutSeconds: number;
+}
+
+// @public (undocumented)
+export interface DeployProblem {
+    // (undocumented)
+    readonly code: string;
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly severity: DeploySeverity;
+}
+
+// @public
+export interface DeployRequest {
+    // (undocumented)
+    readonly image: string;
+    // (undocumented)
+    readonly maxReplicas: number;
+    // (undocumented)
+    readonly minReplicas: number;
+    // (undocumented)
+    readonly target: DeployTarget;
+    readonly topology: "unified" | "split";
+    readonly withApi?: boolean | undefined;
+}
+
+// @public
+export type DeployRole = ExecutionRole | "migrate";
+
+// @public (undocumented)
+export enum DeploySeverity {
+    // (undocumented)
+    Error = "error",
+    Unverified = "unverified",
+    // (undocumented)
+    Warning = "warning"
+}
+
+// @public
+export interface DeployStorage {
+    readonly environment: ReadonlyMap<string, string | undefined>;
+    readonly mounts: readonly DeployMount[];
+    readonly overlapsOnUpdate: boolean;
+    readonly workingDir: string | undefined;
+}
+
+// @public
+export enum DeployTarget {
+    // (undocumented)
+    CloudRun = "cloud-run",
+    // (undocumented)
+    Ecs = "ecs",
+    // (undocumented)
+    Kubernetes = "kubernetes"
+}
+
+// @public
+export interface DeployUnit {
+    readonly cpuAlwaysAllocated: boolean | undefined;
+    // (undocumented)
+    readonly fargate: boolean;
+    // (undocumented)
+    readonly file: string;
+    readonly graceSeconds: number | undefined;
+    readonly image?: string | undefined;
+    readonly isMarked?: boolean;
+    readonly isPausedAtZero?: boolean;
+    readonly kind: string;
+    // (undocumented)
+    readonly liveness: DeployProbe | undefined;
+    // (undocumented)
+    readonly maxReplicas: number | undefined;
+    readonly minReplicas: number | undefined;
+    // (undocumented)
+    readonly name: string;
+    readonly namespace?: string | undefined;
+    readonly preStopSeconds: number;
+    // (undocumented)
+    readonly readiness: DeployProbe | undefined;
+    readonly replicasUnknown?: string | undefined;
+    // (undocumented)
+    readonly role: DeployRole;
+    readonly startup?: DeployProbe | undefined;
+    readonly storage: DeployStorage | undefined;
+    readonly surge?: {
+        readonly percent: number;
+    } | {
+        readonly pods: number;
+    } | undefined;
+    // (undocumented)
+    readonly target: DeployTarget;
+    readonly triggers?: readonly ScaleTrigger[];
 }
 
 // @public
@@ -1937,6 +2103,9 @@ export function failureTaxonomyOf(content: string): EvalFailureTaxonomyRead;
 export function fallbackClassesOf(classes: readonly Class[]): readonly Class[];
 
 // @public
+export const FARGATE_MAX_STOP_SECONDS = 120;
+
+// @public
 export interface FederationMember {
     // (undocumented)
     readonly contracts: ApplicationContracts;
@@ -2077,6 +2246,26 @@ export function gateSuiteJudges(built: BuiltApplication, meta: EvalSuiteMeta, op
 // @public
 export const GENERATED_TYPES_FILE = ".agboss/types.d.ts";
 
+// @public (undocumented)
+export interface GeneratedDeployment {
+    // (undocumented)
+    readonly files: readonly GeneratedFile[];
+    readonly problems: readonly DeployProblem[];
+    // (undocumented)
+    readonly warnings: readonly string[];
+}
+
+// @public
+export function generateDeployment(facts: DeployFacts, request: DeployRequest): GeneratedDeployment;
+
+// @public (undocumented)
+export interface GeneratedFile {
+    // (undocumented)
+    readonly content: string;
+    // (undocumented)
+    readonly path: string;
+}
+
 // @public
 export function generateVariantDrafts(options: GenerateVariantsOptions): Promise<GenerateVariantsResult>;
 
@@ -2114,6 +2303,12 @@ export interface GenerateVariantsResult {
 
 // @public
 export const genesisHashOf: (first: RegistryRecord) => string;
+
+// @public
+export const GRACE_MARGIN_SECONDS = 10;
+
+// @public
+export const graceSecondsOf: (preStopSeconds: number, facts: StopTimes) => number;
 
 // @public
 export interface GraphDeps<TName extends string> {
@@ -2612,6 +2807,9 @@ export const isS3RequestError: (error: unknown) => error is S3RequestError;
 export const isSame: (difference: InventoryDifference) => boolean;
 
 // @public
+export const isServing: (unit: DeployUnit) => boolean;
+
+// @public
 export const itemIdOf: {
     readonly case: (suite: string, name: string) => string;
     readonly suitePolicy: (suite: string) => string;
@@ -2814,6 +3012,9 @@ export interface KnowledgeSource {
 }
 
 // @public
+export const KUBERNETES_PRE_STOP_SECONDS = 5;
+
+// @public
 export function labelsWith(content: string, label: EvalLabel): string;
 
 // @public
@@ -2821,6 +3022,9 @@ export interface LatestByStepCheckpointSaver extends BaseCheckpointSaver {
     // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@agboss/core" does not have an export "NO_STEP"
     latestByStep(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
 }
+
+// @public
+export const LEASE_TAKEOVER_SECONDS = 60;
 
 // @public
 export interface LedgerBatch extends LedgerPayload {
@@ -2914,6 +3118,9 @@ export interface LiveCalibrationOutcome {
     // (undocumented)
     readonly spent: EvalBudgetReport;
 }
+
+// @public
+export const LIVENESS_PATHS: readonly string[];
 
 // @public
 export interface LiveReportInput {
@@ -3028,6 +3235,14 @@ export const MANIFEST_FORMAT_VERSION = 1;
 export const manifestDigestOf: (manifest: ReplayManifest) => string;
 
 // @public
+export interface ManifestFile {
+    // (undocumented)
+    readonly path: string;
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public
 export const manifestHashOf: (manifest: BuildManifest | BuildManifestBody) => string;
 
 // @public
@@ -3054,6 +3269,9 @@ export interface ManifestPrompt {
     // (undocumented)
     readonly renderedPromptDigest: string;
 }
+
+// @public
+export const manifestsOf: (files: readonly GeneratedFile[]) => readonly ManifestFile[];
 
 // @public
 export const MAX_DATASET_RECORDS = 20000;
@@ -3735,8 +3953,27 @@ export function readBundle(path: string, text: string): BundleRead;
 // @public
 export function readDatasetRecords(file: string, root: string): DatasetRead;
 
+// @public (undocumented)
+export interface ReadDeployment {
+    // (undocumented)
+    readonly problems: readonly DeployProblem[];
+    // (undocumented)
+    readonly units: readonly DeployUnit[];
+}
+
+// @public
+export function readDeployment(files: readonly ManifestFile[], input?: ReadDeploymentOptions): ReadDeployment;
+
+// @public
+export interface ReadDeploymentOptions {
+    readonly workloads?: readonly string[];
+}
+
 // @public
 export function readHoldoutState(access: ChainAccess): Promise<HoldoutState>;
+
+// @public (undocumented)
+export const READINESS_PATHS: readonly string[];
 
 // @public
 export function readResumeSnapshots(text: string): ResumeReading;
@@ -4348,6 +4585,14 @@ export interface S3Location {
 export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSample | undefined;
 
 // @public
+export interface ScaleTrigger {
+    readonly isCompared: boolean;
+    readonly threshold: number | undefined;
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public
 export function scopeProblemsOf(intent: IntentChange): readonly string[];
 
 // @public
@@ -4675,6 +4920,15 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver implements Latest
 }
 
 // @public
+export type SqliteFile = {
+    readonly path: string;
+} | {
+    readonly variable: string;
+} | {
+    readonly isTemporary: true;
+};
+
+// @public
 export interface SshPublicKey {
     readonly blob: Buffer;
     readonly fingerprint: string;
@@ -4739,6 +4993,9 @@ export interface StepsRange {
 
 // @public
 export function stepsRangeOf(graph: FlowGraph): StepsRange;
+
+// @public
+export const stopMsOf: (facts: StopTimes) => number;
 
 // @public
 export interface StreamStep {
@@ -5395,6 +5652,9 @@ export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profil
 export const UNATTESTED_BUILD: StartedBuild;
 
 // @public
+export function unitProblems(units: readonly DeployUnit[], facts: DeployFacts): DeployProblem[];
+
+// @public
 export interface UnknownCostTally {
     recorded(workflow: string, count: number): void;
     unrecorded(workflow: string): void;
@@ -5860,6 +6120,50 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onCompactionEnd".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onCompensationStart".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onCompensationEnd".
+// src/deploy/deploy-manifests.ts - (ae-undocumented) Missing documentation for "path".
+// src/deploy/deploy-manifests.ts - (ae-undocumented) Missing documentation for "text".
+// src/deploy/deploy-manifests.ts - (ae-undocumented) Missing documentation for "ReadDeployment".
+// src/deploy/deploy-manifests.ts - (ae-undocumented) Missing documentation for "units".
+// src/deploy/deploy-manifests.ts - (ae-undocumented) Missing documentation for "problems".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Kubernetes".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "CloudRun".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Ecs".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "applicationName".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "applicationVersion".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "maxConcurrentSteps".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "path".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "periodSeconds".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "timeoutSeconds".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "failureThreshold".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "path".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "file".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "target".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "name".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "role".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "maxReplicas".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "liveness".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "readiness".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "fargate".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "type".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "DeploySeverity".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Error".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "Warning".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "DeployProblem".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "code".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "severity".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "file".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "message".
+// src/deploy/deploy-model.ts - (ae-undocumented) Missing documentation for "READINESS_PATHS".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "target".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "minReplicas".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "maxReplicas".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "image".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "GeneratedFile".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "path".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "content".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "GeneratedDeployment".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "files".
+// src/deploy/generate-types.ts - (ae-undocumented) Missing documentation for "warnings".
 // src/describe/application.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/application.ts - (ae-undocumented) Missing documentation for "scope".
 // src/describe/application.ts - (ae-undocumented) Missing documentation for "period".

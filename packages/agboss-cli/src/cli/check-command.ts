@@ -1,7 +1,7 @@
 import { BUILD_COMMAND } from "./build-command.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
-import { APPLICATION, flag, PROFILE, text } from "./options.js";
+import { APPLICATION, flag, PROFILE, text, DRAIN_TIMEOUT, WORKLOAD } from "./options.js";
 
 /**
  * `agboss check`: the language (#1464), layer 1 of three — what the source alone says. A project
@@ -15,7 +15,7 @@ export const CHECK_COMMAND: CommandSpec = {
   description:
     "Writes .agboss/types.d.ts, assembles the whole application (every rule of every workflow at once), checks the prompts, the profiles and the eval suites, and prints the worst-case report. The same verdict on every machine: no git, no network, no process.env. Errors fail it (exit 3), warnings never do. With --against it also compares the declared contracts with the snapshots of other builds (exit 6). With --sync-only it writes the skills and the types and checks nothing.",
   usage:
-    "agboss check [--against <path>]… [--stats <path>] [--sync-only] [--profile <list>] [--application <path>] [--json]",
+    "agboss check [--against <path>]… [--deployment <path>] [--workload <list>] [--max-db-connections <n>] [--drain-timeout <seconds>] [--stats <path>] [--sync-only] [--profile <list>] [--application <path>] [--json]",
   options: [
     APPLICATION,
     text(
@@ -33,6 +33,18 @@ export const CHECK_COMMAND: CommandSpec = {
       "<path>",
       "beside each start's worst case, what ran: the p50, p95 and p99 of its active time, output tokens and spend, from an agboss executions stats file, an executions export or an eval baseline / run; without it the check reads nothing but the source",
     ),
+    text(
+      "deployment",
+      "<path>",
+      "also the deployment: the Kubernetes, Cloud Run or ECS manifests of the path (a file or a folder) against the application's shutdown, probes, replicas and connection budget (exit 3 for a broken rule, 10 for what they leave open), as agboss deploy check",
+    ),
+    text(
+      "max-db-connections",
+      "<n>",
+      "with --deployment: the database's max_connections, for the connection budget",
+    ),
+    { ...WORKLOAD, help: `with --deployment: ${WORKLOAD.help}` },
+    { ...DRAIN_TIMEOUT, help: `with --deployment: ${DRAIN_TIMEOUT.help}` },
     PROFILE,
   ],
   examples: [
@@ -55,8 +67,13 @@ export const CHECK_COMMAND: CommandSpec = {
   network: "offline",
   mutates: "writes-repo",
   interactive: "headless",
-  exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.compatibility],
-  seeAlso: ["agboss gate check <trigger>", "agboss describe", "agboss explain <code>"],
+  exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.compatibility, EXIT.unverified],
+  seeAlso: [
+    "agboss gate check <trigger>",
+    "agboss deploy check <path>",
+    "agboss describe",
+    "agboss explain <code>",
+  ],
 };
 
 /** The commands that validate or seal the application as it is (#1461 adds `build`). */

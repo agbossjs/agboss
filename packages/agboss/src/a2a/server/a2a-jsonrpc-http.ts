@@ -67,6 +67,8 @@ export interface A2AHttpBinding {
   readonly base: string;
   readonly maxBodySize: Bytes;
   readonly log: BindingLog;
+  /** Aborts when the instance stops serving its streams (#1617). */
+  readonly drain: AbortSignal;
 }
 
 /** A body that is no JSON: a fixed `-32700`, never the parser's words about it. */
@@ -199,7 +201,13 @@ async function serveAdmitted(binding: A2AHttpBinding, rpc: AdmittedRpc): Promise
   const headers = extensionHeadersOf(context);
   const id = fieldOf(body, "id");
   if (isAsyncIterable(answer))
-    await sendEvents(res, answer, { id, log, clock: binding.mesh.clock, headers });
+    await sendEvents(res, answer, {
+      id,
+      log,
+      clock: binding.mesh.clock,
+      drain: binding.drain,
+      headers,
+    });
   else sendJson(res, wireSafeAnswer(answer, log), headers);
 }
 

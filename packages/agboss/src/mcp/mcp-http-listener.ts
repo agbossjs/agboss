@@ -11,12 +11,13 @@ import { bodyWithin } from "../a2a/server/a2a-http-io.js";
 import type { AnyTenantApp, App } from "../app/types.js";
 import type { Class } from "../components/injection.js";
 import type { HttpCaller } from "../http/http-auth.js";
+import { isEndedByDrain, streamDrainOf } from "../http/stream-drain.js";
 import { Clock } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { meshSettingsOf } from "../mesh/mesh-settings.js";
 import { kilobytes, type Bytes, type Milliseconds } from "../units/index.js";
 import { carrying, messageIdentity } from "./mcp-http-identity.js";
-import { headerOf, jsonOf, pathOf } from "./mcp-http-io.js";
+import { headerOf, jsonOf, MCP_REFUSALS, pathOf } from "./mcp-http-io.js";
 import { failedRequest } from "./mcp-http-failure.js";
 import { originFn } from "./mcp-public-url.js";
 import { inSession, isSameCaller } from "./mcp-session-identity.js";
@@ -66,8 +67,9 @@ export interface McpHttpListenerOptions {
   /** The largest request body read: over it `413`, nothing run. By default `kilobytes(1024)`. */
   readonly maxBodySize?: Bytes;
   /**
-   * How long a session may sit with no request in flight before the listener closes it; each request
-   * (and each open stream) renews it. By default `minutes(30)`.
+   * How long a session may sit with no request in flight and no call at work before the listener closes it; each request
+   * (and each open stream) renews it. By default `minutes(30)`. A call that never settles keeps its session open:
+   * `maxSessionsPerCaller` and `maxSessions` bound how many.
    */
   readonly sessionIdleTimeout?: Milliseconds;
   /** The sessions one caller (its peer, owner and tenant; every anonymous caller counts as one) may keep open: over it `429`. By default 100. */
@@ -86,19 +88,6 @@ export interface McpHttpListenerOptions {
 }
 
 const SESSION_HEADER = "mcp-session-id";
-const NO_SESSION = { code: "mcp.session-not-found", error: "there is no such session" };
-const NOT_JSON = { code: "mcp.body-not-json", error: "the request body is not JSON" };
-
-const UNAUTHENTICATED = {
-  code: "mcp.caller-unauthenticated",
-  error: "the request is not from a signed mesh peer",
-};
-
-const TENANT_MISSING = {
-  code: "mcp.caller-anonymous",
-  error: "the caller names no tenant: this application serves only a caller with one",
-};
-
 /** The identity a host's `@HttpAuthenticator` gave, as a connection's session. */
 const sessionOf = (caller: HttpCaller): McpCaller => ({
   ownerId: caller.ownerId,
@@ -119,6 +108,9 @@ interface Listening {
   readonly maxBody: Bytes;
   readonly log: ReturnType<typeof frameworkLogOf>;
   readonly sessions: McpSessions;
+  readonly clock: Clock;
+  /** Aborts when the instance stops serving its streams (#1617). */
+  readonly drain: AbortSignal;
 }
 
 /**
@@ -139,7 +131,7 @@ async function judgedCallerOf(
       l.options.onError,
     );
   if (l.options.allowAnonymous === true) return { isAdmitted: true, caller: {} };
-  writeRejection(res, 401, UNAUTHENTICATED);
+  writeRejection(res, 401, MCP_REFUSALS.unauthenticated);
   // Stryker disable next-line ObjectLiteral: `{}` has no `isAdmitted` either: as falsy as `false`, which the one reader tests with `!`
   return { isAdmitted: false };
 }
@@ -165,7 +157,7 @@ async function identityOf(
   const identity = sessionOf(gate.caller);
   if (identity.tenant === undefined && meshSettingsOf(l.app)?.isBaseTenantContext === false) {
     // an application with a tenantContext serves no caller without a tenant (fail closed)
-    writeRejection(res, 403, TENANT_MISSING);
+    writeRejection(res, 403, MCP_REFUSALS.tenantMissing);
     return undefined;
   }
   return identity;
@@ -197,13 +189,14 @@ function opened(l: Listening, caller: McpCaller, res: ServerResponse): TrackedSe
   session.transport.onclose = () => {
     l.sessions.remove(id);
   };
-  void mcpServerOf(l.app, l.served, messageIdentity, l.options.trustIncomingTraceContext).connect(
-    session.transport,
-  );
+  void mcpServerOf(l.app, l.served, messageIdentity, {
+    trustIncomingTraceContext: l.options.trustIncomingTraceContext,
+    atWork: (call) => l.sessions.atWork(session, call),
+  }).connect(session.transport);
   return session;
 }
 
-/** The session of this request and who it runs as: the one it names, or a new one for the request that opens it. */
+/** The session of this request and who it runs as: the one it names, or a new one for the request that opens it; none once answered. */
 function transportOf(
   l: Listening,
   request: { req: IncomingMessage; res: ServerResponse },
@@ -213,17 +206,17 @@ function transportOf(
   const id = headerOf(req, SESSION_HEADER);
   if (id === undefined) {
     if (req.method === "POST") return opened(l, caller, res);
-    writeRejection(res, 404, NO_SESSION);
+    writeRejection(res, 404, MCP_REFUSALS.noSession);
     return undefined;
   }
   const open = l.sessions.get(id);
   // a stranger holding an id is told what any other id is told
   if (open === undefined || !isSameCaller(inSession(caller, id), open.identity)) {
-    writeRejection(res, 404, NO_SESSION);
+    writeRejection(res, 404, MCP_REFUSALS.noSession);
     return undefined;
   }
   l.sessions.use(open, res);
-  return open;
+  return req.method === "GET" && isEndedByDrain(l.drain, l.clock, res) ? undefined : open;
 }
 
 /** Serves one request. */
@@ -238,7 +231,7 @@ async function serve(l: Listening, req: IncomingMessage, res: ServerResponse): P
   if (identity === undefined) return;
   const parsed = raw === "" ? undefined : jsonOf(raw);
   if (parsed?.isJson === false) {
-    writeRejection(res, 400, NOT_JSON);
+    writeRejection(res, 400, MCP_REFUSALS.notJson);
     return;
   }
   const served = transportOf(l, { req, res }, identity);
@@ -252,6 +245,9 @@ export function mcpHttpListener<TApp>(
   app: App<TApp>,
   options: McpHttpListenerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
+  const clock = app.resolve(Clock);
+  const drain = streamDrainOf(app);
+  const sessions = new McpSessions(options, clock);
   const listening: Listening = {
     app,
     options,
@@ -260,9 +256,12 @@ export function mcpHttpListener<TApp>(
     origin: originFn(app, options.publicUrl),
     base: options.base ?? "/",
     maxBody: options.maxBodySize ?? kilobytes(1024),
-    log: frameworkLogOf(app.resolve(Logger), app.resolve(Clock)),
-    sessions: new McpSessions(options, app.resolve(Clock)),
+    log: frameworkLogOf(app.resolve(Logger), clock),
+    sessions,
+    clock,
+    drain,
   };
+  sessions.drainAt(drain);
   return (req, res) => {
     serve(listening, req, res).catch((error: unknown) => {
       failedRequest({ log: listening.log, onError: options.onError }, error, req, res);

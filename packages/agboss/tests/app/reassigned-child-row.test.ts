@@ -23,6 +23,7 @@ import {
 
 sqliteFilePerTest();
 const DESK = { actor: { id: "desk-lead" } };
+const DEPUTY = { actor: { id: "deputy" } };
 
 /** Every row `app` queues with an answer for `from` names it `to`; gives how many did, and a way to stop. */
 function rowsNaming(app: TestApp, from: string, to: string) {
@@ -77,7 +78,7 @@ describe("the answer of a reassigned pause of a child on any instance", () => {
         expect(live).not.toBe(first);
         const { seen } = rowsNaming(app, first, isLive ? live : first);
 
-        const ended = await app.resume({ pauseId: live, decision: { isApproved: true } }, DESK);
+        const ended = await app.resume({ pauseId: live, decision: { isApproved: true } }, DEPUTY);
 
         expect(seen.count).toBeGreaterThan(0);
         expect(ended.status).toBe(ExecutionStatus.Finished);
