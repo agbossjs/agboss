@@ -3,7 +3,7 @@
  * frame of an automatic undo had no mask, so its `Idempotency.sendOnce` was refused and the refund never left.
  */
 import { beforeEach, describe, expect } from "vitest";
-import { testWith } from "../../src/testing/index.js";
+import { TestConcurrency, testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
@@ -18,9 +18,10 @@ beforeEach(resetOutbound);
 
 const THREAD = "t-undo";
 const TREE = { tenantId: "default", rootExecutionId: "execution-1" };
-/** A queued child the root's holder undoes has its undo's calls listed under its own id, not under its tree. */
-const CHILD = { ...TREE, rootExecutionId: "execution-2" };
-const PARTS = ["root", "child", "grandchild", "far", "join"] as const;
+const PARTS = ["root", "child", "grandchild", "far", "join", "joinInFlight"] as const;
+/** Who was at work when the first branch of the part's join ended. */
+const togetherIn = (part: (typeof PARTS)[number]) =>
+  part.startsWith("join") ? ["charge", "sibling"] : [];
 
 /** How the call ended: its status, or the code of what it threw. */
 const endOf = (call: Promise<{ readonly status: string }>): Promise<string> =>
@@ -35,7 +36,7 @@ for (const policies of ["none", "all", "another workflow"] as const)
     const { application, starts } = undoApplicationOf(name, policies, store === "sqlite");
 
     describe(`policies listed by: ${policies}; ${store}`, () => {
-      const test = testWith(application);
+      const test = testWith(application, { concurrency: TestConcurrency.Real });
       const request = JSON.stringify({ order: 42, email: policies === "all" ? "<email>" : PAYER });
 
       for (const part of PARTS)
@@ -51,10 +52,8 @@ for (const policies of ["none", "all", "another workflow"] as const)
 
             expect(ended).not.toBe("execution.compensation-failed");
             expect(outbound.sent).toEqual(["charge", "refund"]);
-            const calls = [
-              ...(await app.outboundCallsOf(TREE)),
-              ...(await app.outboundCallsOf(CHILD)),
-            ];
+            expect(outbound.workedTogether).toEqual(togetherIn(part));
+            const calls = await app.outboundCallsOf(TREE);
             expect(calls.map((call) => [call.name, call.request])).toEqual([
               ["charge", request],
               ["refund", request],

@@ -15,7 +15,7 @@ import {
 } from "../../src/flow/compensation.js";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { ExecutionHistoryRepository } from "../../src/index.js";
-import { testWith } from "../../src/testing/index.js";
+import { TestConcurrency, testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import { outbound, resetOutbound, undoApplicationOf } from "./fixtures/undo-outbound.fixture.js";
@@ -24,13 +24,16 @@ sqliteFilePerTest();
 beforeEach(resetOutbound);
 
 const THREAD = "t-undo";
-const PARTS = ["root", "child", "grandchild", "far", "join"] as const;
+const PARTS = ["root", "child", "grandchild", "far", "join", "joinInFlight"] as const;
+/** Who was at work when the first branch of the part's join ended. */
+const togetherIn = (part: (typeof PARTS)[number]) =>
+  part.startsWith("join") ? ["charge", "sibling"] : [];
 
 for (const store of ["memory", "sqlite"] as const) {
   const { application, starts } = undoApplicationOf(`failing-${store}`, "none", store === "sqlite");
 
   describe(`an undo that throws; ${store}`, () => {
-    const test = testWith(application);
+    const test = testWith(application, { concurrency: TestConcurrency.Real });
 
     for (const part of PARTS)
       for (const end of ["failure", "cancel"] as const)
@@ -58,12 +61,44 @@ for (const store of ["memory", "sqlite"] as const) {
           });
           expect((failure as { failures: unknown[] }).failures).toHaveLength(1);
           expect(outbound.sent).toEqual(["charge"]);
+          expect(outbound.workedTogether).toEqual(togetherIn(part));
           const [kept] = await app
             .resolve(ExecutionHistoryRepository)
             .findAllByExecutionId("execution-1");
           expect(kept).toMatchObject({ status: "failed" });
           expect(JSON.stringify(kept)).toContain("refund-action (compensates charge-action)");
         });
+
+    for (const end of ["failure", "cancel"] as const)
+      test(`a refund on the flow's own side path that failed and was dealt with, then ${end}: not told again`, async ({
+        app,
+      }) => {
+        outbound.isRefundFailing = true;
+        if (end === "cancel") outbound.afterNotice = () => app.cancel(THREAD);
+
+        const call = execute(app, starts.byHand, { text: "pay" }, { threadId: THREAD });
+        const ended = await call.then(
+          ({ status }) => status,
+          (error: unknown) => String((error as { code?: unknown }).code),
+        );
+
+        expect(ended).toBe(end === "cancel" ? "cancelled" : "step.action");
+      });
+
+    for (const part of [...PARTS, "finished"] as const)
+      test(`${part}: a cancel that comes while the undo of a failure runs, and that undo fails: told`, async ({
+        app,
+      }) => {
+        outbound.isRefundFailing = true;
+        outbound.beforeRefund = () => app.cancel(THREAD);
+
+        await expect(
+          execute(app, starts[part], { text: "pay" }, { threadId: THREAD }),
+        ).rejects.toMatchObject({
+          code: "execution.compensation-failed",
+          failures: [{ compensated: { component: { name: "charge-action" } } }],
+        });
+      });
   });
 }
 
@@ -75,7 +110,11 @@ describe("treeErrorOf", () => {
     schemaHash: undefined,
   });
   /** An undo of the step `key`. */
-  const undoOf = (key: string, status = CompensationStatus.Failed): CompensationRecord => ({
+  const undoOf = (
+    key: string,
+    status = CompensationStatus.Failed,
+    reason = CompensationReason.ExecutionCancelled,
+  ): CompensationRecord => ({
     compensated: {
       component: recordOf(`${key}-action`),
       nodeId: `${key}-action`,
@@ -88,7 +127,7 @@ describe("treeErrorOf", () => {
       validationAttempts: 0,
     },
     compensator: recordOf("refund-action"),
-    reason: CompensationReason.ExecutionCancelled,
+    reason,
     status,
     startedAt: "2026-01-01T00:00:00.000Z",
     endedAt: "2026-01-01T00:00:01.000Z",
@@ -122,6 +161,25 @@ describe("treeErrorOf", () => {
     expect(error).toBeInstanceOf(ExecutionError.CompensationFailed);
     expect(error).toMatchObject({ cause });
     expect(failuresOf(error)).toEqual([childs, own]);
+  });
+
+  it("a failed undo the flow ran on a side path is the flow's: not told; this unwind's own always is", () => {
+    const failed = undoOf("handled", CompensationStatus.Failed, CompensationReason.SidePath);
+
+    expect(treeErrorOf(cause, [entryOf(failed)], [])).toBe(cause);
+    expect(failuresOf(treeErrorOf(cause, [entryOf(failed)], [failed]))).toEqual([failed]);
+  });
+
+  it.each([
+    CompensationReason.JoinFailed,
+    CompensationReason.QuorumExcluded,
+    CompensationReason.StepFailed,
+    CompensationReason.ExecutionFailed,
+  ])("a failed undo no side path takes is told, once: %s", (reason) => {
+    const failed = undoOf("lost", CompensationStatus.Failed, reason);
+
+    expect(failuresOf(treeErrorOf(cause, [entryOf(failed)], []))).toEqual([failed]);
+    expect(failuresOf(treeErrorOf(cause, [entryOf(failed)], [failed]))).toEqual([failed]);
   });
 
   it("a failure the cause names already is not told twice; another one joins it", () => {
