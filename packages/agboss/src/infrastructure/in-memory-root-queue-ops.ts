@@ -14,6 +14,7 @@ import {
   isKeyExpired,
   sameFingerprint,
   sameKey,
+  slotTakenBy,
   withoutKey,
   type EnqueueRootOutcome,
 } from "./root-queue-results.js";
@@ -46,6 +47,19 @@ function keyedIn(
   return undefined;
 }
 
+/** The outcome of a schedule slot a stored row holds (#1615): at most one root per `scheduleSlotKey`, in any state. */
+function slotTakenIn(
+  database: InMemoryDatabase,
+  root: QueuedRootExecution,
+): EnqueueRootOutcome | undefined {
+  if (root.scheduleSlotKey === undefined) return undefined;
+  for (const stored of database.rootQueue.values()) {
+    if (stored.scheduleSlotKey !== root.scheduleSlotKey) continue;
+    return slotTakenBy(stored, stored.erased === true || isTreeErased(database, stored), root);
+  }
+  return undefined;
+}
+
 /** A root saved `Queued`, or the outcome that says why not: its tree erased, the root or its business key already there. */
 export function enqueuedIn(
   database: InMemoryDatabase,
@@ -60,6 +74,8 @@ export function enqueuedIn(
     return same.erased === true ? { kind: "erased" } : { kind: "replayed", row: same };
   const found = keyedIn(database, now, root);
   if (found !== undefined) return found;
+  const taken = slotTakenIn(database, root);
+  if (taken !== undefined) return taken;
   const row: QueuedRootExecution = {
     ...root,
     status: ExecutionRecordStatus.Queued,

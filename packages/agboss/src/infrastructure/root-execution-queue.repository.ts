@@ -4,10 +4,17 @@ import {
   type EnqueueRootOutcome,
   type RootExecutionQueueCounts,
   type RunningRootPage,
+  type SlotTaken,
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
-export type { EnqueueRootOutcome, RootClaimEligibility, RootExecutionQueueCounts, RunningRootPage };
+export type {
+  EnqueueRootOutcome,
+  RootClaimEligibility,
+  RootExecutionQueueCounts,
+  RunningRootPage,
+  SlotTaken,
+};
 export type { CodecBlocked, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
 
 /** One queued root execution, as the queue keeps it (#1614, ADR-0045). */
@@ -55,7 +62,7 @@ export interface QueuedRootExecution {
   readonly previousFingerprint?: string | undefined;
   /** When the business key stops replaying; `null` = never. */
   readonly idempotencyExpiresAt?: Date | null | undefined;
-  /** Reserved for `#1615` `@Schedule` slot uniqueness (`"${application}:${schedule}:${slotMs}"`). */
+  /** The slot of a `@Schedule` this root is the run of (#1615): of two roots of one key, whoever their tenants are, one is queued. */
   readonly scheduleSlotKey?: string | undefined;
   /** Optional `#1665` (`ADR-0048`) online experiment and canary build affinity fields. */
   readonly targetBuildId?: string | undefined;
@@ -101,7 +108,8 @@ export abstract class RootExecutionQueueRepository {
    * unique-key error, two saves at once included — `app.enqueue` asks again this way when the answer of a save was lost. Else:
    * `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
    * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
-   * fingerprint is the same, `conflict` when the fingerprint differs, else `enqueued`. A key that ran out is no key.
+   * fingerprint is the same, `conflict` when the fingerprint differs, `slot-taken` when another root has its `scheduleSlotKey`
+   * (named only to its own tenant, `erased` when that one is), else `enqueued`. A key that ran out is no key.
    */
   abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
   /** The root by its tenant and id; `undefined` when it is not (or no longer) kept. */

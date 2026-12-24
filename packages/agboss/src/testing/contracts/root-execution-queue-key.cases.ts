@@ -6,6 +6,7 @@ import type { ContractCase } from "./define.js";
 import { keyedRoot as keyed, queuedRoot as root, rootsOfThread, TOMORROW } from "./queued-root.js";
 import { rootQueueKeyFreedCases } from "./root-execution-queue-key-freed.cases.js";
 import { rootQueueResendCases } from "./root-execution-queue-resend.cases.js";
+import { rootQueueSlotCases } from "./root-execution-queue-slot.cases.js";
 
 /** The business key of a queued root (#825, #1614): replayed for the same input, refused for another, free once it ran out. */
 const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
@@ -150,9 +151,10 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
   },
 ];
 
-/** The key cases, and a root saved again under its own id (#1609). */
+/** The keys a root is queued once under: its caller's business key and the slot of its schedule; and a root saved again under its own id (#1609). */
 export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
   ...ROOT_QUEUE_KEY_CASES,
   ...rootQueueKeyFreedCases(),
   ...rootQueueResendCases(),
+  ...rootQueueSlotCases(),
 ];

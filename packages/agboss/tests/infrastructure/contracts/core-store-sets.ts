@@ -11,6 +11,8 @@ import { InMemoryExecutionHistoryRepository } from "../../../src/infrastructure/
 import { InMemoryExecutionAuditLogRepository } from "../../../src/infrastructure/execution-audit-log.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";
+import { InMemoryScheduleRepository } from "../../../src/infrastructure/in-memory-schedule.repository.js";
+import { SqliteScheduleRepository } from "../../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
 import { InMemoryExecutionStreamRepository } from "../../../src/infrastructure/execution-stream.repository.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryMeshRequestRepository } from "../../../src/infrastructure/mesh-request.repository.js";
@@ -92,6 +94,9 @@ export const inMemoryStores = (): StoreSet => ({
   executionStream: inMemoryTarget(
     ({ database }) => new InMemoryExecutionStreamRepository(database),
   ),
+  schedule: inMemoryTarget(
+    ({ storeClock, database }) => new InMemoryScheduleRepository(database, storeClock),
+  ),
   executionTree: inMemoryTarget(({ database }) => new InMemoryExecutionTreeRepository(database)),
   fencedEffect: inMemoryTarget(inMemoryFencedEffects(false)),
   meshRequest: inMemoryTarget(({ database }) => new InMemoryMeshRequestRepository(database)),
@@ -149,6 +154,9 @@ export const sqliteStores = (): StoreSet => ({
   ),
   executionStream: sqliteTarget(
     ({ connection }) => new SqliteExecutionStreamRepository(connection()),
+  ),
+  schedule: sqliteTarget(
+    ({ storeClock, connection }) => new SqliteScheduleRepository(connection(), storeClock),
   ),
   executionTree: sqliteTarget(({ connection }) => new SqliteExecutionTreeRepository(connection())),
   fencedEffect: sqliteTarget(sqliteFencedEffects),
