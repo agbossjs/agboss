@@ -1,50 +1,62 @@
 import { existsSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
 import type { ResolvedSettings } from "../../storage/settings.js";
-import { minutes, seconds } from "../../units/index.js";
+import { seconds } from "../../units/index.js";
 import { keepingAlive, type Clock, type StoreClock } from "../clock.js";
+import {
+  isLapsing,
+  isUsedSince,
+  liveLeasesOf,
+  runningProcessRefusal,
+} from "./sqlite-old-leases.js";
 import { openSqliteDatabase } from "./sqlite-open.js";
-import { blockingLeasesOf } from "./sqlite-schema-version.js";
+import { isStopRequired, stampOf } from "./sqlite-schema-version.js";
 
 /**
  * The start over a SQLite file an older build may still use (ADR-0034, ADR-0044): before the file is opened and migrated, the start
- * waits for the live leases in it to lapse. A killed or stopped process renews none, so its leases end within their own time; a
- * running one renews them and outlasts the wait, and the open then refuses with `StoreError.LiveLeases`. It waits here, not in the
- * open: that is synchronous and would block the event loop. The bounds are those of the PostgreSQL store.
+ * waits for the live leases in it to run out. A killed or stopped process renews none, so they end within one lease; a lease that is
+ * taken or renewed meanwhile proves a running process, and the start is refused at once (`StoreError.LiveLeases`). Leases that do not
+ * run out soon are not waited for: the open refuses them. It waits here, not in the open: that is synchronous and would block the loop.
  */
 
-/** The shortest wait: twice the default lease. */
-const SHORTEST_WAIT = minutes(1);
-/** The longest: a lease with more than half of it left is refused, not waited for. */
-const LONGEST_WAIT = minutes(10);
-/** How often it looks. */
+/** How often it looks, and how many times at most: a minute, twice a lease. */
 const POLL = seconds(1);
+const LOOKS = 60;
 
-/** Twice what the longest lease has left, within the bounds: a holder renews long before the end, so a running one shows itself. */
-const waitFor = (left: number): number => Math.max(SHORTEST_WAIT, Math.min(2 * left, LONGEST_WAIT));
+interface WaitClocks {
+  readonly clock: Clock;
+  readonly storeClock: Pick<StoreClock, "now">;
+}
 
-/** Resolves when no live lease keeps this build from migrating the file, or when the wait is over: the open decides. */
+/** Resolves when the leases have run out, or the looks: the open decides. */
+async function lapsed(database: DatabaseSync, { clock, storeClock }: WaitClocks): Promise<void> {
+  const now = storeClock.now();
+  const first = liveLeasesOf(database, now);
+  if (first.count === 0 || !isLapsing(first, now)) return;
+  process.emitWarning(
+    `the SQLite file was written by an older @agboss/core and holds live execution leases: the start waits about ${String(Math.ceil((first.until - now.getTime()) / 1000))} s for them to run out; no instance of that version may run`,
+    { code: "AGBOSS_SQLITE_LEASE_WAIT" },
+  );
+  // the looks are counted, not timed: a step of the host's clock does not prolong the wait
+  for (let looks = LOOKS; looks > 0; looks -= 1) {
+    await clock.sleep(POLL);
+    // another instance of this build migrated the file meanwhile: its leases are no older build's
+    if (!isStopRequired(stampOf(database))) return;
+    const later = liveLeasesOf(database, storeClock.now());
+    if (isUsedSince(first, later)) throw runningProcessRefusal();
+    if (later.count === 0) return;
+  }
+}
+
+/** Waits for the leases an older build left in the file at `path`, when this build is about to migrate it. */
 export async function sqliteLeasesLapsed(
   { path, isTemporary }: ResolvedSettings,
-  clocks: { readonly clock: Clock; readonly storeClock: Pick<StoreClock, "now"> },
+  clocks: WaitClocks,
 ): Promise<void> {
   if (isTemporary === true || typeof path !== "string" || !existsSync(path)) return;
-  const { clock, storeClock } = clocks;
   const database = openSqliteDatabase(path);
   try {
-    const first = blockingLeasesOf(database, storeClock.now());
-    if (first.count === 0) return;
-    const wait = waitFor(first.until - storeClock.now().getTime());
-    process.emitWarning(
-      `the SQLite file was written by an older @agboss/core and holds live execution leases: the start waits up to ${String(Math.ceil(wait / 1000))} s for them to end; stop every instance of that version`,
-      { code: "AGBOSS_SQLITE_LEASE_WAIT" },
-    );
-    // the looks are counted, not timed: a step of the host's clock neither ends the wait nor prolongs it
-    await keepingAlive(async () => {
-      for (let looks = Math.ceil(wait / POLL); looks > 0; looks -= 1) {
-        await clock.sleep(POLL);
-        if (blockingLeasesOf(database, storeClock.now()).count === 0) return;
-      }
-    });
+    if (isStopRequired(stampOf(database))) await keepingAlive(() => lapsed(database, clocks));
   } finally {
     database.close();
   }

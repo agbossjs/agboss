@@ -40,7 +40,7 @@ const COLUMN = {
   version: SQLITE_SCHEMA_VERSION,
   name: "schema-min-reader-version",
   safety: MigrationSafety.OnlineSafe,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  minReaderVersion: 109,
 };
 
 describe("#1617: where a stamp stands", () => {

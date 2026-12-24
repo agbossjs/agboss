@@ -33,7 +33,8 @@ const MIN_READER_COLUMN: MigrationStepInfo = {
   version: 110,
   name: "schema-min-reader-version",
   safety: MigrationSafety.OnlineSafe,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  // the step's own fact: a later stop-required step raises the constant, not this
+  minReaderVersion: 109,
 };
 
 const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN];

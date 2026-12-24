@@ -12,6 +12,7 @@ export function storageMigrationsShard() {
       "src/storage/sqlite-schema-standing.ts",
       "src/storage/sqlite-migrate.ts",
       "src/infrastructure/sqlite/sqlite-lease-wait.ts",
+      "src/infrastructure/sqlite/sqlite-old-leases.ts",
     ],
   };
 }

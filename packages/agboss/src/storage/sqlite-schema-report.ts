@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { StorageSchemaReport } from "./storage-driver.js";
 import { standingOf } from "./sqlite-schema-standing.js";
+import { liveLeasesOf } from "../infrastructure/sqlite/sqlite-old-leases.js";
 import { lazyLoad, systemClock } from "../infrastructure/clock.js";
 import {
-  liveLeasesOf,
   minReaderOf,
   SQLITE_SCHEMA_VERSION,
   stampOf,

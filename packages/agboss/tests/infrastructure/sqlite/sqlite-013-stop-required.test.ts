@@ -1,7 +1,7 @@
 /**
  * #1617, ADR-0044: from 0.1.3 to this release a SQLite file is stopped, migrated, started. A live lease refuses the first open, with
- * the file as it was; one that ran out (its process was killed) does not. A start waits for the live ones to lapse, so only a lease
- * that is renewed refuses it. `agboss db migrate` is the same step by hand; `--online-only` refuses it, `--allow-live-leases` goes on.
+ * the file as it was; one that ran out (its process was killed) does not. A start waits for the live ones to run out, and a lease
+ * taken or renewed meanwhile refuses it at once. `agboss db migrate` is the same step by hand; `--online-only` refuses it, `--allow-live-leases` goes on.
  * A file of a build that reads what this one stamps is not asked.
  */
 import { existsSync } from "node:fs";
@@ -21,6 +21,7 @@ import {
   SQLITE_SCHEMA_VERSION,
   stampOf,
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
+import { CLUSTER_LEASE_EXPIRY } from "../../../src/infrastructure/cluster-lease-types.js";
 import { SqliteDriver } from "../../../src/storage/drivers.js";
 import { assembledStorageOf } from "../../../src/storage/storage-assembly.js";
 import { migratedDatabaseOf } from "../../../src/storage/storage-migrate.js";
@@ -106,6 +107,10 @@ async function pass(clock: VirtualClock, count: number): Promise<void> {
   for (let done = 0; done < count; done += 1) await clock.advance(seconds(1));
 }
 
+/** The stores' clock, standing at `now`. */
+const storeClockAt = (now: number): StoreClock =>
+  new StoreClock(StoreTimeSource.Test, { now: () => new Date(now) });
+
 /** An application whose database is the file at `path`. */
 function applicationOver(path: string) {
   @Application({
@@ -128,9 +133,7 @@ describe("the first open of a 0.1.3 file", () => {
     const path = fileOf(RELEASED_013, HELD);
 
     expect(() => connectionTo(path)).toThrow(StoreError.LiveLeases);
-    expect(() => connectionTo(path)).toThrow(
-      "holds 1 live execution lease: an instance of that version still runs, stop every one of them and start again",
-    );
+    expect(() => connectionTo(path)).toThrow("holds 1 live execution lease: ");
     expect(stateOf(path)).toEqual(UNTOUCHED);
   });
 
@@ -145,13 +148,33 @@ describe("the first open of a 0.1.3 file", () => {
     expect(stateOf(path)).toEqual(MIGRATED);
   });
 
+  it.each([
+    ["ends soon", 30_000, "the last one ends at 1970-01-01T00:00:30.000Z; stop every instance"],
+    [
+      "ends later than a lease lasts",
+      35_001,
+      "the last one ends at 1970-01-01T00:00:35.001Z, later than a lease lasts: the clock of this host was probably set back; stop every instance",
+    ],
+    [
+      "mirrors a cluster's lease",
+      CLUSTER_LEASE_EXPIRY.getTime(),
+      "one mirrors a lease of the application's @ClusterStorage and has no end here, so the file cannot say whether its process still runs; stop every instance",
+    ],
+  ])("says what it knows of a lease that %s, and the way out", (_, endsAt, told) => {
+    const path = fileOf(RELEASED_013, { endsAt });
+    const open = () => new SqliteConnection({ kind: "sqlite", path }, storeClockAt(0));
+
+    expect(open).toThrow(told);
+    expect(open).toThrow(
+      "if you made sure that none runs any more, run agboss db migrate --allow-live-leases once",
+    );
+    expect(stateOf(path)).toEqual(UNTOUCHED);
+  });
+
   it("reads the lease by the stores' clock: live until its end, not at it", () => {
     const path = fileOf(RELEASED_013, { endsAt: 5_000 });
     const openAt = (now: number) =>
-      new SqliteConnection(
-        { kind: "sqlite", path },
-        new StoreClock(StoreTimeSource.Test, { now: () => new Date(now) }),
-      );
+      new SqliteConnection({ kind: "sqlite", path }, storeClockAt(now));
 
     expect(() => openAt(4_999)).toThrow(StoreError.LiveLeases);
     openAt(5_000).onDestroy();
@@ -181,10 +204,10 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
     });
     return { clock, state, wait };
   }
-  /** The old process at work: its lease now ends at `endsAt`. */
-  const renew = (path: string, endsAt: number): void => {
+  /** What a process does to the file while the start waits. */
+  const changed = (path: string, statement: string): void => {
     const database = openSqliteDatabase(path);
-    database.prepare("UPDATE execution_leases SET expires_at = ?").run(endsAt);
+    database.exec(statement);
     database.close();
   };
   const warnings = () => vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
@@ -203,63 +226,114 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
     await pass(clock, 1);
     await wait;
 
-    expect(warned).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("waits up to 60 s"), {
+    expect(warned).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("waits about 20 s"), {
       code: "AGBOSS_SQLITE_LEASE_WAIT",
     });
     expect(stateOf(path)).toEqual(UNTOUCHED);
   });
 
-  it("ends after a minute when the lease keeps being renewed: the open then refuses", async () => {
+  it.each<[string, (path: string) => void]>([
+    ["renewed", (path) => changed(path, "UPDATE execution_leases SET expires_at = 31000")],
+    [
+      "taken again, and released before the next look",
+      (path) => changed(path, "UPDATE execution_leases SET lease_epoch = 2, released = 1"),
+    ],
+    [
+      "taken by another execution",
+      (path) =>
+        changed(
+          path,
+          `INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch, expires_at, released)
+           VALUES ('default', 'root-2', 'pod-old', 1, 31000, 0)`,
+        ),
+    ],
+  ])("is refused at once when a lease was %s: a process still runs", async (_, change) => {
     warnings();
     const path = fileOf(RELEASED_013, { endsAt: 30_000 });
-    const { clock, state, wait } = startOn(path);
+    const { clock, wait } = startOn(path);
+    const refused = expect(wait).rejects.toMatchObject({
+      code: "store.live-leases",
+      message: expect.stringContaining("an instance of that version still runs") as string,
+    });
 
-    for (let at = 10_000; at < 60_000; at += 10_000) {
-      await pass(clock, 10);
-      renew(path, at + 30_000);
-    }
-    await pass(clock, 9);
-    expect(state.isOver).toBe(false);
     await pass(clock, 1);
-    await wait;
+    change(path);
+    await pass(clock, 1);
+    await refused;
 
-    expect(
-      () =>
-        new SqliteConnection({ kind: "sqlite", path }, new StoreClock(StoreTimeSource.Test, clock)),
-    ).toThrow(StoreError.LiveLeases);
     expect(stateOf(path)).toEqual(UNTOUCHED);
   });
 
-  it.each([
-    ["twice what a longer lease has left", 45_000, "90 s"],
-    ["ten minutes at most", 3_600_000, "600 s"],
-  ])("waits %s", async (_, endsAt, bound) => {
-    const warned = warnings();
-    const path = fileOf(RELEASED_013, { endsAt });
+  it("takes a plain release for a stop, not for a running process", async () => {
+    warnings();
+    const path = fileOf(RELEASED_013, { endsAt: 30_000 });
     const { clock, wait } = startOn(path);
 
-    await pass(clock, 600);
-    await wait;
+    await pass(clock, 1);
+    changed(path, "UPDATE execution_leases SET released = 1");
+    await pass(clock, 1);
 
-    expect(warned).toHaveBeenCalledWith(
-      expect.stringContaining(`up to ${bound}`),
-      expect.anything(),
-    );
+    await expect(wait).resolves.toBeUndefined();
+    expect(clock.now().getTime()).toBe(2_000);
   });
 
-  it("does not wait for a released lease, one that ran out, a file this build shares, a temporary, missing or in-memory one", async () => {
+  it("goes on when another instance of this build migrated the file meanwhile", async () => {
+    warnings();
+    const path = fileOf(RELEASED_013, { endsAt: 30_000 });
+    const { clock, wait } = startOn(path);
+
+    await pass(clock, 1);
+    changed(path, `UPDATE agboss_schema SET version = ${String(SQLITE_SCHEMA_VERSION)}`);
+    changed(path, "UPDATE execution_leases SET expires_at = 60000");
+    await pass(clock, 1);
+
+    await expect(wait).resolves.toBeUndefined();
+    expect(clock.now().getTime()).toBe(2_000);
+  });
+
+  it("looks for a minute at most, whatever the clock of the stores says", async () => {
+    warnings();
+    const path = fileOf(RELEASED_013, { endsAt: 30_000 });
+    const clock = new VirtualClock(new Date(0));
+    let isOver = false;
+    const wait = sqliteLeasesLapsed(
+      { kind: "sqlite", path },
+      { clock, storeClock: storeClockAt(0) },
+    ).then(() => {
+      isOver = true;
+    });
+
+    await pass(clock, 59);
+    expect(isOver).toBe(false);
+    await pass(clock, 1);
+    await wait;
+  });
+
+  it("waits for a lease with up to its duration and five seconds left, not for a longer one", async () => {
+    const warned = warnings();
+    await startOn(fileOf(RELEASED_013, { endsAt: 35_001 })).wait;
+    expect(warned).not.toHaveBeenCalled();
+
+    const { clock, wait } = startOn(fileOf(RELEASED_013, { endsAt: 35_000 }));
+    await pass(clock, 35);
+    await wait;
+    expect(warned).toHaveBeenCalledOnce();
+  });
+
+  it("does not wait for a released lease, one that ran out, a file this build shares, one with a mirrored lease, a temporary, missing or in-memory one", async () => {
     const warned = warnings();
     const missing = join(dirname(temporarySqlitePath()), "missing.sqlite");
 
     for (const path of [
       fileOf(RELEASED_013, RELEASED),
       fileOf(RELEASED_013, { endsAt: 0 }),
-      fileOf(SQLITE_MIN_READER_VERSION, HELD),
+      fileOf(SQLITE_MIN_READER_VERSION, { endsAt: 20_000 }),
+      fileOf(RELEASED_013, { endsAt: CLUSTER_LEASE_EXPIRY.getTime() }),
       missing,
       ":memory:",
     ])
       await startOn(path).wait;
-    await startOn(fileOf(RELEASED_013, HELD), { isTemporary: true }).wait;
+    await startOn(fileOf(RELEASED_013, { endsAt: 20_000 }), { isTemporary: true }).wait;
 
     expect(warned).not.toHaveBeenCalled();
     expect(existsSync(missing)).toBe(false);

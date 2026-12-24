@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { StoreError, StoreErrorKind } from "../../core/error-families/store-errors.js";
+import { liveLeasesOf, liveLeasesRefusal } from "./sqlite-old-leases.js";
 import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
 
 /**
@@ -94,52 +95,6 @@ function isCurrent(database: DatabaseSync, applied: number): boolean {
   return true;
 }
 
-const LiveRow = z.object({ count: z.number(), until: z.number().nullable() });
-
-/** The leases of a file that may still have a holder: how many, and when the last of them ends (ms; 0 when none is live). */
-export interface LiveLeases {
-  readonly count: number;
-  readonly until: number;
-}
-
-/**
- * The leases live at `now`: not released and not run out, as `acquire` reads them (`expires_at > now`). SQLite carries no clock of
- * its own, so the time is the caller's: the one the SQLite stores write their expiries by (`StoreClock`), the host's in production.
- */
-export function liveLeasesOf(database: DatabaseSync, now: Date): LiveLeases {
-  const table = database
-    .prepare(
-      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'execution_leases'",
-    )
-    .get();
-  if (table === undefined) return { count: 0, until: 0 };
-  const { count, until } = LiveRow.parse(
-    database
-      .prepare(
-        "SELECT COUNT(*) AS count, MAX(expires_at) AS until FROM execution_leases WHERE released = 0 AND expires_at > ?",
-      )
-      .get(now.getTime()),
-  );
-  return { count, until: until ?? 0 };
-}
-
-/**
- * The live leases that keep this build from migrating the file: none for a file whose builds read what this one stamps
- * (ADR-0044), a new one or one already migrated.
- */
-export function blockingLeasesOf(database: DatabaseSync, now: Date): LiveLeases {
-  return isStopRequired(stampOf(database)) ? liveLeasesOf(database, now) : { count: 0, until: 0 };
-}
-
-/** The refusal of the first open of a file whose builds do not read what this one stamps, while one of them runs. */
-function assertNoLiveLeases(database: DatabaseSync, now: Date): void {
-  const { count } = liveLeasesOf(database, now);
-  if (count === 0) return;
-  throw StoreError.of(StoreErrorKind.LiveLeases, {
-    message: `the SQLite file was written by an older @agboss/core and holds ${String(count)} live execution lease${count === 1 ? "" : "s"}: an instance of that version still runs, stop every one of them and start again`,
-  });
-}
-
 /** The refusal of a file that predates the 0.1.2 baseline: no stamp, or an older one, beside tables. Names no value of the file. */
 function predatesBaseline(): StoreError.SchemaMissing {
   return StoreError.of(StoreErrorKind.SchemaMissing, {
@@ -203,9 +158,15 @@ function stampedOrRefused(database: DatabaseSync, options: MigratedOpen): void {
   }
 }
 
-/** A migrated file whose own builds are below the min reader it gets: they stop before it is migrated (ADR-0044). */
-const isStopRequired = (applied: number): boolean =>
+/** Whether a file at the stamp is migrated from a build that does not read what this one stamps: its processes stop first (ADR-0044). */
+export const isStopRequired = (applied: number): boolean =>
   applied >= MIGRATED_FROM && applied < SQLITE_MIN_READER_VERSION;
+
+/** The refusal of a migration while an older build may still use the file. */
+function assertNoLiveLeases(database: DatabaseSync, now: Date): void {
+  const live = liveLeasesOf(database, now);
+  if (live.count > 0) throw liveLeasesRefusal(live, now);
+}
 
 /** The stamp of a file below this build's: refused when it predates the baseline, else the column and the stamp written. */
 function stamped(database: DatabaseSync, applied: number): void {

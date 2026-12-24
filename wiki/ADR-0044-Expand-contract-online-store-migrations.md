@@ -57,12 +57,19 @@ also could not see an **idle** old pod, which holds no lease.
 - **0.1.3 → 0.1.4 is `stop-required` in every store** (SQLite, PostgreSQL, MySQL, MongoDB): 0.1.3 knows neither the root queue nor the
   execution streams. Stop every 0.1.3 instance, migrate, start 0.1.4. Rolling updates start from 0.1.4. The sweeps of 0.1.4 still
   finish an erasure an older instance left, as a second line of defence.
-- **SQLite migrates at its first open, by the same rule (ADR-0034)**: over a file of a build below the min reader, the start first
-  waits for the live leases in it to lapse: twice what the longest has left, at least one minute, at most ten. The lease of a killed or
-  stopped process runs out and the start goes on. Only a lease that keeps being renewed, or outlasts the wait, refuses the open
-  (`StoreError.LiveLeases`), and the file is left as it was. The time is the stores' own (`StoreClock`), the host's in production.
-  `agboss db migrate` refuses at once while a lease is live, as in the other stores. An **idle** older process that has the file open
-  holds no lease and is not seen (the blind spot ADR-0034 names); it is refused only when it opens the file again, so stop it first.
+- **SQLite migrates at its first open, by the same rule (ADR-0034).** Over a file of a build below the min reader, the start of an
+  application first looks at the live leases in it. All refusals are `StoreError.LiveLeases`, and the file is left as it was.
+  - It waits for them to run out, a minute at most: a lease lasts 30 s, and a killed or stopped process renews none.
+  - A lease taken or renewed during the wait proves a running process: refused at once.
+  - A lease that does not run out soon is not waited for: one with more time left than a lease lasts (the host's clock was set back), or
+    one that mirrors a lease of `@ClusterStorage` and has no end in the file. Refused at once; when it is certain that no older process
+    runs, `agboss db migrate --allow-live-leases` migrates the file.
+  - The time is the stores' own (`StoreClock`), the host's in production.
+  - **Not seen:** an older process that holds no lease when the start looks, idle or between two executions (the blind spot ADR-0034
+    names). It is refused only when it opens the file again, so stop every one first.
+  - **No wait outside an application's start:** `agboss db migrate` and the commands that only open the stores (`agboss executions watch`,
+    `agboss executions export`) refuse at once while a lease is live, and the latter migrate the file when none is.
+  - **On a test's virtual clock** the wait moves only by `advance`, as every wait does.
 - `agboss db status` and `agboss db check` read the report, so they say what a database needs before the roll.
 - The satellite stores (#1628) classify their steps and implement `inspectSchema`; a store that does not is migrated
   as before, and every step it has is `StopRequired`.
