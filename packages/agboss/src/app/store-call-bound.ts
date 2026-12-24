@@ -1,6 +1,6 @@
 import { LIFECYCLE_HOOKS } from "../components/container/lifecycle-hooks.js";
 import type { Class } from "../components/injection.js";
-import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
+import { isStoreWithoutVerdict } from "../infrastructure/store-call-timeout.js";
 import {
   errorOf,
   failure,
@@ -26,6 +26,11 @@ const targets = new WeakMap<object, object>();
 
 /** The store behind a bounded one; the value itself when it is not. */
 export const targetOf = (store: object): object => targets.get(store) ?? store;
+
+/** Says `front` stands before `store`, itself bounded or not (#1763): `targetOf` finds the store behind both, and `front` is never bounded again. */
+export const fronts = (front: object, store: object): void => {
+  targets.set(front, targetOf(store));
+};
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   typeof value === "object" && value !== null && typeof Reflect.get(value, "then") === "function";
@@ -141,14 +146,14 @@ function boundedResult(parts: StoreCallParts, facts: CallFacts, result: unknown)
 }
 
 /**
- * One call of the store: its result bounded; a synchronous throw of unknown outcome — a method that
+ * One call of the store: its result bounded; a synchronous throw with no verdict — a method that
  * is not `async` — is a hand-over as a rejection is (a leased call), any other is thrown as it is.
  */
 function boundedCall(parts: StoreCallParts, facts: CallFacts, apply: () => unknown): unknown {
   try {
     return boundedResult(parts, facts, apply());
   } catch (error) {
-    if (facts.lease === undefined || !isStoreOutcomeUnknown(error)) throw error;
+    if (facts.lease === undefined || !isStoreWithoutVerdict(error)) throw error;
     return failure(parts, facts, error).then((handedOver) => Promise.reject(handedOver));
   }
 }

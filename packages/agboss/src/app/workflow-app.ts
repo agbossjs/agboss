@@ -12,6 +12,7 @@ export type WorkflowApp = Omit<
   AnyTenantApp,
   | "getExecution"
   | "getStatusHistory"
+  | "readClusterDemand"
   | "listExecutions"
   | "recordFeedback"
   | "fork"

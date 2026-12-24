@@ -2,6 +2,7 @@ import { boundedCode, type CodeBound } from "../infrastructure/code-timeout.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { StepError } from "../core/error-families/step-errors.js";
 import type { Class } from "../components/injection.js";
+import { reportToFrame } from "../finops/report-to-frame.js";
 import {
   isGuardrailVerdict,
   type GuardrailContent,
@@ -75,7 +76,10 @@ export function codeGuardrailDecision(
       );
     } catch (error: unknown) {
       // #1462: past the cascade's timeout the step fails as `CodeTimeout`, as it is
-      if (error instanceof StepError.CodeTimeout) throw error;
+      if (error instanceof StepError.CodeTimeout) {
+        reportToFrame(spent); // it carries no spend: what the guardrails before it cost goes to the step
+        throw error;
+      }
       throw new StepError.Guardrail({
         guardrail: guardrail.name,
         usage: [...spent],

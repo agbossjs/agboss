@@ -34,6 +34,20 @@ describe("#1366: limitViolations", () => {
     ).toEqual([]);
   });
 
+  it.each([0, -1, 2.5, Number.NaN, "10"])(
+    "maxAnswerTakes %s is refused: a whole number from 1 (#1614)",
+    (value) => {
+      const limits = { maxAnswerTakes: value } as never;
+      expect(limitViolations(options({ executionLimits: limits }))).toEqual([
+        expect.objectContaining({
+          code: "limits.max-answer-takes-invalid",
+          message: `its executionLimits.maxAnswerTakes is ${String(value)}, not a whole number from 1 — @Application({ executionLimits: { maxAnswerTakes: 10 } }) lets this instance try to take 10 answered executions at once`,
+        }),
+      ]);
+      expect(limitViolations(options({ executionLimits: { maxAnswerTakes: 1 } }))).toEqual([]);
+    },
+  );
+
   it("names a step cap that is no whole number of steps from 1", () => {
     for (const value of [0, -3, 2.5, Number.NaN]) {
       expect(limitViolations(options({ executionLimits: { maxConcurrentSteps: value } }))).toEqual([

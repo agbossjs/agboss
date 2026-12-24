@@ -46,6 +46,7 @@ export const SEALED_ROOT_IDEMPOTENCY_VARIABLE = "ROOT_WORKER_IDEMPOTENCY_SECRET"
 export function sealedJobSearchApplication(
   on: "sqlite" | "memory",
   workflows: readonly Class[] = [JobSearch],
+  budgets: readonly Class[] = TEST_BUDGETS,
 ): Class {
   @DatabaseStorage({
     driver:
@@ -71,7 +72,7 @@ export function sealedJobSearchApplication(
     version: "1.0.0",
     workflows: [...workflows],
     observers: [RunIds],
-    budgets: TEST_BUDGETS,
+    budgets: [...budgets],
     storage: SealedRootStorage,
   })
   class SealedJobSearchApplication {}

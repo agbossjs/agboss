@@ -53,6 +53,9 @@ const MIGRATIONS: readonly string[] = [
   `${ACTOR_TABLES_SCHEMA}\n${TURN_ACTOR_TRIGGERS}`,
   // #1614: which liveness rows are workers (an `Api` instance's is not); a row written before it is one
   `ALTER TABLE agboss_build_instances ADD COLUMN is_worker INTEGER NOT NULL DEFAULT 1;`,
+  // #786: the running roots an autoscaler counts every few seconds, found without the ended ones beside them
+  `CREATE INDEX IF NOT EXISTS terns_running_roots_idx ON terns(tenant_id, run_id)
+     WHERE status = 'running' AND run_id IS NOT NULL;`,
 ];
 
 const TurnRow = z.object({
@@ -146,12 +149,21 @@ function migrate(db: DatabaseSync): void {
   }
 }
 
+/** How many of the migrations the file has. */
+const appliedOf = (db: DatabaseSync): number =>
+  z.object({ user_version: z.number() }).parse(db.prepare("PRAGMA user_version").get())
+    .user_version;
+
+/** Whether the file has Turn tables of an older build: false when it has none yet, since the first store that opens makes them. */
+export const hasPendingTurnMigration = (db: DatabaseSync): boolean => {
+  const applied = appliedOf(db);
+  return applied > 0 && applied < MIGRATIONS.length;
+};
+
 function migrateInTransaction(db: DatabaseSync): void {
   db.exec("BEGIN IMMEDIATE");
   try {
-    const { user_version: applied } = z
-      .object({ user_version: z.number() })
-      .parse(db.prepare("PRAGMA user_version").get());
+    const applied = appliedOf(db);
     MIGRATIONS.slice(applied).forEach((sql, offset) => {
       db.exec(sql);
       db.exec(`PRAGMA user_version = ${String(applied + offset + 1)}`);

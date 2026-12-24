@@ -6,11 +6,16 @@ import type { AwsAuth } from "../../cloud/auth-descriptors.js";
 import type { BedrockProtocol } from "./bedrock-handler.js";
 
 /** The auth a connection was made with, read: its secrets and settings are in the connection. */
-export function resolvedAwsAuthOf(auth: AwsAuth, connection: ProviderConnection): ResolvedAwsAuth {
+export function resolvedAwsAuthOf(
+  auth: AwsAuth,
+  connection: ProviderConnection,
+  defaulted = false,
+): ResolvedAwsAuth {
   const { parameters = {}, secrets = {} } = connection;
   if (auth.kind === "iam")
     return {
       kind: "iam",
+      ...(defaulted ? { defaulted: true } : {}),
       roleArn: parameters.roleArn,
       externalId: parameters.externalId,
       roleSessionName: parameters.roleSessionName,
@@ -37,11 +42,12 @@ export function regionOf(connection: ProviderConnection): string {
 
 /** The credential source of a connection: its requests on the connection's raw transport, never the model's `fetch`. */
 export function credentialSourceOf(
-  protocol: Pick<BedrockProtocol, "auth">,
+  protocol: Pick<BedrockProtocol, "auth" | "authDefaulted">,
   connection: ProviderConnection,
 ): AwsCredentialSource {
   return new AwsCredentialSource({
-    auth: resolvedAwsAuthOf(protocol.auth, connection),
+    auth: resolvedAwsAuthOf(protocol.auth, connection, protocol.authDefaulted === true),
+    log: connection.log,
     region: regionOf(connection),
     environment: connection.environment ?? {},
     // the raw transport: credential requests have their own timeouts, never the model's retries or breaker

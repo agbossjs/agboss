@@ -1,5 +1,5 @@
 import { Command } from "../../langchain-adapter/graph.js";
-import type { HeldExecutionLease } from "../execution-leases.js";
+import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
 import { leasedDeps, leasedGraphDeps } from "../tree-ends.js";
 import { runIdOf, type RunContext } from "../../core/run-context.js";
 import { answersOpen } from "../../flow/runtime/answered-interrupts.js";
@@ -23,7 +23,9 @@ import type { PiiRuntime } from "../../pii/runtime.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
 import { drainRun } from "../../run/execute.js";
-import { failedPassOf } from "./queued-child-failure.js";
+import { executionScopeOf } from "../../flow/runtime/carried-scope.js";
+import { markCarriedRecorded } from "../../flow/runtime/carried-spend.js";
+import { failedPassOf, heldChildTree, QueuedChildError } from "./queued-child-failure.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
 import { piiKeysOf } from "../../run/stream-config.js";
@@ -46,10 +48,6 @@ import type { ExecutionStateType, ExecutionStateUpdate } from "../../flow/runtim
  * last checkpoint on `<parentThreadId>/child/<id>` with `stream(null)`. A hand-over (`isHandedOver`)
  * returns `undefined` so the queue row stays `Running` for per-child recovery.
  */
-
-class QueuedChildError extends Error {
-  override name = "QueuedChildError";
-}
 
 /**
  * Where a queued child runs: the worker's signal and lease, its own workflow's PII runtime — its
@@ -168,7 +166,9 @@ export async function streamed(
     const graph = executionGraphOf(childDeps, { budgets: budgets.meter });
     // Stryker disable next-line ArrayDeclaration: equivalent: the recorder only pushes into the list, and nothing here reads it
     const record = recorder(budgets.meter, []);
-    return passRunOf(graph, config, initial, (states) => drainRun(states, record, initial.usage));
+    return passRunOf(graph, config, initial, (states) =>
+      drainRun(states, record, initial.usage, row.executionId),
+    );
   }
   if (hasGraphEnded(before)) return passOf(before);
   const interrupts = before.tasks
@@ -191,16 +191,20 @@ export async function streamed(
   // Stryker disable next-line ArrayDeclaration: equivalent: the recorder only pushes into the list, and nothing here reads it
   const record = recorder(budgets.meter, []);
   const input = isResuming ? new Command({ resume }) : null;
-  return passRunOf(graph, config, input, (states) => drainRun(states, record, spent));
+  return passRunOf(graph, config, input, (states) =>
+    drainRun(states, record, spent, row.executionId),
+  );
 }
 
 /** What a claimed child's run needs from its instance. */
 export interface QueuedChildParts {
   readonly registry: ChildRegistry;
   readonly serde: Parameters<typeof decodedRun>[0];
+  /** Where a child's hold is raised on its tree (#1763). */
+  readonly leases: ExecutionLeases;
 }
 
-/** Runs one claimed child pass under `lease`; `undefined` when handed over (row stays `Running`). */
+/** Runs one claimed child pass under `lease`; `undefined` when handed over or its tree is held (row stays `Running`). */
 export async function runQueuedChild(
   parts: QueuedChildParts,
   row: QueuedChildExecution,
@@ -230,6 +234,9 @@ export async function runQueuedChild(
     const finished = last === undefined ? undefined : { ...claimed, last };
     return { end: { status: ExecutionRecordStatus.Answered }, finished };
   } catch (error) {
+    // the child's row and its state are what its parent reads: nothing of it stays on the error
+    markCarriedRecorded(error, executionScopeOf(row.executionId));
+    if (await heldChildTree(parts, lease, error, signal, claimed)) return undefined;
     return failedPassOf(error, signal, { claimed, context });
   }
 }

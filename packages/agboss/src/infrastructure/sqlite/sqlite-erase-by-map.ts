@@ -53,6 +53,9 @@ const TOMBSTONES: Readonly<Record<string, string>> = {
     ELSE json_set(json_remove(record, '$.result', '$.settlement.actor', '$.settlement.reason'), '$.request', '', '$.failure.message', '') END`,
 };
 
+/** The assignments that make a tombstone of a row of `name`. */
+export const tombstoneOf = (name: string): string => TOMBSTONES[name] ?? "erased = 1";
+
 /**
  * The rows of a tombstoned collection that are deleted all the same (#1614): a queued root with no business key has nothing a
  * replay would be refused by, so it goes outright; one with a key is tombstoned.
@@ -83,7 +86,7 @@ const payloadsOf = (collection: DataMapCollection): readonly string[] =>
 /** The assignments of an update: a tombstone's own, else every payload column nulled. */
 const setOf = (name: string, collection: DataMapCollection): string =>
   collection.erasure === ErasureAction.PayloadTombstone
-    ? (TOMBSTONES[name] ?? "erased = 1")
+    ? tombstoneOf(name)
     : payloadsOf(collection)
         .map((column) => `${column} = NULL`)
         .join(", ");

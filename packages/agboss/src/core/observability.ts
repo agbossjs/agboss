@@ -182,7 +182,11 @@ export interface JudgeEndEvent extends NodeEvent {
   readonly output: JudgeVerdict;
 }
 
-/** An execution starts (`onExecutionStart`): once, at `app.execute` — a resume does not start it again. */
+/**
+ * An execution starts (`onExecutionStart`): at `app.execute`, or when a worker begins a root of `app.enqueue` — a resume does not
+ * start it again. At least once: a worker that dies, or is given no answer by a store, between this hook and the root's first
+ * checkpoint leaves the root to another, which tells the start again (#1609). Count by `executionId`, never by the calls.
+ */
 export type ExecutionStartEvent = ExecutionEvent;
 
 /**

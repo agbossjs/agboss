@@ -3,6 +3,7 @@
  * driver's size, the deployment (or the model) named as the mode asks, an api key or an Entra bearer, exact
  * tokens billed under `@Budget`, a vector of the wrong length failing closed.
  */
+import { ModelCallError } from "../../../src/models/circuit-breaker.js";
 import { describe, expect, it } from "vitest";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { LiveEmbeddings, embeddingServiceOf } from "../../../src/components/embeddings.js";
@@ -224,7 +225,14 @@ describe("#1618 AC3: failing closed", () => {
       embeddingsOver([DeploymentsProvider], fetch).embed("text-embedding-3-small", ["a"]),
     ).catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(ConfigError.ModelProvider);
+    expect(failure).toBeInstanceOf(ModelCallError);
+    expect(failure).toMatchObject({
+      code: "model.unsupported-input",
+      kind: "text",
+      model: "text-embedding-3-small",
+    });
+    expect((failure as ModelCallError).provider).toBe("azure-embeddings-provider");
+    expect((failure as Error).message).toContain("azure-openai-embeddings: a text is longer");
     expect((failure as Error).message).toContain("none is cut");
     expect((failure as Error).cause).toBeInstanceOf(AzureError);
   });

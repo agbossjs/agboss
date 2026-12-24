@@ -75,6 +75,13 @@ const SETTLEMENT_STEP = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
+const WAKE_STEP = {
+  version: 112,
+  name: "wake-refusals",
+  safety: MigrationSafety.OnlineSafe,
+  minReaderVersion: 111,
+};
+
 const QUEUE_STEP = {
   version: 109,
   name: "root-execution-queue",
@@ -126,7 +133,13 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     const report = await reportAt(stamped("released-0-1-3", 108));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: 108 });
-    expect(report?.pending).toEqual([QUEUE_STEP, MIN_READER_STEP, TREE_ENDS_STEP, SETTLEMENT_STEP]);
+    expect(report?.pending).toEqual([
+      QUEUE_STEP,
+      MIN_READER_STEP,
+      TREE_ENDS_STEP,
+      WAKE_STEP,
+      SETTLEMENT_STEP,
+    ]);
   });
 
   it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, and the settlement of calls last", async () => {
@@ -143,6 +156,7 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       QUEUE_STEP,
       MIN_READER_STEP,
       TREE_ENDS_STEP,
+      WAKE_STEP,
       SETTLEMENT_STEP,
     ]);
   });

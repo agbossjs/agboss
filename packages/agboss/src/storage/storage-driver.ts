@@ -1,5 +1,6 @@
 import type { Class, Provider } from "../components/injection.js";
 import type { ResolvedSettings } from "./settings.js";
+import type { StorageKedaWakeQuery } from "../deploy/keda-queries.js";
 
 /**
  * A storage driver (#1321): the value `@DatabaseStorage`, `@ClusterStorage` and `@ObjectStorage` take
@@ -54,8 +55,8 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
    * A database driver's migration (#1321f): what `agboss migrate db` runs on the settings of the
    * application's driver — resolved after its profile's config is loaded, so a profile's driver is
    * the one migrated. It refuses with `StoreError.LiveLeases` (`store.live-leases`) while leases are
-   * live unless `allowLiveLeases`. A driver with none (SQLite: its schema is made at open) is
-   * not migrated.
+   * live unless `allowLiveLeases`. A driver with none is
+   * not migrated; SQLite's does what the first open of its file does, by hand.
    */
   readonly migrate?: StorageMigrate | undefined;
   /**
@@ -63,11 +64,19 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
    * and `agboss db check`. A driver with none cannot say, and its migration is not gated by what it would apply.
    */
   readonly inspectSchema?: StorageInspectSchema | undefined;
+  /**
+   * A database driver's KEDA wake query (#786): what an autoscaler asks the database at zero pods, over the driver's own
+   * tables. A driver with none cannot scale to zero without an instance to ask (`kedaWakeQueryOf` refuses it).
+   */
+  readonly kedaWakeQuery?: StorageKedaWakeQuery | undefined;
 }
 
 /** Whether a migration step lets the previous build (N-1) go on reading and writing while it is applied (#1617, ADR-0034). */
 export enum MigrationSafety {
-  /** Expand: additive, the N-1 build keeps working while it is applied. */
+  /**
+   * Expand: the N-1 build stays correct while it is applied and after — its erasures complete, its fences hold, it starts again —,
+   * not merely without an error.
+   */
   OnlineSafe = "online-safe",
   /** Contract, or not annotated (fail-closed): the instances stop before it is applied. */
   StopRequired = "stop-required",
@@ -78,7 +87,7 @@ export interface MigrationStepInfo {
   readonly version: number;
   readonly name: string;
   readonly safety: MigrationSafety;
-  /** The least schema version an N-1 reader build must expect to coexist while this step is applied. */
+  /** The oldest build that reads the database once the step is applied: a `StopRequired` step's is its own `version`, never less. */
   readonly minReaderVersion: number;
 }
 

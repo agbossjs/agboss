@@ -1,6 +1,6 @@
 import type { EntraTokenSource } from "../../cloud/azure-entra-auth.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { ANSWER_BYTES_AT_MOST } from "../resilient-fetch.js";
+import { ANSWER_BYTES_AT_MOST, RENEWED_ON_STATUS } from "../resilient-fetch.js";
 import { errorOfResponse, MOST_ANSWER_BYTES } from "./azure-errors.js";
 
 /**
@@ -29,17 +29,24 @@ export interface AzureTransportParts {
 
 const HTTP_UNAUTHORIZED = 401;
 
+/** Headers with their names lowercased: one header per name, the later of a clash of case kept. */
+const lowercased = (headers: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
+
 /**
  * Sends the requests of one Azure connection (#1618) through the provider's own `fetch` — its timeout,
  * retry policy, rate limit and breaker. An Entra bearer is read for each request; one the service refuses
- * (401) is dropped, a new one exchanged and the call made once more, while other calls in flight share that one exchange.
+ * (401) is dropped, a new one exchanged and the call made once more, while other calls in flight share that one exchange
+ * — that first 401 is not the provider's failure, so a storm of them never opens the breaker (review 0.1.4 M-2); a
+ * 401 of the renewed bearer is. The driver's headers are lowercased first, so the framework's auth header replaces
+ * one that differs only in case, never joins it (review 0.1.4 M-1).
  */
 export class AzureTransport {
   constructor(private readonly parts: AzureTransportParts) {}
 
   /** The answer to a JSON `POST`; a non-2xx answer is thrown as an `AzureError`. */
   async post(url: string, body: string, signal?: AbortSignal | null): Promise<Response> {
-    const first = await this.#send(url, body, signal);
+    const first = await this.#send(url, body, signal, true);
     if (first.response.ok) return first.response;
     if (
       first.response.status === HTTP_UNAUTHORIZED &&
@@ -49,7 +56,7 @@ export class AzureTransport {
       first.token !== undefined
     ) {
       this.parts.entra.rejected(first.token);
-      const second = await this.#send(url, body, signal);
+      const second = await this.#send(url, body, signal, false);
       if (second.response.ok) return second.response;
       throw await errorOfResponse(second.response);
     }
@@ -60,13 +67,17 @@ export class AzureTransport {
     url: string,
     body: string,
     signal: AbortSignal | null | undefined,
+    renewable: boolean,
   ): Promise<{ response: Response; token: string | undefined }> {
     const { entra, apiKey } = this.parts;
     const token = entra === undefined ? undefined : await entra.token();
-    const init: RequestInit & { readonly [ANSWER_BYTES_AT_MOST]: number } = {
+    const init: RequestInit & {
+      readonly [ANSWER_BYTES_AT_MOST]: number;
+      readonly [RENEWED_ON_STATUS]?: number;
+    } = {
       method: "POST",
       headers: wireHeadersOf({
-        ...this.parts.headers,
+        ...lowercased(this.parts.headers ?? {}),
         "content-type": "application/json",
         ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
         ...(apiKey === undefined ? {} : { "api-key": apiKey }),
@@ -77,6 +88,8 @@ export class AzureTransport {
       redirect: "error",
       // the provider's fetch reads an answer, or a refusal's text, no further than the driver will
       [ANSWER_BYTES_AT_MOST]: MOST_ANSWER_BYTES,
+      // a bearer's first 401 is answered here, by a new one: not the provider's failure yet
+      ...(renewable && token !== undefined ? { [RENEWED_ON_STATUS]: HTTP_UNAUTHORIZED } : {}),
     };
     const response = await this.parts.fetch(url, init);
     return { response, token };

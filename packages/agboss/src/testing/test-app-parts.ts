@@ -1,6 +1,7 @@
 import { executionControlOf, type ExecutionControl } from "../app/execution-control.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { AnyTenantApp, ExecutionOutput } from "../app/types.js";
+import type { HoldCommands } from "../app/hold-types.js";
 import type { BuiltApplication } from "../application/create-app.js";
 import type { Class, Resolved, Token } from "../components/injection.js";
 import { definedOf } from "../infrastructure/clock.js";
@@ -173,14 +174,13 @@ export const probesOf = (
   | "pendingOutboundCallsOf"
   | "settleOutboundCall"
   | "listPauses"
-  | "listHeld"
-  | "liftHold"
-  | "cancelHeld"
+  | keyof HoldCommands<unknown>
   | "getStatusHistory"
+  | "readClusterDemand"
   | "recordFeedback"
   | "fork"
 > => {
-  const asked = <T>(call: (app: AnyTenantApp) => Promise<T>): Promise<T> =>
+  const asked = <T>(call: (app: BuiltApplication["app"]) => Promise<T>): Promise<T> =>
     checked(environment, async () => call((await probed()).app));
   return {
     recordFeedback: (request) => asked((app) => app.recordFeedback(request)),
@@ -188,8 +188,8 @@ export const probesOf = (
     listHeld: (query) => asked((app) => app.listHeld(query)),
     liftHold: (command) => asked((app) => app.liftHold(command)),
     cancelHeld: (command) => asked((app) => app.cancelHeld(command)),
-    getStatusHistory: (threadId, options) =>
-      asked((app) => app.getStatusHistory(threadId, options)),
+    readClusterDemand: (options) => asked((app) => app.readClusterDemand(options)),
+    getStatusHistory: (thread, options) => asked((app) => app.getStatusHistory(thread, options)),
     checkLiveness: () => asked((app) => app.checkLiveness()),
     checkReadiness: () => asked((app) => app.checkReadiness()),
     auditLogOf: (tree) => asked((app) => app.auditLogOf(tree)),

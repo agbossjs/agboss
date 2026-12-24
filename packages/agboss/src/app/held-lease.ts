@@ -1,4 +1,4 @@
-import type { StoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
+import type { StoreWithoutVerdict } from "../infrastructure/store-call-timeout.js";
 import type {
   ExecutionLease,
   ExecutionLeaseRepository,
@@ -11,10 +11,9 @@ import { reclaimedOf, reportTake, type LeaseTake, type LeaseTaking } from "./exe
 import { FencedHolders, isHandedOver, type FencedRefusalError } from "./handed-over.js";
 import {
   EXECUTION_LEASE,
-  expireInBackground,
+  keptInBackground,
   LeaseFence,
   renewalOf,
-  renewInBackground,
   sentAtOf,
 } from "./lease-fence.js";
 import { ExecutionLeaseLostError, leaseTakenWhileYieldedError, scopeKeyOf } from "./lease-lost.js";
@@ -22,6 +21,7 @@ import { Abandonment } from "./lease-abandon.js";
 import { leasedRenewal, leaseScope } from "./lease-scope.js";
 import { leaseReleases } from "./lease-releases.js";
 import { LeaseAttempts, LeaseTurns, LeaseYields } from "./lease-yields.js";
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import { ReportingLease } from "./lease-reporting.js";
 import type { Milliseconds } from "../units/index.js";
 import { heldAtRelease, heldWhileYieldsRun } from "./lease-lost.js";
@@ -55,6 +55,8 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   #current: ExecutionLease | undefined;
   /** Whether `#current` is yielded in the store now (#516). */
   #isYieldedNow = false;
+  /** This process knows whether the tree only waits for its remote children: then it takes no step slot next (#1614). */
+  readonly #waits: (isWaiting: boolean) => void;
   /** The renewals and reclaims of the store, one after another (#516). */
   readonly #turns = new LeaseTurns();
   /** When the lease is yielded: never under a running step of the tree (#471). */
@@ -99,10 +101,10 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     // the abort event fires once (`forget` is the same either way)
     // Stryker disable next-line StringLiteral: its holder is forgotten at the release as well; a fenced write of a lost holder's token only aborts what is aborted already
     this.#lost.signal.addEventListener("abort", this.#holder.forget);
+    this.#waits = remoteChildSignals.waitOf(this, this.#lost.signal);
     const working = AbortSignal.any([this.#stopped.signal, this.#lost.signal]);
     taking.heldLeases?.hold(working);
-    void renewInBackground(this.clock, working, () => this.renew());
-    void expireInBackground(this.clock, working, this.#fence);
+    keptInBackground(this.clock, working, this.#fence, () => this.renew());
   }
 
   get token(): number | undefined {
@@ -193,12 +195,12 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   }
 
   /**
-   * A store call under the lease did not answer (#928): the holder stops as at the lease's expiry —
+   * A store call under the lease gave no verdict (#928, #1609): the holder stops as at the lease's expiry —
    * its signal aborted, the renewals and the expiry loop stopped, its token no more a fenced
    * holder's — once the hand-over rows are written. Nothing is released and no waiter woken as if
    * the lease were free: it expires in the store, and only then is the tree taken over.
    */
-  abandon(cause: StoreOutcomeUnknown): Promise<void> {
+  abandon(cause: StoreWithoutVerdict): Promise<void> {
     return this.#abandonment.run(cause, async () => {
       const lost = new ExecutionLeaseLostError({ rootExecutionId: this.rootExecutionId, cause });
       // the abort stops the renewals and the expiry loop and forgets the holder (its listener)
@@ -218,6 +220,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     this.#stopped.abort();
     this.#holder.forget();
     this.#isYieldedNow = false;
+    this.#waits(false);
     // an attempt still in flight: renewals stop, nothing released — the lease expires (#508)
     if (isSettled && !this.#lost.signal.aborted) {
       const held = heldAtRelease(this.#current);
@@ -235,6 +238,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   async #yieldLease(held: ExecutionLease): Promise<void> {
     if (this.#isYieldedNow) return;
     this.#isYieldedNow = true;
+    this.#waits(true);
     this.#holder.forget();
     // the time left is unused (a yield extends nothing); null: the store did not answer
     if ((await this.repository.yield(held).catch(() => null)) === undefined) this.#fence.lose();
@@ -255,6 +259,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     });
     if (next === undefined) this.#fence.lose(leaseTakenWhileYieldedError(this.leaseExecutionId));
     this.#isYieldedNow = false;
+    this.#waits(false);
     this.reports.held(next);
     this.#holder.hold(next.token);
     this.#fence.reclaimed(sentAt, next.remaining);

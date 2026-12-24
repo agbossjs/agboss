@@ -1,8 +1,12 @@
 import { errorRecordOf } from "../core/error-record.js";
 import { interruptFencedOf } from "./handed-over.js";
-import {} from "./lease-lost.js";
+import { damagedCall, holdErrorOf } from "./hold-reason.js";
+import { keepStepHold } from "../flow/context/step-hold.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
+import {
+  isStoreOutcomeUnknown,
+  isStoreWithoutVerdict,
+} from "../infrastructure/store-call-timeout.js";
 import { parsedStoredJson } from "../infrastructure/stored-step.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
 import {
@@ -107,11 +111,14 @@ export async function fencedEnd<TRequest, TResult>(
       const text = `outbound call "${name}" (${operation} on ${target}) attempt ${String(attempt)} was answered after its lease was handed over: the answer is not stored and the new holder reconciles the intent — check ${target} if it was sent again`;
       run.parts.log.error("outbound-call.answered-after-hand-over", text, subjectOf(run));
     }
-    // the store did not answer the write (#928): sent, but unrecorded — the next holder reconciles
-    if (error instanceof Error && isStoreOutcomeUnknown(error.cause)) {
+    // the store gave no verdict on the write (#928, #1609): sent, but unrecorded — the next holder reconciles
+    if (error instanceof Error && isStoreWithoutVerdict(error.cause)) {
       const { name } = run.key;
       const { operation, target } = run.options;
-      const text = `outbound call "${name}" (${operation} on ${target}) attempt ${String(attempt)} was sent, but its end was not recorded (${error.cause.store}.${error.cause.operation}, outcome unknown): the intent stays as it is and the next holder reconciles it — check ${target} if it was sent again`;
+      const why = isStoreOutcomeUnknown(error.cause)
+        ? `${error.cause.store}.${error.cause.operation}, outcome unknown`
+        : error.cause.message;
+      const text = `outbound call "${name}" (${operation} on ${target}) attempt ${String(attempt)} was sent, but its end was not recorded (${why}): the intent stays as it is and the next holder reconciles it — check ${target} if it was sent again`;
       run.parts.log.error("outbound-call.answer-unrecorded", text, subjectOf(run));
     }
     throw error;
@@ -168,6 +175,16 @@ export async function unreconciledOf<TRequest, TResult>(
   });
 }
 
+/** The result a completed intent keeps; one that is damaged is a hold: the call happened, nothing may take its place (#1763). */
+function storedResult(name: string, found: OutboundCallRecord): unknown {
+  const text = found.result ?? "null";
+  try {
+    return parsedStoredJson({ what: "outbound call result", text, ids: { name } });
+  } catch (error) {
+    throw error instanceof Error ? damagedCall(error) : error;
+  }
+}
+
 /**
  * `found` was settled as not carried out by an operator (#1843): the step that made it fails with their word,
  * however often it runs again; another step or execution under the same business key may make the call.
@@ -194,13 +211,7 @@ export function replayed<TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   found: OutboundCallRecord,
 ): OutboundCallOutcome<TResult> {
-  const stored = parsedStoredJson({
-    what: "outbound call result",
-    text: found.result ?? "null",
-    ids: {
-      name: run.key.name,
-    },
-  });
+  const stored = storedResult(run.key.name, found);
   // answered, its result not stored (#508): no result to give, never the marker as one
   const notStored = notStoredOf(stored);
   if (notStored !== undefined)
@@ -219,11 +230,14 @@ export function replayed<TRequest, TResult>(
 
 /**
  * A refusal by the tree's cancel (#909) is told (`Cancelled`: no intent or attempt was made) and
- * stops the tree as cancelled through the lease the step runs under; any other error as it is.
+ * stops the tree as cancelled through the lease the step runs under; an intent no key opens (#1763) is kept as the
+ * step's hold, whoever catches it; any other error as it is.
  */
 export const cancelledBy =
   <TRequest, TResult>(run: CallRun<TRequest, TResult>) =>
   async (error: unknown): Promise<never> => {
+    const held = holdErrorOf(error);
+    if (held !== undefined) keepStepHold(held);
     const cancelled = interruptFencedOf(error);
     if (cancelled !== undefined) {
       told(run, OutboundCallEventOutcome.Cancelled, [OutboundCallStatus.Pending, 0]);

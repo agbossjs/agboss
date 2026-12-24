@@ -39,6 +39,8 @@ function partsOf(
     readonly history?: readonly object[];
     readonly isWithoutPauses?: boolean;
     readonly isGone?: boolean;
+    /** The tree's mark of an undo that raised its hold (#1763). */
+    readonly undoHeld?: object;
   } = {},
 ) {
   const takes: LeaseTake[] = [];
@@ -58,7 +60,7 @@ function partsOf(
   const statusHistory = vi.fn((_tenantId: string, _threadId: string) =>
     Promise.resolve(options.history ?? [{ toStatus: "externally-paused" }]),
   );
-  const parts: Pick<TreeMoveParts, "deps" | "leases"> = {
+  const parts: Pick<TreeMoveParts, "deps" | "leases" | "trees"> = {
     deps: {
       config: { version: "2.0.0" },
       pause:
@@ -79,6 +81,7 @@ function partsOf(
       pauseOf: () => Promise.resolve(marks.length > 1 ? marks.shift() : marks[0]),
       tryHold,
     } as never,
+    trees: { findByIdInTree: () => Promise.resolve(options.undoHeld) } as never,
   };
   const records = { statusHistory } as never;
   return {
@@ -157,6 +160,19 @@ describe("#1341c: the wake of a parked root", () => {
     expect(frozen.tryHold).not.toHaveBeenCalled();
     expect(business.tryHold).not.toHaveBeenCalled();
     expect(frozen.completeIfStatus).not.toHaveBeenCalled();
+  });
+
+  it("#1763: a pause older than the tree's end keeps nothing: an undo held and lifted wakes, a held one does not", async () => {
+    const paused = [{ pause: { isExternallyPaused: true } }];
+    const lifted = partsOf({ marks: paused, undoHeld: { reason: "checkpoint-unreadable" } });
+    expect(
+      await wakeParkedOf(lifted.parts, lifted.records)(recordOf(ExecutionRecordStatus.Paused)),
+    ).toBe(true);
+    const marks = [{ ...paused[0], hold: { reason: "checkpoint-unreadable" } }];
+    const held = partsOf({ marks, undoHeld: { reason: "checkpoint-unreadable" } });
+    expect(
+      await wakeParkedOf(held.parts, held.records)(recordOf(ExecutionRecordStatus.Paused)),
+    ).toBe(false);
   });
 
   it("a paused record the history does not show parked — a business rest whose pause rows are gone, a restarted application's — is not woken", async () => {

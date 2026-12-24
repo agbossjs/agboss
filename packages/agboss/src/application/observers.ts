@@ -1,3 +1,4 @@
+import { applicationDemandOf, applicationUnclaimableOf } from "./cluster-demand.js";
 import { providerCallsOf } from "../models/calls/provider-calls.js";
 import type { ApplicationContainer, ContainerOptions } from "../components/container/container.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
@@ -13,7 +14,7 @@ import type { PauseTally } from "../pause/pause-tally.js";
 import type { MeterProvider } from "@opentelemetry/api";
 import type { ExpectationRecorderParts } from "./expectation-reservoir.js";
 import type { StepCapacity } from "../app/step-slots.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { InstanceMetrics } from "../metrics/instance-metrics.js";
@@ -61,6 +62,8 @@ export interface MeteredParts {
   readonly created: unknown[];
   /** The build the instance runs (#1461): the metrics tell which. */
   readonly build?: StartedBuild | undefined;
+  /** Whose workflows the wake demand is about (#786). */
+  readonly assembled?: Pick<AssembledApplication, "workflows"> | undefined;
 }
 
 /** What an instance's observers and audit log are made of. */
@@ -137,7 +140,7 @@ export async function observersOf(
  */
 export async function instanceMetricsOf(
   meterProvider: MeterProvider | undefined,
-  { infrastructure, log, instance, created, build }: MeteredParts,
+  { infrastructure, log, instance, created, build, assembled }: MeteredParts,
   declared?: DeclaredForMetrics,
 ): Promise<InstanceMetrics | undefined> {
   if (meterProvider === undefined) return undefined;
@@ -145,12 +148,13 @@ export async function instanceMetricsOf(
   const { childQueue: queue, rootQueue, clock } = infrastructure;
   const metrics = new Metrics({
     ...{ meterProvider, queue, rootQueue, clock, log },
-    ...{
-      payloadCodec: infrastructure.payloadCodec,
-      pauses: infrastructure.pausedExecutions,
-      holds: infrastructure.executionLeases,
-      outboundCalls: infrastructure.outboundCalls,
-    },
+    payloadCodec: infrastructure.payloadCodec,
+    pauses: infrastructure.pausedExecutions,
+    holds: infrastructure.executionLeases,
+    outboundCalls: infrastructure.outboundCalls,
+    demand: applicationDemandOf(infrastructure, assembled),
+    unclaimable: applicationUnclaimableOf(infrastructure),
+    refused: async () => (await leasingOf(infrastructure).repository.countRefusedWork?.()) ?? [],
     stepSlots: instance.stepSlots,
     build,
     declared,

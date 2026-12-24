@@ -22,6 +22,7 @@ processors:
           - agboss.cluster.executions.held
           - agboss.cluster.executions.held.by_reason
           - agboss.cluster.executions.oldest_held.age
+          - agboss.cluster.later
           - agboss.cluster.models.circuit.state
           - agboss.cluster.pauses.notices.dead
           - agboss.cluster.pauses.notices.waiting
@@ -70,6 +71,7 @@ processors:
           - agboss.instance.rag.retrievals
           - agboss.instance.resume.skipped_newer_format
           - agboss.instance.roots.codec_skipped
+          - agboss.instance.roots.held_back
           - agboss.instance.step_slots.busy
           - agboss.instance.step_slots.free
           - agboss.instance.step_slots.limit

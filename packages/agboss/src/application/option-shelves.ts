@@ -23,7 +23,7 @@ import { declarationOf } from "../flow/decorators/declaration.js";
 import type { WorkflowExecutionLimits } from "../flow/decorators/workflow.js";
 import type { Milliseconds, Ttl } from "../units/index.js";
 import type { ApplicationOptions } from "./application.js";
-import { checkAgentUrls, checkChannels, checkListed } from "./option-checks.js";
+import { checkAgentUrls, checkChannels, checkListed, checkSchedules } from "./option-checks.js";
 
 /**
  * The carrier of the component options (`ComponentOptions`) the selected profiles leave, built once per
@@ -152,6 +152,7 @@ export function optionCarrierOf(
     folded.a2aEndpoints,
     folded.a2aAgents,
     folded.mcpServers,
+    folded.schedules,
   ];
   if (
     shelves.every((shelf) => Object.keys(shelf).length === 0) &&
@@ -165,6 +166,7 @@ export function optionCarrierOf(
   checkChannels(folded, options);
   checkListed(folded, options);
   checkAgentUrls(folded);
+  checkSchedules(folded, options);
   return new ComponentOptions(
     {
       filePolicies: folded.filePolicies,
@@ -172,6 +174,7 @@ export function optionCarrierOf(
       a2aEndpoints: folded.a2aEndpoints,
       a2aAgents: folded.a2aAgents,
       mcpServers: folded.mcpServers,
+      schedules: folded.schedules,
     },
     { filePolicy: filePolicySlots, placement: placements, ...limits },
   );

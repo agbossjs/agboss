@@ -16,6 +16,9 @@ import type { StartedBuild } from "../manifest/build-status.js";
 import type { HoldPolicy } from "./hold-policy.js";
 import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
 import type { HoldPolicyParts, HoldWorkflowParts } from "./hold-policy-wiring.js";
+import { leavePauseOf } from "./left-work.js";
+import { waitingLookOf } from "./waiting-look.js";
+import type { WakeRefuser } from "./wake-refuser.js";
 import type { TimerLook } from "./pause-timers.js";
 import type { Milliseconds } from "../units/index.js";
 
@@ -29,6 +32,8 @@ export interface InstanceTimerParts {
   readonly infrastructure: Infrastructure;
   readonly log: FrameworkLog;
   readonly notices: PauseNoticeHub;
+  /** What the instance keeps of work it looked at and did not do (#786). */
+  readonly refuser?: WakeRefuser | undefined;
   /** The instance's step slots (#332): the expiries in flight are capped by them. */
   readonly stepSlots?: StepCapacity | undefined;
   /** The instance's build (#1465): its liveness row, and the executions no live build can continue. */
@@ -64,6 +69,7 @@ export function instanceTimersOf(
   // the loop ticks on the business time, as what its looks read as the time of a pause (a deadline, a
   // reminder, a resend) does: an eval's `passTime` (#886) moves both, and the due looks run at once. Their
   // leases stay on the runtime's (#884)
+  const leave = leavePauseOf(parts.refuser);
   const { infrastructure: running } = parts;
   const infrastructure: Infrastructure = {
     ...running,
@@ -78,9 +84,9 @@ export function instanceTimersOf(
       // first: what no live build can continue is held before the expiry look can expire it (#1465)
       ...builtLooksOf(parts, infrastructure),
       { name: "notices", run: () => notices.look() },
-      expiryLookOf(infrastructure, log, workflows, signal, stepSlots),
-      resendLookOf(infrastructure, log, workflows, signal),
-      pollLookOf(infrastructure, log, workflows, signal),
+      expiryLookOf(infrastructure, log, workflows, signal, { capacity: stepSlots, leave }),
+      resendLookOf(infrastructure, log, workflows, signal, leave),
+      pollLookOf(infrastructure, log, workflows, signal, leave),
       reminderLookOf(
         infrastructure,
         log,
@@ -88,12 +94,14 @@ export function instanceTimersOf(
           bundles: new Set(workflows.map((one) => one.deps.config.name)),
           canContinue: new Map(workflows.map((one) => [one.deps.config.name, one.canContinue])),
           recipientsOf: (pause) => notices.recipientsOf(pause),
+          leave,
           delivered: () => {
             notices.delivered();
           },
         },
         signal,
       ),
+      ...waitingLooksOf(parts, infrastructure, workflows, signal),
       // last (#1552): its code loads with its first tick, which must not delay the notices and expiries of that tick
       ...holdPolicyLooksOf(parts, infrastructure, workflows),
       pendingCallLookLazy(parts),
@@ -107,6 +115,27 @@ const builtLooksOf = (
   infrastructure: Infrastructure,
 ): readonly TimerLook[] =>
   parts.ownBuild === undefined ? [] : [buildLookOf(parts.ownBuild, infrastructure, parts.log)];
+
+/** The look at the rows no claim of this instance takes (#786); none without a build, whose pool it speaks for. */
+const waitingLooksOf = (
+  { ownBuild, refuser, notices }: InstanceTimerParts,
+  infrastructure: Infrastructure,
+  workflows: readonly ExpiringWorkflow[],
+  signal: AbortSignal,
+): readonly TimerLook[] =>
+  ownBuild === undefined || refuser === undefined
+    ? []
+    : [
+        waitingLookOf({
+          infrastructure,
+          leases: leasingOf(infrastructure).repository,
+          own: ownBuild,
+          refuser,
+          workflows: new Set(workflows.map((one) => one.deps.config.name)),
+          recipients: () => notices.recipients(),
+          signal,
+        }),
+      ];
 
 /** The hold policy's look (#1552) of an instance with a build: it acts on what is held, in the same tick. */
 function holdPolicyLooksOf(

@@ -1,3 +1,4 @@
+import { holdErrorOf } from "../app/hold-reason.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { checkedTimer, MAX_TIMEOUT } from "../units/timer-limits.js";
 import { handedOverOf, recordedHandOver } from "../app/handed-over.js";
@@ -132,6 +133,8 @@ function failedRun(error: unknown, signal: AbortSignal | undefined): ToolOutput<
   if (isToolRefusal(error)) return refusedOf(error);
   // a dry run (#1620) that cannot answer or refuses ends the run: nothing goes back to the model
   if (error instanceof SimulationError) throw error;
+  // a hold (#1763): the execution is held, the model never reads it as a tool error to work around
+  if (holdErrorOf(error) !== undefined) throw error;
   const handedOver = handedOverOf(error, signal);
   if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Tool);
   return failure(errorMessage(error), error);

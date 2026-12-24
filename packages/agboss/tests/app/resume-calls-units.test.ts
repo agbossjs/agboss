@@ -2,7 +2,8 @@
  * #1614 AC3: `app.resume` is the first phase and then the tree moved as the thread's owner: the owner the thread was
  * created with goes on to the move with the call's own options.
  */
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { recordAnswer } from "../../src/app/resume.js";
 import { enqueueResumeOf, resumeOf } from "../../src/app/resume-calls.js";
 
 const pause = { pauseId: "p-1", threadId: "th-1", rootExecutionId: "r-1", tenantId: "acme" };
@@ -62,45 +63,43 @@ describe("#1614 AC3: app.resume", () => {
   });
 });
 
-describe("#1614: app.enqueueResume wakes the workers", () => {
-  const partsWith = (warn: () => void) => ({
+describe("#1614: who continues an answered tree", () => {
+  const partsOf = () => ({
     admit: (_request: unknown, checks: () => Promise<unknown>) => checks(),
     accepting: () => undefined,
     pauses: {},
     leases: {},
-    log: { warn },
+    ownerOf: () => Promise.resolve(undefined),
+    moves: { resumed: vi.fn(() => Promise.resolve({})) },
   });
-  const recorded = {
-    pauseId: "p-1",
-    rootExecutionId: "r-1",
-    threadId: "th-1",
-    tenantId: "acme",
-    status: "recorded",
-  };
+  const request = { pauseId: "p-1", decision: {} };
+  const call = { tenantId: "acme" };
 
-  it("once the answer is recorded; a wake that fails is told and the answer stays recorded", async () => {
-    const warn = vi.fn();
-    const notifyWorkAvailable = vi
-      .fn()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new TypeError("LISTEN connection p-1 lost"));
-    const enqueueResume = enqueueResumeOf(
-      partsWith(warn) as never,
-      {
-        notifyWorkAvailable,
-      } as never,
-    );
-    const answered = () => enqueueResume({ pauseId: "p-1", decision: {} }, { tenantId: "acme" });
+  beforeEach(() => {
+    vi.mocked(recordAnswer).mockClear();
+  });
 
-    expect(await answered()).toEqual(recorded);
-    expect(notifyWorkAvailable).toHaveBeenCalledTimes(1);
-    expect(warn).not.toHaveBeenCalled();
+  it("app.enqueueResume records the answer for the workers, says so, and moves nothing", async () => {
+    const parts = partsOf();
 
-    expect(await answered()).toEqual(recorded);
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      "resume.wake-failed",
-      "the answer of execution r-1 is recorded, but waking the workers failed (TypeError): their next sweep continues it",
-      { executionId: "r-1", tenantId: "acme" },
-    );
+    expect(await enqueueResumeOf(parts as never)(request, call)).toEqual({
+      pauseId: "p-1",
+      rootExecutionId: "r-1",
+      threadId: "th-1",
+      tenantId: "acme",
+      status: "recorded",
+    });
+
+    expect(vi.mocked(recordAnswer).mock.calls[0]?.[0]).toMatchObject({ isForWorkers: true });
+    expect(parts.moves.resumed).not.toHaveBeenCalled();
+  });
+
+  it("app.resume records it for nobody else: the caller moves the tree", async () => {
+    const parts = partsOf();
+
+    await resumeOf(parts as never)(request, call);
+
+    expect(vi.mocked(recordAnswer).mock.calls[0]?.[0].isForWorkers).toBeUndefined();
+    expect(parts.moves.resumed).toHaveBeenCalledOnce();
   });
 });

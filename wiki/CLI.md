@@ -494,7 +494,7 @@ and `; `.) `agboss chat` sends what is typed as a text, so its start takes `Work
 | `agboss executions watch <executionId> [--tenant <id>] [--after <seq>] [--no-follow] [--json]` | tails an execution's stream (#1613) from the application's `ExecutionStreamRepository`, its stores opened, nothing run: running, paused or ended, whatever instance runs it. Text mode shows the timeline and the streamed text (a retraction is marked); `--json` writes one event per line (NDJSON) and the command's envelope as the last line. Ends with the execution, or with what is buffered under `--no-follow`; `--after` resumes after a sequence. `execution.unknown-execution`, `execution.erased` (exit 3); needs `@Application({ retention: { executionStream } })` to have anything to watch ([Observability](Observability#the-execution-stream-1613)) |
 | `agboss health [--probe <readiness\|liveness>] [--fail-on-degraded]` | the application booted as an operator's read — **no build registered** in the store — and its `checkReadiness()` (default) or `checkLiveness()`: the report of every component; exit 0 for healthy and degraded, 4 (`health.unhealthy`) for unhealthy, and for degraded with `--fail-on-degraded` ([Health checks](Health-checks)) |
 | `agboss doctor` | the preflight in one report (#1624): every `env()` and `secret()` the application reads is set and valid (`[environment.missing-variable]`, never a value), `.agboss/cli.sqlite` is a private regular file, the database schema is this build's, the stores and model providers answer; exit 0, or 4 (`doctor.unhealthy`) when a check fails |
-| `agboss db status` · `db check [--online-only]` · `db migrate [--online-only] [--allow-live-leases] [--dry-run]` | the application's database schema (#1624, #1617): read it (versions, steps with `online-safe` or `stop-required`, live leases and instances, the rollout), gate a rollout on it (exit 6: `db.migration-pending`, `db.stop-required`, `db.schema-too-new`, `db.schema-incompatible`, `db.migration-incomplete`; on a current schema it also lists the open pauses that name persons, `assignedPauses`, and what to do about one for a chat or a team) and apply it (exit 4: `store.live-leases`, `store.live-instances`); `agboss migrate db` forwards here with a deprecation warning, `migrate imports` is the source upgrade ([Running on PostgreSQL](Running-on-PostgreSQL#migrations)) |
+| `agboss db status` · `db check [--online-only]` · `db migrate [--online-only] [--allow-live-leases] [--dry-run]` | the application's database schema (#1624, #1617): read it (versions, steps with `online-safe` or `stop-required`, live leases and instances, the rollout), gate a rollout on it (exit 6: `db.migration-pending`, `db.stop-required`, `db.schema-too-new`, `db.schema-incompatible`, `db.migration-incomplete`; on a current schema it also lists the open pauses that name persons, `assignedPauses`, and what to do about one for a chat or a team) and apply it (exit 4: `store.live-leases`, `store.live-instances`); on SQLite, `db migrate` does what the first open of the file does (ADR-0044); `agboss migrate db` forwards here with a deprecation warning, `migrate imports` is the source upgrade ([Running on PostgreSQL](Running-on-PostgreSQL#migrations)) |
 | `agboss hub show <path…> [--html <file>]` | many applications' describe snapshots, eval runs and exported executions read from files and folders (each by its marker) into one mesh — the applications, the calls between them, each one's health from its files, the trees across applications, the radar, the declared contracts with `check --against`'s problems and their blast radius — and with `--html` one self-contained page; no project, nothing runs; `hub.input-schema`, `hub.duplicate-application`, `hub.input-not-found` (exit 3) ([Mesh Hub](Mesh-Hub)) |
 | `agboss snapshots export [--json]` | the resume snapshots the application's store holds (#1465, [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)) — each with its builds (`buildId`, rank, whether one is alive) and the number of executions resting at each `workflow › node`; with `--json` the result is the file `agboss check --against` reads before a deployment; registers no build, changes nothing |
 | `agboss snapshots activate --build <buildId> (--dry-run \| --yes)` | a rollback: gives a registered build the highest rank, so what a newer build took last and the framework held (`no-compatible-build`) can be lifted (`agboss holds lift`) and continued by it; `--dry-run` shows the rank it would take; neither flag is `usage.confirmation-required` (exit 2), a build never registered is `snapshots.unknown-build` (exit 3) |
@@ -518,7 +518,8 @@ without one `@Application`, an assembly problem: `agboss check`) · 4 conflict (
 file) · 5 quality (`agboss eval run`: a case regressed against its baseline, `eval.regressed`, #396) ·
 6 compatibility (`agboss check --against`) · 7 project gate (`agboss gate check` and `gate run`, a warning
 the policy promoted, an invalid `gates.yaml`; `eval run --save-baseline` when the baseline would not match
-the protected surfaces, #864) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
+the protected surfaces, #864) · 10 unverified (`agboss deploy check`, `agboss check --deployment`: no rule is broken, but the
+manifests leave open something a rule needs — not a pass, #1617) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
 that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; a judge that changed since the baseline was measured: `eval.judge-changed`, #871, at $0 before the Judge Gate and any agent call; fixtures nobody approved are
 `judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer) · 9 outcome unknown (`remote.outcome-unknown`: a change sent with `--remote`
@@ -798,6 +799,29 @@ The builders are pure: `buildOtelCollectorConfig`, `buildPrometheusRules` and `b
 `ObservabilityArtifactInputs` and return the text (`@agboss/cli`'s `observability/` modules), so `agboss deploy helm`
 (#1627) reuses them for a `PrometheusRule` and a Grafana `ConfigMap`.
 
+## deploy (#1617)
+
+`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--keda] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
+writes the manifests of the application (no key, no store): one per workload and, unless the database is SQLite, the migration Job
+(`agboss db migrate --online-only`) and `ROLLOUT.md`, the commands that run it to its end before the workloads are applied, and what to do when it fails. Without `--output` they are printed. A manifest that would break a rule is not written (exit 3) — SQLite on
+Cloud Run or ECS among them, which keep no file; on Kubernetes SQLite gets a `PersistentVolumeClaim`. A file that exists and differs is kept unless
+`--force` (exit 4, `[deploy.output-exists]`). On Cloud Run a drain and a `shutdownTimeout` over 8 s together are a warning. `--drain-timeout` is the
+`drainTimeout` the host gives `serveAppHttp`, when it is not the default (10 s): the source is assembled, not run, so the command cannot see it; without it `generate` and `check` say which drain they counted with (`drainTimeout` in `--json`).
+
+`agboss deploy check <path> [--workload <list>] [--max-db-connections <n>] [--drain-timeout <seconds>] [--profile <list>] [--application <path>]` — and `agboss check --deployment <path>` —
+proves the manifests of a file or folder against the application, offline. Exit 3: `[deploy.grace-period-too-short]`,
+`[deploy.fargate-grace-above-platform-cap]`, `[deploy.cloud-run-grace-exceeded]`, `[deploy.liveness-shorter-than-takeover]`,
+`[deploy.probe-path-mismatch]`, `[deploy.probe-missing]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.sqlite-without-volume]`, `[deploy.sqlite-path-relative]`,
+`[deploy.sqlite-rolling-update]`, `[deploy.request-billing-on-worker]`, `[deploy.scale-to-zero-without-app-flag]`, `[deploy.scale-to-zero-missing-store-trigger]`,
+`[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. Exit 0 is only for
+manifests it understood: when no rule is broken and something a rule needs is left open the verdict is `unverified`, **exit 10** — `[deploy.role-not-verified]`,
+`[deploy.replicas-not-verified]`, `[deploy.grace-not-verified]`, `[deploy.pre-stop-not-timed]`, `[deploy.sqlite-path-unknown]`, `[deploy.probe-not-checked]`,
+`[deploy.wake-query-not-verified]`, `[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]`, `[deploy.workload-not-recognised]`, `[deploy.workload-left-out]`, `[deploy.workload-repeated]`, `[deploy.scale-target-not-verified]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
+`agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, `[deploy.keda-threshold-mismatch]`, `[deploy.workload-left-out]` of a `CronJob` or of what is said to be another's, `[deploy.kind-not-known]`, `[deploy.resource-not-given]`, a worker's missing probe) keeps exit 0;
+a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules are held to the application's workloads (an `agboss.dev/` label, a role of ours in `--role`, `--workload`, their image), not to others in the folder;
+they and what they protect are in
+[Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617). `agboss deploy helm` (#1627) joins the group.
+
 ## Watch mode and Studio (#268)
 
 ```bash
@@ -935,7 +959,7 @@ model calls over every attempt of its provider's `retryPolicy` and its `fallback
 timeout, and what the figures leave out is said once under the starts: queue, slot, 429 and claim waits
 have no declared bound, and the model calls of judges, guardrails, compaction and PII detection are not
 added yet. A start with undoable actions has a third row, `rollback seconds`: the sum of the undo
-actions' timeouts along its longest path, which `compensationTimeout` has to cover:
+actions' timeouts along its longest path. `compensationTimeout` bounds each undo of a run, not this sum:
 
 ```
 flow-patterns-application 1.0.0, profiles base+prod

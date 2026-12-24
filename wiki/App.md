@@ -134,6 +134,7 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 | `RateLimitRepository`           | concurrency slots as leases (`acquire(key, maxSlots, lease)`, `renew`, `release`) — the model providers' limits (#266)                                                                                                                                                                                                                                                                                                                        | in memory        |
 | `ExecutionHistoryRepository`    | each root execution's history, masked, only with `@Application({ retention: { executionRecords } })` (#401, [Execution history](Execution-history))                                                                                                                                                                                                                                                                                           | in memory        |
 | `ExecutionStreamRepository`     | the stream of events of each execution tree, one gapless sequence per tree, read by `app.watchExecution` from any cursor on any instance (`appendBatch`, `readAfter`, `deleteExpired`, optional `watchTree`, #1613)                                                                                                                                                                                                                           | in memory        |
+| `ScheduleRepository` | the `@Schedule`s of the application and the slots that fired: one instance at a time evaluates a schedule (`declare`, `claimDue`, `reserveFire`, `commitEvaluation`, `holdReservation`, #1615) | in memory |
 | `ChildExecutionQueueRepository` | the children launched with `ChildPlacement.AnyWorker`, claimed by any instance (#333, [Several instances](Several-instances#children-on-any-instance-333))                                                                                                                                                                                                                                                                                    | in memory        |
 
 **Ids** (#313) are infrastructure too, like the `Clock`: the `IdGenerator` contract —
@@ -566,6 +567,17 @@ Liveness reads only the instance itself: `Unhealthy` (`stopping`) from `app.clos
 its recovery loop or pause timers are stuck. Readiness adds one `ping()` per storage component, the model providers' circuit
 breakers (open or half-open → `Degraded`), the held executions (`Degraded` while any) and the project's `@HealthCheck`s of `@Application({ healthChecks })`.
 The project's server exposes them ([Health checks](Health-checks)).
+
+## `app.readClusterDemand(options?)`
+
+The work of the whole application that needs a live worker, read from its stores (#786) → `ClusterWakeDemand`:
+`unleasedRunningRoots`, `unfinishedMoves`, `queuedRoots`, `queuedChildren`, `unleasedRunningChildren`, `dueSchedules`,
+`duePauseActions`, `dueHoldActions`, `unfinishedErasures` and their sum `totalWakeDemand`. Above `0` a worker is needed. At `0` an empty pool may stay empty; what a live worker holds is not counted, so a busy pool is not
+scaled down on `0` alone.
+It speaks for the pool of the build you ask: of the queued roots, those pinned to that build or to none. `{ buildId }` counts only what
+needs that build, for the pool of a canary. It covers every tenant and names none. A store that cannot count throws
+`StoreError` (`store.deployment-unsupported`) with the method it lacks: it never answers `0` for what it could not read. Every
+role may call it. How a pool rests at zero: [Deploying on Kubernetes](Deploying-on-Kubernetes#scaling-a-worker-pool-to-zero).
 
 ## Lifecycle hooks
 

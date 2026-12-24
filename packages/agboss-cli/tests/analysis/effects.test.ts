@@ -115,6 +115,18 @@ describe("#1459 [effect.read-only-kind]: decision 73 and the other kinds read on
       }),
     ).toEqual(["effect.read-only-kind MailRouter"]);
   });
+
+  it("#1615: a schedule whose buildInput could write, or does I/O of its own", () => {
+    const schedule = 'import { Schedule, Clock } from "@agboss/core";\n';
+    expect(
+      findingsOf({
+        "src/w.service.ts": `${HEAD}@Injectable({ effect: "writes-external" })\nexport class Mailer {}\n`,
+        "src/m.schedule.ts": `${schedule}import { Mailer } from "./w.service.js";\n@Schedule({ deps: [Mailer] })\nexport class MailSchedule { constructor(readonly m: Mailer) {} }\n`,
+        "src/f.schedule.ts": `${schedule}@Schedule({})\nexport class FetchSchedule { buildInput() { return fetch("https://x"); } }\n`,
+        "src/ok.schedule.ts": `${schedule}@Schedule({ deps: [Clock] })\nexport class OkSchedule { constructor(readonly c: Clock) {} }\n`,
+      }).sort(),
+    ).toEqual(["effect.ambient-io FetchSchedule", "effect.read-only-kind MailSchedule"]);
+  });
 });
 
 describe("#1459 FileRedactor and FileTranscriber: read-only by kind, with no decorator to say so (decision 61)", () => {

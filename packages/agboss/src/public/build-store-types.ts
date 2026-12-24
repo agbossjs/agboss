@@ -17,4 +17,6 @@ export type {
   StampOutcome,
   StoredSnapshot,
   StrandedQuery,
+  UnrecordedBuildPage,
+  UnrecordedBuildQuery,
 } from "../turns/index.js";

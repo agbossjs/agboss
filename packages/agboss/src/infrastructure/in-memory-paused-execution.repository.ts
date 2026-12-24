@@ -15,7 +15,10 @@ import { ErasureKind } from "./execution-erasure.js";
 import { erasedPauses } from "./in-memory-pause-erase.js";
 import { Injectable } from "../components/decorators.js";
 import { InMemoryPauseStore } from "./in-memory-pause-store.js";
-import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
+import { stepOf } from "./in-memory-step.js";
+import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
+import { dueActionsIn } from "./in-memory-demand.js";
+import type { DemandQuery } from "./wake-demand.js";
 
 /**
  * The built-in default: paused executions in memory — another application instance cannot resume
@@ -27,6 +30,30 @@ export class InMemoryPausedExecutionRepository
   extends InMemoryPauseStore
   implements AnonymisableStore, ActorPauseSource, ActorKeyBound
 {
+  constructor(database?: InMemoryDatabase) {
+    super(database);
+    if (database !== undefined)
+      database.pauseRows = {
+        pauses: () => this.pauses(),
+        mailboxes: () => this.book.mailboxes(),
+        hasOpen: ({ tenantId, rootExecutionId }) =>
+          this.pauses().some(
+            (pause) =>
+              pause.tenantId === tenantId &&
+              pause.rootExecutionId === rootExecutionId &&
+              (pause.status === PauseStatus.Pending || pause.status === PauseStatus.Resolved),
+          ),
+      };
+  }
+
+  override countDueActions(now: Date, query: DemandQuery = {}): Promise<number> {
+    return stepOf(() => {
+      if (this.database === undefined)
+        throw new Error("this pause store shares no in-memory database: it cannot count");
+      return dueActionsIn(this.database, this.pauses(), now, query);
+    });
+  }
+
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): the pauses, their notices and the paused runs. */
   readonly eraseData: ErasableStore["eraseData"] = async (target) => {
     const done = await erasedPauses(target, {

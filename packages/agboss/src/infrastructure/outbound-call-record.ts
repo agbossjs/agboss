@@ -86,6 +86,11 @@ export interface OutboundCallRecord extends OutboundCallIntent {
   readonly result?: string;
   /** Why it failed, once `Failed`. */
   readonly failure?: OutboundCallFailure;
+  /**
+   * Set by a listing on a call whose sealed texts no key of the application opens (#1763): its `request`, `result` and
+   * failure text are a placeholder, everything else is the row's. Never stored; a read by key throws instead.
+   */
+  readonly unreadable?: true;
   /** The lease token of its last write. */
   readonly token: number;
   /** The execution whose lease made its last write (#508): whose lease tells whether its owner lives. */
