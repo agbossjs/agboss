@@ -23,6 +23,8 @@ export enum StoreHoldPoint {
    */
   LeaseRequestCancel = "lease.requestCancel",
   LeaseIsCancelRequested = "lease.isCancelRequested",
+  /** The framework's hold of a tree (#1458), keyed by the tree's root: its reason, no value. */
+  LeaseRaiseFrameworkHold = "lease.raiseFrameworkHold",
   /** The fenced effect's transaction: the lease check, the mark, the key, the business write. */
   FencedEffectWrite = "fencedEffect.write",
   OutboundFindByKey = "outboundCall.findByKey",
@@ -199,6 +201,10 @@ export const LEASE_METHODS: Readonly<Record<string, StoreMethod>> = {
   requestCancel: onTree(StoreHoldPoint.LeaseRequestCancel),
   // the sweep's look at a resting tree's mark (#1152)
   isCancelRequested: onTree(StoreHoldPoint.LeaseIsCancelRequested),
+  raiseFrameworkHold: {
+    ...onTree(StoreHoldPoint.LeaseRaiseFrameworkHold),
+    inputOf: (args) => ({ ...(first(args) as object), ...(args[1] as object) }),
+  },
   claimExecutionId: {
     point: StoreHoldPoint.LeaseClaimExecutionId,
     keyOf: (args) => (args[0] as { readonly executionId: string }).executionId,

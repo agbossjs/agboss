@@ -32,6 +32,7 @@ export enum FaultInvariant {
     Linearizable = "linearizable",
     NoAnswerAfterDeadline = "no-answer-after-deadline",
     NoEffectAfterCancel = "no-effect-after-cancel",
+    NoFrameworkHold = "no-framework-hold",
     NoPausedRootWithClosedPause = "no-paused-root-with-closed-pause",
     NoticesOnceEachInOrder = "notices-once-each-in-order",
     NoUndoOnHandOver = "no-undo-on-hand-over",
@@ -262,6 +263,7 @@ export enum StoreHoldPoint {
     LeaseClaimExecutionId = "lease.claimExecutionId",
     // (undocumented)
     LeaseIsCancelRequested = "lease.isCancelRequested",
+    LeaseRaiseFrameworkHold = "lease.raiseFrameworkHold",
     // (undocumented)
     LeaseReclaim = "lease.reclaim",
     // (undocumented)
