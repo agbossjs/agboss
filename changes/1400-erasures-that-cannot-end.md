@@ -1,0 +1,8 @@
+---
+section: Fixed
+issue: 1400
+---
+
+**An erasure that waits for an operator no longer costs a look every five minutes, nor holds up the recovery of crashed runs** (#1400): an erasure that met a record it cannot read (`StoreError.UnreadableRecord`) was tried again by every instance every five minutes, without end, and the recovery loop waited for each try. The pause now doubles after each such failure, from 5 minutes up to `@Application({ executionLimits: { maxErasureRetryPause } })`, `hours(6)` by default; `app.eraseData` asked again by hand runs at once, and any other failure is tried again after five minutes as before. A look of the recovery sweep waits for the erasures it finishes for `executionLimits.erasureLookTimeout`, `seconds(10)` by default, then goes on, the erasure beside it; a stopping instance begins no further one. An actor's request fails, naming the store, when a store's `anonymiseActor` answers nothing.
+
+**One object of the bucket no longer stops an erasure or a sweep** (#1400): an erasure of `S3FileRepository` to which the bucket refuses one object (403: archived, a KMS key or a policy of its own) goes on past it, erases the rest and fails at its end with it named; keys that ended, told apart by an object of the erasure's own that it reads at each refusal, still stop it at once. The `ttl` and orphan sweeps go on past a record they cannot read, and fail at their end with each one named: one such file, met first at every look, kept the files of every owner behind it. A file with a `ttl` that is saved again just as the sweep removes its first copy is swept in its turn; under `Ttl.Forever` it could stay for good. A failure names at most 100 records and says how many more there are.

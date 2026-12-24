@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { StoreErrorKind } from "../../../src/core/error-families/store-errors.js";
 import { ErasureKind } from "../../../src/infrastructure/execution-erasure.js";
 import type { S3FileRepository } from "../../../src/infrastructure/s3/s3-file.repository.js";
+import { VirtualClock } from "../../../src/testing/clock.js";
 import {
   completion,
   fileOf,
@@ -139,7 +140,8 @@ describe("#1400: an erasure cut at any request", () => {
           }
           cuts += 1;
           expect(first, `cut ${String(cut)}`).toBe("failed");
-          await store.eraseData(target);
+          // a day later: what the dead erasure asked the bucket with goes too
+          await storeOn(bucket.fetcher, {}, new VirtualClock(at(25 * 60))).eraseData(target);
           // the other tenant's file and its index entry
           expect(foldersOf(bucket), `cut ${String(cut)}`).toEqual(["files", "owners"]);
         }

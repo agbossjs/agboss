@@ -240,7 +240,7 @@ export function instanceAppOf(
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
-  erasures.resume = erasureResumeOf(surface, () => app);
+  erasures.resume = erasureResumeOf(surface, () => app, assembled.maxErasureRetryPause);
   return { app, infrastructure, closed: stop.closed, log };
 }
 

@@ -237,7 +237,7 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
   overlap: first every peer lists the old and the new public key (`verifyKeys`), then the new `signingKey` is rolled out, then the old key is taken off the lists
   ([Trusted peers](A2A#trusted-peers--signed-envelopes-398-pr-2)).
 - The keys of `S3Driver` held in secrets are read at every request too. Keys the service refuses as expired (`ExpiredToken`, `InvalidToken`) are fetched
-  again and, when the store gives others, the request goes once more, signed with them; the wait for the store is part of the refused request's `commandTimeout`, and the second request has one of its own.
+  again and, when the store gives others, the request goes once more, signed with them; the wait for the store lasts one `commandTimeout` at most, and the second request has a limit of its own.
   Any other `401`, `InvalidAccessKeyId` and `SignatureDoesNotMatch` fetch the keys again for the next request and fail this one: a `401` may come from a proxy after the bucket stored the file, and a file
   erased since must not be written again. Nothing else is sent twice. Keys the store
   cannot renew are not used: `StoreError.CredentialsUnavailable`. Give the key id and its secret as two JSON keys of one secret, so both rotate in one fetch.

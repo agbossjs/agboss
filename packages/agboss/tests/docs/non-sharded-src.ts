@@ -978,6 +978,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the exports", ["src/index.ts"]),
   ...reviewed(
+    "types only: what a look of the recovery sweep at the erasures is told, and tells (#1400)",
+    ["src/infrastructure/erasure-look.ts"],
+  ),
+  ...reviewed(
     "the in-memory stores of history, audit and files, and their helpers: no spend, lease or cancel state",
     [
       "src/infrastructure/effect-key.ts",
@@ -1073,7 +1077,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/infrastructure/sqlite/sqlite-execution-record.repository.ts"],
   ),
   ...reviewed(
-    "the S3 file store's keys, sweeps and purge: a store of no spend, lease or cancel state; what signs its requests — s3-answers, s3-auth, s3-client, s3-file-location and the driver — is in the cloud-auth shard (#1400)",
+    "the S3 file store's keys, sweeps and purge: a store of no spend, lease or cancel state; what signs its requests — s3-answers, s3-auth, s3-client, s3-file-location, s3-transfer and the driver — is in the cloud-auth shard (#1400)",
     [
       "src/infrastructure/s3/s3-erasure.ts",
       "src/infrastructure/s3/s3-file-layout.ts",
@@ -1081,6 +1085,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/s3/s3-file.repository.ts",
       "src/infrastructure/s3/s3-owner-purge.ts",
       "src/infrastructure/s3/s3-records.ts",
+      "src/infrastructure/s3/s3-refused-reads.ts",
     ],
   ),
   ...reviewed("the SQLite stores of history, ids and the queue: no spend, lease or cancel state", [

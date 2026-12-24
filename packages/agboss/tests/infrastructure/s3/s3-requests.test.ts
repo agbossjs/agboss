@@ -134,12 +134,12 @@ describe("#1400: S3Driver's commandTimeout", () => {
       expect(signals[0]?.aborted).toBe(true);
     });
 
-  it("does not touch a request that ends in time, and without it no request carries a bound", async () => {
+  it("does not touch a request that ends in time, and without it each request carries the default bound", async () => {
     const clock = new VirtualClock(NINE);
     const bucket = new FakeS3();
     await storeOn(bucket.fetcher, { commandTimeout: seconds(3) }, clock).save(FILE);
     await clock.advance(seconds(60));
-    const signals: unknown[] = [];
+    const signals: (AbortSignal | null | undefined)[] = [];
     const fetcher: typeof fetch = (input, init) => {
       signals.push(init?.signal);
       return bucket.fetcher(input, init);
@@ -147,6 +147,7 @@ describe("#1400: S3Driver's commandTimeout", () => {
 
     expect(await storeOn(fetcher, {}, clock).findBytes(FILE)).toEqual(FILE.bytes);
 
-    expect(signals).toEqual([undefined]);
+    await clock.advance(seconds(120));
+    expect(signals.map((signal) => signal?.aborted)).toEqual([false]);
   });
 });

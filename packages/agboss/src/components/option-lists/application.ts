@@ -141,6 +141,8 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "shutdownTimeout",
       "maxConcurrentSteps",
       "compensationTimeout",
+      "erasureLookTimeout",
+      "maxErasureRetryPause",
     ]),
     deployment: optionKeys<ApplicationDeploymentOptions>()([
       "heartbeatInterval",

@@ -711,7 +711,9 @@ export interface ApplicationDeploymentOptions {
 export interface ApplicationExecutionLimits {
     readonly childClaimTimeout?: Milliseconds;
     readonly compensationTimeout?: Milliseconds;
+    readonly erasureLookTimeout?: Milliseconds;
     readonly maxConcurrentSteps?: number;
+    readonly maxErasureRetryPause?: Milliseconds;
     readonly shutdownTimeout?: Milliseconds;
 }
 
@@ -10350,11 +10352,12 @@ export type RunTtlRuleCode = "limits.run-ttl-required" | "limits.run-ttl-invalid
 export function S3Driver(options: S3DriverOptions): ObjectDriver;
 
 // @public
-export interface S3DriverOptions extends Pick<DriverTimeouts, "commandTimeout"> {
+export interface S3DriverOptions {
     readonly accessKeyId?: SecretRef;
     readonly auth?: AwsAuth;
     // (undocumented)
     readonly bucket: string | EnvRef<string>;
+    readonly commandTimeout?: Milliseconds;
     readonly endpoint?: string | EnvRef<string>;
     readonly prefix?: string | EnvRef<string>;
     readonly region?: string | EnvRef<string>;

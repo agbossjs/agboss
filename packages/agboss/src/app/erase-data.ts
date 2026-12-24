@@ -3,6 +3,8 @@ import {
   type ErasureJob,
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
+import type { ErasureLook } from "../infrastructure/erasure-look.js";
+import { StoreError } from "../core/error-families/store-errors.js";
 import { minutes, type Milliseconds } from "../units/index.js";
 import { isRecord, parsedJson } from "./erase-json.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
@@ -114,15 +116,33 @@ async function jobRun(
   return report;
 }
 
-/** How many unfinished jobs one look takes, and how long a job this instance could not finish is left alone. */
+/** How many unfinished jobs one look takes, and how long a job this instance could not finish is left alone at first. */
 const SWEEP_PAGE = 20;
 const RETRY_FAILED_AFTER: Milliseconds = minutes(5);
 
+/** A job this instance failed on: when it asks for it again, and how long it leaves it alone until then. */
+export interface LeftErasure {
+  readonly until: number;
+  readonly pause: Milliseconds;
+}
+
 /** What a sweep remembers between its looks, and where it tells what it could not finish. */
-export interface SweepState {
-  /** The jobs this instance failed on, by the time of the failure. */
-  readonly failed: Map<string, number>;
-  readonly onFailure: (text: string) => void;
+export interface SweepState extends ErasureLook {
+  /** The jobs this instance failed on. */
+  readonly failed: Map<string, LeftErasure>;
+  /** The longest it leaves alone a job that failed on a record nobody can read (`maxErasureRetryPause`). */
+  readonly maxRetryPause: Milliseconds;
+}
+
+/**
+ * How long a job that failed is left alone (#1400). A store that is down comes back by itself, so it is asked again
+ * soon; a record that cannot be read waits for an operator, and each look reads the stores in vain: twice as long each
+ * time. A request asked again by hand does not wait.
+ */
+function pauseAfter(error: unknown, before: LeftErasure | undefined, state: SweepState) {
+  if (!(error instanceof StoreError.UnreadableRecord)) return RETRY_FAILED_AFTER;
+  const grown = before === undefined ? RETRY_FAILED_AFTER : before.pause * 2;
+  return Math.min(grown, state.maxRetryPause) as Milliseconds;
 }
 
 /** One job taken and finished; `true` when it is no longer running. */
@@ -134,6 +154,12 @@ async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean>
   return (await jobRun(surface, job, job.selector, options)).status !== EraseStatus.Running;
 }
 
+/** The jobs that are unfinished no more, by whoever finished them, forgotten: `open` is every one that is. */
+function forgetOver(failed: Map<string, LeftErasure>, open: readonly ErasureJob[]): void {
+  const jobIds = new Set(open.map(({ jobId }) => jobId));
+  for (const jobId of failed.keys()) if (!jobIds.has(jobId)) failed.delete(jobId);
+}
+
 /**
  * The recovery sweep's look at the erasures nobody runs (#1471): every unfinished job whose runner's lease is
  * over is taken and finished with the options it was opened with, from the progress it saved — the same report
@@ -142,28 +168,32 @@ async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean>
  * ones it is leaving. The number of jobs this call took.
  */
 export async function resumedErasures(surface: EraseSurface, state: SweepState): Promise<number> {
-  const now = surface.clock.now().getTime();
-  for (const [jobId, at] of state.failed)
-    if (now - at >= RETRY_FAILED_AFTER) state.failed.delete(jobId);
+  const now = () => surface.clock.now().getTime();
+  const leave = (jobId: string, pause: Milliseconds): void => {
+    state.failed.set(jobId, { until: now() + pause, pause });
+  };
   const looked = new Set<string>();
   let taken = 0;
   // a page is the oldest jobs, so one that fails would hold the next ones back: ask again past the failed ones
   for (let more = true; more;) {
-    const skipped = new Set([...looked, ...state.failed.keys()]);
+    const left = [...state.failed].filter(([, { until }]) => now() < until);
+    const skipped = new Set([...looked, ...left.map(([jobId]) => jobId)]);
     const page = await surface.leases.unfinishedErasures(SWEEP_PAGE + skipped.size);
     const fresh = page.filter((job) => !skipped.has(job.jobId));
     more = page.length === SWEEP_PAGE + skipped.size;
+    if (!more) forgetOver(state.failed, page);
     for (const job of fresh) {
+      if (state.isStopped()) return taken;
       looked.add(job.jobId);
       // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
       if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
-        state.failed.set(job.jobId, now);
+        leave(job.jobId, RETRY_FAILED_AFTER);
         continue;
       }
       try {
         if (await resumed(surface, job)) taken += 1;
       } catch (error) {
-        state.failed.set(job.jobId, now);
+        leave(job.jobId, pauseAfter(error, state.failed.get(job.jobId), state));
         state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
       }
     }

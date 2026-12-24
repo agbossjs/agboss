@@ -9,6 +9,7 @@ import {
   type StoredMetadata,
 } from "./s3-file-layout.js";
 import type { FileOwner, FileOwnerCompletion } from "../file.repository.js";
+import { UnreadableRecords } from "../unreadable-records.js";
 import type { S3FileRecords } from "./s3-records.js";
 
 /** One purge in progress: whose, the completion it knows, and what it has removed so far. */
@@ -17,6 +18,8 @@ export interface Purge {
   readonly completion: FileOwnerCompletion | undefined;
   /** What was removed, by the file's id: one saved again meanwhile is one file. */
   readonly files: Map<string, StoredMetadata>;
+  /** What it could not read, and left with every key that finds it again. */
+  readonly unreadable: UnreadableRecords;
 }
 
 /**
@@ -35,15 +38,29 @@ export class S3OwnerPurge {
   /**
    * Everything of an owner that its index names removed: each file's `expires/` entry (when its ttl was indexed), its
    * object and its index entry, in that order, and last the owner's `completed/` entry and `completion/` mark, read
-   * from the mark (or from `known`, a sweep's own read of the `completed/` entry). What it removed.
+   * from the mark (or from `known`, a sweep's own read of the `completed/` entry). What it removed. A record that cannot
+   * be read fails it, once the rest is removed.
    */
   async purgeOwner(owner: FileOwner, known?: FileOwnerCompletion): Promise<Purge> {
-    const completion = (await this.records.markOf(owner)) ?? known;
-    const purge: Purge = { owner, completion, files: new Map() };
+    const purge = await this.purgeReadable(owner, known);
+    purge.unreadable.check();
+    return purge;
+  }
+
+  /** `purgeOwner` for a caller with more to remove, which looks at `unreadable` itself. */
+  async purgeReadable(
+    owner: FileOwner,
+    known?: FileOwnerCompletion,
+    unreadable = new UnreadableRecords(),
+  ): Promise<Purge> {
+    const markOf = async () =>
+      (await unreadable.past(() => this.records.markOf(owner), completionMarkKeyOf(owner)))?.value;
+    const completion = (await markOf()) ?? known;
+    const purge: Purge = { owner, completion, files: new Map(), unreadable };
     await this.#removeIndexed(purge);
     // read again: the owner may have completed while its files went
-    const last = (await this.records.markOf(owner)) ?? completion;
-    if (last === undefined) return purge;
+    const last = (await markOf()) ?? completion;
+    if (last === undefined || !unreadable.isEmpty) return purge;
     await this.#removeCompletion(purge, last);
     // a file saved until the mark went may have an `expires/` entry, which only the completion names
     const ended: Purge = { ...purge, completion: last };
@@ -67,15 +84,20 @@ export class S3OwnerPurge {
       const entry = indexEntryOf(key);
       if (entry === undefined) continue;
       const object = fileKeyOf(entry.tenant, entry.file);
-      const stored = await this.records.storedOrGone(object);
-      if (stored !== undefined) await this.removeOwn(purge, object, stored);
-      // asked though it is not there: a bucket that keeps versions says so again, and the entry is not lost
-      else await this.#delete(object);
-      await this.#delete(key);
-      // a save may have ended between the look and the entry's delete: its entry is gone, the file is not
-      const landed = await this.records.storedAt(object);
-      if (landed !== undefined) await this.removeOwn(purge, object, landed);
+      await purge.unreadable.past(() => this.#removeNamed(purge, object, key), object);
     }
+  }
+
+  /** The file an index entry names removed, then the entry. */
+  async #removeNamed(purge: Purge, object: string, entry: string): Promise<void> {
+    const stored = await this.records.storedOrGone(object);
+    if (stored !== undefined) await this.removeOwn(purge, object, stored);
+    // asked though it is not there: a bucket that keeps versions says so again, and the entry is not lost
+    else await this.#delete(object);
+    await this.#delete(entry);
+    // a save may have ended between the look and the entry's delete: its entry is gone, the file is not
+    const landed = await this.records.storedAt(object);
+    if (landed !== undefined) await this.removeOwn(purge, object, landed);
   }
 
   /** An object removed when it is the owner's, its `expires/` entry first. */
@@ -116,10 +138,15 @@ export class S3OwnerPurge {
     return (await isRemoved()) || wasThere;
   }
 
-  /** The owner's completion ended when it has no file left: its mark and its index entry go. */
-  async endedIfEmpty(completion: FileOwnerCompletion): Promise<void> {
-    for await (const key of this.#keys(ownerFolderOf(completion)))
-      if (indexEntryOf(key) !== undefined) return;
+  /** Whether the owner's index names a file. */
+  async hasFiles(owner: FileOwner): Promise<boolean> {
+    for await (const key of this.#keys(ownerFolderOf(owner)))
+      if (indexEntryOf(key) !== undefined) return true;
+    return false;
+  }
+
+  /** An owner's completion ended: its index entry goes, then its mark. */
+  async endCompletion(completion: FileOwnerCompletion): Promise<void> {
     await this.#delete(completedKeyOf(completion));
     await this.#delete(completionMarkKeyOf(completion));
   }

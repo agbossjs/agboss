@@ -63,7 +63,7 @@ export class FakeS3 {
     const url = urlOfInput(input);
     const method = init?.method ?? "GET";
     const headers = new Headers(init?.headers);
-    const body = init?.body instanceof Uint8Array ? new Uint8Array(init.body) : new Uint8Array();
+    const body = new Uint8Array(await new Response(init?.body ?? null).arrayBuffer());
     this.requests.push(`${method} ${url.pathname}`);
     const refused = this.#refusal(method, url, headers, body);
     if (refused !== undefined) return refused;

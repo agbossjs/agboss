@@ -28,7 +28,9 @@ export function cloudAuthShard() {
       "src/cloud/*.ts",
       "src/models/calls/aws-event-stream-signals.ts",
       "src/storage/s3-driver.ts",
-      "src/infrastructure/s3/{s3-answers,s3-auth,s3-client,s3-file-location}.ts",
+      "src/infrastructure/s3/{s3-answers,s3-auth,s3-client,s3-file-location,s3-transfer}.ts",
+      // what ends a request that hangs, and what an erasure could not read (#1400)
+      "src/infrastructure/{idle-timeout,unreadable-records}.ts",
     ],
   };
 }

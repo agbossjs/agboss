@@ -198,6 +198,9 @@ in its queue, a full instance is `Degraded` in readiness and leaves orphaned exe
 ([Several instances → An instance's cap on steps](Several-instances#an-instances-cap-on-steps-332)).
 `@Application({ executionLimits: { compensationTimeout } })` (#340, default `seconds(15)`) bounds each automatic undo
 action: its clean-up signal aborts after it ([Rollback](Rollback#a-failed-join-undoes-its-finished-branches)).
+`erasureLookTimeout` (#1400, default `seconds(10)`) is how long a look of the recovery sweep waits for the erasures it
+finishes, and `maxErasureRetryPause` (default `hours(6)`) the longest pause before an erasure that met a record it cannot
+read is tried again ([Erasure](Erasure#the-two-phases)).
 A profile changes any of a workflow's limits (`workflows.<name>.executionLimits` in a `.config.ts` or
 `.config.yaml`, field by field, also under `"*"`) and how long its history is kept
 (`workflows.<name>.historyTtl`: milliseconds, `"forever"` or `"none"`; `@Workflow({ historyTtl })` is the
@@ -378,6 +381,7 @@ maximum, naming the field, and accepted at it:
 | Setting                                                                         | Largest  | Refused as                                                                           |
 | ------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------ |
 | `@Application({ executionLimits: { shutdownTimeout } })`, `compensationTimeout` | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
+| `executionLimits` `erasureLookTimeout`, `maxErasureRetryPause` (#1400)          | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
 | `@Application({ deployment: { heartbeatInterval, livenessTtl } })` (#1465)       | 24 hours | `[limits.timeout-invalid]` at assembly; a `livenessTtl` below the interval too       |
 | `Idempotency.sendOnce({ timeout })`                                             | 24 hours | the call rejects with `ConfigError.Option`, nothing recorded or sent                 |
 | `app.close({ timeout })`                                                        | 24 hours | the `close` promise rejects with `ConfigError.Unit` (`config.unit`), nothing stopped |

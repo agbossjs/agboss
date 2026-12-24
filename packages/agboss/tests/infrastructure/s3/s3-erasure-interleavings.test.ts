@@ -3,8 +3,9 @@
  * waits twice — before the bucket applies it and before it is answered — and a seeded scheduler picks which goes on; in
  * half of the searches one actor dies at a random request, the request lost or applied and unanswered. After each run:
  * no byte that had landed when an erasure began is there when it reports success, no save wrote its file twice, no other
- * owner's file is gone, where nobody died the index names every file, and one more erasure, all quiet, leaves none of
- * the erased's bytes.
+ * owner's file is gone, where nobody died the index names every file and, with no erasure beside them, a quiet sweep
+ * takes every file with a `ttl` whose save met its owner's completion, and one more erasure, all quiet, leaves none of the erased's bytes and no
+ * probe.
  *
  * A failure names its seeds. `S3_INTERLEAVING_FROM=<seed> S3_INTERLEAVING_SEEDS=1` runs one of them again, and a larger
  * number of seeds searches longer.
@@ -14,8 +15,13 @@ import type { ErasureTarget } from "../../../src/infrastructure/execution-erasur
 import type { NewFile } from "../../../src/infrastructure/file.repository.js";
 import type { S3FileRepository } from "../../../src/infrastructure/s3/s3-file.repository.js";
 import { fileOf, ms, NINE, ofText } from "../../../src/testing/contracts/file-contract-support.js";
+import {
+  completionMarkKeyOf,
+  ownerFolderOf,
+  segmentOf,
+} from "../../../src/infrastructure/s3/s3-file-layout.js";
 import { PlainBucket } from "./s3-bucket.js";
-import { at, OWNER, PREFIX, RUN, storeOn, TENANT, urlOf } from "./s3-world.js";
+import { at, forever, OWNER, PREFIX, RUN, storeOn, TENANT, urlOf } from "./s3-world.js";
 
 const FROM = Number(process.env.S3_INTERLEAVING_FROM ?? 1);
 const SEEDS = Number(process.env.S3_INTERLEAVING_SEEDS ?? 150);
@@ -38,10 +44,15 @@ class Schedule {
   readonly #waiting: (() => void)[] = [];
   #live = 0;
   /** How often the actor that went last goes on: a race needs one to do several steps while another waits. */
-  readonly #burst: number;
+  #burst: number;
 
   constructor(private readonly rng: () => number) {
     this.#burst = rng() * 0.9;
+  }
+
+  /** The race takes one actor through a whole save while another waits: it goes on for longer than in a crowd. */
+  goOnForLonger(): void {
+    this.#burst = 0.9 + this.rng() * 0.09;
   }
 
   readonly turn = (): Promise<void> => new Promise((go) => this.#waiting.push(go));
@@ -145,14 +156,13 @@ function worksOf(
   shape: Shape,
   rng: () => number,
 ): ((store: S3FileRepository) => Promise<unknown>)[] {
-  const completed = { ...RUN, workflow: "wf", completedAt: NINE };
   const cutoffsByWorkflow = new Map(rng() < 0.5 ? [["wf", at(2)]] : []);
   const works = [0, 1, 2, 0].map(
     (n, k) => (store: S3FileRepository) => store.save(fileAt(shape, n, k + 1)),
   );
   return [
     ...works,
-    (store: S3FileRepository) => store.markOwnerCompleted(completed),
+    (store: S3FileRepository) => store.markOwnerCompleted(COMPLETED),
     (store: S3FileRepository) => store.deleteExpired({ now: at(20), cutoffsByWorkflow }),
     (store: S3FileRepository) =>
       store.deleteOrphans({
@@ -163,10 +173,57 @@ function worksOf(
   ].filter(() => rng() < 0.6);
 }
 
-const duelOf = (shape: Shape): ((store: S3FileRepository) => Promise<unknown>)[] => [
+const purgeDuel = (shape: Shape): ((store: S3FileRepository) => Promise<unknown>)[] => [
   (store) => store.save(fileAt(shape, 0, 0)),
   (store) => store.deleteByOwner(RUN),
 ];
+
+/**
+ * A late file with a ttl, or the owner's last file saved again (a retry), against one sweep, or two, that take that
+ * file, and with it the completion.
+ */
+const sweepDuel = (
+  shape: Shape,
+  { sweeps, saved }: { readonly sweeps: number; readonly saved: 0 | 2 },
+): ((store: S3FileRepository) => Promise<unknown>)[] => [
+  (store) => store.save(fileAt(shape, saved, 1)),
+  ...Array.from(
+    { length: sweeps },
+    () => (store: S3FileRepository) => store.deleteExpired(forever(at(20))),
+  ),
+];
+
+enum Kind {
+  Crowd = "crowd",
+  PurgeDuel = "purge-duel",
+  SweepDuel = "sweep-duel",
+}
+
+/** A quarter of the runs each: one save against one purge, or against the sweeps — the narrowest races, which a crowd hides. */
+const kindOf = (drawn: number): Kind =>
+  drawn < 0.25 ? Kind.PurgeDuel : drawn < 0.5 ? Kind.SweepDuel : Kind.Crowd;
+
+const COMPLETED = { ...RUN, workflow: "wf", completedAt: NINE };
+const MARK = `${PREFIX}${completionMarkKeyOf(RUN)}`;
+
+/**
+ * The files with a ttl that nothing will age, once a quiet sweep has run: ones whose save had written its entry when the
+ * completion's mark went for the last time, or that the mark is still there for. One saved wholly after the completion
+ * ended has none to age from.
+ */
+function agelessIn(bucket: PlainBucket, shape: Shape): readonly number[] {
+  const endedAt = bucket.log.lastIndexOf(`DELETE ${MARK}`) + 1;
+  const isMarked = bucket.objects.has(MARK);
+  if (endedAt === 0 && !isMarked) return [];
+  return [0, 2].filter((n) => {
+    const file = segmentOf(shape.idOf(n));
+    if (!bucket.objects.has(`${PREFIX}files/${segmentOf(RUN.tenantId)}/${file}`)) return false;
+    const entries = [...bucket.objects].filter(
+      ([key]) => key.startsWith(`${PREFIX}${ownerFolderOf(RUN)}`) && key.endsWith(`/${file}`),
+    );
+    return entries.some(([, { landedAt }]) => isMarked || landedAt < endedAt);
+  });
+}
 
 /** One seed's run of a shape. */
 class Run {
@@ -176,8 +233,9 @@ class Run {
   readonly #bucket: PlainBucket;
   readonly #quiet: S3FileRepository;
   readonly #others: readonly NewFile[];
-  /** A third of the runs is one save against one purge, nothing else: the narrowest races, which a crowd hides. */
-  readonly #isDuel: boolean;
+  readonly #kind: Kind;
+  /** The erasures beside the works. */
+  #erasures = 0;
 
   constructor(
     seed: number,
@@ -188,7 +246,8 @@ class Run {
     this.#bucket = new PlainBucket({ pageSize: 1 + this.#schedule.below(3) });
     this.#quiet = storeOn(this.#bucket.fetcher);
     this.#others = shape.isTenant ? [OTHER_TENANT] : [...NEIGHBOURS, OTHER_TENANT];
-    this.#isDuel = this.#rng() < 0.33;
+    this.#kind = kindOf(this.#rng());
+    if (this.#kind === Kind.SweepDuel) this.#schedule.goOnForLonger();
   }
 
   /** What the run broke. */
@@ -200,6 +259,7 @@ class Run {
     if (this.#bucket.log.includes(WROTE_TWICE)) this.#broken.add(WROTE_TWICE);
     if (!this.shape.isDeadly && unnamedIn(this.#bucket).length > 0)
       this.#broken.add("a file nothing names");
+    await this.#sweepLast();
     await this.#eraseLast();
     return [...this.#broken];
   }
@@ -211,12 +271,17 @@ class Run {
   /** What is in the bucket before the race. */
   async #fill(): Promise<void> {
     for (const file of this.#others) await this.#quiet.save(file);
+    if (this.#kind === Kind.SweepDuel) {
+      await this.#quiet.save(fileAt(this.shape, 0, 0));
+      await this.#quiet.markOwnerCompleted(COMPLETED);
+      return;
+    }
     for (const n of [0, 1])
-      if (!this.#isDuel && this.#rng() < 0.7) await this.#quiet.save(fileAt(this.shape, n, 0));
+      if (this.#kind === Kind.Crowd && this.#rng() < 0.7)
+        await this.#quiet.save(fileAt(this.shape, n, 0));
     // a save of before died between its file and its entry
     if (this.shape.isDeadly && this.#rng() < 0.2) this.#loseEntries();
-    if (this.#rng() < 0.4)
-      await this.#quiet.markOwnerCompleted({ ...RUN, workflow: "wf", completedAt: NINE });
+    if (this.#rng() < 0.4) await this.#quiet.markOwnerCompleted(COMPLETED);
   }
 
   #loseEntries(): void {
@@ -225,8 +290,18 @@ class Run {
         this.#bucket.objects.delete(key);
   }
 
+  #works(): ((store: S3FileRepository) => Promise<unknown>)[] {
+    if (this.#kind === Kind.PurgeDuel) return purgeDuel(this.shape);
+    if (this.#kind === Kind.SweepDuel)
+      return sweepDuel(this.shape, {
+        sweeps: 1 + this.#schedule.below(2),
+        saved: this.#rng() < 0.5 ? 0 : 2,
+      });
+    return worksOf(this.shape, this.#rng);
+  }
+
   #startWorks(): void {
-    const works = this.#isDuel ? duelOf(this.shape) : worksOf(this.shape, this.#rng);
+    const works = this.#works();
     const victim = this.shape.isDeadly ? this.#schedule.below(works.length) : -1;
     for (const [k, work] of works.entries()) {
       const dieAt = k === victim ? 1 + this.#schedule.below(8) : Infinity;
@@ -237,8 +312,8 @@ class Run {
 
   /** None in some runs: what a sweep alone leaves, an erasure beside it would hide. */
   #startErasures(): void {
-    const erasures = this.#isDuel ? 0 : this.#schedule.below(3);
-    for (let n = 0; n < erasures; n += 1)
+    this.#erasures = this.#kind === Kind.Crowd ? this.#schedule.below(3) : 0;
+    for (let n = 0; n < this.#erasures; n += 1)
       this.#schedule.start(async () => {
         const began = this.#bucket.log.length;
         await actorOn(this.#bucket, this.#schedule).eraseData(this.#target);
@@ -248,6 +323,17 @@ class Run {
       });
   }
 
+  /**
+   * Two sweeps, all quiet: the second for what the first put back. Not after an erasure: it ends the completion for
+   * good, and a file whose upload was in flight then waits for the next erasure.
+   */
+  async #sweepLast(): Promise<void> {
+    if (this.shape.isDeadly || this.#erasures > 0) return;
+    for (let n = 0; n < 2; n += 1) await this.#quiet.deleteExpired(forever(at(30)));
+    if (agelessIn(this.#bucket, this.shape).length > 0)
+      this.#broken.add("a file with a ttl that nothing ages");
+  }
+
   /** One more erasure, all quiet: the others' files are there, the erased's are not. */
   async #eraseLast(): Promise<void> {
     await this.#quiet.eraseData(this.#target);
@@ -255,7 +341,7 @@ class Run {
       if ((await this.#quiet.findBytes(file)) === undefined)
         this.#broken.add("another owner's file is gone");
     if (this.#bucket.holding("PASSPORT") > 0) this.#broken.add("bytes outlived the last erasure");
-    if (this.#bucket.keys().includes(`${PREFIX}agboss-delete-probe`))
+    if (this.#bucket.keys().some((key) => key.startsWith(`${PREFIX}agboss-delete-probe`)))
       this.#broken.add("the probe stayed");
   }
 }

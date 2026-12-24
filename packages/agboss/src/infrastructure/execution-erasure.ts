@@ -310,9 +310,6 @@ export const isActorKeyBound = (store: unknown): store is ActorKeyBound =>
   store !== null &&
   typeof Reflect.get(store, "bindActorKeyring") === "function";
 
-/** What the recovery sweep calls to finish the erasures nobody runs: told, per job it could not finish, in words; the number it took. */
-export type ErasureResume = (onFailure: (text: string) => void) => Promise<number>;
-
 /** A run the record store ties to a scope: its root execution id and the thread and owner its records name. */
 export interface ReachedRun {
   readonly runId: string;

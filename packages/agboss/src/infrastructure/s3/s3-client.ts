@@ -1,11 +1,11 @@
-import { bytesUpTo } from "../../cloud/bounded-body.js";
 import type { ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { StoreError, StoreErrorKind } from "../../core/error-families/store-errors.js";
 import { untilAborted } from "../../models/calls/per-attempt.js";
 import type { Secret } from "../../environments/secret.js";
-import type { Milliseconds } from "../../units/index.js";
-import { lazyLoad, timeoutOn, type Clock } from "../clock.js";
+import { minutes, type Milliseconds } from "../../units/index.js";
+import { lazyLoad, type Clock } from "../clock.js";
+import { idleTimeoutOn } from "../idle-timeout.js";
 import { StoreOutcomeSource } from "../store-call-timeout.js";
 import {
   checkedDelete,
@@ -15,6 +15,7 @@ import {
   type S3ListingPage,
 } from "./s3-answers.js";
 import type { S3Signer } from "./s3-auth.js";
+import { answerOf, uploadOf } from "./s3-transfer.js";
 
 /**
  * The few S3 calls a file store makes (#859), on plain `fetch` with Signature Version 4: `PUT` (only
@@ -35,20 +36,20 @@ export interface S3Location {
   /** The secrets the keys of `auth` are read from, when they are held in secrets: told when the service refuses them (#1619). */
   readonly secrets?: readonly Secret[] | undefined;
   /**
-   * How long one request may take, its answer's body and the wait for the keys' renewal after a refusal included; none: as long
-   * as its caller waits.
+   * How long one request may go with nothing sent and nothing received; default one minute. The wait for the keys' renewal
+   * after a refusal has the same limit, from the end of the answer.
    */
   readonly commandTimeout?: Milliseconds | undefined;
 }
+
+/** The `commandTimeout` of a location that names none: an erasure or a save that hangs fails instead (#1400). */
+const DEFAULT_S3_COMMAND_TIMEOUT: Milliseconds = minutes(1);
 
 /** What a request carries besides its method and URL. */
 interface S3RequestParts {
   readonly headers?: Record<string, string>;
   readonly body?: Uint8Array;
 }
-
-/** How much of an answer that is no success is read: its error code. */
-const REFUSAL_BYTES = 4096;
 
 /** The credential source's failure is the store's, in the store's family: no key in the message, the original its cause. */
 function credentialsUnavailable(cause: unknown): never {
@@ -120,7 +121,7 @@ export class S3Client {
   /**
    * One request, signed now. Keys that the service refuses as expired (`ExpiredToken`, `InvalidToken`) are not used again:
    * they are renewed and the request goes once more — for a role, and for keys held in secrets when the cloud store that
-   * rotates them (#1619) has others. After any other answer, a `401` too, a timeout or a dropped connection it never does.
+   * rotates them (#1619) has others. After any other answer, a `401` too, a stall or a dropped connection it never does.
    */
   async #send(method: string, url: URL, more: S3RequestParts = {}): Promise<S3Answer> {
     // keys no header can carry are refused as the signer is made: the same failure, in the same family
@@ -133,7 +134,10 @@ export class S3Client {
     return (await this.#attempt(signer, method, url, more, true)).answer;
   }
 
-  /** One request and its answer, and whether the keys it was refused with are renewed (never asked of a repeat): all within the driver's `commandTimeout`. */
+  /**
+   * One request and its answer, and whether the keys it was refused with are renewed (never asked of a repeat). A request on which
+   * nothing moves for `commandTimeout` is stopped; its body is made for this attempt, for a stream is read once.
+   */
   async #attempt(
     signer: S3Signer,
     method: string,
@@ -144,34 +148,33 @@ export class S3Client {
     const signed = await signer
       .sign({ method, url, headers: more.headers ?? {}, body: more.body })
       .catch(credentialsUnavailable);
-    const init: RequestInit = {
+    const init = {
       method,
       headers: { ...more.headers, ...signed.headers },
-      redirect: "manual",
-      ...(more.body === undefined ? {} : { body: Buffer.from(more.body) }),
+      redirect: "manual" as const,
+      // no credentials of a browser's: with them, `fetch` fails on a 401 to a body it cannot send again
+      credentials: "omit" as const,
     };
-    const timer = this.#limitOf(method);
-    try {
-      const answer = await answered(signer.fetchOf(signed), url, init, timer?.signal);
-      const isRenewed = !isRepeat && (await signer.renewed(answer, signed, timer?.signal));
-      return { answer, isRenewed };
-    } finally {
-      timer?.release();
-    }
-  }
-
-  /** The driver's `commandTimeout` running from now, when it has one. */
-  #limitOf(operation: string): ReturnType<typeof timeoutOn> | undefined {
-    const { commandTimeout } = this.location;
-    if (commandTimeout === undefined) return undefined;
-    return timeoutOn(this.clock, commandTimeout, () =>
+    const { commandTimeout = DEFAULT_S3_COMMAND_TIMEOUT } = this.location;
+    const timer = idleTimeoutOn(this.clock, commandTimeout, () =>
       StoreError.of(StoreErrorKind.CallTimeout, {
         store: "S3",
-        operation,
+        operation: method,
         timeout: commandTimeout,
         source: StoreOutcomeSource.Command,
       }),
     );
+    try {
+      const { signal, moved } = timer;
+      const sent = signer.fetchOf(signed)(url, { ...uploadOf(init, more.body, moved), signal });
+      const answer = await untilAborted(answerOf(sent, moved), signal);
+      // the wait for other keys has the whole limit
+      moved();
+      const isRenewed = !isRepeat && (await signer.renewed(answer, signed, signal));
+      return { answer, isRenewed };
+    } finally {
+      timer.release();
+    }
   }
 
   /** Writes an object unless one is there: `false` when one was (`412`). */
@@ -198,6 +201,8 @@ export class S3Client {
       firstBytes === undefined ? {} : { range: `bytes=0-${String(firstBytes - 1)}` };
     const answer = await this.#send("GET", this.#urlOf(key), { headers: range });
     if (answer.status === 404) return undefined;
+    // a range of an object with no byte in it
+    if (answer.status === 416 && firstBytes !== undefined) return new Uint8Array();
     if (!answer.ok) throw new S3RequestError({ operation: "GET", status: answer.status });
     return answer.body;
   }
@@ -236,25 +241,4 @@ export class S3Client {
   async ping(): Promise<void> {
     await this.#page("", { "max-keys": "1" });
   }
-}
-
-/** The answer to a signed request, its body read, before `signal` aborts. */
-async function answered(
-  fetcher: typeof fetch,
-  url: URL,
-  init: RequestInit,
-  signal: AbortSignal | undefined,
-): Promise<S3Answer> {
-  if (signal === undefined) return await answerOf(fetcher(url, init));
-  return await untilAborted(answerOf(fetcher(url, { ...init, signal })), signal);
-}
-
-/** An answer with its body read: the whole of a success, of a refusal only its start. */
-async function answerOf(sent: Promise<Response>): Promise<S3Answer> {
-  const response = await sent;
-  const { status, ok, headers } = response;
-  const body = ok
-    ? new Uint8Array(await response.arrayBuffer())
-    : await bytesUpTo(response, REFUSAL_BYTES);
-  return { status, ok, headers, body };
 }

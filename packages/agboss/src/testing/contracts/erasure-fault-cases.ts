@@ -11,6 +11,7 @@ import type { ErasureCase } from "./erasure-cases.js";
 import { ACTORS, SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
 import { plantAll } from "./erasure-plant.js";
 import { hitsOf } from "./erasure-sweep.js";
+import { hours } from "../../units/index.js";
 import { expectNone, inWorld, treeCanaries, where, type Case } from "./erasure-world.js";
 
 /**
@@ -52,11 +53,18 @@ const crashing = (world: Case, at: number): EraseSurface => {
 };
 
 const STORE_COUNT = 12;
+
+/** A look of another instance's sweep, which failed on nothing yet and is not stopping. */
+const aLook = (): Parameters<typeof resumedErasures>[1] => ({
+  failed: new Map(),
+  onFailure: () => undefined,
+  isStopped: () => false,
+  maxRetryPause: hours(6),
+});
+
 const lateOf = async (world: Case): Promise<void> => {
   await world.clock.advance("61s");
-  expect(
-    await resumedErasures(world.surface(), { failed: new Map(), onFailure: () => undefined }),
-  ).toBe(1);
+  expect(await resumedErasures(world.surface(), aLook())).toBe(1);
 };
 
 const crashCase = (target: ErasureContractTarget, at: number): ErasureCase => ({
@@ -81,7 +89,7 @@ const crashCase = (target: ErasureContractTarget, at: number): ErasureCase => ({
       expect(where(hitsOf(after, others)).length).toBe(where(hitsOf(before, others)).length);
       expect(await world.world.stores.leases.unfinishedErasures(5)).toStrictEqual([]);
       expect(
-        await resumedErasures(world.surface(), { failed: new Map(), onFailure: () => undefined }),
+        await resumedErasures(world.surface(), aLook()),
         "a second look finds nothing to finish: one report",
       ).toBe(0);
     }),

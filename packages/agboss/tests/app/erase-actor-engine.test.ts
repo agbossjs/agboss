@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { actorJobReport, actorJobRun } from "../../src/app/erase-actor-run.js";
-import { eraseDataIn, resumedErasures } from "../../src/app/erase-data.js";
+import { eraseDataIn } from "../../src/app/erase-data.js";
 import { latePausesNotice, openPausesOf } from "../../src/app/erase-actor-pauses.js";
 import { erasureStatusIn } from "../../src/app/erase-jobs.js";
 import { keptOf } from "../../src/app/erase-report.js";
@@ -470,19 +470,33 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(status?.selector.tenantId).toBe("acme");
     });
 
+    it("#1400: a store that answers nothing never passes for an anonymised one", async () => {
+      const backend = make();
+      const silent = { anonymiseActor: () => Promise.resolve(undefined) };
+
+      await expect(
+        eraseDataIn(backend.surface({ stores: { silent } }), {
+          tenantId: "acme",
+          actorId: ACTOR,
+        }),
+      ).rejects.toThrow("the silent store did not say what it did: its anonymiseActor");
+
+      expect(await backend.leases.unfinishedErasures(5)).toHaveLength(1);
+    });
+
     it("the sweep leaves an actor job to an instance that holds the key, and tells nothing of it", async () => {
       const backend = make();
       const { surface, calls } = failing(backend, 1);
       await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
       await backend.clock.advance(minutes(2));
       const told: string[] = [];
-      const state = { failed: new Map<string, number>(), onFailure: (t: string) => told.push(t) };
+      const state = { failed: new Map(), onFailure: (t: string) => told.push(t) };
       const keyless = backend.surface({ keyring: undefined });
-      expect(await resumedErasures(keyless, state)).toBe(0);
+      expect(await swept(keyless, state)).toBe(0);
       expect(told).toStrictEqual([]);
       expect([...state.failed.keys()]).toHaveLength(1);
       expect(calls.count).toBe(1);
-      expect(await resumedErasures(failingSurface(surface), state)).toBe(0);
+      expect(await swept(failingSurface(surface), state)).toBe(0);
     });
 
     it("the sweep finishes an actor job with the key that sealed it, and a tenant job needs no key", async () => {
@@ -496,10 +510,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       });
       await backend.clock.advance(minutes(2));
       const told: string[] = [];
-      const state = { failed: new Map<string, number>(), onFailure: (t: string) => told.push(t) };
-      expect(
-        await resumedErasures(backend.surface({ keyring: undefined, stores: {} }), state),
-      ).toBe(1);
+      const state = { failed: new Map(), onFailure: (t: string) => told.push(t) };
+      expect(await swept(backend.surface({ keyring: undefined, stores: {} }), state)).toBe(1);
       expect(await swept(surface)).toBe(1);
       expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
     });
@@ -510,8 +522,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
       await backend.clock.advance(minutes(2));
       const told: string[] = [];
-      const state = { failed: new Map<string, number>(), onFailure: (t: string) => told.push(t) };
-      expect(await resumedErasures(backend.surface({ keyring: OTHER_KEY }), state)).toBe(0);
+      const state = { failed: new Map(), onFailure: (t: string) => told.push(t) };
+      expect(await swept(backend.surface({ keyring: OTHER_KEY }), state)).toBe(0);
       expect(told).toHaveLength(1);
       expect(told[0]).toContain(
         "the actor of this request cannot be read: the key it was sealed under is not this instance's",
@@ -526,8 +538,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       backend.dropRewrites("acme");
       await backend.clock.advance(minutes(2));
       const told: string[] = [];
-      const state = { failed: new Map<string, number>(), onFailure: (t: string) => told.push(t) };
-      expect(await resumedErasures(backend.surface({ keyring: OTHER_KEY }), state)).toBe(0);
+      const state = { failed: new Map(), onFailure: (t: string) => told.push(t) };
+      expect(await swept(backend.surface({ keyring: OTHER_KEY }), state)).toBe(0);
       expect(told[0]).toContain(
         "this actor request has no rewrite on record and its actor cannot be read with this instance's key: it is left for an instance whose key opens it",
       );

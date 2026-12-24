@@ -151,7 +151,7 @@ describe("#1619: S3 keys held in secrets are live", () => {
     await manager.close();
   });
 
-  it("the wait for the secret store ends with the request's own limit, what the request took counted: its refusal is the call's", async () => {
+  it("the wait for the secret store ends with the driver's limit, counted from the answer: the refusal is the call's", async () => {
     const answered = gate();
     const { store, stores, sent, calls, rotate, manager } = await world(
       async () => {
@@ -175,6 +175,8 @@ describe("#1619: S3 keys held in secrets are live", () => {
     await vi.waitFor(() => {
       expect(asked(stores)).toEqual([2, 2, 2]);
     });
+    // 4 s since the request went, 2 s since its answer
+    await calls.advance(seconds(2));
     expect(outcome).toBeUndefined();
 
     await calls.advance(seconds(1));
@@ -205,6 +207,31 @@ describe("#1619: S3 keys held in secrets are live", () => {
     await calls.advance(seconds(3));
 
     await failed;
+    await manager.close();
+  });
+
+  it("a file sent as a stream goes once more whole, signed with the new keys", async () => {
+    const streams: ReadableStream[] = [];
+    const { store, bucket, rotate, manager } = await world(async (one, _before, real) => {
+      if (!(one.body instanceof ReadableStream)) return real();
+      if (streams.push(one.body) > 1) return real();
+      // the first request takes its stream to the end
+      await new Response(one.body).arrayBuffer();
+      return refusal("ExpiredToken", 400);
+    });
+    rotate();
+    const text = Array.from({ length: 30_000 }, (_, at) => String(at)).join(" ");
+    const file = fileOf(ofText(text));
+
+    await store.save(file);
+
+    expect(streams).toHaveLength(2);
+    expect(streams[1]).not.toBe(streams[0]);
+    // the index entry before the file went with the old keys
+    expect(bucket.callers[0]).toBe("AKIDEXAMPLEOLD");
+    expect(new Set(bucket.callers.slice(1))).toEqual(new Set(["AKIDEXAMPLENEW"]));
+    const kept = await store.findBytes(file);
+    expect(new TextDecoder().decode(kept?.bytes)).toBe(text);
     await manager.close();
   });
 

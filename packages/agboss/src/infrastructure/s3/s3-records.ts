@@ -37,12 +37,12 @@ export class S3FileRecords {
     const object = `${this.prefix}${key}`;
     const head = await this.client.get(object, METADATA_READ);
     if (head === undefined) return undefined;
-    let stored = storedMetadataOf(head);
+    let stored = storedMetadataOf(head, key);
     if (stored === undefined) {
       // a metadata longer than the read (a very long filename): the whole object
       const whole = await this.client.get(object);
       if (whole === undefined) return undefined;
-      stored = storedMetadataOf(whole);
+      stored = storedMetadataOf(whole, key);
     }
     return checked("a2a file metadata", key, stored, ({ tenantId, fileId }) =>
       fileKeyOf(segmentOf(tenantId), segmentOf(fileId)),
@@ -89,7 +89,7 @@ export class S3FileRecords {
     if (body === undefined) return undefined;
     readCompletion(key, body);
     const at = new Date(isoOfKey(key) ?? 0);
-    return checked("file expiry", key, expiryOfBody(body), ({ completion, fileId }) =>
+    return checked("file expiry", key, expiryOfBody(body, key), ({ completion, fileId }) =>
       expiresKeyOf(at, completion, fileId),
     );
   }
@@ -101,7 +101,7 @@ export class S3FileRecords {
     if (tenantId !== undefined && ownerId !== undefined) return { tenantId, ownerId };
     const body = await this.client.get(`${this.prefix}${key}`);
     if (body === undefined) return undefined;
-    const owner = ownerOfEntryBody(body);
+    const owner = ownerOfEntryBody(body, key);
     if (segmentOf(owner.tenantId) !== entry.tenant || segmentOf(owner.ownerId) !== entry.owner)
       return unreadable("a2a file index entry", key);
     return owner;
@@ -115,7 +115,7 @@ function unreadable(record: string, key: string): never {
 
 /** A completion's body; one whose time is no time is unreadable, no key could be made of it. */
 function readCompletion(key: string, body: Uint8Array): FileOwnerCompletion {
-  const completion = completionOfBody(body);
+  const completion = completionOfBody(body, key);
   return Number.isNaN(completion.completedAt.getTime())
     ? unreadable("file completion", key)
     : completion;
