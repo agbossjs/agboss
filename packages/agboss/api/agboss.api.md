@@ -10700,6 +10700,8 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
@@ -11157,6 +11159,8 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
@@ -14336,6 +14340,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimsFairly".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
@@ -14497,6 +14502,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pauseUntil".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pausedUntil".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimsFairly".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "enqueue".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
