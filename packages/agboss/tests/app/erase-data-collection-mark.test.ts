@@ -62,6 +62,8 @@ test.for([{ isErasedBetween: false }, { isErasedBetween: true }])(
       await leases.deleteCollectableFencesBefore?.(LATER, 10, (trees) =>
         Promise.resolve(trees.map(() => true)),
       );
+    // the healthy sweep lifts the dead one's mark with its own; an erased tree is no candidate any more
+    expect(marks()).toEqual([isErasedBetween ? 1 : 0]);
 
     expect((await app.eraseData({ ownerId: "ann" })).status).toBe(EraseStatus.Completed);
   },
