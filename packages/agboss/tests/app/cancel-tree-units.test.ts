@@ -123,7 +123,6 @@ function partsOf(
   const clock = { now: () => new Date("2026-11-20T10:00:00.000Z") };
   // the durable root queue (#1614) holds nothing here: no root waits to be withdrawn
   const rootQueue = {
-    withdrawQueuedByThread: vi.fn(() => Promise.resolve([])),
     findOpenByThread: vi.fn(() => Promise.resolve([])),
     findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
   };

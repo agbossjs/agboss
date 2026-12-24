@@ -8,6 +8,7 @@ import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { KeyTextRule, ValidationError } from "../../src/index.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
+import { hours } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import {
   echoSeen,
@@ -47,6 +48,7 @@ const byThread = (
   stop: () => app.stop(thread, ids),
   pause: () => app.pause(thread, { ...ids, reason: "a look" }),
   unpause: () => app.unpause(thread, ids),
+  steer: () => app.steer(thread, { ...ids, actor: { id: "op" }, instruction: "go on" }),
 });
 
 describe("#589: an id that is no text", () => {
@@ -75,25 +77,21 @@ describe("#589: an id that is no text", () => {
     }
   });
 
-  // `null` is none there, as `undefined` is: the default tenant
-  echo.for(NOT_TEXTS.slice(1))(
-    "as a tenant's: %s is refused by each entry",
-    async ([, given], { app }) => {
-      const tenantId = given as string;
-      const entries = {
-        ...byThread(app, "thread-1", { tenantId }),
-        resume: () =>
-          app.resume(
-            { pauseId: "p-1", decision: { approved: true } },
-            { tenantId, ownerId: "bob" },
-          ),
-      };
+  echo.for(NOT_TEXTS)("as a tenant's: %s is refused by each entry", async ([, given], { app }) => {
+    const tenantId = given as string;
+    const call = { tenantId, ownerId: "bob" };
+    const entries = {
+      ...byThread(app, "thread-1", { tenantId }),
+      execute: () => execute(app, KeyedEffectStart, { text: "order:1" }, { tenant: { tenantId } }),
+      resume: () => app.resume({ pauseId: "p-1", decision: { approved: true } }, call),
+      setPauseTimeout: () => app.setPauseTimeout({ pauseId: "p-1", timeout: hours(1) }, call),
+      reassignPause: () => app.reassignPause({ pauseId: "p-1", reason: "away" }, call),
+    };
 
-      for (const [entry, call] of Object.entries(entries)) {
-        const failure = await failureOf(call);
-        expect(failure, entry).toBeInstanceOf(ValidationError.DtoInvalid);
-        expect(String(failure), entry).toContain("tenantId");
-      }
-    },
-  );
+    for (const [entry, ask] of Object.entries(entries)) {
+      const failure = await failureOf(ask);
+      expect(failure, entry).toBeInstanceOf(ValidationError.DtoInvalid);
+      expect(String(failure), entry).toContain("tenantId");
+    }
+  });
 });

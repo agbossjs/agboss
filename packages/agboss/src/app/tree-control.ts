@@ -11,6 +11,7 @@ import {
 import {
   rememberExecutionControl,
   type ExecutionControl,
+  type ExecutionTreeOfThread,
   type WorkflowExecutionControl,
 } from "./execution-control.js";
 import type { AnyTenantApp } from "./types.js";
@@ -82,6 +83,11 @@ export interface TreeControl {
   readonly control: WorkflowExecutionControl;
   /** The ids transports reserve for its executions, kept where minted ids are. */
   readonly reservedIds: ReservedExecutionIds;
+  /** The workflow whose root waits in the durable queue under a tree's id (#1609): it is known before the thread is. */
+  readonly queuedWorkflowOf: (tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+  }) => Promise<string | undefined>;
 }
 
 export const treeControlOf = (
@@ -93,6 +99,8 @@ export const treeControlOf = (
     executionStateOf: async (tree) => (await executionTrees()).executionStateOf(parts, tree),
   },
   reservedIds: reservedExecutionIdsOf(idGenerator, executionLeases),
+  queuedWorkflowOf: async ({ tenantId, rootExecutionId }) =>
+    (await parts.rootQueue.findByTenantIdAndExecutionId(tenantId, rootExecutionId))?.workflow,
 });
 
 /**
@@ -125,7 +133,8 @@ export interface ControlledWorkflow extends TreeControl {
 
 /**
  * One tree of an instance by its root execution id (#807): handled by the workflow its thread
- * belongs to — a thread not created yet (an execution not started) by the first, whose stores are
+ * belongs to — a thread not created yet by the workflow whose queued root it is (#1609: a cancel writes the thread and the
+ * record of that root, which are its workflow's), else (an execution not started) by the first, whose stores are
  * the instance's, so a request it saves is the one the execution reads when it starts. `workflows`
  * is read at each call: the instance's, as they are built.
  */
@@ -134,18 +143,19 @@ export function instanceExecutionControlOf(
 ): ExecutionControl {
   const first = (): ControlledWorkflow =>
     definedOf(workflows[0], "an instance has a workflow once it is built");
-  const ofThread = async (tenantId: string, threadId: string): Promise<TreeControl> => {
+  const ofTree = async (tree: ExecutionTreeOfThread): Promise<TreeControl> => {
+    const { tenantId, threadId } = tree;
     for (const workflow of workflows) {
       const { turns, config } = workflow.deps;
       if (await turns.hasThread(config.name, tenantId, threadId)) return workflow;
     }
-    return first();
+    if (workflows.length === 1) return first();
+    const queued = await first().queuedWorkflowOf(tree);
+    return workflows.find((workflow) => workflow.deps.config.name === queued) ?? first();
   };
   return {
-    cancelExecution: async (request) =>
-      (await ofThread(request.tenantId, request.threadId)).control.cancelExecution(request),
-    executionStateOf: async (tree) =>
-      (await ofThread(tree.tenantId, tree.threadId)).control.executionStateOf(tree),
+    cancelExecution: async (request) => (await ofTree(request)).control.cancelExecution(request),
+    executionStateOf: async (tree) => (await ofTree(tree)).control.executionStateOf(tree),
     claimExecutionId: (identity) => first().reservedIds.claim(identity),
   };
 }

@@ -58,6 +58,7 @@ export function routesOf(
   };
   /** The workflow a tenant's pause waits in (a child's: its root's); an unknown one goes to the first. */
   const ofPause = async (pauseId: string, tenantId = DEFAULT_TENANT_ID): Promise<BuiltApp> => {
+    if (keyTextRuleOf(tenantId) !== undefined) return first;
     const pause = await first.deps.pause?.pauses.findByTenantIdAndPauseId(tenantId, pauseId);
     // a pause inside a child workflow (#263) is resumed by its root's workflow: the thread's
     if (pause !== undefined && pause.executionId !== pause.rootExecutionId)

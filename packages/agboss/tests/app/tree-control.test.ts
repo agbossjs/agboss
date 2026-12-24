@@ -27,7 +27,12 @@ import {
 } from "../../src/app/tree-control.js";
 
 /** A workflow of the test's: the threads it has, and what it was asked. */
-function workflowOf(name: string, threads: readonly string[], asked: string[]): ControlledWorkflow {
+function workflowOf(
+  name: string,
+  threads: readonly string[],
+  asked: string[],
+  queued?: string,
+): ControlledWorkflow {
   return {
     deps: {
       config: { name },
@@ -47,6 +52,10 @@ function workflowOf(name: string, threads: readonly string[], asked: string[]): 
         asked.push(`${name} reads ${tree.rootExecutionId}`);
         return Promise.resolve({ status: DurableExecutionStatus.Running });
       },
+    },
+    queuedWorkflowOf: ({ tenantId, rootExecutionId }) => {
+      asked.push(`${name} looks for the row of ${tenantId} ${rootExecutionId}`);
+      return Promise.resolve(queued);
     },
     reservedIds: {
       claim: (identity: { readonly executionId: string }) => {
@@ -77,8 +86,21 @@ describe("#807: an instance's trees by id", () => {
       "b cancels task-1",
       "a has a acme t-new",
       "b has b acme t-new",
+      "a looks for the row of acme task-1",
       "a reads task-1",
     ]);
+  });
+
+  it("#1609: a root that waits in the queue with no thread yet is its row's workflow's", async () => {
+    const asked: string[] = [];
+    const control = instanceExecutionControlOf([
+      workflowOf("a", [], asked, "b"),
+      workflowOf("b", [], asked),
+    ]);
+
+    await control.cancelExecution(tree("t-new"));
+
+    expect(asked.slice(2)).toEqual(["a looks for the row of acme task-1", "b cancels task-1"]);
   });
 
   it("a fence claims through the first workflow's reserved ids", async () => {

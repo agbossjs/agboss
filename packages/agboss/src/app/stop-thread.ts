@@ -3,7 +3,7 @@ import { accessOf, operatorCallerOf } from "./operator-caller.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { namedTenantId } from "../flow/context/tenant-context.js";
 import { cancelledPaused, type CancelCommand } from "./cancel-paused.js";
 import { InterruptSettlement, remoteInterrupt } from "./cancel-remote.js";
 import { requestChecksOf } from "./request-checks.js";
@@ -36,7 +36,7 @@ export async function stopThread(
   threadId: string,
   options: StopOptions,
 ): Promise<StopOutput> {
-  const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
+  const thread = { tenantId: namedTenantId(options.tenantId), threadId };
   const request = { operation: ExecutionOperation.Stop, ...thread };
   const caller = await parts.admit(request, async () => {
     const rule = keyTextRuleOf(threadId);

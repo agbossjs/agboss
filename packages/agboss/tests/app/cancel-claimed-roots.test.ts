@@ -6,6 +6,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { replyWith, testWith, type WorkflowFixtures } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
@@ -90,8 +91,8 @@ function gateOf() {
 }
 
 /**
- * A worker stalled just before it moves the record of the root it claimed to `running`. The canceller's next withdrawal by
- * thread finds the row put back by another worker's sweep, takes it, and only then the stalled worker's move lands; the
+ * A worker stalled just before it moves the record of the root it claimed to `running`. The canceller's next withdrawal
+ * finds the row put back by another worker's sweep, takes it, and only then the stalled worker's move lands; the
  * worker goes on once `goOn` is opened. The withdrawal answers when `isReached` says so.
  */
 async function stalledClaim(
@@ -125,21 +126,25 @@ async function stalledClaim(
     looked.open();
     return turns;
   });
-  const withdraw = queue.withdrawQueuedByThread.bind(queue);
-  vi.spyOn(queue, "withdrawQueuedByThread").mockImplementationOnce(async (roots) => {
-    const { tenantId } = roots;
+  const look = queue.findOpenByThread.bind(queue);
+  // the first look finds the row put back
+  vi.spyOn(queue, "findOpenByThread").mockImplementationOnce(async (roots) =>
+    (await look(roots)).map((row) => ({ ...row, status: ExecutionRecordStatus.Queued })),
+  );
+  const withdraw = queue.withdrawQueuedByExecutionId.bind(queue);
+  vi.spyOn(queue, "withdrawQueuedByExecutionId").mockImplementationOnce(async (tenantId, id) => {
     const row = await queue.findByTenantIdAndExecutionId(tenantId, root.executionId);
     const claimedAt = row?.claimedAt ?? new Date(0);
     // both asked in one turn: the worker's own claimer, woken by the requeue, does not take the row in between
     const requeued = queue.requeueIfClaimed(tenantId, root.executionId, claimedAt);
-    const rows = await withdraw(roots);
+    const isWithdrawn = await withdraw(tenantId, id);
     expect(await requeued).toBe(true);
-    expect(rows).toHaveLength(1);
+    expect(isWithdrawn).toBe(true);
     // an instance that moves trees looks at the thread's running roots beside its queue: that look is over by now
     if (canceller !== ingress) await looked.passed;
     move.open();
     await reached(root.executionId);
-    return rows;
+    return isWithdrawn;
   });
   return { root, goOn };
 }
