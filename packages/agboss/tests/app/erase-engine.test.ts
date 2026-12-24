@@ -316,7 +316,8 @@ function failingCancel({ leases }: ActorBackend, root: string) {
 function failingMark({ leases }: ActorBackend, root: string) {
   const { asked, tell } = failingAtTree(root);
   const real = leases.markErased.bind(leases);
-  const spy = vi.spyOn(leases, "markErased").mockImplementation(async (tree) => {
+  // it throws at once, as the SQLite store does: a promise's `catch` alone would let it end the loop
+  const spy = vi.spyOn(leases, "markErased").mockImplementation((tree) => {
     tell(tree);
     return real(tree);
   });
@@ -452,10 +453,13 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         expect(refused).toBeInstanceOf(ErasureTreesFailedError);
         expect(refused).toMatchObject({
           code: "erasure.trees-failed",
+          jobId: "one-bad",
           executionIds: ["b"],
           cause: new Error("bad row"),
         });
-        expect(asked).toStrictEqual(["a", "b", "c"]);
+        expect(asked.slice(0, 3)).toStrictEqual(["a", "b", "c"]);
+        // only the failed tree is tried again
+        expect(asked.slice(3).filter((root) => root !== "b")).toStrictEqual([]);
         // nothing is reported as erased, and nothing was: the store erases by owner, the failed tree's rows with the others
         expect(store.calls).toBe(0);
         const [job] = await backend.leases.unfinishedErasures(5);
@@ -482,17 +486,17 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const surface = backend.surface({ control, clock, stores: { store } });
 
       await expect(eraseDataIn(surface, { ownerId: "u-1" })).rejects.toThrow(
-        "1 execution(s) of this request failed (b): it is not finished and its block stays — bad row",
+        /^1 execution\(s\) of request job-\d+ failed \(b\): it is not finished and its block stays — bad row$/,
       );
-      // nobody waits for the undo of a tree that was never told to stop
-      expect(sleeps).toStrictEqual([]);
+      // told to stop again every second, to the end of the default drain
+      expect(sleeps).toHaveLength(30);
       const [job] = await backend.leases.unfinishedErasures(5);
       expect(await erasureStatusIn(surface, job?.jobId ?? "")).toMatchObject({
         status: EraseStatus.BlockedByUndo,
         unfinishedUndo: ["b"],
       });
 
-      await backend.clock.advance(minutes(2));
+      // the runner lease was given back: the operator's next command runs at once
       const report = await eraseDataIn(surface, { ownerId: "u-1" }, { abandonUndo: true });
       expect(report).toMatchObject({ status: EraseStatus.Completed, unfinishedUndo: ["b"] });
       expect(store.calls).toBe(1);

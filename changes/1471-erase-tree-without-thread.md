@@ -10,7 +10,11 @@ other: its fence row gets `erased_at`, a late start under that id is refused, an
 not in `trees.cancelled`.
 
 - A tree that cannot be cancelled, read or marked keeps no other tree from its turn. The request then fails with
-  `erasure.trees-failed`, which names every such execution (`executionIds`; `agboss erase`: `erase.trees-failed`, exit 4).
-  It is never reported as done: nothing is erased, its block stays, `app.erasureStatus` names the executions and the
-  recovery sweep tries again. `abandonUndo` erases them with their undo unknown.
+  `erasure.trees-failed`, which names the request (`jobId`) and every such execution (`executionIds`; `agboss erase`:
+  `erase.trees-failed`, exit 4). It is never reported as done: no store erases, its block stays, `app.erasureStatus` names
+  the executions in `unfinishedUndo`, and the same request can be made again at once; the recovery sweep tries again too.
+- A cancel that failed is asked for again until `undoDrainTimeout`, with `abandonUndo` too: one lost store call neither
+  fails the request nor gives up a live undo. After it, `abandonUndo` erases an execution that could not be cancelled or
+  read with its undo unknown. It does not go past one that cannot be marked.
+- An execution that another erasure marks while it is being cancelled is not a failure.
 - A request that is still unfinished because of such a tree is finished by the recovery sweep after the upgrade.

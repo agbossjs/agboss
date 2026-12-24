@@ -16,6 +16,8 @@ export interface Progress {
   readonly cancelled: number;
   readonly stores: Readonly<Record<string, StoreReport>>;
   readonly unfinishedUndo: readonly string[];
+  /** Roots the last attempt could not mark erased: shown until every tree is marked, never in a final report. */
+  readonly unmarked?: readonly string[] | undefined;
 }
 
 export const EMPTY: Progress = { cancelled: 0, stores: {}, unfinishedUndo: [] };
@@ -31,7 +33,8 @@ function isProgress(value: unknown): value is Progress {
     isRecord(value) &&
     typeof value.cancelled === "number" &&
     isRecord(value.stores) &&
-    Array.isArray(value.unfinishedUndo)
+    Array.isArray(value.unfinishedUndo) &&
+    (value.unmarked === undefined || Array.isArray(value.unmarked))
   );
 }
 
@@ -94,7 +97,7 @@ export function reported(
     trees: { total: census.total, cancelled: progress.cancelled, notSelected: census.notSelected },
     stores: progress.stores,
     kept: parts.kept,
-    unfinishedUndo: progress.unfinishedUndo,
+    unfinishedUndo: [...new Set([...progress.unfinishedUndo, ...(progress.unmarked ?? [])])],
     notices: [
       ...(scope.kind === ErasureKind.Owner ? [NOTICE_OWNER] : []),
       ...(census.notSelected > 0 ? [noticeNotSelected(scope, census.notSelected)] : []),

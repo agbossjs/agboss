@@ -4,21 +4,45 @@ import { CliError } from "../../src/cli/errors.js";
 import { erasureFailure } from "../../src/erase-edges.js";
 
 describe("#1471: the executions an erasure failed at", () => {
-  it("are named by erase.trees-failed (exit 4), without what the store said", () => {
-    const engine = Object.assign(new Error("1 execution(s) failed (run-b) — a stored text"), {
-      code: "erasure.trees-failed",
-      executionIds: ["run-b"],
-    });
+  const failedAt = (step: string) =>
+    erasureFailure(
+      Object.assign(new Error("1 execution(s) failed (run-b) — a stored text"), {
+        code: "erasure.trees-failed",
+        executionIds: ["run-b"],
+        jobId: "job-1",
+        step,
+      }),
+      "--tenant acme --owner u-1",
+    ) as CliError;
 
-    const failure = erasureFailure(engine, "--tenant acme --owner u-1");
+  it.each(["cancel", "mark"])(
+    "at the step %s are named by erase.trees-failed (exit 4) with their request, without what the store said",
+    (step) => {
+      const failure = failedAt(step);
 
-    expect(failure).toBeInstanceOf(CliError);
-    expect(failure).toMatchObject({
-      code: "erase.trees-failed",
-      kind: "conflict",
-      advice: { details: { executionIds: ["run-b"] } },
-    });
-    expect((failure as CliError).message).not.toContain("a stored text");
+      expect(failure).toBeInstanceOf(CliError);
+      expect(failure).toMatchObject({
+        code: "erase.trees-failed",
+        kind: "conflict",
+        advice: {
+          nextCommand: "agboss erase status job-1",
+          details: { jobId: "job-1", executionIds: ["run-b"] },
+        },
+      });
+      expect(failure.message).toContain("job job-1");
+      expect(JSON.stringify([failure.message, failure.advice])).not.toContain("a stored text");
+    },
+  );
+
+  it("offers what helps at each step: --abandon-undo and a cancel in phase 1, neither for a mark", () => {
+    expect(failedAt("cancel").message).toContain("could not be cancelled or read");
+    expect(failedAt("cancel").advice.hint).toBe(
+      "cure what they fail on and run the same command again; --abandon-undo erases them with their undo unknown; agboss erase cancel job-1 calls the request off",
+    );
+    expect(failedAt("mark").message).toContain("could not be marked erased");
+    expect(failedAt("mark").advice.hint).toBe(
+      "cure what the lease store fails on and run the same command again: no store erases before every execution is marked, --abandon-undo included",
+    );
   });
 
   it("any other failure is the engine's own", () => {

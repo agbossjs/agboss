@@ -110,8 +110,8 @@ export const OTHER_CODES: readonly CliCode[] = [
     ],
     [
       "erase.trees-failed",
-      "some executions of an erasure could not be cancelled, read or marked (details.executionIds): the request is not finished and its block stays",
-      "cure what they fail on and run the same command again, or pass --abandon-undo",
+      "some executions of an erasure could not be cancelled, read or marked (details.jobId, details.executionIds): the request is not finished and its block stays",
+      "cure what they fail on and run the same command again; --abandon-undo goes past a cancel or a read that fails, never past a mark",
     ],
     [
       "erase.running",
