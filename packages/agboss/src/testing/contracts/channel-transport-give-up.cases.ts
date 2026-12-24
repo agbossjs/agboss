@@ -10,6 +10,7 @@ import {
   type TransportCase,
 } from "./channel-transport-case.js";
 import { TRANSPORT_CHANNEL, TransportUser } from "./channel-transport-data.js";
+import { expectNoRefusalTold } from "./channel-transport-refusals.js";
 import { NOT_NOW_FAILURES, otherBuilds, STORE_FAILURE } from "./channel-transport-retry.cases.js";
 
 /**
@@ -26,19 +27,16 @@ export const pastTheRetries = ({ clock }: TransportCase): Promise<void> =>
   clock.advance(seconds(ANSWER_RETRY_FOR / 1000 + 1));
 
 /**
- * The person's texts of an answer nobody could confirm: that of its first failure, where they were told one, and then that nobody
- * could confirm it. `isReadAgain` as in `expectPassingTold`.
+ * The person's texts of an answer nobody could confirm: that it may still count, where they were told so, and then that nobody knows.
+ * Where the vendor never delivers again, one honest text may do for both moments of a failure that may pass.
  */
-function expectToldOnceEach(
-  { harness, target }: TransportCase,
-  failure: Error,
-  isReadAgain = false,
-): void {
+function expectToldOnceEach({ harness, target }: TransportCase, failure: Error): void {
   const told = harness.told();
-  const isToldAtOnce = isNotNow(failure) || target.neverRedelivers === true;
-  const allowed = isToldAtOnce ? [2] : [1];
-  if (isReadAgain && !isNotNow(failure)) allowed.push(1);
-  expect(allowed, "the person was told nothing, or at every delivery").toContain(told.length);
+  const once = target.neverRedelivers === true ? [1, 2] : [1];
+  expect(
+    isNotNow(failure) ? [2] : once,
+    "the person was told nothing, or at every delivery",
+  ).toContain(told.length);
   expect(new Set(told).size, "one text says both that it may still count and that it may not").toBe(
     told.length,
   );
@@ -83,7 +81,8 @@ const givesUpReading = ([why, failure]: (typeof FAILURES)[number]): ChannelTrans
     await harness.natFreeAgain();
     expect(app.seen, "the answer is tried for ever").toHaveLength(length);
     expect(app.recorded).toStrictEqual([]);
-    expectToldOnceEach(one, failure(), true);
+    expectToldOnceEach(one, failure());
+    await expectNoRefusalTold(one);
   },
 });
 

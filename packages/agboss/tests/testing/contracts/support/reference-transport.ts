@@ -75,8 +75,12 @@ export interface Flaws {
   readonly tellsPassingFailure?: boolean;
   /** No flaw for a vendor that never delivers again: the person of a failure that may pass is told once, at once. */
   readonly tellsAtOnce?: boolean;
-  /** The same, in the words of a refusal. */
+  /** NAT-free: an answer the round could not record is told as this person's refusal, and read again. */
+  readonly tellsRoundFailureAsRefused?: boolean;
+  /** `tellsAtOnce` in the words of a refusal. */
   readonly tellsAtOnceAsRefused?: boolean;
+  /** No flaw either: the person who was told at once hears nothing more when the answer is let go. */
+  readonly tellsUnconfirmedAsNotKnown?: boolean;
   /** A delivery whose answer could not be recorded is remembered as done: its redelivery is dropped. */
   readonly remembersFailedDelivery?: boolean;
   /** A pause no lookup finds is a 404 the vendor delivers again. */
@@ -123,6 +127,7 @@ const actorOf = (user: TransportUser) => ({ id: `vendor:${user}` });
 /** The texts of an answer nobody could confirm: it may be recorded, so none says that it was not taken. */
 const MAY_STILL_COUNT =
   "We could not check your answer yet. We keep trying for a few minutes and it may still count; you need not answer again.";
+const NOT_CHECKED = "We could not check your answer. Look at the card before you answer again.";
 const NOT_KNOWN =
   "We do not know whether your answer was saved. Look at the card before you answer again.";
 const UNCONFIRMED = "We could not confirm your answer. Look at the card before you answer again.";
@@ -131,6 +136,8 @@ const UNCONFIRMED = "We could not confirm your answer. Look at the card before y
 function textOf({ reason, expected, mayPass, closedAs }: ChannelRefusal, flaws: Flaws): string {
   if (flaws.tellsOneText) return "Not taken.";
   if (reason === ChannelRefusalReason.NotPossibleNow) {
+    // nobody tries again where the vendor does not
+    if (mayPass && flaws.tellsAtOnce) return NOT_CHECKED;
     if (mayPass || flaws.tellsUnconfirmedAlike) return MAY_STILL_COUNT;
     return flaws.tellsUnconfirmedAsRefused
       ? `Not taken: ${ChannelRefusalReason.WrongPerson}.`
@@ -141,6 +148,10 @@ function textOf({ reason, expected, mayPass, closedAs }: ChannelRefusal, flaws: 
     ? `Not taken: ${reason}.`
     : `Not taken: ${reason}. Write ${expected}`;
 }
+
+/** An answer nobody could confirm in time. */
+const isLetGo = (refusal: ChannelRefusal | undefined): boolean =>
+  refusal?.reason === ChannelRefusalReason.NotPossibleNow && !refusal.mayPass;
 
 /** The decision a refund approval takes, in the vendor's words. */
 const decisionOf = (approve: boolean) => ({ approved: approve });
@@ -232,6 +243,10 @@ export function referenceHarness(
     const now = clock.now();
     const answeredAt = flaws.retriesForEver ? now : new Date(answer.at);
     const refusal = channelRefusalOf(error, { answeredAt, now });
+    if (flaws.tellsUnconfirmedAsNotKnown && isLetGo(refusal)) {
+      toldAtOnce(answer);
+      return 200;
+    }
     if (refusal !== undefined) return refused(refusal, answer);
     if (flaws.tellsPassingFailure) told.push(UNCONFIRMED);
     if (flaws.tellsAtOnce) toldAtOnce(answer);
@@ -284,6 +299,8 @@ export function referenceHarness(
     for (const answer of unread.splice(0)) {
       const status = await answered(answer);
       if (status >= 500 && !flaws.dropsFailedRound) unread.push(answer);
+      if (status >= 500 && flaws.tellsRoundFailureAsRefused)
+        told.push(`Not taken: ${ChannelRefusalReason.WrongPerson}.`);
     }
   };
   const deliveredOf = (answer: TransportAnswer): Delivered => ({

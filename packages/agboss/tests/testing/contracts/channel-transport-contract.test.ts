@@ -226,7 +226,11 @@ describe("the channel transport contract bites", () => {
     ["an answer the application could not record (the store", { tellsAtOnce: false }],
     ["an answer the application could not record (the store", { tellsPassingFailure: true }],
     ["an answer the application could not record (the store", { swallowsFailure: true }],
-    ["an answer that is never taken (the store", { tellsAtOnce: false }],
+    [
+      "NAT-free: an answer the application could not record (the store",
+      { tellsAtOnce: false, tellsRoundFailureAsRefused: true },
+    ],
+    ["an answer that is never taken (the check", { tellsFirstTextOnly: true }],
     ["an answer that is never taken (the store", { retriesForEver: true }],
     ["NAT-free: an answer that is never taken (the store", { tellsPassingFailure: true }],
     ["an answer that was recorded before the application failed is", { tellsAtOnce: false }],
@@ -234,7 +238,10 @@ describe("the channel transport contract bites", () => {
       "an answer that was recorded before the application failed is",
       { tellsAtOnceAsRefused: true },
     ],
-    ["an answer that was recorded before the application failed, past", { tellsAtOnce: false }],
+    [
+      "an answer that was recorded before the application failed, past",
+      { tellsUnconfirmedAsRefused: true },
+    ],
   ])(
     "for a vendor that never delivers again, %s fails a transport with %j",
     async (name, flaws) => {
@@ -243,6 +250,15 @@ describe("the channel transport contract bites", () => {
       expect(await passes(name, { tellsAtOnce: true, ...flaws }, options)).toBe(false);
     },
   );
+
+  it("for a vendor that never delivers again, one honest text for both moments is enough", async () => {
+    const flaws = { tellsAtOnce: true, tellsUnconfirmedAsNotKnown: true };
+    for (const name of [
+      "an answer that is never taken (the store",
+      "an answer that was recorded before the application failed, past",
+    ])
+      expect([name, await passes(name, flaws, { neverRedelivers: true })]).toEqual([name, true]);
+  });
 
   it("where the vendor delivers again, a person told at once fails the contract", async () => {
     const name = "an answer the application could not record (the store";

@@ -232,6 +232,8 @@ export interface ChannelTransportTarget {
    * The vendor delivers a failed webhook again only when somebody asks it to (GitHub), or never (a Slack click). The webhook still
    * answers a 5xx, which the vendor lists as failed, and the person is told at once, in one text, that nobody knows whether the
    * answer was saved: nobody tries again for them. Absent: the vendor repeats it, and a failure that may pass is told to nobody.
+   * A transport with both kinds (Slack's events and clicks) runs the contract once for each, and chooses its text by the kind of
+   * the delivery, not by the vendor.
    */
   readonly neverRedelivers?: true;
   /**

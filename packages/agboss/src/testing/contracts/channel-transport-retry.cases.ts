@@ -10,6 +10,7 @@ import {
   type TransportCase,
 } from "./channel-transport-case.js";
 import { TransportUser } from "./channel-transport-data.js";
+import { expectNoRefusalTold } from "./channel-transport-refusals.js";
 
 /**
  * An answer the application could not record is never lost (#1614): whatever failed, the webhook's 5xx has the vendor deliver
@@ -98,6 +99,7 @@ const readAgain = ([why, failure]: Failure): ChannelTransportCase => ({
     }
     expect(app.recorded).toStrictEqual([]);
     expectPassingTold(one, true);
+    await expectNoRefusalTold(one);
     await harness.natFreeAgain();
     expect(app.recorded, "the answer is lost").toHaveLength(1);
     await harness.natFreeAgain();
