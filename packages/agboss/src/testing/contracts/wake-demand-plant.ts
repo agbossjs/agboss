@@ -8,6 +8,7 @@ import { queuedChild } from "./queued-child.js";
 import { queuedRoot } from "./queued-root.js";
 import { StoreConformanceError } from "./store-conformance-check.js";
 import type { TreePlan, WakeDemandStores } from "./wake-demand-data.js";
+import { plantRefusals } from "./wake-refusals-plant.js";
 import { plantPause, threadOf, WAIT } from "./wake-demand-plant-pauses.js";
 
 /**
@@ -190,6 +191,7 @@ async function plantWaiting(stores: FullStores, tree: TreePlan): Promise<void> {
   if (tree.rootRow === "queued") await enqueued(stores, tree);
   if (tree.childRow === "queued") await saveChild(stores, tree);
   await plantMarks(stores, tree);
+  await plantRefusals(stores, tree);
   if (tree.isErased) await stores.leases.markErased(keyOf(tree));
 }
 

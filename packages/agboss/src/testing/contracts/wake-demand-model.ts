@@ -1,4 +1,5 @@
 import type { DemandQuery } from "../../infrastructure/wake-demand.js";
+import { WakeRefusalKind } from "../../infrastructure/wake-refusals.js";
 import type { PausePlan, TreePlan } from "./wake-demand-data.js";
 
 /**
@@ -38,27 +39,40 @@ function hasUnfinishedMove(tree: TreePlan): boolean {
   return !isOpen(tree.pause) && !isFrozen(tree) && tree.history !== "rest";
 }
 
+/** Whether a worker has just refused this work of the tree, as the asked pool sees it: a build's own refusal is that build's. */
+const isRefused = (tree: TreePlan, kind: WakeRefusalKind, query: DemandQuery): boolean =>
+  tree.refusedKinds.some((one) => one === kind) &&
+  (tree.refusedBy === "everybody" || tree.refusedBy === (query.buildId ?? query.primaryBuildId));
+/** A root is refused as work to continue or as an end to make. */
+const isRootRefused = (tree: TreePlan, query: DemandQuery): boolean =>
+  isRefused(tree, isEnding(tree) ? WakeRefusalKind.Ending : WakeRefusalKind.Root, query);
+
 /** Whether a timer or a look of a live worker has something to do with the pending pause now. */
-function isPendingDue(tree: TreePlan, pause: PausePlan): boolean {
+function isPendingDue(tree: TreePlan, pause: PausePlan, query: DemandQuery): boolean {
   const isExpired = pause.expiry === "due";
+  const isLeft = (kind: WakeRefusalKind): boolean => isRefused(tree, kind, query);
   return (
     // a running tree's expiry is its holder's; a frozen one's waits for the lift
-    (isExpired && tree.record === "paused" && !isFrozen(tree)) ||
+    (isExpired && tree.record === "paused" && !isFrozen(tree) && !isLeft(WakeRefusalKind.Expiry)) ||
     // a reminder moves nothing of the tree: only the framework's hold defers it
     (pause.reminder === "due" && !tree.isHeld) ||
     // a poll past the deadline is the expiry's
-    (pause.poll === "due" && !isExpired && !isFrozen(tree) && !isEnding(tree)) ||
-    pause.resend === "old"
+    (pause.poll === "due" &&
+      !isExpired &&
+      !isFrozen(tree) &&
+      !isEnding(tree) &&
+      !isLeft(WakeRefusalKind.Poll)) ||
+    (pause.resend === "old" && !isLeft(WakeRefusalKind.Resend))
   );
 }
 
-function isPauseDue(tree: TreePlan): boolean {
+function isPauseDue(tree: TreePlan, query: DemandQuery): boolean {
   const { pause } = tree;
   // the pauses of a root nobody recorded are another application's, or not begun: no look touches them
   if (!isOpen(pause) || tree.record === "none" || tree.isErased) return false;
   if (ENDED.includes(tree.record)) return true;
   if (pause.status === "resolved") return tree.record === "paused" && !isFrozen(tree);
-  return isPendingDue(tree, pause);
+  return isPendingDue(tree, pause, query);
 }
 
 const isOfBuild = (tree: TreePlan, { buildId }: DemandQuery): boolean =>
@@ -75,6 +89,7 @@ const isOfWorkflows = (tree: TreePlan, { workflows }: DemandQuery): boolean =>
 const isNoticeDue = (tree: TreePlan, query: DemandQuery): boolean =>
   tree.pause?.notice === "due" &&
   !tree.isErased &&
+  !isRefused(tree, WakeRefusalKind.Notice, query) &&
   isOfBuild(tree, query) &&
   (tree.record === "none" || isOfWorkflows(tree, query));
 
@@ -100,18 +115,24 @@ const oneIf = (is: boolean): number => (is ? 1 : 0);
 export function modelOf(tree: TreePlan, query: DemandQuery = {}): ModelDemand {
   const isAsked = isOfBuild(tree, query) && isOfWorkflows(tree, query);
   const count = (is: boolean): number => oneIf(isAsked && is);
-  // a claimer takes a row whatever workflow it names, and ends one it does not have: the queues are asked by build only
+  // a claimer takes a row whatever workflow it names, and puts back one it does not have, refused: the queues are asked by build only
   const countRow = (is: boolean): number => oneIf(isOfBuild(tree, query) && is);
   const isRunning = tree.record === "running" && isMovable(tree);
   return {
-    unleasedRunningRoots: count((isRunning || isParking(tree)) && isLeaseFree(tree)),
-    unfinishedMoves: count(hasUnfinishedMove(tree)),
+    unleasedRunningRoots: count(
+      (isRunning || isParking(tree)) && isLeaseFree(tree) && !isRootRefused(tree, query),
+    ),
+    unfinishedMoves: count(hasUnfinishedMove(tree) && !isRootRefused(tree, query)),
     // the primary pool takes what is pinned to no build or to its own, and everything else whole
-    queuedRoots: countRow(isRootWaiting(tree) && isOfPrimary(tree, query)),
+    queuedRoots: countRow(
+      isRootWaiting(tree) &&
+        isOfPrimary(tree, query) &&
+        !isRefused(tree, WakeRefusalKind.QueuedRoot, query),
+    ),
     queuedChildren: countRow(tree.childRow === "queued" && isMovable(tree)),
     // a child's holder died: taken back only by the wait of a parent that runs
     unleasedRunningChildren: count(tree.childRow === "lost" && isRunning),
-    duePauseActions: count(isPauseDue(tree)) + oneIf(isNoticeDue(tree, query)),
+    duePauseActions: count(isPauseDue(tree, query)) + oneIf(isNoticeDue(tree, query)),
     // what the hold policy's look has to do; a hold that waits for an operator says so
     dueHoldActions: count(isPolicyDue(tree)),
   };
