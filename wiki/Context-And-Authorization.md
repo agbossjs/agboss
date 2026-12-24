@@ -460,7 +460,10 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 | `POST /erase`, `GET /erase/:job`, `POST /erase/:job/cancel` | `erase`    | `selection` (`tenantId` and exactly one of `ownerId`, `threadId` and `actorId`; or `wholeTenant: true`), `dryRun?`, `abandonUndo?`, `undoDrainTimeoutMs?`, `anonymiseOrgId?` and `reassignOpenPausesTo?` (with an `actorId` only), `streamProvenance?` |
 
 A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
-find — with the error's code and a fixed text: nothing was changed. An error that is not known to come before the change — a step that failed after
+find, or `500` when the instance lacks or cannot match an actor anonymisation key (`erasure.actor-key-missing`,
+`erasure.actor-key-mismatch`) — with the error's code and a fixed text: nothing was changed. A request whose `Content-Length`
+exceeds the body bound is refused `413` before the body is read; `GET /executions/:id/stream` streams with `view: "operator"`.
+An error that is not known to come before the change — a step that failed after
 the answer that woke it, an undo that failed in a cancel — is `500` with the error's code and `"mayHaveRun": true` next to it.
 An erasure that stopped at some executions (`500 erasure.trees-failed`) stays open: the error also has its `jobId`, the first 100 `executionIds` it
 failed at and their `total`, so a caller who may erase in that tenant can ask for it at `/erase/:job` or call it off. `409 erasure.abandon-not-kept`
@@ -470,7 +473,7 @@ With `streamProvenance` the status went with the first line, so the last line (`
 
 Each change writes two `control.audit` entries under one `requestId` (the `x-request-id` of the answer): `attempted` before the application is
 asked, and `outcome` when the request is over, with the `status`, `succeeded`, `refused` or `failed`, the `errorCode`, `mayHaveRun` when a failure may have come after the change, `aborted` when the
-client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about (of a reassignment to groups the first ten as `assigneeGroups`, a JSON text, and `assigneeGroupCount`; never a person) and `dryRun`; neither
+client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about (`anyOwner: true` for a thread mutation that asks for it; of a reassignment to groups the first ten as `assigneeGroups`, a JSON text, and `assigneeGroupCount`; never a person) and `dryRun`; neither
 holds a body, a reason, an instruction or a pause's id (its key instead). These names and ids are not masked by your `piiPolicies`, or two
 operators known by their e-mail would be one: use an actor id that is no personal data, because an erasure does not reach a log. An erasure's entries name the operator and what is forgotten by
 keyed pseudonyms: give the listener an `auditKey`, a `secret("…")` of at least 32 bytes, or they change at every start.

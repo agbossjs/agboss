@@ -137,11 +137,11 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   holds (the current root's and the previous one's), so an instance still on the old key during a rotation reads it
   too; every write to an actor-bearing store reads it, so an execution that finishes while the request runs cannot
   write the id back. A tenant that has a rewrite and an instance with no key refuses the write
-  (`erasure.actor-key-missing`).
+  (`erasure.actor-key-missing`, `500` on the control plane).
 - **A lost key fails closed.** Each rewrite carries the key checks (an HMAC of a constant) of the keys it was written
   under. A tenant that has a rewrite none of the instance's keys can read (the old `piiSecret` was retired without
   `previousPiiSecret`, or `anonymisationSecret` was named instead of `piiSecret`) refuses its writes and any new actor
-  request (`erasure.actor-key-mismatch`): a second pseudonym or a raw id would follow. Keep the old key as
+  request (`erasure.actor-key-mismatch`, `500` on the control plane without `mayHaveRun` when raised before a write): a second pseudonym or a raw id would follow. Keep the old key as
   `previousPiiSecret` (or restore it) until no rewrite depends on it.
 - **The index.** `agboss_actor_index (tenant_id, actor_id, store, ref)` says which rows name which actor, so the request
   reads one actor's rows by an index and never scans a table. A store writes it in the transaction that writes the row;

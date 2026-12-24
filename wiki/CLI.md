@@ -356,18 +356,18 @@ that cover it, the eval suites and intent files that name it and the VCR cassett
 that list it; for a workflow its flow, starts, finishes, nodes and limits. An unknown target is exit 2 (`inspect.not-found`)
 with the closest name.
 
-**`agboss rename <target> <newName> (--dry-run | --yes)`** and **`agboss remove <target> [--keep-files] (--dry-run | --yes)`**
+**`agboss rename <target> <newName> (--dry-run | --yes) [--workflow <name>]`** and **`agboss remove <target> [--workflow <name>] [--keep-files] (--dry-run | --yes)`**
 change the project in memory first. Neither flag is exit 2 (`usage.confirmation-required`): a command that edits source never
 guesses. `rename` moves the class and every reference to it (the TypeScript language service), the decorator `name`, the
-sibling prompt and test files with the imports that name them, the wiring, the `component` of every VCR cassette interaction (a
-recorded reply is never edited: a cassette that holds the old name in a reply is listed in `staleCassettes`) and the
-`scope.nodes` of the **unsigned** draft intent files. `remove` unwires the class from the arrays of `@Application`, `@Workflow`,
-`@Agent` and the other component decorators and from `.onRoute(toAgent(X)…)` side branches, drops the import and deletes the
-component's files and the tests that name no other component. Then the project as it would be is written to a throw-away copy
+sibling prompt and test files with the imports that name them, the wiring, the `component` of every VCR cassette interaction
+in canonical sorted JSON (a recorded reply is never edited: a cassette that holds the old name in a reply is listed in
+`staleCassettes`) and the `scope.nodes` of the **unsigned** draft intent files. `remove` unwires the class from the arrays
+of `@Application`, `@Workflow`, `@Agent` and the other component decorators and from `.onRoute(toAgent(X)…)` side branches,
+drops the import and deletes the component's files and the tests that reference no other component. Then the project as it would be is written to a throw-away copy
 and `agboss check` runs there: a project that fails is exit 3 (`refactor.breaks-graph`) with the problems and **nothing** is
 written. Only then the files are written, all or nothing: every new text lands under a temporary name first and a failure at any
-step puts every file back. `eval/approvals.jsonl` and a signed `.intent.yaml` are never edited (ADR-0038): the signed items the
-change leaves stale are in `result.staleApprovals` with `nextCommand: agboss eval review --list --json`.
+step puts every file back. `eval/approvals.jsonl` and a signed `.intent.yaml` are never edited (ADR-0038): for both `rename`
+and `remove`, the signed items the change leaves stale are in `result.staleApprovals` with `nextCommand: agboss eval review --list --json`.
 
 **`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--fuzz] [--chaos] [--seed <n>] [--timeout <ms>]`** runs the project's vitest and reports one
 envelope (`schema: 1`, nothing of the runner on stdout): per-file counts and, per failure, the file, the test, the message and,
