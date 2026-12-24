@@ -33,7 +33,8 @@ export abstract class ExecutionRecordRepository {
   /**
    * A new thread (#261 S72: its key is `tenantId` + `threadId` — the same id in two tenants is two threads); with an `ownerId`,
    * only that owner may continue it; with a `threadId`, the caller's own id (#262 Q4) — one the tenant has already is kept as
-   * it is — else one is made, never an id the tenant has a thread of (#550: an `IdGenerator` may repeat one — mint the next).
+   * it is, and a swept one is made again only by its owner **and** for its own workflow: asked for another workflow it stays swept
+   * and the call resolves as for any thread that is there (the caller's `threadOwner` says it is unknown) — else one is made, never an id the tenant has a thread of (#550: an `IdGenerator` may repeat one — mint the next).
    * Its id. Every read by thread below names the thread by both, `(tenantId, threadId, …)`. With `rootExecutionId` (#1609) it
    * throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once that tree's fence row has `erased_at`. The
    * check is the first thing the write's transaction does, before any other lock (a run's, a thread's): seed the tree's fence

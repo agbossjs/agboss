@@ -1,5 +1,4 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
-import { ExecutionError } from "../core/error-families/run-errors.js";
 import { unreadableFor } from "./queued-unreadable.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
@@ -10,6 +9,7 @@ import { runningOutcome, failedOutcome } from "../run/execute.js";
 import { queuedTurnFrom, type QueuedTurn } from "../run/queued-turn.js";
 import { runOpenedAgent } from "../run/run-agent.js";
 import { openExecutionBudgets } from "../run/run-budgets.js";
+import { isThreadRefusal } from "../run/thread.js";
 import { StatusTrigger } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { knownCancelMark } from "./cancel-marks.js";
@@ -30,7 +30,7 @@ import { isMovedUnbegun, isStoreUnanswered, isUnbegun } from "./unbegun-root.js"
  * claimed. In this order, so a crash at any point leaves what recovery or the next claim can finish:
  *   1. open the payload (a sealed one no key opens is refused, never guessed at);
  *   2. the thread and the `queued` record exist, idempotently — the ingress may have died after the queue row, or the worker
- *      may be faster than the ingress; a thread of another owner is never adopted;
+ *      may be faster than the ingress; a thread of another owner or another workflow is never adopted;
  *   3. the tree's lease, taken at once or not at all: a taken one puts the row back in the queue;
  *      a cancel or stop mark is read under it, and one that cannot be read is no proof of none: the row goes back too (#1609);
  *   4. the record moves `queued → running` by compare-and-set under the lease (never an append: one record per run); one that is
@@ -179,8 +179,8 @@ async function preparedRoot(
     const turn = await ensuredQueuedRecord(deps, root);
     return { state, contexts, input, turn: queuedTurnFrom(turn) };
   } catch (error) {
-    // another owner's thread is never adopted (two owners raced one id): the root is refused
-    if (!(error instanceof ExecutionError.ThreadOwnerMismatch)) throw error;
+    // another owner's thread, or another workflow's, is never adopted (two roots raced one id): the root is refused
+    if (!isThreadRefusal(error)) throw error;
     // it can never run: its business key is given back (#1609), as the ingress that queued it would have
     if (row.idempotencyKeyDigest !== undefined)
       await releasedKeyOf({ ...parts.cancel, cancel: parts.cancel }, row);
