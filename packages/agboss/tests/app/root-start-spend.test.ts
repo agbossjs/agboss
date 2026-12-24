@@ -6,8 +6,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, vi } from "vitest";
 import { Budget, BudgetPeriod, BudgetScope } from "../../src/budgets/budget.js";
 import { budgetKeyOf, counterOf } from "../../src/budgets/budget-check.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
+import { ApplicationContext } from "../../src/flow/context/application-context.js";
 import { CostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { StoreOutcomeSource } from "../../src/infrastructure/store-call-timeout.js";
 import { BaseCheckpointSaver } from "../../src/langchain-adapter/index.js";
 import { replyWith, testWith, type WorkflowFixtures } from "../../src/testing/index.js";
@@ -114,11 +116,79 @@ async function desk({
   return { ingress, records, asked, ended, counted, payments };
 }
 
+/** A promise that the test resolves. */
+function deferred<TValue>() {
+  let resolve: (value: TValue) => void = () => undefined;
+  const promise = new Promise<TValue>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 /** The next `times` calls of a store's operation are given up on, on any instance. */
 function unanswered(store: object, operation: string, times = 1) {
   const spy = vi.spyOn(Object.getPrototypeOf(store) as Record<string, () => unknown>, operation);
   for (let call = 0; call < times; call += 1)
     spy.mockImplementationOnce(() => Promise.reject(givenUp(operation)));
+}
+
+/** The writes that tell a root's record its spend, on any instance, made by `tell`. */
+function spendTold(
+  records: ExecutionRecordRepository,
+  tell: (apply: () => Promise<boolean>) => Promise<boolean>,
+) {
+  const prototype = Object.getPrototypeOf(records) as ExecutionRecordRepository;
+  const complete = Reflect.get<ExecutionRecordRepository, "completeIfStatus">(
+    prototype,
+    "completeIfStatus",
+  );
+  vi.spyOn(prototype, "completeIfStatus").mockImplementation(function (
+    this: ExecutionRecordRepository,
+    ...args
+  ) {
+    const apply = () => complete.apply(this, args);
+    return args[3]?.reason === "what the root spent before its first step" ? tell(apply) : apply();
+  });
+}
+
+/** The first worker that tells a root's record its spend dies there, the budgets' ledger written: its lease stops, and neither its record's write nor its summary's reaches the store. */
+function diesBeforeTheRecord(
+  records: ExecutionRecordRepository,
+  executionIdOf: () => Promise<string>,
+  { apps, leases }: Pick<WorkflowFixtures, "apps" | "leases">,
+) {
+  const { promise: thawed, resolve: thaw } = deferred<undefined>();
+  const died: { told?: Promise<boolean> } = {};
+  const dead = async (apply: () => Promise<boolean>): Promise<boolean> => {
+    const queue = apps[0]?.resolve(RootExecutionQueueRepository);
+    const row = await queue?.findByTenantIdAndExecutionId("default", await executionIdOf());
+    const holder = apps.find(
+      (app) => app.resolve(ApplicationContext).instanceId === row?.instanceId,
+    );
+    if (holder === undefined) throw new Error("no instance holds the root");
+    leases.freeze(holder);
+    // its step code goes on once the store's timeout gave the record's write up: its next write is lost too
+    vi.spyOn(
+      Object.getPrototypeOf(records) as ExecutionRecordRepository,
+      "addSummary",
+    ).mockImplementationOnce(async () => {
+      await thawed;
+      throw givenUp("addSummary");
+    });
+    await thawed;
+    return apply();
+  };
+  spendTold(records, (apply) => {
+    if (died.told !== undefined) return apply();
+    died.told = dead(apply);
+    return died.told;
+  });
+  return {
+    died,
+    thaw: () => {
+      thaw(undefined);
+    },
+  };
 }
 
 for (const storage of ["memory", "sqlite"] as const)
@@ -156,6 +226,61 @@ for (const storage of ["memory", "sqlite"] as const)
         expect((await ended(executionId, "answered"))?.costUsd).toBeCloseTo(2 * SUMMARY, 9);
         expect(payments()).toBe(2);
         for (const spent of await counted(executionId)) expect(spent).toBeCloseTo(2 * SUMMARY, 9);
+      },
+    );
+
+    test()(
+      "a worker that dies between the ledger and the record: no payment is counted twice, the budgets hold both, the record misses the first",
+      async ({ apps, clock, mockModel, leases }) => {
+        const { records, asked, ended, counted, payments } = await desk({ apps, clock, mockModel });
+        await apps[2]?.ready();
+        const accepted = deferred<string>();
+        const { died, thaw } = diesBeforeTheRecord(records, () => accepted.promise, {
+          apps,
+          leases,
+        });
+        const { executionId } = await asked("t3");
+        accepted.resolve(executionId);
+
+        const record = await ended(executionId, "answered");
+        expect(payments()).toBe(2);
+        for (const spent of await counted(executionId)) expect(spent).toBeCloseTo(2 * SUMMARY, 9);
+        expect(record?.costUsd).toBeCloseTo(SUMMARY, 9);
+
+        // the dead worker's late write finds the root ended and changes nothing
+        thaw();
+        expect(await died.told).toBe(false);
+        expect((await records.findByTenantIdAndRunId("default", executionId))?.costUsd).toBeCloseTo(
+          SUMMARY,
+          9,
+        );
+      },
+    );
+
+    test()(
+      "telling the record what was spent is no step of the thread's history",
+      async ({ apps, clock, mockModel }) => {
+        const { records, asked, ended } = await desk({ apps, clock, mockModel });
+        const accepted = deferred<string>();
+        const looks: string[][] = [];
+        // read while the root runs: the desk keeps no history of a tree that ended
+        const look = async () => {
+          const rows = await records.statusHistory("default", await accepted.promise);
+          looks.push(rows.map(({ toStatus }) => toStatus));
+        };
+        spendTold(records, async (apply) => {
+          await look();
+          const isTold = await apply();
+          await look();
+          return isTold;
+        });
+        const { executionId, threadId } = await asked("t3");
+        accepted.resolve(threadId);
+        await ended(executionId, "answered");
+
+        expect(looks).toHaveLength(2);
+        expect(looks[0]?.at(-1)).toBe("running");
+        expect(looks[1]).toEqual(looks[0]);
       },
     );
 

@@ -67,7 +67,9 @@ const CONTEXT = { reason: "what the root spent before its first step" };
  * `record`, which also tells the root's `running` record what the root spent so far, until its first checkpoint holds it. The
  * budgets' ledger is written first, so the record never holds an amount the budgets lack; then the whole amount, not what was
  * added, so a repeated write counts nothing twice. An amount the record was not told is a warning that names it, never a
- * failure: the run itself still has it, and only a root that is begun again misses it.
+ * failure: the run itself still has it, and only a root that is begun again misses it. The compare-and-set asks for the status,
+ * not for whose try it is: a worker that stalled past its lease may write its own total over a later holder's. Each total is of
+ * real payments, so the record may then be too low, never too high, until the run's end writes its own; the budgets are right.
  */
 export function keptAsSpent(
   { turns, log }: KeptSpendParts,

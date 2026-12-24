@@ -136,7 +136,7 @@ async function memoryOf<TName extends string>(
     readonly record: MemoryBeforeRun["record"];
     readonly callbacks: MemoryBeforeRun["callbacks"];
   },
-): Promise<MemoryOfRun> {
+): Promise<MemoryOfRun & { readonly usage: UsageRecord[] }> {
   const { site, thread, meter, spent, callbacks } = pass;
   const { queuedTurn: queued, signal } = options;
   const earlier = earlierSpendOf(options);

@@ -460,6 +460,8 @@ tenant and the application hold every payment once, and a budget the first try u
 - **A stored summary is not paid for again.** One whose own write was lost is made again: two payments, both counted.
 - **What can be missed.** The ledger and the record are two writes. A worker that dies between the provider's answer and the
   ledger's write leaves a payment nobody counted; one that dies between the two leaves it in the budgets and not in `costUsd`.
+- **What the record does not say.** `memory:earlier-tries` is an amount without tokens, and its `costSource` is `api` whatever the
+  provider's was: the run's own report shows fewer tokens than were used. Token budgets are right, since they read the ledger.
 - **What tells you.** An amount a live worker could not write is the warning `root-queue.spend-not-recorded`, with the amount and
   the execution's id. The provider's invoice is the last word.
 
