@@ -1,3 +1,4 @@
+import { assignmentShown } from "../cli/assignment.js";
 import {
   PauseStatus,
   ThreadStatus,
@@ -94,7 +95,7 @@ const dryRunOf = (
   tenantId: pause.tenantId,
   target: pause.target,
   ...(pause.channel === undefined ? {} : { channel: pause.channel }),
-  ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+  ...assignmentShown(pause),
   ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
   wouldChange,
 });

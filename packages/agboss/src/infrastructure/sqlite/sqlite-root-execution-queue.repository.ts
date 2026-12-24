@@ -21,7 +21,7 @@ import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
-import { cleared, savedRoot } from "./sqlite-root-queue-save.js";
+import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
 import { openOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
@@ -163,7 +163,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
 
   releaseKey(tenantId: string, executionId: string): Promise<void> {
     return stepOf(() => {
-      cleared(this.connection.database, { tenantId, executionId });
+      releasedKey(this.connection.database, { tenantId, executionId });
     });
   }
 

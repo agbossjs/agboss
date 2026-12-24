@@ -14,7 +14,7 @@ import { livePauseOf, type WaitingInterrupt } from "./waiting-pauses.js";
  * without an answer stop at their `interrupt()` again.
  */
 export interface TreeResume {
-  /** LangGraph's interrupt id → what the step gets (its record decides; the value is the pause's id). */
+  /** LangGraph's interrupt id → what the step gets: the id of the pause the interrupt carries (the records decide). */
   readonly values: Readonly<Record<string, string>>;
   /** Every pause it answers or withdraws: a later pass of the same drain does not take it again. */
   readonly pauseIds: readonly string[];
@@ -52,11 +52,10 @@ export function treeResumeOf(
 ): TreeResume | undefined {
   const byId = new Map(pauses.map((pause) => [pause.pauseId, pause]));
   const answered = interrupts.flatMap((waiting) => {
-    // the interrupt keeps the first id of a reassigned approval (#946): its live pause answers under it
+    // the interrupt keeps the first id of a reassigned approval (#946), and the resume names it by that id, so a
+    // child knows its own (`answered-interrupts.ts`): the live pause of the chain has the answer
     const pause = livePauseOf(byId, waiting.pauseId);
-    return isAnswered(pause) && !passed.has(pause.pauseId)
-      ? [{ waiting: { ...waiting, pauseId: pause.pauseId }, pause }]
-      : [];
+    return isAnswered(pause) && !passed.has(pause.pauseId) ? [{ waiting, pause }] : [];
   });
   if (answered.length === 0) return undefined;
   const taken = answered.flatMap(({ pause }) =>

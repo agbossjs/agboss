@@ -21,6 +21,8 @@ export default defineConfig({
       "tests/graph/agent-loop/approval-sealed.test.ts",
       "tests/flow/runtime/{required-input-hold,restored-values,restored-values-shapes,hold-errors}.test.ts",
       "tests/app/{lift-hold,hold-commands}.test.ts",
+      // #1571: an operator's lift marks the pauses that had closed unanswered
+      "tests/flow/runtime/missing-input-epoch-lift.test.ts",
       "tests/pii/held-input.test.ts",
       "tests/app/{restored-check,framework-hold-units}.test.ts",
       "tests/application/sealed-infrastructure.test.ts",

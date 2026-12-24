@@ -157,7 +157,9 @@ async function expandedEnvelope(
     return parsedEnvelope(Buffer.from(await codec.decode(bytes)).toString("utf8"));
   } catch (error) {
     // corrupt bytes or a lying size: this row is refused. An unknown codec or a payload past `maxDecompressedBytes` is the
-    // application's own setting (`additionalDecoders`, the limit): it surfaces, the row stays queued for a fixed build
+    // application's own setting (`additionalDecoders`, the limit): it surfaces to the worker, which ends the root (#1689,
+    // `unreadableFor`) — a limit refusal at once, an unknown codec once the row has waited `unknownCodecWait` since it was queued.
+    // Nothing keeps the row queued for a fixed build: roll decoders and raised limits out before the rows that need them
     if (error instanceof StoreError.UnreadableRecord) return undefined;
     throw error;
   }

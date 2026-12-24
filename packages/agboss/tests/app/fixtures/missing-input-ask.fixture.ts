@@ -30,7 +30,8 @@ export const asked = {
   /** How the ask channel answers its sends: wait for a reply unless a test says otherwise. */
   sendOutcome: undefined as (() => unknown) | undefined,
   /** What the ask channel's poll answers; unset: still waiting. */
-  pollOutcome: undefined as (() => unknown) | undefined,
+  pollOutcome: undefined as
+    ((ask?: { readonly refusedCandidateIds?: readonly string[] }) => unknown) | undefined,
   polled: 0,
 };
 
@@ -175,9 +176,9 @@ export class AskOpsChannel {
     return Promise.resolve(asked.sendOutcome?.() ?? ChannelOutcome.awaitReply());
   }
 
-  poll(): Promise<unknown> {
+  poll(ask: { readonly refusedCandidateIds?: readonly string[] }): Promise<unknown> {
     asked.polled += 1;
-    return Promise.resolve(asked.pollOutcome?.() ?? ChannelOutcome.awaitReply());
+    return Promise.resolve(asked.pollOutcome?.(ask) ?? ChannelOutcome.awaitReply());
   }
 }
 

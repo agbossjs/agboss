@@ -1,6 +1,5 @@
 import { newRunId } from "./new-run-id.js";
 import { usd } from "../units/index.js";
-import { systemClock } from "../infrastructure/clock.js";
 import { totalCost, type UsageRecord } from "../finops/usage.js";
 import { executionGraphOf } from "../flow/runtime/build.js";
 import { turnTaskOf } from "./stateless-task.js";
@@ -31,7 +30,7 @@ import { memoryBeforeRun, type MemoryBeforeRun, type MemoryOfRun } from "./compa
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
 import { executionVersions } from "./versions.js";
 import { failureBeforePauseOf } from "../flow/runtime/run-failure.js";
-import { newPiiKey } from "../pii/tokens.js";
+import { forkRunOf, initialOf } from "./fork-run.js";
 
 /**
  * Public entry point: validates the input, opens or continues a thread, opens the execution's
@@ -68,10 +67,6 @@ const turnBaseOf = <TName extends string>(
   replayOf: options.replayOf ?? null,
   ...executionVersions(deps),
 });
-
-/** When a root execution starts (#401: its history's start), on the application's clock. */
-const startedAtOf = <TName extends string>(deps: AgentExecutionDeps<TName>): string =>
-  (deps.clock ?? systemClock).now().toISOString();
 
 /** A thread with turns reused by a workflow without memory: its agents read none of them (#1303b, D8). */
 async function warnIfStateless<TName extends string>(
@@ -157,6 +152,7 @@ async function runOnce<TName extends string>(
   opened?: PassBudgets,
 ): Promise<AgentExecutionOutput> {
   const { start, input: payload, threadId: requested } = RunInputSchema.parse(given);
+  const fork = forkRunOf(options.configurable);
   const input = validStartInput(startNamed(deps.graph, start), payload);
   const contexts = options.contexts ?? DEFAULT_CONTEXT_VALUES;
   const { tenantId } = contexts.tenant;
@@ -173,7 +169,7 @@ async function runOnce<TName extends string>(
   const base = turnBaseOf(
     deps,
     { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
-    options,
+    fork === undefined ? options : { ...options, replayOf: fork.sourceExecutionId },
   );
   const writer: RunWriter = { ...options, runId, isNewThread: known === undefined };
   let turnId = options.queuedTurn?.id;
@@ -192,10 +188,7 @@ async function runOnce<TName extends string>(
     const graph = executionGraphOf(deps, { budgets: meter });
     const { history, memory, usage } = read;
     const kept = { budgetUsd, budgets: budgets.records, history, memory, usage, runId };
-    // no application key: the execution's own, kept in its checkpoint for every instance (#334)
-    const piiKey = deps.pii?.isInstanceKey === true ? newPiiKey() : null;
-    const startedAt = startedAtOf(deps);
-    const initial = { start, startInput: input, contexts, piiKey, startedAt, ...kept };
+    const initial = initialOf(deps, { start, startInput: input, contexts, ...kept }, fork);
     const state = await drainRun(await graph.stream(initial, config), record, usage);
     const context = { deps, graph, base, runId, budgetUsd, record, recorded: spent };
     const finish = { ...context, callbacks, compacted: read.compacted };

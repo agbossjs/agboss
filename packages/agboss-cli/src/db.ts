@@ -18,6 +18,7 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { assignedPausesTold } from "./db-assigned-pauses.js";
 import { reasonOf } from "./operator/redact.js";
 import { refuseRemote } from "./operator/remote-options.js";
 
@@ -121,7 +122,15 @@ async function check(context: CommandContext): Promise<CommandOutcome> {
       `the ${report.backend} database is at schema ${String(report.appliedVersion)}; this build expects ${String(report.expectedVersion)} (${String(report.pending.length)} pending step(s))`,
       { nextCommand: "agboss db migrate --json" },
     );
-  return { result: { ...shown(report), ready: true } };
+  // an older schema is not read as this build's: the check says it once the migration is done
+  const assignedPauses = isPending ? undefined : await assignedPausesTold(context);
+  return {
+    result: {
+      ...shown(report),
+      ready: true,
+      ...(assignedPauses === undefined ? {} : { assignedPauses }),
+    },
+  };
 }
 
 /** `agboss db migrate [--online-only] [--allow-live-leases] [--dry-run]`. */

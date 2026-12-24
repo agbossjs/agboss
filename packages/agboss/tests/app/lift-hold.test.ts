@@ -13,6 +13,7 @@ import { StoreClock, StoreTimeSource } from "../../src/infrastructure/clock.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { holdShiftChange } from "../../src/infrastructure/pause-hold-shift.js";
 import { PauseExpiryBound, PauseStatus } from "../../src/infrastructure/pause-record.js";
@@ -42,6 +43,7 @@ function surfaceOf(wrap?: (pauses: InMemoryPausedExecutionRepository) => HoldSur
   const surface: HoldSurface = {
     leases,
     pauses: wrap?.(pauses) ?? pauses,
+    trees: new InMemoryExecutionTreeRepository(database),
     records,
     clock,
   };
