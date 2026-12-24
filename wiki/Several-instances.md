@@ -2050,7 +2050,8 @@ class Orders {}
   `N + 1` rounds and two claims: `N` the tenants whose rows were already older when it began to wait, a round as many claims as tenants wait
   (by weight: the sum of their weights divided by its own). Tenants that come later are not in `N`. From 128 waiting tenants on the SQLite
   queues do not count them at each claim: after very many left together one can wait longer than that, once, by one claim for each 64 of them, 157
-  after 10 000 ([ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)).
+  after 10 000 ([ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)). The bound does not hold for `IsolatedWorker` children: their
+  processes are started in the tenants' turns, but each claims its child when it comes up.
 - **Roots and children have turns of their own.** What a tenant's children were served changes nothing about its roots' turn, so a tenant with
   both waiting has a share of each; `maxConcurrentPerTenant` bounds the two together.
 - **One atomic step.** The store orders, filters and charges in the same atomic claim as the build's gate ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)):
