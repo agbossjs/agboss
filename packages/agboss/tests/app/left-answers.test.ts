@@ -77,7 +77,7 @@ describe("#786: closeLeftAnswers", () => {
     expect(await pauses.findByTenantIdAndPauseId("default", "left")).toMatchObject({
       status: PauseStatus.Cancelled,
       resolution: PauseResolution.Cancelled,
-      decision: APPROVED_BY_MANAGER.decision,
+      answer: APPROVED_BY_MANAGER,
       resolvedAt: AT,
     });
     expect(await statusOf("next")).toBe(PauseStatus.Pending);

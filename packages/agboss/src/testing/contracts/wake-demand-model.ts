@@ -86,9 +86,9 @@ function isRootWaiting({ isErased, isShadow, rootRow, record }: TreePlan): boole
   );
 }
 
-/** Whether the look of the hold policy acts on the tree now. */
+/** Whether the look of the hold policy acts on the tree now: it knows a tree by its root's record. */
 const isPolicyDue = (tree: TreePlan): boolean =>
-  tree.isHeld && !tree.isErased && tree.holdAction === "due";
+  tree.isHeld && !tree.isErased && tree.record !== "none" && tree.holdAction === "due";
 
 const oneIf = (is: boolean): number => (is ? 1 : 0);
 
