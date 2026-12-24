@@ -68,10 +68,13 @@ const SPLIT = [
   { role: ExecutionRole.Worker },
 ];
 
-const partsOf = (apps: readonly TestApp[]) => {
+/** The four, started in the order listed: `testWith` gives `instances[i]` to the i-th instance that starts, not to `apps[i]`. */
+const startedOf = async (apps: readonly TestApp[]) => {
   const [api, ingress, worker, other] = apps;
   if (api === undefined || ingress === undefined || worker === undefined || other === undefined)
     throw new Error("the test runs four instances");
+  for (const app of apps) await app.ready();
+  expect(apps.map((app) => app.role)).toEqual(SPLIT.map(({ role }) => role));
   return { api, ingress, worker, other };
 };
 
@@ -82,9 +85,8 @@ describe("a store that tells the workers of an answer (in memory)", () => {
     apps,
     clock,
   }) => {
-    const { api, ingress, worker, other } = partsOf(apps);
+    const { api, ingress } = await startedOf(apps);
     const pauseId = await askedOn(api);
-    await Promise.all([worker.ready(), other.ready()]);
     const before = clock.now();
 
     await ingress.enqueueResume({ pauseId, decision: APPROVED }, ANN);
@@ -99,9 +101,8 @@ describe("a store that tells the workers of an answer (in memory)", () => {
   });
 
   test("an answer app.resume continues itself is told to no worker", async ({ apps }) => {
-    const { api, worker, other } = partsOf(apps);
+    const { api, worker } = await startedOf(apps);
     const pauseId = await askedOn(api);
-    await Promise.all([worker.ready(), other.ready()]);
     const told: unknown[] = [];
     const watch = await worker.resolve(PausedExecutionRepository).watchAnswered?.((root) => {
       told.push(root);
@@ -117,9 +118,8 @@ describe("a store that tells the workers of an answer (in memory)", () => {
   });
 
   test("a worker that is stopping leaves the answer to the other one", async ({ apps }) => {
-    const { api, ingress, worker, other } = partsOf(apps);
+    const { api, ingress, worker } = await startedOf(apps);
     const pauseId = await askedOn(api);
-    await Promise.all([worker.ready(), other.ready()]);
 
     const closed = worker.close();
     await ingress.enqueueResume({ pauseId, decision: APPROVED }, ANN);
@@ -137,9 +137,8 @@ describe("a store with no such signal (SQLite)", () => {
     apps,
     clock,
   }) => {
-    const { api, ingress, worker, other } = partsOf(apps);
+    const { api, ingress } = await startedOf(apps);
     const pauseId = await askedOn(api);
-    await Promise.all([worker.ready(), other.ready()]);
 
     await ingress.enqueueResume({ pauseId, decision: APPROVED }, ANN);
 

@@ -13,6 +13,5 @@ may be taken. No answer is asked for again for ever: five minutes after it was g
 acknowledged and told. An answer to an open pause whose channel was renamed is no longer dropped in silence: `findChannelPauses` rejects, and
 the log names both channels;
 `assertTakesChannelAnswers(app)` refuses to start a listener on an instance whose recorded answers nobody continues.
-`FakeTransportApp` has `enqueueResume`, `failWith`, `forgetPause`, `renameChannelFrom` and `lookups`; a harness has `redelivery(request)`. A wake-up of the workers that fails after an
-answer was recorded no longer fails `app.enqueueResume` (`resume.wake-failed` in the log). An error that names a pause whose reply
+`FakeTransportApp` has `enqueueResume`, `failWith`, `forgetPause`, `renameChannelFrom` and `lookups`; a harness has `redelivery(request)`. An error that names a pause whose reply
 could not be read names it by its key, never its id. Migration: only for a package that implements a channel transport.

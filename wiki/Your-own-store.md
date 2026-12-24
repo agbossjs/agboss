@@ -672,7 +672,8 @@ reset?, close?, capabilities? }` when it needs a reset, a close or a capability 
   contract the set does not claim as a skipped case, `does not claim stores.<key>`, with the reason
   (left out in `without`, or not given).
 - **A store declares its optional capabilities** (#831). The child queue's `watchQueued` (#777) and
-  the checkpoint saver's `latestByStep` (#962, above) are two. For the child queue: `childExecutionQueue: { instance: (context) => new PgChildQueue(pool, context.clock),
+  the checkpoint saver's `latestByStep` (#962, above) are two, the pause store's `watchAnswered`
+  (#1614, [below](#an-answer-that-wakes-the-workers-1614)) a third. For the child queue: `childExecutionQueue: { instance: (context) => new PgChildQueue(pool, context.clock),
 capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core/testing/contracts`).
   A declared capability's cases must pass on both instances' stores (else
   `[store-conformance.capability-missing]`); one not declared is skipped, with the reason, on a store
@@ -1102,11 +1103,34 @@ that does not load, or one that registers no case, rejects: never an empty run t
       above the floor for a set with fencing stores (#799); its report's skipped cases are the
       contracts it does not claim and the capabilities it does not declare, nothing else; a store
       with `watchQueued` declares `StoreCapability.WatchQueued` (#831), a checkpoint saver with
-      `latestByStep` declares `StoreCapability.LatestByStep` (#962).
+      `latestByStep` declares `StoreCapability.LatestByStep` (#962), a pause store with
+      `watchAnswered` declares `StoreCapability.WatchAnswered` (#1614).
 - [ ] `faultSuite` passes on the set, against a real database, in CI, its sabotages included
       (#831). An opted-out set fails its `fences atomically …` case (#584).
       `faultStores.storeTime` says what the stores decide by (#799).
 - [ ] The README lists the stores together, links this page, and says which backend they declare.
+
+## An answer that wakes the workers (#1614)
+
+`PausedExecutionRepository.watchAnswered(onAnswered, onBroken?)` is optional. Without it an answer that `app.enqueueResume` records on
+an `Ingress` or `Api` instance waits for a worker's sweep, up to 30 s. A store that has a push builds it like this:
+
+- **Send the signal in the write.** `resolveByTenantIdAndPauseId` gets a seventh argument, `isForWorkers`. When it is `true` and the
+  compare-and-set applied, that same statement or transaction sends `{ tenantId, rootExecutionId }`, once. When it is absent, or the
+  write was refused, send nothing. Nor does any other write send one: `decide…`, `expire…`, `resolveOnPoll…`.
+- **Two ids and nothing else.** Whoever has a pause's id may answer it, so it never travels in a notification.
+- **`onAnswered` may be called for a tree that needs nothing**, and a signal may be lost: it is a hint. It is called only after the commit,
+  so the answer is readable by then.
+- **Reconnect by yourself.** When the connection breaks, call `onBroken` once, open it again, and go on calling `onAnswered`. The
+  instance logs it (`answers.watch-failed`); what was answered meanwhile is the sweep's. Reject only when the first open fails: the instance asks again 30 s later.
+- **PostgreSQL**: `pg_notify` in the statement that updates the pause, conditional on its `RETURNING` row, on a channel of its own beside the
+  child queue's; the payload is the two ids as JSON (below 8,000 bytes). `NOTIFY` is delivered at commit and not after a rollback.
+- **MongoDB**: a change stream on the pauses for a document that becomes `resolved`. The stream sees the document and not the call, so the
+  update also sets a field that says the answer is for the workers, and the stream filters on it; without it every poll and every
+  `app.resume` would wake them all. Project the two ids only.
+- **MySQL** has no push: leave the method out, and tell your users of the 30 s.
+
+Declare `StoreCapability.WatchAnswered`: the group "an answer for the workers wakes them (#1614)" of `pausedExecutionContract` then runs.
 
 ## A knowledge-base backend (#1551)
 

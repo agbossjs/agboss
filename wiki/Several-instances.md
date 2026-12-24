@@ -1998,8 +1998,9 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
   An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its
   lease and within its free step slots; one whose lease is held or that finds no slot is looked at again a second later, then left to the
-  sweep. An answer recorded on an `Ingress` or `Api` instance waits for a worker's next sweep, up to 30 s: no store wakes another
-  instance for an answer yet, so let an `All` instance take the clicks where that is too long.
+  sweep. An answer recorded on an `Ingress` or `Api` instance is continued at once by a worker where the store tells the workers
+  ([below](#an-answer-wakes-a-worker-1614)); on a store that does not, at a worker's next sweep, up to 30 s: let an `All` instance
+  take the clicks where that is too long.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).
@@ -2008,6 +2009,29 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).
 - **Metrics.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` ([Metrics](Metrics)).
 - **The CLI.** `agboss run --enqueue` queues and exits; `agboss dev --role worker` runs a worker on the project's stores ([CLI](CLI)).
+
+### An answer wakes a worker (#1614)
+
+A person presses a button, an `Ingress` instance records the answer, and a worker in another process has to continue the tree. A store
+that can push implements the optional `watchAnswered(onAnswered, onBroken?)` of `PausedExecutionRepository`:
+
+- **Only an answer for the workers is told**: the one `app.enqueueResume` records. `app.resume` continues the tree itself, and so
+  does what records a channel's decision at once, a poll's answer or an expiry.
+- **The signal is the tenant's id and the root execution's id, nothing else**: never the pause's id, which is the right to answer it,
+  nor the answer or who gave it. It is sent by the write that records the answer, so only if that commits.
+- **Every worker hears it, one continues the tree.** Each reads the root's record and tries for its lease. One that found the lease
+  held, or no free step slot, looks once more a second later and then leaves the tree to the sweep. A burst of answers starts no
+  more executions than slots are free. A build that may not continue the tree leaves it to one that may (`recovery.incompatible`).
+- An instance that runs the background (`All`, `Worker`) opens one watch at its start and closes it at `app.close()`. A signal that
+  arrives while it stops starts nothing there.
+- **The sweep stays the floor.** A watch that does not open is warned of (`answers.watch-failed`) and opened again 30 s later; one that
+  breaks is warned of too and opened again by its store. An answer recorded meanwhile is continued at the next sweep.
+
+| Store | An answer recorded on another instance |
+| --- | --- |
+| in-memory | told at once (the instances of one `testWith`) |
+| SQLite | not told: up to 30 s. Its file watch says only that something changed. An `All` instance continues its own answers at once |
+| a store of your own | told when it implements `watchAnswered` ([Your own store](Your-own-store#an-answer-that-wakes-the-workers-1614)), else up to 30 s |
 
 ## Limits
 
