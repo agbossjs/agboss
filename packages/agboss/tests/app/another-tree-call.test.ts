@@ -14,6 +14,7 @@ import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.work
 import {
   AnotherTreeApplication,
   nextOutdated,
+  nextResumed,
   SqliteAnotherTreeApplication,
 } from "./fixtures/another-tree-call.workflow.js";
 import { DraftChangesDto } from "../flow/fixtures/data-dtos.js";
@@ -40,6 +41,7 @@ beforeEach(() => {
   ownTreeSeen.call = () => Promise.resolve();
   resetSeen();
   nextOutdated.call = undefined;
+  nextResumed.call = undefined;
 });
 
 /** What a call answered: its result's status, or the code it was refused with. */
@@ -165,6 +167,39 @@ for (const [store, application] of [
       expect(output.status).toBe(ExecutionStatus.Paused);
       expect((await app.unpause("article")).status).toBe(ExecutionStatus.Finished);
     });
+
+    // the hook's pause waits for the step in hand: the booking has only that one left, the checkout has more
+    for (const [command, given, rest] of [
+      ["an unpause", "pause", ExecutionStatus.Finished],
+      ["an approval", "approval", ExecutionStatus.Paused],
+    ] as const)
+      test(`a hook told of ${command} cannot lift a pause of the execution that resumes`, async ({
+        app,
+        mockModel,
+      }) => {
+        let refusal: unknown = "not asked";
+        nextResumed.call = async (threadId) => {
+          await app.pause(threadId);
+          refusal = await toldBy(app.unpause(threadId));
+        };
+        let output;
+        if (given === "pause") {
+          await pausedBooking(app);
+          output = await app.unpause("thread-X");
+        } else {
+          mockModel(Clerk).thenReturn(
+            callTool(Charge, { text: "10 USD" }),
+            replyWith(ReceiptDto, { text: "Charged." }),
+          );
+          const waiting = await execute(app, Start, { text: "charge" }, { threadId: "thread-X" });
+          output = await app.resume(answerOf(waiting, { approved: true }));
+        }
+
+        expect(refusal).toBe("pause.own-execution");
+        expect(output.status).toBe(rest);
+        if (rest === ExecutionStatus.Paused)
+          expect((await app.unpause("thread-X")).status).toBe(ExecutionStatus.Finished);
+      });
 
     test("a new execution runs to its end on its own", async ({ app }) => {
       const { answer, status } = await askedByY(app, () => booking(app, "X"));

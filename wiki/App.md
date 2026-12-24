@@ -451,7 +451,7 @@ the `actor` too; a cancel of a held thread is then the operator's, whatever its 
 `app.steer` with `unpause: true`, throw `PauseError.OwnExecution` (`pause.own-execution`) and change nothing, also when the
 step belongs to a child and names the thread of its root. Call them from outside the execution, as an operator does (the
 CLI, your own endpoint). A step that does not catch the error fails, as with any other. The same holds for an observer's
-hook that the execution waits for, and for a step of a separate execution that this one called for, while the calling step
+hook that the execution waits for, for an `onStream` callback, which runs in the step that streams, and for a step of a separate execution that this one called for, while the calling step
 is still open: the lift could wait in a circle. Work that an ended step left behind, such as a timer that lifts the pause
 later, is an outside caller. The caller is known only within its own process: a step that reaches the application over HTTP
 or a queue counts as an outside caller too, and must not wait there for its own pause to be lifted.

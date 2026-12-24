@@ -1,7 +1,11 @@
 import { Application } from "../../../src/application/application.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { hours } from "../../../src/units/index.js";
-import { Observer, type ValuesOutdatedEvent } from "../../../src/index.js";
+import {
+  Observer,
+  type ExecutionResumeEvent,
+  type ValuesOutdatedEvent,
+} from "../../../src/index.js";
 import { LoopWorkflow } from "../../flow/runtime/fixtures/outdating.workflow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
@@ -15,11 +19,22 @@ export const nextOutdated: { call: ((threadId: string) => Promise<unknown>) | un
   call: undefined,
 };
 
+/** What the hook does at the next resume, once: the lease is held, and no node of the graph runs yet. */
+export const nextResumed: { call: ((threadId: string) => Promise<unknown>) | undefined } = {
+  call: undefined,
+};
+
 @Observer()
 export class OutdatedCallObserver {
   async onValuesOutdated(event: ValuesOutdatedEvent): Promise<void> {
     const { call } = nextOutdated;
     nextOutdated.call = undefined;
+    await call?.(event.threadId);
+  }
+
+  async onExecutionResume(event: ExecutionResumeEvent): Promise<void> {
+    const { call } = nextResumed;
+    nextResumed.call = undefined;
     await call?.(event.threadId);
   }
 }
