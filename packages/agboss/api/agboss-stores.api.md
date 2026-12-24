@@ -2986,6 +2986,7 @@ export enum PiiKeyPurpose {
     MaskCache = "agboss/pii/mask-cache/v2",
     PolicyHash = "agboss/pii/policy-hash/v2",
     Pseudonym = "agboss/pii/pseudonym/v2",
+    RagSearch = "agboss/rag/search-identity/v1",
     RootQueueSeal = "agboss/pii/root-queue-seal/v1",
     SteerSeal = "agboss/pii/steer-seal/v1"
 }
