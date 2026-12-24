@@ -3,9 +3,11 @@ import { quotedErrorRecordOf } from "../../pii/known-records.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
 import { errorHandlerOf, type RuntimeNode } from "./graph-model.js";
-import { unrecordedSpendOf, type Reported } from "./node-runner.js";
+import type { Reported } from "./node-runner.js";
+import { markCarriedRecorded, onlySpendUp, unrecordedSpendOf } from "./carried-spend.js";
 import type { ExecutionStateUpdate } from "./state.js";
-import { carryRecords } from "./carried-records.js";
+import { CarriedOrder, carryRecords } from "./carried-records.js";
+import { executionScopeOf, stepScopeOf } from "./carried-scope.js";
 import { failedVisitOf, failureCarryingStep, type VisitSite } from "./visit-step.js";
 import { handledErrorOf, type ComponentRecords } from "./workflow-keys.js";
 import { sidePathEntered } from "./limits.js";
@@ -13,6 +15,12 @@ import { sidePathEntered } from "./limits.js";
 /** What every visit adds to the execution's counters: the path, its visits and its steps. */
 export function visited(node: RuntimeNode, isStep: boolean): ExecutionStateUpdate {
   return { path: [node.id], visits: { [node.id]: 1 }, steps: isStep ? 1 : 0 };
+}
+
+/** A hold a step met (#1458, #1763), as it rises: the step runs again once it is lifted; what it spent goes to the ledger now. */
+export function heldInStep(frame: VisitSite["frame"], error: unknown): unknown {
+  onlySpendUp(error, stepScopeOf(frame), error, executionScopeOf(frame.execution.executionId));
+  return error;
 }
 
 /** A failure the node's `.onError` takes: kept as a record, the side path next; else rethrown. */
@@ -26,22 +34,29 @@ export function caught(
   const { node } = visit;
   if (isGraphInterrupt(error)) throw error;
   // what the failed step's code recorded travels with its failure, as a tool call's does (#1586)
-  carryRecords(error, { actionCalls: reported.actionCalls, a2aCalls: reported.a2aCalls });
+  const scope = stepScopeOf(visit.frame);
+  const { actionCalls, a2aCalls } = reported;
+  carryRecords(error, { actionCalls, a2aCalls }, CarriedOrder.After, scope);
   // a lost lease, a fenced write or an interruption is no failure of the step: another instance
   // goes on (#265, #471) — a fenced error behind the failure first, rethrown as it is
   const handedOver = handedOverOf(error, signal);
-  if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Step, visit.frame);
+  if (handedOver !== undefined) {
+    onlySpendUp(error, scope, handedOver, executionScopeOf(visit.frame.execution.executionId));
+    throw recordedHandOver(handedOver, HandOverSite.Step, visit.frame);
+  }
   const record = quotedErrorRecordOf(error);
   const handler = errorHandlerOf(node.exits, record);
-  const usage = [...unrecordedSpendOf(error), ...reported.usage];
+  const usage = [...unrecordedSpendOf(error, scope), ...reported.usage];
   if (handler === undefined) throw failureCarryingStep(visit, error, usage);
   const handled = handledErrorOf(deps, record, node.id, handler.to);
+  const failed = failedVisitOf(visit, error, usage);
+  markCarriedRecorded(error, scope);
   return {
     ...visited(node, ranAsStep),
     lastError: record,
     next: handler.to,
     usage,
-    ...failedVisitOf(visit, error, usage),
+    ...failed,
     children: [...reported.children],
     piiTokens: reported.piiTokens,
     handledErrors: [handled],

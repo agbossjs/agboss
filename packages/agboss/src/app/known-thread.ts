@@ -1,13 +1,8 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
-import { checkThreadAccess, type ThreadAccess } from "../run/thread.js";
+import { checkThreadAccess, isThreadRefusal, type ThreadAccess } from "../run/thread.js";
 import type { AppDeps } from "./app-deps.js";
 import { ensuredThread } from "./queued-record.js";
-
-/** Whether `error` says that the caller may not use the thread: it is not there for this workflow, or it is another owner's. */
-const isNoAccess = (error: unknown): boolean =>
-  error instanceof ExecutionError.UnknownThread ||
-  error instanceof ExecutionError.ThreadOwnerMismatch;
 
 /**
  * The check of `app.cancel` and its sisters that the caller may touch the thread (`checkThreadAccess`). A thread the store does
@@ -32,11 +27,11 @@ export const knownThreadOf =
       try {
         await ensuredThread(deps, own).catch((error: unknown) => {
           // an operator reaches the thread whoever's it became: the check below decides
-          if (!isNoAccess(error)) throw error;
+          if (!isThreadRefusal(error)) throw error;
         });
         await checkThreadAccess(deps.turns, workflow, access);
       } catch (error) {
-        throw isNoAccess(error) ? unknown : error;
+        throw isThreadRefusal(error) ? unknown : error;
       }
     }
   };

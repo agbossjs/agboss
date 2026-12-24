@@ -6,7 +6,7 @@
 import { withSpan } from "../tracing/internal-spans.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { pauseKeyOf, replyAskOf } from "../infrastructure/pause-record.js";
-import { runInFrame } from "../flow/context/frame.js";
+import { runInFrame, type FrameSpec } from "../flow/context/frame.js";
 import { resolveSettings } from "../llm/registry.js";
 import { ModelKind } from "../models/model-kind.js";
 import type { AssembledReplyInterpreter } from "./discovery.js";
@@ -75,6 +75,12 @@ export function readReplyBy(
   return observedReading(site, () => readOnce(interpreter, call, parts));
 }
 
+/** The frame of a reading: a model's has the call's report, code has none, so a paid call in it is refused. */
+const frameOfReading = ({ frame, report }: InterpreterCall, isByModel: boolean): FrameSpec =>
+  report === undefined || !isByModel
+    ? frame
+    : { ...frame, services: { ...frame.services, reportUsage: report } };
+
 async function readOnce(
   interpreter: AssembledReplyInterpreter,
   call: InterpreterCall,
@@ -82,7 +88,7 @@ async function readOnce(
 ): Promise<ReplyReading> {
   const input = { ask: call.ask, reply: call.reply };
   const { model } = interpreter;
-  const interpreted = await runInFrame(call.frame, () =>
+  const interpreted = await runInFrame(frameOfReading(call, model !== undefined), () =>
     // a span of its own (#1611): the reply and the question masked by the workflow chain's policies
     withSpan(
       {

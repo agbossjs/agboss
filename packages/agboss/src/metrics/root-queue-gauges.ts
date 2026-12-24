@@ -8,7 +8,7 @@ import type {
 import type { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import type { RootClaimCodecs } from "../infrastructure/root-claim.js";
+import { claimCodecsOf } from "../infrastructure/root-claim.js";
 import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
 import { METRICS, type MetricSpec } from "./metric-catalog.js";
 
@@ -21,7 +21,9 @@ export interface RootQueueGaugeSources {
   /** The child queue (#1616): the tenants it holds count beside the root queue's. */
   readonly queue?: Pick<ChildExecutionQueueRepository, "countActiveTenants"> | undefined;
   /** What this instance reads of a queued payload (#1689); absent: it skips none, and the gauge is 0. */
-  readonly codecs?: (() => RootClaimCodecs | undefined) | undefined;
+  readonly payloadCodec?: Parameters<typeof claimCodecsOf>[0];
+  /** The roots this instance holds back since no store answered before they began (#1609). */
+  readonly heldRoots?: { readonly held: number } | undefined;
   readonly clock: Clock;
   readonly log: FrameworkLog;
 }
@@ -52,14 +54,23 @@ async function observedTenants(
   if (known.length > 0) result.observe(gauge, Math.max(...known));
 }
 
-/** The cluster's queued roots (#1614): one store read per collection; a failed read reports none of them. */
+/** How many queued roots no codec of this instance reads. */
+async function skippedOf(sources: RootQueueGaugeSources): Promise<number> {
+  const codecs = claimCodecsOf(sources.payloadCodec, sources.clock);
+  if (codecs === undefined) return 0;
+  return (await sources.rootQueue.codecBlocked?.(codecs, 0))?.count ?? 0;
+}
+
+/** The cluster's queued roots (#1614): one store read per collection; a failed read reports none of them. What this instance holds back needs no read. */
 export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): RootQueueRegistration {
   const queued = gaugeOf(meter, METRICS.rootsQueued);
   const oldest = gaugeOf(meter, METRICS.rootsOldestQueued);
   const skipped = gaugeOf(meter, METRICS.rootsCodecSkipped);
   const tenants = gaugeOf(meter, METRICS.queueTenantsActive);
+  const heldBack = gaugeOf(meter, METRICS.rootsHeldBack);
   let isFailing = false;
   const callback: BatchObservableCallback = async (result) => {
+    result.observe(heldBack, sources.heldRoots?.held ?? 0);
     try {
       const depth = await sources.rootQueue.countByStatus();
       isFailing = false;
@@ -67,10 +78,7 @@ export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): Root
       const waited = waitedFrom === undefined ? 0 : sources.clock.now().getTime() - waitedFrom;
       result.observe(queued, depth.queued);
       result.observe(oldest, Math.max(0, waited) / 1000);
-      const codecs = sources.codecs?.();
-      const blocked =
-        codecs === undefined ? undefined : await sources.rootQueue.codecBlocked?.(codecs, 0);
-      result.observe(skipped, blocked?.count ?? 0);
+      result.observe(skipped, await skippedOf(sources));
       await observedTenants(result, tenants, sources);
     } catch (error) {
       if (!isFailing) {
@@ -80,5 +88,5 @@ export function rootGaugesOf(meter: Meter, sources: RootQueueGaugeSources): Root
       isFailing = true;
     }
   };
-  return { callback, observables: [queued, oldest, skipped, tenants] };
+  return { callback, observables: [queued, oldest, skipped, tenants, heldBack] };
 }

@@ -13,7 +13,6 @@ import {
   codecBlockedIn,
   enqueuedIn,
   releasedPinnedIn,
-  withdrawnOfThreadIn,
   openOfThreadIn,
   releasedKeyIn,
   withdrawnRootIn,
@@ -135,10 +134,6 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
         (root) => root.instanceId === instanceId,
       ),
     );
-  }
-
-  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
-    return stepOf(() => withdrawnOfThreadIn(this.database, this.clock.now(), roots));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {

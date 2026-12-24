@@ -24,7 +24,7 @@ import { startedVersionOf, stepFrameOf, type StepFrameDeps, inTreeSlot } from ".
 import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
 import { exitOf, visitWrite, type SpentOutcome, type VisitWrite } from "./visit-write.js";
 import { succeededStepsOf, type VisitAt } from "./visit-step.js";
-import { caught, visited } from "./visit-failure.js";
+import { caught, heldInStep, visited } from "./visit-failure.js";
 import { handledFailure, stoppedAtDispatch } from "./visit-handled.js";
 import type { FlowEdge } from "../analyse/flow-graph.js";
 import { launchEdgeOf, launchFor, nextOfLaunch, type DeadlineSite } from "./launch/launch-exit.js";
@@ -213,7 +213,7 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
       return await stoppedAtDispatch(visited, { state, frame, deps, clock, cause: done.stopped });
     } catch (error) {
       // the runtime did not run the step (#1458): no `.onError`, no retry, no failure record — the pass ends held
-      if (holdErrorOf(error) !== undefined) throw error;
+      if (holdErrorOf(error) !== undefined) throw heldInStep(frame, error);
       const visit = { frame, node, state, startedAt, endedAt: clock.now() };
       const handled = caught(deps, visit, error, { ranAsStep, reported }, config?.signal);
       // #675: a limit thrown before the node ran held the visit back — it ran nothing

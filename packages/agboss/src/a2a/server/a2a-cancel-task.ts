@@ -13,7 +13,7 @@ import {
   type A2ARequestCaller,
   type A2AServerParts,
 } from "./a2a-server-parts.js";
-import { claimedUnstarted } from "../tasks/a2a-task-claim.js";
+import { cancelledTree, claimedUnstarted } from "../tasks/a2a-task-claim.js";
 import { taskNotCancelable, taskNotFound } from "./a2a-wire-errors.js";
 
 /**
@@ -37,12 +37,7 @@ export async function canceledTask(
   if (isTerminalA2ATaskState(task.status.state)) throw taskNotCancelable();
   if (task.status.state === A2ATaskState.Submitted && (await claimedUnstarted(parts.control, task)))
     return canceledOrRefused(await endedUnstarted(parts, task, CANCELED));
-  const outcome = await parts.control.cancelExecution({
-    tenantId: task.tenantId,
-    rootExecutionId: task.taskId,
-    threadId: task.contextId,
-    ownerId: task.ownerId,
-  });
+  const outcome = await cancelledTree(parts.control, task);
   // aborted here: its run's end is near, and its task's status with it
   if (outcome === ExecutionCancelOutcome.Aborted) await parts.runs.settledOf(taskKeyOf(task));
   const read = await parts.tasks.findById(taskKeyOf(task));

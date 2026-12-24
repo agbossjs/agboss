@@ -29,6 +29,7 @@ export type EraseStores = Pick<
   | "fencedEffects"
   | "outboundCalls"
   | "executionStreams"
+  | "schedules"
   | "actorKeyring"
 >;
 

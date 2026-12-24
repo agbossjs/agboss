@@ -15,6 +15,10 @@ import { cancelledOf, type AnnouncedPass, type ClaimedChild } from "./child-end-
 
 /** How a queued child's pass that threw ends (#333 PR 2, #1341c, #1700). */
 
+export class QueuedChildError extends Error {
+  override name = "QueuedChildError";
+}
+
 /** Whether the pass ended because its tree was paused (#1341c): the error says so, or so does the abort of the worker's watch. */
 const isParked = (error: unknown, signal: AbortSignal): boolean =>
   isPause(error) || (signal.aborted && isPause(signal.reason));

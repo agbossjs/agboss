@@ -434,7 +434,8 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     const { parts, turns, leases, lease } = partsOf();
     turns.lastTurns.mockResolvedValue([turn({})]);
     turns.byIds.mockResolvedValue([turn({ status: "paused" })]);
-    ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true });
+    // an end as cancelled has the tree's cancelled output
+    ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true, output: {} });
 
     expect(await remoteCancel(parts, thread, undefined)).toBe(true);
 

@@ -1,6 +1,7 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
+import { isThreadRefusal } from "../run/thread.js";
 import type { StatusContext, Turn, TurnOutcome } from "../turns/index.js";
 import { usd } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
@@ -47,10 +48,10 @@ const contextOf = (command: CancelCommand): StatusContext => ({
 
 /**
  * A withdrawn root that keeps no record, and that is its end (#1609): its tree was erased since (an erasure's phase 2), or its
- * thread is another owner's — a worker refuses it the same way, and nothing is written on a thread that is not the root's.
+ * thread is another owner's or another workflow's — a worker refuses it the same way, and nothing is written on a thread that is not the root's.
  */
 const isEndWithoutRecord = (error: unknown): boolean =>
-  error instanceof ExecutionError.Erased || error instanceof ExecutionError.ThreadOwnerMismatch;
+  error instanceof ExecutionError.Erased || isThreadRefusal(error);
 
 /** A record still `queued` ended by this call; `false` when it is not `queued` any more. */
 const endedQueued = (deps: AppDeps, record: Turn, command: CancelCommand): Promise<boolean> =>

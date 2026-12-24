@@ -8,6 +8,8 @@ import { HandOverSite } from "../../../infrastructure/execution-audit-log.reposi
 import { ExecutionCancelledError } from "../../../core/errors.js";
 import { ExecutionStoppedError } from "../../../app/lease-stopped.js";
 import { drainedBy } from "../drained.js";
+import { heldInStep } from "../visit-failure.js";
+import type { VisitSite } from "../visit-step.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import { isFailedUndo } from "../failed-undo.js";
 import { isSkippedBranch } from "./branch-skip.js";
@@ -75,11 +77,13 @@ export function passThroughStops(
   config: RunnableConfig | undefined,
   runId: string,
   error?: unknown,
+  frame?: VisitSite["frame"],
 ): void {
   const handedOver = handedOverOf(error, config?.signal);
   if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Branch);
   // a hold (#1458, #1763): the branch runs again once it is lifted, so it is no branch that failed
-  if (holdErrorOf(error) !== undefined) throw error;
+  if (holdErrorOf(error) !== undefined)
+    throw frame === undefined ? error : heldInStep(frame, error);
   if (executionSignalOf(config, runId).aborted || config?.signal?.aborted === true)
     throw new ExecutionCancelledError({
       message: "the execution was cancelled during a parallel launch",

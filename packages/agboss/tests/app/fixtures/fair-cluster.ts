@@ -31,7 +31,7 @@ export const flush = async (): Promise<void> => {
 
 /** What a test sets besides the settings: the roots' records, the build's allowlist, and the roots whose run ends at once. */
 export interface ClusterParts {
-  readonly records?: RootWorkerParts["records"];
+  readonly records?: Partial<RootWorkerParts["records"]>;
   readonly eligibility?: RootWorkerParts["eligibility"];
   readonly endAtOnce?: (executionId: string) => QueuedRootEnd | undefined;
 }
@@ -102,7 +102,12 @@ export function cluster(
           contexts(`w-${String(index)}`),
           database,
         ),
-        records: records ?? { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
+        records: {
+          findByStatus: () => Promise.resolve({ items: [] }),
+          completeIfStatus: () => Promise.resolve(false),
+          findByTenantIdAndRunId: () => Promise.resolve(undefined),
+          ...records,
+        },
         eligibility,
         clock,
         log,

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { InterruptSettlement, remoteInterrupt } from "../../src/app/cancel-remote.js";
-import { CANCEL_REQUEST_KEY } from "../../src/app/interrupt-requests.js";
+import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-requests.js";
 
 const THREAD = { tenantId: "acme", threadId: "thread-1" };
 
@@ -28,6 +28,7 @@ function partsOf(records: readonly unknown[], now: readonly unknown[] = records)
     saveIfAbsentInTree: vi.fn((_tree: unknown, _key: string, _value: unknown) =>
       Promise.resolve(true),
     ),
+    deleteAllInTree: vi.fn((_tree: unknown) => Promise.resolve()),
   };
   const turns = {
     lastTurns: vi.fn(() => Promise.resolve(records)),
@@ -111,4 +112,25 @@ describe("#1356: a cancel or stop of a thread that runs elsewhere", () => {
     expect(noRun.leases.requestCancel).not.toHaveBeenCalled();
     expect(noRun.turns.byIds).toHaveBeenCalledWith(["turn-1"]);
   });
+
+  it.each([
+    { asked: undefined, status: "cancelled", settled: InterruptSettlement.Ended },
+    { asked: InterruptKind.Cancel, status: "cancelled", settled: InterruptSettlement.Ended },
+    { asked: InterruptKind.Stop, status: "stopped", settled: InterruptSettlement.Ended },
+    { asked: InterruptKind.Cancel, status: "stopped", settled: InterruptSettlement.None },
+    { asked: InterruptKind.Stop, status: "cancelled", settled: InterruptSettlement.None },
+    { asked: InterruptKind.Cancel, status: "answered", settled: InterruptSettlement.None },
+    { asked: InterruptKind.Cancel, status: "failed", settled: InterruptSettlement.None },
+  ])(
+    "#1152: asked for $asked and found $status before this call ended it: $settled, its keys gone",
+    async ({ asked, status, settled }) => {
+      const { parts, trees } = partsOf([turn({ status: "paused" })], [turn({ status })]);
+
+      expect(await remoteInterrupt(parts, THREAD, { kind: asked })).toBe(settled);
+      expect(trees.deleteAllInTree).toHaveBeenCalledExactlyOnceWith({
+        tenantId: "acme",
+        rootExecutionId: "run-1",
+      });
+    },
+  );
 });

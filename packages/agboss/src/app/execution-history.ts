@@ -1,9 +1,5 @@
-import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { historyInputOf } from "../pii/final-output-mask.js";
-import { ExecutionStoppedError } from "../app/lease-stopped.js";
 import { errorRecordOf } from "../core/error-record.js";
-import type { UsageRecord } from "../finops/usage.js";
-import type { CompensationRecord } from "../flow/compensation.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { heldValuesHidden, recordPartOf } from "./history-flow-part.js";
 import { rememberQuoted, shownEntriesOf, shownErrorOf } from "../pii/known-records.js";
@@ -20,6 +16,9 @@ import { readingGraphOf } from "../run/run-budgets.js";
 import type { AppDeps } from "./app-deps.js";
 import type { ExecutionHistoryKeeper } from "./app-deps-parts.js";
 
+import { historyRestOf, withCarried, withFailedVisit, type HistoryEnd } from "./history-end.js";
+
+export { historyEndOf, historyRestOf, type HistoryEnd } from "./history-end.js";
 export { historyKeeperOf, type ExecutionHistoryKeeper } from "./app-deps-parts.js";
 export { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
@@ -39,55 +38,6 @@ import { ExecutionStatus } from "./types.js";
  * warning in the log (`execution-history.failed`), never the execution's failure; work handed over
  * (a lost lease, the app's stop) saves nothing — the next holder does.
  */
-
-/** How the tree stands now: its status, and the error that ended it. */
-export interface HistoryEnd {
-  readonly status: ExecutionHistoryStatus;
-  readonly error?: unknown;
-  /**
-   * The undo actions that ran, when they are not all in the checkpoint: a tree whose undo a
-   * takeover finished without a pass (#340 PR 4) — what its `onExecutionError` lists (#484).
-   */
-  readonly compensations?: readonly CompensationRecord[];
-  /** Calls the checkpoint does not hold: a lost run's of unknown cost, ended without a pass (#860). */
-  readonly lostUsage?: readonly UsageRecord[];
-}
-
-/** The history status of each way a pass of a tree returns. */
-const HISTORY_STATUS: Readonly<Record<ExecutionStatus, ExecutionHistoryStatus>> = {
-  [ExecutionStatus.Finished]: ExecutionHistoryStatus.Finished,
-  [ExecutionStatus.Paused]: ExecutionHistoryStatus.Paused,
-  [ExecutionStatus.Stopped]: ExecutionHistoryStatus.Stopped,
-  [ExecutionStatus.Cancelled]: ExecutionHistoryStatus.Cancelled,
-};
-
-/**
- * How a tree whose pass returned stands: finished, resting paused, stopped or cancelled — the last
- * two ended, never kept as `Paused` with no end (#1341).
- */
-export const historyRestOf = (status: ExecutionStatus): HistoryEnd => ({
-  status: HISTORY_STATUS[status],
-});
-
-/**
- * How an error ended a tree: a cancel, or a failure — with what its undo ran, when one ran (#635:
- * a root's own undo closes its entries outside the checkpoint, so they are not in the state).
- */
-export const historyEndOf = (
-  error: unknown,
-  compensations?: readonly CompensationRecord[],
-  lostUsage: readonly UsageRecord[] = [],
-): HistoryEnd => ({
-  status:
-    error instanceof ExecutionStoppedError
-      ? ExecutionHistoryStatus.Stopped
-      : isExecutionCancelled(error)
-        ? ExecutionHistoryStatus.Cancelled
-        : ExecutionHistoryStatus.Failed,
-  error,
-  ...(compensations === undefined ? {} : { compensations }),
-  ...(lostUsage.length === 0 ? {} : { lostUsage }),
-});
 
 /** The root's last checkpoint state, every channel a record reads present. */
 export async function checkpointStateOf(deps: AppDeps, state: TreeState): Promise<RecordedState> {
@@ -121,9 +71,11 @@ function historyRecordOf(
   deps: AppDeps,
   keeper: ExecutionHistoryKeeper,
   state: TreeState,
-  values: RecordedState,
+  kept: RecordedState,
   end: HistoryEnd,
 ): ExecutionHistoryRecord {
+  // the failed visit's calls too (#899): the values they hold are hidden as the state's are (#1763)
+  const values = withFailedVisit(kept, end.failedVisit);
   const hide = heldValuesHidden(deps, values, end.error);
   const finish = finishPartOf(deps, values, state.tenantId);
   const record: ExecutionHistoryRecord = {
@@ -204,22 +156,23 @@ export async function keepRunningHeader(deps: AppDeps, state: TreeState): Promis
 export async function keepExecutionRecord(
   deps: AppDeps,
   state: TreeState,
-  end: HistoryEnd,
+  ended: HistoryEnd,
 ): Promise<void> {
+  const end = withCarried(ended, state.runId);
   const keeper = deps.executionHistory;
   if (keeper === undefined && deps.expectations === undefined) return;
   try {
     // a checkpoint no key opens (#1401) cannot give a record: the header only, flagged (#1458: `app.stop`
     // is the escape hatch when the key is lost for good), so the execution still ends with a record
     const { values, flag } = await keptValuesOf(deps, state);
-    const ended = await endedOf(deps, state, { values, flag, end, keeper });
+    const treeEnd = await endedOf(deps, state, { values, flag, end, keeper });
     if (keeper !== undefined) {
       const record = { ...historyRecordOf(deps, keeper, state, values, end), ...flag };
       const masked = await maskedRecordOf(deps, keeper, record);
       // the summary is numbers and the instance's build: set after the mask, which reads text
-      await keeper.repository.save({ ...masked, ...(ended && { treeSummary: ended.summary }) });
+      await keeper.repository.save({ ...masked, ...(treeEnd && { treeSummary: treeEnd.summary }) });
     }
-    await ended?.observe(keeper?.repository);
+    await treeEnd?.observe(keeper?.repository);
   } catch (error) {
     const text = `the history of execution ${state.runId} could not be saved: ${String(error)}`;
     deps.log.warn("execution-history.failed", text, {

@@ -231,7 +231,12 @@ export interface CloseOptions {
   readonly timeout?: Milliseconds;
 }
 
-/** What `app.cancel(thread)` did: `cancelled` when the thread had a running or a paused run. */
+/**
+ * What `app.cancel(thread)` did: `cancelled` when this request ended a running or a paused run, whichever
+ * instance carried it out. `false` when there was none, when the run ended otherwise first, and when another
+ * instance carried the request out and an undo failed there: that run is recorded `failed`
+ * (`ExecutionError.CompensationFailed`), not cancelled.
+ */
 export interface CancelOutput {
   readonly cancelled: boolean;
 }

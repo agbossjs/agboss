@@ -20,7 +20,7 @@ stores' state. The pages it builds on: [Several instances](Several-instances),
 | --- | --- | --- | --- |
 | **R1** | **A long-lived process with CPU between requests** | An instance renews each lease it holds every 7.5 s (a 30 s lease, not a setting), sweeps for orphaned trees every 30 s, and claims queued children while it has a free step slot. With no CPU outside a request none of that runs: its leases expire under it and nothing it queued is picked up. | Kubernetes: any Deployment. Cloud Run: instance-based billing. Lambda: impossible (below). |
 | **R2** | **One shared transactional store per application, no shared disk** | Every instance reads and writes the same leases, trees, child queue, checkpoints and fenced effects; a fencing store checks its lease in its own transaction, so it lives in the lease store's database ([Guarantees](Guarantees) A2). SQLite on a `ReadWriteMany` volume, an NFS lock, or a file per pod is not a shared store. | `@agboss/postgres` ([Running on PostgreSQL](Running-on-PostgreSQL)), or MongoDB ([MongoDB](MongoDB)). |
-| **R3** | **A SIGTERM grace of at least preStop + `shutdownTimeout` + a margin** | On SIGTERM `createApp` closes the app: readiness turns `Unhealthy`, running steps get `shutdownTimeout`, what still runs is handed over. A SIGKILL inside that window is a crash: recovered, but only after the lease expires, with the step run again. | `terminationGracePeriodSeconds`, ECS `stopTimeout`, Nomad `kill_timeout`, … ([the platforms](#kubernetes-like-platforms)). |
+| **R3** | **A SIGTERM grace of at least preStop + the HTTP drain + `shutdownTimeout` + a margin** | On SIGTERM `serveAppHttp`, when the instance serves HTTP, first drains its requests (`drainTimeout`, 10 s at most), then `createApp` closes the app: readiness turns `Unhealthy`, running steps get `shutdownTimeout`, what still runs is handed over. A SIGKILL inside that window is a crash: recovered, but only after the lease expires, with the step run again. | `terminationGracePeriodSeconds`, ECS `stopTimeout`, Nomad `kill_timeout`, … ([the platforms](#kubernetes-like-platforms)). |
 | **R4** | **Probes on `app.checkLiveness()` and `app.checkReadiness()`** | Readiness takes a stopping pod (and one whose stores do not answer) out of the endpoints — a pod with every step slot busy reports `isBusy` and `isReady: false` (its `status` unchanged), so a balancer that reads `isReady` skips it; liveness restarts a dead one. Liveness must outlast a short freeze: the lease keeps correctness while a pod is frozen, and a restart turns every GC pause into a crash. | `/health/live`, `/health/ready` ([Health checks](Health-checks)). |
 | **R5** | **The database's clock slewed, never stepped; the hosts' clocks synchronized** | A lease's expiry is the database's time ([Guarantees](Guarantees) A3); a holder's fence counts on its own monotonic and wall clocks, within 1 s per 30 s of drift (A4). | NTP / chrony slewing on the database host (no `makestep` after start-up); the platform's time service. |
 | **R6** | **A connection budget** | Each instance opens one pool. Pods × `postgresPoolSize` + the migration Job + a margin must stay under the database's `max_connections`, at the autoscaler's maximum. | `postgresPoolSize`, `maxReplicaCount`. |
@@ -78,7 +78,7 @@ The settings #487 runs, and why each value.
 
 ```yaml
 spec:
-  terminationGracePeriodSeconds: 45 # > preStop 5 + shutdownTimeout 30 + margin (R3)
+  terminationGracePeriodSeconds: 45 # > preStop 5 + shutdownTimeout 30 + margin (R3); + drainTimeout 10 with serveAppHttp
   containers:
     - name: worker
       resources:
@@ -95,7 +95,7 @@ spec:
         failureThreshold: 9 # 90 s: longer than a takeover (30 s lease + 30 s sweep)
       lifecycle:
         preStop:
-          exec: { command: ["sleep", "5"] } # endpoints drop the pod before the app stops taking work
+          sleep: { seconds: 5 } # the kubelet's own, no program of the image (Kubernetes 1.30+); endpoints drop the pod before the app stops taking work
 ```
 
 - **The stores**: every store of `@agboss/postgres`, migrated by a Job once, never on start from
@@ -163,13 +163,113 @@ unattested build, a held execution older than 15 minutes, dead pause notices, an
 timeouts, unknown model costs, failing workflows, soft-limit breaches, failing channel polls and the model spend rate.
 See [Metrics](Metrics) and [CLI](CLI#observability-1612).
 
+## Generated manifests and their check (#1617)
+
+`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] --output deploy/` assembles the application (no key, no
+store) and writes a manifest per workload — a Kubernetes `Deployment`, a Cloud Run `Service`, an ECS Fargate task definition — made of what
+the application declares: `terminationGracePeriodSeconds` / `stopTimeout` = the pre-stop wait (5 s on Kubernetes, none elsewhere) + the
+`drainTimeout` of `serveAppHttp` (10 s; `--drain-timeout` when the host gives another) + `shutdownTimeout` + 10 s to exit, liveness `/livez` every 10 s with 9 misses (90 s, longer than the 60 s a lease takes to be taken over),
+readiness `/readyz` every 5 s with 2 misses — the paths [`@agboss/core/http`](Health-checks) answers. `unified` is one workload that runs
+every duty; `split` is an `ingress` and a `worker` ([above](#an-ingress-and-a-worker-deployment-1614)) started with `--role ingress` /
+`--role worker` — the image's entry point hands it to `createApp(App, { role })`. `--with-api` adds a third, `--role api`,
+for callers that wait for the answer (`execute`, `resume`). On Cloud Run the ingress is billed by request and the
+worker keeps its CPU. Unless the database is SQLite, a one-shot Job (or task) `agboss db migrate --online-only` is written to run before the
+rollout ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)); the Kubernetes Job is named for its release (the version and a digest of
+it and the image: a Job cannot be changed, so the last release's would refuse this one) and is deleted a day after it ran. The files are the same
+bytes on every run. Yours to add: the containers' environment (the database's settings, the keys); a `securityContext` with an `fsGroup` when the image is
+not run by root and writes a volume; `executionRoleArn` on ECS for a private image. The image needs an `ENTRYPOINT` that takes `--role`, since `args` replaces its
+`CMD`, and `agboss` on its `PATH` for the migration.
+
+**SQLite** is a file of one instance, and losing it loses the leases and the fenced effects: on Kubernetes the generator writes a
+`PersistentVolumeClaim` (1 Gi, `ReadWriteOnce`), mounts it where the file is (the folder of an absolute path, or `/data` with the variable that names
+the file set to `/data/agboss.db`) and sets `strategy.type: Recreate`; a relative path is refused, since the image's working directory is not known, and the folder of the file must hold nothing
+of the image: the volume hides it. On Cloud Run and ECS it refuses.
+
+`agboss deploy check <path>` — and `agboss check --deployment <path>`, beside the language's verdict — reads the manifests of a file or a
+folder (YAML 1.2 or JSON; Kubernetes `Deployment`, `StatefulSet`, `Job`, `List`, `ScaledObject` and `HorizontalPodAutoscaler`, Cloud Run, ECS) and proves
+them against the application, exit 3 with the code of what is wrong. Among several containers the application is the one named `app`, on port 8080, or
+the only one with a probe. A value it cannot interpret is an error, and what it cannot check a verdict of its own — never a silent pass:
+
+| Code | Rule |
+| --- | --- |
+| `deploy.grace-period-too-short` | R3: the grace is under pre-stop + `drainTimeout` + `shutdownTimeout` + 10 s |
+| `deploy.fargate-grace-above-platform-cap` | R3: Fargate allows a `stopTimeout` of 120 s at most |
+| `deploy.cloud-run-grace-exceeded` | R3: Cloud Run stops an instance 10 s after SIGTERM, so `drainTimeout` + `shutdownTimeout` are 8 s at most |
+| `deploy.liveness-shorter-than-takeover` | R4: a `worker` / `all` liveness window under 60 s kills a slow step holding its lease |
+| `deploy.probe-path-mismatch` | R4: a probe asks a path the adapter does not answer |
+| `deploy.probe-missing` | R4: no liveness or readiness probe (a warning for a `worker`) |
+| `deploy.sqlite-shared-across-pods` | R2: SQLite is one instance's file: one workload, one replica |
+| `deploy.sqlite-without-volume` | R2: the SQLite file is on no persistent volume (the innermost mount that covers it decides), or on Cloud Run or ECS |
+| `deploy.sqlite-rolling-update` | R2: a SQLite `Deployment` that is not `Recreate` runs two pods at each update |
+| `deploy.request-billing-on-worker` | R1: a Cloud Run `worker` / `all` whose CPU is throttled outside a request |
+| `deploy.scale-to-zero-without-app-flag` | a `worker` / `all` that may be at zero without `deployment.scaleToZero` |
+| `deploy.scale-to-zero-missing-store-trigger` | a `worker` / `all` that may be at zero (`minReplicaCount`, `idleReplicaCount`) that nothing wakes: no KEDA trigger or only `cpu`, `memory` and `cron`, a `ScaledObject` paused at zero (`autoscaling.keda.sh/paused-replicas`), Cloud Run and ECS, which start nothing for work in a store |
+| `deploy.keda-threshold-mismatch` (warning) | R7: a trigger's threshold is not `maxConcurrentSteps`, the steps one instance runs |
+| `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most, with the migration's or those of the pods an update adds (`maxSurge`), reach `max_connections`; the extra instances of a Cloud Run or ECS rollout are not in a manifest: leave them a margin, and one for what a store opens beside its pool (the listener of PostgreSQL, one connection more for MySQL) |
+| `deploy.manifest-unreadable`, `deploy.field-unreadable` | a file that is no valid YAML 1.2 or JSON (a key given twice too); a value that proves nothing (`replicas: "5"`, a placeholder) |
+| `deploy.no-workload` | nothing that serves in the manifests: a migration Job alone is no deployment |
+| `deploy.sqlite-path-relative` | R2: the SQLite path is relative and the manifest says no `workingDir` |
+
+`check` answers `0` only for what it understood. When no rule is broken but the manifests leave open something a rule needs, it is **exit 10**,
+`unverified` — neither a pass nor a broken rule, so a pipeline decides what it does with it:
+
+| Code (exit 10) | What is not established |
+| --- | --- |
+| `deploy.role-not-verified` | the role is the `--role` of the process the command really runs (`sh -c "… && exec …"` read through); a label alone does not say it, a script with an expansion hides it. Held to the rules of every role |
+| `deploy.replicas-not-verified` | asked when SQLite or `--max-db-connections` counts them: a `Deployment` with no `replicas` and no autoscaler, an ECS definition with no `agboss.dev/min-replicas` and `agboss.dev/max-replicas` tags, a `WorkerPool` with no manual count |
+| `deploy.grace-not-verified`, `deploy.pre-stop-not-timed` | no `stopTimeout` off Fargate; a `preStop` that is not one sleep |
+| `deploy.sqlite-path-unknown` | the variable that names the file has no value in the manifest, or a `subPathExpr` chooses the folder |
+| `deploy.probe-not-checked` | a probe that is no `httpGet`, or asks another host or a port the container does not name |
+| `deploy.wake-query-not-verified` | a worker may be at zero with any other trigger (its database, `prometheus`, `external`): whether it sees all the work that waits is not checked, until #786 gives the query. A minimum of 1 settles it |
+| `deploy.workload-not-recognised` | several workloads, and nothing says which are the application's: none was checked. Label them, or `--workload <name>`. Also a name in `--workload` that no workload has |
+| `deploy.workload-left-out` | a `Deployment`, `StatefulSet`, Cloud Run service or ECS definition beside the application's that nothing says is another's — a worker of another image looks the same as a Redis. `agboss.dev/role: none` on it, once (the line to add is printed), or the application's own list in `--workload` |
+| `deploy.scale-target-not-verified`, `deploy.workload-repeated` | an autoscaler and the workload of its name, of which one alone names a namespace; one name twice in no namespace that tells the two apart. `metadata.namespace`, or that of the kustomization that lists the file |
+| `deploy.overrides-not-applied` | a kustomization with `replicas`, `patches`, `images`, `replacements`, `components`, `helmCharts`, `generators` or `transformers`, or that takes a folder or an address; a `HelmRelease`, an Argo CD `Application`: check what `kubectl kustomize` or `helm template` prints |
+| `deploy.workload-not-checked` | another kind (`CronJob`, `DaemonSet`, an operator's) whose containers have the application's image, no image or a role; an unknown kind that names a workload; a folder; an autoscaler's target that is not there; a container beside the application with its image or a role |
+
+Each of them says its file, why, and what settles it.
+
+**Whose workloads.** The rules are held to the application's workloads and to no other's: those with an `agboss.dev/` label, annotation or tag (what `generate` writes),
+one of our roles (`--role worker`; another program's `--role reader` is none) or `agboss db migrate` in the command, a name given in `--workload orders,prod/worker`, and those that run the image of one of these. When nothing of it is there, the only
+workload is the application's, and so are several of one image. The others are left out, their connections too. A backup `CronJob`, what is labelled `agboss.dev/role: none` and all that a `--workload` list does not name are listed in one line
+(`deploy.workload-left-out`, a warning); any other workload that keeps running — a Redis — is not verified until one of the two says so. `agboss.dev/role: none` also leaves out one that has the
+application's image and is no instance; a role of ours in its command says the contrary, and is an error.
+
+Warnings, exit 0: `deploy.kind-not-known` (an unknown kind with no container and no workload named, in one line), `deploy.resource-not-given` (a kustomization lists a file that is not there).
+With no `--max-db-connections` a pass says that the connection budget was not checked (`connectionBudget` in `--json`).
+A container of another image beside the application (a proxy) is a warning, `deploy.container-not-checked`, and exit 0.
+
+**The migration comes first**, and no platform orders the files by itself: `generate` writes `ROLLOUT.md` beside them with the commands, and the YAML of the
+migration says so in its first line.
+
+| | Wait for the migration | Then | When it failed |
+| --- | --- | --- | --- |
+| Kubernetes | `kubectl apply -f migration-job.yaml`, then ask for its conditions until one is `Complete` or `Failed` (`kubectl wait` sees one of the two, and its timeout looks like a failure) | `kubectl apply -f` each Deployment (never the whole folder at once) | the Job tried its pod 4 times; `kubectl logs job/<name>`, repair, and only when it is `Failed` `kubectl delete job <name>`, start again |
+| Cloud Run | `gcloud run jobs replace migration-job.yaml`, `gcloud run jobs execute <name> --wait` | `gcloud run services replace` each | nothing was replaced; `gcloud run jobs executions list --job <name>`: wait for one that still runs, else repair and execute again |
+| ECS | `aws ecs run-task` with the revision just registered, ask for its `lastStatus` until it is `STOPPED` (`aws ecs wait` gives up after 10 minutes), and the container's `exitCode` must be `0` | `aws ecs update-service` each | the services were not updated; read the task's log, repair, run the script again: it finds by `--started-by <release>` a task of this release that still runs, and waits for it |
+
+A release is its version and its image as written: a tag moved to another image, with the same version, is the same release, and its migration may be taken for done or for the one that still runs. Give every
+release a tag or a digest of its own.
+
+The commands are one script with `set -eu`: it stops at the first that fails, a migration that takes long is waited for, and none is started twice. When the migration cannot run beside the old
+instances (`db.stop-required`), `ROLLOUT.md` says how to stop them (a KEDA `ScaledObject` is paused first, or it starts them again); one that was killed holds its leases for up to 60 s.
+
+Should an instance start too early all the same, it does no work: the stores of `@agboss/postgres`, `@agboss/mysql` and `@agboss/mongodb` check their schema as the application is
+built and refuse to start on one its build needs migrated (unless set to migrate on start). A migration is safe to run again: what was applied is not applied twice.
+
+Cloud Run's grace is fixed, so no manifest can give the defaults (10 s of drain, 25 s of `shutdownTimeout`) time to run: `generate` writes the manifests
+with a warning, and `check` fails until the application's own are lowered (a profile can lower `shutdownTimeout`) —
+`agboss deploy check deploy/ --profile cloud-run --drain-timeout 3`.
+Not yet: the KEDA `ScaledObject` and its store-read wake query (a follow-up of #786). Until then `generate` refuses a worker at zero, and `check` sees
+that a trigger asks the application's database, not what it asks.
+
 ## Recommended production settings
 
 | Setting | Value | Why |
 | --- | --- | --- |
 | The execution lease | 30 s, renewed every 7.5 s — fixed, not a setting | two renewals may fail before it expires |
 | `@Application({ executionLimits: { shutdownTimeout } })` | 25 s (the default) to 30 s; below the platform's grace less the preStop | R3 |
-| `terminationGracePeriodSeconds` | preStop + `shutdownTimeout` + 10 s (45 s for 5 + 30) | R3 |
+| `terminationGracePeriodSeconds` | preStop + the `drainTimeout` of `serveAppHttp` + `shutdownTimeout` + 10 s (50 s for 5 + 10 + 25) | R3 |
 | Readiness | every 5 s, 2 failures | a stopping pod leaves the endpoints within 10 s |
 | Liveness | every 10 s, timeout 2 s, ≥ 7 failures (≥ 70 s) | R4: longer than a takeover |
 | `maxConcurrentSteps` | the pod's capacity; the autoscaler's target per pod | [Autoscaling](Autoscaling) |

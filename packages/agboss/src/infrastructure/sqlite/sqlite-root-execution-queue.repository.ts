@@ -24,12 +24,7 @@ import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { rootOf } from "./sqlite-root-queue-rows.js";
 import { releasedKey, savedRoot } from "./sqlite-root-queue-save.js";
 import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
-import {
-  expiredRootsDeleted,
-  openOfThread,
-  withdrawnOfThread,
-  withdrawnRoot,
-} from "./sqlite-root-queue-withdraw.js";
+import { expiredRootsDeleted, openOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 import { hasRowUnderCap } from "./sqlite-fair-claim.js";
 import { activeTenantCount, markedWaiting } from "./sqlite-tenant-queue-state.js";
 import { claimedRootOf, requeuedRoot } from "./sqlite-root-queue-claim.js";
@@ -158,11 +153,6 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   ): Promise<boolean> {
     const { changes } = this.connection.database.prepare(sql).run(...first, ...then);
     return Promise.resolve(Number(changes) === 1);
-  }
-
-  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
-    const at = this.clock.now().getTime();
-    return Promise.resolve(withdrawnOfThread(this.connection, at, roots));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {

@@ -3,7 +3,10 @@ import { interruptFencedOf } from "./handed-over.js";
 import { damagedCall, holdErrorOf } from "./hold-reason.js";
 import { keepStepHold } from "../flow/context/step-hold.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
+import {
+  isStoreOutcomeUnknown,
+  isStoreWithoutVerdict,
+} from "../infrastructure/store-call-timeout.js";
 import { parsedStoredJson } from "../infrastructure/stored-step.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
 import {
@@ -107,11 +110,14 @@ export async function fencedEnd<TRequest, TResult>(
       const text = `outbound call "${name}" (${operation} on ${target}) attempt ${String(attempt)} was answered after its lease was handed over: the answer is not stored and the new holder reconciles the intent — check ${target} if it was sent again`;
       run.parts.log.error("outbound-call.answered-after-hand-over", text, subjectOf(run));
     }
-    // the store did not answer the write (#928): sent, but unrecorded — the next holder reconciles
-    if (error instanceof Error && isStoreOutcomeUnknown(error.cause)) {
+    // the store gave no verdict on the write (#928, #1609): sent, but unrecorded — the next holder reconciles
+    if (error instanceof Error && isStoreWithoutVerdict(error.cause)) {
       const { name } = run.key;
       const { operation, target } = run.options;
-      const text = `outbound call "${name}" (${operation} on ${target}) attempt ${String(attempt)} was sent, but its end was not recorded (${error.cause.store}.${error.cause.operation}, outcome unknown): the intent stays as it is and the next holder reconciles it — check ${target} if it was sent again`;
+      const why = isStoreOutcomeUnknown(error.cause)
+        ? `${error.cause.store}.${error.cause.operation}, outcome unknown`
+        : error.cause.message;
+      const text = `outbound call "${name}" (${operation} on ${target}) attempt ${String(attempt)} was sent, but its end was not recorded (${why}): the intent stays as it is and the next holder reconciles it — check ${target} if it was sent again`;
       run.parts.log.error("outbound-call.answer-unrecorded", text, subjectOf(run));
     }
     throw error;

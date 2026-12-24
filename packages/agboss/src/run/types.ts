@@ -26,6 +26,7 @@ import type { FeatureSet } from "../llm/features/feature-set.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
 import type { TakeoverFacts } from "../tracing/takeover-link.js";
 import type { TraceOrigin } from "../tracing/trace-origin.js";
+import type { QueuedTurn } from "./queued-turn.js";
 export type { TraceCallOptions } from "../tracing/trace-origin.js";
 
 /** Graph dependencies plus the application's budgets and the Turn store. */
@@ -134,10 +135,10 @@ export interface AgentExecutionOptions {
   /** The execution's id, made once by the app (its observer events use it too); default: a new one. */
   readonly executionId?: string;
   /**
-   * The id of the root's record a worker already moved `queued → running` (#1614): the run keeps it instead of appending a
-   * second one — its steps, its end and its failure complete this record.
+   * The root's record a worker already moved `queued → running` (#1614): the run keeps it instead of appending a second one —
+   * its steps, its end and its failure complete this record — and starts from what earlier tries spent (#1609).
    */
-  readonly queuedTurn?: string | undefined;
+  readonly queuedTurn?: QueuedTurn | undefined;
   /** Id of the Turn this run replays (eval). */
   readonly replayOf?: string;
   /** Aborts the run (graph and in-flight model calls), e.g. when the user presses Esc. */

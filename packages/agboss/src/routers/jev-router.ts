@@ -1,7 +1,8 @@
 import { extractText } from "./multimodal-utils.js";
 import { z } from "zod";
 import { CostSource, NO_PROVIDER, ZERO_USAGE, type UsageRecord } from "../finops/usage.js";
-import { billedDecisionRecord } from "../finops/failed-decision.js";
+import { originalErrorOf } from "../models/transport/failed-call.js";
+import { billedDecisionRecord, decisionSpendOf } from "../finops/failed-decision.js";
 import { pricedDecisionRecord, recordedDecision } from "../finops/decision-price.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import { usd, type Usd } from "../units/index.js";
@@ -135,8 +136,12 @@ export function createJevRouter(deps: JevRouterDeps): RouterEngine {
         });
         return toOutcome(raw, request, usageFor(raw), billed);
       } catch (error) {
-        // no answer came: nothing was billed — a 0 USD record of the call, as reported
-        return callFailed(error, { ...usageFor(undefined)(undefined, usd(0)), ...API_ZERO });
+        // no answer came: nothing was billed — a 0 USD record of the call —, unless it broke off after a 2xx (M2)
+        const billedOf = decisionSpendOf(error);
+        return callFailed(
+          originalErrorOf(error),
+          billedOf ?? { ...usageFor(undefined)(undefined, usd(0)), ...API_ZERO },
+        );
       }
     },
   };

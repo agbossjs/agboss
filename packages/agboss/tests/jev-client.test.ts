@@ -85,12 +85,17 @@ describe("createJevClient", () => {
     });
   });
 
-  it("passes a body without answers through unchanged", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response(JSON.stringify([1, 2]), { status: 200 })),
-    );
-    const client = createJevClient({ apiKey: "k", baseUrl: OPENROUTER_BASE_URL }, fetchImpl);
+  const answering = (text: string) => {
+    const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(new Response(text)));
+    return createJevClient({ apiKey: "k", baseUrl: OPENROUTER_BASE_URL }, fetchImpl);
+  };
 
-    expect(await client(request)).toEqual([1, 2]);
+  it("passes an object without answers through unchanged", async () => {
+    expect(await answering('{"model":"m"}')(request)).toEqual({ model: "m" });
+  });
+
+  it("keeps the text of a body that is no JSON object: the billed call is estimated by its size", async () => {
+    expect(await answering("[1,2]")(request)).toEqual({ unparsed: "[1,2]" });
+    expect(await answering("not json")(request)).toEqual({ unparsed: "not json" });
   });
 });

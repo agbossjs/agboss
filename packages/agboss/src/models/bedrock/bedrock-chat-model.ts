@@ -1,3 +1,4 @@
+import { wireTemperatureOf } from "../sampling.js";
 import type { CallbackManagerForLLMRun } from "../../langchain-adapter/runnables.js";
 import {
   BaseChatModel,
@@ -16,10 +17,10 @@ import type { Reasoning } from "../reasoning.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
 import { textWithin } from "../../cloud/bounded-body.js";
-import { parsedJson } from "../calls/event-stream.js";
+import { answeredChat } from "../transport/answered-chat.js";
 import { MOST_ANSWER_BYTES } from "./bedrock-errors.js";
 import { eventsOf } from "./bedrock-frames.js";
-import { messageOfResponse } from "./bedrock-response.js";
+import { messageOfResponse, spentOfResponse } from "./bedrock-response.js";
 import { MessageAssembly } from "./bedrock-stream.js";
 import type { ToolBinding } from "./bedrock-tools.js";
 import type { BedrockTransport } from "./bedrock-transport.js";
@@ -68,12 +69,12 @@ export class BedrockChatModel extends BaseChatModel {
   }
 
   override getLsParams(options: this["ParsedCallOptions"]): LangSmithParams {
-    const { settings, connection } = this.parts;
+    const { settings, connection, reasoning } = this.parts;
     return {
       ...super.getLsParams(options),
       ls_provider: connection.provider,
       ls_model_name: settings.model,
-      ls_temperature: settings.temperature,
+      ls_temperature: wireTemperatureOf("bedrock", settings, reasoning),
       ls_max_tokens: settings.maxTokens,
     };
   }
@@ -117,14 +118,20 @@ export class BedrockChatModel extends BaseChatModel {
     options: this["ParsedCallOptions"],
     runManager?: CallbackManagerForLLMRun,
   ): Promise<ChatResult> {
-    const response = await this.#post(this.#bodyOf(messages, options), "converse", options.signal);
-    const body: unknown = parsedJson(
-      await textWithin(response, MOST_ANSWER_BYTES, "Bedrock's Converse"),
-    );
+    const request = this.#bodyOf(messages, options);
+    const response = await this.#post(request, "converse", options.signal);
     const { provider } = this.parts.connection;
-    const { message } = messageOfResponse(body, provider, this.parts.settings.model);
-    if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
-    return { generations: [{ text: message.text, message }] };
+    return answeredChat({
+      response,
+      input: estimatedInputOf(request),
+      text: () => textWithin(response, MOST_ANSWER_BYTES, "Bedrock's Converse"),
+      spentOf: (body) => spentOfResponse(body, provider),
+      read: async (body) => {
+        const { message } = messageOfResponse(body, provider, this.parts.settings.model);
+        if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
+        return { generations: [{ text: message.text, message }] };
+      },
+    });
   }
 
   /** The streamed call: each chunk as its event comes; a stream that fails mid-way carries what it had used (#1399). */

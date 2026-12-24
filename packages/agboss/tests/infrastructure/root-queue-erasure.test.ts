@@ -232,6 +232,24 @@ describe.each([
     expect(again).toMatchObject({ kind: "replayed", row: { executionId: "plain-queued" } });
     expect(tombstoned).toEqual({ kind: "erased" });
   });
+
+  it("#1615: the slot of an erased tree is refused as erased from the mark on, its row not yet cleared; another tenant learns nothing of it", async () => {
+    const stack = make();
+    const slot = { scheduleSlotKey: "shop:daily:1767600000000" };
+    await stack.queue.enqueue(queuedRoot("r-1", { ...slot, payload: '{"input":"secret"}' }));
+    await stack.leases.markErased({
+      tenantId: "default",
+      rootExecutionId: "r-1",
+      threadId: "thread-1",
+      ownerId: undefined,
+    });
+
+    expect((await rowOf(stack, "r-1"))?.payload).toBe('{"input":"secret"}');
+    expect(await stack.queue.enqueue(queuedRoot("r-2", slot))).toEqual({ kind: "erased" });
+    expect(
+      await stack.queue.enqueue(queuedRoot("r-3", { ...slot, tenantId: "other" })),
+    ).toStrictEqual({ kind: "slot-taken", executionId: undefined });
+  });
 });
 
 describe("#1614 AC4: a queued row marked erased is not claimable (in-memory)", () => {
