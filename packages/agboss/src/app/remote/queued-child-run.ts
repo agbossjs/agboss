@@ -227,7 +227,7 @@ export async function runQueuedChild(
     const finished = last === undefined ? undefined : { ...claimed, last };
     return { end: { status: ExecutionRecordStatus.Answered }, finished };
   } catch (error) {
-    if (await heldChildTree(parts, error, signal, claimed)) return undefined;
+    if (await heldChildTree(parts, lease, error, signal, claimed)) return undefined;
     return failedPassOf(error, signal, { claimed, context });
   }
 }
