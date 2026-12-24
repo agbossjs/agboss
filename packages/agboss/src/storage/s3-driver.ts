@@ -35,7 +35,8 @@ export interface S3DriverOptions {
   /**
    * How long one request may go with nothing sent and nothing received before it is stopped, with
    * `StoreError.CallTimeout`; default one minute. It bounds a stall, not the transfer: a large file on a slow link goes
-   * on for as long as it moves.
+   * on for as long as it moves. What moves is what the connection takes: raise it behind a proxy that takes a whole file
+   * before it passes it on.
    */
   readonly commandTimeout?: Milliseconds;
 }

@@ -17,6 +17,7 @@ import {
 } from "./s3-file-layout.js";
 import type { Purge, S3OwnerPurge } from "./s3-owner-purge.js";
 import type { S3FileRecords } from "./s3-records.js";
+import { RefusedReads } from "./s3-refused-reads.js";
 
 /** How old a probe is that no erasure is still about to delete. */
 const PROBE_LEFT_AFTER: Milliseconds = days(1);
@@ -41,7 +42,7 @@ export class S3FileErasure {
   async probe(): Promise<void> {
     const { client, prefix } = this.records;
     const now = this.clock.now();
-    const key = `${prefix}${deleteProbeKeyOf(now, randomUUID())}`;
+    const key = `${prefix}${this.#ownKey()}`;
     await client.putIfAbsent(key, new Uint8Array(), {});
     await client.delete(key);
     // the ones of erasures that died over theirs; the keys sort by the time
@@ -51,6 +52,11 @@ export class S3FileErasure {
       if (writtenAt === undefined || writtenAt >= until) break;
       await client.delete(`${prefix}${left}`);
     }
+  }
+
+  /** The key of an object of this erasure's own. */
+  #ownKey(): string {
+    return deleteProbeKeyOf(this.clock.now(), randomUUID());
   }
 
   /** The keys below a folder, without the driver's prefix. */
@@ -63,17 +69,21 @@ export class S3FileErasure {
    * Every file of some owners of a tenant removed: what each one's index names, then the files no entry names (a save
    * that died before it wrote one, one that ended as the entry went). Those are looked for in one listing of the
    * tenant's files for all the owners together, and read are only the ones whose id tells no owner, or one of these.
-   * One that cannot be read may be the erased's: the rest is erased, then it fails with all of them named.
+   * One that cannot be read, or that the bucket refuses to read alone, may be the erased's: the rest is erased, then it
+   * fails with all of them named.
    */
   async erasedOwners(tenantId: string, owners: readonly string[]): Promise<number> {
     const purges = new Map<string, Purge>();
-    const unreadable = new UnreadableRecords();
+    const refused = new RefusedReads(this.records, () => this.#ownKey());
+    const unreadable = new UnreadableRecords(refused.recordOf);
     for (const ownerId of owners) {
-      const purge = await this.purge.purgeReadable({ tenantId, ownerId });
+      const own = new UnreadableRecords(refused.recordOf);
+      const purge = await this.purge.purgeReadable({ tenantId, ownerId }, undefined, own);
       purges.set(ownerId, purge);
       unreadable.addAll(purge.unreadable);
     }
     if (purges.size > 0) await this.#removeUnindexed(tenantId, purges, unreadable);
+    await refused.end();
     unreadable.check();
     return [...purges.values()].reduce((sum, purge) => sum + purge.files.size, 0);
   }
@@ -89,7 +99,7 @@ export class S3FileErasure {
       if (object === folder) continue;
       const named = ownersNamedBy(object.slice(folder.length));
       if (named?.some((ownerId) => purges.has(ownerId)) === false) continue;
-      await unreadable.past(() => this.#removeUnnamed(object, purges));
+      await unreadable.past(() => this.#removeUnnamed(object, purges), object);
     }
   }
 

@@ -178,12 +178,15 @@ const purgeDuel = (shape: Shape): ((store: S3FileRepository) => Promise<unknown>
   (store) => store.deleteByOwner(RUN),
 ];
 
-/** A late file with a ttl against one sweep, or two, that take its owner's last file, and with it the completion. */
+/**
+ * A late file with a ttl, or the owner's last file saved again (a retry), against one sweep, or two, that take that
+ * file, and with it the completion.
+ */
 const sweepDuel = (
   shape: Shape,
-  sweeps: number,
+  { sweeps, saved }: { readonly sweeps: number; readonly saved: 0 | 2 },
 ): ((store: S3FileRepository) => Promise<unknown>)[] => [
-  (store) => store.save(fileAt(shape, 2, 1)),
+  (store) => store.save(fileAt(shape, saved, 1)),
   ...Array.from(
     { length: sweeps },
     () => (store: S3FileRepository) => store.deleteExpired(forever(at(20))),
@@ -289,7 +292,11 @@ class Run {
 
   #works(): ((store: S3FileRepository) => Promise<unknown>)[] {
     if (this.#kind === Kind.PurgeDuel) return purgeDuel(this.shape);
-    if (this.#kind === Kind.SweepDuel) return sweepDuel(this.shape, 1 + this.#schedule.below(2));
+    if (this.#kind === Kind.SweepDuel)
+      return sweepDuel(this.shape, {
+        sweeps: 1 + this.#schedule.below(2),
+        saved: this.#rng() < 0.5 ? 0 : 2,
+      });
     return worksOf(this.shape, this.#rng);
   }
 

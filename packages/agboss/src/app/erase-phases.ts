@@ -3,20 +3,19 @@ import {
   type ErasureJob,
   type ErasureScope,
   type ScopedTree,
-  type StoreErasure,
 } from "../infrastructure/execution-erasure.js";
 import { UnreadableRecords } from "../infrastructure/unreadable-records.js";
 import type { Milliseconds } from "../units/index.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { reportOf, type Progress } from "./erase-report.js";
 import { erasedRag, notReachedRags, reachedRags } from "./erase-rags.js";
-import { isRecord } from "./erase-json.js";
-import { ErasureError, keysOf, treesOf } from "./erase-scope.js";
+import { keysOf, treesOf } from "./erase-scope.js";
 import type { EraseOptions } from "./erase-types.js";
 import {
   DEFAULT_DRAIN,
   POLL,
   TERMINAL,
+  answeredBy,
   erasablesOf,
   save,
   sourcesOf,
@@ -83,14 +82,6 @@ async function drained(
   return { cancelled: count, left };
 }
 
-/** What a store says it erased. One that says nothing (an adapter that forgot its `return`) may have erased nothing. */
-function answeredBy(name: string, answer: StoreErasure | undefined): StoreErasure {
-  if (isRecord(answer)) return answer;
-  throw new ErasureError(
-    `the ${name} store did not say what it erased: its eraseData must return a StoreErasure`,
-  );
-}
-
 /**
  * Phase 2: `erased_at` on every tree, then each store's data map, saved after each store. A store that holds a record it
  * cannot read is not saved as done, and the others are erased all the same (#1400): no retry reads that record, so to
@@ -118,7 +109,7 @@ export async function erasing(
       store.eraseData({ scope, keys: () => keysOf(sourcesOf(surface), scope) }),
     );
     if (done === undefined) continue;
-    const report = reportOf(answeredBy(name, done.value));
+    const report = reportOf(answeredBy(name, "eraseData", done.value));
     progress = { ...progress, stores: { ...progress.stores, [name]: report } };
     await save(surface, job, ErasureStatus.Erasing, progress);
   }

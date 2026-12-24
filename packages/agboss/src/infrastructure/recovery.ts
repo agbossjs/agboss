@@ -72,8 +72,12 @@ export interface RecoverySources extends RetentionSources {
   readonly capacity?: StepCapacity | undefined;
   /** The application's observers: told of each look that removed or failed to remove rows (`onTtlSweep`). */
   readonly observer?: Pick<ExecutionObserverManager, "onTtlSweep"> | undefined;
-  /** The erasures nobody runs (#1471): each look takes and finishes the unfinished ones, as the number it took. */
-  readonly erasures?: { readonly resume: ErasureResume } | undefined;
+  /**
+   * The erasures nobody runs (#1471): each look takes and finishes the unfinished ones. It waits for them for
+   * `lookTimeout` at most (#1400): what takes longer goes on beside the looks, so no crashed run waits for it.
+   */
+  readonly erasures?:
+    { readonly resume: ErasureResume; readonly lookTimeout: Milliseconds } | undefined;
 }
 
 /** One instance's sweep: its look-ups, the recoveries it started, the problems it logged. */
@@ -83,6 +87,8 @@ class Sweeper implements RecoverySweep {
   readonly #logged = new Set<string>();
   readonly #loop: Promise<void>;
   #lastSweptAt: Date;
+  /** The unfinished erasures being finished; one look at them at a time. */
+  #erasing: Promise<void> | undefined;
   readonly #orphans: OrphanLook | undefined;
   /** Where a look cut short by the free step slots stopped: the next one goes on after it. */
   #resumeAfter: string | undefined;
@@ -111,6 +117,7 @@ class Sweeper implements RecoverySweep {
   async stop(): Promise<void> {
     this.#stopped.abort();
     await this.#loop;
+    await this.#erasing;
     await Promise.allSettled([...this.#inFlight.values()]);
   }
 
@@ -144,12 +151,32 @@ class Sweeper implements RecoverySweep {
     }
   }
 
-  /** The unfinished erasures taken and finished (#1471); a failure is logged and asked again at the next look. */
+  /**
+   * A look at the unfinished erasures (#1471), waited for up to its time limit; past it the erasures go on, and no
+   * other look at them starts until they end.
+   */
   async #resumeErasures(): Promise<void> {
-    if (this.sources.erasures === undefined || this.#stopped.signal.aborted) return;
+    const { erasures, clock } = this.sources;
+    if (erasures === undefined || this.#erasing !== undefined || this.isStopped()) return;
+    const hasEnded = new AbortController();
+    this.#erasing = this.#finishErasures(erasures.resume).finally(() => {
+      this.#erasing = undefined;
+      hasEnded.abort();
+    });
+    await clock.sleep(
+      erasures.lookTimeout,
+      AbortSignal.any([hasEnded.signal, this.#stopped.signal]),
+    );
+  }
+
+  /** The unfinished erasures taken and finished; a failure is logged and asked again at the next look. */
+  async #finishErasures(resume: ErasureResume): Promise<void> {
     try {
-      await this.sources.erasures.resume((text) => {
-        this.#log({ code: "recovery.failed", text, isBroken: true });
+      await resume({
+        onFailure: (text) => {
+          this.#log({ code: "recovery.failed", text, isBroken: true });
+        },
+        isStopped: () => this.isStopped(),
       });
     } catch (error) {
       this.#log({

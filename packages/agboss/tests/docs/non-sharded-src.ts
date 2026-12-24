@@ -1067,6 +1067,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/s3/s3-file.repository.ts",
       "src/infrastructure/s3/s3-owner-purge.ts",
       "src/infrastructure/s3/s3-records.ts",
+      "src/infrastructure/s3/s3-refused-reads.ts",
     ],
   ),
   ...reviewed(

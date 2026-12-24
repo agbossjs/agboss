@@ -1,8 +1,15 @@
 import { StoreError } from "../core/error-families/store-errors.js";
 
+/** How many records one failure names: a bucket may refuse every file of a tenant, and the text goes to the log. */
+const MOST_NAMED = 100;
+
 /** The distinct texts of a fact the errors carry, as one text. */
-const joined = (texts: readonly (string | undefined)[]): string =>
-  [...new Set(texts.filter((text) => text !== undefined && text !== ""))].join(", ");
+function joined(texts: readonly (string | undefined)[]): string {
+  const distinct = [...new Set(texts.filter((text) => text !== undefined && text !== ""))];
+  const rest = distinct.length - MOST_NAMED;
+  const named = distinct.slice(0, MOST_NAMED).join(", ");
+  return rest > 0 ? `${named} and ${String(rest)} more` : named;
+}
 
 /**
  * The records an erasure could not read (#1400). One such record is somebody's to look at, and no retry reads it: the
@@ -12,20 +19,32 @@ const joined = (texts: readonly (string | undefined)[]): string =>
 export class UnreadableRecords {
   readonly #found = new Map<string, StoreError.UnreadableRecord>();
 
+  constructor(
+    /** The record that a failure to read `key` stands for, when it is of that record alone; none given: no failure is. */
+    private readonly recordOf?: (
+      failure: unknown,
+      key: string,
+    ) => Promise<StoreError.UnreadableRecord | undefined>,
+  ) {}
+
   get isEmpty(): boolean {
     return this.#found.size === 0;
   }
 
   /**
    * What `work` gives, as `value`, so that an empty answer is never taken for a record passed over; `undefined` when it
-   * met a record that cannot be read, kept here. Any other failure is thrown.
+   * met a record that cannot be read, kept here. Any other failure is thrown, unless it is of the record `key` alone.
    */
-  async past<T>(work: () => Promise<T>): Promise<{ readonly value: T } | undefined> {
+  async past<T>(work: () => Promise<T>, key?: string): Promise<{ readonly value: T } | undefined> {
     try {
       return { value: await work() };
     } catch (error) {
-      if (!(error instanceof StoreError.UnreadableRecord)) throw error;
-      this.#found.set(error.message, error);
+      const record =
+        error instanceof StoreError.UnreadableRecord || key === undefined
+          ? error
+          : await this.recordOf?.(error, key);
+      if (!(record instanceof StoreError.UnreadableRecord)) throw error;
+      this.#found.set(record.message, record);
       return undefined;
     }
   }

@@ -5,7 +5,9 @@ import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
 import { unwrappedSaverOf } from "../app/compressing-checkpointer.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ErasureResume } from "../infrastructure/execution-erasure.js";
+import type { SweepState } from "../app/erase-data.js";
 import type { EraseCommands } from "../app/erase-types.js";
+import type { Milliseconds } from "../units/index.js";
 import { executionControlOf } from "../app/execution-control.js";
 import type { EraseSurface } from "../app/erase-surface.js";
 import type { RagTarget } from "../app/erase-rags.js";
@@ -123,11 +125,12 @@ export const eraseCallsOf = (
 export const erasureResumeOf = (
   surface: InstanceSurface,
   app: () => AnyTenantApp,
+  maxRetryPause: Milliseconds,
 ): ErasureResume => {
   // the jobs this instance could not finish, and when: asked again after a while, never in front of the others
-  const failed = new Map<string, number>();
-  return async (onFailure) => {
+  const failed: SweepState["failed"] = new Map();
+  return async (look) => {
     const { resumedErasures } = await lazyLoad(import("../app/erase-data.js"));
-    return resumedErasures(eraseSurfaceOf(surface, app), { failed, onFailure });
+    return resumedErasures(eraseSurfaceOf(surface, app), { ...look, failed, maxRetryPause });
   };
 };

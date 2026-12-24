@@ -4,7 +4,7 @@
  * cancel of a request, the scrub of the write-ahead log and the recovery sweep that finishes what nobody runs.
  */
 import { describe, expect, it, vi } from "vitest";
-import { eraseDataIn, optionsOfJob, resumedErasures } from "../../src/app/erase-data.js";
+import { eraseDataIn, optionsOfJob } from "../../src/app/erase-data.js";
 import { cancelErasureIn, erasureStatusIn } from "../../src/app/erase-jobs.js";
 import {
   EMPTY,
@@ -42,7 +42,7 @@ import { RagSource } from "../../src/rag/rag-source.js";
 import { RagScope, type RagDeleteOptions } from "../../src/rag/types.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { storeClockOf } from "../helpers/store-clock.js";
-import { BACKENDS, type ActorBackend } from "./erase-actor.fixture.js";
+import { BACKENDS, swept, type ActorBackend } from "./erase-actor.fixture.js";
 
 const KEPT_WHY = "opaque ids, fence state, amounts or marks: no personal data";
 const owner = (ownerId: string): ErasureScope => ({
@@ -237,8 +237,8 @@ class Control implements ExecutionControl {
   readonly cancelled: ExecutionCancelRequest[] = [];
   readonly states = new Map<string, DurableExecutionState>();
   /** When set, a root is over once this many reads of its state were made. */
-  readonly overAfter = new Map<string, number>();
-  reads = new Map<string, number>();
+  readonly overAfter = new Map();
+  reads = new Map();
   cancelExecution(request: ExecutionCancelRequest) {
     this.cancelled.push(request);
     return Promise.resolve(ExecutionCancelOutcome.Requested);
@@ -571,7 +571,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       });
       const healed = new Counting(2);
       await backend.clock.advance(minutes(2));
-      const taken = await resumedErasures(backend.surface({ stores: { first, second: healed } }), {
+      const taken = await swept(backend.surface({ stores: { first, second: healed } }), {
         failed: new Map(),
         onFailure: () => undefined,
       });
@@ -614,7 +614,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await backend.clock.advance(minutes(2));
       const told: string[] = [];
       const sweep = () =>
-        resumedErasures(surface, { failed: new Map(), onFailure: (text) => told.push(text) });
+        swept(surface, { failed: new Map(), onFailure: (text) => told.push(text) });
       expect(await sweep()).toBe(0);
       expect(told.join("")).toContain("key files/a, key files/b");
       expect([files, rows, more, last].map(({ calls }) => calls)).toStrictEqual([2, 1, 2, 1]);
@@ -625,9 +625,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         stores: { ...stores, files: new Counting(1), more: new Counting(3) },
         rags,
       });
-      expect(await resumedErasures(healed, { failed: new Map(), onFailure: () => undefined })).toBe(
-        1,
-      );
+      expect(await swept(healed, { failed: new Map(), onFailure: () => undefined })).toBe(1);
       const done = await erasureStatusIn(backend.surface(), job?.jobId ?? "");
       expect(done?.status).toBe(EraseStatus.Completed);
       expect(kb.deleted).toHaveLength(1);
@@ -653,7 +651,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         await backend.clock.advance(minutes(2));
         const told: string[] = [];
         const state = { failed: new Map(), onFailure: (text: string) => told.push(text) };
-        expect(await resumedErasures(surface, state)).toBe(0);
+        expect(await swept(surface, state)).toBe(0);
         expect(told.join("")).toContain("the silent store");
         expect(silent.eraseData).toHaveBeenCalledTimes(2);
         expect(before.calls).toBe(1);
@@ -995,19 +993,19 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await backend.leases.openErasure({ jobId: "job-x", selector: tenantScope, options: "{}" });
       const told: string[] = [];
       const state = {
-        failed: new Map<string, number>(),
+        failed: new Map(),
         onFailure: (text: string) => told.push(text),
       };
-      expect(await resumedErasures(surface, state)).toBe(0);
+      expect(await swept(surface, state)).toBe(0);
       expect(told).toStrictEqual(["recovery could not finish erasure job-x: Error: store down"]);
       expect(broken.calls).toBe(1);
-      expect(await resumedErasures(surface, state)).toBe(0);
+      expect(await swept(surface, state)).toBe(0);
       expect(broken.calls).toBe(1);
       await backend.clock.advance("299999ms");
-      await resumedErasures(surface, state);
+      await swept(surface, state);
       expect(broken.calls).toBe(1);
       await backend.clock.advance("1ms");
-      await resumedErasures(surface, state);
+      await swept(surface, state);
       expect(broken.calls).toBe(2);
       expect(told).toHaveLength(2);
     });
@@ -1022,7 +1020,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           options: "{}",
         });
       const told: string[] = [];
-      const taken = await resumedErasures(backend.surface({ stores: { broken } }), {
+      const taken = await swept(backend.surface({ stores: { broken } }), {
         failed: new Map(),
         onFailure: (text) => told.push(text),
       });
@@ -1040,7 +1038,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           selector: { kind: ErasureKind.Tenant, tenantId: `tenant-${String(i)}` },
           options: "{}",
         });
-      const taken = await resumedErasures(backend.surface({ stores: { store } }), {
+      const taken = await swept(backend.surface({ stores: { store } }), {
         failed: new Map(),
         onFailure: () => undefined,
       });
@@ -1060,7 +1058,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         options: '{"abandonUndo":true,"undoDrainTimeout":60000}',
       });
       const store = new Counting(1);
-      const taken = await resumedErasures(backend.surface({ control, clock, stores: { store } }), {
+      const taken = await swept(backend.surface({ control, clock, stores: { store } }), {
         failed: new Map(),
         onFailure: () => undefined,
       });
@@ -1082,8 +1080,8 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         options: "{}",
       });
       const surface = backend.surface({ control, clock, stores: {} });
-      const state = { failed: new Map<string, number>(), onFailure: () => undefined };
-      expect(await resumedErasures(surface, state)).toBe(1);
+      const state = { failed: new Map(), onFailure: () => undefined };
+      expect(await swept(surface, state)).toBe(1);
       expect(sleeps).toStrictEqual([]);
       expect((await erasureStatusIn(backend.surface(), "job-wait"))?.status).toBe(
         EraseStatus.BlockedByUndo,
@@ -1215,7 +1213,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
           options: "{}",
         });
       }
-      const taken = await resumedErasures(backend.surface({ control, stores: {} }), {
+      const taken = await swept(backend.surface({ control, stores: {} }), {
         failed: new Map(),
         onFailure: () => undefined,
       });
@@ -1234,7 +1232,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         });
       const told: string[] = [];
       expect(
-        await resumedErasures(backend.surface({ stores: { broken } }), {
+        await swept(backend.surface({ stores: { broken } }), {
           failed: new Map(),
           onFailure: (text) => told.push(text),
         }),
@@ -1272,9 +1270,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       );
       await backend.clock.advance(minutes(2));
       const before = control.cancelled.length;
-      expect(
-        await resumedErasures(surface, { failed: new Map(), onFailure: () => undefined }),
-      ).toBe(1);
+      expect(await swept(surface, { failed: new Map(), onFailure: () => undefined })).toBe(1);
       expect(control.cancelled).toHaveLength(before);
       expect(docs.deleted).toHaveLength(1);
     });

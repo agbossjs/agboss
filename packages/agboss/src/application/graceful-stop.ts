@@ -213,7 +213,10 @@ export function stopOf(
   const { clock } = parts.infrastructure;
   const interruption = new AbortController();
   /** The unfinished erasures the sweep takes (#1471): bound once the application exists (the sweep starts first). */
-  const erasures: { resume: ErasureResume } = { resume: () => Promise.resolve(0) };
+  const erasures: { resume: ErasureResume; readonly lookTimeout: Milliseconds } = {
+    resume: () => Promise.resolve(0),
+    lookTimeout: assembled.erasureLookTimeout,
+  };
   const role = parts.role ?? ExecutionRole.All;
   // #1614: only `All` and `Worker` sweep, claim and tick
   const idle = continuesNothing(parts) || !runsBackground(role) ? idleLooks(clock) : undefined;

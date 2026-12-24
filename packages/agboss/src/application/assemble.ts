@@ -95,6 +95,10 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */
   readonly compensationTimeout: Milliseconds;
+  /** How long a look of the recovery sweep waits for the erasures it finishes (`executionLimits.erasureLookTimeout`, #1400). */
+  readonly erasureLookTimeout: Milliseconds;
+  /** The longest pause before an erasure that met an unreadable record is tried again (`executionLimits.maxErasureRetryPause`, #1400). */
+  readonly maxErasureRetryPause: Milliseconds;
   /** Whether a call's request is stored only masked (#505): what `Idempotency.sendOnce` reads. */
   readonly outboundMasking: OutboundMasking;
   /** The profiles `createApp({ profile })` named, as given: a fork is started with the same (#1286b). */

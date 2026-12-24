@@ -63,6 +63,19 @@ export interface ApplicationExecutionLimits {
    * bound. Default `seconds(15)`; at most 24 hours (`[limits.timeout-invalid]`, #1141).
    */
   readonly compensationTimeout?: Milliseconds;
+  /**
+   * How long one look of the recovery sweep waits for the erasures it finishes (#1400: `app.eraseData` requests whose
+   * instance died or that failed) before it goes on to the runs of instances that died; an erasure that takes longer
+   * goes on beside the looks. Default `seconds(10)`; at most 24 hours (`[limits.timeout-invalid]`).
+   */
+  readonly erasureLookTimeout?: Milliseconds;
+  /**
+   * The longest an instance leaves alone an erasure that met a record it cannot read (`StoreError.UnreadableRecord`,
+   * #1400) before it tries again by itself: 5 minutes after the first failure, twice as long after each next one, up to
+   * this. A request asked again by hand (`app.eraseData`) runs at once. Default `hours(6)`; at most 24 hours
+   * (`[limits.timeout-invalid]`).
+   */
+  readonly maxErasureRetryPause?: Milliseconds;
 }
 
 /**

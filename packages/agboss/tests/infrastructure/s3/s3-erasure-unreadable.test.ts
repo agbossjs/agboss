@@ -79,6 +79,20 @@ describe("#1400: an erasure past an object that cannot be read", () => {
     for (const id of bad) expect(String(failure).split(`key ${keyOf(id)}`)).toHaveLength(2);
   });
 
+  it.each([
+    [100, ""],
+    [103, " and 3 more"],
+  ])("of %d it names a hundred, and says how many more there are", async (count, rest) => {
+    const bucket = new PlainBucket();
+    for (let n = 0; n < count; n += 1) put(bucket, keyOf(`note-${String(n)}`), "hello");
+
+    const failure = await failureOf(storeOn(bucket.fetcher).eraseData(OWNER));
+
+    expect(String(failure).split("key files/")).toHaveLength(101);
+    expect(String(failure).includes(" more")).toBe(rest !== "");
+    expect(String(failure)).toContain(rest);
+  });
+
   it("an indexed file that cannot be read keeps its entry and its owner's completion; the other roots' files go", async () => {
     const bucket = new PlainBucket();
     const store = storeOn(bucket.fetcher);
@@ -135,17 +149,6 @@ describe("#1400: an erasure past an object that cannot be read", () => {
     await store.save(passport("run-1.0"));
 
     await expect(store.eraseData(OWNER)).resolves.toMatchObject({ erased: { files: 1 } });
-  });
-
-  it("a request the bucket refuses still ends the erasure there: it is no record", async () => {
-    const bucket = new PlainBucket();
-    await storeOn(bucket.fetcher).save(passport("run-1.0"));
-    const refusing: typeof fetch = (input, init) =>
-      init?.method === "GET" && urlOf(input).pathname.includes("/files/agboss-a2a-files/files/")
-        ? Promise.resolve(new Response("", { status: 403 }))
-        : bucket.fetcher(input, init);
-
-    await expect(storeOn(refusing).eraseData(OWNER)).rejects.toMatchObject({ status: 403 });
   });
 });
 

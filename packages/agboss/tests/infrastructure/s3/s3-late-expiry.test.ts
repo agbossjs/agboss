@@ -162,4 +162,33 @@ describe("#1400: a late file with a ttl of its own", () => {
     await storeOn(bucket.fetcher).deleteExpired(LATER);
     expect(bucket.keys()).toEqual([]);
   });
+
+  it("saved again after any request of the sweep that removes its first copy, the next sweeps take it", async () => {
+    const kept: number[] = [];
+    let requests = Infinity;
+    for (let after = 1; after <= requests; after += 1) {
+      const bucket = await expired();
+      let asked = 0;
+      const sweeping: typeof fetch = async (input, init) => {
+        const answer = await bucket.fetcher(input, init);
+        asked += 1;
+        // a retry of the save, whole; refused as a file that went under it, it kept nothing
+        if (asked === after)
+          await storeOn(bucket.fetcher)
+            .save(old)
+            .catch(() => undefined);
+        return answer;
+      };
+      await storeOn(sweeping).deleteExpired(LATER);
+      requests = asked;
+
+      for (let n = 0; n < 2; n += 1) await storeOn(bucket.fetcher).deleteExpired(LATER);
+
+      // with no completion left there is nothing to age it from: the orphan sweep's
+      if (bucket.holding("OLD") > 0 && bucket.keys().some((key) => key.includes("/completion/")))
+        kept.push(after);
+    }
+    expect(requests).toBeGreaterThan(5);
+    expect(kept).toEqual([]);
+  });
 });
