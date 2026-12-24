@@ -1998,11 +1998,21 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `(tenant, key)` answers the first root's ids with `deduplicated: true` and **its status as it is now** (`cancelled` after a cancel, `running`,
   `answered` …) — it never queues a second root, reopens a cancelled one or leaves its uploaded files behind. Another input is
   `IdempotencyError.KeyConflict`; so is a key reused by another owner or on another named thread. It needs `idempotencySecret` (#825).
+- **When `app.enqueue` rejects.** With an `idempotencyKey` a rejection does not mean that nothing was queued: a failure after the root
+  was saved leaves a root that runs. Retry under the same key until the call is answered — it answers that root, never a second one —
+  or cancel it by the `threadId` you named. `ExecutionError.ThreadOwnerMismatch` is final: that root never runs, and its key is free for
+  a retry on another thread. Without a key a rejection means that nothing runs, except for `StoreError.OutcomeUnknown` and
+  `StoreError.CallTimeout`: the root is marked cancelled, but one whose save landed late and that a worker started before the mark was
+  written runs beside your retry. Use a key where a second run costs.
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
   `Pending → Resolved`) and wakes the workers; a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).
+- **Whose queued roots a cancel reaches.** The caller's own: of its owner (or, with none, those of no owner) and of the thread's workflow.
+  Two owners may queue under one thread id before the thread is there; neither reaches the other's root. An operator's `anyOwner`
+  reaches every owner's of the workflow. While there is no thread, a caller with no root under the id gets
+  `ExecutionError.UnknownThread`, whether or not somebody else has one.
 - **Builds.** A worker claims a root only when its own build may start it (the gate of [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)).
 - **A2A.** On an `Ingress` instance `a2aHttpListener` queues each `A2AReply.Task` skill's task under the task's id and a follow-up through
   `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).
@@ -2045,7 +2055,8 @@ class Orders {}
   `N + 1` rounds and two claims: `N` the tenants whose rows were already older when it began to wait, a round as many claims as tenants wait
   (by weight: the sum of their weights divided by its own). Tenants that come later are not in `N`. From 128 waiting tenants on the SQLite
   queues do not count them at each claim: after very many left together one can wait longer than that, once, by one claim for each 64 of them, 157
-  after 10 000 ([ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)).
+  after 10 000 ([ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)). The bound does not hold for `IsolatedWorker` children: their
+  processes are started in the tenants' turns, but each claims its child when it comes up.
 - **Roots and children have turns of their own.** What a tenant's children were served changes nothing about its roots' turn, so a tenant with
   both waiting has a share of each; `maxConcurrentPerTenant` bounds the two together.
 - **One atomic step.** The store orders, filters and charges in the same atomic claim as the build's gate ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)):

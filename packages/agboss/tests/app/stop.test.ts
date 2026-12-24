@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect } from "vitest";
 import { ExecutionLeaseRepository, ExecutionRecordRepository } from "../../src/index.js";
 import { ExecutionStatus } from "../../src/app/types.js";
+import { ValidationError } from "../../src/core/error-families/effect-errors.js";
 import { InterruptMode, StopRequestState } from "../../src/app/interrupt-types.js";
 import { DEFAULT_TENANT_ID } from "../../src/flow/context/tenant-context.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
@@ -131,6 +132,36 @@ describe("#1341b: app.stop", () => {
 
     expect(output).toMatchObject({ status: ExecutionStatus.Stopped, reason: "wind down" });
     expect(stopSeen.payments).toEqual([]);
+  });
+
+  test("#1626 F1: a mode that is no InterruptMode is refused, whatever it resembles: the step in flight goes on and nothing is marked", async ({
+    app,
+    mockModel,
+  }) => {
+    mockModel(GateAgent).thenReturn(
+      callTool(Gate, { text: "a" }),
+      replyWith(NoteDto, { text: "x" }),
+    );
+    const started = begun();
+    const run = execute(app, GateStart, { text: "go" });
+    const threadId = await started;
+
+    for (const mode of ["after_step", "graceful", "Immediate", "", null] as never[]) {
+      await expect(app.stop(threadId, { mode })).rejects.toMatchObject({
+        code: "validation.dto-invalid",
+        issues: [{ path: "mode", reason: "mode is after-step or immediate" }],
+      });
+      await expect(app.pause(threadId, { mode })).rejects.toBeInstanceOf(
+        ValidationError.DtoInvalid,
+      );
+    }
+    stopSeen.open?.();
+
+    expect((await run).status).toBe(ExecutionStatus.Finished);
+    expect(stopSeen.cleanups).toEqual([]);
+    expect(stopSeen.payments).toHaveLength(1);
+    const history = await app.getStatusHistory(threadId);
+    expect(history.map((row) => row.toStatus)).toEqual(["running", "finished"]);
   });
 
   test("a stop of a thread that is not running is NotRunning, and a second stop of a stopped one changes nothing", async ({

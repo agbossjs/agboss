@@ -1,6 +1,7 @@
 import { Injectable } from "../components/decorators.js";
 import { isInMemoryTakeRefused } from "./in-memory-erasure-reach.js";
 import type { Milliseconds } from "../units/index.js";
+import { checkedInterruptMode } from "../app/interrupt-mode.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
@@ -180,7 +181,7 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
   ): Promise<void> {
     const now = this.clock.now().getTime();
     return markedInMemoryStop(this.database, tree, {
-      mode,
+      mode: checkedInterruptMode("requestStop", mode),
       now,
       ...(transition ? { transition } : {}),
     });
@@ -207,6 +208,7 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     transition?: NewStatusTransition,
   ): Promise<void> {
     const now = this.clock.now().getTime();
+    checkedInterruptMode("requestPause", request.mode);
     return pausedInMemory(this.database, tree, {
       request,
       now,

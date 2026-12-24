@@ -205,6 +205,8 @@ export interface InstanceStop {
   readonly sweep: RecoverySweep;
   readonly timers: PauseTimers;
   readonly erasures: { resume: ErasureResume };
+  /** Why the instance's workers did not start (#1609): its probes report it, `undefined` while they did. */
+  readonly workerFailure: () => string | undefined;
 }
 
 /** The instance's recovery sweep, started now (`onStart` is done, #265 S30), and its graceful stop. */
@@ -252,5 +254,5 @@ export function stopOf(
     steps: parts.stepsAtStop,
     logs: parts.logs,
   });
-  return { stop, sweep, timers, erasures };
+  return { stop, sweep, timers, erasures, workerFailure: () => workers.startFailure?.() };
 }

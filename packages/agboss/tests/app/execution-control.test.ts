@@ -345,6 +345,60 @@ describe("#807 AC2: a cancel of one execution tree", () => {
   });
 });
 
+describe("#1471: a tree asked for with no thread", () => {
+  const bare = { tenantId: "default", rootExecutionId: TASK, threadId: undefined };
+
+  test("a claimed id nothing started under: not started, and its cancel waits for a start", async ({
+    apps,
+  }) => {
+    const [first] = await pair(apps);
+    await controlOf(first).claimExecutionId({ executionId: TASK, tenantId: "default" });
+
+    expect(await controlOf(first).executionStateOf(bare)).toEqual({
+      status: DurableExecutionStatus.NotStarted,
+    });
+    expect(await controlOf(first).cancelExecution({ ...bare, ownerId: "ann" })).toBe(
+      ExecutionCancelOutcome.AwaitingStart,
+    );
+    expect(await requestOf(first)).toMatchObject({ ownerId: "ann" });
+  });
+
+  test("a run that has a record is found by it: read as running, and aborted here", async ({
+    apps,
+    mockModel,
+  }) => {
+    mockModel(Clerk).thenReturn(...stepAndHold);
+    const [first] = await pair(apps);
+    const run = await holding(first);
+
+    expect(await controlOf(first).executionStateOf(bare)).toEqual({
+      status: DurableExecutionStatus.Running,
+    });
+    expect(await controlOf(first).cancelExecution(bare)).toBe(ExecutionCancelOutcome.Aborted);
+    expect((await run.call).status).toBe(ExecutionStatus.Cancelled);
+  });
+
+  test("a run whose record is out of reach began when it has a checkpoint: running, its cancel requested", async ({
+    apps,
+    mockModel,
+  }) => {
+    mockModel(Clerk).thenReturn(...stepAndHold);
+    const [first] = await pair(apps);
+    const run = await holding(first);
+    const lost = vi
+      .spyOn(StampedExecutionRecordRepository.prototype, "findByTenantIdAndRunId")
+      .mockResolvedValue(undefined);
+
+    expect(await controlOf(first).executionStateOf(bare)).toEqual({
+      status: DurableExecutionStatus.Running,
+    });
+    expect(await controlOf(first).cancelExecution(bare)).toBe(ExecutionCancelOutcome.Requested);
+    lost.mockRestore();
+    await controlOf(first).cancelExecution(tree());
+    await run.call;
+  });
+});
+
 describe("#807 AC2: what a cancel saves", () => {
   test("the request in the tree: when, and who asked — or nobody", async ({ apps, clock }) => {
     const [first, second] = await pair(apps);

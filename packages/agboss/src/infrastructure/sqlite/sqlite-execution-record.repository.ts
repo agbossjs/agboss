@@ -72,6 +72,10 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
+          // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
+          refuseErased: (tree, writer) => {
+            refusedIfGone(connection.database, tree, writer);
+          },
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
@@ -98,8 +102,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     return this.#records.threadOwner(...args);
   }
 
-  append(turn: NewTurn, context?: StatusContext): Promise<Turn> {
-    return this.#records.append(turn, context);
+  append(...call: Parameters<ExecutionRecordRepository["append"]>): Promise<Turn> {
+    return this.#records.append(...call);
   }
   appendIfRunAbsent(
     turn: NewTurn,

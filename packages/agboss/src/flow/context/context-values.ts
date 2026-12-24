@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { KEY_TEXT_RULE_TEXT, KeyTextRule, keyTextRuleOf } from "../../core/errors.js";
+import { KEY_TEXT_RULE_TEXT, keyTextRuleOf } from "../../core/errors.js";
 import { pathOf, dtoClassError, invalidDto } from "../../dto/errors.js";
 import { fieldsOf } from "../../dto/metadata.js";
 import { fieldsSchemaOf } from "../../dto/schema.js";
@@ -140,7 +140,7 @@ export function checkedTenantId(tenantId: string): void {
  */
 export function checkedCallerId(options: string, field: string, id: unknown): void {
   if (id === undefined) return;
-  const rule = typeof id === "string" ? keyTextRuleOf(id) : KeyTextRule.Length;
+  const rule = keyTextRuleOf(id);
   if (rule === undefined) return;
   const reason = `an id of who calls is a key's text (${rule}): ${KEY_TEXT_RULE_TEXT[rule]}`;
   throw invalidDto({ dto: options, issues: [{ path: field, reason }] });

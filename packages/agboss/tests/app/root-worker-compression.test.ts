@@ -10,7 +10,7 @@ import { RootExecutionQueueRepository } from "../../src/infrastructure/root-exec
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { Compression } from "../../src/storage/zlib-codecs.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
-import { kilobytes, seconds } from "../../src/units/index.js";
+import { kilobytes } from "../../src/units/index.js";
 import {
   COMPRESSED_ROOT_IDEMPOTENCY_VARIABLE,
   COMPRESSED_ROOT_PII_VARIABLE,
@@ -57,7 +57,7 @@ for (const on of ["memory", "sqlite"] as const) {
     describe(`#1689: a compressed root-queue payload: ${on} stores, ${isSealed ? "sealed" : "plain"}`, () => {
       appOf()(
         "the row holds a smaller payload than the JSON, and the worker runs the exact input that was queued",
-        async ({ apps, clock, mockModel }) => {
+        async ({ apps, mockModel }) => {
           mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
           const [ingress, worker] = apps;
           if (ingress === undefined || worker === undefined) throw new Error("two instances");
@@ -75,9 +75,9 @@ for (const on of ["memory", "sqlite"] as const) {
           else expect(stored.startsWith("{")).toBe(false);
           expect(stored).not.toContain("Привет");
 
+          // the row is queued before the worker starts, so its first look claims it: no time has to pass. A jump longer than the
+          // lease (30 s) while the root runs would freeze its holder, and the root would wait `running` for a sweep that never comes
           await worker.ready();
-          await clock.advance(seconds(31));
-          await clock.advance(seconds(31));
           const records = worker.resolve(ExecutionRecordRepository);
           await expect
             .poll(
