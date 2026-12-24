@@ -2,12 +2,19 @@ import { amendedApplicationOf, type ApplicationOptions } from "../application/ap
 import { isolatedChildrenOf } from "../application/isolated-worker-rules.js";
 import { depsOf } from "../components/container/container.js";
 import {
+  injectAsOf,
   isClassProvider,
+  provide,
   type Class,
   type Provider,
   type ServiceEntry,
+  type Token,
 } from "../components/injection.js";
-import { INFRASTRUCTURE_DEFAULTS, infrastructureContractOf } from "../infrastructure/contracts.js";
+import {
+  INFRASTRUCTURE_DEFAULTS,
+  infrastructureContractOf,
+  STORE_CONTRACTS,
+} from "../infrastructure/contracts.js";
 import { TestSetupError } from "./errors.js";
 
 /**
@@ -20,17 +27,30 @@ import { TestSetupError } from "./errors.js";
 
 const isClass = (value: unknown): value is Class => typeof value === "function";
 
-/** The infrastructure contract a listed provider stands for: its class, the class or the value behind its token, or the token. */
+/** What was taken out of an application, for the workflow that reaches it all the same. */
+export interface Detachment {
+  /** The stores the application gives behind tokens of its own: the contract of each. */
+  readonly tokens: Map<Token, Class>;
+  /** The listed classes a listed store is constructed with that serve a port too: whether a workflow needs one is told by its graph. */
+  readonly shared: Set<Class>;
+}
+
+export const newDetachment = (): Detachment => ({ tokens: new Map(), shared: new Set() });
+
+/**
+ * The infrastructure contract a listed provider stands for: its class, the class or the value behind its token, or the token.
+ * Behind a token of the project's own only a store is one: a log or a clock there is what its components asked for.
+ */
 function contractOfProvider(provider: Provider | ServiceEntry): Class | undefined {
   if (isClass(provider)) return infrastructureContractOf(provider);
   const given: unknown = isClassProvider(provider) ? provider.useClass : provider.useValue;
   const contracts = [...INFRASTRUCTURE_DEFAULTS.keys()];
-  return (
-    (isClass(provider.provide) ? infrastructureContractOf(provider.provide) : undefined) ??
-    (isClass(given)
-      ? infrastructureContractOf(given)
-      : contracts.find((contract) => given instanceof contract))
-  );
+  const own = isClass(provider.provide) ? infrastructureContractOf(provider.provide) : undefined;
+  if (own !== undefined) return own;
+  const contract = isClass(given)
+    ? infrastructureContractOf(given)
+    : contracts.find((one) => given instanceof one);
+  return contract !== undefined && STORE_CONTRACTS.includes(contract) ? contract : undefined;
 }
 
 /** Every class `cls` is constructed with, its own dependencies' too. */
@@ -47,19 +67,37 @@ function reachedBy(classes: readonly Class[]): ReadonlySet<Class> {
   return reached;
 }
 
+/**
+ * What is left of a store that is taken out: behind a token of the project's own an empty value, so that the application
+ * assembles and `detachedPartsOf` refuses the workflow that reads it, by name.
+ */
+function behindToken(removed: Provider | ServiceEntry, { tokens }: Detachment): ServiceEntry[] {
+  const contract = contractOfProvider(removed);
+  if (isClass(removed) || isClass(removed.provide) || contract === undefined) return [];
+  tokens.set(removed.provide, contract);
+  return [provide(removed.provide, {})];
+}
+
 /** `listed` without the infrastructure, and without the classes only the infrastructure is constructed with (its connection). */
 function withoutInfrastructure<TEntry extends Provider | ServiceEntry>(
   listed: readonly TEntry[],
-): TEntry[] {
+  detachment: Detachment,
+): (TEntry | ServiceEntry)[] {
   const removed = listed.filter((one) => contractOfProvider(one) !== undefined);
   const needed = reachedBy(removed.flatMap((one) => (isClass(one) ? [one] : [])));
-  // a class another component needs is still created for it: a decorated class needs no listing
-  return listed.filter((one) => !removed.includes(one) && !(isClass(one) && needed.has(one)));
+  return listed.flatMap((one): (TEntry | ServiceEntry)[] => {
+    if (removed.includes(one)) return behindToken(one, detachment);
+    if (!isClass(one) || !needed.has(one)) return [one];
+    // a class another component injects is still created for it: a decorated class needs no listing, unless by its port
+    if (injectAsOf(one).length === 0) return [];
+    detachment.shared.add(one);
+    return [one];
+  });
 }
 
 /** The options with no infrastructure and `storage` for the declared one; an isolated child, which a process of its own runs, is refused. */
 const detachedOptionsOf =
-  (storage: Class | undefined) =>
+  (storage: Class | undefined, detachment: Detachment) =>
   (options: ApplicationOptions): ApplicationOptions => {
     const [isolated] = isolatedChildrenOf(options, undefined);
     if (isolated !== undefined)
@@ -70,11 +108,17 @@ const detachedOptionsOf =
     return {
       ...options,
       storage,
-      providers: withoutInfrastructure(providers),
-      services: withoutInfrastructure(services),
+      providers: withoutInfrastructure(providers, detachment),
+      services: withoutInfrastructure(services, detachment),
     };
   };
 
-/** The application as the proofs run it, its rows in `storage`: the built-in stores in memory when undefined. */
-export const detachedApplicationOf = (application: Class, storage?: Class): Class =>
-  amendedApplicationOf(application, detachedOptionsOf(storage));
+/**
+ * The application as the proofs run it, its rows in `storage`: the built-in stores in memory when undefined. What its
+ * assembly takes out is told in `detachment`.
+ */
+export const detachedApplicationOf = (
+  application: Class,
+  storage?: Class,
+  detachment = newDetachment(),
+): Class => amendedApplicationOf(application, detachedOptionsOf(storage, detachment));
