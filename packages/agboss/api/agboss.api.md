@@ -10296,6 +10296,7 @@ export type ScheduleOptions<TStart extends Class = Class, TDeps extends readonly
     readonly calendar?: WorkingCalendarSource;
     readonly whenNonWorking?: ScheduleCalendarPolicy;
     readonly calendarSearchWindow?: Milliseconds;
+    readonly maxCalendarProbes?: number;
     readonly overlapPolicy?: ScheduleOverlapPolicy;
     readonly misfirePolicy?: ScheduleMisfirePolicy;
     readonly misfireGrace?: Milliseconds;
@@ -10320,6 +10321,8 @@ export interface ScheduleOverlay {
     readonly enabled?: boolean | undefined;
     readonly every?: Milliseconds | undefined;
     // (undocumented)
+    readonly maxCalendarProbes?: number | undefined;
+    // (undocumented)
     readonly misfireGrace?: Milliseconds | undefined;
     // (undocumented)
     readonly misfirePolicy?: ScheduleMisfirePolicy | undefined;
@@ -10334,7 +10337,7 @@ export interface ScheduleOverlay {
 }
 
 // @public
-export type ScheduleRuleCode = "schedule.not-a-schedule" | "schedule.duplicate-name" | "schedule.start-unlisted" | "schedule.cron-invalid" | "schedule.cron-unreachable" | "schedule.timezone-required" | "schedule.timezone-invalid" | "schedule.interval-invalid" | "schedule.input-missing" | "schedule.input-conflict" | "schedule.input-invalid" | "schedule.misfire-grace-invalid" | "schedule.calendar-search-window-invalid" | "schedule.misfire-grace-too-short-for-scale-to-zero";
+export type ScheduleRuleCode = "schedule.not-a-schedule" | "schedule.duplicate-name" | "schedule.start-unlisted" | "schedule.cron-invalid" | "schedule.cron-unreachable" | "schedule.timezone-required" | "schedule.timezone-invalid" | "schedule.interval-invalid" | "schedule.input-missing" | "schedule.input-conflict" | "schedule.input-invalid" | "schedule.misfire-grace-invalid" | "schedule.calendar-search-window-invalid" | "schedule.option-invalid" | "schedule.misfire-grace-too-short-for-scale-to-zero";
 
 // @public
 export type ScheduleTenantOf<TInstance> = [StartTenantOf<TInstance>] extends [never] ? TenantValues : ContextValues<StartTenantOf<TInstance>>;
@@ -14769,6 +14772,7 @@ export interface ZlibCodecOptions {
 // src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "timeZone".
 // src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "whenNonWorking".
 // src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "calendarSearchWindow".
+// src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "maxCalendarProbes".
 // src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "overlapPolicy".
 // src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "misfirePolicy".
 // src/schedules/schedule-overlay.ts - (ae-undocumented) Missing documentation for "misfireGrace".
