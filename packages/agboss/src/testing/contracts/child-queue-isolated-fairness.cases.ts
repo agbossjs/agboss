@@ -181,7 +181,7 @@ const READ_CASES: readonly ContractCase<Store>[] = [
     },
   },
   {
-    name: "fair claim (#1616): the isolated children are listed in their tenants' turns, the deepest first",
+    name: "fair claim (#1616): the isolated children are listed in their tenants' turns at their depth, the deepest first",
     run: async ({ first }) => {
       for (const number of [1, 2, 3])
         await save(first, `A-${String(number)}`, number, { tenantWeight: 2 });
@@ -189,13 +189,13 @@ const READ_CASES: readonly ContractCase<Store>[] = [
       await save(first, "B-2", 9);
       await save(first, "B-deep", 10, { depth: 5 });
 
-      expect(await listed(first, ROUND_ROBIN)).toBe("B-deep A-1 A-2 B-1 A-3 B-2");
+      expect(await listed(first, ROUND_ROBIN)).toBe("B-deep A-1 B-1 A-2 B-2 A-3");
       expect(await listed(first, ROUND_ROBIN, 2)).toBe("B-deep A-1");
       expect(await listed(first, { strategy: QueueBalancingStrategy.TenantWeighted })).toBe(
-        "B-deep A-1 A-2 A-3 B-1 B-2",
+        "B-deep A-1 B-1 A-2 A-3 B-2",
       );
       expect(await listed(first, { strategy: QueueBalancingStrategy.TenantLeastInFlight })).toBe(
-        "B-deep A-1 A-2 B-1 A-3 B-2",
+        "B-deep A-1 B-1 A-2 B-2 A-3",
       );
       expect(await listed(first, { strategy: QueueBalancingStrategy.Fifo })).toBe(
         "B-deep A-1 A-2 A-3 B-1 B-2",

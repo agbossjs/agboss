@@ -3,6 +3,7 @@ import type { ChildClaimEligibility } from "../../infrastructure/child-claim.js"
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
+import { childDepthFairnessCases } from "./child-execution-queue-depth-fairness.cases.js";
 import { ISOLATED_FAIRNESS_CASES } from "./child-queue-isolated-fairness.cases.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
@@ -91,6 +92,7 @@ const stamped = (id: string, tenantId: string, at: number, snapshotHash: string)
   });
 
 const CHILD_FAIRNESS_CASES: readonly ContractCase<ChildExecutionQueueRepository>[] = [
+  ...childDepthFairnessCases(),
   {
     name: "fair claim (#1616): the deepest child goes first, whatever its tenant's turn",
     run: async ({ first }) => {

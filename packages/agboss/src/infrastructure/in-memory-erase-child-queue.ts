@@ -1,7 +1,7 @@
 import type { ErasureScope, StoreErasure } from "./execution-erasure.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";
-import { erasedTenantQueueState } from "./in-memory-tenant-queue.js";
+import { erasedTenantQueueState } from "./in-memory-queue-levels.js";
 
 /** The queued children of the scope (#333), and — for a tenant's erasure — the tenant's virtual time (#1616). */
 export function erasedChildQueue(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {

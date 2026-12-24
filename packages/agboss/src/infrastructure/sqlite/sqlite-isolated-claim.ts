@@ -7,7 +7,6 @@ import { childOf, eligibleSql } from "./sqlite-child-queue-rows.js";
 import type { QueueClaimFairness } from "../tenant-fairness.js";
 import { fairIsolatedRows, hasPlace } from "./sqlite-fair-isolated.js";
 import { chargedTenant } from "./sqlite-tenant-queue-state.js";
-import { waitingSharesOf } from "./sqlite-waiting-tenants.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 
 /** The queued `IsolatedWorker` rows and their targeted claim (#1286b), on the child queue's table. */
@@ -66,10 +65,8 @@ export function isolatedClaimOf(
   if (row === undefined) return undefined;
   const child = childOf(row);
   // charged while the row is still queued: its tenant is one of those that wait (`waitingSharesOf`)
-  const fairCharge = chargedTenant(database, child, fairness, {
-    now: at,
-    waiting: (asked) => waitingSharesOf(database, "child_execution_queue", asked),
-  });
+  const level = { queue: "child", depth: child.depth } as const;
+  const fairCharge = chargedTenant(database, child, level, { fairness, at });
   const claimed = database
     .prepare(
       `UPDATE child_execution_queue SET status = ?, instance_id = ?, claimed_at = ?, is_waiting = NULL, fair_charge = ?

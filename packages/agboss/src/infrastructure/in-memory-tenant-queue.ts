@@ -1,23 +1,21 @@
 import { EXECUTION_LEASE } from "../app/lease-fence.js";
-import { ErasureKind, type ErasureScope } from "./execution-erasure.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { compareText } from "./in-memory-erase.js";
+import { chargedIn, levelOfRow, startIn } from "./in-memory-queue-levels.js";
 import {
-  advancedTime,
-  chargedState,
-  chargeOf,
+  ROOT_LEVEL,
   fairlyFirst,
   fairlyRanked,
   keepsVirtualTime,
   mayClaimFairly,
   shareOf,
-  virtualStartOf,
   type FairView,
   type QueueClaimFairness,
+  type QueueKind,
 } from "./tenant-fairness.js";
 
-/** What the in-memory queues keep for the fair claim (#1616): each tenant's virtual time, and the counts the cap reads. Synchronous, so atomic. */
+/** The in-memory queues' fair claim (#1616): the row it takes, the counts the cap reads and the shares of the tenants that wait. Synchronous, so atomic. */
 
 /** What the count reads of a row of either queue. */
 interface CountedRow {
@@ -79,23 +77,24 @@ interface WaitingRow {
   readonly tenantWeight?: number | undefined;
   readonly queuedAt: Date;
   readonly executionId: string;
-  readonly depth?: number;
 }
 
 const baseOrder = (left: WaitingRow, right: WaitingRow): number =>
-  (right.depth ?? 0) - (left.depth ?? 0) ||
   left.queuedAt.getTime() - right.queuedAt.getTime() ||
   compareText(left.executionId, right.executionId);
 
-/** `W`: the shares of the tenants with a row queued in `queue`, one each — also those the claim passes over (a cap, another build's row). */
+/**
+ * `W`: the shares of the tenants with a row of `rows`, a level's, queued, one each — also those the claim passes over (a cap, another
+ * build's row).
+ */
 export function waitingShares(
-  queue: Iterable<
+  rows: Iterable<
     WaitingRow & { readonly status: ExecutionRecordStatus; readonly erased?: boolean | undefined }
   >,
   strategy: QueueClaimFairness["strategy"],
 ): number {
   const firsts = new Map<string, WaitingRow>();
-  for (const row of queue) {
+  for (const row of rows) {
     if (row.status !== ExecutionRecordStatus.Queued || row.erased === true) continue;
     const first = firsts.get(row.tenantId);
     if (first === undefined || baseOrder(row, first) < 0) firsts.set(row.tenantId, row);
@@ -105,13 +104,16 @@ export function waitingShares(
   return sum;
 }
 
-/** What a fair claim at `now` reads of the database. */
-function fairViewOf(database: InMemoryDatabase, fairness: QueueClaimFairness, now: Date): FairView {
+/** What a fair claim from `queue` at `now` reads of the database. */
+function fairViewOf(
+  database: InMemoryDatabase,
+  queue: QueueKind,
+  { fairness, now }: { readonly fairness: QueueClaimFairness; readonly now: Date },
+): FairView {
   const active = activeRowsIn(database, now, fairness);
   return {
     fairness,
-    systemTime: database.queueSystemTime.now,
-    stateOf: (tenantId) => database.tenantQueueState.get(tenantId),
+    startOf: (tenantId, depth) => startIn(database, { queue, depth }, tenantId),
     activeOf: (tenantId) => active.get(tenantId) ?? 0,
   };
 }
@@ -122,99 +124,55 @@ export function anyUnderCap(
   queued: Iterable<{ readonly tenantId: string }>,
   claim: { readonly fairness: QueueClaimFairness; readonly now: Date },
 ): boolean {
-  const view = fairViewOf(database, claim.fairness, claim.now);
+  // the order is not asked for, so either queue's view says it
+  const view = fairViewOf(database, ROOT_LEVEL.queue, claim);
   for (const { tenantId } of queued) if (mayClaimFairly(view, tenantId)) return true;
   return false;
 }
 
-/**
- * The tenant's virtual time under an erasure (#1616, `tenant_queue_state` of the data maps): keyed by the tenant alone, so a
- * tenant's erasure deletes it and an owner's or a thread's does not reach it. Both queues' executors run it; the second finds none.
- */
-export function erasedTenantQueueState(
-  database: InMemoryDatabase,
-  scope: ErasureScope,
-): { readonly erased: Record<string, number>; readonly notSelected: string[] } {
-  if (scope.kind !== ErasureKind.Tenant) return { erased: {}, notSelected: ["tenant_queue_state"] };
-  return {
-    erased: { tenant_queue_state: database.tenantQueueState.delete(scope.tenantId) ? 1 : 0 },
-    notSelected: [],
-  };
-}
+/** A row of either queue as the fair claim reads it. */
+type FairRow =
+  Parameters<typeof waitingShares>[0] extends Iterable<infer TRow>
+    ? TRow & { readonly depth?: number }
+    : never;
 
 /**
  * The row of `queued` — in the base order — a claim takes, with what its tenant was charged for it (`fairCharge`, given back when the
  * claim is): the first of them without a `fairness`, the one the strategy serves (and the cap and the exclusion allow) with one.
  * `undefined` when none may be claimed.
  */
-export function fairlyClaimed<
-  T extends { readonly tenantId: string; readonly tenantWeight?: number | undefined },
->(
+export function fairlyClaimed<T extends FairRow>(
   database: InMemoryDatabase,
   queued: readonly T[],
-  depthOf: (row: T) => number,
   claim: {
     readonly fairness: QueueClaimFairness | undefined;
     readonly now: Date;
+    readonly queue: QueueKind;
     /** Every row of the queue claimed from. */
-    readonly queue: Parameters<typeof waitingShares>[0];
+    readonly rows: Iterable<FairRow>;
   },
 ): (T & { readonly fairCharge?: number | undefined }) | undefined {
-  const { fairness, now, queue } = claim;
+  const { fairness, now, queue, rows } = claim;
   if (fairness === undefined) return queued[0];
-  const view = fairViewOf(database, fairness, now);
-  const first = fairlyFirst(queued, depthOf, view);
+  const depthOf = (row: FairRow): number => levelOfRow(queue, row).depth;
+  const first = fairlyFirst(queued, depthOf, fairViewOf(database, queue, { fairness, now }));
   if (first === undefined || !keepsVirtualTime(fairness)) return first;
-  const fairCharge = chargeOf(fairness.strategy, first.tenantWeight);
-  const state = view.stateOf(first.tenantId);
-  database.queueSystemTime.now = advancedTime(
-    view.systemTime,
-    virtualStartOf(state, view.systemTime),
-    waitingShares(queue, fairness.strategy),
+  const level = levelOfRow(queue, first);
+  const waiting = waitingShares(
+    [...rows].filter((row) => depthOf(row) === level.depth),
+    fairness.strategy,
   );
-  database.tenantQueueState.set(
-    first.tenantId,
-    chargedState(state, view.systemTime, fairCharge, now),
-  );
-  return { ...first, fairCharge };
+  return { ...first, fairCharge: chargedIn(database, first, level, { fairness, now, waiting }) };
 }
 
-/** The rows of `queued` — in the base order, the deepest first — that may run now, in their turns, at most `limit`: a read. */
-export function fairlyListed<
-  T extends { readonly tenantId: string; readonly tenantWeight?: number | undefined },
->(
+/** The children of `queued` — in the base order, the deepest first — that may run now, in their turns, at most `limit`: a read. */
+export function fairlyListed<T extends FairRow & { readonly depth: number }>(
   database: InMemoryDatabase,
   queued: readonly T[],
-  depthOf: (row: T) => number,
   read: { readonly fairness: QueueClaimFairness; readonly now: Date; readonly limit: number },
 ): T[] {
-  return fairlyRanked(queued, depthOf, fairViewOf(database, read.fairness, read.now), read.limit);
-}
-
-/** A claim put back in the queue: its tenant gets back what it was charged, so a claim that ran nothing costs no turn. */
-export function givenBackIn(
-  database: InMemoryDatabase,
-  row: { readonly tenantId: string; readonly fairCharge?: number | undefined },
-): void {
-  const state = database.tenantQueueState.get(row.tenantId);
-  if (state === undefined || row.fairCharge === undefined) return;
-  database.tenantQueueState.set(row.tenantId, {
-    ...state,
-    virtualTime: state.virtualTime - row.fairCharge,
-  });
-}
-
-/**
- * The states that say nothing any more, removed: untouched since `cutoff` and not ahead of the system's virtual time, where a tenant
- * without a state starts too.
- */
-export function prunedTenantStates(database: InMemoryDatabase, cutoff: Date): void {
-  for (const [tenantId, state] of [...database.tenantQueueState])
-    if (
-      state.updatedAt.getTime() < cutoff.getTime() &&
-      state.virtualTime <= database.queueSystemTime.now
-    )
-      database.tenantQueueState.delete(tenantId);
+  const view = fairViewOf(database, "child", read);
+  return fairlyRanked(queued, (row) => row.depth, view, read.limit);
 }
 
 /** How many tenants have a `Queued` or `Running` row in either queue: `agboss.cluster.queue.tenants_active`. */

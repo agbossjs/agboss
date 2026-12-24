@@ -9,6 +9,7 @@ import {
 } from "../../src/infrastructure/sqlite/sqlite-root-queue-claim.js";
 import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { waitingSharesOf } from "../../src/infrastructure/sqlite/sqlite-waiting-tenants.js";
+import { ROOT_LEVEL } from "../../src/infrastructure/tenant-fairness.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
@@ -57,7 +58,11 @@ describe.each(TABLES)("#1616 M1: the plan of a fair claim on %s", (table) => {
         const fairness = { strategy, maxConcurrentPerTenant: 2, excludeTenantIds: ["x"] };
         fairRowOf(database, { table, eligible: { sql: "", params: [] } }, fairness, 0);
         hasRowUnderCap(database, table, fairness, 0);
-        waitingSharesOf(database, table, fairness);
+        waitingSharesOf(
+          database,
+          table === "root_execution_queue" ? ROOT_LEVEL : { queue: "child", depth: 2 },
+          fairness,
+        );
       });
       // of each queue: the tenants and their first rows by the tenants' index, the claimed ones by the running index, one row by its key
       const own = steps.filter((step) =>

@@ -8,6 +8,7 @@ import {
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { claimableIn } from "../../../src/infrastructure/in-memory-root-queue-ops.js";
 import { activeRowsIn, waitingShares } from "../../../src/infrastructure/in-memory-tenant-queue.js";
+import { levelKeyOf } from "../../../src/infrastructure/in-memory-queue-levels.js";
 import type {
   RootClaimCodecs,
   RootClaimEligibility,
@@ -15,6 +16,7 @@ import type {
 import type { QueuedRootExecution } from "../../../src/infrastructure/root-execution-queue.repository.js";
 import { claimedRoot, rootClaimOrder } from "../../../src/infrastructure/root-queue-results.js";
 import {
+  ROOT_LEVEL,
   advancedTime,
   chargeOf,
   chargedState,
@@ -38,6 +40,8 @@ interface Snapshot {
   readonly states: ReadonlyMap<string, TenantQueueState>;
 }
 
+const ROOTS = levelKeyOf(ROOT_LEVEL);
+
 /** The rows a claim in flight holds locked, per backing store. */
 const lockedRows = new WeakMap<InMemoryDatabase, Set<string>>();
 
@@ -52,10 +56,11 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
   }
 
   protected snapshot(fairness: QueueClaimFairness): Snapshot {
+    const level = this.rows.queueLevels.get(ROOTS);
     return {
       active: activeRowsIn(this.rows, this.time.now(), fairness),
-      systemTime: this.rows.queueSystemTime.now,
-      states: new Map(this.rows.tenantQueueState),
+      systemTime: level?.systemTime ?? 0,
+      states: new Map(level?.tenants),
     };
   }
 
@@ -84,8 +89,7 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     const { active, systemTime, states } = this.snapshot(fairness);
     const view: FairView = {
       fairness,
-      systemTime,
-      stateOf: (tenantId) => states.get(tenantId),
+      startOf: (tenantId) => virtualStartOf(states.get(tenantId), systemTime),
       activeOf: (tenantId) => active.get(tenantId) ?? 0,
     };
     const queued = claimableIn(this.rows, eligibility, codecs)
@@ -100,11 +104,17 @@ abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
     const charge = this.charge(fairness, first);
     if (keepsVirtualTime(fairness)) {
       const start = virtualStartOf(states.get(first.tenantId), systemTime);
-      this.rows.queueSystemTime.now = this.advanced(systemTime, start, fairness);
-      this.rows.tenantQueueState.set(
+      const tenants =
+        this.rows.queueLevels.get(ROOTS)?.tenants ?? new Map<string, TenantQueueState>();
+      tenants.set(
         first.tenantId,
         chargedState(states.get(first.tenantId), systemTime, charge, now),
       );
+      this.rows.queueLevels.set(ROOTS, {
+        systemTime: this.advanced(systemTime, start, fairness),
+        updatedAt: now,
+        tenants,
+      });
     }
     const claimed = { ...claimedRoot(first, this.me.instanceId, now), fairCharge: charge };
     this.rows.rootQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);

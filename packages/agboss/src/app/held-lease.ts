@@ -18,23 +18,14 @@ import {
   sentAtOf,
 } from "./lease-fence.js";
 import { ExecutionLeaseLostError, leaseTakenWhileYieldedError, scopeKeyOf } from "./lease-lost.js";
+import { heldAtRelease, heldWhileYieldsRun } from "./lease-lost.js";
 import { Abandonment } from "./lease-abandon.js";
 import { leasedRenewal, leaseScope } from "./lease-scope.js";
 import { leaseReleases } from "./lease-releases.js";
 import { LeaseAttempts, LeaseTurns, LeaseYields } from "./lease-yields.js";
 import { WaitingMark } from "./waiting-mark.js";
-import { ReportingLease } from "./lease-reporting.js";
+import { ReportingLease, type HeldLeaseStart } from "./lease-reporting.js";
 import type { Milliseconds } from "../units/index.js";
-import { heldAtRelease, heldWhileYieldsRun } from "./lease-lost.js";
-
-/**
- * How a held lease began: when it was asked for (`sentAt`, on both of the clock's counts, #533) and why
- * it was taken (#501).
- */
-export interface HeldLeaseStart {
-  readonly sentAt: ReturnType<typeof sentAtOf>;
-  readonly take?: LeaseTake | undefined;
-}
 
 /**
  * A tree's lease held by this instance (`execution-leases.ts`): renewed and watched in the
@@ -111,6 +102,10 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
 
   get token(): number | undefined {
     return this.#isYieldedNow ? undefined : this.#current?.token;
+  }
+
+  get holderInstanceId(): string | undefined {
+    return this.#isYieldedNow ? undefined : this.#current?.holderInstanceId;
   }
 
   get trustedUntil(): number {

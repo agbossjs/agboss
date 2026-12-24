@@ -1,3 +1,4 @@
+import { inMemoryProbing, fencedEffectRows } from "./in-memory-tree-probe.js";
 import { EffectErasedError } from "../core/erasure-errors.js";
 import { erasing, tombstonedFencedEffects } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
@@ -33,12 +34,11 @@ import {
   checkInMemoryCancel,
   checkInMemoryErased,
   IN_MEMORY_DATABASE,
-  laterExpiry,
-  prunedFencedAt,
   treeKeyOf,
   type FencedEffectResultRow,
   type InMemoryDatabase,
 } from "./in-memory-database.js";
+import { laterExpiry, prunedFencedAt } from "./in-memory-expiry.js";
 import { assertFingerprintDecided } from "./fenced-effect-fingerprint.js";
 import { appliedEffectWrites, inEffectWrites } from "./in-memory-effect-writes.js";
 
@@ -166,6 +166,9 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, tombstonedFencedEffects);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, fencedEffectRows);
 }
 
 /**
@@ -199,13 +202,17 @@ export function checkInMemoryFence(
 export function isInMemoryLeaseHeld(
   database: InMemoryDatabase,
   clock: Pick<Clock, "now">,
-  lease: Pick<EffectKey, "tenantId" | "leaseExecutionId" | "token">,
+  lease: Pick<EffectKey, "tenantId" | "leaseExecutionId" | "token" | "holderInstanceId">,
 ): boolean {
   const row = database.executionLeases.get(treeKeyOf(lease.tenantId, lease.leaseExecutionId));
+  // #1689 review: the holder too, when the key names one — a token handed out again is no pass for an old holder of it
+  const isHolder =
+    lease.holderInstanceId === undefined || row?.lease.holderInstanceId === lease.holderInstanceId;
   return (
     row !== undefined &&
     !row.released &&
     row.lease.token === lease.token &&
+    isHolder &&
     row.lease.expiresAt > clock.now()
   );
 }

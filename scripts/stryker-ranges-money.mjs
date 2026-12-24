@@ -61,6 +61,7 @@ export function cancelStoresShard() {
     configFile: "vitest.mutation-cancel-stores.config.ts",
     mutate: [
       "src/infrastructure/in-memory-database.ts",
+      "src/infrastructure/in-memory-expiry.ts",
       "src/infrastructure/sqlite/sqlite-connection.ts",
       "src/infrastructure/sqlite/sqlite-lease-schema.ts",
     ],

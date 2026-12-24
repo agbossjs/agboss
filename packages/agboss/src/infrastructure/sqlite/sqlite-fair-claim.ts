@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
-import type { QueueClaimFairness } from "../tenant-fairness.js";
+import { ROOT_LEVEL, type QueueClaimFairness, type QueueKind } from "../tenant-fairness.js";
 import {
   CHILDREN,
   ROOTS,
@@ -10,8 +10,8 @@ import {
   seek,
 } from "./sqlite-waiting-tenants.js";
 import {
-  SYSTEM_TIME_SQL,
   activeSql,
+  systemTimeSql,
   tenantFilterSql,
   type SqlPart,
 } from "./sqlite-tenant-queue-state.js";
@@ -27,6 +27,13 @@ export interface FairQueue {
   readonly table: "child_execution_queue" | "root_execution_queue";
   readonly eligible: { readonly sql: string; readonly params: readonly (string | number | null)[] };
 }
+
+const kindOf = (table: FairQueue["table"]): QueueKind =>
+  table === "child_execution_queue" ? "child" : "root";
+
+/** The join of the state `s` the tenant of `row` has at the row's level, whose depth is the SQL `depth`. */
+const stateJoin = (table: FairQueue["table"], row: string, depth: string): string =>
+  `LEFT JOIN tenant_queue_state s ON s.tenant_id = ${row}.tenant_id AND s.queue = '${kindOf(table)}' AND s.depth = ${depth}`;
 
 const NONE_ACTIVE: SqlPart = {
   sql: "active (tenant_id, n) AS (SELECT NULL, 0 WHERE 0)",
@@ -68,12 +75,12 @@ function levelRowOf(
 ): number | undefined {
   const near = frontRowOf(database, queue, fairness, { now, count: FRONT });
   if (near !== undefined) return near;
-  const count = Math.floor(lastCountOf(database, queue.table) / 8);
+  const count = Math.floor(lastCountOf(database, kindOf(queue.table)) / 8);
   return count > FRONT ? frontRowOf(database, queue, fairness, { now, count }) : undefined;
 }
 
 /**
- * The fair claim's row when it is among the first of the whole queue: no start is before `V`, so of one depth the longest waiting row
+ * The fair claim's row when it is among the first of the whole queue: no start is before its level's `V`, so of one depth the longest waiting row
  * whose tenant may start at `V` is the one the order gives. With very many waiting tenants it nearly always is, and none of them is
  * read; `undefined`: not found this way, the whole order decides. Not for `TenantLeastInFlight`, whose order begins with a count.
  */
@@ -86,15 +93,17 @@ function frontRowOf(
   const isChild = queue.table === "child_execution_queue";
   const active = countsOf(fairness) ? activeSql(now, fairness) : NONE_ACTIVE;
   const filter = tenantFilterSql(fairness, "f");
+  const depth = isChild ? "f.depth" : String(ROOT_LEVEL.depth);
   const order = `${isChild ? "f.depth DESC, " : ""}f.queued_at, f.execution_id`;
   const rows = database
     .prepare(
       `WITH ${active.sql}, front (id) AS MATERIALIZED (SELECT f.rowid FROM ${queue.table} f INDEXED BY ${queue.table}_oldest
          WHERE f.status = 'queued'${isChild ? "" : " AND f.erased = 0"} ORDER BY ${order} LIMIT ${String(count)})
-       SELECT f.rowid AS id, ${isChild ? "f.depth" : "0"} AS depth, COALESCE(s.virtual_time, 0) <= ${SYSTEM_TIME_SQL} AS is_level
+       SELECT f.rowid AS id, ${depth} AS depth,
+         COALESCE(s.virtual_time, 0) <= ${systemTimeSql(kindOf(queue.table), depth)} AS is_level
        FROM front CROSS JOIN ${queue.table} f ON f.rowid = front.id
          LEFT JOIN active a ON a.tenant_id = f.tenant_id
-         LEFT JOIN tenant_queue_state s ON s.tenant_id = f.tenant_id
+         ${stateJoin(queue.table, "f", depth)}
        WHERE 1${queue.eligible.sql}${filter.sql} ORDER BY ${order}`,
     )
     .all(...active.params, ...queue.eligible.params, ...filter.params);
@@ -134,11 +143,11 @@ export function orderedRowOf(
   const filter = tenantFilterSql(fairness, "w");
   const chosen = database
     .prepare(
-      `${tables.sql}, system (v) AS MATERIALIZED (SELECT ${SYSTEM_TIME_SQL})
-       SELECT q.rowid AS id, MAX(COALESCE(s.virtual_time, 0), system.v) AS start
-       FROM waiting w CROSS JOIN system
+      `${tables.sql}, system (depth, v) AS MATERIALIZED (SELECT v.depth, v.virtual_time FROM queue_system_time v WHERE v.queue = '${kindOf(queue.table)}')
+       SELECT q.rowid AS id, MAX(COALESCE(s.virtual_time, 0), COALESCE(system.v, 0)) AS start
+       FROM waiting w LEFT JOIN system ON system.depth = w.depth
          LEFT JOIN active a ON a.tenant_id = w.tenant_id
-         LEFT JOIN tenant_queue_state s ON s.tenant_id = w.tenant_id
+         ${stateJoin(queue.table, "w", "w.depth")}
          CROSS JOIN ${queue.table} q
        WHERE q.rowid = ${seek(`${own}${queue.eligible.sql}`, "f.queued_at, f.execution_id")}${filter.sql}
        ORDER BY w.depth DESC, ${STRATEGY_ORDER[fairness.strategy]} q.queued_at, q.execution_id LIMIT 1`,

@@ -1,7 +1,8 @@
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { claimableIn } from "./in-memory-root-queue-ops.js";
-import { fairlyClaimed, givenBackIn, prunedTenantStates } from "./in-memory-tenant-queue.js";
+import { givenBackIn, prunedLevels } from "./in-memory-queue-levels.js";
+import { fairlyClaimed } from "./in-memory-tenant-queue.js";
 import type { RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import { claimedRoot, endedRoot, isKeyExpired, rootClaimOrder } from "./root-queue-results.js";
@@ -25,10 +26,11 @@ export function claimedRootIn(
 ): QueuedRootExecution | undefined {
   const { instanceId, eligibility, codecs, fairness, now } = claim;
   const queued = claimableIn(database, eligibility, codecs).sort(rootClaimOrder);
-  const first = fairlyClaimed(database, queued, () => 1, {
+  const first = fairlyClaimed(database, queued, {
     fairness,
     now,
-    queue: database.rootQueue.values(),
+    queue: "root",
+    rows: database.rootQueue.values(),
   });
   if (first === undefined) return undefined;
   const claimed = claimedRoot(first, instanceId, now);
@@ -47,7 +49,7 @@ export function requeuedIn(database: InMemoryDatabase, key: string, claimedAt: D
   const stored = database.rootQueue.get(key);
   if (stored?.status !== ExecutionRecordStatus.Running || !isClaimOf(claimedAt)(stored))
     return false;
-  givenBackIn(database, stored);
+  givenBackIn(database, "root", stored);
   database.rootQueue.set(key, {
     ...stored,
     status: ExecutionRecordStatus.Queued,
@@ -83,6 +85,6 @@ export function expiredDeletedIn(database: InMemoryDatabase, cutoff: Date): numb
     database.rootQueue.delete(key);
     count += 1;
   }
-  prunedTenantStates(database, cutoff);
+  prunedLevels(database, cutoff);
   return count;
 }

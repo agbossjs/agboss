@@ -72,8 +72,11 @@ export const endRoot = (
   status: ExecutionRecordStatus = ANSWERED,
 ): Promise<boolean> => rootQueue.completeByTenantIdAndExecutionId("A", id, status);
 
-export const endChild = ({ childQueue }: TenantCapStores, id: string): Promise<boolean> =>
-  childQueue.completeByTenantIdAndExecutionId("A", id, { status: ANSWERED });
+export const endChild = (
+  { childQueue }: TenantCapStores,
+  id: string,
+  status: typeof ANSWERED | ExecutionRecordStatus.Paused = ANSWERED,
+): Promise<boolean> => childQueue.completeByTenantIdAndExecutionId("A", id, { status });
 
 export const markRoot = (
   { rootQueue }: TenantCapStores,
@@ -93,3 +96,41 @@ export const markChild = (
     "markWaitingForChildren",
     childQueue.markWaitingForChildren?.("A", id, isWaiting, token),
   );
+
+/** The runs of one of the two queues, as the cases that hold for both use them. */
+export interface CappedRuns {
+  /** Shown in the case's name: "root". */
+  readonly kind: "child" | "root";
+  readonly save: (stores: TenantCapStores, id: string, second: number) => Promise<unknown>;
+  readonly claim: typeof claimRoot;
+  readonly end: (stores: TenantCapStores, id: string) => Promise<boolean>;
+  readonly pause: (stores: TenantCapStores, id: string) => Promise<boolean>;
+  readonly mark: typeof markRoot;
+  readonly hasRoom: (stores: TenantCapStores) => Promise<boolean>;
+}
+
+const { Paused } = ExecutionRecordStatus;
+
+/** Both queues, each with the runs of the tenant `A`. */
+export const CAPPED_RUNS: readonly CappedRuns[] = [
+  {
+    kind: "root",
+    save: saveRoot,
+    claim: claimRoot,
+    end: endRoot,
+    pause: (stores, id) => endRoot(stores, id, Paused),
+    mark: markRoot,
+    hasRoom: ({ rootQueue }) =>
+      neededOf("hasQueuedUnderCap", rootQueue.hasQueuedUnderCap?.(cappedAt(1))),
+  },
+  {
+    kind: "child",
+    save: (stores, id, second) => saveChild(stores, id, second, { root: "gone" }),
+    claim: claimChild,
+    end: endChild,
+    pause: (stores, id) => endChild(stores, id, Paused),
+    mark: markChild,
+    hasRoom: ({ childQueue }) =>
+      neededOf("hasQueuedUnderCap", childQueue.hasQueuedUnderCap?.(cappedAt(1))),
+  },
+];

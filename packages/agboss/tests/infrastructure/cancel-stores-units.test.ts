@@ -14,14 +14,16 @@ import {
   checkInMemoryCancel,
   checkInMemoryErased,
   InMemoryDatabase,
-  laterExpiry,
-  prunedCallsAt,
-  prunedFencedAt,
   threadOfStatusKey,
   treeKeyOf,
   treeOfKey,
   type TreeFenceRow,
 } from "../../src/infrastructure/in-memory-database.js";
+import {
+  laterExpiry,
+  prunedCallsAt,
+  prunedFencedAt,
+} from "../../src/infrastructure/in-memory-expiry.js";
 import type { EffectKeyFields } from "../../src/infrastructure/fenced-effect.repository.js";
 import {
   checkSqliteCancel,
@@ -273,6 +275,7 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
       owner_id: null,
       thread_id: null,
       pending_steer: null,
+      lease_ended_at: null,
     });
     expect(rowOf(connection, "root", "execution_leases")).toBeUndefined();
   });

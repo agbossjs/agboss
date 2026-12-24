@@ -25,6 +25,8 @@ export default defineConfig({
       "tests/app/queue-fairness-look-again.test.ts",
       "tests/metrics/queue-fairness-metrics.test.ts",
       "tests/infrastructure/wrong-queues.test.ts",
+      "tests/infrastructure/wrong-pairs.test.ts",
+      "tests/infrastructure/waiting-mark-after-sweep.test.ts",
       "tests/infrastructure/queue-fairness-regressions.test.ts",
       "tests/infrastructure/queue-fairness-parity.test.ts",
       "tests/infrastructure/sqlite-fair-claim-plan.test.ts",

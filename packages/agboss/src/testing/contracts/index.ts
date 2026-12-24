@@ -42,6 +42,7 @@ export {
   type TenantQueueStateNames,
 } from "./tenant-queue-state-erasure.contract.js";
 export { tenantCapContract, type TenantCapStores } from "./tenant-cap.contract.js";
+export { treeDataProbeContract } from "./tree-data-probe.contract.js";
 export type { ErasureStores, ErasureContractTarget, ErasureWorld, RawRow } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";

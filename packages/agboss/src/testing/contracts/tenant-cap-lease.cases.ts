@@ -1,12 +1,12 @@
 import { expect } from "vitest";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
-import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { minutes, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { LEASE, LEASES, acquired, leasesOf } from "./tenant-cap-leases.js";
 import { tenantCapWaitCases } from "./tenant-cap-wait.cases.js";
 import { cappedAt } from "./queue-fairness-subject.js";
 import {
+  CAPPED_RUNS,
   claimChild,
   claimRoot,
   endRoot,
@@ -78,32 +78,27 @@ const CASES: readonly ContractCase<TenantCapStores>[] = [
       expect(await claimRoot(second, cappedAt(3))).toBe("A-last");
     },
   },
-  {
-    name: "tenant cap (#1616): a paused root an answer resumed counts while its lease lives: it goes on at the cap, and no queued root starts",
+  ...CAPPED_RUNS.map((runs): ContractCase<TenantCapStores> => ({
+    name: `tenant cap (#1616): a paused ${runs.kind} an answer resumed counts while its lease lives: it goes on at the cap, and no queued one starts`,
     probe: LEASES,
     run: async ({ clock, first, second }) => {
-      for (const [id, at] of [
-        ["A-1", 0],
-        ["A-2", 1],
-        ["A-3", 2],
-      ] as const)
-        await saveRoot(first, id, at);
-      expect(await claimRoot(first)).toBe("A-1");
+      for (const [index, id] of ["A-1", "A-2", "A-3"].entries()) await runs.save(first, id, index);
+      expect(await runs.claim(first)).toBe("A-1");
       const run = await acquired(first, "A-1");
-      expect(await endRoot(first, "A-1", ExecutionRecordStatus.Paused)).toBe(true);
+      expect(await runs.pause(first, "A-1")).toBe(true);
       await leasesOf(first).release(run);
-      expect(await claimRoot(second)).toBe("A-2");
+      expect(await runs.claim(second)).toBe("A-2");
 
       // the answer resumes A-1 under a lease of its own while A-2 fills the cap: never refused
       const resumed = await acquired(first, "A-1");
-      expect(await endRoot(second, "A-2")).toBe(true);
-      expect(await claimRoot(second)).toBeUndefined();
+      expect(await runs.end(second, "A-2")).toBe(true);
+      expect(await runs.claim(second)).toBeUndefined();
       await clock.advance(minutes(1));
       // that worker died: its lease ran out
-      expect(await claimRoot(second)).toBe("A-3");
+      expect(await runs.claim(second)).toBe("A-3");
       expect(resumed.token).toBeGreaterThan(run.token);
     },
-  },
+  })),
 ];
 
 /** Every case of the leases and the hold. */

@@ -2,9 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
-import type { QueueClaimFairness } from "../tenant-fairness.js";
+import { ROOT_LEVEL, type QueueClaimFairness } from "../tenant-fairness.js";
 import { fairRowOf } from "./sqlite-fair-claim.js";
-import { waitingSharesOf } from "./sqlite-waiting-tenants.js";
 import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
 import { chargedTenant, givenBack } from "./sqlite-tenant-queue-state.js";
 
@@ -51,10 +50,7 @@ export function claimedRootOf(
       : fairRowOf(database, { table: "root_execution_queue", eligible }, fairness, at);
   if (row === undefined) return undefined;
   const root = rootOf(row);
-  const fairCharge = chargedTenant(database, root, fairness, {
-    now: at,
-    waiting: (asked) => waitingSharesOf(database, "root_execution_queue", asked),
-  });
+  const fairCharge = chargedTenant(database, root, ROOT_LEVEL, { fairness, at });
   database
     .prepare(
       `UPDATE root_execution_queue SET status = ?, instance_id = ?, claimed_at = ?,
@@ -82,7 +78,7 @@ export function requeuedRoot(
   database: DatabaseSync,
   claim: { readonly tenantId: string; readonly executionId: string; readonly claimedAt: number },
 ): boolean {
-  givenBack(database, "root_execution_queue", claim);
+  givenBack(database, ROOT_LEVEL, claim);
   const { changes } = database
     .prepare(
       `UPDATE root_execution_queue SET status = ?, instance_id = NULL, claimed_at = NULL,

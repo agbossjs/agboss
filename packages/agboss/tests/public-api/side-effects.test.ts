@@ -151,13 +151,18 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
- * 1,955 at #1616 (the root loads 1,947 here with this test's probe, 13 more): the options of the tenants' share and their rule, and
- * what the in-memory queues, the defaults of the root, share: the order, the tenants' state and its data map, the waiting rows, and the
- * claims, the rows and the erasure split out of the two queues for their line limits. The SQLite side loads on first use.
- * 1,960 with #1616's workers (the root loads 1,951 here): the mark of a run that waits for its children, the instance's share of
- * the caps, and the idle looks and the metrics' reads split out for their files' line limits, a module each.
+ * 1,945 with #1689's fence-row GC over main (the root loads 1,937 there, three modules more: the in-memory stores' probe
+ * rows, the local-disk file store's erase and probe, the stores an erasure and the GC both ask; the GC itself loads on
+ * first use). CI counts a few modules more than a local run: the step leaves room for them.
+ * 1,958 at #1616, 13 more: the options of the tenants' share and their rule, and what the in-memory queues, the defaults of the
+ * root, share: the order, the tenants' state and its data map, the waiting rows, and the claims, the rows and the erasure split
+ * out of the two queues for their line limits. The SQLite side loads on first use.
+ * 1,960 with #1616's levels, 2 more, each split out for the line limit: what a level of the in-memory queues keeps, and the
+ * expiry of the in-memory effects and calls.
+ * 1,965 with #1616's workers, 5 more: the mark of a run that waits for its children, the instance's share of the caps, and the
+ * idle looks and the metrics' reads split out for their files' line limits, a module each.
  */
-const MODULE_BUDGET = 1_960;
+const MODULE_BUDGET = 1_965;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

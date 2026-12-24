@@ -714,80 +714,136 @@ strategy, `maxConcurrentPerTenant` and the tenants this instance excludes. A que
 and passes every contract of `storeConformance`. One that honours it says so with `static readonly claimsFairly = true`, and runs:
 
 - `rootQueueFairnessContract(target)` and `childQueueFairnessContract(target)`: the order, the cap and its places, claims at once;
-- `tenantCapContract(target)`: a target gives `{ rootQueue, childQueue, leases? }` over one backing store. Without `leases` the cases of
+- `tenantCapContract(target)`: the cap both queues share, and that a level's turns are its own; a target gives `{ rootQueue, childQueue, leases? }` over one backing store. Without `leases` the cases of
   an expired lease and of a held tree are skipped, with the reason;
 - `tenantQueueStateErasureContract(erasureTarget, { collection?, claimedTotal? })`: the names are those `rawRows` gives.
 
-**What it keeps.** One row per tenant, `tenant_queue_state (tenant_id, virtual_time, claimed_total, updated_at)`, whole numbers of 64 bits,
-shared by both queues; one row of no tenant, `queue_system_time (virtual_time)`, the system's virtual time `V`, in a table of its own so that
-no tenant id can name it; both in both data maps, the second kept by every erasure. On each queue row `is_waiting` and `fair_charge`, both
-cleared by a claim (`fair_charge` is then set), a requeue and an end, and `waiting_token`, which nothing clears.
+**Levels.** The root queue is one level, `("root", 1)`, and each depth of the child queue is one, `("child", depth)`. A claim serves one level, and
+only that level's virtual times move. One `V` for all of them is wrong: the claims of one level lift it past a tenant another level just charged,
+which is then level again and older, and that level is first come, first served.
+
+**What it keeps**, whole numbers of 64 bits:
+
+- `tenant_queue_state (tenant_id, queue, depth, virtual_time, claimed_total, updated_at)`, one row per tenant and level it claimed at;
+- `queue_system_time (queue, depth, virtual_time, updated_at)`, one row per level: its virtual time `V`, in a table of its own so that no tenant id
+  can name it;
+- on each queue row `is_waiting` and `fair_charge`, both cleared by a claim (`fair_charge` is then set), a requeue and an end, and
+  `waiting_token`, which nothing clears.
+
+Both tables are in both data maps. A tenant's erasure deletes its rows of the first and keeps the second.
 
 **The claim, in one transaction:**
 
-1. Read `V`, 0 before the first claim. No clock is read for the order.
-2. A tenant may be served when it is not excluded and has fewer rows **at work** than the cap, its roots and children counted together. A
-   row is at work when it is not `is_waiting`, its tree has no framework hold (`agboss_tree_fences.hold_reason IS NULL`), and its lease
+1. A tenant may be served when it is not excluded and has fewer rows **at work** than the cap, its roots and children of every depth counted
+   together. A row is at work when it is not `is_waiting`, its tree has no framework hold (`agboss_tree_fences.hold_reason IS NULL`), and its lease
    lives (`execution_leases.released = 0 AND expires_at > now`): a `running` row, or a `paused` one an answer resumed. A `running` row also
    counts for 30 s after `claimed_at`, before its worker took the lease; after that a row without a lease row is a dead worker's. With
    `fairness.areLeasesElsewhere` no lease row will ever say so: a `running` row without one then counts until it ends. The
    core sets it unless both queues and the lease store declare one backend (`static store = { backend: "postgres" }`); leases on a cluster
    are compared by the database they are mirrored into.
-3. The order is `depth DESC` (children only), then `GREATEST(virtual_time, V)`, then `queued_at`, `execution_id`; `TenantLeastInFlight` puts
-   the number of rows at work before the virtual time, `Fifo` leaves the virtual time out.
+2. The level is the deepest one with an eligible row of a tenant that may be served. Read its `V`, 0 before its first claim.
+3. Of its rows the order is `GREATEST(virtual_time, V)`, then `queued_at`, `execution_id`, with the tenant's virtual time at that level;
+   `TenantLeastInFlight` puts the number of rows at work first, `Fifo` leaves the virtual time out.
 4. The claim starts at `start = GREATEST(virtual_time, V)`: `virtual_time = start + charge`, `claimed_total + 1`, `fair_charge = charge`. The
-   charge is 1 000 000, for `TenantWeighted` `ROUND(1000000 / weight)`; `Fifo` charges nothing and writes no row.
-5. `V = GREATEST(start, V + GREATEST(1, ROUND(1000000 / W)))`. `W` is the sum over the tenants with a row queued in this queue, the claimed one
-   still among them: each adds 1, for `TenantWeighted` the weight of its first queued row. Tenants the claim passes over count too: at their cap,
-   excluded, or with rows of another build.
-6. `requeueIfClaimed`, and `saveIfAbsent` of a claimed child, take the row's `fair_charge` off `virtual_time` again; `V` stays.
+   charge is 1 000 000, for `TenantWeighted` `ROUND(1000000.0 / weight)`; `Fifo` charges nothing and writes no row.
+5. `V = GREATEST(start, V + GREATEST(1, ROUND(1000000.0 / W)))`. `W` is the sum over the tenants with a row queued at this level, the claimed one
+   still among them: each adds 1, for `TenantWeighted` the weight of its first queued row there. Tenants the claim passes over count too: at
+   their cap, excluded, or with rows of another build. Write `1000000.0`: between whole numbers PostgreSQL's `/` cuts the fraction off before
+   `ROUND` sees it.
+6. `requeueIfClaimed`, and `saveIfAbsent` of a claimed child, take the row's `fair_charge` off the tenant's `virtual_time` at the row's level
+   again; `V` stays.
 
-`W` may be counted at each claim or kept as a sum in the transactions that queue and claim. With 128 waiting tenants or more it may also be
-kept for some claims, at most one in 64 of the number of tenants, as the core's SQLite queues do; below that the contracts expect it exact.
+`W` may be counted at each claim or kept as a sum in the transactions that queue and claim. With 128 waiting tenants or more at a level it may also
+be kept for some claims, at most one in 64 of the number of tenants, as the core's SQLite queues do; below that the contracts expect it exact.
 
-`deleteExpiredBefore` of the root queue also deletes the tenant rows with `updated_at < cutoff` and `virtual_time <= V`; it does not count them.
-Delete them in the order of `tenant_id`, or skip locked ones: two retentions at once would otherwise deadlock.
+`deleteExpiredBefore` of the root queue also deletes, uncounted, every level with `updated_at < cutoff` and nothing queued at it, with all its tenant
+rows, and of the other levels the tenant rows with `updated_at < cutoff` and `virtual_time <= V` of the level. A child queue in another database than
+the roots may delete an empty level by itself. No claim orders by an ended level, so nothing else has to remove it.
 
-**What it guarantees.** For the claims of one queue at one depth, among tenants with room under their cap: while a tenant of weight `w` waits,
+**Which clock.** The order reads none. For the count, compare `expires_at` with the time that wrote it, as your lease store does (`StoreClock`: the
+database's own time in production, the test's in a contract run), and `claimed_at + 30 s` with the time your claim writes there. Read the time after
+the lock is held: PostgreSQL's `now()` is the start of the transaction, so a claim that waited would count leases that ran out meanwhile; use
+`clock_timestamp()`, in MySQL `SYSDATE(3)`, not `NOW(3)`.
+
+**A bound of the numbers.** `V` grows by at most 1 000 000 a claim. A client that reads 64-bit integers as doubles is exact up to 2^53, which takes nine
+billion claims of one level made while one tenant alone waited: 285 years at one a second. SQLite refuses the claims after that.
+
+**What it guarantees.** For the claims of one level, whatever is claimed at the others, among tenants with room under their cap: while a tenant of weight `w` waits,
 the sum of `w / W` over the claims stays within `N + 1` and two claims' shares. `N` is the number of tenants whose rows were already older when it
-began to wait. Nothing that arrives later is in `N`, so no stream of new tenants starves it. When its own row is the oldest it is served within
+began to wait. Nothing that arrives later is in `N`, so no stream of new tenants starves it. That holds for `TenantRoundRobin` and `TenantWeighted`;
+`TenantLeastInFlight` puts a tenant with a run at work after every newcomer with none, for as long as they come. When its own row is the oldest it is served within
 `W / w + 2` claims. It does wait for those who came before: a tenant of weight 1000 behind 200 older tenants of one row each is served 201st.
 
 **PostgreSQL and MySQL: take a lock before counting.** `SELECT … FOR UPDATE SKIP LOCKED` locks the row a claim takes and nothing
 else: two claims at once each count the tenant's rows before the other's commit, both find room for one more, and both take it. The same
-two read one `virtual_time` and the second write loses the first charge. Every claim also writes `V`. So one short lock for both queues is the
-simple way, and no slower than a lock per tenant, whose holders wait for each other at the row of `V`:
+two read one `virtual_time` and the second write loses the first charge. The cap counts both queues and all depths, so the lock is one for all of
+them, whatever level a claim serves: one short lock is the simple way, and no slower than a lock per tenant, whose holders wait for each other at the
+row of `V`:
 
-1. lock the row of `queue_system_time` by a write: `INSERT … ON CONFLICT (id) DO UPDATE SET virtual_time = queue_system_time.virtual_time RETURNING
-   virtual_time` (MySQL: `INSERT … ON DUPLICATE KEY UPDATE virtual_time = virtual_time`, then a `SELECT … FOR UPDATE`);
-2. **with the lock held**, read the virtual times and the counts: in PostgreSQL a new statement under `READ COMMITTED` sees what the lock waited
-   for; under `REPEATABLE READ`, MySQL's default, it does not: use `READ COMMITTED`, or locking reads;
+1. lock the one row of a table of its own, `queue_claim_lock (id)`, inserted with the schema: `SELECT id FROM queue_claim_lock FOR UPDATE`;
+2. **with the lock held**, read the time, the virtual times and the counts: in PostgreSQL a new statement under `READ COMMITTED` sees what the lock
+   waited for; under `REPEATABLE READ`, MySQL's default, it does not: use `READ COMMITTED`, or locking reads;
 3. take the tenant's first eligible row (`FOR UPDATE SKIP LOCKED` is right here), charge the tenant, move `V` and commit.
+
+**The order of the locks.** A claim holds the lock, then its queue row, then the tenant's state, then the level's `V`. Whatever else writes two of
+these takes them in this order, or two transactions can wait for each other:
+
+- a **give-back** takes the lock first. The claim writes `virtual_time` as an absolute value and would overwrite one made at the same time;
+- an **erasure** takes the lock first too, or else deletes the queue rows before the tenant's state, never after;
+- the **retention** takes the lock before it deletes states and levels: a claim must not charge a level that is being removed;
+- an end, a pause and `markWaitingForChildren` write one queue row and need no lock: they only free a place, or take one back that is never refused.
+
+A counter of running rows per tenant is no substitute for the count: every way a row leaves `running` would have to keep it, a worker's death
+included, and the contracts have a case for each.
 
 With a lock per tenant instead:
 
 - pick the tenant without a lock, lock it, read again and pick again. If another tenant is first now, roll back and start over; never hold the
   locks of two tenants. All idle claimers pick the same first tenant, so set a bound, 5 restarts, and answer "nothing claimed" after it;
-- lock the row of `tenant_queue_state` by one statement that inserts or updates it. An insert that does nothing and then `SELECT … FOR UPDATE` locks
-  nothing when the retention deletes the row between the two;
-- an advisory lock has a name of its own: `pg_advisory_xact_lock(hashtextextended(tenant_id, 0))`; for MySQL's `GET_LOCK` a hash, since a name
-  has at most 64 characters and a tenant id up to 200: `CONCAT('agboss:', LEFT(SHA2(tenant_id, 256), 48))`, released after the commit;
-- write `V` last, by `GREATEST(virtual_time, …)`.
+- lock the tenant by an advisory lock, for its rows are one per level: `pg_advisory_xact_lock(hashtextextended(tenant_id, 0))`; for MySQL's
+  `GET_LOCK` a hash, since a name has at most 64 characters and a tenant id up to 200: `CONCAT('agboss:', LEFT(SHA2(tenant_id, 256), 48))`,
+  released after the commit;
+- write `V` last, by `GREATEST(virtual_time, …)`; the retention locks the tenants whose rows it deletes, in the order of `tenant_id`, one per
+  transaction.
 
-**A give-back takes the same lock.** The claim writes `virtual_time` as an absolute value and would overwrite one made at the same time. An end, a pause
-and `markWaitingForChildren` need none: they only free a place, or take one back that is never refused. A counter of running rows per
-tenant is no substitute: every way a row leaves `running` would have to keep it, a worker's death included, and the contracts have a case for each.
+**MongoDB.** The lock is a document of its own, `{ _id: "queue" }` in `queue_claim_lock`. Create it when the store starts, and take a duplicate key
+there for success: two first claims that both `upsert` it inside their transactions can fail with one.
 
-**MongoDB.** One transaction whose first write is `findOneAndUpdate({ _id: "queue" }, { $inc: { revision: 1 } }, { upsert: true })` on
-`queue_system_time`, and `V` in that document: of two claims at once the second gets a write conflict and starts over (`withTransaction` does), with
-a snapshot that has the first one's claim. A read of the document alone conflicts with nothing. A give-back begins with the same write. Then an
-aggregation over the queued rows' first row per tenant, joined with the states, and the count of rows at work.
+- A claim, a give-back, a tenant's erasure and the retention are each one transaction whose **first write** is `updateOne({ _id: "queue" }, { $inc: {
+  revision: 1 } })`: of two at once the second gets a write conflict and starts over, with a snapshot that has the first one's claim. A read of the
+  document alone conflicts with nothing.
+- The transaction has `readConcern: "snapshot"`, `writeConcern: { w: "majority" }` and `readPreference: "primary"`: with less a claim can count on a
+  claim that is rolled back.
+- `withTransaction` starts over for up to 120 s, and with many idle claimers most of them do. Run the claim yourself instead: at most 5 tries on
+  `TransientTransactionError`, with a random wait of up to 50 ms, then answer "nothing claimed"; the next wake-up or sweep looks again. A give-back
+  and an erasure must not be given up: they use `withTransaction`. Repeat a commit of unknown outcome (`UnknownTransactionCommitResult`), never the
+  claim.
+- The rows at work are three reads in that transaction: the `running` rows of both queues that do not wait, joined by `$lookup` on
+  `(tenant_id, execution id)` with `execution_leases` and on `(tenant_id, root id)` with `agboss_tree_fences` for a hold; and from the live leases
+  the `paused` rows they belong to. Compare with `$$NOW`.
+- The waiting tenants are an aggregation over the queued rows of the deepest claimable level: sort by `(tenant_id, queued_at, execution_id)`, `$group`
+  by tenant with `$first`, then join the states of that level.
 
-**Redis.** One Lua script per claim; a script is atomic, so there is no lock. Keep per queue a sorted set of the waiting rows per tenant (by `queued_at`,
-then id), a hash of the tenants with rows to their weights and the sum `W` beside it, a hash of `virtual_time`, and `V`. The script (1) reads `V`;
-(2) counts each tenant's running rows, dropping those whose lease key is gone 30 s after the claim; (3) takes the least `(start, queued_at, id)` over
-the tenants with room; (4) moves the row to the running set, writes `virtual_time`, `V`, `W`. Enqueue, requeue, withdraw and erasure are scripts
-that keep the same sets. In a cluster all these keys share one hash tag.
+**Redis.** One Lua script per claim; a script is atomic, so there is no lock. All keys share one hash tag, or a cluster refuses the script. Keep:
+
+- per level a hash of the waiting tenants to the weight of their first row, and the sum of these weights; round-robin's `W` is the length of the hash.
+  Whatever changes a tenant's first row (enqueue, claim, requeue, withdraw, erasure) reads the next first row and writes its weight;
+- per level and tenant a sorted set of the waiting rows by `queued_at`: members of one score are in the order of their bytes, which is `execution_id`;
+- a sorted set of the child queue's levels with a waiting row, by depth;
+- per level `V`, and a hash of the tenants' virtual times. Both go when the level's last row leaves the queue and nothing of it runs;
+- per tenant a set of its `running` rows, and one of its `paused` rows whose lease was taken again: the script of `acquire` adds a row that is
+  `paused` to it, `release`, `retire` and the end of the run take it out;
+- on the row itself `is_waiting`, `waiting_token`, `fair_charge`, `claimed_at`, its root's id, and the build and codec fields the claim filters by;
+- a key per held tree, written by `raiseFrameworkHold` and deleted by `clearFrameworkHold`, after the database that keeps the hold: a script reads
+  nothing else.
+
+The script (1) counts, for each waiting tenant it may still serve, the members of its two sets that are at work by step 1 above: not waiting, not held,
+the lease key alive or the claim younger than 30 s; with `areLeasesElsewhere` a `running` row without a lease key counts; (2) goes from the
+deepest level up; (3) at a level reads `V` and takes the least `(start, queued_at, execution_id)` over the tenants with room, of each the first row
+that passes the build, codec, placement and `excludeInstanceId` filters, which come as arguments; (4) moves the row to the running set and writes
+the tenant's virtual time, `V`, the tenant's next weight and the sum. Read the time once, by `TIME`. Lua's `tostring` and `..` keep 14 digits, and a
+virtual time passes that after 100 million claims: write numbers by `string.format("%.0f", n)`. Enqueue, requeue, withdraw, mark, end and
+erasure are scripts that keep the same keys.
 
 **Leases on another store.** When the leases live on a cluster (Redis) and the queue in a database, the mirrored lease row never runs out by
 itself (`CLUSTER_LEASE_EXPIRY`): a dead worker's place is free when another instance takes the tree over, not at the lease's end.
@@ -816,7 +872,7 @@ mark lasts one renewal at most. Expect the same call with the same values, answe
 `(depth DESC, tenant_id, queued_at, execution_id)` (roots: without `depth`), step from tenant to tenant by that index, and read one row of
 each. The core's SQLite queues claim from 100 000 rows of 100 tenants in about half a millisecond that way. It still reads every waiting tenant, which a
 store with a tenant per end user cannot afford at each claim: look first at the front of the queue, by an index on `(depth DESC, queued_at,
-execution_id)`. No start is before `V`, so the longest waiting row of the deepest claimable level whose tenant has `virtual_time <= V` is the answer.
+execution_id)`. No start is before the level's `V`, so the longest waiting row of the deepest claimable level whose tenant has `virtual_time <= V` there is the answer.
 With 10 000 waiting tenants that is 0.2 to 0.9 ms in SQLite instead of about 10. It does not help `TenantLeastInFlight`,
 whose order begins with a count: about 13 ms there.
 
@@ -1164,6 +1220,137 @@ Every case comes back with its describe path, its state, its errors and a skip's
 that does not load, or one that registers no case, rejects: never an empty run that reads as
 "nothing failed".
 
+## Ended trees' fence rows: `holdsDataOf` (#1689)
+
+A tree's fence row (`agboss_tree_fences`) is the locator an erasure by owner or thread finds the tree's rows by — and, for
+an owner, the threads its trees ran in. The retention sweep removes the fence row of an ended tree only when removing it
+changes nothing an erasure finds, so it asks **every store an erasure reaches** first:
+
+```ts
+import type { ProbedTree, TreeDataProbe } from "@agboss/core/stores";
+
+// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId? }
+export class MyFileStore implements TreeDataProbe {
+  holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return Promise.resolve(tree.executionIds.includes("kept-by-my-store"));
+  }
+}
+```
+
+Answer `true` while the store keeps a row an erasure would act on (deleted, tombstoned or cleared — never a `Keep`
+collection) of the tenant whose `Root` key is the tree's root, whose `Execution` key is one of `executionIds` (or the
+root), or — when `threadId` is given — whose `Thread` key is that thread. The thread is asked only when the fence row is
+the last one of its owner and thread: a thread that outlives its trees (a `@Memory` thread, a ticker thread) keeps its
+last fence row while any store holds its data. When in doubt answer `true`: a wrong `true` keeps a small row, a wrong
+`false` lets an owner's erasure miss data.
+
+- The core's SQLite stores derive it from their data map (`probingOn(connection, MAP)` from `@agboss/core/stores`'
+  SQLite helpers: one `SELECT 1 … LIMIT 1` per collection keyed below the tenant). A SQL store does the same over its own
+  tables; a MongoDB store one `findOne` per collection; an object store one listing per execution id (the core's S3 store).
+- **A store that has to read all it keeps to answer** (a folder of files) also has
+  `holdsDataOfEach(trees): Promise<readonly boolean[]>`, one answer per tree in their order, and reads once for the whole
+  page (the core's local-disk store). It reads after the call, never from something it read before: the trees are marked by
+  then. It is asked last, about the trees no other store holds; an answer that is missing counts as holding.
+- **Pauses are asked before the records**, and erased before them: the retention writes a closed pause's answer to the
+  record store and then removes the pause, so in this order one of the two is always seen holding it. A store of your own
+  that moves data between two stores needs the same: write there first, remove here second, and be asked here first.
+- **A store without `holdsDataOf` counts as holding.** It stops the GC of fence rows for the whole application: the sweep
+  says so once (`retention.fence-gc-blocked-by-store`, naming the store) and `agboss doctor` shows it under `retention`.
+  Every store package (#1628: PostgreSQL, MySQL, MongoDB, Redis) needs the probe before its users' fence rows are
+  collected.
+- A lease store collects with `deleteCollectableFencesBefore(cutoff, limit, holdsData, isOver?)`. One that cannot (its leases
+  are kept in a cluster, so no ended lease is swept) leaves the method out **and says why** in `keepsFenceRows`, a text; the
+  contract fails a store with neither, and one with both, and proves on a store that declares it that nothing is collected
+  and an ended tree's writes are taken. `holdsData(trees)` is asked about a page of marked trees at once and may answer for
+  fewer of them — the look's budget is over: lift the marks of the ones behind, keep their rows, and go on with them at the
+  next call. With `isOver` go on page after page until it answers `true`, a page gave nothing or every candidate was read;
+  without it read one page. It removes a row only when its lease ended before the cutoff (stamped as
+  `lease_ended_at` by `deleteEndedTreeMetadataBefore`) and its lease row is gone, it is neither erased nor held (P9:
+  those stay for good), no unfinished erasure blocks its keys, `holdsData` answered `false` — and, checked again in the
+  removal's own transaction, the row is still what was looked at, no lease was taken since, and the other row of the
+  thread the look relied on is still there. The execution ids are never removed.
+- **A lease key is an execution id, not always a root's.** A child that runs on another instance leases by its **own** id
+  and gives that lease up un-retired when it pauses, for its resume to take. So `deleteEndedTreeMetadataBefore` resolves
+  every lease key to its root (`execution_ids`: `execution_id` → `root_execution_id`, nested children too) and reads all
+  three of the root, in the look **and** again in the removal: `isEnded` is called with the root's id, and `erased_at` and
+  the hold are read on the root's fence row. Read by the child's id each of them says "nothing here", and a child that waits
+  for a person longer than the horizon would be barred for good while its tree still waits for it. `ended_token` goes on the
+  lease key's own id row, `lease_ended_at` only on the root's fence row (when the root's own lease goes), and the answer
+  lists the lease keys removed.
+- **A lease key its tenant never claimed stays, and is not asked about.** No tree is known for it, so nothing can say that
+  tree ended, was held or was erased, and with no id row to keep the last token on, removing the row would let its tokens
+  restart at 1. The price is one small row.
+- **A child's lease keeps the root's fence row.** A child's fenced writes read the tree's marks (cancel, stop, erasure) on
+  the root's row, so that row is no candidate while any execution of the tree has a lease row that is not retired — read in
+  the look, as the tree is marked, and in the removal. A child that crashed and was never taken over keeps it for good. And
+  once the row went, `acquire` refuses every execution of the tree, a child that never had a lease included.
+- **Mark first, then ask.** Before it asks the stores the GC marks the root's `execution_ids` row (`fence_collected`, a
+  random value of its own sweep) in one transaction, and reads the question in **that same transaction** — the tree's
+  execution ids and whether another row of the thread is there: an execution claimed between two transactions would be
+  missing from the question, and what is kept by its id alone (history, files) with it. From then on every payload write of the tree that already refuses
+  an erased tree — a checkpoint, a tree key (`saveInTree`), a queued child, an execution history row, an execution-stream
+  append, a pause, a pause's answer (`savePauseAnswer`, `markPauseAnswerNotTaken`) — is refused too (`ExecutionError.Erased`), so nothing lands between "holds nothing" and the removal.
+  The removal deletes the row only while the mark is still its own; a store that holds the tree, a row that changed or a
+  store that failed lifts the mark — only its own, and only while the fence row is still there — and the tree's writes
+  are taken again. Two overlapping sweeps never lose a collected tree: the later mark wins, the earlier sweep removes
+  nothing, and a mark is never lifted from a tree whose row another sweep removed. A sweep that dies between the mark and
+  the removal leaves the tree refusing payload writes until the next sweep takes the mark over.
+- Writers that take no lease and read no mark: an owner's records (turns, `thread_owners`), A2A tasks, messages and
+  direct messages, and the root queue. They are keyed by their **own** owner or thread (A2A by the `Owner` key, the root
+  queue by `Owner` / `Thread`, turns by their thread's `thread_owners` row), so an erasure by that owner reaches what they
+  write after a fence row went without the row; a tenant's erasure reaches everything.
+- **Files are the exception**: a file is kept by its tenant and its execution, never by a person, so an owner's or a
+  thread's erasure finds it only through the tree's fence row, and its store shares no transaction with the marks. So the
+  framework looks after its own save: once the file landed it asks the lease store `treeGoneOf({ tenantId, executionId })`
+  — `"erased"`, `"collecting"`, `"collected"` or `undefined`, for any execution id of the tree — and when the tree is over it
+  removes that one file again (`FileRepository.deleteFile`) and throws `ExecutionError.Erased`. The erasure and the GC mark
+  first and look for files second, so one of the two sides always sees the other. What is left is a save whose process died
+  between the write and that look, or one a bucket applies after its client gave up: its execution has no record and no task,
+  so the orphan sweep (`deleteOrphans`) removes it at its first look 30 minutes after it was saved. A tenant's erasure
+  reaches it at any time.
+- Fenced effects and outbound calls are lease-fenced: a write of a collected tree meets no lease row.
+- **A fenced write of a tree whose lease row is gone is refused** (`ExecutionError.Fenced`), never let through for want
+  of a row: a missing lease row is no lease. (A missing fence row alone refuses nothing: the lease row decides.)
+- **A collected tree is never taken again.** As `deleteEndedTreeMetadataBefore` removes a lease row it keeps the lease's
+  last token on the lease key's `execution_ids` row (`ended_token`; an id never claimed in that tenant keeps its lease
+  row instead), and `acquire` of a key with no lease row and an `ended_token` is refused — so no token restarts at 1 for a
+  zombie of the old token 1 to write under. When the fence row goes, the root's id row says so too (`fence_collected`):
+  a tenant's listing of trees no key names leaves it out, and `requestCancel`, `requestStop`, `requestPause`,
+  `recordSteer` and `markErased` of it write no fence row again. A `requestCancel` bound to a hold (`expectedHoldEpoch`)
+  answers `false`: nobody holds a collected tree.
+- **A fenced write compares the holder too** when its key names one (`EffectKey.holderInstanceId`, from the step's
+  lease), and so does `leaseStateOf` when the asked lease names one (`OutboundCallLease.holderInstanceId`). This is
+  **defence in depth**, resting on an `instanceId` unique per process: the guarantee is `acquire`'s refusal of a key whose
+  lease the sweep removed, so no token is handed out again. A cluster mirror (`syncClusterLease`) refuses such a key the
+  same way (`ClusterLeaseSyncOutcome.Retired`), and `claimExecutionId` (a child under a collected root: no new id) and
+  `raiseFrameworkHold` (`ExecutionError.Erased`) write no fence row for a collected tree.
+- **The lease sweep needs an index too.** A tree kept for good (`Ttl.Forever`) stays a candidate of
+  `deleteEndedTreeMetadataBefore` at every look: read them in the order of the lease's end by an index of exactly the ended
+  leases (SQLite: `execution_leases_ended` on `expires_at, tenant_id, root_execution_id`, partial), read `isOver` between
+  candidates, decide a bounded number of them a call (the core: 1,000) and keep a cursor, so the next call goes on behind them.
+- The retention runs beside the recovery of crashed executions, never in its way: a slow store delays the removal alone.
+- The GC reads pages of 100 candidates (the look's budget is read between candidates), in the order of
+  `lease_ended_at` (SQLite: the partial index `agboss_tree_fences_lease_ended`), and keeps a store's "holds" for a horizon:
+  a held tree is asked about again only a horizon later, so an object store is not listed per execution at every tick.
+- The "holds" verdicts are kept for at most one ask's page (`FENCE_ROWS_PER_ASK`), the oldest dropped first: a dropped
+  verdict is only asked again.
+- A SQLite file a build with this GC opened is stamped `110`; a 0.1.3 build refuses it (`StoreError.SchemaTooNew`), so no
+  older instance ignores a collected tree's last token. `agboss db status` shows the step `tree-ends-fence-gc`
+  (stop-required): stop the older instances first.
+- Assumptions: `TREE_CLOCK_SKEW_MARGIN` (one lease, 30 s) bounds how far an instance's clock runs from the store's — the
+  horizon is never below the lease plus it. A row written for the ended tree's thread between the answer and the removal
+  by a new tree of **another** owner (which has a fence row of its own) stays found by its own owner.
+
+`storeConformance` proves it: with an `erasure` target the set runs `tree data probe (<name>)` — each store says it holds
+every planted tree's data (asked with its thread) and nothing of a tree never planted; one row alone in each collection is
+found by each of its keys alone (the root without a thread, only a child's execution id, only the thread), so a probe that
+ignores `executionIds`, answers only when the thread is given or forgets a table fails, by name; each payload writer
+refuses a marked tree; and `eraseData({ ownerId })` /
+`eraseData({ threadId })` act on the same rows of every store after a GC pass as without it; the lease store runs the GC's
+cases in `ended trees' lease rows (<name>)` (erased and held rows kept, the thread locator, a takeover and the sibling row
+racing the removal, the last holder's calls after it; a child's lease judged by its root), and the fenced-effect and outbound-call contracts each run `a late
+write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/contracts/fence-gc-sabotage.test.ts`, `tree-data-probe-sabotage.test.ts`).
+
 ## Checklist
 
 - [ ] A lease's expiry is decided by the store's time (#533): the database's, read inside each
@@ -1209,6 +1396,15 @@ that does not load, or one that registers no case, rejects: never an empty run t
       which counts a pruned entry saved again twice (#798).
 - [ ] Every text and JSON value comes back as it was handed over, a NUL character included.
 - [ ] `ping()` is one fast round trip.
+- [ ] Every store an erasure reaches answers `holdsDataOf(tree)` (#1689) — `true` while it keeps a row an erasure would act
+      on of the tree's root, its executions or the thread asked; without it the application's fence rows are never
+      collected. A lease store that collects them (`deleteCollectableFencesBefore`) never removes an erased or held row,
+      re-checks the row and the sibling row in its removal, and every fenced write of a tree with no lease row is refused; one
+      that keeps them says why (`keepsFenceRows`). It answers `treeGoneOf` for any execution id of a tree.
+- [ ] A lease store that sweeps ended trees (`deleteEndedTreeMetadataBefore`) resolves each lease key to its root and reads
+      ended, held and erased of the root, in the look and in the removal; a key its tenant never claimed stays (#1689). It
+      never removes more than `limit`, and goes on behind the trees it kept at the next call.
+- [ ] A file store removes one file by its owner (`deleteFile`), the owner's others kept (#1689).
 - [ ] `storeConformance` passes with every store the set has; the ones it lacks are in `without`.
       A store that opts out of the lease check passes only with
       `acceptWithoutDoubleChargeProtection: true`, its fencing cases skipped: it is not conformant

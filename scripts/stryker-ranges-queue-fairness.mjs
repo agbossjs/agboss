@@ -12,6 +12,7 @@ export function queueFairnessShard() {
       "src/infrastructure/tenant-fairness.ts",
       "src/infrastructure/lease-place.ts",
       "src/infrastructure/in-memory-tenant-queue.ts",
+      "src/infrastructure/in-memory-queue-levels.ts",
       "src/infrastructure/in-memory-waiting-rows.ts",
       "src/infrastructure/in-memory-root-queue-claims.ts",
       "src/infrastructure/in-memory-child-queue-ops.ts",

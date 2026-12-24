@@ -6,16 +6,29 @@ import { QueueBalancingStrategy } from "../models/policies/rate-limit-policy.js"
  * time a tenant is charged, and the cap on what one tenant runs at once. Pure, and the same in every store: the in-memory queues
  * call it, the SQL stores write the same order and the same formula, and one contract suite holds them all to it.
  *
- * The order is start-time fair queueing. The store keeps one system virtual time `V`, 0 at first. A tenant's next claim starts at
- * `max(its virtualTime, V)`, the least start goes first, and the claim moves the tenant's `virtualTime` to its start plus the
- * charge, and `V` to `max(start, V + 1 000 000 / W)`, `W` the weights of the tenants that wait: `V` moves with every claim, so
- * tenants that keep arriving cannot hold it still and starve one that waits. No clock is read: neither how far apart the claims
+ * The order is start-time fair queueing, and each level (`QueueLevel`) is a queue of its own in it. A level keeps one system virtual
+ * time `V`, 0 at first. A tenant's next claim there starts at `max(its virtualTime, V)`, the least start goes first, and the claim moves
+ * the tenant's `virtualTime` to its start plus the charge, and `V` to `max(start, V + 1 000 000 / W)`, `W` the weights of the tenants that
+ * wait at the level: `V` moves with every claim of the level, so tenants that keep arriving cannot hold it still and starve one that waits;
+ * and with no claim of another, which would lift it past a tenant just charged and leave the oldest backlog first. No clock is read: neither how far apart the claims
  * are nor a worker's skewed clock moves the order, a tenant that was idle has no credit, and one that used slots nobody else
  * wanted owes nothing.
  *
- * The bound (ADR-0045), for the claims of one queue and depth among tenants with room: while a tenant of weight `w` waits, the sum of
+ * The bound (ADR-0045), for the claims of one level among tenants with room: while a tenant of weight `w` waits, the sum of
  * `w / W` over those claims stays within `N + 1` and two claims' shares (and the rounding of `V`'s steps), `N` the tenants whose rows were older when it began to wait.
  */
+
+/** Which of the two durable queues, as the stores name it beside a level's state. */
+export type QueueKind = "child" | "root";
+
+/** A level of the queues: the root queue (depth 1), or one depth of the child queue. A claim serves one, and only its shares move. */
+export interface QueueLevel {
+  readonly queue: QueueKind;
+  readonly depth: number;
+}
+
+/** The one level of the root queue. */
+export const ROOT_LEVEL: QueueLevel = { queue: "root", depth: 1 };
 
 /** What a claim is asked to keep to, over the order of 0.1.3 (omitted: that order, no cap). */
 export interface QueueClaimFairness {
@@ -46,12 +59,19 @@ export const countsRowsAtWork = (
 ): boolean =>
   maxConcurrentPerTenant !== undefined || strategy === QueueBalancingStrategy.TenantLeastInFlight;
 
-/** What a store keeps of one tenant for the fair claim. */
+/** What a store keeps of one tenant at one level for the fair claim. */
 export interface TenantQueueState {
   /** Where the tenant's next claim starts, unless `V` is past it. */
   readonly virtualTime: number;
   readonly claimedTotal: number;
   readonly updatedAt: Date;
+}
+
+/** What a store keeps of one level: its `V`, when it was last claimed from, and its tenants. */
+export interface QueueLevelState {
+  readonly systemTime: number;
+  readonly updatedAt: Date;
+  readonly tenants: Map<string, TenantQueueState>;
 }
 
 /** The virtual time one claim of weight 1 costs: a whole number large enough that a third or a seventh of it is exact enough. */
@@ -100,11 +120,11 @@ export function chargedState(
   };
 }
 
-/** What the in-memory claim reads of a store: the system's virtual time, each tenant's state and how many rows it has at work. */
+/** What the in-memory claim reads of a store: where each tenant starts at a depth and how many rows it has at work anywhere. */
 export interface FairView {
   readonly fairness: QueueClaimFairness;
-  readonly systemTime: number;
-  readonly stateOf: (tenantId: string) => TenantQueueState | undefined;
+  /** `virtualStartOf` the tenant's state at that depth of the queue claimed from. */
+  readonly startOf: (tenantId: string, depth: number) => number;
   readonly activeOf: (tenantId: string) => number;
 }
 
@@ -118,17 +138,15 @@ export function mayClaimFairly(view: FairView, tenantId: string): boolean {
   return maxConcurrentPerTenant === undefined || view.activeOf(tenantId) < maxConcurrentPerTenant;
 }
 
-/** The order the strategies give two tenants: negative when `a` goes first, 0 when the base order decides. */
-function strategyOrder(view: FairView, a: string, b: string): number {
+/** The order the strategies give two tenants with a row at `depth`: negative when `a` goes first, 0 when the base order decides. */
+function strategyOrder(view: FairView, depth: number, a: string, b: string): number {
   const { strategy } = view.fairness;
   if (strategy === QueueBalancingStrategy.Fifo) return 0;
   const fewer =
     strategy === QueueBalancingStrategy.TenantLeastInFlight
       ? view.activeOf(a) - view.activeOf(b)
       : 0;
-  const start = (tenantId: string): number =>
-    virtualStartOf(view.stateOf(tenantId), view.systemTime);
-  return fewer === 0 ? start(a) - start(b) : fewer;
+  return fewer === 0 ? view.startOf(a, depth) - view.startOf(b, depth) : fewer;
 }
 
 /**
@@ -149,8 +167,9 @@ export function fairlyFirst<T extends { readonly tenantId: string }>(
       continue;
     }
     // equal on every key keeps `best`: the earlier row of the base order
-    const deeper = depthOf(best) - depthOf(row);
-    if (deeper < 0 || (deeper === 0 && strategyOrder(view, row.tenantId, best.tenantId) < 0))
+    const depth = depthOf(row);
+    const deeper = depthOf(best) - depth;
+    if (deeper < 0 || (deeper === 0 && strategyOrder(view, depth, row.tenantId, best.tenantId) < 0))
       best = row;
   }
   return best;
@@ -158,25 +177,26 @@ export function fairlyFirst<T extends { readonly tenantId: string }>(
 
 /**
  * The first `limit` of `candidates` (in the base order, the deepest first) that may run now, in the order claims one after another would
- * take them: each tenant's rows as many as it has places, each charged after the one before it. What an instance starts processes by.
+ * take them: each tenant's rows as many as it has places, over all depths, and each charged after its one before it at the same depth.
+ * What an instance starts processes by.
  */
 export function fairlyRanked<
   T extends { readonly tenantId: string; readonly tenantWeight?: number | undefined },
 >(candidates: readonly T[], depthOf: (row: T) => number, view: FairView, limit: number): T[] {
   const { strategy, maxConcurrentPerTenant, excludeTenantIds } = view.fairness;
-  const next = new Map<string, { readonly active: number; readonly start: number }>();
+  const taken = new Map<string, number>();
+  const starts = new Map<string, number>();
   const ranked: { readonly row: T; readonly active: number; readonly start: number }[] = [];
   for (const row of candidates) {
     const { tenantId } = row;
-    const turn = next.get(tenantId) ?? {
-      active: view.activeOf(tenantId),
-      start: virtualStartOf(view.stateOf(tenantId), view.systemTime),
-    };
+    const active = taken.get(tenantId) ?? view.activeOf(tenantId);
     if (excludeTenantIds?.includes(tenantId) === true) continue;
-    if (maxConcurrentPerTenant !== undefined && turn.active >= maxConcurrentPerTenant) continue;
-    ranked.push({ row, ...turn });
-    const start = turn.start + chargeOf(strategy, row.tenantWeight);
-    next.set(tenantId, { active: turn.active + 1, start });
+    if (maxConcurrentPerTenant !== undefined && active >= maxConcurrentPerTenant) continue;
+    const level = `${String(depthOf(row))}:${tenantId}`;
+    const start = starts.get(level) ?? view.startOf(tenantId, depthOf(row));
+    ranked.push({ row, active, start });
+    taken.set(tenantId, active + 1);
+    starts.set(level, start + chargeOf(strategy, row.tenantWeight));
   }
   const isByTurn = strategy !== QueueBalancingStrategy.Fifo;
   const isByLoad = strategy === QueueBalancingStrategy.TenantLeastInFlight;

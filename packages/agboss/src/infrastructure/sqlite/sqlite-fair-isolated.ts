@@ -4,8 +4,8 @@ import { ChildPlacement } from "../../flow/child-placement.js";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { CLAIM_CHARGE, type QueueClaimFairness } from "../tenant-fairness.js";
 import {
-  SYSTEM_TIME_SQL,
   activeSql,
+  systemTimeSql,
   tenantFilterSql,
   type SqlPart,
 } from "./sqlite-tenant-queue-state.js";
@@ -40,8 +40,8 @@ const chargeSql = (strategy: QueueBalancingStrategy): string =>
     ? `ROUND(${String(CLAIM_CHARGE)}.0 / MIN(MAX(COALESCE(f.tenant_weight, 1), 1), ${String(MAX_TENANT_WEIGHT)}))`
     : String(CLAIM_CHARGE);
 
-/** Where a row's claim would start: after its tenant's rows before it (`r.owed`) were charged. */
-const START = "MAX(COALESCE(s.virtual_time, 0), system.v) + r.owed";
+/** Where a row's claim would start: after its tenant's rows before it at its depth (`r.owed`) were charged. */
+const START = `MAX(COALESCE(s.virtual_time, 0), ${systemTimeSql("child", "r.depth")}) + r.owed`;
 
 const TURN_ORDER: Record<QueueBalancingStrategy, string> = {
   [QueueBalancingStrategy.Fifo]: "",
@@ -66,17 +66,18 @@ export function fairIsolatedRows(
       : { sql: " AND COALESCE(a.n, 0) + r.ahead < ?", params: [maxConcurrentPerTenant] };
   return database
     .prepare(
-      `WITH ${active.sql}, system (v) AS MATERIALIZED (SELECT ${SYSTEM_TIME_SQL}),
+      `WITH ${active.sql},
        ranked AS (
          SELECT f.rowid AS id, f.tenant_id, f.depth, f.queued_at, f.execution_id,
            ROW_NUMBER() OVER turns - 1 AS ahead,
-           SUM(${chargeSql(strategy)}) OVER (turns ROWS UNBOUNDED PRECEDING) - ${chargeSql(strategy)} AS owed
+           SUM(${chargeSql(strategy)}) OVER (level ROWS UNBOUNDED PRECEDING) - ${chargeSql(strategy)} AS owed
          FROM child_execution_queue f INDEXED BY child_execution_queue_isolated
          WHERE f.status = 'queued' AND f.placement = '${ChildPlacement.IsolatedWorker}'${eligible.sql}
-         WINDOW turns AS (PARTITION BY f.tenant_id ORDER BY f.depth DESC, f.queued_at, f.execution_id))
-       SELECT q.* FROM ranked r CROSS JOIN system
+         WINDOW turns AS (PARTITION BY f.tenant_id ORDER BY f.depth DESC, f.queued_at, f.execution_id),
+           level AS (PARTITION BY f.tenant_id, f.depth ORDER BY f.queued_at, f.execution_id))
+       SELECT q.* FROM ranked r
          LEFT JOIN active a ON a.tenant_id = r.tenant_id
-         LEFT JOIN tenant_queue_state s ON s.tenant_id = r.tenant_id
+         LEFT JOIN tenant_queue_state s ON s.tenant_id = r.tenant_id AND s.queue = 'child' AND s.depth = r.depth
          CROSS JOIN child_execution_queue q
        WHERE q.rowid = r.id${filter.sql}${room.sql}
        ORDER BY r.depth DESC, ${TURN_ORDER[strategy]} r.queued_at, r.execution_id LIMIT ?`,
