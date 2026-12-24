@@ -23,6 +23,7 @@ export default defineConfig({
       "tests/mcp-cli/mcp-cli-security.test.ts",
       "tests/mcp-cli/mcp-cli-units.test.ts",
       "tests/mcp-cli/mcp-cli-command.test.ts",
+      "tests/mcp-cli/mcp-cli-calls.test.ts",
       "tests/refactor/units.test.ts",
       "tests/refactor/transaction.test.ts",
       "tests/refactor/confirm.test.ts",

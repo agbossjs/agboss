@@ -1,9 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { CliError, type CliAdvice, type CliErrorKind } from "../cli/errors.js";
+import { moduleEntryOf } from "./child-entry.js";
 import { permissionsOf, sealedEnvOf } from "./proof-process.js";
 import type { Proved, ProofRequest } from "./prove.js";
 import { endOf, rethrowStop, runChild, type ChildCall, type ChildEnd } from "./run-child.js";
@@ -28,12 +27,8 @@ export type ProofAnswer =
     };
 
 /** The child's entry: the compiled one beside this module, else (run from source) the source one under tsx. */
-export function childEntryOf(exists: (file: string) => boolean = existsSync): readonly string[] {
-  const compiled = fileURLToPath(new URL("./prove-child.js", import.meta.url));
-  if (exists(compiled)) return [compiled];
-  const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
-  return ["--import", tsx, fileURLToPath(new URL("./prove-child.ts", import.meta.url))];
-}
+export const childEntryOf = (exists?: (file: string) => boolean): readonly string[] =>
+  moduleEntryOf(new URL("./prove-child.js", import.meta.url), exists);
 
 /** Makes the proofs; `undefined` when they did not end in time. */
 export async function runProofs(

@@ -14,17 +14,20 @@ export interface TestOptions {
   readonly timeout: number | undefined;
 }
 
-/** The `--timeout` in milliseconds; a usage error for anything but a positive whole number. */
-function timeoutOf(text: string | undefined): number | undefined {
-  if (text === undefined) return undefined;
+/** The milliseconds of `--<option>`; a usage error for anything but a positive whole number. */
+export function millisecondsOf(command: string, option: string, text: string): number {
   const ms = Number(text);
   if (!Number.isInteger(ms) || ms <= 0)
     throw usageError(
-      "test",
+      command,
       "usage.option-value",
-      `option --timeout needs a positive number of milliseconds, got ${text}`,
+      `option --${option} needs a positive number of milliseconds, got ${text}`,
     );
   return ms;
+}
+
+function timeoutOf(text: string | undefined): number | undefined {
+  return text === undefined ? undefined : millisecondsOf("test", "timeout", text);
 }
 
 /** The `--seed`: a whole number from 0 (the fuzzers' own rule), else a usage error. */

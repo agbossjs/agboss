@@ -176,7 +176,7 @@ describe("AC6: JSON-RPC framing", () => {
     ]);
   });
 
-  it("AC6: the handler is told the method, the params and whether it is a notification; a notification is never answered", async () => {
+  it("AC6: the handler is told the method, the params and what cancels it; a notification is never answered", async () => {
     const seen: unknown[] = [];
     const replies = await lines(
       [
@@ -184,18 +184,85 @@ describe("AC6: JSON-RPC framing", () => {
         '{"jsonrpc":"2.0","method":"r","params":[1],"id":1}',
         '{"jsonrpc":"2.0","method":"boom"}',
       ],
-      (method, params, isNotification) => {
-        seen.push([method, params, isNotification]);
+      (method, params, signal) => {
+        seen.push([method, params, signal.aborted]);
         return method === "boom" ? Promise.reject(new Error("x")) : Promise.resolve(undefined);
       },
     );
 
     expect(seen).toEqual([
-      ["n", { x: 1 }, true],
+      ["n", { x: 1 }, false],
       ["r", [1], false],
-      ["boom", undefined, true],
+      ["boom", undefined, false],
     ]);
     expect(replies).toEqual([{ jsonrpc: "2.0", id: 1 }]);
+  });
+
+  it("AC6: a cancelled request is told so and not answered, whether it ends or fails; every other goes on", async () => {
+    const told: string[] = [];
+    const cancel = (requestId: unknown) =>
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId } });
+    const replies = await lines(
+      [
+        '{"jsonrpc":"2.0","method":"ends","id":1}',
+        '{"jsonrpc":"2.0","method":"fails","id":"two"}',
+        '{"jsonrpc":"2.0","method":"other","id":3}',
+        cancel(1),
+        cancel("two"),
+        cancel(99),
+        '{"jsonrpc":"2.0","method":"notifications/cancelled"}',
+      ],
+      (method, _params, signal) =>
+        method === "other" || method.startsWith("notifications/")
+          ? Promise.resolve("done")
+          : new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => {
+                told.push(method);
+                if (method === "ends") resolve("late");
+                else reject(signal.reason as Error);
+              });
+            }),
+    );
+
+    expect(told).toEqual(["ends", "fails"]);
+    expect(replies).toEqual([{ jsonrpc: "2.0", id: 3, result: "done" }]);
+  });
+
+  it("AC6: an id that is still running is refused for a second request, and free again once it is answered", async () => {
+    let finishSlow = (): void => undefined;
+    const handle: JsonRpcHandler = (method) => {
+      if (method === "slow")
+        return new Promise((resolve) => {
+          finishSlow = () => {
+            resolve("slow");
+          };
+        });
+      finishSlow();
+      return Promise.resolve(undefined);
+    };
+    const replies = await lines(
+      [
+        '{"jsonrpc":"2.0","method":"slow","id":1}',
+        '{"jsonrpc":"2.0","method":"quick","id":1}',
+        '{"jsonrpc":"2.0","method":"quick","id":2}',
+      ],
+      handle,
+    );
+
+    expect(replies).toHaveLength(3);
+    expect(replies).toEqual(
+      expect.arrayContaining([
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          error: {
+            code: INVALID_REQUEST,
+            message: "invalid request: a request with this id is running",
+          },
+        },
+        { jsonrpc: "2.0", id: 1, result: "slow" },
+      ]),
+    );
   });
 
   it("AC6: a handler that throws is an error response: its own code and data, or -32603 with the message", async () => {
@@ -714,7 +781,7 @@ describe("AC6: what comes back for each way a command ends", () => {
       supplyChain: {} as never,
     };
     const done = serveMcp(
-      { commands: COMMANDS, io, readOnly: false, cwd: root, version: "9.9.9", run },
+      { commands: COMMANDS, io, readOnly: false, cwd: root, version: "9.9.9", run, runFresh: run },
       input,
     );
     input.write(
@@ -776,7 +843,7 @@ describe("AC6: what the server was not given is not passed on", () => {
       return Promise.resolve(0);
     };
     const done = serveMcp(
-      { commands: COMMANDS, io, readOnly: false, cwd: root, version: "1", run },
+      { commands: COMMANDS, io, readOnly: false, cwd: root, version: "1", run, runFresh: run },
       input,
     );
     input.write(

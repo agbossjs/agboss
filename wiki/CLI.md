@@ -373,15 +373,23 @@ cassettes, so the command is labelled `writes-repo` and `llm`. `--fuzz` (`AGBOSS
 violation is exit 7. With either flag a **workflow no test covers**, or whose tests make no such proof, is proved itself, with no test
 file, in a sealed process with in-memory stores and no network; a flag nothing answered is exit 7 (`test.unproven`) ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
-**`agboss mcp-cli [--cwd <dir>] [--read-only]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
+**`agboss mcp-cli [--cwd <dir>] [--read-only] [--call-timeout <ms>]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
 protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and
 `agboss_<group>_<subcommand>` per subcommand, the input schema read 1:1 from the options, `readOnlyHint`, `destructiveHint` and
 `openWorldHint` from the command's labels; `chat`, `dev`, `studio`, `eval ui`, `hub ui`, `mcp-cli` and the commands that need a
-hardware-key touch are not tools. `tools/call` runs the command in the same process (no shell, nothing to escape) and returns the
-envelope as `structuredContent`; stdout carries only protocol (a dependency's `console.log` goes to stderr). The server has no
+hardware-key touch are not tools. `tools/call` runs the command without a shell (nothing to escape), on the code as it is on
+disk, and returns the envelope as `structuredContent`; stdout carries only protocol (a dependency's `console.log` goes to stderr).
+Each call runs in a fresh process, so an edit is seen by the next call and a file saved halfway is that call's error; only
+`explain` and `help`, which read nothing of the project, answer from the server itself. The process and everything it started end
+with the call: when it is done, when the client cancels it (`notifications/cancelled`), after `--call-timeout` (default 30
+minutes, `mcp-cli.timeout`) and when the server stops. Calls that change nothing run up to four at once, one that writes runs
+alone, and the rest wait their turn; an envelope over 16 MiB is `mcp-cli.output-too-large`. The server has no
 shell and no file tool of its own: a call's `cwd`, every path option and every positional are confined to the folder the
 server started in (`..`, absolute paths, `~` and symlinks out are `-32602`); a call gets a fresh copy of the environment taken at
-startup, so one call's `.env` is in no other call. With `--read-only` only the commands that change nothing are tools and
+startup, so one call's `.env` is in no other call, and of that only what the command needs: the system's own variables, those of
+agboss and its CI, for a command that calls out the proxy and cloud identity an SDK reads by itself, and those a file of the
+project names (code, configuration or `.env.example`). A failed call that names a
+variable held back says so in `warnings`: name it in `.env.example`. With `--read-only` only the commands that change nothing are tools and
 `agboss_test` runs replay only, without `fuzz` and `chaos` (they run the application's own code, unmocked), whatever `AGBOSS_VCR_*`,
 `AGBOSS_FUZZ` or `AGBOSS_CHAOS` the server was started with. A project's `.mcp.json`:
 

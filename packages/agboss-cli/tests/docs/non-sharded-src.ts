@@ -69,6 +69,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/refactor/ts-rename.ts",
       "src/test/options.ts",
       "src/test/prove-child.ts",
+      "src/mcp-cli/call-child.ts",
       "src/test/run-vitest.ts",
       "src/test/test-cli.ts",
       "src/scaffold/openapi-model.ts",

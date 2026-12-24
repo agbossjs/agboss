@@ -1,7 +1,7 @@
 /**
  * The `day2` shard of the CLI (#1625): what the commands a coding agent operates the project with claim, as the tests that
  * kill their mutants read it — the MCP server (`mcp-cli`: the JSON-RPC framing, the tools read from `COMMANDS`, the
- * folder a call is confined to, the fresh environment of a call), `rename` and `remove` (the names, the edits, the
+ * folder a call is confined to, the environment, the turn and the process of a call), `rename` and `remove` (the names, the edits, the
  * unwiring, the moved files' paths, the all-or-nothing write, the check of the edited project), `agboss test` (the
  * report read from the runner's JSON, the names resolved to the tests that cover them, the sealed process of a
  * proof with no test) and `generate openapi --sync`
@@ -12,10 +12,10 @@ export function day2Shard() {
   return {
     configFile: "vitest.mutation-day2.config.ts",
     mutate: [
-      "src/mcp-cli/{confine,handle,record,server,stdio-jsonrpc,tool-schemas}.ts",
+      "src/mcp-cli/{call,call-env,call-queue,confine,fresh-run,handle,record,server,stdio-jsonrpc,stdout-isolated,tool-schemas}.ts",
       "src/refactor/{confirm,edits,inside,moves,names,specifiers,transaction,unwire,verify-virtual,virtual-workspace}.ts",
       "src/targets/component-targets.ts",
-      "src/test/{direct-proofs,proof-process,prove,run-child,run-proofs,seal,seal-sqlite,summaries,targets,vitest-json}.ts",
+      "src/test/{child-entry,direct-proofs,proof-process,prove,run-child,run-proofs,seal,seal-sqlite,summaries,targets,vitest-json}.ts",
       "src/openapi-sync/{files,keep,provenance,removed,sync}.ts",
     ],
   };

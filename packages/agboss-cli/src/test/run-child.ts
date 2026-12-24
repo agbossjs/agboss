@@ -15,6 +15,13 @@ export interface ChildCall {
   readonly timeoutMs: number | undefined;
   /** Where its stdout and stderr go: never to the command's own stdout. */
   readonly forward: (text: string) => void;
+  /** Ends the child when it is aborted; a child is not started once it is. */
+  readonly signal?: AbortSignal;
+  /**
+   * How long the child has, told to stop (SIGTERM), before its group is killed: one that waits on a child of its own ends
+   * that one's group first. Killed at once when undefined.
+   */
+  readonly graceMs?: number;
 }
 
 export interface ChildEnd {
@@ -28,21 +35,50 @@ export interface ChildEnd {
 
 const STOPS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-/** Ends the child and every process of its group. */
-function endGroup(child: ChildProcess): void {
+/** Signals the child and every process of its group. */
+function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   const { pid } = child;
   if (pid === undefined) return;
   try {
     // a negative id is the group; Windows has none, and there the child alone is ended
-    process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
+    process.kill(process.platform === "win32" ? pid : -pid, signal);
   } catch {
     // no process of the group is left
   }
 }
 
-/** Runs `node <argv…>` to its end, to its time limit or until the command is told to stop. */
-export function runChild({ argv, cwd, env, timeoutMs, forward }: ChildCall): Promise<ChildEnd> {
+/** What ends the child's group: at once, or `graceMs` after it was told to stop. */
+function enderOf(child: ChildProcess, graceMs: number | undefined) {
+  let killing: NodeJS.Timeout | undefined;
+  const kill = (): void => {
+    clearTimeout(killing);
+    signalGroup(child, "SIGKILL");
+  };
+  const end = (): void => {
+    if (graceMs === undefined) {
+      kill();
+      return;
+    }
+    if (killing !== undefined) return;
+    signalGroup(child, "SIGTERM");
+    killing = setTimeout(kill, graceMs);
+  };
+  return { end, kill };
+}
+
+/** Passes on what the child prints, on either stream. */
+function forwardOutput(child: ChildProcess, forward: (text: string) => void): void {
+  for (const stream of [child.stdout, child.stderr])
+    stream?.on("data", (chunk: Buffer) => {
+      forward(chunk.toString("utf8"));
+    });
+}
+
+/** Runs `node <argv…>` to its end, to its time limit or until the command, or the caller's signal, stops it. */
+export function runChild(call: ChildCall): Promise<ChildEnd> {
+  const { argv, cwd, env, timeoutMs, forward, signal: cancelled, graceMs } = call;
   return new Promise((resolve, reject) => {
+    cancelled?.throwIfAborted();
     const child = spawn(process.execPath, argv, {
       cwd,
       env,
@@ -50,37 +86,36 @@ export function runChild({ argv, cwd, env, timeoutMs, forward }: ChildCall): Pro
       stdio: ["ignore", "pipe", "pipe", "ipc"],
       detached: process.platform !== "win32",
     });
+    const { end, kill } = enderOf(child, graceMs);
     let timedOut = false;
     let stoppedBy: NodeJS.Signals | undefined;
     const stop = (signal: NodeJS.Signals): void => {
       stoppedBy = signal;
-      endGroup(child);
+      end();
     };
     const timer =
       timeoutMs === undefined
         ? undefined
         : setTimeout(() => {
             timedOut = true;
-            endGroup(child);
+            end();
           }, timeoutMs);
     const settled = (): void => {
       clearTimeout(timer);
+      cancelled?.removeEventListener("abort", end);
       for (const signal of STOPS) process.off(signal, stop);
     };
+    cancelled?.addEventListener("abort", end, { once: true });
     for (const signal of STOPS) process.on(signal, stop);
-    const pass = (chunk: Buffer): void => {
-      forward(chunk.toString("utf8"));
-    };
-    child.stdout?.on("data", pass);
-    child.stderr?.on("data", pass);
+    forwardOutput(child, forward);
     child.on("error", (error) => {
       settled();
       reject(error);
     });
     child.on("exit", () => {
-      endGroup(child);
+      kill();
       // a process that left the group may still hold the pipes: past its end the child is not waited for
-      if (timedOut || stoppedBy !== undefined) {
+      if (timedOut || stoppedBy !== undefined || cancelled?.aborted === true) {
         child.stdout?.destroy();
         child.stderr?.destroy();
       }

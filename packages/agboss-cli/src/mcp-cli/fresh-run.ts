@@ -1,0 +1,103 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CliIo } from "../cli/context.js";
+import { moduleEntryOf } from "../test/child-entry.js";
+import { endOf, rethrowStop, runChild, type ChildEnd } from "../test/run-child.js";
+
+/**
+ * A tool call in a process of its own (#1625), started without a shell: a module once loaded stays what it was, so the
+ * server's own process would answer for the code as it was at the first call. The process and everything it started end with
+ * the call: when it is done, cancelled or over its time, and when the server stops.
+ */
+
+/** What ends a call that wrote no envelope: its code and what happened, for the envelope that says so. */
+export class CallFailure extends Error {
+  override name = "CallFailure";
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface FreshLimits {
+  readonly timeoutMs: number;
+  /** The most bytes of an envelope, and of what the call prints besides. */
+  readonly maxOutput: number;
+}
+
+/** How long the process has to end what it started by itself before it is killed. */
+const GRACE_MS = 2000;
+
+/** Passes the first `limit` characters on, then says once that the rest is dropped. */
+export function boundedForward(
+  limit: number,
+  forward: (text: string) => unknown,
+): (text: string) => void {
+  let left = limit;
+  let isCut = false;
+  return (text) => {
+    if (left > 0) forward(text.slice(0, left));
+    left -= text.length;
+    if (left >= 0 || isCut) return;
+    isCut = true;
+    forward("\n[agboss mcp-cli: the rest of this call's output is dropped]\n");
+  };
+}
+
+/** The command's output, when the process ended with one. */
+function outputOf(
+  end: ChildEnd,
+  file: string,
+  { timeoutMs, maxOutput }: FreshLimits,
+  signal: AbortSignal,
+): string {
+  signal.throwIfAborted();
+  if (end.timedOut)
+    throw new CallFailure(
+      "mcp-cli.timeout",
+      `the call did not end within ${String(timeoutMs)} ms and was stopped, with everything it started`,
+    );
+  if (!existsSync(file))
+    throw new CallFailure(
+      "mcp-cli.no-envelope",
+      `the command's process ${endOf(end)} and wrote no envelope; its output is on the server's stderr`,
+    );
+  const { size } = statSync(file);
+  if (size > maxOutput)
+    throw new CallFailure(
+      "mcp-cli.output-too-large",
+      `the envelope is ${String(size)} bytes, over the ${String(maxOutput)} a call may return: ask for less`,
+    );
+  return readFileSync(file, "utf8");
+}
+
+/** `runCli` in a fresh process: the command line, where it reads and writes, and what cancels it. */
+export function freshRunOf(
+  limits: FreshLimits,
+  entry = moduleEntryOf(new URL("./call-child.js", import.meta.url)),
+) {
+  return async (argv: readonly string[], io: CliIo, signal: AbortSignal): Promise<number> => {
+    const dir = mkdtempSync(join(tmpdir(), "agboss-mcp-"));
+    let end: ChildEnd | undefined;
+    try {
+      const file = join(dir, "envelope.json");
+      end = await runChild({
+        argv: [...entry, file, ...argv],
+        cwd: io.cwd,
+        env: io.env,
+        timeoutMs: limits.timeoutMs,
+        forward: boundedForward(limits.maxOutput, io.stderr.write.bind(io.stderr)),
+        signal,
+        graceMs: GRACE_MS,
+      });
+      io.stdout.write(outputOf(end, file, limits, signal));
+      return 0;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (end !== undefined) rethrowStop(end);
+    }
+  };
+}

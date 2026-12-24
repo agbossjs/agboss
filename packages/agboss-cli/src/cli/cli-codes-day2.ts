@@ -75,4 +75,22 @@ export const DAY2_CODES: readonly CliCode[] = [
       "name a workflow, or no target for every workflow of the application",
     ],
   ]),
+  ...of("internal", [
+    [
+      "mcp-cli.no-envelope",
+      "a tool call's command ended without its envelope: its process died, or the project's code ended it",
+      "its output is on the server's stderr; run the same command in a terminal",
+    ],
+    ["mcp-cli.cwd-not-found", "the cwd of a tool call is no folder", "leave cwd out, or name one"],
+    [
+      "mcp-cli.timeout",
+      "a tool call outlasted mcp-cli's --call-timeout and was stopped, with everything it started",
+      "start the server with a longer --call-timeout, or ask for less",
+    ],
+    [
+      "mcp-cli.output-too-large",
+      "the envelope of a tool call is larger than a call may return",
+      "ask for less: a filter, a page, one target",
+    ],
+  ]),
 ];

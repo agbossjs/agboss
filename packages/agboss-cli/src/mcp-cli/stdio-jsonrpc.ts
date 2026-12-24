@@ -1,11 +1,11 @@
 import { createInterface } from "node:readline";
-import { isRecord } from "./record.js";
+import { field, isRecord } from "./record.js";
 
 /**
  * JSON-RPC 2.0 over newline-delimited stdio (#1625, MCP's stdio transport), with no dependency: one message per
- * line in, one per line out. The requests are handled one at a time, in order (a tool call patches the process's
- * stdout for its duration, so two never overlap); a notification (no `id`) is never answered; a line that is no
- * JSON is `-32700` and a message that is no request `-32600`, both with `id: null`.
+ * line in, one per line out. A request is handled as it comes and answered when it is done, so a long one holds up no
+ * other; `notifications/cancelled` aborts the one it names, which is then not answered, as MCP asks. A notification (no
+ * `id`) is never answered; a line that is no JSON is `-32700` and a message that is no request `-32600`, both with `id: null`.
  */
 
 export type JsonRpcId = string | number | null;
@@ -28,11 +28,11 @@ export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
 export const INTERNAL_ERROR = -32603;
 
-/** What a handler is given: the method and its params; it returns the `result` (nothing for a notification). */
+/** What a handler is given: the method, its params and what cancels it; it returns the `result` (nothing for a notification). */
 export type JsonRpcHandler = (
   method: string,
   params: unknown,
-  isNotification: boolean,
+  signal: AbortSignal,
 ) => Promise<unknown>;
 
 interface Response {
@@ -86,16 +86,41 @@ function failureResponse(id: JsonRpcId, error: unknown): Response {
   );
 }
 
-/** The response to one line, or `undefined` for a notification. */
-async function respond(line: string, handle: JsonRpcHandler): Promise<Response | undefined> {
-  const request = requestOf(line);
-  if ("jsonrpc" in request) return request;
-  const { id, method, params } = request;
-  try {
-    const result = await handle(method, params, id === undefined);
-    return id === undefined ? undefined : { jsonrpc: "2.0", id, result };
-  } catch (error) {
-    return id === undefined ? undefined : failureResponse(id, error);
+/** The MCP notification that takes a request back. */
+const CANCELLED = "notifications/cancelled";
+
+/** The requests that are being handled, by id. */
+class Running {
+  private readonly requests = new Map<unknown, AbortController>();
+
+  /** The response to one line, or `undefined` for a notification and for a request that was cancelled. */
+  async respond(line: string, handle: JsonRpcHandler): Promise<Response | undefined> {
+    const request = requestOf(line);
+    if ("jsonrpc" in request) return request;
+    const { id, method, params } = request;
+    const controller = new AbortController();
+    if (id === undefined) {
+      if (method === CANCELLED) this.cancel(field(params, "requestId"));
+      await handle(method, params, controller.signal).catch(() => undefined);
+      return undefined;
+    }
+    if (this.requests.has(id))
+      return errorResponse(
+        id,
+        INVALID_REQUEST,
+        "invalid request: a request with this id is running",
+      );
+    this.requests.set(id, controller);
+    const response = await handle(method, params, controller.signal).then(
+      (result): Response => ({ jsonrpc: "2.0", id, result }),
+      (error: unknown) => failureResponse(id, error),
+    );
+    this.requests.delete(id);
+    return controller.signal.aborted ? undefined : response;
+  }
+
+  private cancel(id: unknown): void {
+    this.requests.get(id)?.abort(new Error("the client cancelled the request"));
   }
 }
 
@@ -109,10 +134,17 @@ export async function serveJsonRpc(options: {
   readonly handle: JsonRpcHandler;
 }): Promise<void> {
   const lines = createInterface({ input: options.input, crlfDelay: Infinity });
+  const running = new Running();
+  const answers = new Set<Promise<void>>();
+  const answer = async (line: string): Promise<void> => {
+    const response = await running.respond(line, options.handle);
+    if (response !== undefined) options.write(`${JSON.stringify(response)}\n`);
+  };
   for await (const raw of lines) {
     const line = raw.trim();
     if (line === "") continue;
-    const response = await respond(line, options.handle);
-    if (response !== undefined) options.write(`${JSON.stringify(response)}\n`);
+    const one = answer(line).finally(() => answers.delete(one));
+    answers.add(one);
   }
+  await Promise.all(answers);
 }

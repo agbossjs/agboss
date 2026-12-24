@@ -3,7 +3,8 @@ import { PassThrough } from "node:stream";
 import { COMMANDS } from "../../src/cli/commands.js";
 import type { CliIo } from "../../src/cli/context.js";
 import { runCli } from "../../src/cli/run-cli.js";
-import { serveMcp, type McpServerOptions } from "../../src/mcp-cli/server.js";
+import type { McpServerOptions } from "../../src/mcp-cli/call.js";
+import { serveMcp } from "../../src/mcp-cli/server.js";
 
 export interface Reply {
   readonly id: number | null;
@@ -36,6 +37,8 @@ export async function talk(
       cwd: process.cwd(),
       version: "0.0.0",
       run: runCli,
+      // in this process too, unless the test says otherwise: what a real server does is mcp-cli-fresh-code.test.ts
+      runFresh: overrides.run ?? runCli,
       ...overrides,
     },
     input,

@@ -23,7 +23,7 @@ const HARMLESS = new Set([
   "CI",
 ]);
 
-const isHarmless = (name: string): boolean => {
+export const isHarmless = (name: string): boolean => {
   const upper = name.toUpperCase();
   return HARMLESS.has(upper) || upper.startsWith("LC_");
 };

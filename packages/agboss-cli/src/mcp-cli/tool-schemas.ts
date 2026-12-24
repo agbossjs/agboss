@@ -36,6 +36,12 @@ const REFUSED_OPTIONS: ReadonlyMap<string, string> = new Map([
   ["chaos", "runs the application's own code"],
 ]);
 
+/**
+ * The commands that read nothing of the project, so they run in the server's own process, at once. Every other one, one a
+ * track adds too, runs in a fresh process: a module loaded once stays what it was, whatever the file says by then.
+ */
+const IN_SERVER: ReadonlySet<string> = new Set(["explain", "help"]);
+
 /** The only cassette mode a read-only server runs a restricted command in. */
 export const READ_ONLY_VCR = "replay";
 
@@ -58,6 +64,8 @@ export interface ToolEntry {
   readonly spec: LeafCommandSpec;
   /** In a `--read-only` server, a command that may only replay (see `READ_ONLY_RESTRICTED`). */
   readonly restricted: boolean;
+  /** Whether it runs in the server's process: see `IN_SERVER`. */
+  readonly inServer: boolean;
 }
 
 function toolNameOf(words: readonly string[]): string {
@@ -124,6 +132,7 @@ function entryOf(
     words,
     spec,
     restricted,
+    inServer: IN_SERVER.has(words.join(" ")),
     tool: {
       name: toolNameOf(words),
       description: `${spec.summary}. ${spec.description}`,
