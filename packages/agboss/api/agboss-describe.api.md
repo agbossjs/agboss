@@ -89,6 +89,7 @@ export interface AgentFilesSnapshot {
     // (undocumented)
     readonly sources: readonly string[];
     readonly transcriptionModel?: string;
+    readonly verifyRedaction?: true;
     // (undocumented)
     readonly views: readonly string[];
 }
@@ -313,6 +314,7 @@ export interface DescribedHoldAsk {
     readonly assignees: readonly string[];
     readonly channel?: string;
     readonly channelIgnoredAt?: readonly string[];
+    readonly channelInterpreter?: string;
     readonly enabled: boolean;
     readonly timeout?: number;
 }

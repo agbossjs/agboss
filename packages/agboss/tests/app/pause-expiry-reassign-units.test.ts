@@ -22,7 +22,7 @@ import { seconds } from "../../src/units/index.js";
 
 const mocks = vi.hoisted(() => ({ planOf: vi.fn(), targetOfPause: vi.fn() }));
 vi.mock("../../src/app/pause-reassign-plan.js", () => ({ planOf: mocks.planOf }));
-vi.mock("../../src/app/answer-permit.js", () => ({ targetOfPause: mocks.targetOfPause }));
+vi.mock("../../src/app/answer-target.js", () => ({ targetOfPause: mocks.targetOfPause }));
 
 const NOW = new Date("2026-01-05T10:00:00.000Z");
 const DUE = new Date("2026-01-05T09:00:00.000Z");
@@ -38,7 +38,7 @@ describe("#1310a: the reassignment an expiry asks for", () => {
     for (const options of [
       {},
       { assignees: ["ann"] },
-      { assignees: [] },
+      { anyOrg: true },
       { timeout: seconds(1) },
       { reason: "x" },
       { reason: "x".repeat(500) },
@@ -52,6 +52,9 @@ describe("#1310a: the reassignment an expiry asks for", () => {
 
   it.each([
     ["an assignee that is no key's text", { assignees: [""] }],
+    ["nobody: an empty list", { assignees: [] }],
+    ["anyOrg beside an orgId", { assignees: [{ id: "ann", orgId: "T1" }], anyOrg: true }],
+    ["an anyOrg that is no boolean", { anyOrg: "yes" }],
     ["a timeout below a second", { timeout: seconds(0) }],
     ["a blank reason", { reason: "   " }],
     ["a reason over 500 characters", { reason: "x".repeat(501) }],

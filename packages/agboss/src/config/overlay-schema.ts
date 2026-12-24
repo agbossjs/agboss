@@ -8,6 +8,7 @@ import {
 } from "./types.js";
 import { Ttl } from "../units/index.js";
 import { ChildPlacement } from "../flow/child-placement.js";
+import { QueueBalancingStrategy } from "../models/policies/rate-limit-policy.js";
 import { isPauseTimeout } from "../channels/channel-rules.js";
 import { ScheduleOverlaySchema } from "./schedule-overlay-schema.js";
 
@@ -180,6 +181,18 @@ export const MeshOverlaySchema = z
   })
   .refine((one) => Object.keys(one).length > 0, { error: "give at least one limit" });
 
+/**
+ * What a profile changes of `queueFairness` (#1616). The numbers are not narrowed here: a value no worker can run with is
+ * `[limits.max-concurrent-per-tenant-invalid]` at the application's assembly, whichever profile it came from.
+ */
+export const QueueFairnessOverlaySchema = z
+  .strictObject({
+    balancing: z.enum(QueueBalancingStrategy).optional(),
+    maxConcurrentPerTenant: z.number().optional(),
+    maxConcurrentPerTenantOnInstance: z.number().optional(),
+  })
+  .refine((one) => Object.keys(one).length > 0, { error: "give at least one setting" });
+
 /** What a profile changes of one workflow's config: constants only. */
 export const WorkflowOverlaySchema = z.strictObject({
   /** The config version a profile's runs carry. */
@@ -246,6 +259,8 @@ export const ScalarOverlaySchema = z.strictObject({
   channels: z.record(kebab, ChannelOverlaySchema).optional(),
   /** The application's `@Mesh` limits, by its name. */
   mesh: z.record(kebab, MeshOverlaySchema).optional(),
+  /** How the workers share the durable queues between tenants (#1616). */
+  queueFairness: QueueFairnessOverlaySchema.optional(),
   /** How long the pauses of a `@ToolApproval` wait, by its name. */
   toolApprovals: z.record(kebab, PauseTargetOverlaySchema).optional(),
   /** How long the pauses of an `@ExternalTask` wait, by its name. */

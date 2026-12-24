@@ -70,7 +70,7 @@ export const PAUSES_COMMAND: CommandSpec = {
       summary:
         "answer an open pause with a typed decision (--decision) or a reply (--reply): the execution continues, exactly as agboss run does when it resumes a pause",
       usage:
-        "agboss pauses answer <pauseId> (--decision <json> | --reply <text>) [--answered-by <actor> [--org <orgId>] | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
+        "agboss pauses answer <pauseId> (--decision <json> | --reply <text>) [--answered-by <actor> [--org <orgId>] [--any-assignee] | --owner <ownerId>] [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<pauseId>",
       options: [
         text("decision", "<json>", "the typed answer, as JSON"),

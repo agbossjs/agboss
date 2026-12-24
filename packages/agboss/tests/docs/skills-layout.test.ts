@@ -441,11 +441,14 @@ describe("#474: the layout rules find what they guard against", () => {
 });
 
 describe("#474: the shipped skills keep to the layout", () => {
-  it("AC1: every reference 01–13 and SKILL.md has files to check", () => {
+  it("AC1: every reference 01–13 and SKILL.md has files to check; 00 is the quiz protocol, questions and no code", () => {
+    const withoutFiles = [
+      "references/00-quiz-protocol.md",
+      "references/11-cli-studio-and-error-catalog.md",
+    ];
     for (const [name, snippets] of snippetsByFile)
-      if (name !== "references/11-cli-studio-and-error-catalog.md")
-        expect(filesOf(snippets).size, name).toBeGreaterThan(0);
-    expect(skillFiles).toHaveLength(14);
+      if (!withoutFiles.includes(name)) expect(filesOf(snippets).size, name).toBeGreaterThan(0);
+    expect(skillFiles).toHaveLength(15);
   });
 
   it("AC1: every skill file shows one class per file, each under 200 lines", () => {

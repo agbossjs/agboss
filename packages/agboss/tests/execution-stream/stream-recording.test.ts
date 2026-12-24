@@ -4,7 +4,8 @@
  * asks again; a tree erased meanwhile takes no late write.
  */
 import { describe, expect, it } from "vitest";
-import { StreamRecording, type RecordedTree } from "../../src/app/stream-recording.js";
+import type { RecordedTree } from "../../src/app/stream-recorder.js";
+import { StreamRecording } from "../../src/app/stream-recording.js";
 import { ResumeReason } from "../../src/core/observability.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { InMemoryDatabase, treeKeyOf } from "../../src/infrastructure/in-memory-database.js";

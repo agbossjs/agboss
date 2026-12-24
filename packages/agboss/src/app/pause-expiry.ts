@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { copyOf, isDeadlineDue } from "../infrastructure/instants.js";
 import { effectiveBoundOf } from "../infrastructure/pause-bound.js";
 import { isPauseExpiration, PauseExpirationKind } from "../channels/pause-expiration.js";
@@ -132,7 +133,7 @@ function expiredContextOf(pause: PauseRecord): ExpiredContext<never> {
   return {
     pauseKey: pauseKeyOf(pause.tenantId, pause.pauseId),
     input: pause.input as never,
-    ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+    ...assignmentOf(pause),
     askedAt: copyOf(pause.askedAt),
     firstAskedAt: copyOf(pause.firstAskedAt),
     expiresAt: copyOf(pause.expiresAt ?? pause.askedAt),

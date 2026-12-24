@@ -1,3 +1,4 @@
+import { orReleased } from "./lease-guard.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { CostReport } from "../finops/usage.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
@@ -124,12 +125,21 @@ async function endedOutputOf(
 }
 
 /** The statuses of a root record that ended without a finish (text: a record's status may be compared with them). */
-const ENDED_WITHOUT_FINISH: readonly (string | undefined)[] = [
+const ENDED_WITHOUT_FINISH: readonly string[] = [
   ExecutionRecordStatus.Failed,
   ExecutionRecordStatus.Guarded,
   ExecutionRecordStatus.Stopped,
   ExecutionRecordStatus.Cancelled,
 ];
+
+/**
+ * Whether `record`, the tree's root on its thread, ended without a finish: final, no pass moves the tree
+ * again and a resume that comes to it is refused (`refusedIfFailed`), whatever marks outlived the end.
+ */
+export const isEndedWithoutFinish = (
+  record: { readonly threadId: string; readonly status: string } | undefined,
+  state: Pick<TreeState, "threadId">,
+): boolean => record?.threadId === state.threadId && ENDED_WITHOUT_FINISH.includes(record.status);
 
 /** What a resume holds once it took the tree's lease: the lease, and the pause it answered. */
 export interface ResumeTake {
@@ -150,17 +160,20 @@ export async function refusedIfFailed(
   state: TreeState,
   take: ResumeTake,
 ): Promise<void> {
+  await orReleased(take.lease, () => refusedAtEnd(parts, state, take));
+}
+
+async function refusedAtEnd(
+  parts: TreeEndParts,
+  state: TreeState,
+  take: ResumeTake,
+): Promise<void> {
   const { deps } = parts;
   // the root's record by its id on its thread (`rootRecordOf`, whose module loads with an end)
   const record = await deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId);
-  const status = record?.threadId === state.threadId ? record.status : undefined;
   if (record === undefined || deps.pause === undefined) return;
-  if (!ENDED_WITHOUT_FINISH.includes(status)) return;
-  try {
-    await forgetTree(parts, state, endOfRecord(record));
-    const pause = { tenantId: state.tenantId, pauseId: take.pauseId };
-    throw await pauseClosed(deps.pause.pauses, pause, parts.clock.now());
-  } finally {
-    await take.lease.release();
-  }
+  if (!isEndedWithoutFinish(record, state)) return;
+  await forgetTree(parts, state, endOfRecord(record));
+  const pause = { tenantId: state.tenantId, pauseId: take.pauseId };
+  throw await pauseClosed(deps.pause.pauses, pause, parts.clock.now());
 }

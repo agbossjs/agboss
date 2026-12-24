@@ -14,10 +14,10 @@ import { childFieldsOf, type ChildFields } from "./child-fields.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { requireApplication, type ApplicationOptions } from "./application.js";
 import type { BudgetOverlays, OverlaidBudgets } from "../budgets/budget-overlay.js";
-import { applicationRuleViolations, budgetsOfApplication } from "./application-rules.js";
-import { lazyLoad } from "../infrastructure/clock.js";
-import type { RuleViolation } from "../graph/rule-error.js";
+import { budgetsOfApplication } from "./application-rules.js";
+import { ownViolationsOf } from "./own-violations.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
+import { queueFairnessOf, type QueueFairness } from "./queue-fairness.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import type { ExecutionStreamRetention } from "./retention-stream.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
@@ -27,7 +27,6 @@ import { keyFieldsOf } from "./assembled-keys.js";
 import { storageFieldsOf, type StorageFields } from "../storage/storage-fields.js";
 import { crossWorkflowViolations } from "./workflow-rules.js";
 import { throwIfAny } from "./application-errors.js";
-import { unknownOptionViolations } from "./unknown-option-rules.js";
 import type { ExecutionContextClass, TenantContextClass } from "../flow/context/context-values.js";
 import { contextTokensOf } from "../components/context-tokens.js";
 import { checkContextFields } from "../flow/context/context-rules.js";
@@ -106,6 +105,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly maxConcurrentSteps?: number;
   /** `@Application({ deployment })` (#1465): the liveness row's interval and time to live, and the scale-to-zero rules. */
   readonly deployment: ApplicationDeployment;
+  /** `@Application({ queueFairness })` under the profiles (#1616): how the workers share the durable queues between tenants. */
+  readonly queueFairness: QueueFairness;
   /** `@Mesh({ maxHops })` (#398): the longest call chain it accepts. */
   readonly maxMeshHops: number;
   /** `@Application({ mesh })` (#398 PR 2, #1320): its `@Mesh`, as recorded. */
@@ -202,23 +203,6 @@ function checkAssembled(result: AssembledApplication, assembly: ApplicationAssem
   rememberProfileEnv(result.workflows, result.envOverrides);
 }
 
-/** The rules of the application's own options; `holdPolicy`'s (#1552) and the schedules' (#1615) loaded with the assembly, never by the root import. */
-async function ownViolationsOf(
-  application: Class,
-  { options, budgetOverlays, componentOptions }: P.AppliedProfiles,
-): Promise<readonly RuleViolation[]> {
-  const { holdPolicyViolations } = await lazyLoad(
-    import("../flow/analyse/rules/hold-policy-rules.js"),
-  );
-  const { scheduleViolations } = await lazyLoad(import("../schedules/schedule-rules.js"));
-  return [
-    ...unknownOptionViolations([application]),
-    ...applicationRuleViolations(application, options, budgetOverlays),
-    ...holdPolicyViolations(options),
-    ...scheduleViolations(options, componentOptions),
-  ];
-}
-
 export async function applicationOf(
   application: Class,
   assembly: ApplicationAssembly = {},
@@ -251,6 +235,7 @@ export async function applicationOf(
     ...P.profileFieldsOf(applied),
     ...limitFieldsOf(options),
     deployment: deploymentOf(options.deployment),
+    queueFairness: queueFairnessOf(options),
     ...assembledRetentionsOf(retentionOf(options.retention)),
     ...storageFieldsOf(options.storage),
     outboundMasking: new OutboundMasking({ requiresMask: hasPiiPolicies(options, assembled) }),
