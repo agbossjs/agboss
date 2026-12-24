@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi, type MockInstance } from "vitest";
 import type { QueuedRootEnd } from "../../../src/app/run-queued-root.js";
 import {
   startRootWorkers,
@@ -36,6 +36,9 @@ export interface ClusterParts {
   readonly endAtOnce?: (executionId: string) => QueuedRootEnd | undefined;
 }
 
+/** The spy on one worker's claims. */
+type ClaimSpy = MockInstance<InMemoryRootExecutionQueueRepository["claimNextQueued"]>;
+
 /** The cluster, as a test drives and reads it. */
 export interface FairCluster {
   readonly clock: VirtualClock;
@@ -43,7 +46,7 @@ export interface FairCluster {
   /** The roots started, in order. */
   readonly started: readonly string[];
   readonly skips: readonly QuotaSkip[];
-  readonly claimCalls: readonly ReturnType<typeof vi.spyOn>[];
+  readonly claimCalls: readonly ClaimSpy[];
   /** Each worker's share of the caps, as its instance's child workers have it too. */
   readonly wirings: readonly QueueFairnessWiring[];
   readonly children: InMemoryChildExecutionQueueRepository;
@@ -81,7 +84,7 @@ export function cluster(
   const stopped = new AbortController();
   const workers: RootWorkers[] = [];
   const wirings: QueueFairnessWiring[] = [];
-  const claimCalls: ReturnType<typeof vi.spyOn>[] = [];
+  const claimCalls: ClaimSpy[] = [];
   const startWorker = (index: number): void => {
     const queue = queueOf(`w-${String(index)}`);
     claimCalls.push(vi.spyOn(queue, "claimNextQueued"));

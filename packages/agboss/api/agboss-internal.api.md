@@ -254,6 +254,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly piiPolicies: readonly Class[];
     readonly profileSelection?: ProfileSelection;
     readonly providers: readonly Provider[];
+    readonly queueFairness: QueueFairness;
     readonly runTtl?: Milliseconds | Ttl | undefined;
     readonly shutdownTimeout: Milliseconds;
     readonly source?: string;
@@ -3107,6 +3108,8 @@ export const METRICS: {
     readonly rootsQueued: MetricSpec;
     readonly rootsCodecSkipped: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
+    readonly queueTenantsActive: MetricSpec;
+    readonly queueQuotaSkips: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;

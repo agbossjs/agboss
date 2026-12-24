@@ -12,7 +12,9 @@ export interface QuotaSkip {
 }
 
 /** What a look reads of either durable queue: whether rows wait, and whether one of them may run now. */
-export type CappedQueue = Pick<RootExecutionQueueRepository, "countByStatus" | "hasQueuedUnderCap">;
+export interface CappedQueue extends Pick<RootExecutionQueueRepository, "hasQueuedUnderCap"> {
+  countByStatus(): Promise<{ readonly queued: number }>;
+}
 
 /** A claimed row: its tenant and its execution. */
 interface ClaimedRow {
