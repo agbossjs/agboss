@@ -14,6 +14,7 @@ import type { TestApp } from "../../src/testing/test-app.js";
 import { execute } from "../helpers/flow.js";
 import { logged, resetLogged } from "../helpers/log.js";
 import { holdErrorOf } from "../../src/app/hold-reason.js";
+import { ExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import {
   AgentStart,
@@ -63,6 +64,16 @@ async function keyLost(app: TestApp): Promise<void> {
   await execute(app, SeedStart, { text: "order 42" });
   expect(paid).toEqual(["primary"]);
   changeCalls(ENVELOPE, LOST);
+}
+
+/** The steps a tree's kept record lists as not undone. */
+async function leftUndoneOf(app: TestApp, executionId: string): Promise<readonly string[]> {
+  const kept = await app
+    .resolve(ExecutionHistoryRepository)
+    .findByTenantIdAndExecutionId("default", executionId);
+  return (kept?.compensations ?? [])
+    .filter((undo) => undo.status === "failed")
+    .map((undo) => undo.compensated.nodeId);
 }
 
 const HELD = {
@@ -187,6 +198,11 @@ describe("#1763: a payment no key opens holds the execution", () => {
     });
 
   const STORED_UNSEALED = `json_set(record, '$.request', '{"id":"42"}', '$.result', '{"id":"primary-1"}')`;
+  const storedUnsealed = (): void => {
+    const database = new DatabaseSync(file.path);
+    database.prepare(`UPDATE outbound_calls SET record = ${STORED_UNSEALED}`).run();
+    database.close();
+  };
   const heldTexts = (): readonly string[] =>
     logged.filter((line) => line.code === "execution.held").map((line) => line.message);
 
@@ -198,15 +214,13 @@ describe("#1763: a payment no key opens holds the execution", () => {
       app,
     }) => {
       await execute(app, SeedStart, { text: "order 42" });
-      const database = new DatabaseSync(file.path);
-      database.prepare(`UPDATE outbound_calls SET record = ${STORED_UNSEALED}`).run();
-      database.close();
+      storedUnsealed();
 
       const output = await execute(app, start, { text: "order 42" });
 
       expect(output).toMatchObject(HELD);
       expect(heldTexts()).toEqual([
-        `execution ${output.executionId} is held by the framework (checkpoint-unreadable): no step ran and nothing was undone — it needs an outbound call that was stored unsealed, by 0.1.3 or before the application had a PII secret: no PII secret helps, and a lifted hold comes back; look up in the other system what the call did, then stop the execution (app.stop)`,
+        `execution ${output.executionId} is held by the framework (checkpoint-unreadable): no further step or undo runs, and what ran before stays as it is — it needs an outbound call that was stored unsealed, by 0.1.3 or before the application had a PII secret: no PII secret helps, and a lifted hold comes back; look up in the other system what the call did, then stop the execution (app.stop); when its undo had begun, its record then lists the steps left undone (compensations)`,
       ]);
     });
 
@@ -219,10 +233,55 @@ describe("#1763: a payment no key opens holds the execution", () => {
 
       expect(output).toMatchObject(HELD);
       expect(heldTexts()).toEqual([
-        `execution ${output.executionId} is held by the framework (checkpoint-unreadable): no step ran and nothing was undone — fix the cause, then lift the hold`,
+        `execution ${output.executionId} is held by the framework (checkpoint-unreadable): no further step or undo runs, and what ran before stays as it is — fix the cause, then lift the hold`,
       ]);
     });
   }
+
+  for (const [what, spoil, advice] of [
+    [
+      "stored unsealed",
+      storedUnsealed,
+      "it needs an outbound call that was stored unsealed, by 0.1.3 or before the application had a PII secret: no PII secret helps, and a lifted hold comes back; look up in the other system what the call did, then stop the execution (app.stop); when its undo had begun, its record then lists the steps left undone (compensations)",
+    ],
+    [
+      "that no key opens",
+      () => {
+        changeCalls(ENVELOPE, LOST);
+      },
+      "its undo needs a stored outbound call that cannot be read — restore the PII secret or the row and lift the hold, or stop it (app.stop), which undoes nothing more",
+    ],
+  ] as const)
+    test(`a cancel whose undo needs a call ${what}: refused with what helps, and a stop's record lists the step left undone`, async ({
+      app,
+    }) => {
+      await execute(app, SeedStart, { text: "order 42" });
+      spoil();
+      booking.during = () => app.pause("t-advice", { mode: InterruptMode.AfterStep });
+      const options = { threadId: "t-advice" };
+      const { executionId } = await execute(app, UndoStart, { text: "order 42" }, options);
+
+      await expect(app.cancel("t-advice")).rejects.toMatchObject({
+        code: "execution.hold-undo-blocked",
+        message: `execution ${executionId} is held: ${advice}`,
+      });
+
+      expect(await app.stop("t-advice")).toEqual({ state: "stopped" });
+      expect(await leftUndoneOf(app, executionId)).toEqual(["book-action"]);
+    });
+
+  test("an undo inside a failed pass that meets a call stored unsealed: a stop's record lists the step left undone", async ({
+    app,
+  }) => {
+    await execute(app, SeedStart, { text: "order 42" });
+    storedUnsealed();
+    const held = await execute(app, UndoStart, { text: "order 42" });
+    expect(held).toMatchObject(HELD);
+
+    expect(await app.stop(held.threadId)).toEqual({ state: "stopped" });
+
+    expect(await leftUndoneOf(app, held.executionId)).toEqual(["book-action"]);
+  });
 
   test("the undo of a cancelled tree at rest: nothing paid and nothing taken for undone; with the key back it is undone once", async ({
     app,

@@ -118,7 +118,8 @@ and no `.onError` runs.
 
 **How it ends.** Not by a lift: there is no key that opens the call, so the execution is held again at the next sweep. The log line `execution.held`
 says so: `it needs an outbound call that was stored unsealed`. When it says `fix the cause, then lift the hold`, the call or the checkpoint is
-sealed under another secret, or damaged: restore it ([Held executions](Held-executions)).
+sealed under another secret, or damaged: restore it ([Held executions](Held-executions)). A checkpoint that was itself stored unsealed, before the
+application had a `piiSecret`, gets that same line, but no secret opens it: end the execution with `app.stop`.
 
 1. Look in the other system whether the call took effect. Its `idempotencyKey` is in the listed call.
 2. End the execution with `app.stop(threadId)`. Its steps are not undone, so undo by hand what must be undone.

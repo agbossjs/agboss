@@ -27,7 +27,7 @@ export function isUnsealedCall(error: unknown): boolean {
 
 /** What an operator is told of a tree such a call holds: ids are the caller's, no value is in it. */
 export const UNSEALED_CALL_ADVICE =
-  "it needs an outbound call that was stored unsealed, by 0.1.3 or before the application had a PII secret: no PII secret helps, and a lifted hold comes back; look up in the other system what the call did, then stop the execution (app.stop)";
+  "it needs an outbound call that was stored unsealed, by 0.1.3 or before the application had a PII secret: no PII secret helps, and a lifted hold comes back; look up in the other system what the call did, then stop the execution (app.stop); when its undo had begun, its record then lists the steps left undone (compensations)";
 
 /** An error that is a hold, and why the tree is held by it. */
 interface HoldFound {

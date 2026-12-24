@@ -36,7 +36,7 @@ export async function undoHeld(
   await parts.trees.saveIfAbsentInTree(treeOf(state), UNDO_HELD_KEY, { reason });
   await heldNow(parts, state, lease, reason, error);
   const advice = isUnsealedCall(error)
-    ? `${UNSEALED_CALL_ADVICE}, which undoes nothing more`
+    ? UNSEALED_CALL_ADVICE
     : "its undo needs a stored outbound call that cannot be read — restore the PII secret or the row and lift the hold, or stop it (app.stop), which undoes nothing more";
   throw new ExecutionError.HoldUndoBlocked({
     message: `execution ${state.runId} is held: ${advice}`,

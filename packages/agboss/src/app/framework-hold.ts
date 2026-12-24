@@ -53,7 +53,7 @@ export async function raisedHold(
   const advice = isUnsealedCall(error) ? UNSEALED_CALL_ADVICE : "fix the cause, then lift the hold";
   deps.log.warn(
     "execution.held",
-    `execution ${state.runId} is held by the framework (${hold.reason}): no step ran and nothing was undone — ${advice}`,
+    `execution ${state.runId} is held by the framework (${hold.reason}): no further step or undo runs, and what ran before stays as it is — ${advice}`,
     { executionId: state.runId, tenantId: state.tenantId },
   );
   return hold;
