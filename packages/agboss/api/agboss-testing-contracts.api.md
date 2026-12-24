@@ -625,6 +625,8 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "pausedExecution".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "rateLimit".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "stores".
+// src/testing/contracts/tenant-cap-subject.ts - (ae-undocumented) Missing documentation for "rootQueue".
+// src/testing/contracts/tenant-cap-subject.ts - (ae-undocumented) Missing documentation for "childQueue".
 
 // (No @packageDocumentation comment for this package)
 

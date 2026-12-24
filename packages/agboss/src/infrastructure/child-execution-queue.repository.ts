@@ -262,11 +262,11 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     return Promise.resolve(queueCountsOf(this.database.childQueue.values()));
   }
 
-  countActiveTenants(): Promise<number> {
+  override countActiveTenants(): Promise<number> {
     return Promise.resolve(activeTenantsIn(this.database));
   }
 
-  markWaitingForChildren(
+  override markWaitingForChildren(
     tenantId: string,
     executionId: string,
     isWaiting: boolean,
@@ -275,7 +275,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     return stepOf(() => isMarkedWaitingIn(childQueue, treeKeyOf(tenantId, executionId), isWaiting));
   }
 
-  hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
+  override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
     return stepOf(() => hasChildUnderCap(this.database, { fairness, now: this.clock.now() }));
   }
 
