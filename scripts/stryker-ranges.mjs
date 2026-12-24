@@ -127,7 +127,7 @@ export function resumeShard() {
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
-      "src/turns/builds{,-executions,-forget,-rows}.ts",
+      "src/turns/builds{,-executions,-forget,-rows,-stamp}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
       "src/infrastructure/{queued-snapshots,sqlite/sqlite-queued-snapshots}.ts",
     ],
@@ -295,6 +295,7 @@ export function rateLimitsShard() {
 export * from "./stryker-ranges-money.mjs";
 export * from "./stryker-ranges-steer.mjs";
 export * from "./stryker-ranges-root-queue.mjs";
+export * from "./stryker-ranges-unleased-roots.mjs";
 export * from "./stryker-ranges-once.mjs";
 export * from "./stryker-ranges-fence.mjs";
 export * from "./stryker-ranges-ledger.mjs";

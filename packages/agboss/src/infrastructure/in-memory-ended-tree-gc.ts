@@ -1,6 +1,7 @@
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { IsSweepOver } from "./expiry.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
+import { forgetTreeRefusalsIn } from "./in-memory-wake-refusals.js";
 import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
 import { compareText } from "./in-memory-erase.js";
 import { inMemoryTreeOfLease, markedInMemoryLeaseEnded } from "./in-memory-erasure-reach.js";
@@ -92,8 +93,9 @@ export async function deleteInMemoryEndedTrees(
     // read at its turn: the earlier ones took time
     const tree = plainTreeOf(database, row);
     if (tree === undefined || !(await look.isEnded(tree))) continue;
-    if (removed(database, key, row))
-      gone.push({ tenantId: row.lease.tenantId, rootExecutionId: row.lease.rootExecutionId });
+    if (!removed(database, key, row)) continue;
+    forgetTreeRefusalsIn(database, tree);
+    gone.push({ tenantId: row.lease.tenantId, rootExecutionId: row.lease.rootExecutionId });
   }
   // every candidate was read: the next look starts over
   look.cursor.position = undefined;

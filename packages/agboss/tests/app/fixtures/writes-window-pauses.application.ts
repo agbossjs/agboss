@@ -104,8 +104,8 @@ export const pausesWindow: {
 
 /** One write of a record (#1187). */
 export interface RecordWrite {
-  /** `complete` (a holder's rest or end, unconditional) or `mark` (a compare-and-set to running). */
-  readonly op: "complete" | "mark";
+  /** `complete` (unconditional), or a compare-and-set: `rest` (a holder's, to paused) or `mark` (to running). */
+  readonly op: "complete" | "rest" | "mark";
   readonly status: string;
   readonly instanceId: string;
   readonly landed: boolean;
@@ -124,6 +124,10 @@ export function resetPausesWindow(): void {
   pausesWindow.beforeRecordWrite = undefined;
   pausesWindow.onApproved = undefined;
 }
+
+/** What a compare-and-set of a root's record is, by the status it writes. */
+export const opOf = ({ status }: Pick<TurnOutcome, "status">): "rest" | "mark" =>
+  status === "paused" ? "rest" : "mark";
 
 /** A record write seen: the test's hook first, then the write, then its log line. */
 export async function recordWrite(
@@ -212,7 +216,7 @@ export class PausesWindowMemoryRecords extends InMemoryExecutionRecordRepository
     expected: ExecutionRecordStatus,
     outcome: TurnOutcome,
   ): Promise<boolean> {
-    const write = { op: "mark" as const, status: outcome.status, instanceId: this.#instanceId };
+    const write = { op: opOf(outcome), status: outcome.status, instanceId: this.#instanceId };
     return recordWrite(write, () => super.completeIfStatus(turnId, expected, outcome));
   }
 }

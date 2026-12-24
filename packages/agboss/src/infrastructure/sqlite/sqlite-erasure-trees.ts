@@ -114,7 +114,8 @@ export function markedErased(
          owner_id = COALESCE(agboss_tree_fences.owner_id, excluded.owner_id),
          thread_id = COALESCE(agboss_tree_fences.thread_id, excluded.thread_id),
          external_pause_reason = NULL, pending_steer = NULL,
-         hold_reason = NULL, hold_build = NULL, held_at = NULL, lift_at = NULL`,
+         hold_reason = NULL, hold_build = NULL, held_at = NULL, lift_at = NULL,
+         hold_action_at = NULL`,
     )
     .run(tree.tenantId, tree.rootExecutionId, now, tree.ownerId ?? null, tree.threadId ?? null);
   return !was;

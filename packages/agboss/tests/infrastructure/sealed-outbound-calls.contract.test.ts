@@ -2,8 +2,9 @@
  * #1763: the application's sealing outbound-call store is a store like any other — the published contract runs on
  * it over the core's in-memory and SQLite stores, with keys and with none.
  */
-import { describe } from "vitest";
+import { describe, expect, it } from "vitest";
 import { SealingOutboundCallsRepository } from "../../src/app/sealed-outbound-calls.js";
+import { InMemoryOutboundCallRepository } from "../../src/index.js";
 import type { SealKeys } from "../../src/app/sealed-checkpointer.js";
 import {
   outboundCallContract,
@@ -32,4 +33,14 @@ describe.each([
     ...sqliteTarget(sealing(sqliteOutboundCalls, keys)),
     name: "sealing store over the SQLite store",
   });
+});
+
+it("#1763: every method of a store is the sealing store's too: a new one is answered there, sealed or passed on", () => {
+  const methodsOf = (store: { readonly prototype: object }): string[] =>
+    Object.getOwnPropertyNames(store.prototype).sort();
+
+  // the in-memory store has the contract's methods and no other, optional ones included
+  const methods = methodsOf(InMemoryOutboundCallRepository);
+  expect(methods).toContain("saveIfAbsent");
+  expect(methodsOf(SealingOutboundCallsRepository)).toEqual(expect.arrayContaining(methods));
 });

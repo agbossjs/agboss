@@ -230,6 +230,10 @@ describe("the channel transport contract bites", () => {
       "NAT-free: an answer the application could not record (the store",
       { tellsAtOnce: false, tellsRoundFailureAsRefused: true },
     ],
+    [
+      "NAT-free: an answer the application could not record (the store",
+      { tellsAtOnce: false, tellsRoundFailureAsRefused: true, roundHasOwnWords: true },
+    ],
     ["an answer that is never taken (the check", { tellsFirstTextOnly: true }],
     ["an answer that is never taken (the store", { retriesForEver: true }],
     ["NAT-free: an answer that is never taken (the store", { tellsPassingFailure: true }],
@@ -250,6 +254,11 @@ describe("the channel transport contract bites", () => {
       expect(await passes(name, { tellsAtOnce: true, ...flaws }, options)).toBe(false);
     },
   );
+
+  it("a round may refuse in words of its own", async () => {
+    const name = "NAT-free: an answer the application could not record (the store";
+    expect(await passes(name, { roundHasOwnWords: true })).toBe(true);
+  });
 
   it("for a vendor that never delivers again, one honest text for both moments is enough", async () => {
     const flaws = { tellsAtOnce: true, tellsUnconfirmedAsNotKnown: true };

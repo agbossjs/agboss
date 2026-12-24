@@ -1,7 +1,7 @@
 // #799: what a store set does not check is shown, never passed — an explorer turned off, a fencing
 // set explored below the floor (or not at all), the contracts it does not claim, an optional method
 // its store lacks. tests/testing/contracts/visible-gaps.test.ts reads the cases.
-import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import {
   childExecutionQueueContract,
   StoreCapability,

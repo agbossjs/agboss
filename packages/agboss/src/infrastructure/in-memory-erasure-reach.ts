@@ -1,6 +1,6 @@
 import { COLLECTED, livingMarks, markAfter } from "./fence-mark.js";
+import { forgetTreeRefusalsIn } from "./in-memory-wake-refusals.js";
 import { CLOSED_UNUSED, TreeGone, type ClaimedExecution } from "./tree-gone.js";
-import { ActorKeyMismatchError } from "../core/erasure-errors.js";
 import {
   treeKeyOf,
   treeOfKey,
@@ -13,9 +13,14 @@ import {
   isUnfinishedErasure,
   withoutSeal,
   type ErasureCancelOutcome,
-  type ErasureOpen,
   type ScopedTree,
 } from "./execution-erasure.js";
+
+/** What outlives a tree's rows (#1689): the last token of its collected lease row, and the token its fence row was collected at. */
+export interface InMemoryTreeEnd {
+  readonly endedToken?: number;
+  readonly collectedBy?: number;
+}
 
 /** The reads and the call-off of the in-memory erasure state (#1471), each one synchronous step, so each is atomic. */
 
@@ -39,15 +44,6 @@ export function cancelledInMemoryErasure(
   };
   database.erasureJobs.set(jobId, { job, leaseUntil: 0 });
   return { kind: "cancelled", job };
-}
-
-/** A tenant that has a rewrite this instance's keys cannot read refuses a new actor request (fail closed). */
-export function refusedIfUnreadable(database: InMemoryDatabase, request: ErasureOpen): void {
-  if (
-    request.actor !== undefined &&
-    database.actors.hasUnreadable(request.selector.tenantId, request.actor.rewrites[0].keyChecks)
-  )
-    throw new ActorKeyMismatchError();
 }
 
 /** Ends every unfinished actor request of a tenant: its erasure takes their rewrites, and a seal must not outlive them. */
@@ -92,6 +88,7 @@ export function markedInMemoryErased(
   now: number,
 ): boolean {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  forgetTreeRefusalsIn(database, tree);
   const stored = database.treeFences.get(key);
   const was = stored?.erasedAt !== undefined;
   // the free text of the row goes: the pause's reason and the pending directive (#1529); the framework's hold too
@@ -99,6 +96,7 @@ export function markedInMemoryErased(
   const { externalPause, ...rest } = stored ?? {};
   Reflect.deleteProperty(rest, "pendingSteer");
   Reflect.deleteProperty(rest, "hold");
+  Reflect.deleteProperty(rest, "holdActionAt");
   database.treeFences.set(key, {
     ...rest,
     ...(externalPause === undefined ? {} : { externalPause: { mode: externalPause.mode } }),

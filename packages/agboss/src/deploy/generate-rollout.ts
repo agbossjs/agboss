@@ -17,6 +17,8 @@ export interface Rollout {
     readonly name: string;
     readonly path: string;
   }[];
+  /** Kubernetes: the files of the autoscaler, applied once what it scales is there. */
+  readonly scalers?: readonly string[];
 }
 
 interface Steps {
@@ -32,6 +34,10 @@ interface Steps {
 
 const linesOf = (rollout: Rollout, line: (file: Rollout["workloads"][number]) => string): string =>
   rollout.workloads.map(line).join("\n");
+
+/** A field that leaves the manifest goes back to its default when it is applied: one pod, until KEDA counts again. */
+const REPLICAS_FIRST = `# once, when a Deployment that KEDA scales now was applied before with its own "replicas": take that line out first with
+# kubectl apply edit-last-applied deployment/<name>, or this release sets it to one pod until KEDA scales it again`;
 
 const REGISTER = (path: string): string =>
   `aws ecs register-task-definition --cli-input-json file://${path} \\
@@ -52,7 +58,12 @@ while true; do
   esac
   sleep 5
 done`,
-    then: linesOf(rollout, ({ path }) => `kubectl apply -f ${path}`),
+    then: [
+      ...((rollout.scalers ?? []).length === 0 ? [] : [REPLICAS_FIRST]),
+      ...[...rollout.workloads.map(({ path }) => path), ...(rollout.scalers ?? [])].map(
+        (path) => `kubectl apply -f ${path}`,
+      ),
+    ].join("\n"),
     failed: `The Job tries its pod four times and has then \`Failed\`: the script ends at once, and the instances of the last release go on working. A migration
 that takes long has not failed. The script waits for as long as it runs, and to stop the script does not stop the Job: start the script again and it
 waits for the same Job. Look before you delete it, since that kills a migration that is running:

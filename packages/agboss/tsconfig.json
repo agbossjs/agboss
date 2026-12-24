@@ -71,6 +71,7 @@
     "vitest.mutation-erasure.config.ts",
     "vitest.mutation-steer.config.ts",
     "vitest.mutation-root-queue.config.ts",
+    "vitest.mutation-unleased-roots.config.ts",
     "vitest.mutation-queue-fairness.config.ts",
     "vitest.mutation-holdout.config.ts",
     "vitest.mutation-storage-compression.config.ts",

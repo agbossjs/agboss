@@ -15,6 +15,7 @@ import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { ExpectedThread, PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
+import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 
 /**
  * Infrastructure (#261, S28): the records of the application's executions — threads and their
@@ -138,6 +139,13 @@ export abstract class ExecutionRecordRepository {
    * whose `nextCursor` is `query.cursor`. Recovery reads `ExecutionRecordStatus.Running` (#265 S30).
    */
   abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
+  /**
+   * The roots that need a worker and have none (#786), counted in one read by the store's own time: `running` with no live
+   * lease, and resting ones an operator's call died on (`UnleasedRootCounts`). Read beside the lease and fence rows, on the
+   * same backend, and on a partial index of the running roots. Optional until every store has it:
+   * `app.readClusterDemand()` refuses a store without it (`store.deployment-unsupported`), it never reads 0 for it.
+   */
+  countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
   /**
    * The record an execution of the tenant wrote (#808), by its id (`runId`, a root's: its A2A task
    * id) — the latest one if it wrote several —, however many later records its thread has;

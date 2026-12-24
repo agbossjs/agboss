@@ -33,6 +33,8 @@ import {
 } from "./sqlite-erasure.js";
 import type { ClaimedExecution, TreeGone } from "../tree-gone.js";
 import { markedErased, scopedTrees, treeGoneIn } from "./sqlite-erasure-trees.js";
+import { forgetErasureRefusals, forgetTreeRefusals } from "./sqlite-wake-refusals.js";
+import { unfinishedErasuresOf } from "./sqlite-wake-demand.js";
 
 /**
  * The erasure state of the SQLite lease store (#1471, ADR-0037): jobs, blocks, the trees of a scope
@@ -97,6 +99,12 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     return Promise.resolve(erasureJobById(this.connection.database, jobId));
   }
 
+  override countUnfinishedErasures(): Promise<number> {
+    return Promise.resolve(
+      unfinishedErasuresOf(this.connection.database, this.clock.now().getTime()),
+    );
+  }
+
   unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
     return Promise.resolve(unfinishedJobs(this.connection.database, limit));
   }
@@ -125,13 +133,21 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
 
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
     return Promise.resolve(
-      this.connection.transaction(() => finishedJob(this.connection.database, job, report)),
+      this.connection.transaction(() => {
+        const isFinished = finishedJob(this.connection.database, job, report);
+        if (isFinished) forgetErasureRefusals(this.connection.database, job.jobId);
+        return isFinished;
+      }),
     );
   }
 
   cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
     return Promise.resolve(
-      this.connection.transaction(() => cancelledErasure(this.connection.database, jobId)),
+      this.connection.transaction(() => {
+        const outcome = cancelledErasure(this.connection.database, jobId);
+        forgetErasureRefusals(this.connection.database, jobId);
+        return outcome;
+      }),
     );
   }
 
@@ -145,7 +161,10 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     const now = this.clock.now().getTime();
     return Promise.resolve(
-      this.connection.transaction(() => markedErased(this.connection.database, tree, now)),
+      this.connection.transaction(() => {
+        forgetTreeRefusals(this.connection.database, tree);
+        return markedErased(this.connection.database, tree, now);
+      }),
     );
   }
 
