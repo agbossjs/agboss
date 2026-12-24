@@ -14,6 +14,7 @@ import {
   resetWorld,
   ReviewChannel,
   ReviewStart,
+  ReviewTenantedApplication,
   STORES,
   world,
 } from "./fixtures/channel-answers.fixture.js";
@@ -103,6 +104,23 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     );
   });
 
+  test("an erased thread leaves no closed pause to find, by its message or its id", async ({
+    app,
+  }) => {
+    const erased = await reviewed(app, "o-1", SLACK_REF);
+    await app.resume({ pauseId: erased, decision: { approved: true } }, { actor: { id: "U1" } });
+    const kept = await reviewed(app, "o-2", SLACK_REF);
+    await app.resume({ pauseId: kept, decision: { approved: true } }, { actor: { id: "U1" } });
+    const query = { channel, externalRef: SLACK_REF, anyStatus: true } as const;
+    expect((await findChannelPauses(app, query)).items).toHaveLength(2);
+
+    await app.eraseData({ threadId: "review-o-1" });
+
+    const left = (await findChannelPauses(app, query)).items;
+    expect(left.map((one) => one.pauseId)).toEqual([kept]);
+    expect((await findChannelPauses(app, { channel, pauseId: erased })).items).toEqual([]);
+  });
+
   test("two open pauses of one message both come back: the channel answers neither", async ({
     app,
   }) => {
@@ -163,5 +181,35 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     await expect(findChannelPauses({}, { channel, externalRef: SLACK_REF })).rejects.toThrow(
       /not an application instance/,
     );
+  });
+});
+
+describe("closed pauses of one message in an application of many tenants", () => {
+  const test = testWith(ReviewTenantedApplication);
+
+  test("each tenant finds its own only; every tenant's has to be asked for", async ({ app }) => {
+    world.externalRef = SLACK_REF;
+    const closed = async (tenantId: string): Promise<string> => {
+      await execute(
+        app,
+        ReviewStart,
+        { orderId: "o-1" },
+        { threadId: "review", tenant: { tenantId } },
+      );
+      const pauseId = world.sent.at(-1)?.pauseId ?? "";
+      const decision = { approved: true };
+      await app.resume({ pauseId, decision }, { tenantId, actor: { id: "U1" } });
+      return pauseId;
+    };
+    const [acme, beta] = [await closed("acme"), await closed("beta")];
+    const query = { channel: "review-channel", externalRef: SLACK_REF, anyStatus: true } as const;
+    const idsOf = async (scope: { tenantId?: string; allTenants?: true }) =>
+      (await findChannelPauses(app, { ...query, ...scope })).items.map((one) => one.pauseId);
+
+    expect(await idsOf({ tenantId: "acme" })).toEqual([acme]);
+    expect(await idsOf({ tenantId: "beta" })).toEqual([beta]);
+    expect(await idsOf({ tenantId: "gamma" })).toEqual([]);
+    expect(await idsOf({ allTenants: true })).toEqual([acme, beta]);
+    await expect(idsOf({})).rejects.toBeInstanceOf(ValidationError.TenantRequired);
   });
 });
