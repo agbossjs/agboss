@@ -3,7 +3,7 @@ import { systemClock } from "../infrastructure/clock.js";
 import { ensureBaselineSchema } from "../infrastructure/sqlite/sqlite-baseline-schema.js";
 import { openSqliteDatabase } from "../infrastructure/sqlite/sqlite-open.js";
 import { checkedSchemaVersion } from "../infrastructure/sqlite/sqlite-schema-version.js";
-import { hasPendingTurnMigration, migrateTurnDatabase } from "../turns/schema.js";
+import { hasPendingTurnMigration, migrateTurnDatabase } from "../turns/index.js";
 import { inspectedSqliteSchema } from "./sqlite-schema-report.js";
 import type { StorageMigration, StorageMigrationOptions } from "./storage-driver.js";
 

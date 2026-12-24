@@ -12,7 +12,7 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { standingOf } from "../../../src/storage/sqlite-schema-standing.js";
 import { MigrationSafety } from "../../../src/storage/storage-driver.js";
-import { migrateTurnDatabase } from "../../../src/turns/schema.js";
+import { migrateTurnDatabase } from "../../../src/turns/index.js";
 
 /** A file stamped `version`, readable from `minReader`; with a table of the baseline when asked. */
 function fileAt(version: number, minReader: number, hasTable = false): DatabaseSync {
