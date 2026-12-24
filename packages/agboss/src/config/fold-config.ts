@@ -15,6 +15,7 @@ import {
   foldedShelf,
   memoriesOf,
   pauseTargetsOf,
+  queueFairnessOf,
 } from "./fold-shelves.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
@@ -26,6 +27,7 @@ import type {
   DatabaseStorageOverlay,
   McpServerOverlay,
   MeshOverlay,
+  QueueFairnessOverlay,
 } from "./overlay-types.js";
 import type { ComponentModelOverride } from "../models/model-cascade.js";
 import type {
@@ -86,6 +88,8 @@ export interface FoldedConfig {
   /** What each `@DatabaseStorage` keeps and the `@Mesh`'s limits, by name, the profiles folded. */
   readonly databaseStorages: Readonly<Record<string, DatabaseStorageOverlay>>;
   readonly mesh: Readonly<Record<string, MeshOverlay>>;
+  /** How the cluster's workers share the durable queues between tenants (#1616), the profiles folded (a later one wins per field); absent when no profile says. */
+  readonly queueFairness?: QueueFairnessOverlay;
   /** How long each `@A2AEndpoint` keeps what it serves, by its name, the profiles folded. */
   readonly a2aEndpoints: Readonly<Record<string, A2AEndpointOverlay>>;
   /** What each `@A2AAgent` and `@McpServer` changes by its name, the profiles folded. */
@@ -223,6 +227,7 @@ export function foldedConfigOf(
     filePolicies: filePoliciesOf(layers),
     databaseStorages: foldedShelf(layers, "databaseStorages"),
     mesh: foldedShelf(layers, "mesh"),
+    ...queueFairnessOf(layers),
     channels: foldedShelf(layers, "channels"),
     a2aEndpoints: a2aEndpointsOf(layers),
     a2aAgents: foldedSettings(layers, "a2aAgents"),
