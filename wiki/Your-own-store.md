@@ -494,8 +494,11 @@ checkpoint. Anywhere else the caller gets `StoreError.CallTimeout`. So:
   driver's plain `ECONNRESET` fails its runs at a short outage. Without a lease the caller gets the error as it is, and
   `isStoreOutcomeUnknown` is `false` for it. One that the application's own code throws inside `Idempotency.runOnce` is that
   code's error, not the store's.
-- **A long outage** hands a tree over again and again, about once per lease (30 s), until the store answers; no limit ends
-  it. `storeConformance` does not check the name, since it has no way to cut your store's connection: test it with a
+- **What a long outage costs.** While the whole store is gone, a tree is handed over once: a takeover reads the running
+  records and writes the lease, both in your store, so nobody takes the tree before the store answers again. While the
+  store fails only in part (the lease can be taken, a later write of the run cannot be made), each next holder gives the
+  tree up too, about once per lease (30 s), until that write passes.
+- `storeConformance` does not check the name, since it has no way to cut your store's connection: test it with a
   connection that you cut.
 - **A late commit must be fenced.** The abandoned call may still commit after the next holder took
   over: it lands under the old token, which the store refuses (A2) — or before the takeover, which
