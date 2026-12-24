@@ -53,6 +53,7 @@ export interface TestApp extends Pick<
   | "unpause"
   | "steer"
   | "getStatusHistory"
+  | "readClusterDemand"
   | "checkLiveness"
   | "checkReadiness"
   | "executionExpectations"

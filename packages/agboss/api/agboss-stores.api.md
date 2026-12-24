@@ -502,6 +502,13 @@ export { CheckpointMetadata }
 export { CheckpointTuple }
 
 // @public
+export interface ChildDemandCounts {
+    readonly clusterLeased: readonly ExecutionTree[];
+    readonly queued: number;
+    readonly unleasedRunning: number;
+}
+
+// @public
 export interface ChildExecutionEnd {
     readonly failure?: string | undefined;
     readonly status: ExecutionRecordStatus.Answered | ExecutionRecordStatus.Paused | ExecutionRecordStatus.Failed;
@@ -520,6 +527,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
+    countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
@@ -675,6 +683,7 @@ export interface ClusterKeptRow {
 // @public
 export interface ClusterLeaseCoordinator {
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
     markErased(tree: ExecutionTree): Promise<void>;
     ping(): Promise<void>;
     publishMarks(tree: ExecutionTree, marks: TreeMarks): Promise<void>;
@@ -972,6 +981,12 @@ export const DEFAULT_WATCH_LIVENESS: Milliseconds;
 
 // @public
 export function defineStorageDriver<TRole extends StorageRole>(spec: StorageDriverSpec<TRole>): StorageDriver<TRole>;
+
+// @public
+export interface DemandQuery {
+    readonly buildId?: string | undefined;
+    readonly workflows?: readonly string[] | undefined;
+}
 
 // @public
 export const DIRECT_MESSAGE_CLAIM = "";
@@ -1362,8 +1377,10 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    countUnfinishedErasures?(): Promise<number>;
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+    filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
@@ -1443,6 +1460,7 @@ export abstract class ExecutionRecordRepository {
     abstract complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     abstract completeIfStatus(turnId: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
     abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
+    countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
     abstract createThread(thread: NewThread): Promise<string>;
     abstract deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
     abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
@@ -2547,6 +2565,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract changeTimeoutByTenantIdAndPauseId(tenantId: string, pauseId: string, change: PauseTimeoutChange, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
     abstract claimNoticesDue(at: Date, limit: number, claimFor: Milliseconds, recipients: readonly string[]): Promise<readonly PauseNoticeClaim[]>;
     abstract closeUntakenByTenantIdAndPauseId(tenantId: string, pauseId: string, resolution: PauseUntakenResolution, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
+    countDueActions?(now: Date, query?: DemandQuery): Promise<number>;
     abstract countNotices(): Promise<PauseNoticeCounts>;
     abstract decideByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, seen: PauseSeen): Promise<boolean>;
     abstract deleteByResolvedAtBefore(cutoff: Date): Promise<void>;
@@ -3263,6 +3282,7 @@ export abstract class RootExecutionQueueRepository {
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+    countDemand?(query?: DemandQuery): Promise<number>;
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
@@ -3466,6 +3486,8 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     // (undocumented)
+    countUnfinishedErasures(): Promise<number>;
+    // (undocumented)
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
@@ -3596,6 +3618,7 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
     readonly coordinationStores?: readonly Class[] | undefined;
     readonly describes: string;
     readonly inspectSchema?: StorageInspectSchema | undefined;
+    readonly kedaWakeQuery?: StorageKedaWakeQuery | undefined;
     readonly leaseStore?: Class | undefined;
     readonly migrate?: StorageMigrate | undefined;
     readonly providers: readonly Provider[];
@@ -3609,6 +3632,9 @@ export type StorageDriverSpec<TRole extends StorageRole> = Omit<StorageDriver<TR
 
 // @public
 export type StorageInspectSchema = (settings: ResolvedSettings) => Promise<StorageSchemaReport>;
+
+// @public
+export type StorageKedaWakeQuery = (settings: DriverSettings, options: KedaWakeQueryOptions) => KedaWakeQuery;
 
 // @public
 export type StorageMigrate = (settings: ResolvedSettings, options: StorageMigrationOptions) => Promise<StorageMigration>;
@@ -4048,6 +4074,13 @@ export interface UnfingerprintedKeyOptions extends BusinessKeyOptions {
     readonly fingerprint?: never;
     // (undocumented)
     readonly withoutFingerprint: true;
+}
+
+// @public
+export interface UnleasedRootCounts {
+    readonly clusterLeased: readonly ExecutionTree[];
+    readonly unfinishedMoves: number;
+    readonly unleasedRunningRoots: number;
 }
 
 // @public
@@ -4533,6 +4566,7 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "openErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "countUnfinishedErasures".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "claimErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "saveErasureState".

@@ -1,3 +1,4 @@
+import type { ClusterDemandOptions } from "../app/cluster-demand-read.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { invalidDto } from "../dto/errors.js";
@@ -12,7 +13,8 @@ import {
   type OutboundCallRepository,
 } from "../infrastructure/outbound-call.repository.js";
 import { refuseUnknownFields } from "../app/query-fields.js";
-import type { ExecutionTreeQuery, AnyTenantApp, PendingOutboundCallsQuery } from "../app/types.js";
+import type { AnyTenantApp, ExecutionTreeQuery, PendingOutboundCallsQuery } from "../app/types.js";
+import { clusterDemandOf } from "./cluster-demand.js";
 import type { InstanceSurface } from "./compose-app.js";
 import { watchExecutionOf } from "./instance-watch.js";
 import { executionReadsOf } from "./execution-listing.js";
@@ -87,6 +89,20 @@ function cursorOf(after: string | undefined): { readonly cursor?: string } {
   throw invalidDto({ dto: PENDING_QUERY, issues: [{ path: "after", reason }] });
 }
 
+/** What `app.readClusterDemand` reads (#786): its error's DTO. */
+const DEMAND_QUERY = "ClusterDemandOptions";
+const DEMAND_FIELDS: ReadonlySet<string> = new Set(["buildId"]);
+
+/** The build asked for: absent, or the text of one — an empty id would read as no work, and a pool would scale to zero. */
+function demandQueryOf(options: ClusterDemandOptions = {}): ClusterDemandOptions {
+  refuseUnknownFields(DEMAND_QUERY, options, DEMAND_FIELDS);
+  const { buildId } = options;
+  if (buildId === undefined) return {};
+  if (typeof buildId === "string" && buildId !== "") return { buildId };
+  const reason = "a build id is a non-empty text";
+  throw invalidDto({ dto: DEMAND_QUERY, issues: [{ path: "buildId", reason }] });
+}
+
 /** What an operator reads of the instance: its probes, its audit log, its outbound calls. */
 export type InstanceReads = Pick<
   AnyTenantApp,
@@ -100,9 +116,13 @@ export type InstanceReads = Pick<
   | "getExecution"
   | "listExecutions"
   | "getStatusHistory"
+  | "readClusterDemand"
 >;
 
-export const instanceReadsOf = (surface: InstanceSurface): InstanceReads => {
+export const instanceReadsOf = (
+  surface: InstanceSurface,
+  workflows: readonly { readonly deps: { readonly config: { readonly name: string } } }[],
+): InstanceReads => {
   const { health, auditLog, outboundCalls, executionHistory, records, expectations } = surface;
   return {
     ...executionReadsOf(executionHistory),
@@ -118,6 +138,12 @@ export const instanceReadsOf = (surface: InstanceSurface): InstanceReads => {
         return records.statusHistory(tenantId, threadId);
       });
     },
+    // #786: what needs a live worker, by source; the trees of another application on a shared store are its own workers'
+    readClusterDemand: async (options) =>
+      clusterDemandOf(surface, {
+        ...demandQueryOf(options),
+        workflows: workflows.map(({ deps }) => deps.config.name),
+      }),
     // every call that returns a promise is async: a failure rejects, it is never thrown at the call (#1325)
     checkLiveness: async () => health.checkLiveness(),
     checkReadiness: async () => health.checkReadiness(),

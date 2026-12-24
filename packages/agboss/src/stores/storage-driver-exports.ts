@@ -17,3 +17,10 @@ export {
   type StorageMigration,
   type StorageMigrationOptions,
 } from "../storage/storage-driver.js";
+/** The wake demand (#786): what the stores count for an autoscaler, and what a database driver gives KEDA. */
+export type {
+  ChildDemandCounts,
+  DemandQuery,
+  UnleasedRootCounts,
+} from "../infrastructure/wake-demand.js";
+export type { StorageKedaWakeQuery } from "../deploy/keda-queries.js";

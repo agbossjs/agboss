@@ -1,3 +1,4 @@
+import { RESEND_WAIT } from "../infrastructure/wake-demand-waits.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
@@ -5,7 +6,6 @@ import type { PauseScanAfter } from "../infrastructure/pause-notices.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { PauseStatus, type PauseRecord } from "../infrastructure/pause-record.js";
-import { seconds } from "../units/index.js";
 import { errorNamesOf } from "../app/error-names.js";
 import type { TimerLook } from "./pause-timers.js";
 
@@ -25,7 +25,7 @@ import type { TimerLook } from "./pause-timers.js";
 export const RESEND_PAGE = 50;
 
 /** How long a replacement waits unsent before the look asks for it: the call that made it has had its turn. */
-export const RESEND_AFTER = seconds(30);
+export const RESEND_AFTER = RESEND_WAIT;
 
 /** One workflow's new send of a replacement of its trees; resolves once the channel was asked and it is marked sent. */
 export type ResendReassigned = (pause: PauseRecord, signal: AbortSignal) => Promise<void>;

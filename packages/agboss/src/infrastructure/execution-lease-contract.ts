@@ -461,6 +461,13 @@ export abstract class ExecutionLeaseRepository {
 
   /** Up to `limit` requests not completed, oldest first: what the recovery sweep finishes and `agboss erase status` shows. */
   abstract unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
+  /** The unfinished erasures a runner may claim now (#786): none is under a live runner's lease. Optional until every store has it. */
+  countUnfinishedErasures?(): Promise<number>;
+  /**
+   * Of `trees`, those whose lease is live in the cluster, as `treeKeyOf` names them (#786). Only a lease store over a cluster
+   * has it, when its coordinator does: a database's lease rows say it themselves.
+   */
+  filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
 
   /**
    * Takes the runner's lease on a request for `duration` (the store's clock): `undefined` while

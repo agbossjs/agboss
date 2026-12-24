@@ -29,6 +29,7 @@ import {
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { Milliseconds } from "../units/index.js";
 import type { LeaseGate } from "./leases.js";
+import { demandReadsOf } from "../infrastructure/lease-demand-delegates.js";
 
 /** The instance's lease store behind its gate: every call waits while the instance is frozen. */
 export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
@@ -40,6 +41,7 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     private readonly gate: LeaseGate,
   ) {
     super();
+    Object.assign(this, demandReadsOf(repository));
   }
 
   async ping(): Promise<void> {

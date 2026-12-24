@@ -6,7 +6,8 @@ groups:
       - record: agboss:demand:slots
         expr: max(agboss_cluster_children_queued) + max(agboss_cluster_children_running)
       - record: agboss:cluster:idle
-        expr: agboss:demand:slots == bool 0
+        expr: (max(agboss_cluster_roots_unleased) + max(agboss_cluster_wake_demand)) ==
+          bool 0
       - record: agboss:models:spend_rate_usd5m
         expr: sum by (provider, model)
           (rate(agboss_instance_models_spend_USD_total[5m]))

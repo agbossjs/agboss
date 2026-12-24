@@ -6,6 +6,8 @@ import { stepOf } from "../in-memory-step.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
+import { rootDemandOf } from "./sqlite-wake-demand.js";
+import type { DemandQuery } from "../wake-demand.js";
 import {
   RootExecutionQueueRepository,
   type QueuedRootExecution,
@@ -203,6 +205,10 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
   countByStatus(): Promise<RootExecutionQueueCounts> {
     return Promise.resolve(countsOf(this.connection.database));
+  }
+
+  override countDemand(query?: DemandQuery): Promise<number> {
+    return stepOf(() => rootDemandOf(this.connection.database, this.clock.now().getTime(), query));
   }
 
   /** The wake-up of the file's other connections: `onQueued` is called within one poll when another process queued a root. */

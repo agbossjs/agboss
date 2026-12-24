@@ -1031,6 +1031,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/infrastructure/execution-record.repository.ts"],
   ),
   ...reviewed(
+    "the declared shape of `app.readClusterDemand` (#786): interfaces alone, no code; what it reads is mutated by the shard `unleased-roots`",
+    ["src/app/cluster-demand-read.ts"],
+  ),
+  ...reviewed(
     "the names of a stop and an interruption (#1341b): enums and option types with no logic — what acts on them is the cancel shard's and the flow runtime's",
     ["src/app/interrupt-types.ts", "src/core/cancelled-error-code.ts", "src/public/interrupt.ts"],
   ),
@@ -1304,6 +1308,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/build-store-types.ts",
     "src/public/execution-roles.ts",
     "src/public/root-queue.ts",
+    "src/public/wake-demand.ts",
     "src/public/calendar.ts",
     "src/public/components.ts",
     "src/public/dsl-types.ts",

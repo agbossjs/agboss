@@ -50,6 +50,8 @@ const DOCUMENTED = {
   "agboss.cluster.roots.queued": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.roots.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
   "agboss.instance.roots.codec_skipped": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.roots.unleased": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.wake_demand": [MetricKind.ObservableGauge, "{work}", ["queue", "tier"]],
   "agboss.instance.step_slots.limit": [MetricKind.ObservableGauge, "{slot}", []],
   "agboss.instance.step_slots.busy": [MetricKind.ObservableGauge, "{slot}", []],
   "agboss.instance.step_slots.free": [MetricKind.ObservableGauge, "{slot}", []],
@@ -217,6 +219,9 @@ const BOUNDED: Readonly<Record<string, readonly (string | boolean)[]>> = {
   build_id: ["none"],
   attested: [false],
   unattested_reason: ["not-attested"],
+  // the kinds of work an autoscaler is told of (#786); every root is of one tier until #1616
+  queue: ["roots", "children", "pauses", "schedules", "erasures"],
+  tier: ["default"],
 };
 
 const meter = instanceMeter();
