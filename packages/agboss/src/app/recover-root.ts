@@ -47,7 +47,7 @@ export const recoverRootOf =
       workflowVersion: record.configVersion ?? "",
       configHash: record.configHash ?? "",
     };
-    await decideResume(ownBuild, {
+    const request = {
       tenantId,
       rootExecutionId: runId,
       threadId,
@@ -56,10 +56,12 @@ export const recoverRootOf =
       policy,
       rootWorkflow: deps.config.name,
       point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
-    });
+    };
+    await decideResume(ownBuild, request, { stamps: false });
     const thread = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
     const ownerId = thread?.owner;
-    await moves.recovered(interrupted, { signal, ownerId });
+    // the build is written on the tree only under its lease: a holder of another build may still move it
+    await moves.recovered(interrupted, { signal, ownerId }, () => decideResume(ownBuild, request));
   };
 
 /** A recovery problem, for the log: at risk (left to another instance) or broken. */

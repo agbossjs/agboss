@@ -23,6 +23,14 @@ with an explicit stop condition or the exact next command.
 | **Day-0 scaffolding, `$0` checks, seeding evals/judges, Judge Gate, PR gating, CI setup & attestation**                                                                    | **`agboss-pipeline` (this skill)**                        |
 | Post-deploy operations: trace mining, Judge-First live recalibration, rolling-deploy graph refactoring, dataset migration, policy retirement, model upgrades, GDPR erasure | `agboss-evolve` (`.agents/skills/agboss-evolve/SKILL.md`) |
 
+## Quiz first (interactive sessions)
+
+Before `npx agboss create <name> --yes` or any decorator whose policy the person has not stated
+(retention, compression, personal data, budgets, cloud roles), follow
+`.agents/skills/agboss/references/00-quiz-protocol.md`: ask context-first multiple-choice questions in
+the person's language, never re-ask what they or the code already said. Headless gates (`npx agboss
+check`, `npx agboss gate run <trigger>`, CI) never ask. Day 0: Playbook 1, Step 0.5.
+
 ## Mechanisms vs recommendations
 
 Every guardrail in this pipeline is either **enforced by a framework mechanism** (cannot be bypassed

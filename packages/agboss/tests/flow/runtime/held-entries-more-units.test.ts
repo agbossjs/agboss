@@ -44,6 +44,7 @@ describe("what a step takes of its child's finish", () => {
         tenant: { tenantId: "acme" },
         lease: { assertHeld },
       },
+      step: { nodeId: "trip-node#2", visitNumber: 3, itemIndex: 1 },
     }) as never;
 
   it("with no registry: the taken entries first, the step's own after", () => {
@@ -105,7 +106,13 @@ describe("what a step takes of its child's finish", () => {
     });
 
     expect(assertHeld).toHaveBeenCalledOnce();
-    expect(taken).toStrictEqual({ compensations: [{ ...moved, childPath: ["trip-node"] }] });
+    const launch = {
+      ...{ executionId: "root-1", nodeId: "trip-node#2" },
+      ...{ visitNumber: 3, itemIndex: 1 },
+    };
+    expect(taken).toStrictEqual({
+      compensations: [{ ...moved, childPath: ["trip-node"], launchedBy: [launch] }],
+    });
   });
 
   it("takenBy: a child that left nothing to this execution takes nothing and asks no lease", () => {

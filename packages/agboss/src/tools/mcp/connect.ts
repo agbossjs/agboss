@@ -6,6 +6,8 @@ import { z } from "zod";
 import { McpTransport, type McpServerConfig } from "../../config/mcp-server-config.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { mergedHeaders, resolvedServerOf, type Env, type ResolvedMcpServer } from "./resolve.js";
+import { judgedAnswer, withAnswerWatch } from "../../mesh/remote-answer-watch.js";
+import { callFailureOf } from "./call-failure.js";
 import { schemaDifferences } from "./compat.js";
 import { callIdentityOf } from "./call-identity.js";
 import type { McpCaller, McpFacade, McpServerHandle } from "./facade.js";
@@ -67,8 +69,10 @@ export const defaultTransport: TransportFactory = (_name, server, headers, meshH
   }
   const withHeaders: typeof fetch = async (input, init) => {
     const own = new Headers(init?.headers);
-    const merged = mergedHeaders(server.headers, await headers(), Object.fromEntries(own));
-    return signedFetch(fetch, input, init, merged, meshHeader);
+    const prepare = async () =>
+      mergedHeaders(server.headers, await headers(), Object.fromEntries(own));
+    const request = { binding: "mcp", body: init?.body, prepare, isOwnFetch: true } as const;
+    return judgedAnswer(request, (merged) => signedFetch(fetch, input, init, merged, meshHeader));
   };
   return new StreamableHTTPClientTransport(new URL(server.url), { fetch: withHeaders });
 };
@@ -149,9 +153,11 @@ const callerFor =
     // server's application when it declares one (PR 3)
     const mesh = outboundMeshOf(JSON.stringify(args), audience);
     const meta = mesh === undefined ? {} : { _meta: callMetaOf(mesh) };
-    const result = await client.callTool({ name: tool, arguments: args, ...meta }, undefined, {
-      signal,
-    });
+    const result = await withAnswerWatch(
+      audience !== undefined, // `target.application` declares the server an AGBoss application
+      () => client.callTool({ name: tool, arguments: args, ...meta }, undefined, { signal }),
+      (error, isNotExecuted) => callFailureOf(error, signal, isNotExecuted),
+    );
     const reported = resultMetaOf(result);
     if (mesh !== undefined && typeof reported === "object" && reported !== null)
       takeRunReport("mcp", Reflect.get(reported, MESH_REPORT_META_KEY), mesh.bodyHash);

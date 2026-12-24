@@ -13,18 +13,18 @@ default, listed only in `@Application({ providers })` and found by inheritance. 
 is shared between instances and nothing survives a restart, so with more than one instance list a
 shared implementation of each:
 
-| Contract                    | Shared because                                                                  |
-| --------------------------- | ------------------------------------------------------------------------------- |
-| `BaseCheckpointSaver`       | a pause made on one instance is resumed on another                              |
-| `PausedExecutionRepository` | the same; a pause goes `Pending → Resolved` once, whichever instance answers it |
-| `ExecutionRecordRepository` | threads, owners and records are the application's, not an instance's           |
-| `CostLedgerRepository`      | budgets count the spend of every instance                                       |
-| `ExecutionLeaseRepository`  | one holder per execution tree (below)                                           |
-| `ExecutionTreeRepository`   | the shared state of one request, read by its executions on any instance         |
-| `RateLimitRepository`       | a model provider's limit, its 429 pause and its circuit breaker hold on every instance (#266) |
-| `MeshRequestRepository`     | a trusted mesh request answered once, whichever instance its repeat reaches (#398) |
-| `ChildExecutionQueueRepository` | a child launched with `ChildPlacement.AnyWorker` is claimed by one instance, whichever (#333) |
-| `ExecutionAuditLogRepository` | the audit log is read through the public API whichever instance took a lease over (#501, [below](#the-audit-log-501)) |
+| Contract                        | Shared because                                                                                                        |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `BaseCheckpointSaver`           | a pause made on one instance is resumed on another                                                                    |
+| `PausedExecutionRepository`     | the same; a pause goes `Pending → Resolved` once, whichever instance answers it                                       |
+| `ExecutionRecordRepository`     | threads, owners and records are the application's, not an instance's                                                  |
+| `CostLedgerRepository`          | budgets count the spend of every instance                                                                             |
+| `ExecutionLeaseRepository`      | one holder per execution tree (below)                                                                                 |
+| `ExecutionTreeRepository`       | the shared state of one request, read by its executions on any instance                                               |
+| `RateLimitRepository`           | a model provider's limit, its 429 pause and its circuit breaker hold on every instance (#266)                         |
+| `MeshRequestRepository`         | a trusted mesh request answered once, whichever instance its repeat reaches (#398)                                    |
+| `ChildExecutionQueueRepository` | a child launched with `ChildPlacement.AnyWorker` is claimed by one instance, whichever (#333)                         |
+| `ExecutionAuditLogRepository`   | the audit log is read through the public API whichever instance took a lease over (#501, [below](#the-audit-log-501)) |
 
 Where the durable rows go is one **storage component** (#1321): a `@DatabaseStorage({ driver, … })` named
 in `@Application({ storage })`. The core ships a **SQLite** driver, `@agboss/postgres` and `@agboss/mongodb`
@@ -34,19 +34,19 @@ a **PostgreSQL** and a **MongoDB** one ([below](#postgresql--several-instances-o
 
 ## SQLite — several instances on one machine
 
-| Contract                    | Store the SQLite driver creates   | Tables                            |
-| --------------------------- | --------------------------------- | --------------------------------- |
-| `BaseCheckpointSaver`       | the driver's own (internal)       | `checkpoints`, `checkpoint_writes` |
-| `PausedExecutionRepository` | `SqlitePausedExecutionRepository` | `paused_executions`               |
-| `ExecutionRecordRepository` | `SqliteExecutionRecordRepository` | the Turn tables (`threads`, `terns`, …) |
-| `CostLedgerRepository`      | `SqliteCostLedgerRepository`      | `cost_ledger`, `cost_ledger_max_spend` |
-| `ExecutionLeaseRepository`  | `SqliteExecutionLeaseRepository`  | `execution_leases`                |
-| `ExecutionTreeRepository`   | `SqliteExecutionTreeRepository`   | `execution_tree_keys`             |
-| `RateLimitRepository`       | `SqliteRateLimitRepository`       | `rate_limit_slots`, `rate_limit_window_entries`, `rate_limit_pauses` |
-| `MeshRequestRepository`     | `SqliteMeshRequestRepository`     | `mesh_requests`                   |
-| `ExecutionHistoryRepository` | `SqliteExecutionHistoryRepository` | `execution_history` ([Execution history](Execution-history)) |
-| `ChildExecutionQueueRepository` | `SqliteChildExecutionQueueRepository` | `child_execution_queue` ([below](#children-on-any-instance-333)) |
-| `OutboundCallRepository` | `SqliteOutboundCallRepository` | `outbound_calls`, and the idempotent write's marks ([below](#calls-that-leave-the-system-505)) |
+| Contract                        | Store the SQLite driver creates       | Tables                                                                                         |
+| ------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `BaseCheckpointSaver`           | the driver's own (internal)           | `checkpoints`, `checkpoint_writes`                                                             |
+| `PausedExecutionRepository`     | `SqlitePausedExecutionRepository`     | `paused_executions`                                                                            |
+| `ExecutionRecordRepository`     | `SqliteExecutionRecordRepository`     | the Turn tables (`threads`, `terns`, …)                                                        |
+| `CostLedgerRepository`          | `SqliteCostLedgerRepository`          | `cost_ledger`, `cost_ledger_max_spend`                                                         |
+| `ExecutionLeaseRepository`      | `SqliteExecutionLeaseRepository`      | `execution_leases`                                                                             |
+| `ExecutionTreeRepository`       | `SqliteExecutionTreeRepository`       | `execution_tree_keys`                                                                          |
+| `RateLimitRepository`           | `SqliteRateLimitRepository`           | `rate_limit_slots`, `rate_limit_window_entries`, `rate_limit_pauses`                           |
+| `MeshRequestRepository`         | `SqliteMeshRequestRepository`         | `mesh_requests`                                                                                |
+| `ExecutionHistoryRepository`    | `SqliteExecutionHistoryRepository`    | `execution_history` ([Execution history](Execution-history))                                   |
+| `ChildExecutionQueueRepository` | `SqliteChildExecutionQueueRepository` | `child_execution_queue` ([below](#children-on-any-instance-333))                               |
+| `OutboundCallRepository`        | `SqliteOutboundCallRepository`        | `outbound_calls`, and the idempotent write's marks ([below](#calls-that-leave-the-system-505)) |
 
 Every row carries the tenant (#261): the threads and the records `tenant_id`, `paused_executions`
 is keyed by `(tenant_id, thread_id)`, a checkpoint and its writes are tagged with the run's tenant,
@@ -153,12 +153,12 @@ The subclass takes the base class's dependencies first — every one a public to
 the `ApplicationContext` (its `instanceId` is the holder of what this instance takes), and for the
 records the application's `IdGenerator` (#313: a new thread's id):
 
-| Implementation | Its `deps` |
-| --- | --- |
-| `SqliteExecutionTreeRepository`, `SqliteMeshRequestRepository`, `SqliteCostLedgerRepository` (#261 PR 5: each counter's period is named by the runtime from the `Clock`) | `[SqliteConnection]` |
-| `SqlitePausedExecutionRepository` | `[SqliteConnection, Clock]` |
-| `SqliteExecutionLeaseRepository`, `SqliteRateLimitRepository`, `SqliteChildExecutionQueueRepository` | `[SqliteConnection, Clock, ApplicationContext]` |
-| `SqliteExecutionRecordRepository` | `[SqliteConnection, Clock, ApplicationContext, IdGenerator]` |
+| Implementation                                                                                                                                                           | Its `deps`                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `SqliteExecutionTreeRepository`, `SqliteMeshRequestRepository`, `SqliteCostLedgerRepository` (#261 PR 5: each counter's period is named by the runtime from the `Clock`) | `[SqliteConnection]`                                         |
+| `SqlitePausedExecutionRepository`                                                                                                                                        | `[SqliteConnection, Clock]`                                  |
+| `SqliteExecutionLeaseRepository`, `SqliteRateLimitRepository`, `SqliteChildExecutionQueueRepository`                                                                     | `[SqliteConnection, Clock, ApplicationContext]`              |
+| `SqliteExecutionRecordRepository`                                                                                                                                        | `[SqliteConnection, Clock, ApplicationContext, IdGenerator]` |
 
 <!-- snippet-context
 import type { ExecutionLease } from "@agboss/core";
@@ -261,21 +261,21 @@ listed, a whole application runs on PostgreSQL alone: nothing of it is per pod. 
 listed in `@Application({ providers })` like a SQLite one; they share one `pg` pool per instance
 (`PostgresConnection`, the URL a `secret(…)` of `PostgresDriver({ url })`).
 
-| Contract                        | PostgreSQL implementation               | Shared across pods                                                    |
-| ------------------------------- | --------------------------------------- | --------------------------------------------------------------------- |
-| `BaseCheckpointSaver`           | `PostgresCheckpointSaver`               | checkpoints (LangGraph's `PostgresSaver` on the shared pool)          |
-| `PausedExecutionRepository`     | `PostgresPausedExecutionRepository`     | a pause made on one pod is answered on another                        |
-| `ExecutionRecordRepository`     | `PostgresExecutionRecordRepository`     | threads, records, scores, summaries                                   |
-| `ExecutionLeaseRepository`      | `PostgresExecutionLeaseRepository`      | one holder per tree, fenced by epoch; a dead pod's tree is taken over |
-| `ExecutionTreeRepository`       | `PostgresExecutionTreeRepository`       | the shared state of one request                                       |
-| `ChildExecutionQueueRepository` | `PostgresChildExecutionQueueRepository` | an `AnyWorker` child is claimed by one pod (`FOR UPDATE SKIP LOCKED`) |
-| `FencedEffectRepository`        | `PostgresFencedEffectRepository`        | an effect's write fenced by the tree's lease, in one transaction      |
-| `ExecutionAuditLogRepository` | `PostgresExecutionAuditLogRepository` | the audit log, read by `app.auditLogOf` on any pod                 |
-| `CostLedgerRepository`          | `PostgresCostLedgerRepository`          | budgets count every pod's spend: a tenant's $10 day is $10 in all     |
-| `ExecutionHistoryRepository`    | `PostgresExecutionHistoryRepository`    | `agboss executions export` on any pod lists every pod's executions       |
+| Contract                        | PostgreSQL implementation               | Shared across pods                                                     |
+| ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------- |
+| `BaseCheckpointSaver`           | `PostgresCheckpointSaver`               | checkpoints (LangGraph's `PostgresSaver` on the shared pool)           |
+| `PausedExecutionRepository`     | `PostgresPausedExecutionRepository`     | a pause made on one pod is answered on another                         |
+| `ExecutionRecordRepository`     | `PostgresExecutionRecordRepository`     | threads, records, scores, summaries                                    |
+| `ExecutionLeaseRepository`      | `PostgresExecutionLeaseRepository`      | one holder per tree, fenced by epoch; a dead pod's tree is taken over  |
+| `ExecutionTreeRepository`       | `PostgresExecutionTreeRepository`       | the shared state of one request                                        |
+| `ChildExecutionQueueRepository` | `PostgresChildExecutionQueueRepository` | an `AnyWorker` child is claimed by one pod (`FOR UPDATE SKIP LOCKED`)  |
+| `FencedEffectRepository`        | `PostgresFencedEffectRepository`        | an effect's write fenced by the tree's lease, in one transaction       |
+| `ExecutionAuditLogRepository`   | `PostgresExecutionAuditLogRepository`   | the audit log, read by `app.auditLogOf` on any pod                     |
+| `CostLedgerRepository`          | `PostgresCostLedgerRepository`          | budgets count every pod's spend: a tenant's $10 day is $10 in all      |
+| `ExecutionHistoryRepository`    | `PostgresExecutionHistoryRepository`    | `agboss executions export` on any pod lists every pod's executions     |
 | `RateLimitRepository`           | `PostgresRateLimitRepository`           | `maxConcurrentCalls`, per-minute windows, a 429 pause, an open breaker |
-| `MeshRequestRepository`         | `PostgresMeshRequestRepository`         | a mesh request retried against another pod runs once                  |
-| `OutboundCallRepository`        | `PostgresOutboundCallRepository`        | a call's intent, reconciled by whichever pod runs the step next       |
+| `MeshRequestRepository`         | `PostgresMeshRequestRepository`         | a mesh request retried against another pod runs once                   |
+| `OutboundCallRepository`        | `PostgresOutboundCallRepository`        | a call's intent, reconciled by whichever pod runs the step next        |
 
 Each store runs its contract's published suite against PostgreSQL (`storeConformance`, the
 interleaving explorer included), the core's `faultSuite` runs on the full set, and two-process tests
@@ -385,15 +385,15 @@ idempotency key and the lease's fencing token — and the framework gives both:
 - `executionContext.step.idempotencyKey` — the same when a recovered step runs again;
 - The fence — the lease the current step runs under (`ExecutionFence`, a type of `@agboss/core/stores`; `Idempotency` reads it, domain code has no `executionContext.fence`, #1317c):
 
-| Member | What it is |
-| --- | --- |
-| `scopeKey` | `${encodeURIComponent(tenantId)}:${encodeURIComponent(leaseExecutionId)}` — one `:`, decodable, the same text as the ids for plain and UUID ids; the key of the high-water mark. A public format. |
-| `tenantId`, `leaseExecutionId` | The lease's key: the root for the root, its `ChildPlacement.CurrentProcess` children and recursive levels; a `ChildPlacement.AnyWorker` child itself. |
-| `token` | The lease's `token`: 1, 2, … — a counter of **this one lease key**, rising with every take (a recovery, a resume, the reclaim after remote children); never a sequence across keys. |
-| `trustedUntil` | The `Clock` time up to which the store confirmed the lease (#335). |
-| `assertHeld()` | Synchronous, no I/O: lost, or `clock.now() >= trustedUntil` → expires the lease here first, then throws `ExecutionLeaseLostError`. |
-| `renewNow()` | A renewal in the store now: confirmed → the lease's after-renewal checks run (#360 — a cancel requested elsewhere is seen before an irreversible call); lost or any store error → the lease is aborted here and it rejects. |
-| `fencedError(observedToken?)` | The `ExecutionError.Fenced` a step throws when the external system refused it. |
+| Member                         | What it is                                                                                                                                                                                                                  |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scopeKey`                     | `${encodeURIComponent(tenantId)}:${encodeURIComponent(leaseExecutionId)}` — one `:`, decodable, the same text as the ids for plain and UUID ids; the key of the high-water mark. A public format.                           |
+| `tenantId`, `leaseExecutionId` | The lease's key: the root for the root, its `ChildPlacement.CurrentProcess` children and recursive levels; a `ChildPlacement.AnyWorker` child itself.                                                                       |
+| `token`                        | The lease's `token`: 1, 2, … — a counter of **this one lease key**, rising with every take (a recovery, a resume, the reclaim after remote children); never a sequence across keys.                                         |
+| `trustedUntil`                 | The `Clock` time up to which the store confirmed the lease (#335).                                                                                                                                                          |
+| `assertHeld()`                 | Synchronous, no I/O: lost, or `clock.now() >= trustedUntil` → expires the lease here first, then throws `ExecutionLeaseLostError`.                                                                                          |
+| `renewNow()`                   | A renewal in the store now: confirmed → the lease's after-renewal checks run (#360 — a cancel requested elsewhere is seen before an irreversible call); lost or any store error → the lease is aborted here and it rejects. |
+| `fencedError(observedToken?)`  | The `ExecutionError.Fenced` a step throws when the external system refused it.                                                                                                                                              |
 
 The external check, in one transaction with the idempotency key: `incoming >= highest` → accept and
 set `highest = incoming`; `incoming < highest` → refuse. SQLite (`BEGIN IMMEDIATE`, run in one
@@ -459,12 +459,12 @@ A yielded lease is **not released**: it stays the holder's in `ExecutionLeaseRep
 renewed every 7.5 s like a held one. What every instance sees of a tree whose parent waits for its
 `AnyWorker` children:
 
-| Who | What they get |
-| --- | --- |
-| Another instance's recovery sweep | `acquire` is refused — the tree is live and owned; nothing is taken over, no `Takeover` row |
-| `app.resume` of a pause in the tree, on any instance | the decision is recorded, then the call waits for the lease; the holder takes the decision before the tree rests (the drain), and the call returns the tree's current output |
-| `app.cancel` on any instance | a cancel request; the holder reads it after its next renewal — renewals go on while it waits — and stops |
-| The holder itself, when the children end or a step starts | `reclaim`: the lease again at `token + 1` (a `Reclaimed` row of the [audit log](#the-audit-log-501)); `fence.token` rises |
+| Who                                                       | What they get                                                                                                                                                                |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Another instance's recovery sweep                         | `acquire` is refused — the tree is live and owned; nothing is taken over, no `Takeover` row                                                                                  |
+| `app.resume` of a pause in the tree, on any instance      | the decision is recorded, then the call waits for the lease; the holder takes the decision before the tree rests (the drain), and the call returns the tree's current output |
+| `app.cancel` on any instance                              | a cancel request; the holder reads it after its next renewal — renewals go on while it waits — and stops                                                                     |
+| The holder itself, when the children end or a step starts | `reclaim`: the lease again at `token + 1` (a `Reclaimed` row of the [audit log](#the-audit-log-501)); `fence.token` rises                                                    |
 
 If the holder **dies** while it waits, its renewals stop and the lease expires 30 s later; the next
 sweep takes it over (`takenOverFrom` names the dead holder), re-enters the parent's node, finds
@@ -504,12 +504,12 @@ const { status, result } = await this.idempotency.runOnce({
 `SqliteFencedEffectRepository` (`execute` gets the connection's `DatabaseSync`), listed in
 `@Application({ providers })`. In **one transaction**, in this order:
 
-| Step | What happens |
-| --- | --- |
+| Step         | What happens                                                                                                                                                                                                                                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. the lease | The lease row of `(tenantId, leaseExecutionId)` in the **same database**: its `token` is not `key.token`, it was released, or it expired → `ExecutionError.Fenced({ scopeKey, token, observedToken: <its epoch> })`, nothing written. This refuses a zombie even when it reaches the write before the new holder. |
-| 2. the mark | `token < highest` for `scopeKey` → `ExecutionError.Fenced(observedToken: highest)`, before any key lookup; else `highest = max(highest, token)`. |
-| 3. the key | `(scopeKey, idempotencyKey, name)` found → `IdempotencyRunStatus.Replayed`, its stored result and the token it was written under; `execute` is not called. |
-| 4. the write | `execute(transaction)`, its result stored as JSON with its token and the `Clock`'s time → `Ran`. |
+| 2. the mark  | `token < highest` for `scopeKey` → `ExecutionError.Fenced(observedToken: highest)`, before any key lookup; else `highest = max(highest, token)`.                                                                                                                                                                  |
+| 3. the key   | `(scopeKey, idempotencyKey, name)` found → `IdempotencyRunStatus.Replayed`, its stored result and the token it was written under; `execute` is not called.                                                                                                                                                        |
+| 4. the write | `execute(transaction)`, its result stored as JSON with its token and the `Clock`'s time → `Ran`.                                                                                                                                                                                                                  |
 
 - **A throwing `execute`** rolls back everything — its rows, the mark, the key — and its error is
   rethrown as it is; the next call runs it again.
@@ -558,7 +558,7 @@ const { status, result } = await this.idempotency.runOnce({
   `execute`: a stalled one is rolled back before its lease can expire. A bad option rejects, it never throws synchronously.
 - **One transactional backend (#526):** the store checks the lease in its own transaction, so it
   and the application's lease store are on one backend — each declares it in `static store:
-  StoreDescriptor = { backend, leaseCheck? }` (#825; `"in-memory"`, `"sqlite"`; `"postgres"`, or `"postgres:billing"` for a second database of one
+StoreDescriptor = { backend, leaseCheck? }` (#825; `"in-memory"`, `"sqlite"`; `"postgres"`, or `"postgres:billing"` for a second database of one
   kind). A listed store of another backend than the lease store's fails assembly with
   `[application.store-backend-mismatch]`, naming both classes and both backends and a lease store on
   its backend to list instead (#539); one that declares none (it or its lease store) fails
@@ -634,13 +634,13 @@ intents live in `OutboundCallRepository`, infrastructure like the lease store �
 the key sent with the call is the step's `idempotencyKey` and the name (`call.idempotencyKey`), the
 same on every attempt, replay and holder.
 
-| The intent found | What happens |
-| --- | --- |
-| none | recorded `Pending` (fenced), the lease renewed (`fence.renewNow()`), then `send(call)` under the step's signal; its answer marks it `Completed` (fenced) — `Sent` |
-| `Completed` | its stored result, nothing sent — `Replayed` |
-| (this instance is making the same call now) | its outcome shared, nothing sent — `Joined` |
-| `Pending` | the `recovery`: `Reconciliation.completed(result)` → `Completed`, `Reconciled`, nothing sent; `Reconciliation.notExecuted()` → sent once more, the same key, attempt + 1 — a `permanentLookup`'s at any age, a `lookupWithin`'s and a `replayWithin`'s only inside their window (#658, #795); `Reconciliation.unknown(reason)` → `OutboundCallError.Unreconciled` |
-| `Failed` | the other system definitely did not carry it out (`isDefiniteFailure`, #657): sent again with the same key, attempt + 1 |
+| The intent found                            | What happens                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none                                        | recorded `Pending` (fenced), the lease renewed (`fence.renewNow()`), then `send(call)` under the step's signal; its answer marks it `Completed` (fenced) — `Sent`                                                                                                                                                                                                 |
+| `Completed`                                 | its stored result, nothing sent — `Replayed`                                                                                                                                                                                                                                                                                                                      |
+| (this instance is making the same call now) | its outcome shared, nothing sent — `Joined`                                                                                                                                                                                                                                                                                                                       |
+| `Pending`                                   | the `recovery`: `Reconciliation.completed(result)` → `Completed`, `Reconciled`, nothing sent; `Reconciliation.notExecuted()` → sent once more, the same key, attempt + 1 — a `permanentLookup`'s at any age, a `lookupWithin`'s and a `replayWithin`'s only inside their window (#658, #795); `Reconciliation.unknown(reason)` → `OutboundCallError.Unreconciled` |
+| `Failed`                                    | the other system definitely did not carry it out (`isDefiniteFailure`, #657): sent again with the same key, attempt + 1                                                                                                                                                                                                                                           |
 
 - **Fenced like an idempotent write:** every read and write of an intent checks the key's lease and the
   scope's high-water mark first, in one transaction — a zombie can neither record an intent nor send
@@ -662,7 +662,7 @@ same on every attempt, replay and holder.
   moment: the second is in flight, nothing sent.
 - **Unknown is an error, never a guess:** `OutboundCallError.Unreconciled` (`outbound-call.unreconciled`,
   `call`, `target`, `operation`, `idempotencyKey`, `reason` — a code, #890:
-  `reconcile.unknown`, `reconcile.threw`, `reconcile.no-verdict`, `key-retention.passed` — and
+  `reconcile.unknown`, `reconcile.threw`, `reconcile.no-verdict`, `key-retention.passed`, `earlier-attempt.unknown` — and
   `detail`, what was said, masked) — also when the lookup throws (its error the `cause`) or gives
   no verdict. Nothing is sent; the intent stays `Pending` for an operator or a retry policy;
   `.onError(OutboundCallError.Unreconciled, …)` takes it — agboss-examples' `11-safe-payments` ends
@@ -671,7 +671,10 @@ same on every attempt, replay and holder.
   the call says so: `isDefiniteFailure(error)` returns `true` — the other system answered that it
   did not carry the call out (a validation error, a decline). Then the intent is `Failed` with the
   error's name, code and message, and the next call sends it again under the same key, with no
-  recovery. **Any other error is of unknown outcome** — no predicate, an answer other than
+  recovery. After an earlier attempt of unknown outcome that was only sent again because the other
+  system replays the key (`replayWithin`, `lookupWithin`), it says nothing of that one: the intent stays
+  `Pending`, and the step gets `OutboundCallError.Unreconciled` (`earlier-attempt.unknown`, the failure
+  its `cause`). **Any other error is of unknown outcome** — no predicate, an answer other than
   `true`, a predicate that throws (a warning `outbound-call.classifier-threw`): a 5xx after the
   other system acted, a reset connection, the SDK's own timeout. The intent stays `Pending` (told
   `Ambiguous`, a warning `outbound-call.outcome-unknown` naming the error's code, never its text),
@@ -681,11 +684,13 @@ same on every attempt, replay and holder.
   business key, the pending intent of an execution that still holds its lease is in flight for
   another one (`OutboundCallError.InFlight`, nothing sent) until that lease ends.
 
-  | Error | `isDefiniteFailure` | The intent | The next call |
-  | --- | --- | --- | --- |
-  | a decline, a validation error the other system answered | `true` | `Failed` | sends it again, the same key |
-  | a 5xx, a reset connection, an SDK timeout, anything not classified | not `true` (the default) | `Pending` | the `recovery`, then only on `notExecuted()` |
-  | the step's signal aborted it | not asked | `Pending` | the `recovery` |
+  | Error                                                                                  | `isDefiniteFailure`      | The intent | The next call                                |
+  | -------------------------------------------------------------------------------------- | ------------------------ | ---------- | -------------------------------------------- |
+  | a decline, a validation error the other system answered                                | `true`                   | `Failed`   | sends it again, the same key                 |
+  | the same, of a resend within a replay window, the attempt before it of unknown outcome | `true`                   | `Pending`  | the `recovery`                               |
+  | a 5xx, a bare 401 or 403, a reset connection, an SDK timeout, anything not classified  | not `true` (the default) | `Pending`  | the `recovery`, then only on `notExecuted()` |
+  | the step's signal aborted it                                                           | not asked                | `Pending`  | the `recovery`                               |
+
 - **The key's age (#658).** The lookup is told when the pending attempt started
   (`lookup.attemptStartedAt`, a `Date`) and how old its key is (`lookup.keyAge`, ms from the start
   of the call's first attempt — before the key could reach the other system — to now). Both are
@@ -719,6 +724,7 @@ same on every attempt, replay and holder.
   (`outbound-call.invalid-recovery`) — the call rejects before anything is recorded or sent; so does a bad
   `ttl` or `timeout` (`ConfigError.Option`). A `Failed` intent is
   sent again at any age (it moved no money).
+
 - **Masked when written.** Everything an intent stores — its request, its result, its failure's text
   — is masked by the **calling frame's** mask (the application's and that workflow's PII policies,
   also in a `ChildPlacement.AnyWorker` child) before it is written, so every read shows what is
@@ -914,6 +920,7 @@ export class ChargeOrderAction {
   surrogate never reaches a step at all: the start's input is JSON, which refuses it. It is never sent to a model. The
   name is 1–100 of `[A-Za-z0-9._-]` (`IdempotencyError.InvalidName`, `idempotency.invalid-name`):
   it is part of the keys that go out.
+
 - **The same fingerprint replays**, the first result back (`Replayed`), and names who made it:
   `outcome.replayedFrom` (`FencedEffectOrigin`: `executionId`, `nodeId`, `visitNumber`), also on
   the `onIdempotencyRun` / `onOutboundCall` events and their audit-log rows. The fingerprint is an
@@ -1046,7 +1053,7 @@ leaves a `running` root that recovery continues with that decision, never a `pau
 30 seconds (the lease length, through the framework's clock):
 
 1. lists the `running` records (`ExecutionRecordRepository.findByStatus(ExecutionRecordStatus.Running,
-   limit, after)`, page by page);
+limit, after)`, page by page);
 2. tries each one's lease: a live holder renews it, so only a tree whose holder **died** (its lease
    expired) or **stopped** (released it) is taken, with `token + 1`; of two instances sweeping
    at once one gets it;
@@ -1234,12 +1241,12 @@ and an [`onExecutionLeaseTakeover`](Observability#lease-takeovers-501) after it:
 `token`, and `observedToken` for a refused write — once per error, at the innermost site, written
 before the moving call rejects. So the public log alone tells two zombies apart:
 
-| What the old holder did | Rows of its tree |
-| ----------------------- | ---------------- |
-| woke, reached its idempotent write and was refused | `takeover` (the new holder), `idempotency-run` `ran` (the new holder's write), `idempotency-run` `refused` (`token` 1, `observedToken` 2), `handed-over` (`reason: fenced`) |
-| woke, reached a write of its own fencing and was refused | `takeover`, then `handed-over` (`reason: fenced`, `site`, `token` 1, `observedToken` 2) |
-| froze or died before it reached a step again | `takeover` (and the new holder's `idempotency-run` `ran`) only |
-| wrote, then crashed before its checkpoint | its `idempotency-run` `ran`, the `takeover`, then the new holder's `fenced-effect` `replayed` (`writtenToken` 1): no second write |
+| What the old holder did                                  | Rows of its tree                                                                                                                                                            |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| woke, reached its idempotent write and was refused       | `takeover` (the new holder), `idempotency-run` `ran` (the new holder's write), `idempotency-run` `refused` (`token` 1, `observedToken` 2), `handed-over` (`reason: fenced`) |
+| woke, reached a write of its own fencing and was refused | `takeover`, then `handed-over` (`reason: fenced`, `site`, `token` 1, `observedToken` 2)                                                                                     |
+| froze or died before it reached a step again             | `takeover` (and the new holder's `idempotency-run` `ran`) only                                                                                                              |
+| wrote, then crashed before its checkpoint                | its `idempotency-run` `ran`, the `takeover`, then the new holder's `fenced-effect` `replayed` (`writtenToken` 1): no second write                                           |
 
 <!-- snippet-context
 import {
@@ -1308,7 +1315,7 @@ another owner, `onExecutionRejected`), then:
    withdrawn, as before;
 3. **otherwise** every `running` root record of the thread gets the mark and a **cancel request**: the reserved
    tree key `@agboss/cancel-request` of the shared `ExecutionTreeRepository` (`{ requestedAt,
-   ownerId }`, `saveIfAbsentInTree`, so two cancels write it once). The records are then read
+ownerId }`, `saveIfAbsentInTree`, so two cancels write it once). The records are then read
    again: still `running` → `{ cancelled: true }`; paused meanwhile → the cancel waits for the
    holder's lease and ends the tree as cancelled; ended meanwhile → the request is removed with the
    tree's keys and `{ cancelled: false }`. A finished execution gets `{ cancelled: false }` and
@@ -1413,25 +1420,26 @@ export class SubtopicClaimDto {
 import { ExecutionTreeRepository, Tool } from "@agboss/core";
 
 @Tool({
-  name: "claim-subtopic-tool",
-  description: "Claims a subtopic once per request",
-  effect: "at-least-once", reason: "the claim is a saveIfAbsent in the tree's store: a repeat finds the claim made",
-  input: SubtopicDto,
-  output: SubtopicClaimDto,
-  deps: [ExecutionTreeRepository],
+name: "claim-subtopic-tool",
+description: "Claims a subtopic once per request",
+effect: "at-least-once", reason: "the claim is a saveIfAbsent in the tree's store: a repeat finds the claim made",
+input: SubtopicDto,
+output: SubtopicClaimDto,
+deps: [ExecutionTreeRepository],
 })
 export class ClaimSubtopicTool {
-  constructor(private readonly executionTreeRepository: ExecutionTreeRepository) {}
+constructor(private readonly executionTreeRepository: ExecutionTreeRepository) {}
 
-  async execute(input: SubtopicDto): Promise<SubtopicClaimDto> {
-    const claimed: boolean = await this.executionTreeRepository.saveIfAbsent(
-      `subtopic:${input.subtopicId}`, // by identifier, never by normalized text
-      true,
-    );
-    return { researcher: claimed ? "this branch" : "another branch" };
-  }
+async execute(input: SubtopicDto): Promise<SubtopicClaimDto> {
+const claimed: boolean = await this.executionTreeRepository.saveIfAbsent(
+`subtopic:${input.subtopicId}`, // by identifier, never by normalized text
+true,
+);
+return { researcher: claimed ? "this branch" : "another branch" };
 }
-```
+}
+
+````
 
 ## PII tokens across instances
 
@@ -1566,7 +1574,7 @@ export class TableExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.leaseTableService.selectOne(); // one round trip: what readiness calls (#300)
   }
 }
-```
+````
 
 Every store contract has `ping()` (#300): one fast round trip that resolves when the store answers
 and rejects with why when it does not — `app.checkReadiness()` calls it under a `seconds(2)`
@@ -1589,12 +1597,12 @@ epochs, the child queue's claim order, one of two concurrent transitions) includ
 
 A **`ContractTarget<TStore>`** says how to build the store under test:
 
-| Field | What it does |
-| --- | --- |
-| `name` | in the suite's title: `lease contract (PostgreSQL)` |
-| `instance(context)` | builds one instance's store — called twice per case, two instances on one backing store; sync or async |
-| `reset?()` | before each case: an empty backing store (truncate, a new schema, a new file); a failing reset fails the case with its error |
-| `close?(store)` | after each case, per built store: close connections |
+| Field               | What it does                                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `name`              | in the suite's title: `lease contract (PostgreSQL)`                                                                          |
+| `instance(context)` | builds one instance's store — called twice per case, two instances on one backing store; sync or async                       |
+| `reset?()`          | before each case: an empty backing store (truncate, a new schema, a new file); a failing reset fails the case with its error |
+| `close?(store)`     | after each case, per built store: close connections                                                                          |
 
 The **`StoreInstanceContext`** it builds from is the suite's: `storeClock` (#533: the time the store decides
 by — in most cases the suite's `VirtualClock` injected, one per case at `2026-01-05T09:00:00.000Z`,
@@ -1634,7 +1642,6 @@ core. The suites test the store, not the framework over it: the cases that run a
 (`testWith`) stay in the core's own tests. `@agboss/core/testing` does not re-export them, so a
 project's ordinary tests never load them ([ADR-0024](ADR-0024-Published-store-contract-suites)).
 
-
 #### On the public surface alone (#511)
 
 What `@agboss/postgres` needed and the core now gives every store outside it:
@@ -1664,7 +1671,7 @@ What `@agboss/postgres` needed and the core now gives every store outside it:
   model's or a tool's answer may hold: each suite of a contract that keeps text or JSON (records and
   summaries, history, paused executions, the tree, the child queue, the audit log, mesh requests,
   fenced effects, outbound calls, checkpoints) has a case `#521 AC4: … with a NUL character (U+0000)
-  reads back unchanged`. PostgreSQL's `jsonb` and `text` reject U+0000: keep framework JSON as
+reads back unchanged`. PostgreSQL's `jsonb` and `text` reject U+0000: keep framework JSON as
   `text` holding JSON (where U+0000 is the escape `\u0000`), and free text as JSON text too. The
   core's SQLite record store does so for a task, an answer, a stop reason and a summary
   (`node:sqlite` reads a TEXT value only up to a NUL), migration 14 rewriting an older file's rows.
@@ -1674,7 +1681,7 @@ What `@agboss/postgres` needed and the core now gives every store outside it:
 - **Its connection reads its settings from the application's storage driver**, nothing else (#1321): a
   store package brings a driver made with `defineStorageDriver` (`@agboss/core/stores`), whose options
   hold `env(…)` / `secret(…)` references read once when the application starts — `PostgresDriver({ url:
-  secret("DATABASE_URL") })` — and the stores it creates, with a connection of their own. The store
+secret("DATABASE_URL") })` — and the stores it creates, with a connection of their own. The store
   classes declare their backend (`static store = { backend }`); a store listed in `providers` beside
   `storage` is `[storage.providers-conflict]`, and with no storage a store that needs its connection fails
   the start naming the missing `@DatabaseStorage`.
@@ -1840,7 +1847,7 @@ may run on **any** instance instead, through the application's `ChildExecutionQu
 (#333 PR 2):
 
 1. The parent's node saves the child to the queue — `saveIfAbsent`, keyed by `(tenantId,
-   executionId)`, its row `Queued` with what a worker needs to run it (its first state, its own
+executionId)`, its row `Queued` with what a worker needs to run it (its first state, its own
    thread, its parents as plain data, serialized with the checkpointer's `serde`) — and waits inside
    its step on that row: woken at once when the child ends in the same process, else reading the row
    every second on the `Clock`. While waiting, the parent yields its lease in
@@ -1902,21 +1909,21 @@ to 30 s while children wait. A store that can be woken implements the optional
 - **No load on an empty queue**: a watch waits on the store's own push; nothing is polled — except on SQLite,
   which has no push: its watch reads one counter of the file at a fixed period (below).
 
-| Store | Wake-up |
-| --- | --- |
-| in-memory | none: a child queued in the same process wakes its claimers at once (an in-process hint), any other at the sweep |
-| SQLite (#1555) | a poll of the file's `PRAGMA data_version` every 100 ms (`QUEUE_WATCH_EVERY`): a child queued — or queued again — by another process wakes the claimers within a period, not at the sweep |
-| PostgreSQL ([Running on PostgreSQL](Running-on-PostgreSQL)) | `LISTEN` / `NOTIFY`: the save that queues a child notifies in its own statement, delivered at commit; one listening connection per instance |
-| MongoDB ([MongoDB](MongoDB)) | a change stream on the queue's collection (the replica set the stores require anyway): a document that becomes `queued` |
+| Store                                                       | Wake-up                                                                                                                                                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| in-memory                                                   | none: a child queued in the same process wakes its claimers at once (an in-process hint), any other at the sweep                                                                          |
+| SQLite (#1555)                                              | a poll of the file's `PRAGMA data_version` every 100 ms (`QUEUE_WATCH_EVERY`): a child queued — or queued again — by another process wakes the claimers within a period, not at the sweep |
+| PostgreSQL ([Running on PostgreSQL](Running-on-PostgreSQL)) | `LISTEN` / `NOTIFY`: the save that queues a child notifies in its own statement, delivered at commit; one listening connection per instance                                               |
+| MongoDB ([MongoDB](MongoDB))                                | a change stream on the queue's collection (the replica set the stores require anyway): a document that becomes `queued`                                                                   |
 
 The contract suite (`childExecutionQueueContract`) checks a store's watch when it has one: a child
 queued — or queued again — on another instance wakes it, and it is claimed on the wake-up.
 
 **How SQLite's watch works (#1555).** SQLite keeps for each connection a counter, `data_version`, that
-moves when *another* connection — another process, or another connection of the same one — commits. The
+moves when _another_ connection — another process, or another connection of the same one — commits. The
 watch reads it every 100 ms on the host's clock (a clock a test drives by hand has no say in when another
 process commits, as in the lock wait) and, only when it moved and a `Queued` row exists, calls `onQueued`.
-It reads the counter *before* the queue and remembers it only after the queue was read, so a commit
+It reads the counter _before_ the queue and remembers it only after the queue was read, so a commit
 after the read moves the counter again at the next look, and a look that failed — the file locked longer
 than the lock wait, a closing connection — is made again: a missed wake-up delays a child, never loses
 it, and the sweep (30 s) claims it whatever the watch does. An idle file costs one read per period, in
@@ -1959,13 +1966,13 @@ By default every instance does everything. `createApp(App, { role })` (`app.role
 ([ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)) — an option of the instance, never of the build: the same attested artifact runs in every
 tier, and `configHash`, the resume snapshot and `buildId` do not change.
 
-| | `ExecutionRole.All` (default) | `Ingress` | `Api` | `Worker` |
-| --- | --- | --- | --- | --- |
-| `app.execute`, `app.resume`, `app.unpause` | yes | `ExecutionError.RoleForbidden` (`execution.role-forbidden`) | yes | yes |
-| `app.enqueue`, `app.enqueueResume` | yes | yes | yes | yes |
-| `cancel`, `stop`, `pause`, `steer`, `eraseData`, reads | yes | yes, no lease taken | yes | yes |
-| recovery sweep, pause timers, child and root claims | yes | none | none | yes |
-| liveness row in `agboss_build_instances` | worker | none | beats, not a worker | worker |
+|                                                        | `ExecutionRole.All` (default) | `Ingress`                                                   | `Api`               | `Worker` |
+| ------------------------------------------------------ | ----------------------------- | ----------------------------------------------------------- | ------------------- | -------- |
+| `app.execute`, `app.resume`, `app.unpause`             | yes                           | `ExecutionError.RoleForbidden` (`execution.role-forbidden`) | yes                 | yes      |
+| `app.enqueue`, `app.enqueueResume`                     | yes                           | yes                                                         | yes                 | yes      |
+| `cancel`, `stop`, `pause`, `steer`, `eraseData`, reads | yes                           | yes, no lease taken                                         | yes                 | yes      |
+| recovery sweep, pause timers, child and root claims    | yes                           | none                                                        | none                | yes      |
+| liveness row in `agboss_build_instances`               | worker                        | none                                                        | beats, not a worker | worker   |
 
 - **Ingress** is for a front with no CPU outside a request (Lambda, Cloud Run with request-based billing, a webhook gateway): it starts no
   loop, holds no lease and writes no liveness row, and `checkLiveness()` is `Healthy` without `recovery-loop` and `pause-timers`.

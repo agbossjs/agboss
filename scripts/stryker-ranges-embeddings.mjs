@@ -43,6 +43,8 @@ export function ragHybridShard() {
       "src/rag/fusion.ts",
       "src/rag/hybrid-read.ts",
       "src/rag/composite-hybrid-source.ts",
+      // #1477: what tells a kept search from another one
+      "src/rag/search-identity.ts",
     ],
   };
 }
