@@ -43,6 +43,15 @@ describe("the workflows proved with no test", () => {
     });
   });
 
+  it("proves a workflow whose suite's recovery met no seam: the direct proof tells whether it has one (R1)", () => {
+    const targets = { filters: ["pay.test.ts"], untested: [], tested: [workflow("pay")] };
+    const empty = { workflows: ["pay-workflow"], seams: 0, violations: [], nothingToVerify: true };
+
+    const job = proofJobOf({ fuzz: false, chaos: true }, targets, { fuzz: [], chaos: [empty] });
+
+    expect(job).toMatchObject({ targets: [target("pay")], proved: { chaos: [] } });
+  });
+
   it("a tested one gets the proofs its tests did not make, and no other", () => {
     const targets = { filters: ["pay.test.ts"], untested: [], tested: [workflow("pay")] };
 
