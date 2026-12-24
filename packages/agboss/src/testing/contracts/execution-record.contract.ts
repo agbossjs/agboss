@@ -13,6 +13,7 @@ import { executionRecordAppendOnceCases } from "./execution-record-append-once.c
 import { executionRecordBuildStampCases } from "./execution-record-build-stamps.cases.js";
 import { executionRecordIdleSweepCases } from "./execution-record-idle-sweep.cases.js";
 import { executionRecordIdleStarvationCases } from "./execution-record-idle-starvation.cases.js";
+import { executionRecordOrderCases } from "./execution-record-order.cases.js";
 import { executionRecordStatusHistoryCases } from "./execution-record-status-history.cases.js";
 import { pauseAnswerCases } from "./pause-answer-log.cases.js";
 import { pauseAnswerInstantCases } from "./pause-answer-log-instants.cases.js";
@@ -220,6 +221,7 @@ export function executionRecordContract(target: ContractTarget<ExecutionRecordRe
       executionRecordBuildDriftCases(),
       executionRecordBuildStampCases(),
       executionRecordIdleStarvationCases(),
+      executionRecordOrderCases(),
       executionRecordStatusHistoryCases(),
       executionRecordAppendOnceCases(),
     ],
