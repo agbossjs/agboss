@@ -19,7 +19,7 @@ import { a2aCardWarningsOf } from "../a2a/a2a-card-warnings.js";
 import type { ProviderModule } from "../components/container/registrations.js";
 import type { ComponentOptions } from "../components/component-options.js";
 import { unboundedStorageWarnings, type RunTtlDefaults } from "./run-ttl.js";
-import { AskLevel } from "./hold-policy.js";
+import { AskLevel } from "./hold-policy-ask.js";
 import type { ApplicationDeployment } from "./deployment.js";
 import { coldStartGraceWarnings } from "./schedule-warnings.js";
 

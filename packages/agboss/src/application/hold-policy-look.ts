@@ -1,6 +1,6 @@
 import { HoldEscalationStage } from "../channels/hold-targets.js";
 import { leasingOf } from "../infrastructure/contracts.js";
-import type { HeldTree } from "../infrastructure/execution-hold.js";
+import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
 import { sentNotice, NoticeOutcome } from "./hold-notices.js";
 import { resolvedHoldPolicy } from "./hold-policy.js";
 import { nextHoldActionAt, retryAt, type LookedOutcome } from "./hold-action-plan.js";
@@ -107,8 +107,12 @@ async function planned(
   await kept(sources, tree, at);
 }
 
-/** Writes the instant of the tree's next action, when it is another than the one kept. */
+/**
+ * Writes the instant of the tree's next action, when it is another than the one kept. Never for a reason this build does not
+ * know (#1851): the instant is the newer build's, whose pool at zero may have a lift or a cancel to be woken for.
+ */
 async function kept(sources: HoldPolicySources, tree: HeldTree, at: number | null): Promise<void> {
+  if (tree.hold.reason === HoldReason.Unrecognised) return;
   if (tree.nextActionAt === at) return;
   const { holdEpoch } = tree.hold;
   await leasingOf(sources.infrastructure).repository.planHoldAction?.(tree, { holdEpoch, at });

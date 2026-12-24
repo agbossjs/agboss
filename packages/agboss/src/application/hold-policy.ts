@@ -8,8 +8,8 @@ import { hours, type Milliseconds } from "../units/index.js";
  * What the framework does on its own about a tree it holds (#1552, ADR-0040): `@Application({ holdPolicy })` and
  * `@Workflow({ holdPolicy })`, per `HoldReason`. A held tree is never lost: the defaults lift a tree only onto a build
  * proven to continue it, tell an operator through a channel and the logs, and never cancel. A cancel on a timer (`ttl`)
- * is opt-in, refused for an unreadable checkpoint and for a workflow whose effects are not all undone
- * (`[hold-policy.ttl-on-unreadable]`, `[hold-policy.ttl-without-undo]`). Types only: the root import loads none of the
+ * is opt-in, refused for an unreadable checkpoint, for a reason this build does not know and for a workflow whose effects are
+ * not all undone (`[hold-policy.ttl-on-unreadable]`, `[hold-policy.action-on-unrecognised]`, `[hold-policy.ttl-without-undo]`). Types only: the root import loads none of the
  * look that acts on it.
  */
 
@@ -55,6 +55,14 @@ export interface HoldReasonPolicy {
 
 /** The policy of a tree whose checkpoint no key opens: its undo cannot be read, so it is never cancelled on a timer. */
 export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
+  readonly ttl?: never;
+}
+
+/** The policy of a tree held for a reason this build does not know: nothing is done about it but telling somebody. */
+export interface UnrecognisedHoldPolicy extends Pick<HoldReasonPolicy, "escalation"> {
+  /** Not offered: what this build cannot name it cannot prove repaired. */
+  readonly autoLift?: never;
+  /** Not offered: whether its undo is safe is not known. */
   readonly ttl?: never;
 }
 
@@ -119,6 +127,8 @@ export interface HoldPolicy {
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
   /** A recorded answer reached no step: escalated by default; a lift tries the answer once more. */
   readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
+  /** A newer build held it for a reason this one does not know: escalated by default, never lifted or cancelled on its own. */
+  readonly [HoldReason.Unrecognised]?: UnrecognisedHoldPolicy;
 }
 
 /** How long after the first notice a tree still held is told again. */
@@ -153,8 +163,14 @@ const LIFTED_BY_DEFAULT: ReadonlySet<HoldReason> = new Set([
   HoldReason.ModelSnapshotMismatch,
 ]);
 
+/** The reasons a timer never cancels for: the undo cannot be read, or the cause is not known. */
+const NEVER_TIMED: ReadonlySet<HoldReason> = new Set([
+  HoldReason.CheckpointUnreadable,
+  HoldReason.Unrecognised,
+]);
+
 /** One level's policy of a reason as an object: `true` / `false` / absent read as `enabled` alone. */
-function levelOf<T extends { readonly enabled?: boolean }>(
+export function levelOf<T extends { readonly enabled?: boolean }>(
   value: boolean | T | undefined,
 ): Partial<T> | undefined {
   return typeof value === "boolean" ? ({ enabled: value } as Partial<T>) : value;
@@ -169,7 +185,7 @@ function levelsOf(policies: readonly (HoldPolicy | undefined)[], reason: HoldRea
 }
 
 /** The fields the levels set, the most specific winning. */
-function merged<T extends object>(levels: readonly (Partial<T> | undefined)[]): Partial<T> {
+export function merged<T extends object>(levels: readonly (Partial<T> | undefined)[]): Partial<T> {
   return levels.reduce<Partial<T>>((into, level) => {
     if (level === undefined) return into;
     const set = Object.entries(level).filter(([, value]) => value !== undefined);
@@ -182,7 +198,8 @@ const autoLiftOf = (
   lift: Partial<HoldAutoLiftPolicy>,
   reason: HoldReason,
 ): ResolvedHoldPolicy["autoLift"] => ({
-  enabled: lift.enabled ?? LIFTED_BY_DEFAULT.has(reason),
+  // what this build cannot name it does not lift, whatever a JavaScript caller wrote (`[hold-policy.action-on-unrecognised]` at assembly)
+  enabled: reason !== HoldReason.Unrecognised && (lift.enabled ?? LIFTED_BY_DEFAULT.has(reason)),
   minHoldAge: lift.minHoldAge ?? (0 as Milliseconds),
   maxAttempts: lift.maxAttempts ?? DEFAULT_MAX_AUTO_LIFT_ATTEMPTS,
 });
@@ -225,93 +242,9 @@ export function resolvedHoldPolicy(
     autoLift: autoLiftOf(lift, reason),
     escalation: escalationOf(told),
     // never on an unreadable checkpoint, whatever a JavaScript caller wrote (`[hold-policy.ttl-on-unreadable]` at assembly)
-    ...(ttl === undefined || reason === HoldReason.CheckpointUnreadable ? {} : { ttl }),
+    ...(ttl === undefined || NEVER_TIMED.has(reason) ? {} : { ttl }),
   };
 }
 
 /** Who the history names for an automatic lift or cancel. */
 export const HOLD_POLICY_ACTOR = "system:hold-policy";
-
-/** The ask for a missing required input with every default filled in: what the visit acts on. */
-export interface ResolvedAskMissingInput {
-  /** Whether a person is asked: enabled, and a channel to ask through. */
-  readonly enabled: boolean;
-  readonly channel?: Class | undefined;
-  /** Absent: nobody in particular. */
-  readonly assignees?: readonly PauseAssignee[] | undefined;
-  /** Who may answer, decided by code; absent: the assignees. */
-  readonly permitAnswer?: AskMissingInputPolicy["permitAnswer"];
-  /** Who reads a reply that is neither the JSON object nor the plain value. */
-  readonly channelInterpreter?: Class | undefined;
-  /** How long it waits; absent: the target's own (`hours(24)`, or a profile's). */
-  readonly timeout?: Milliseconds | undefined;
-  /** The levels that named a `channel` beside `enabled: false` (`[ask.channel-ignored]`): off won there. */
-  readonly channelIgnoredAt?: readonly AskLevel[];
-}
-
-/** A level the ask is read from, least specific first. */
-export enum AskLevel {
-  Application = "application",
-  Workflow = "workflow",
-}
-
-/** One level's `ask` as it may have been written: absent, a flag, or the policy. */
-const askOf = (policy: HoldPolicy | undefined): boolean | AskMissingInputPolicy | undefined =>
-  policy?.[HoldReason.RequiredInputMissing]?.ask;
-
-/**
- * One level's ask as it counts in the merge: `ask: false` is `{ enabled: false }`, `ask: true` `{ enabled: true }`, and a
- * level that names a `channel` and says nothing of `enabled` turns the ask on at that level (#1571, Q2).
- */
-function askLevelOf(policy: HoldPolicy | undefined): Partial<AskMissingInputPolicy> | undefined {
-  const level = levelOf<AskMissingInputPolicy>(askOf(policy));
-  return level?.channel !== undefined && level.enabled === undefined
-    ? { ...level, enabled: true }
-    : level;
-}
-
-/** The fields of the ask the application's and the workflow's levels set, the most specific winning. */
-export const mergedAskMissingInput = (
-  application: HoldPolicy | undefined,
-  workflow: HoldPolicy | undefined,
-): Partial<AskMissingInputPolicy> =>
-  merged<AskMissingInputPolicy>([application, workflow].map(askLevelOf));
-
-/** The levels whose own ask names a `channel` and says `enabled: false`: off wins, the channel is ignored. */
-export function askChannelIgnoredAt(
-  application: HoldPolicy | undefined,
-  workflow: HoldPolicy | undefined,
-): readonly AskLevel[] {
-  const levels = [
-    [AskLevel.Application, application],
-    [AskLevel.Workflow, workflow],
-  ] as const;
-  return levels.flatMap(([at, policy]) => {
-    const level = levelOf<AskMissingInputPolicy>(askOf(policy));
-    return level?.enabled === false && level.channel !== undefined ? [at] : [];
-  });
-}
-
-/**
- * The ask of a workflow of the application: the defaults, under the application's, under the workflow's — field by
- * field, the most specific level that sets one winning: `ask: false` of a level turns an inherited ask off, a level that
- * names a `channel` turns it on (unless it says `enabled: false` itself).
- */
-export function resolvedAskMissingInput(
-  application: HoldPolicy | undefined,
-  workflow: HoldPolicy | undefined,
-): ResolvedAskMissingInput {
-  const told = mergedAskMissingInput(application, workflow);
-  const ignored = askChannelIgnoredAt(application, workflow);
-  return {
-    enabled: told.channel !== undefined && told.enabled === true,
-    channel: told.channel,
-    assignees: told.assignees,
-    timeout: told.timeout,
-    ...(told.permitAnswer === undefined ? {} : { permitAnswer: told.permitAnswer }),
-    ...(told.channelInterpreter === undefined
-      ? {}
-      : { channelInterpreter: told.channelInterpreter }),
-    ...(ignored.length === 0 ? {} : { channelIgnoredAt: ignored }),
-  };
-}

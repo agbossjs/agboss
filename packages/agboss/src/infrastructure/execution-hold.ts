@@ -21,7 +21,31 @@ export enum HoldReason {
   ModelSnapshotMismatch = "model-snapshot-mismatch",
   /** A recorded answer reached none of the steps that wait, and the pass moved nothing else (#333): the answer is kept, a lift tries it once more. */
   AnswerNotTaken = "answer-not-taken",
+  /** A newer build raised it for a reason this build does not know (#1851): held like the others, `recordedReason` has the word. Never raised itself. */
+  Unrecognised = "unrecognised",
 }
+
+/** A hold's reason as a build reads it. */
+export interface ReadHoldReason {
+  readonly reason: HoldReason;
+  /** The word the store has, when this build does not know it (`HoldReason.Unrecognised`). */
+  readonly recordedReason?: string | undefined;
+}
+
+/** Reads the word a store has for a hold's reason: one this build does not know is a hold too, never none (#1851). */
+export function holdReasonOfWord(word: string): ReadHoldReason {
+  const reason = new Map<string, HoldReason>(
+    Object.values(HoldReason).map((one) => [one, one]),
+  ).get(word);
+  return reason === undefined
+    ? { reason: HoldReason.Unrecognised, recordedReason: word }
+    : { reason };
+}
+
+/** The words this build knows: a listing by `HoldReason.Unrecognised` is of every other one. */
+export const KNOWN_HOLD_WORDS: readonly string[] = Object.values(HoldReason).filter(
+  (one) => one !== HoldReason.Unrecognised,
+);
 
 /** What raising a hold records, besides the clock: why, and the build that held it. */
 export interface FrameworkHoldRequest {
@@ -31,8 +55,7 @@ export interface FrameworkHoldRequest {
 }
 
 /** A tree's hold as its fence row carries it. */
-export interface FrameworkHold {
-  readonly reason: HoldReason;
+export interface FrameworkHold extends ReadHoldReason {
   readonly heldByBuildId?: string | undefined;
   /** When it was raised (the `Clock`'s ms). */
   readonly heldAt: number;

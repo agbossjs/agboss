@@ -3,6 +3,8 @@ import { PauseError } from "../core/error-families/pause-errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { continueAgent } from "../run/continue-agent.js";
 import { runningOutcome } from "../run/execute.js";
+import { readingGraphOf } from "../run/run-budgets.js";
+import { hasTreeCutShort } from "../flow/runtime/answered-interrupts.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
@@ -113,7 +115,7 @@ export async function unpausedMove(
     const hold = await assertPausedFromOutside(leases, state);
     if (hold !== undefined) return await liftedUnderHold(parts, { state, command, lease, hold });
     // from the tree's open pauses: a park after a resume leaves the earlier rest's paused run behind
-    if (await isAtBusinessPause(deps, state))
+    if ((await isAtBusinessPause(deps, state)) && !(await wasAtWork(deps, state)))
       return await liftedAtRest(parts, hooks, { state, call, command, lease });
     // parked at a step boundary, or left `running` by a holder that died before it parked
     if (record.status === "paused") {
@@ -132,6 +134,13 @@ export async function unpausedMove(
     return releasedWith(lease, error);
   }
 }
+
+/**
+ * Whether the pause met a tree at work beside an open question: one of its branches was cut short, which no answer continues. It is
+ * parked, not at rest, however long the other branch waits.
+ */
+const wasAtWork = (deps: TreeMoveParts["deps"], state: TreeState): Promise<boolean> =>
+  hasTreeCutShort(readingGraphOf(deps), state);
 
 /** The tree still carries an operator's pause (`PauseError.NotPaused` when another unpause lifted it); the hold beside it, if any. */
 async function assertPausedFromOutside(

@@ -22,7 +22,7 @@ import {
   tokenClassesOf,
 } from "./container/fenced-reach.js";
 import type { Token } from "./injection.js";
-import type { ResolvedAskMissingInput } from "../application/hold-policy.js";
+import type { ResolvedAskMissingInput } from "../application/hold-policy-ask.js";
 import { CORE_TOKENS, rememberServers } from "./runtime.js";
 import { throwIfViolated, violation, type RuleViolation } from "../graph/rule-error.js";
 import { MAX_TOOL_NAME_LENGTH } from "../flow/analyse/rules/models.js";

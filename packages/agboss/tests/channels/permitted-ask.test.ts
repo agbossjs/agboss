@@ -1,7 +1,8 @@
 /** #1520: the hold policy's own `ask.permitAnswer`, on the built-in task that has none: it alone decides, and fails closed. */
 import { describe, expect, it, vi } from "vitest";
 import { assertAnswerPermitted } from "../../src/app/answer-permit.js";
-import { resolvedAskMissingInput, type HoldPolicy } from "../../src/application/hold-policy.js";
+import type { HoldPolicy } from "../../src/application/hold-policy.js";
+import { resolvedAskMissingInput } from "../../src/application/hold-policy-ask.js";
 import { permittedAsk } from "../../src/components/permitted-ask.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import type { PauseTarget } from "../../src/flow/runtime/pause-channel.js";
