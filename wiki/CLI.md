@@ -958,7 +958,7 @@ model calls over every attempt of its provider's `retryPolicy` and its `fallback
 timeout, and what the figures leave out is said once under the starts: queue, slot, 429 and claim waits
 have no declared bound, and the model calls of judges, guardrails, compaction and PII detection are not
 added yet. A start with undoable actions has a third row, `rollback seconds`: the sum of the undo
-actions' timeouts along its longest path, which `compensationTimeout` has to cover:
+actions' timeouts along its longest path. `compensationTimeout` bounds each undo of a run, not this sum:
 
 ```
 flow-patterns-application 1.0.0, profiles base+prod
