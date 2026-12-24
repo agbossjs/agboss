@@ -4,7 +4,7 @@ import type {
 } from "../../infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
-import type { HeldExecutionLease } from "../execution-leases.js";
+import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
 import { requeueIfStillClaimed } from "./look-pacing.js";
 
 /**
@@ -20,6 +20,15 @@ export async function releasedUnlessUsed(
   if (preHeld.get(key) !== lease) return;
   preHeld.delete(key);
   await lease.release();
+}
+
+/** Whether the framework holds the child's tree (#1763); a store that does not answer says no, the child's worker meets the hold itself. */
+export async function isTreeHeld(
+  { leases }: { readonly leases: Pick<ExecutionLeases, "pauseOf"> },
+  { tenantId, rootExecutionId }: QueuedChildExecution,
+): Promise<boolean> {
+  const marks = await leases.pauseOf({ tenantId, rootExecutionId }).catch(() => undefined);
+  return marks?.hold !== undefined;
 }
 
 /** The row of a running child a reclaim puts back in the queue: queued, as of `queuedAt`. */
