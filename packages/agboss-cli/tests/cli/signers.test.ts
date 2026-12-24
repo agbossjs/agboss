@@ -19,7 +19,12 @@ function project(mode: string | undefined) {
   const dir = mkdtempSync(join(tmpdir(), "agboss-signers-"));
   // the options the sources of the project's suites are read with (#1467): the project's own, never one above it
   writeFileSync(join(dir, "tsconfig.json"), "{}");
-  if (mode !== undefined) writeFileSync(join(dir, "gates.yaml"), `signing:\n  mode: ${mode}\n`);
+  // the fixture's model is an alias, which a protected gate refuses without a reason (#1461)
+  if (mode !== undefined)
+    writeFileSync(
+      join(dir, "gates.yaml"),
+      `signing:\n  mode: ${mode}\nmodels:\n  allowUnpinnedAliases:\n    - { model: cli/desk, reason: a test model }\n`,
+    );
   // the keys live beside the project: a key made later inside it would be a new file of its policy (#1466)
   const keys = mkdtempSync(join(tmpdir(), "agboss-signers-keys-"));
   const key = (name: string): string => {
