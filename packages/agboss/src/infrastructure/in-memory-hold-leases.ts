@@ -4,6 +4,7 @@ import type {
   FrameworkHoldRequest,
   HeldTreePage,
   HeldTreeQuery,
+  HoldActionPlan,
 } from "./execution-hold.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { InMemoryClusterMirror } from "./in-memory-cluster-mirror.js";
@@ -11,8 +12,11 @@ import {
   clearedInMemoryHold,
   heldInMemory,
   latchedInMemoryHoldLift,
+  plannedInMemoryHoldAction,
   raisedInMemoryHold,
 } from "./in-memory-hold-mark.js";
+import { dueHoldActionsIn } from "./in-memory-due-holds.js";
+import type { DemandQuery } from "./wake-demand.js";
 import { lazyLoad, type StoreClock } from "./clock.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 
@@ -54,6 +58,14 @@ export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
     return Promise.resolve(heldInMemory(this.database, query));
+  }
+
+  override async planHoldAction(tree: ExecutionTree, plan: HoldActionPlan): Promise<void> {
+    plannedInMemoryHoldAction(this.database, tree, plan);
+  }
+
+  override async countDueHoldActions(query: DemandQuery = {}): Promise<number> {
+    return dueHoldActionsIn(this.database, this.clock.now(), query);
   }
 
   async recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded> {

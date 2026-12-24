@@ -19,7 +19,9 @@ import type {
   FrameworkHoldRequest,
   HeldTreePage,
   HeldTreeQuery,
+  HoldActionPlan,
 } from "./execution-hold.js";
+import type { DemandQuery } from "./wake-demand.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 
 export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
@@ -411,6 +413,19 @@ export abstract class ExecutionLeaseRepository {
    * gauge and the health component read.
    */
   abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
+
+  /**
+   * Keeps when the hold policy acts on the tree next (#786), so that a pool at zero is woken then: on the fence row
+   * (`hold_action_at`), only while the tree is held at `plan.holdEpoch` with no lift latched, else a no-op. A hold just raised
+   * is due at its `heldAt` (somebody is to be told), and a lift or an erasure clears the instant. Optional until every store
+   * has it.
+   */
+  planHoldAction?(tree: ExecutionTree, plan: HoldActionPlan): Promise<void>;
+  /**
+   * The held trees whose policy has something to do now (#786): `hold_action_at` came on the store's clock, no lift latched,
+   * the tree not erased and its root recorded. Optional until every store has it.
+   */
+  countDueHoldActions?(query?: DemandQuery): Promise<number>;
 
   /**
    * Records an operator's directive on the tree's fence row (#1529, `app.steer`), in one transaction with

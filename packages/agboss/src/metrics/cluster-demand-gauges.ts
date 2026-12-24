@@ -18,6 +18,7 @@ export const demandByQueue = (demand: ClusterWakeDemand): Readonly<Record<string
   roots: demand.unleasedRunningRoots + demand.unfinishedMoves + demand.queuedRoots,
   children: demand.queuedChildren + demand.unleasedRunningChildren,
   pauses: demand.duePauseActions,
+  holds: demand.dueHoldActions,
   schedules: demand.dueSchedules,
   erasures: demand.unfinishedErasures,
 });

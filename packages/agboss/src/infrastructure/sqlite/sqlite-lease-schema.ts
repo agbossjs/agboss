@@ -23,7 +23,8 @@ export const TREE_FENCES_HELD_INDEX = `CREATE INDEX IF NOT EXISTS agboss_tree_fe
  * `fenced_through_token` only ever rises; `erased_at` (#1471) is irreversible and refuses every
  * write of the tree; the `held_at` .. `hold_build` columns are the framework hold's slot (#1458),
  * laid here so the schema changes once; `pending_steer` (#1529) is an operator's directive as JSON, no actor,
- * cleared by an erasure of the tree (added to a 0.1.2 file by the baseline's shape-keyed step). A tree marked before its first acquire has this row and no
+ * cleared by an erasure of the tree (added to a 0.1.2 file by the baseline's shape-keyed step);
+ * `hold_action_at` (#786) is when the hold's policy acts next, NULL when it never does, added to an older file the same way. A tree marked before its first acquire has this row and no
  * lease row.
  */
 export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences (
@@ -33,6 +34,7 @@ export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences
   external_pause_mode TEXT, fenced_through_token INTEGER, erased_at INTEGER,
   held_at INTEGER, lift_at INTEGER, hold_epoch INTEGER NOT NULL DEFAULT 0,
   hold_reason TEXT, hold_build TEXT, owner_id TEXT, thread_id TEXT, pending_steer TEXT,
+  hold_action_at INTEGER,
   PRIMARY KEY (tenant_id, root_execution_id));
 CREATE INDEX IF NOT EXISTS agboss_tree_fences_owner
   ON agboss_tree_fences (tenant_id, owner_id, root_execution_id) WHERE owner_id IS NOT NULL;

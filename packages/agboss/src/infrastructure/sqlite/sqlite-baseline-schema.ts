@@ -79,6 +79,8 @@ const BASELINE_DDL: readonly string[] = [
 function addedColumns(database: DatabaseSync): void {
   const added: readonly (readonly [table: string, column: string, type: string])[] = [
     ["agboss_tree_fences", "pending_steer", "TEXT"],
+    // #786: when a hold's policy acts next; NULL on a hold raised before, until a worker's look plans it
+    ["agboss_tree_fences", "hold_action_at", "INTEGER"],
     // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
     ["root_execution_queue", "payload_codec", "TEXT"],
   ];

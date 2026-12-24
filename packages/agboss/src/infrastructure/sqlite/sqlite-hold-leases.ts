@@ -11,16 +11,20 @@ import type {
   FrameworkHoldRequest,
   HeldTreePage,
   HeldTreeQuery,
+  HoldActionPlan,
 } from "../execution-hold.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
+import type { DemandQuery } from "../wake-demand.js";
 import { SqliteClusterMirror } from "./sqlite-cluster-mirror.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import {
   clearedHoldOn,
   heldTreesOf,
   latchedHoldLiftOn,
+  plannedHoldActionOn,
   raisedHoldOn,
 } from "./sqlite-framework-hold.js";
+import { dueHoldActionsOf } from "./sqlite-wake-demand.js";
 
 /**
  * The framework's hold of a tree on the SQLite lease store (#1458, ADR-0040): `raiseFrameworkHold`,
@@ -55,6 +59,14 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
     return Promise.resolve(heldTreesOf(this.connection.database, query));
+  }
+
+  override async planHoldAction(tree: ExecutionTree, plan: HoldActionPlan): Promise<void> {
+    plannedHoldActionOn(this.connection, tree, plan);
+  }
+
+  override async countDueHoldActions(query?: DemandQuery): Promise<number> {
+    return dueHoldActionsOf(this.connection.database, this.clock.now().getTime(), query);
   }
 
   async recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded> {

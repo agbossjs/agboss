@@ -311,6 +311,8 @@ export interface TreeFenceRow {
   readonly threadId?: string | undefined;
   /** The hold epoch (#1458): rises each time a hold is raised on the tree, never lowered, outlives a lift. */
   readonly holdEpoch?: number;
+  /** When the hold's policy acts next (#786): the hold's instant at first, `null` when nothing is left for it; goes with the hold. */
+  readonly holdActionAt?: number | null;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
   readonly pendingSteer?: PendingSteer;
 }

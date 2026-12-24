@@ -98,6 +98,10 @@ export async function clusterDemandOf(
     "ExecutionLeaseRepository.countUnfinishedErasures",
     executionLeases.countUnfinishedErasures?.bind(executionLeases),
   );
+  const countHolds = requiredOf(
+    "ExecutionLeaseRepository.countDueHoldActions",
+    executionLeases.countDueHoldActions?.bind(executionLeases),
+  );
   const queuedRoots = await countQueued(query);
   const children = await countChildren(query);
   const roots = await countRoots(query);
@@ -111,6 +115,7 @@ export async function clusterDemandOf(
     unleasedRunningChildren:
       children.unleasedRunning + (await deadInCluster(executionLeases, children.clusterLeased)),
     duePauseActions,
+    dueHoldActions: await countHolds(query),
     ...(await sharedDemandOf(query, () => stores.dueSchedules?.(now), countErasures)),
   };
   const totalWakeDemand = Object.values(demand).reduce((sum, count) => sum + count, 0);

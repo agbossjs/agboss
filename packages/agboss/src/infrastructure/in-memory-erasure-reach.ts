@@ -90,6 +90,7 @@ export function markedInMemoryErased(
   const { externalPause, ...rest } = stored ?? {};
   Reflect.deleteProperty(rest, "pendingSteer");
   Reflect.deleteProperty(rest, "hold");
+  Reflect.deleteProperty(rest, "holdActionAt");
   database.treeFences.set(key, {
     ...rest,
     ...(externalPause === undefined ? {} : { externalPause: { mode: externalPause.mode } }),

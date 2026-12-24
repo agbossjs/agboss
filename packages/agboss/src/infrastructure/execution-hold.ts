@@ -45,6 +45,15 @@ export interface HeldTree {
   readonly tenantId: string;
   readonly rootExecutionId: string;
   readonly hold: FrameworkHold;
+  /** When the hold policy has something to do with it next (ms, `planHoldAction`, #786); `null`: never, an operator lifts it. */
+  readonly nextActionAt?: number | null | undefined;
+}
+
+/** When a hold's policy acts next, for the hold of one epoch. */
+export interface HoldActionPlan {
+  readonly holdEpoch: number;
+  /** The instant (ms); `null`: nothing is left for a timer to do. */
+  readonly at: number | null;
 }
 
 /** What a listing of held trees filters by, and how much it returns. */

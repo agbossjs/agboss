@@ -64,7 +64,7 @@ const leaseOf = (
 ): ExecutionLeaseRow | undefined => database.executionLeases.get(treeKeyOf(tenantId, executionId));
 
 /** Whether `query` asks for the tree; `record`: its root's, `undefined` when it has none and is asked for all the same. */
-function isAsked(
+export function isAsked(
   records: DemandRecords,
   tree: ExecutionTree,
   record: DemandRecord | undefined,

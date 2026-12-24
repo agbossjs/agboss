@@ -20,12 +20,12 @@ export const ROOT_METRICS = {
   rootsUnleased: gauge(
     "agboss.cluster.roots.unleased",
     "{execution}",
-    "Root executions running with no live lease — handed over, crashed, or answered and not taken yet — over the whole application; held and externally paused ones are not counted (aggregate with max)",
+    "Root executions running with no live lease — handed over, crashed, or answered and not taken yet — over the whole application; held ones are not counted, one an operator paused only until a worker wrote that it rests (aggregate with max)",
   ),
   wakeDemand: labelledGauge(
     "agboss.cluster.wake_demand",
     "{work}",
-    "Work of the whole application that needs a live worker, by queue: roots, children, pauses, schedules, erasures; the sum is app.readClusterDemand().totalWakeDemand (aggregate with max by queue and tier, then sum)",
+    "Work of the whole application that needs a live worker, by queue: roots, children, pauses, holds, schedules, erasures; the sum is app.readClusterDemand().totalWakeDemand (aggregate with max by queue and tier, then sum)",
     ["queue", "tier"],
   ),
 } as const satisfies Readonly<Record<string, MetricSpec>>;

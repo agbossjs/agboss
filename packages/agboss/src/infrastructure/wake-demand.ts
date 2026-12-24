@@ -66,6 +66,8 @@ export interface ClusterWakeDemand {
   readonly dueSchedules: number;
   /** Pauses due now — an expiry, a reminder, a poll, a new send, an answer nobody took — and notices to deliver. */
   readonly duePauseActions: number;
+  /** Held trees whose hold policy has something to do now (#1552): a notice, a timed cancel, a lift to try. One that waits for an operator is not counted. */
+  readonly dueHoldActions: number;
   /** Erasures nobody runs (#1471). */
   readonly unfinishedErasures: number;
   /** The sum: above 0 a worker is needed, at 0 the pool may rest. */

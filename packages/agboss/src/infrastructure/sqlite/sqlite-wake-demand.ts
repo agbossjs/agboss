@@ -199,6 +199,22 @@ export function dueActionsOf(database: DatabaseSync, now: Date, query: DemandQue
   return pauses + notices;
 }
 
+/** `ExecutionLeaseRepository.countDueHoldActions` at `now` (ms), on the held trees' index. */
+export function dueHoldActionsOf(
+  database: DatabaseSync,
+  now: number,
+  query: DemandQuery = {},
+): number {
+  const asked = askedOf(query);
+  return countOf(
+    database,
+    `SELECT COUNT(*) AS n FROM agboss_tree_fences f JOIN terns r ON ${RECORD_OF("f")}
+       WHERE f.hold_reason IS NOT NULL AND f.lift_at IS NULL AND f.erased_at IS NULL
+         AND f.hold_action_at <= ?${asked.sql}`,
+    [now, ...asked.values],
+  );
+}
+
 /** `ExecutionLeaseRepository.countUnfinishedErasures` at `now` (ms): under no runner's live lease. */
 export const unfinishedErasuresOf = (database: DatabaseSync, now: number): number =>
   countOf(

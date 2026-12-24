@@ -27,6 +27,8 @@ export type ExecutionIdStore = Pick<
   | "latchHoldLift"
   | "clearFrameworkHold"
   | "listFrameworkHolds"
+  | "planHoldAction"
+  | "countDueHoldActions"
   | "recordSteer"
   | "pendingSteerOf"
   | "claimSteer"

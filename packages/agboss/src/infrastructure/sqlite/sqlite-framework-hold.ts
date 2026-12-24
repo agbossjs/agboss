@@ -7,6 +7,7 @@ import {
   HoldReason,
   type FrameworkHold,
   type FrameworkHoldRequest,
+  type HoldActionPlan,
   type HeldTree,
   type HeldTreePage,
   type HeldTreeQuery,
@@ -59,13 +60,15 @@ function raisedHold(
   database
     .prepare(
       `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, hold_reason, hold_build,
-         held_at, lift_at, hold_epoch, fenced_through_token)
-       VALUES (?, ?, ?, ?, ?, NULL, 1, ?)
+         held_at, hold_action_at, lift_at, hold_epoch, fenced_through_token)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?)
        ON CONFLICT (tenant_id, root_execution_id) DO UPDATE SET
          hold_build = CASE WHEN agboss_tree_fences.hold_reason IS NULL THEN excluded.hold_build
            ELSE agboss_tree_fences.hold_build END,
          held_at = CASE WHEN agboss_tree_fences.hold_reason IS NULL THEN excluded.held_at
            ELSE agboss_tree_fences.held_at END,
+         hold_action_at = CASE WHEN agboss_tree_fences.hold_reason IS NULL THEN excluded.hold_action_at
+           ELSE agboss_tree_fences.hold_action_at END,
          lift_at = CASE WHEN agboss_tree_fences.hold_reason IS NULL THEN NULL
            ELSE agboss_tree_fences.lift_at END,
          hold_epoch = CASE WHEN agboss_tree_fences.hold_reason IS NULL
@@ -76,7 +79,7 @@ function raisedHold(
     )
     .run(
       ...[tree.tenantId, tree.rootExecutionId, raise.request.reason],
-      ...[raise.request.heldByBuildId ?? null, raise.now, rootToken],
+      ...[raise.request.heldByBuildId ?? null, raise.now, raise.now, rootToken],
     );
   if (!wasHeld && raise.transition !== undefined)
     sqliteStatusLog(database).appended(raise.transition, new Date(raise.now));
@@ -127,12 +130,30 @@ export function clearedHoldOn(
     if (pauseMarksOf(database, tree).hold === undefined) return;
     database
       .prepare(
-        `UPDATE agboss_tree_fences SET hold_reason = NULL, hold_build = NULL, held_at = NULL, lift_at = NULL
+        `UPDATE agboss_tree_fences SET hold_reason = NULL, hold_build = NULL, held_at = NULL, lift_at = NULL,
+           hold_action_at = NULL
          WHERE tenant_id = ? AND root_execution_id = ?`,
       )
       .run(tree.tenantId, tree.rootExecutionId);
     if (clear.transition !== undefined)
       sqliteStatusLog(database).appended(clear.transition, new Date(clear.now));
+  });
+}
+
+/** Keeps when the hold's policy acts next (#786), for the hold of that epoch while no lift of it began: one statement. */
+export function plannedHoldActionOn(
+  connection: SqliteConnection,
+  tree: Tree,
+  plan: HoldActionPlan,
+): void {
+  connection.transaction(() => {
+    connection.database
+      .prepare(
+        `UPDATE agboss_tree_fences SET hold_action_at = ?
+         WHERE tenant_id = ? AND root_execution_id = ?
+           AND hold_reason IS NOT NULL AND lift_at IS NULL AND hold_epoch = ?`,
+      )
+      .run(plan.at, tree.tenantId, tree.rootExecutionId, plan.holdEpoch);
   });
 }
 
@@ -144,6 +165,7 @@ const HeldRow = z.object({
   held_at: z.number(),
   lift_at: z.number().nullable(),
   hold_epoch: z.number(),
+  hold_action_at: z.number().nullable(),
 });
 
 /** A held row as the tree a caller sees. */
@@ -157,6 +179,7 @@ const heldTreeOf = (row: z.infer<typeof HeldRow>): HeldTree => ({
     liftAt: row.lift_at,
     holdEpoch: row.hold_epoch,
   },
+  nextActionAt: row.hold_action_at,
 });
 
 /** The `WHERE` of a listing and its values: the filters the query gives, and the keyset after the cursor. */
@@ -188,7 +211,8 @@ export function heldTreesOf(database: DatabaseSync, query: HeldTreeQuery): HeldT
   const { clauses, values } = whereOf(query);
   const rows = database
     .prepare(
-      `SELECT tenant_id, root_execution_id, hold_reason, hold_build, held_at, lift_at, hold_epoch
+      `SELECT tenant_id, root_execution_id, hold_reason, hold_build, held_at, lift_at, hold_epoch,
+         hold_action_at
        FROM agboss_tree_fences WHERE ${clauses.join(" AND ")}
        ORDER BY tenant_id, root_execution_id LIMIT ?`,
     )

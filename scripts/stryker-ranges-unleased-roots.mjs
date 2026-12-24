@@ -13,6 +13,7 @@ export function unleasedRootsShard() {
       "src/infrastructure/in-memory-child-execution-queue.repository.ts",
       "src/infrastructure/in-memory-demand-records.ts",
       "src/infrastructure/in-memory-demand.ts",
+      "src/infrastructure/in-memory-due-holds.ts",
       "src/infrastructure/lease-demand-delegates.ts",
       "src/infrastructure/sqlite/sqlite-wake-demand.ts",
       "src/infrastructure/wake-demand.ts",
