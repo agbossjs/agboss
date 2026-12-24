@@ -31,9 +31,12 @@ function thresholdOf(trigger: Parsed, field: string, reading: Reading): number |
   return undefined;
 }
 
+/** The scalers that ask a database a query. */
+const DATABASE_SCALERS = new Set(["postgresql", "mysql", "mongodb"]);
+
 /** What a database trigger asks, and from how much work on. */
 function questionOf(trigger: Parsed, type: string, reading: Reading): TriggerQuestion | undefined {
-  if (!DATABASE_SCALERS.includes(type)) return undefined;
+  if (!DATABASE_SCALERS.has(type)) return undefined;
   const field = (name: string) => reading.text(trigger, "metadata", name);
   return {
     query: field("query"),
