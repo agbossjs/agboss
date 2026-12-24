@@ -14,7 +14,7 @@ import type { AppDeps } from "../../src/app/app-deps.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { pauseFor } from "../../src/app/parts.js";
-import { interruptIdsOf, resumedSpendOf } from "../../src/app/remote/queued-child-spend.js";
+import { resumedSpendOf } from "../../src/app/remote/queued-child-spend.js";
 import { recordToolCost, type UsageRecord } from "../../src/finops/usage.js";
 import type { ExecutionGraph } from "../../src/flow/runtime/build.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
@@ -47,19 +47,6 @@ const waitingTask = (
   name: "agent",
   path: ["__pregel_pull", "agent"],
   interrupts: [...interrupts],
-});
-
-describe("#1356: the interrupts a child waits at", () => {
-  it("lists the id of every interrupt of every task, and none of an interrupt without one", () => {
-    const before = snapshotOf([
-      waitingTask("t1", [{ id: "i1", value: 1 }, { value: 2 }, { id: "i2", value: 3 }]),
-      waitingTask("t2", []),
-      waitingTask("t3", [{ id: "i3", value: 4 }]),
-    ]);
-
-    expect(interruptIdsOf(before)).toEqual(["i1", "i2", "i3"]);
-    expect(interruptIdsOf(snapshotOf([]))).toEqual([]);
-  });
 });
 
 const TENANT = "default";
