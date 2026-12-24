@@ -95,6 +95,17 @@ async function maskedForStream(
   };
 }
 
+/** An output guardrail blocked the answer: the visit's records go with its failure (#395 S6). */
+function blockedWith(error: unknown, result: LoopResult): never {
+  const { toolCalls, retrievals, judgeVerdicts, guardrailDecisions } = result;
+  carryRecords(
+    error,
+    { toolCalls, retrievals, judgeVerdicts, guardrailDecisions },
+    CarriedOrder.Before,
+  );
+  throw error;
+}
+
 /**
  * The agent's output guardrails (#120) on its answer — its text, or its answer's JSON with its files shown as
  * metadata — masked by its PII policies as its model would read it, and the files of the answer in the views
@@ -136,16 +147,7 @@ export async function guardedAnswer(
   const passed = await keepingSpend(
     () => spent,
     () => runGuardrails(guardrails, checked, deps.observer),
-  ).catch((error: unknown) => {
-    // an output guardrail blocked the answer: the visit's records go with its failure (#395 S6)
-    const { toolCalls, retrievals, judgeVerdicts, guardrailDecisions } = result;
-    carryRecords(
-      error,
-      { toolCalls, retrievals, judgeVerdicts, guardrailDecisions },
-      CarriedOrder.Before,
-    );
-    throw error;
-  });
+  ).catch((error: unknown) => blockedWith(error, result));
   return {
     usage: [...spent, ...passed.usage],
     decisions: passed.decisions,

@@ -165,6 +165,19 @@ const filesUpdateOf = (state: AgentLoopStateType, files: FilePieces): AgentLoopU
   }),
 });
 
+/** The searches of the agent's knowledge bases as records of its turn (#887). */
+const retrievalsOf = (
+  searches: Awaited<ReturnType<typeof gatherKnowledge>>["searches"],
+  agent: string,
+  state: AgentLoopStateType,
+): RagCallRecord[] =>
+  searches.map((search) => ({
+    ...search,
+    mode: RagCallMode.Context,
+    agent,
+    turnIndex: state.history.length,
+  }));
+
 /**
  * The agent's request after its static part (#270 Q51), once per call of the agent (a node of its
  * own, so a resume never retrieves, checks or pays for it again): the thread's memory as one message
@@ -219,12 +232,7 @@ export function makeInputNode(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType
       piiMasked: { ...guarded.piiMasked, ...maskedPiecesOf(files, mask) },
       guardrailDecisions: [...guarded.decisions],
       // what its knowledge bases found for the task (#887)
-      retrievals: knowledge.searches.map((search): RagCallRecord => ({
-        ...search,
-        mode: RagCallMode.Context,
-        agent: agent.name,
-        turnIndex: state.history.length,
-      })),
+      retrievals: retrievalsOf(knowledge.searches, agent.name, state),
       ...filesUpdateOf(state, files),
     };
   };
