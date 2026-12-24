@@ -67,8 +67,14 @@ describe.each(STORES)("a recorded answer on the $store store", ({ application })
     const [api, ingress, worker] = apps;
     if (api === undefined || ingress === undefined || worker === undefined)
       throw new Error("the test runs three instances");
+    // `testWith` gives `instances[i]` to the i-th instance that starts, not to `apps[i]`
+    for (const app of apps) await app.ready();
+    expect(apps.map((app) => app.role)).toEqual([
+      ExecutionRole.Api,
+      ExecutionRole.Ingress,
+      ExecutionRole.Worker,
+    ]);
     const pauseId = await askedOn(api);
-    await worker.ready();
 
     await ingress.enqueueResume({ pauseId, decision: APPROVED }, ANN);
 

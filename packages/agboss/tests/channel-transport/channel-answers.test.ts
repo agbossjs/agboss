@@ -164,25 +164,34 @@ describe("a refusal that says nothing of the person or the answer", () => {
   });
 });
 
+/** An API pod, two fronts that take the click, and two workers. */
+const SPLIT = [
+  { role: ExecutionRole.Api },
+  { role: ExecutionRole.Ingress },
+  { role: ExecutionRole.Ingress },
+  { role: ExecutionRole.Worker },
+  { role: ExecutionRole.Worker },
+];
+
+/** Starts them in the order listed: `testWith` gives `instances[i]` to the i-th instance that starts, not to `apps[i]`. */
+async function startedAsNamed(apps: readonly TestApp[]): Promise<void> {
+  for (const app of apps) await app.ready();
+  expect(apps.map((app) => app.role)).toEqual(SPLIT.map(({ role }) => role));
+}
+
 describe.each(STORES)(
   "one answer, delivered many times, on the $store store",
   ({ application }) => {
     const test = testWith(application, {
-      instances: [
-        { role: ExecutionRole.Api },
-        { role: ExecutionRole.Ingress },
-        { role: ExecutionRole.Ingress },
-        { role: ExecutionRole.Worker },
-        { role: ExecutionRole.Worker },
-      ],
+      instances: SPLIT,
     });
 
     test("two fronts get it at once: one records it, two workers continue it once", async ({
       apps,
       clock,
     }) => {
+      await startedAsNamed(apps);
       const pauseId = await reviewedOn(instanceOf(apps, 0));
-      await Promise.all([instanceOf(apps, 3).ready(), instanceOf(apps, 4).ready()]);
       const click = (index: number) =>
         instanceOf(apps, index).enqueueResume({ pauseId, decision: APPROVED }, ANN);
 
@@ -205,10 +214,9 @@ describe.each(STORES)(
       apps,
       clock,
     }) => {
+      await startedAsNamed(apps);
       const pauseId = await reviewedOn(instanceOf(apps, 0));
-      await instanceOf(apps, 3).ready();
       const front = instanceOf(apps, 1);
-      await front.ready();
       vi.spyOn(
         front.resolve(PausedExecutionRepository),
         "resolveByTenantIdAndPauseId",
@@ -230,10 +238,9 @@ describe.each(STORES)(
       apps,
       clock,
     }) => {
+      await startedAsNamed(apps);
       const pauseId = await reviewedOn(instanceOf(apps, 0));
-      await Promise.all([instanceOf(apps, 3).ready(), instanceOf(apps, 4).ready()]);
       const front = instanceOf(apps, 1);
-      await front.ready();
       const store = front.resolve(PausedExecutionRepository);
       const write = store.resolveByTenantIdAndPauseId.bind(store);
       vi.spyOn(store, "resolveByTenantIdAndPauseId").mockImplementationOnce(async (...call) => {
@@ -257,9 +264,9 @@ describe.each(STORES)(
     test("a reassignment between the check and the write: not recorded for the old assignee", async ({
       apps,
     }) => {
+      await startedAsNamed(apps);
       const pauseId = await reviewedOn(instanceOf(apps, 0), ["U-ANN"]);
       const front = instanceOf(apps, 1);
-      await front.ready();
       const store = front.resolve(PausedExecutionRepository);
       const write = store.resolveByTenantIdAndPauseId.bind(store);
       vi.spyOn(store, "resolveByTenantIdAndPauseId").mockImplementationOnce(async (...call) => {
