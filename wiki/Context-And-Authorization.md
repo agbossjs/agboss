@@ -427,7 +427,11 @@ one: an `authenticate` that throws is `500`, told to `onError`, and with `rateLi
 The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` (`includePauseIds=true` and `pauseId=` need an
 `operator` or `admin`: a pause's id is the right to answer it), `/threads/:id/history`, `/holds`, `/executions` (`compact=true`),
 `/executions/stats`, `/executions/pending-outbound`, `/executions/:id`, `/executions/:id/audit`, `/executions/:id/outbound`,
-`/executions/:id/stream` (server-sent events) and `/snapshots` (a caller of every tenant). A request names its tenant with
+`/executions/:id/stream` (server-sent events), `/snapshots` (a caller of every tenant) and the
+[reflections](Observability#reflection-what-the-runs-add-up-to-1664): `/reflections/summary` and `/reflections/hotspots` (`since`, `until`, `workflow`,
+`buildId`, `experimentId`, `variantId`, `includeCanaries`), `/reflections/anomalies` (`since`, `workflow`, `bucket`, `limit` up to 1000) and
+`/reflections/samples/:executionId`; `since` is 7 days ago unless given, names and numbers only, never a thread's owner. They are of one tenant; only
+`/reflections/summary` takes `allTenants=true`, and only from an `admin`. A request names its tenant with
 `?tenantId=` (`default` when it names none) or `?allTenants=true`, and a tenant the caller's token does not reach is `403
 control.tenant-forbidden`. A parameter a route does not take is `400`,
 and so is a request target that is not a plain path (`//`, a dot segment, an absolute URL: `control.target-invalid`). Every JSON answer is

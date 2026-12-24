@@ -8,6 +8,7 @@ import type {
   ExecutionsQuery,
   ExecutionTreeQuery,
   HealthReport,
+  HotspotReport,
   OutboundCallPage,
   OutboundCallRecord,
   PendingOutboundCallsQuery,
@@ -20,7 +21,12 @@ import type {
   PauseReassignment,
   PauseTimeoutChangeResult,
   ReassignPauseRequest,
-  ReflectionReads,
+  ReflectionAnomalyEntry,
+  ReflectionAnomalyRequest,
+  ReflectionSampleReport,
+  ReflectionSampleRequest,
+  ReflectionSummary,
+  ReflectionSummaryRequest,
   ResumeOptions,
   ResumeRequest,
   SetPauseTimeoutRequest,
@@ -41,6 +47,19 @@ import type {
 export interface TenantScope {
   readonly tenantId?: string | undefined;
   readonly allTenants?: true | undefined;
+}
+
+/** The runs a read of the reflections covers: the slices are what the experiment named makes them. */
+export type ReflectionWindow = Omit<ReflectionSummaryRequest, "scope">;
+
+/** The reads of `agboss reflect` (#1664). */
+export interface ReflectionCalls {
+  summarize(request: ReflectionWindow): Promise<ReflectionSummary>;
+  detectHotspots(request: ReflectionWindow): Promise<HotspotReport>;
+  listAnomalies(
+    request: Omit<ReflectionAnomalyRequest, "scope">,
+  ): Promise<readonly ReflectionAnomalyEntry[]>;
+  getSample(request: ReflectionSampleRequest): Promise<ReflectionSampleReport | undefined>;
 }
 
 /** What `--dry-run` of a pause change reports: the open pause as it is, and what the call would change. */
@@ -100,7 +119,7 @@ export interface OperatorSurface {
   getPendingOutboundCalls(query: PendingOutboundCallsQuery): Promise<OutboundCallPage>;
   recordFeedback(request: ExecutionFeedbackRequest): Promise<boolean>;
   /** What the ended runs add up to (#1664). */
-  readonly reflection: ReflectionReads;
+  readonly reflection: ReflectionCalls;
   checkHealth(probe: "readiness" | "liveness"): Promise<HealthReport>;
   close(): Promise<void>;
 }

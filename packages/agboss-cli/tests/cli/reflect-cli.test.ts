@@ -52,6 +52,7 @@ async function reflect(
   const context = asFixture<CommandContext>({
     values,
     positionals,
+    io: { env: {} },
     say: (line: string) => said.push(line),
   });
   const outcome = await handle(context).then(

@@ -1,6 +1,6 @@
 import { Timeout, type ExecutionTreeQuery } from "@agboss/core";
 import { CliError } from "../cli/errors.js";
-import type { OperatorSurface } from "./operator-surface.js";
+import type { OperatorSurface, ReflectionCalls, ReflectionWindow } from "./operator-surface.js";
 import type { RemoteCall, RemoteClient } from "./remote-client.js";
 
 /**
@@ -44,6 +44,16 @@ const isAbsent = (error: unknown): boolean =>
   typeof error === "object" &&
   error !== null &&
   JSON.stringify(Reflect.get(error, "advice") ?? {}).includes("records.not-found");
+
+/** A read of one thing, `undefined` when nothing of it is kept. */
+async function foundOr404<T>(client: RemoteClient, call: RemoteCall): Promise<T | undefined> {
+  try {
+    return await client.call<T>(call);
+  } catch (error) {
+    if (isAbsent(error)) return undefined;
+    throw error;
+  }
+}
 
 const encoded = encodeURIComponent;
 const pause = (pauseId: string, verb: string) => `/pauses/${encoded(pauseId)}/${verb}`;
@@ -132,18 +142,12 @@ const executionCalls = (
       path: "/executions",
       query: paramsOf({ ...query, compact: false }),
     }),
-  getExecution: async (executionId, options) => {
-    try {
-      return await client.call({
-        method: "GET",
-        path: `/executions/${encoded(executionId)}`,
-        query: paramsOf(options),
-      });
-    } catch (error) {
-      if (isAbsent(error)) return undefined;
-      throw error;
-    }
-  },
+  getExecution: (executionId, options) =>
+    foundOr404(client, {
+      method: "GET",
+      path: `/executions/${encoded(executionId)}`,
+      query: paramsOf(options),
+    }),
   getAuditLog: (tree) => client.call(readOfTree(tree, "audit")),
   getOutboundCalls: (tree) => client.call(readOfTree(tree, "outbound")),
   getPendingOutboundCalls: (query) =>
@@ -159,11 +163,38 @@ const executionCalls = (
   },
 });
 
+/** An instant of a request as the query has it. */
+const instant = (ms: number | undefined): Date | undefined =>
+  ms === undefined ? undefined : new Date(ms);
+
+const windowQuery = ({ sinceMs, untilMs, ...slice }: ReflectionWindow) =>
+  paramsOf({ ...slice, since: instant(sinceMs), until: instant(untilMs) });
+
+const reflectionCalls = (client: RemoteClient): ReflectionCalls => ({
+  summarize: (request) =>
+    client.call({ method: "GET", path: "/reflections/summary", query: windowQuery(request) }),
+  detectHotspots: (request) =>
+    client.call({ method: "GET", path: "/reflections/hotspots", query: windowQuery(request) }),
+  listAnomalies: ({ bucketKind, sinceMs, ...asked }) =>
+    client.call({
+      method: "GET",
+      path: "/reflections/anomalies",
+      query: paramsOf({ ...asked, bucket: bucketKind, since: instant(sinceMs) }),
+    }),
+  getSample: ({ tenantId, executionId }) =>
+    foundOr404(client, {
+      method: "GET",
+      path: `/reflections/samples/${encoded(executionId)}`,
+      query: { tenantId },
+    }),
+});
+
 export const remoteSurfaceOf = (client: RemoteClient): OperatorSurface => ({
   mode: "remote",
   ...pauseCalls(client),
   ...threadCalls(client),
   ...executionCalls(client),
+  reflection: reflectionCalls(client),
   checkHealth: (probe) => client.call({ method: "GET", path: "/health", query: { probe } }),
   close: () => Promise.resolve(),
 });

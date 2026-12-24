@@ -13,12 +13,14 @@ import {
   type ReflectionHotspot,
 } from "./hotspot-detector.js";
 import type {
+  ReflectionAllTenantsRequest,
   ReflectionAnomalyEntry,
   ReflectionAnomalyRequest,
   ReflectionSampleReport,
   ReflectionSampleRequest,
   ReflectionSummary,
   ReflectionSummaryRequest,
+  ReflectionWindowRequest,
 } from "./service.js";
 import {
   percentilesOf,
@@ -31,7 +33,7 @@ import {
 /** What the `ReflectionService` answers from the rollup store (#1664), apart from it so that the root loads none of it. */
 
 /** The slices a summary reads: the ones asked for; naming an experiment or a variant is asking for the canaries. */
-const scopeOf = (request: ReflectionSummaryRequest): ReflectionScope =>
+const scopeOf = (request: ReflectionWindowRequest): ReflectionScope =>
   request.scope ??
   (request.experimentId === undefined && request.variantId === undefined
     ? "primary"
@@ -68,10 +70,10 @@ const isOf = (request: ReflectionSummaryRequest, sample: ReflectionAnomalySample
   ) &&
   (request.untilMs === undefined || sample.recordedAt.getTime() < request.untilMs);
 
-/** The totals and the workflows of the buckets `request` selects. */
+/** The totals and the workflows of the buckets `request` selects; the service has checked whose they are. */
 export async function summaryIn(
   store: ReflectionRollupRepository,
-  request: ReflectionSummaryRequest,
+  request: ReflectionSummaryRequest | ReflectionAllTenantsRequest,
 ): Promise<ReflectionSummary> {
   const scope = scopeOf(request);
   const buckets = await store.queryBuckets({ ...request, scope });

@@ -27,8 +27,10 @@ npx agboss reflect summary --since 7d --json
 npx agboss reflect hotspots --since 7d --json
 ```
 
-An application whose stores are in memory shows only what the CLI itself ran: for production numbers use
-the profile that names the production store (`--profile <name>`).
+An application whose stores are in memory shows only what the CLI itself ran. For production numbers add
+`--remote <url>` to every `agboss reflect` command: it reads the control plane of a running instance with a
+`viewer` token (`AGBOSS_REMOTE_TOKEN`) and needs no database credentials. Or use the profile that names the
+production store (`--profile <name>`).
 
 Tell the developer in two or three sentences: how many runs, how many failed, what they cost, and which
 workflows had too few runs to judge. Then the hotspots, the most severe first.

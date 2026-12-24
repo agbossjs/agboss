@@ -27,6 +27,14 @@ const TOKEN = { viewer: ENV.VIEWER, operator: ENV.OPERATOR, acme: ENV.ACME };
 const calls: { method: string; args: unknown[] }[] = [];
 let outcomes = new Map<string, unknown>();
 
+const recorded =
+  (method: string) =>
+  (...args: unknown[]): Promise<unknown> => {
+    calls.push({ method, args });
+    const outcome = outcomes.has(method) ? outcomes.get(method) : { method };
+    return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
+  };
+
 function fakeApp(): AnyTenantApp {
   const app: Record<string, unknown> = {
     resolve: () => ({
@@ -46,11 +54,9 @@ function fakeApp(): AnyTenantApp {
     "getExecution",
     "listExecutions",
   ])
-    app[method] = (...args: unknown[]) => {
-      calls.push({ method, args });
-      const outcome = outcomes.has(method) ? outcomes.get(method) : { method };
-      return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
-    };
+    app[method] = recorded(method);
+  const reads = ["summarize", "detectHotspots", "listAnomalies", "getSample"];
+  app.reflection = Object.fromEntries(reads.map((name) => [name, recorded(name)]));
   return app as never;
 }
 
@@ -138,6 +144,39 @@ describe("#1626 AC5: --remote from a directory with no project", () => {
     outcomes.set("checkReadiness", { status: "healthy", components: [] });
     const { result } = await run(["health"], TOKEN.viewer, { AGBOSS_REMOTE_URL: origin });
     expect(result.code, result.stderr).toBe(0);
+  });
+
+  it("reflect: the four reads go as asked, by a viewer; a sample that is not kept is exit 3 (#1664)", async () => {
+    outcomes.set("summarize", { workflows: [] });
+    outcomes.set("detectHotspots", { hotspots: [], workflows: [] });
+    outcomes.set("listAnomalies", [
+      { recordedAt: "2026-12-23T10:00:00.000Z", bucketKind: "tool-spin", executionId: "run/1" },
+    ]);
+    outcomes.set("getSample", undefined);
+    const at = ["--remote", origin, "--tenant", "acme"];
+    const since = ["--since", "2026-12-01T00:00:00Z"];
+    const slice = ["--workflow", "support", "--build", "b1", "--experiment", "e1"];
+
+    const summary = await run(["reflect", "summary", ...at, ...since, ...slice], TOKEN.viewer);
+    const hotspots = await run(["reflect", "hotspots", ...at, ...since], TOKEN.viewer);
+    const kinds = ["--bucket", "tool-spin", "--limit", "5"];
+    const listed = await run(["reflect", "anomalies", ...at, ...since, ...kinds], TOKEN.viewer);
+    const gone = await run(["reflect", "sample", "run/1", ...at], TOKEN.viewer);
+
+    for (const { result } of [summary, hotspots, listed])
+      expect(result.code, result.stderr).toBe(0);
+    expect(listed.body.result).toMatchObject([{ executionId: "run/1" }]);
+    expect(gone.body.error).toMatchObject({ code: "records.not-found", exitCode: 3 });
+    const window = { tenantId: "acme", sinceMs: Date.UTC(2026, 11, 1) };
+    expect(calls).toEqual([
+      {
+        method: "summarize",
+        args: [{ ...window, workflow: "support", buildId: "b1", experimentId: "e1" }],
+      },
+      { method: "detectHotspots", args: [window] },
+      { method: "listAnomalies", args: [{ ...window, bucketKind: "tool-spin", limit: 5 }] },
+      { method: "getSample", args: [{ tenantId: "acme", executionId: "run/1" }] },
+    ]);
   });
 
   it("pauses list: the query goes as asked, dates come back as dates", async () => {

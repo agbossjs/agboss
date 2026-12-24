@@ -9,7 +9,7 @@ import { idArgument, tenantOf } from "./cli/operator-options.js";
 import { SAMPLE_KINDS } from "./cli/reflect-commands.js";
 import { sinceTimeOf } from "./cli/time-options.js";
 import { limitOf } from "./executions-shared.js";
-import { openLocalOperatorSurface } from "./operator/local-surface.js";
+import { openOperatorSurface } from "./operator/open-surface.js";
 import type { OperatorSurface } from "./operator/operator-surface.js";
 import { operatorErrorOf } from "./operator/refusals.js";
 
@@ -102,7 +102,8 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Run>> = {
       for (const one of result)
         context.say(
           [
-            one.recordedAt.toISOString(),
+            // a remote answer is JSON: its instants are text
+            new Date(one.recordedAt).toISOString(),
             one.bucketKind,
             one.workflow,
             one.primaryNode ?? "-",
@@ -141,7 +142,7 @@ export const handle: CommandHandler = async (context) => {
       'expected "agboss reflect <summary|hotspots|anomalies|sample>"',
     );
   const run = verb(context);
-  const surface = await openLocalOperatorSurface(context, { registersBuild: false });
+  const surface = await openOperatorSurface(context, { registersBuild: false });
   try {
     return await run(surface);
   } catch (error) {

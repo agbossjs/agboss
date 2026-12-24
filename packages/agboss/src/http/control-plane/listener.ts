@@ -20,6 +20,7 @@ import { HOLD_ROUTES } from "./routes-holds.js";
 import { PAUSE_ROUTES } from "./routes-pauses.js";
 import { THREAD_ROUTES } from "./routes-threads.js";
 import { READ_ROUTES } from "./routes-read.js";
+import { REFLECTION_ROUTES } from "./routes-reflection.js";
 import { requireCapability } from "./scope.js";
 import { baseOf, decoded, pathUnder } from "./target.js";
 
@@ -96,6 +97,7 @@ export function controlPlaneHttpListener(
     base: baseOf(options.base),
     routes: [
       ...READ_ROUTES,
+      ...REFLECTION_ROUTES,
       ...PAUSE_ROUTES,
       ...THREAD_ROUTES,
       ...HOLD_ROUTES,

@@ -1,5 +1,6 @@
 import { checkedTenant, TenantOperation } from "../app/tenant-gate.js";
 import { Injectable } from "../components/decorators.js";
+import { invalidDto } from "../dto/errors.js";
 import { checkedTenantId } from "../flow/context/context-values.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { ReflectionRollupRepository } from "../infrastructure/reflection-rollup.repository.js";
@@ -23,9 +24,8 @@ export type { NodeSummary, Percentiles, WorkflowSummary } from "./summary.js";
 
 /** The read side of the reflection rollups (#1664): `$0`, no model call, no text of a person. */
 
-/** What a summary covers. */
-export interface ReflectionSummaryRequest {
-  readonly tenantId: string;
+/** The runs a summary covers. */
+export interface ReflectionWindowRequest {
   readonly sinceMs?: number | undefined;
   readonly untilMs?: number | undefined;
   readonly workflow?: string | undefined;
@@ -34,6 +34,17 @@ export interface ReflectionSummaryRequest {
   readonly variantId?: string | undefined;
   /** Default: the primary baseline, or — with an `experimentId` or a `variantId` — the live canary slices too. */
   readonly scope?: ReflectionScope | undefined;
+}
+
+/** What a summary covers: one tenant's runs. */
+export interface ReflectionSummaryRequest extends ReflectionWindowRequest {
+  readonly tenantId: string;
+}
+
+/** The runs of every tenant, added up: an operator's view across tenants, never what a tenant is shown. */
+export interface ReflectionAllTenantsRequest extends ReflectionWindowRequest {
+  readonly allTenants: true;
+  readonly tenantId?: undefined;
 }
 
 /** The summary of a window. */
@@ -75,28 +86,43 @@ export interface ReflectionSampleRequest {
   readonly executionId: string;
 }
 
+const loadedReads = (): Promise<typeof Reads> => lazyLoad(import("./service-reads.js"));
+
 /**
  * The reads, loaded on the first one, for a request that names its tenant: a JS caller that names none is refused
  * (`validation.tenant-required`) — the store reads every tenant's buckets for a filter without one.
  */
-async function readsFor(request: { readonly tenantId: string }): Promise<typeof Reads> {
-  checkedTenant(true, TenantOperation.Reflection, request.tenantId);
-  checkedTenantId(request.tenantId);
-  return lazyLoad(import("./service-reads.js"));
+async function readsFor({ tenantId }: { readonly tenantId?: string | undefined }) {
+  checkedTenant(true, TenantOperation.Reflection, tenantId);
+  if (tenantId !== undefined) checkedTenantId(tenantId);
+  return loadedReads();
+}
+
+/** Whether a request asks for every tenant's runs: `allTenants: true`, and no tenant beside it. */
+function isOfAllTenants(request: { readonly tenantId?: unknown; readonly allTenants?: unknown }) {
+  if (request.allTenants !== true) return false;
+  if (request.tenantId === undefined) return true;
+  throw invalidDto({
+    dto: "ReflectionAllTenantsRequest",
+    issues: [{ path: "allTenants", reason: "allTenants and tenantId exclude each other" }],
+  });
 }
 
 /**
  * Reads the reflection rollups of the application (#1664): `deps: [ReflectionService]` in an `@Action` or a service — no
- * provider to list — or `app.reflection`. Each read is of one tenant.
+ * provider to list — or `app.reflection`. Each read is of one tenant; only `summarize` also adds up every tenant's runs.
  */
 @Injectable({ deps: [ReflectionRollupRepository], effect: "reads" })
 export class ReflectionService {
   /** @internal The container injects the application's rollup store: left out of the declarations. */
   constructor(private readonly store: ReflectionRollupRepository) {}
 
-  /** The totals and the workflows of the buckets a request selects. */
-  async summarize(request: ReflectionSummaryRequest): Promise<ReflectionSummary> {
-    return (await readsFor(request)).summaryIn(this.store, request);
+  /** The totals and the workflows of the buckets a request selects, one tenant's or — with `allTenants: true` — everyone's. */
+  async summarize(
+    request: ReflectionSummaryRequest | ReflectionAllTenantsRequest,
+  ): Promise<ReflectionSummary> {
+    const reads = await (isOfAllTenants(request) ? loadedReads() : readsFor(request));
+    return reads.summaryIn(this.store, request);
   }
 
   /**

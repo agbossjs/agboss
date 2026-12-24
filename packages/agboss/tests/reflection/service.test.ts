@@ -11,6 +11,7 @@ import {
   type ReflectionAnomalyRequest,
   type ReflectionSummaryRequest,
 } from "../../src/reflection/service.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { errorOf, recordNow, runOf, SETTINGS, visit } from "./run-facts.js";
 
 const HOUR = Date.UTC(2026, 11, 23, 10);
@@ -37,7 +38,7 @@ describe("ReflectionService.summarize (#1664)", () => {
       service.summarize(
         asFixture<ReflectionSummaryRequest>({ allTenants: true, tenantId: "acme" }),
       ),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toMatchObject({ code: "validation.dto-invalid" });
   });
 
   it("adds the buckets of the window into totals and per workflow, with p50 and p95 of the durations", async () => {

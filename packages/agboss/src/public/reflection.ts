@@ -8,6 +8,7 @@ export {
   ReflectionService,
   type NodeSummary,
   type Percentiles,
+  type ReflectionAllTenantsRequest,
   type ReflectionAnomalyEntry,
   type ReflectionAnomalyRequest,
   type ReflectionReads,
@@ -15,6 +16,7 @@ export {
   type ReflectionSampleRequest,
   type ReflectionSummary,
   type ReflectionSummaryRequest,
+  type ReflectionWindowRequest,
   type WorkflowSummary,
 } from "../reflection/service.js";
 export type {
