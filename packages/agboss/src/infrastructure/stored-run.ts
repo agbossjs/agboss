@@ -1,4 +1,5 @@
 import { assignmentOf } from "../channels/pause-assignment.js";
+import { StoredRagCall } from "./stored-rag-call.js";
 import { z } from "zod";
 import { ExecutionStatus } from "../app/types.js";
 import { CompensationEntryStatus } from "../flow/compensation.js";
@@ -19,7 +20,6 @@ import {
   StoredOutdatedValue,
   StoredScopeValue,
   StoredStepRecord,
-  StoredRagCall,
   StoredToolCall,
 } from "./stored-record-parts.js";
 import { StoredEndedChild } from "./stored-ended.js";

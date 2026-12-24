@@ -75,6 +75,8 @@ export type ExtraRuleCode =
   | "effect.simulate-writes"
   // an agent's declared spin protection (#1525), reported at assembly by `src/graph/agent-loop/limits.ts`
   | "limits.loop-policy-invalid"
+  // the tenants' share of the durable queues (#1616), reported by `src/application/queue-fairness.ts`
+  | "limits.max-concurrent-per-tenant-invalid"
   // a declared `softLimits` (#1550): a factor not above 1 or a ceiling not above 0
   | "soft-limits.invalid-threshold"
   | ContextRuleCode

@@ -1081,6 +1081,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/infrastructure/stored-calls.ts",
       "src/infrastructure/stored-ended.ts",
+      "src/infrastructure/stored-rag-call.ts",
       "src/infrastructure/stored-record-parts.ts",
     ],
   ),

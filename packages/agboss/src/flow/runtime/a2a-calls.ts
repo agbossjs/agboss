@@ -34,6 +34,8 @@ export interface A2ACallRecord {
   readonly operation: A2ACallOperation;
   readonly taskId?: string;
   readonly key?: string;
+  /** The conversation the call named (`A2AClientCall.contextId`); absent when it named none. */
+  readonly contextId?: string;
   /**
    * What the call was given: `execute` the input, `send` the message, `reply` `{ taskId, answer }`,
    * `getTask` and `cancel` `{ taskId }`, `agentCard` `{}`.
