@@ -14,6 +14,7 @@ export const GEMINI_DRIVER_KEYS = optionKeys<GeminiDriverOptions>()([
 export const VERTEX_GEMINI_DRIVER_KEYS = optionKeys<VertexGeminiDriverOptions>()([
   "project",
   "location",
+  "auth",
   "credentials",
   "tokenUrl",
   "headers",
