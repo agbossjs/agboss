@@ -53,6 +53,13 @@ class ListNearApplication {}
 const byItem = (lines: readonly (readonly NestedPlace[])[]) =>
   [...lines].sort((one, other) => (one[0]?.itemIndex ?? -1) - (other[0]?.itemIndex ?? -1));
 
+const summaryOf = (line: readonly NestedPlace[]) => ({
+  itemIndex: line[0]?.itemIndex,
+  levels: line.length,
+  root: line.at(-1)?.executionId,
+  launchedBy: line[0]?.launchedBy?.idempotencyKey,
+});
+
 describe.each([
   ["in its parent's process", ListNearApplication],
   ["on any instance", ListFarApplication],
@@ -61,9 +68,12 @@ describe.each([
     const { executionId } = await execute(app, MapRootStart, { orderId: "o-1" });
     await until(() => opened.length === 2);
 
-    const [first, second] = byItem(opened);
-    expect([first?.[0]?.itemIndex, second?.[0]?.itemIndex]).toEqual([0, 1]);
-    expect([first?.length, first?.at(-1)?.executionId]).toEqual([3, executionId]);
+    const [middle] = new Set(opened.map((line) => line[1]?.executionId));
+    const key = `${String(middle)}:nested-leaf-workflow:1`;
+    expect(byItem(opened).map(summaryOf)).toEqual([
+      { itemIndex: 0, levels: 3, root: executionId, launchedBy: `${key}:0` },
+      { itemIndex: 1, levels: 3, root: executionId, launchedBy: `${key}:1` },
+    ]);
     expect(byItem(opened)).toEqual(byItem(nested.places));
   });
 });
