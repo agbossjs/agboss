@@ -76,7 +76,7 @@ export class CorrectnessJudge implements JudgeHandler<PlainTextDto> {
 
 On a **decision model** the judge asks typed questions instead — `judgeModel.decide({ state, questions })`
 with `Decision.boolean` (yes/no → P(yes)), `Decision.choice` (an option, probabilities, confidence) and
-`Decision.score` (levels, lowest first → the level's index); the answers are typed by the questions:
+`Decision.score` (levels, lowest first → `level`, the level's index, and `score`, the provider's fractional level); the answers are typed by the questions:
 
 ```ts file=judges/grounded.judge.ts
 import { Decision, Judge, JudgeDecisionModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";

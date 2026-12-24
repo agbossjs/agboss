@@ -35,7 +35,7 @@ every model of OpenRouter's Decisions API:
 `cloudflare/clef(-flash|-omni)`, `upstage/solar-decide`, `inception/mercury-decide`
 (`DECISION_MODELS`; a provider with a `DecisionsDriver` serves them).
 Questions come from `Decision.boolean` (yes/no → `probability` = P(yes)), `Decision.choice` (→ `choice`,
-`probabilities`, `confidence`) and `Decision.score` (levels lowest first → `score` = the level's index);
+`probabilities`, `confidence`) and `Decision.score` (levels lowest first → `level` = the level's index, `score` = the provider's fractional level);
 the answers are typed by them. `state` is a text, a JSON object, or text and media parts: `Decision.image(dataUrl)`,
 `Decision.audio(dataUrl)` (sent as `input_audio`, raw base64 and the media type's format),
 `Decision.video(dataUrl)` (`video_url`) and `Decision.file(dataUrl, filename)` (`file`) — base64 data
@@ -125,9 +125,9 @@ export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
         quality: Decision.score("Overall usefulness", ["useless", "partial", "complete"]),
       },
     });
-    // a.grounded.probability: number; a.tone.choice: "neutral" | "pushy"; a.quality.score: number
+    // a.grounded.probability: number; a.tone.choice: "neutral" | "pushy"; a.quality.level: number (0, 1 or 2)
     return a.grounded.probability > 0.7 && a.tone.choice === "neutral"
-      ? JudgeVerdict.passed({ metrics: { quality: a.quality.score } })
+      ? JudgeVerdict.passed({ metrics: { quality: a.quality.level } })
       : JudgeVerdict.failed("Only report jobs from the search results, neutrally.");
   }
 }
