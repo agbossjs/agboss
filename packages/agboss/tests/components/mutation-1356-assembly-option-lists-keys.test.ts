@@ -65,6 +65,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "channelListeners",
       "services",
       "storage",
+      "secrets",
       "budgets",
       "observers",
       "healthChecks",
