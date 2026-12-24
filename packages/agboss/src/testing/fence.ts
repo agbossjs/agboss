@@ -14,6 +14,8 @@ export interface TestFenceOptions {
   readonly token?: number;
   /** `fence.leaseExecutionId`; default the execution's id. */
   readonly leaseExecutionId?: string;
+  /** `fence.holderInstanceId` (#1689): the instance the lease names as its holder; default none (the token alone). */
+  readonly holderInstanceId?: string;
   /** `fence.trustedUntil`; default the clock's now + 30 s. */
   readonly trustedUntil?: Date;
   /** The lease was lost: `assertHeld()` throws and `renewNow()` rejects with `ExecutionLeaseLostError`. */
@@ -46,6 +48,9 @@ export function testFenceLeaseOf(options: TestFenceOptions, site: TestFenceSite)
     leaseExecutionId,
     scopeKey: scopeKeyOf(site.tenantId, leaseExecutionId),
     token: options.token ?? 1,
+    ...(options.holderInstanceId === undefined
+      ? {}
+      : { holderInstanceId: options.holderInstanceId }),
     trustedUntil,
     isYielded: false,
     assertHeld: (): void => {

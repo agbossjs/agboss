@@ -8,7 +8,7 @@ import {
   type PausesQuery,
   type StopOptions,
 } from "@agboss/core";
-import { builtApplicationOf } from "@agboss/core/internal";
+import { builtApplicationOf, fenceGcBlockersOfInstance } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import { cliStateOf } from "../cli/cli-sqlite.js";
 import { textOption, type CommandContext } from "../cli/context.js";
@@ -196,5 +196,8 @@ export async function openLocalOperatorSurface(
     state?.release();
     throw error;
   }
-  return surfaceOn(built.app, release);
+  return {
+    ...surfaceOn(built.app, release),
+    fenceGcBlockers: () => fenceGcBlockersOfInstance(built.infrastructure),
+  };
 }

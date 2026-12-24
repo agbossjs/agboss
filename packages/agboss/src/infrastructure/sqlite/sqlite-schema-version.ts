@@ -8,7 +8,7 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
  * The schema version of a SQLite file (#1104), kept in the table `agboss_schema` — not in
  * `PRAGMA user_version`, which the turn store already counts its own migrations in on this very file
  * (`src/turns/schema.ts`). `102` is the 0.1.2 baseline (`100` was 0.1.1's, #1321c; #1336 moved the trees' marks onto their own
- * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`; #1471 added the keys of `agboss_tree_fences`, the erasure tables and the keys of the fenced effects and outbound calls, `103` → `104`; #1471 added `execution_ids.root_execution_id`, `104` → `105`; #1471 let an erasure be cancelled in phase 1, so the active-job index leaves a cancelled job out, `105` → `106`; #1471 added the actor index, the actor rewrites and the sealed actor id of an erasure job, `106` → `107`, the released 0.1.2 baseline; #1529 added `agboss_tree_fences.pending_steer`, `107` → `108` — the first stamp a file is migrated to, `MIGRATED_FROM`; #1614 added `root_execution_queue`, `108` → `109`; #1617 added the column `agboss_schema.min_reader_version`, `109` → `110`, the first file an `N-1` build reads): the whole schema in one place
+ * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`; #1471 added the keys of `agboss_tree_fences`, the erasure tables and the keys of the fenced effects and outbound calls, `103` → `104`; #1471 added `execution_ids.root_execution_id`, `104` → `105`; #1471 let an erasure be cancelled in phase 1, so the active-job index leaves a cancelled job out, `105` → `106`; #1471 added the actor index, the actor rewrites and the sealed actor id of an erasure job, `106` → `107`, the released 0.1.2 baseline; #1529 added `agboss_tree_fences.pending_steer`, `107` → `108` — the first stamp a file is migrated to, `MIGRATED_FROM`; #1614 added `root_execution_queue`, `108` → `109`; #1617 added the column `agboss_schema.min_reader_version`, `109` → `110`, the first file an `N-1` build reads; #1689 added the trees' ends (`execution_ids.ended_token`, `fence_collected`, `agboss_tree_fences.lease_ended_at` and its index), `110` → `111` — every older build refuses it, so none ignores a collected tree's last token once this build's GC can have run): the whole schema in one place
  * (`sqlite-baseline-schema.ts`). It is above every number a 0.1.0 or development build ever wrote
  * (`1`, then `2` from #1117; `0` is "no stamp"), so no older stamp can pass for it. Only a file
  * with no table of the baseline is stamped; a 0.1.0 or development file (any older stamp, or
@@ -18,14 +18,14 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
  * not read, so it opens the file as it is, writing no stamp (#1617, ADR-0044) — the refusal the PostgreSQL store makes with its own `PostgresSchemaTooNewError` (it takes this
  * variant when that store is ported to 0.1.1).
  */
-export const SQLITE_SCHEMA_VERSION = 110;
+export const SQLITE_SCHEMA_VERSION = 111;
 
 /**
- * The oldest build that may read a file this build stamps (#1617): the stamp `110` only adds the column of this
- * number, which a `109` build never reads. A later online-safe step stamps its own version and keeps this number
- * while a build at it still reads the file correctly; a step that does not raises it to its own version.
+ * The oldest build that may read a file this build stamps (#1617): the stamp `111` keeps the trees' ends (#1689), which an older
+ * build would ignore and take a collected tree again at token 1. A later online-safe step stamps its own version and keeps this
+ * number while a build at it still reads the file correctly; a step that does not raises it to its own version.
  */
-export const SQLITE_MIN_READER_VERSION = 109;
+export const SQLITE_MIN_READER_VERSION = 111;
 
 /**
  * The stamp of the released 0.1.2 baseline (#1529): a file at it is migrated, not refused — its stamp moves

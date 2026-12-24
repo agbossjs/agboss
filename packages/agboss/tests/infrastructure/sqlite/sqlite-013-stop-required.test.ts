@@ -34,6 +34,8 @@ import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 
 /** The stamp of the released 0.1.3. */
 const RELEASED_013 = 108;
+/** The last stamp under which a build ignores the trees' ends (#1689). */
+const BEFORE_ENDS = 110;
 
 /** The lease of the old process: when it ends, and whether its holder released it. */
 interface OldLease {
@@ -129,13 +131,19 @@ const UNTOUCHED = { stamp: RELEASED_013, hasQueue: false };
 const MIGRATED = { stamp: SQLITE_SCHEMA_VERSION, hasQueue: true };
 
 describe("the first open of a 0.1.3 file", () => {
-  it("is refused while an old process holds a lease, the file as it was, and says what to do", () => {
-    const path = fileOf(RELEASED_013, HELD);
+  it.each([
+    ["0.1.3", RELEASED_013],
+    ["a build before the trees' ends (#1689)", BEFORE_ENDS],
+  ])(
+    "is refused while a process of %s holds a lease, the file as it was, and says what to do",
+    (_, stamp) => {
+      const path = fileOf(stamp, HELD);
 
-    expect(() => connectionTo(path)).toThrow(StoreError.LiveLeases);
-    expect(() => connectionTo(path)).toThrow("holds 1 live execution lease: ");
-    expect(stateOf(path)).toEqual(UNTOUCHED);
-  });
+      expect(() => connectionTo(path)).toThrow(StoreError.LiveLeases);
+      expect(() => connectionTo(path)).toThrow("holds 1 live execution lease: ");
+      expect(stateOf(path)).toEqual({ stamp, hasQueue: false });
+    },
+  );
 
   it.each([
     ["was released", RELEASED],
