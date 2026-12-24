@@ -1,5 +1,4 @@
 import { expect } from "vitest";
-import { PlainTextDto } from "@agboss/core/dto";
 import { callTool, replyWith, testUnit, testWith } from "@agboss/core/testing";
 import { DeskAgent } from "../../../../src/desk/agents/desk/desk.agent.js";
 import { QuotesLookupJudge } from "../../../../src/desk/judges/quotes-lookup/quotes-lookup.judge.js";

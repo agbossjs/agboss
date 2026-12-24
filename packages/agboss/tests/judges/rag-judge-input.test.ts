@@ -5,7 +5,6 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { JudgeVerdict, type RagCallRecord } from "../../src/index.js";
-import { PlainTextDto } from "../../src/dto/index.js";
 import { callTool, replyWith, testUnit, testWith } from "../../src/testing/index.js";
 import { ragCallsOf, RagCallMode, retrievalsOfTree } from "../../src/flow/runtime/rag-calls.js";
 import { execute } from "../helpers/flow.js";

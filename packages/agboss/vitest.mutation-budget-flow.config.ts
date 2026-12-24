@@ -10,6 +10,11 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: ["tests/budgets/**/*.test.ts", "tests/flow/runtime/budget-flow-*.test.ts"],
+    include: [
+      "tests/budgets/**/*.test.ts",
+      "tests/flow/runtime/budget-flow-*.test.ts",
+      // #1317: inside a runOnce the call is refused before anything is sent
+      "tests/app/run-once-external-calls.test.ts",
+    ],
   },
 });

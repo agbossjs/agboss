@@ -27,6 +27,8 @@ export default defineConfig({
       "tests/a2a/client/a2a-client-minimal-card.test.ts",
       // the rest of the client (a2a-client.ts is mutated whole): its options, its card, a cancel and a file's download
       "tests/a2a/client/a2a-client-{units,accept.units,hardening,wire,in-execution,files,direct,finishes-app}.test.ts",
+      // #1317: inside a runOnce the call is refused before anything is sent
+      "tests/app/run-once-external-calls.test.ts",
     ],
   },
 });

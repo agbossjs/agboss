@@ -177,6 +177,7 @@ describe("#1366: what a judge reads of the answer", () => {
         output: { text: "the reply" },
       },
     ]);
+    expect((asked[0] as { output: unknown }).output).toBeInstanceOf(PlainTextDto);
   });
 
   it("one value is read as its answer tool's class, and each judge reads its own copy", async () => {

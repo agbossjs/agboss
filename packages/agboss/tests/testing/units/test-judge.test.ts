@@ -13,17 +13,14 @@ import {
   replyWith,
   testUnit,
 } from "../../../src/testing/index.js";
-import { PlainTextDto } from "../../../src/dto/index.js";
 import { usd } from "../../../src/units/index.js";
 import {
   AnswerGroundedJudge,
-  JobReportDto,
   JobSearch,
 } from "../../judges/fixtures/typed-judges.workflow.js";
 import { GroundedJudge, ToneJudge } from "../fixtures/units.js";
 
 const input = {
-  variant: PlainTextDto,
   task: "Find TS jobs",
   output: { text: "Acme hires TS engineers [acme.example]" },
   attempt: 0,
@@ -93,7 +90,6 @@ describe("testUnit", () => {
     const reply = { jobs: [{ title: "TS engineer", url: "https://jobs.example/1" }] };
 
     const { output } = await runJudge({
-      variant: JobReportDto,
       output: reply,
       task: "Find TS jobs",
       attempt: 1,
@@ -106,11 +102,11 @@ describe("testUnit", () => {
     const runReport = testUnit(AnswerGroundedJudge);
     const runText = testUnit(ToneJudge, { model: replyWith("PASS") });
 
-    const task = { variant: JobReportDto, task: "t", attempt: 0 } as const;
+    const task = { task: "t", attempt: 0 } as const;
     // @ts-expect-error -- AnswerGroundedJudge judges a JobReportDto, not text
     const wrong = runReport({ output: { text: "jobs" }, ...task });
     // @ts-expect-error -- ToneJudge judges a PlainTextDto: its reply is { text }, never a string
-    const text = runText({ variant: PlainTextDto, output: "PASS", task: "t", attempt: 0 });
+    const text = runText({ output: "PASS", task: "t", attempt: 0 });
 
     await expect(wrong).rejects.toThrow(TypeError);
     await expect(text).resolves.toMatchObject({ output: { passed: true } });

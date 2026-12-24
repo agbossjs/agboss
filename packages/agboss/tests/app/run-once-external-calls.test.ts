@@ -11,6 +11,10 @@ import { ComponentOptions } from "../../src/components/component-options.js";
 import { LiveJudgeModel, runJudgeCall } from "../../src/components/judge-call.js";
 import { McpServerClient } from "../../src/components/mcp-client.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
+import {
+  LiveArbiterModel,
+  runArbiterCall,
+} from "../../src/flow/runtime/launch/arbiter-live.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
 import { runModelCall } from "../../src/models/calls/attempt-runner.js";
@@ -108,37 +112,50 @@ describe("#1317: inside runOnce no service leaves the process", () => {
   it("A2AClient is refused before the agent's card is fetched, a file's download too", async () => {
     const fetcher = vi.fn<typeof fetch>();
     const client = new A2AClient({ url: "https://agent.example", fetcher });
-    const calls: readonly (() => Promise<unknown>)[] = [
-      () => client.agentCard(),
-      () => client.send("hello"),
-      () => client.getTask("task-1"),
-      () => client.cancel("task-1"),
-      () => client.downloadFile(URL_FILE),
+    // `execute`, `send` and `reply` are refused by name: before a stored file of the message is read
+    const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
+      ["execute", () => client.execute({} as never)],
+      ["send", () => client.send("hello")],
+      ["send", () => client.reply("task-1", "hello")],
+      ["downloadFile", () => client.downloadFile(URL_FILE)],
+      ["call", () => client.agentCard()],
+      ["call", () => client.getTask("task-1")],
+      ["call", () => client.cancel("task-1")],
     ];
 
-    for (const call of calls)
-      expect(await refusalOf(call)).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
+    for (const [member, call] of calls) {
+      const error = await refusalOf(call);
+      expect(error).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
+      expect((error as Error).message).toContain(`.${member}`);
+    }
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("a judge's chat and decision model are refused, the same call outside answers", async () => {
-    const invoke = vi.fn(() => Promise.resolve("PASS"));
-    const decide = vi.fn();
-    const model = new LiveJudgeModel("TextJudge");
-    const judged = <T>(call: () => Promise<T>) =>
-      runJudgeCall({ model: "local/judge", invoke, decide }, call);
+  it.each([
+    ["judge", new LiveJudgeModel("TextJudge"), runJudgeCall],
+    ["arbiter", new LiveArbiterModel("TextArbiter"), runArbiterCall],
+  ] as const)(
+    "the %s's chat and decision model are refused, the same call outside answers",
+    async (_role, model, run) => {
+      const invoke = vi.fn(() => Promise.resolve("PASS"));
+      const decide = vi.fn();
+      const within = <T>(call: () => Promise<T>) =>
+        run({ model: "local/reviewer", invoke, decide }, call);
 
-    const chat = await refusalOf(() => judged(() => model.invoke("ok?")));
-    const decision = await refusalOf(() =>
-      judged(() => model.decide({ state: "x", questions: {} })),
-    );
+      const chat = await refusalOf(() => within(() => model.invoke("ok?")));
+      const decision = await refusalOf(() =>
+        within(() => model.decide({ state: "x", questions: {} })),
+      );
 
-    expect(chat).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
-    expect(decision).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
-    expect(invoke).not.toHaveBeenCalled();
-    expect(decide).not.toHaveBeenCalled();
-    expect(await judged(() => model.invoke("ok?"))).toBe("PASS");
-  });
+      expect(chat).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
+      expect((chat as Error).message).toContain("the invoke of Text");
+      expect(decision).toBeInstanceOf(IdempotencyError.ExternalCallInTransaction);
+      expect((decision as Error).message).toContain("the decide of Text");
+      expect(invoke).not.toHaveBeenCalled();
+      expect(decide).not.toHaveBeenCalled();
+      expect(await within(() => model.invoke("ok?"))).toBe("PASS");
+    },
+  );
 
   it("a model provider's call is refused whoever makes it, before an attempt", async () => {
     const send = vi.fn();

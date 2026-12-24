@@ -43,19 +43,19 @@ export class LiveArbiterModel implements ArbiterChatModel, ArbiterDecisionModel 
   }
 
   invoke(input: string | readonly ModelMessage[]): Promise<string> {
-    return this.outsideRunOnce("invoke", (model) => model.invoke(input));
+    return this.outsideRunOnce("invoke", this.current("invoke"), (model) => model.invoke(input));
   }
 
   decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>> {
-    return this.outsideRunOnce("decide", (model) => model.decide(request));
+    return this.outsideRunOnce("decide", this.current("decide"), (model) => model.decide(request));
   }
 
   /** The call, refused inside a `runOnce` before anything of it is read or sent (#1317). */
   private async outsideRunOnce<TAnswer>(
     member: string,
+    model: ArbiterModelCalls,
     call: (model: ArbiterModelCalls) => Promise<TAnswer>,
   ): Promise<TAnswer> {
-    const model = this.current(member);
     assertOutsideRunOnce(`the ${member} of ${this.consumer}'s model`);
     return call(model);
   }
