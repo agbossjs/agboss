@@ -38,13 +38,16 @@ export const dueAt = (
   nextSlotAt: at(minute),
 });
 
+/** The cadence of the contract's schedule. */
+export const MINUTELY = 'cron "* * * * *" in UTC';
+
 /** A schedule due first at `at(0)`. */
 export const definitionOf = (more: Partial<ScheduleDefinition> = {}): ScheduleDefinition => ({
   schedule: "nightly-schedule",
   tenantId: "t-1",
   workflow: "digest-workflow",
   start: "digest-workflow-start",
-  cadence: 'cron "* * * * *" in UTC',
+  cadence: MINUTELY,
   timeZone: "UTC",
   calendar: "none",
   overlapPolicy: ScheduleOverlapPolicy.Skip,
@@ -59,8 +62,8 @@ export const KEY = { application: APPLICATION, schedule: "nightly-schedule" } as
 export const FIRE = { slotAt: at(0), executionId: "e-1" } as const;
 export const LATER_FIRE = { slotAt: at(1), executionId: "e-2" } as const;
 
-/** The slots the look that reserved `FIRE` passed over before it, by reason. */
-export const SKIPPED = { misfire: 1_200, overlap: 1 } as const;
+/** The slots the look that reserved `FIRE` passed over before it, by reason; one of the reasons is none this build has. */
+export const SKIPPED = { misfire: 1_200, overlap: 1, "reason-of-another-build": 3 } as const;
 
 /** What the row says of `FIRE` once `reservedIn` reserved it. */
 export const RESERVED = { ...FIRE, skipped: SKIPPED, tenantId: "t-1", isHeld: false } as const;

@@ -64,6 +64,16 @@ export function slotsOf(cadence: Cadence): RawSlots {
   return cronSlots(spec, zoneOf(cadence));
 }
 
+const SPEC = /^(?:every (?<every>\d+) ms|cron "(?<cron>[^"]*)" in (?<timeZone>\S+))$/;
+
+/** The slots of a cadence written as one text (`cadenceSpecOf`); `undefined` for one this build cannot read. */
+export function slotsOfSpec(spec: string): RawSlots | undefined {
+  const { every, cron, timeZone } = SPEC.exec(spec)?.groups ?? {};
+  if (Number(every) > 0) return everySlots(Number(every));
+  if (cron === undefined || cadenceProblem({ cron, timeZone }) !== undefined) return undefined;
+  return slotsOf({ cron, timeZone });
+}
+
 /** `cron "0 9 * * 1-5" in Europe/Berlin`, `every 300000 ms`: a cadence as one text, equal for equal cadences. */
 export const cadenceSpecOf = (cadence: Cadence): string =>
   cadence.cron === undefined

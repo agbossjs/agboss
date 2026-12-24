@@ -44,7 +44,8 @@ export abstract class ScheduleRepository {
    *
    * Where the row goes on (`nextFireAt`, `nextSlotAt`, `search`) is taken from the declaration when the cadence, the zone or
    * the calendar changed or the row was disabled. Else the row's own stays, unless the declaration found an earlier slot past
-   * `lastSlotAt` (a calendar that opens earlier now). A slot that had come and nobody looked at is kept as `passedSlotAt`. A
+   * `lastSlotAt` (a calendar that opens earlier now). A slot that had come and nobody looked at is kept as `passedSlotAt`,
+   * with the former cadence of those that came after it (`passedRest`). A
    * schedule that is disabled, moves to another tenant, or is no longer declared — which disables it — has no slot left:
    * those that had come, and the buffered one, are answered as `dropped`. The pause, `lastSlotAt` and an open reservation
    * stay through all of it, and an open reservation another build left becomes this one's to settle, on a disabled row
@@ -77,7 +78,8 @@ export abstract class ScheduleRepository {
 
   /**
    * Writes the slot about to fire, before its execution is enqueued, with the slots skipped on the way to it (`skipped`, kept as
-   * given until the reservation is settled); refused as `ReserveFireOutcome` says. A fire that is reserved already stays as it is.
+   * given until the reservation is settled) and where the schedule goes on after it (`next`); refused as `ReserveFireOutcome`
+   * says. A fire that is reserved already stays as it is, and so does the row.
    */
   abstract reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
 

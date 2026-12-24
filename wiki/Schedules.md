@@ -96,13 +96,20 @@ them. When version 2 has no live worker left, version 1 takes them back **with i
 `schedule.build-rollback-takeover`, and `takeover` on the schedule's row until another build declares it. Slots that fired
 stay fired. A schedule that the owning build does not list is disabled.
 
-A slot that had come when a deployment changed the schedule, and that no instance had looked at yet, does not disappear:
+The slots that had come when a deployment changed the schedule, and that no instance had looked at yet, do not disappear. They
+are counted by the cadence they came under, not by the new one:
 
-| The deployment | The slot |
+| The deployment | The slots |
 | --- | --- |
-| changed the cadence, the time zone or the calendar | fires if the new definition has it too, under the new policies; else it is counted as missed |
-| disabled the schedule, no longer lists it, or moved it to another tenant | does not fire: the warning `schedule.slot-dropped` names it, and the row keeps the latest (`droppedSlotAt`) |
+| changed the cadence, the time zone or the calendar | the latest one the new definition has too fires, under the new policies; the others are counted as missed |
+| disabled the schedule, no longer lists it, or moved it to another tenant | none fires: the warning `schedule.slot-dropped` names the first and counts the others, and the row keeps `droppedSlotAt` |
 | changed `BufferOne` to another policy | the buffered slot does not fire, with the same warning |
+
+When the running build cannot read the former cadence, because a newer one wrote it, the warning gives the time span and says
+that the number is not known.
+
+The slots are told in the log right after the decision is in the store. An instance that dies between the two loses that one
+message: every slot still fires at most once, but the count of the missed ones is not told again.
 
 A slot whose run was being started at that moment is settled first: a run that is in the queue is written down as fired, for
 the tenant it was started for, and one that is not is cancelled.

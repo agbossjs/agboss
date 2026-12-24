@@ -5,30 +5,7 @@ import { ScheduleOverlapPolicy } from "../../schedules/schedule-policies.js";
 import type { ScheduleRow } from "../schedule-row.js";
 import type { ScheduleBuild, ScheduleRecord, SkippedSlotCounts } from "../schedule-store-types.js";
 
-/**
- * The schedules and their fires on the application's SQLite file (#1615). Pure additions to the file a 0.1.3 build opens:
- * `CREATE … IF NOT EXISTS`, no stamp change, a build that does not know them never touches them.
- */
-export const SCHEDULES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_schedules (
-  application_name TEXT NOT NULL, schedule_name TEXT NOT NULL, tenant_id TEXT NOT NULL,
-  workflow TEXT NOT NULL, start_name TEXT NOT NULL, cadence_spec TEXT NOT NULL, time_zone TEXT NOT NULL, calendar_spec TEXT NOT NULL,
-  overlap_policy TEXT NOT NULL, is_enabled INTEGER NOT NULL, is_paused INTEGER NOT NULL, pause_reason TEXT,
-  next_fire_at INTEGER, next_slot_at INTEGER, search_slot_at INTEGER, search_until INTEGER, passed_slot_at INTEGER,
-  last_slot_at INTEGER, dropped_slot_at INTEGER, last_fired_at INTEGER, active_execution_id TEXT, buffered_slot_at INTEGER,
-  reserved_slot_at INTEGER, reserved_execution_id TEXT, reserved_tenant_id TEXT, reserved_is_held INTEGER, reserved_skipped TEXT,
-  build_id TEXT, build_sequence INTEGER,
-  takeover_build_id TEXT, takeover_build_sequence INTEGER, takeover_at INTEGER,
-  resumed_at INTEGER, resumed_catches_up INTEGER,
-  claim_instance_id TEXT, claim_token INTEGER NOT NULL, claim_until INTEGER, erased_at INTEGER,
-  PRIMARY KEY (application_name, schedule_name));
-CREATE INDEX IF NOT EXISTS agboss_schedules_tenant ON agboss_schedules (tenant_id);
-CREATE TABLE IF NOT EXISTS agboss_schedule_fires (
-  application_name TEXT NOT NULL, schedule_name TEXT NOT NULL, slot_at INTEGER NOT NULL,
-  tenant_id TEXT NOT NULL, execution_id TEXT NOT NULL, fired_at INTEGER NOT NULL,
-  PRIMARY KEY (application_name, schedule_name, slot_at));
-CREATE INDEX IF NOT EXISTS agboss_schedule_fires_tree ON agboss_schedule_fires (tenant_id, execution_id);
-CREATE TABLE IF NOT EXISTS agboss_schedule_erased_tenants (
-  tenant_id TEXT PRIMARY KEY, erased_at INTEGER NOT NULL);`;
+/** The rows of `agboss_schedules` as the row the transitions move (#1615), and back. */
 
 const instant = z
   .number()
@@ -58,6 +35,8 @@ const StoredSchedule = z.object({
   search_slot_at: instant,
   search_until: instant,
   passed_slot_at: instant,
+  passed_until: instant,
+  passed_cadence: text,
   last_slot_at: instant,
   dropped_slot_at: instant,
   last_fired_at: instant,
@@ -111,6 +90,13 @@ const skippedOf = (row: z.output<typeof StoredSchedule>): SkippedSlotCounts =>
     ids: { schedule: row.schedule_name },
   });
 
+/** The slots after the passed-over one: there whole or not at all. */
+const restOf = ({
+  passed_until: until,
+  passed_cadence: cadence,
+}: z.output<typeof StoredSchedule>): ScheduleRecord["passedRest"] =>
+  until === undefined || cadence === undefined ? undefined : { until, cadence };
+
 /** Where the row goes on, and the fire it reserved. */
 function openOf(
   row: z.output<typeof StoredSchedule>,
@@ -154,6 +140,7 @@ export function scheduleRowOf(stored: unknown): ScheduleRow {
       pauseReason: row.pause_reason,
       ...openOf(row),
       passedSlotAt: row.passed_slot_at,
+      passedRest: restOf(row),
       lastSlotAt: row.last_slot_at,
       droppedSlotAt: row.dropped_slot_at,
       lastFiredAt: row.last_fired_at,
@@ -193,6 +180,8 @@ export const scheduleColumnsOf = ({
   search_slot_at: ms(record.search?.slotAt),
   search_until: ms(record.search?.until),
   passed_slot_at: ms(record.passedSlotAt),
+  passed_until: ms(record.passedRest?.until),
+  passed_cadence: record.passedRest?.cadence,
   last_slot_at: ms(record.lastSlotAt),
   dropped_slot_at: ms(record.droppedSlotAt),
   last_fired_at: ms(record.lastFiredAt),

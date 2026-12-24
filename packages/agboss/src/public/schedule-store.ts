@@ -15,4 +15,5 @@ export {
   type ScheduleEvaluation,
   type ScheduleKey,
   type ScheduleRecord,
+  type SlotRest,
 } from "../infrastructure/schedule.repository.js";

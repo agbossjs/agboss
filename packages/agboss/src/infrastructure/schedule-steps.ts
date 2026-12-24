@@ -158,7 +158,7 @@ export function reserveStep(
   claim: ScheduleClaim,
   fire: FireToReserve,
 ): ReserveFireOutcome {
-  assertInstants(claim.schedule, { "fire.slotAt": fire.slotAt });
+  assertInstants(claim.schedule, { "fire.slotAt": fire.slotAt, ...instantsOf(fire.next ?? {}) });
   const row = heldBy(tables, claim);
   if (row === undefined) return { kind: "claim-lost" };
   const fired = tables.firedAt(claim, fire.slotAt);
