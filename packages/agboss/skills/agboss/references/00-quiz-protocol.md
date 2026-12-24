@@ -134,7 +134,7 @@ Options:
 ```
 
 ```question
-Situation: the trading agent may call a model on every candle, and one bad prompt can make it loop all night.
+Situation: the trading agent may call a model on every candle, and one bad prompt can keep the agent looping all night.
 Why it matters: nothing stops the spend until the provider's bill arrives.
 Words: a budget is a money ceiling that stops a run when it is reached; a loop policy stops an agent that keeps calling itself.
 Sets off: I will add a `@Budget` and a `loopPolicy` with the numbers you choose, and an alert channel if you name one.
