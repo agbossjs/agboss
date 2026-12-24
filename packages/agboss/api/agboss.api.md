@@ -10712,9 +10712,9 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
     findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
-    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
@@ -11179,9 +11179,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     // (undocumented)
     findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
-    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
