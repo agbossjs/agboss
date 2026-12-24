@@ -41,7 +41,9 @@ describe("#1615: SqliteScheduleRepository", () => {
     const path = newFile();
     await storeOn(path).ping();
     const raw = new DatabaseSync(path);
-    raw.exec("DROP TABLE agboss_schedules; DROP TABLE agboss_schedule_fires; DROP TABLE agboss_schedule_erased_tenants");
+    raw.exec(
+      "DROP TABLE agboss_schedules; DROP TABLE agboss_schedule_fires; DROP TABLE agboss_schedule_erased_tenants",
+    );
     raw.close();
 
     const store = storeOn(path);

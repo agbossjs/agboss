@@ -6,7 +6,7 @@ import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.
 import { inScopeOf } from "./in-memory-erase.js";
 import { stepOf } from "./in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "./schedule-data-map.js";
-import { erasedRow, isDueAt, type ScheduleRow } from "./schedule-row.js";
+import { erasedRow, isDueAt } from "./schedule-row.js";
 import {
   claimStep,
   commitStep,

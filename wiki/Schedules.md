@@ -40,7 +40,7 @@ export class MorningDigestSchedule {}
 | `calendar`, `whenNonWorking` | none, `Skip` | the working time a slot must fall in, and what happens to one outside it |
 | `calendarSearchWindow` | `days(365)` | how far past a closed slot an open one is looked for |
 | `overlapPolicy` | `Skip` | a slot that comes due while the previous run is not over: `Skip`, `BufferOne`, `AllowParallel` |
-| `misfirePolicy`, `misfireGrace` | `FireLatestWithinGrace`, `minutes(15)` | what happens to slots missed in an outage; the grace is at least `seconds(10)` |
+| `misfirePolicy`, `misfireGrace` | `FireLatestWithinGrace`, `minutes(15)` | what happens to slots missed in an outage; the grace is at least `seconds(10)`: an instance looks every 5 seconds, a shorter one would drop slots at random |
 | `enabled` | `true` | `false`: listed, never fired |
 | `timeout` | `seconds(15)` | how long the calendar and `buildInput` may take for one slot, at most 24 hours |
 | `deps` | none | what the class's constructor gets |
@@ -75,6 +75,29 @@ than once for one slot. A schedule has no caller, so an application whose `execu
 When the calendar closes every slot, the schedule is **dormant**. The search starts at the first slot of the cadence and
 goes `calendarSearchWindow` further, so a cron whose next date is years away is not dormant for that alone. A dormant
 schedule is not an error: `agboss describe` says it and names the window.
+
+A closed slot alone does not make a schedule dormant: the search goes on to the next open one **within the window**. A cron
+with fewer dates than one a window (29 February with the default year) is dormant from a closed date until the window ends,
+and is looked for again from there, so no slot is lost; a longer `calendarSearchWindow` shows the next date at once.
+
+## Deployments and rollbacks
+
+The highest build with a live worker owns the schedules: while versions 1 and 2 run together, version 2 declares and fires
+them. When version 2 has no live worker left, version 1 takes them back **with its own definition**: a warning
+`schedule.build-rollback-takeover`, and `takeover` on the schedule's row until another build declares it. Slots that fired
+stay fired. A schedule that the owning build does not list is disabled.
+
+## A pause that is lifted
+
+The slots that came due during an operator's pause are passed over by default: the schedule goes on with the next one. A
+resume that asks for a catch-up fires the latest missed slot, once, whatever its age.
+
+## An erased tenant
+
+The erasure of a tenant ends its schedules ([Erasure](Erasure)): nothing fires, and a pause cannot be lifted. A deployment
+that declares a schedule for the tenant, or moves one to it, is refused with the warning `schedule.tenant-erased`: the
+application starts and its other schedules run. The refusal holds until the tenant is readmitted in the store of the schedules
+(`readmitTenant`); its schedules then start anew with the next look, within a minute.
 
 ## Profiles
 

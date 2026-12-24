@@ -51,7 +51,7 @@ const TAKEOVER_CASES: readonly ContractCase<ScheduleRepository>[] = [
     run: async ({ first }) => {
       await first.declare(
         APPLICATION,
-        [definitionOf(), definitionOf({ schedule: "added-schedule" })],
+        [definitionOf(), definitionOf({ schedule: "added-schedule", nextFireAt: at(5) })],
         NEW_BUILD,
       );
       const { claim } = await claimedAt(first, at(0), NEW_BUILD);
