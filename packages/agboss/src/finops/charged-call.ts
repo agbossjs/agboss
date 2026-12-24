@@ -1,5 +1,6 @@
 import { type Callbacks, ensureConfig } from "../langchain-adapter/runnables.js";
 import { currentFrame } from "../flow/context/frame.js";
+import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { ChunkCounter, withChunkCounter } from "../graph/agent-loop/chunk-counter.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "./partial-usage.js";
@@ -83,7 +84,10 @@ export async function chargedCall<T extends { readonly response_metadata?: unkno
   try {
     // the call keeps the callbacks it would have inherited (the trace, the stream), the counter beside them
     const inherited = callbacks ?? ensureConfig().callbacks;
-    const answer = await call(withChunkCounter(inherited, counter));
+    // what the call is for is its caller's: a judge, a reranker, a compaction are not the agent's own call (#1691)
+    const answer = await withOperation(operationOfCaller(spec.caller), () =>
+      call(withChunkCounter(inherited, counter)),
+    );
     // a metadata that is no record carries no mark: `fallbackMarkOf` reads it as none
     const metadata = answer.response_metadata as Readonly<Record<string, unknown>> | undefined;
     const earlier = earlierUsageRecordsOf(spec.caller, spec.settings, metadata, chars);

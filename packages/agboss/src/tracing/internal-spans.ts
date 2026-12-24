@@ -86,12 +86,24 @@ export function plainHandle(trace: FrameTrace): SpanHandle {
 /** The id text of a frame's field: a frame a unit runner builds may have none, and a span never fails the call. */
 const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
 
-/** The trace a derived span has: its frame's trace id, a span id made of the step and the call's name. */
+/** How many spans of each name a step has derived: its calls of one name are told apart (#1611 review M-4). */
+const derivedIn = new WeakMap<object, Map<string, number>>();
+
+/** The name of the step's next derived span of `name`: the first is `name` itself, the nth is `name#n`. */
+function nextNameOf(step: object, name: string): string {
+  const counts = derivedIn.get(step) ?? new Map<string, number>();
+  derivedIn.set(step, counts);
+  const n = counts.get(name) ?? 0;
+  counts.set(name, n + 1);
+  return n === 0 ? name : `${name}#${String(n)}`;
+}
+
+/** The trace a derived span has: its frame's trace id, a span id made of the step and the call's name and number. */
 function derivedTraceOf(frame: FrameSpec, name: string): FrameTrace {
   const parent = frame.trace;
   return {
     traceId: parent?.traceId ?? traceIdOfRoot(textOf(frame.execution.executionId)),
-    spanId: spanIdOfStep(textOf(frame.step.idempotencyKey), name),
+    spanId: spanIdOfStep(textOf(frame.step.idempotencyKey), nextNameOf(frame.step, name)),
     traceFlags: parent?.traceFlags ?? 1,
     ...(parent?.tracestate === undefined ? {} : { tracestate: parent.tracestate }),
   };

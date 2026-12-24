@@ -18,6 +18,10 @@ export default defineConfig({
       // #1661: the ended trees' metadata and the adaptive look of the sweep
       "tests/infrastructure/ended-tree-gc.test.ts",
       "tests/turns/prune-turns.test.ts",
+      // review 0.1.4 C1, C3: the window counts the Turns memory reads; a look never loses a run starting on its thread
+      "tests/turns/prune-turns-readable.test.ts",
+      "tests/memory/ttl-sweep.test.ts",
+      "tests/run/run-thread-gap.test.ts",
       "tests/infrastructure/a2a-task-pin.test.ts",
       "tests/rag/context.test.ts",
       "tests/rag/scope.test.ts",

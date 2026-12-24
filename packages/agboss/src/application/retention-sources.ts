@@ -1,6 +1,10 @@
-import { ms, Ttl, type Milliseconds } from "../units/index.js";
+import { Ttl, type Milliseconds } from "../units/index.js";
 import { effectiveRunTtlOf } from "./run-ttl.js";
-import { treeMetadataHorizonOf, type EndedTreeSources } from "../infrastructure/ended-tree-gc.js";
+import {
+  MIN_TREE_METADATA_HORIZON,
+  treeMetadataHorizonOf,
+  type EndedTreeSources,
+} from "../infrastructure/ended-tree-gc.js";
 import { endedTreeOf } from "../infrastructure/ended-tree.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { RetentionSources } from "../infrastructure/retention-sweep.js";
@@ -12,8 +16,12 @@ import type { AssembledApplication } from "./assemble.js";
  * What every look of the recovery sweep removes once its retention is over, and where a closed
  * pause's answer is logged before its record goes (#939): the application's stores and retentions.
  */
-/** `runTtl: Ttl.None`: a thread is idle as soon as no run of it is live. */
-const NO_KEEPING: Milliseconds = ms(0);
+/**
+ * `runTtl: Ttl.None`: a thread is idle once no run of it is live. A run that is starting has a thread but no `running`
+ * record yet (budgets and memory load in between), so a zero cutoff would remove the thread under it (review 0.1.4, C3): the
+ * thread stays as long as an ended tree's metadata does, never under 2 leases.
+ */
+const NO_KEEPING: Milliseconds = MIN_TREE_METADATA_HORIZON;
 
 /** The workflows' idle-thread ttls (#1303): each workflow whose memory keeps a thread for a duration. */
 const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Milliseconds> =>
@@ -22,7 +30,7 @@ const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Mill
       // the workflow's own `@Memory({ ttl })` wins, `Ttl.Forever` included; then its `runTtl`, then the application's (#1030, #1661)
       const ttl = effectiveRunTtlOf(workflow, assembled);
       if (ttl === undefined || ttl === Ttl.Forever) return [];
-      // `Ttl.None` keeps no run: its thread goes at the next look, once no run of it is live
+      // `Ttl.None` keeps no run: its thread goes once no run of it is live and none can be starting
       return [[workflow.config.name, ttl === Ttl.None ? NO_KEEPING : ttl]];
     }),
   );
