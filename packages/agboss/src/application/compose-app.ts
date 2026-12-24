@@ -208,7 +208,7 @@ export function instanceAppOf(
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
     wake: (root: AnsweredRoot) => {
-      sweep.wake(root);
+      probes.sweep.wake(root);
     },
     dryRun: parts.dryRun,
     logs: parts.logs,
