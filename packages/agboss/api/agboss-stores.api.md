@@ -1793,6 +1793,9 @@ export interface HistoryPosition {
 export function historyPositionOf(cursor: string): HistoryPosition;
 
 // @public
+export function holdReasonOfWord(word: string): ReadHoldReason;
+
+// @public
 export interface HoldShift {
     readonly delta: number;
     readonly heldAt: Date;
@@ -1988,6 +1991,9 @@ export interface JudgeVerdictRecord {
     readonly passed: boolean;
     readonly reason?: string;
 }
+
+// @public
+export const KNOWN_HOLD_WORDS: readonly string[];
 
 // @public
 export interface LatestByStepCheckpointSaver extends BaseCheckpointSaver {

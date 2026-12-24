@@ -5352,14 +5352,12 @@ export interface ForEachItemStep {
 export function formatLogEntry(entry: LogEntry): string;
 
 // @public
-export interface FrameworkHold {
+export interface FrameworkHold extends ReadHoldReason {
     readonly heldAt: number;
     // (undocumented)
     readonly heldByBuildId?: string | undefined;
     readonly holdEpoch: number;
     readonly liftAt: number | null;
-    // (undocumented)
-    readonly reason: HoldReason;
 }
 
 // @public
@@ -5751,6 +5749,7 @@ export interface HeldExecution {
     readonly liftAt?: Date | undefined;
     // (undocumented)
     readonly reason: HoldReason;
+    readonly recordedReason?: string | undefined;
     // (undocumented)
     readonly tenantId: string;
     readonly threadId?: string | undefined;
@@ -5965,6 +5964,7 @@ export interface HoldPolicy {
     readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
     readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
     readonly escalation?: HoldEscalationPolicy;
+    readonly [HoldReason.Unrecognised]?: UnrecognisedHoldPolicy;
 }
 
 // @public
@@ -5974,7 +5974,8 @@ export enum HoldReason {
     ModelSnapshotMismatch = "model-snapshot-mismatch",
     NoCompatibleBuild = "no-compatible-build",
     RequiredInputMissing = "required-input-missing",
-    RestoredValueInvalid = "restored-value-invalid"
+    RestoredValueInvalid = "restored-value-invalid",
+    Unrecognised = "unrecognised"
 }
 
 // @public
@@ -9801,6 +9802,13 @@ export interface ReachedRun {
 }
 
 // @public
+export interface ReadHoldReason {
+    // (undocumented)
+    readonly reason: HoldReason;
+    readonly recordedReason?: string | undefined;
+}
+
+// @public
 export interface ReassignExpiration {
     readonly assignees?: readonly string[];
     // (undocumented)
@@ -12635,6 +12643,12 @@ export interface UnprotectedWriteFacts {
 // @public
 export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
     // (undocumented)
+    readonly ttl?: never;
+}
+
+// @public
+export interface UnrecognisedHoldPolicy extends Pick<HoldReasonPolicy, "escalation"> {
+    readonly autoLift?: never;
     readonly ttl?: never;
 }
 

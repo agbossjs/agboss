@@ -58,7 +58,9 @@ export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
 
 /** The policy of a tree held for a reason this build does not know: nothing is done about it but telling somebody. */
 export interface UnrecognisedHoldPolicy extends Pick<HoldReasonPolicy, "escalation"> {
+  /** Not offered: what this build cannot name it cannot prove repaired. */
   readonly autoLift?: never;
+  /** Not offered: whether its undo is safe is not known. */
   readonly ttl?: never;
 }
 
