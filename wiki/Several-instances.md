@@ -2215,6 +2215,8 @@ class Orders {}
   erasure). With both queues and the leases in one database `maxConcurrentPerTenant` is exact. With the two queues in two stores each
   counts its own rows only, so a tenant may have the cap in each; `maxConcurrentPerTenantOnInstance` still adds the two. What a store must
   do, `static store = { backend }` on its queues included: [Your own store](Your-own-store#a-queue-that-claims-fairly-1616).
+- **Roots of another build.** The warning `root-queue.build-blocked` tells of queued roots that this build may not start. While a tenant with
+  waiting roots is at its cap it may count those roots too, or be silent until a place is free (#1901); the claims are right all the same.
 - **Metrics.** `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips` ([Metrics](Metrics)); neither carries a tenant.
 
 ## Limits
