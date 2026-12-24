@@ -25,6 +25,13 @@ function isSafe({ url, method, body }: OutboundHttpRequest): boolean {
 }
 
 /**
+ * Whether a request leaves only signed (#1619): one that may do work, in a call whose resends rest on the signature (`callPeerOf`).
+ * The agent would know no repeat of an unsigned one.
+ */
+export const isSignedOnly = (request: OutboundHttpRequest): boolean =>
+  isCallToAGBoss() && !isSafe(request);
+
+/**
  * Whether a request the agent refused with a `401` may go out again with a renewed secret (#1619). A `401` does not prove that
  * nothing ran (`remote-answer.ts`). What is sent in a call that hands over a message is a message, whatever its address looks
  * like: it goes again only to an agent that deduplicates it (`callPeerOf`), and only signed, as the agent knows the caller by the

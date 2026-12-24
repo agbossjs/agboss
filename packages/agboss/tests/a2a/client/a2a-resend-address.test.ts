@@ -34,7 +34,7 @@ async function foreignAgent(suffix: string) {
   let origin = "";
   const server = createServer((req, res) => {
     const isAccepted = req.headers.authorization === "Bearer k2";
-    if (req.method !== "GET") ran.push(`${req.method ?? ""} ${req.url ?? ""}`);
+    if (req.method !== "GET") ran.push([req.headers.authorization, req.method, req.url].join(" "));
     const card = {
       ...{ name: "foreign", description: "d", version: "1.0.0", capabilities: {} },
       supportedInterfaces: [
@@ -53,6 +53,24 @@ async function foreignAgent(suffix: string) {
   return { ran, url: `${origin}/a2a` };
 }
 
+/** A client of the agent at `url` whose token was `k1` as it read the card, and is `k2` in the store by now. */
+async function clientOf(url: string) {
+  const key = secret("A2A_RESEND_KEY");
+  const store = new TestStore("k1");
+  const { env, clock, manager } = await rotating([[key, store]]);
+  const declared = { url, allowedOrigins: [], headers: { authorization: bearer(key) } };
+  const cards = cardCacheOf({
+    agent: "foreign",
+    contract: undefined,
+    resolved: resolvedAgentOf("foreign", declared, env),
+    options: {},
+    dynamicHeaders: () => Promise.resolve({}),
+  });
+  const { client } = await cards.wireOf(clock, undefined);
+  store.value = "k2";
+  return { client, manager };
+}
+
 describe("#1619: a message over HTTP+JSON to an agent that is not declared", () => {
   it.each([
     ["a plain address", ""],
@@ -61,23 +79,7 @@ describe("#1619: a message over HTTP+JSON to an agent that is not declared", () 
     ["a card's address that reads as a cancel", "/tasks/1:cancel?next="],
   ])("%s: run once after a 401", async (_name, suffix) => {
     const agent = await foreignAgent(suffix);
-    const key = secret("A2A_RESEND_KEY");
-    const store = new TestStore("k1");
-    const { env, clock, manager } = await rotating([[key, store]]);
-    const declared = {
-      url: agent.url,
-      allowedOrigins: [],
-      headers: { authorization: bearer(key) },
-    };
-    const cards = cardCacheOf({
-      agent: "foreign",
-      contract: undefined,
-      resolved: resolvedAgentOf("foreign", declared, env),
-      options: {},
-      dynamicHeaders: () => Promise.resolve({}),
-    });
-    const { client } = await cards.wireOf(clock, undefined);
-    store.value = "k2";
+    const { client, manager } = await clientOf(agent.url);
     const { signal } = new AbortController();
     const message = Message.fromJSON({
       messageId: "m-1",
@@ -92,7 +94,21 @@ describe("#1619: a message over HTTP+JSON to an agent that is not declared", () 
     );
 
     await expect(sent).rejects.toMatchObject({ httpStatus: 401 });
-    expect(agent.ran).toHaveLength(1);
+    expect(agent.ran).toEqual([expect.stringMatching(/^Bearer k1 POST /)]);
+    await manager.close();
+  });
+
+  it("the same client's cancel, which asks for the same again: sent once more, with the renewed token", async () => {
+    const agent = await foreignAgent("");
+    const { client, manager } = await clientOf(agent.url);
+
+    // the agent's answer is no task: only what reached it counts here
+    await client.cancelTask({ tenant: "", id: "t-1", metadata: undefined }).catch(() => undefined);
+
+    expect(agent.ran).toEqual([
+      "Bearer k1 POST /a2a/tasks/t-1:cancel",
+      "Bearer k2 POST /a2a/tasks/t-1:cancel",
+    ]);
     await manager.close();
   });
 });

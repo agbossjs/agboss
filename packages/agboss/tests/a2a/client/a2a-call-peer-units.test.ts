@@ -95,11 +95,23 @@ describe("#860: whether a card's skill answers with a direct message", () => {
     expect(retentionOf(card, "0")).toBe(hours(24));
   });
 
-  it("not for a call that names no skill of a card of two, whatever their names", () => {
-    const declared = { skills: { undefined: { reply: "message" }, ask: { reply: "message" } } };
-    const card = cardOf({ skills: ["ask", "undefined"], declared });
+  it("a call that names no skill of a card of two: the agent chooses, so the shorter retention holds if one answers so", () => {
+    const skills = ["ask", "pay"];
+    const cards = {
+      none: cardOf({
+        skills,
+        declared: { skills: { ask: { reply: "task" } } },
+        retention: "PT90S",
+      }),
+      one: cardOf({ skills, declared: MESSAGE, retention: "PT90S" }),
+      // a direct reply kept longer than a task's id: the task's holds
+      longer: cardOf({ skills, declared: MESSAGE, retention: "PT172800S" }),
+    };
 
-    expect(retentionOf(card)).toBe(hours(24));
+    expect(retentionOf(cards.none)).toBe(hours(24));
+    expect(retentionOf(cards.one)).toBe(seconds(90));
+    expect(retentionOf(cards.longer)).toBe(hours(24));
+    expect(retentionOf(cards.one, "pay")).toBe(hours(24));
   });
 });
 

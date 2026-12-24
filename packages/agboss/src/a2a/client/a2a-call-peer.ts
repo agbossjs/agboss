@@ -31,14 +31,14 @@ const paramsOf = (card: AgentCard, uri: string): Readonly<Record<string, unknown
   return isRecord(params) ? params : {};
 };
 
-/** Whether the card says the skill answers with a direct message (its only one, when unnamed). */
-function isMessageSkill(card: AgentCard, skill: string | undefined): boolean {
+/** Whether the card says that each skill a call may reach answers with a direct message: `skill`, or any of the card's when unnamed (the agent chooses). */
+function directRepliesOf(card: AgentCard, skill: string | undefined): readonly boolean[] {
   const declared = paramsOf(card, A2A_SKILLS_EXTENSION).skills;
-  if (!isRecord(declared)) return false;
-  const ids = card.skills.map((each) => each.id);
-  const named = skill ?? (ids.length === 1 ? ids[0] : undefined);
-  const entry = named === undefined ? undefined : declared[named];
-  return isRecord(entry) && entry.reply === "message";
+  const ids = skill === undefined ? card.skills.map((each) => each.id) : [skill];
+  return ids.map((id) => {
+    const entry = isRecord(declared) ? declared[id] : undefined;
+    return isRecord(entry) && entry.reply === "message";
+  });
 }
 
 /** The message retention an AGBoss card declares; the default when it declares none valid. */
@@ -71,7 +71,11 @@ export function callPeerOf(
     return { peer: { kind: A2APeerKind.Foreign, ...foreign }, isUntrusted: isAGBoss };
   }
   if (!isAGBoss) return { peer, isUntrusted: false };
-  if (!isMessageSkill(card, skill)) return { peer, isUntrusted: false, signature };
-  const direct = { ...peer, idempotencyRetention: messageRetentionOf(card) };
-  return { peer: direct, isUntrusted: false, signature };
+  const direct = directRepliesOf(card, skill);
+  if (!direct.includes(true)) return { peer, isUntrusted: false, signature };
+  const kept = messageRetentionOf(card);
+  // the agent may choose a skill of either kind: what holds for both
+  const least = Math.min(kept, peer.idempotencyRetention) as Milliseconds;
+  const idempotencyRetention = direct.includes(false) ? least : kept;
+  return { peer: { ...peer, idempotencyRetention }, isUntrusted: false, signature };
 }

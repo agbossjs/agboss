@@ -4,118 +4,22 @@
  * credential and its key; a new owner for each message of a caller that names none, so a repeat finds nothing there.
  */
 import { createPublicKey } from "node:crypto";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { a2aHttpListener, type A2AHttpListenerOptions } from "../../../src/a2a/a2a-http.js";
+import { describe, expect, it, vi } from "vitest";
 import { HOW_TO_TRUST } from "../../../src/a2a/client/a2a-reconcile.js";
-import { A2AMesh } from "../../../src/a2a/index.js";
-import type { App } from "../../../src/app/types.js";
 import { OutboundCallError } from "../../../src/core/error-families/effect-errors.js";
-import {
-  Application,
-  Clock,
-  HttpAuthenticator,
-  HttpAuthResult,
-  HttpSecurity,
-} from "../../../src/index.js";
+import { currentFrame, runInFrame } from "../../../src/flow/context/frame.js";
+import { OutboundCallRepository } from "../../../src/index.js";
 import { admitMeshHttp } from "../../../src/mesh/mesh-http-admission.js";
 import { signMeshHttp } from "../../../src/mesh/mesh-http.js";
 import { MeshInboundMode } from "../../../src/mesh/mesh.decorator.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
-import { createTestAppWith } from "../../../src/testing/create-app-with.js";
-import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { TestStore } from "../../environments/support/rotating.js";
 import { MESH_DEFAULTS } from "../../helpers/mesh-settings.js";
-import { until } from "../../helpers/until.js";
-import { meshEnvOf, meshKeyPair, meshOf } from "../fixtures/mesh-keys.js";
-import {
-  peer,
-  PeerA2AExpose,
-  PeerWorkflow,
-  resetPeer,
-  SharedTestClock,
-} from "../mesh/fixtures/peer/peer.application.js";
-import { callerOf } from "./fixtures/caller.js";
-import { AGENT_URL, urlOf, type SdkAgent } from "./support/sdk-agent.js";
+import { meshKeyPair } from "../fixtures/mesh-keys.js";
+import { peer } from "../mesh/fixtures/peer/peer.application.js";
+import { ANONYMOUS, asked, askedPeerPerTest, CALLER, TENANT_KEY } from "./support/asked-peer.js";
 
-const PEER = { application: "peer-application", skill: "ask-workflow-start" };
-const CALLER = meshKeyPair();
-const AGENT = meshKeyPair();
-
-const apps: App[] = [];
-const servers: Server[] = [];
-beforeEach(resetPeer);
-afterEach(async () => {
-  for (const server of servers.splice(0)) {
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
-  }
-  await Promise.all(apps.splice(0).map((app) => app.close()));
-});
-
-async function listening(server: Server): Promise<string> {
-  servers.push(server);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-}
-
-/** Any token is the tenant's key: it names no owner. */
-@HttpAuthenticator({ schemes: [HttpSecurity.bearer()] })
-class TenantKeyAuthenticator {
-  authenticate(): HttpAuthResult {
-    return HttpAuthResult.authenticated({ tenant: { tenantId: "acme" } });
-  }
-}
-
-@Application({
-  name: PEER.application,
-  version: "1.0.0",
-  workflows: [PeerWorkflow],
-  providers: [SharedTestClock, TenantKeyAuthenticator],
-  endpoints: [PeerA2AExpose],
-  budgets: TEST_BUDGETS,
-  mesh: meshOf("caller-application"),
-})
-class PeerApplication {}
-
-type Gate = Pick<A2AHttpListenerOptions, "authenticator" | "allowAnonymous">;
-
-/** One question to the served peer; the answer to its first message is `status`, given once the work was done. */
-async function asked(status: number, gate: Gate, isSigned: boolean) {
-  let origin = "";
-  let sends = 0;
-  const fetcher: typeof fetch = async (input, init) => {
-    const isSend = typeof init?.body === "string" && init.body.includes('"SendMessage"');
-    if (isSend) sends += 1;
-    const isFirst = isSend && sends === 1;
-    const answer = await fetch(urlOf(input).replace(new URL(AGENT_URL).origin, origin), init);
-    // answered as from the agent's address: the socket is only how the test reaches it
-    const { headers } = answer;
-    if (!isFirst) return new Response(answer.body, { status: answer.status, headers });
-    await answer.arrayBuffer();
-    await until(() => peer.runs.length > 0, "the agent ran the message");
-    return new Response("refused", { status });
-  };
-  const caller = await callerOf({
-    agent: { fetcher } as SdkAgent,
-    target: PEER,
-    mesh: A2AMesh.IfSupported,
-    ...(isSigned ? { signing: { own: CALLER, peer: AGENT } } : {}),
-  });
-  peer.clock = caller.app.resolve(Clock);
-  const app = await createTestAppWith(PeerApplication, { processEnv: meshEnvOf(AGENT, CALLER) });
-  apps.push(caller.app, app);
-  const listener = a2aHttpListener(app, {
-    ...{ endpoint: PeerA2AExpose, publicUrl: new URL(AGENT_URL).origin, base: "/a2a" },
-    ...gate,
-  });
-  origin = await listening(createServer(listener));
-  await caller.ask("pay invoice 7");
-  return { sends, runs: peer.runs.length, errors: caller.errors, replies: caller.replies };
-}
-
-const ANONYMOUS: Gate = { allowAnonymous: true };
-const TENANT_KEY: Gate = { authenticator: TenantKeyAuthenticator };
+askedPeerPerTest();
 
 describe("#1619: a message whose outcome is unknown, to a declared AGBoss application", () => {
   it.each([
@@ -141,6 +45,61 @@ describe("#1619: a message whose outcome is unknown, to a declared AGBoss applic
     expect([sends, runs]).toEqual([2, 1]);
     expect(errors).toEqual([]);
     expect(replies).toEqual([{ text: expect.stringContaining("answered pay invoice 7") }]);
+  });
+
+  it("a signed caller whose token a 401 renews: the same message with the new token, run once", async () => {
+    const credential = new TestStore("k1");
+    const { credentials, runs, errors } = await asked(401, TENANT_KEY, true, { credential });
+
+    // the third is the call's own retry: none was needed
+    expect(credentials).toEqual(["Bearer k1", "Bearer k2"]);
+    expect([runs, errors]).toEqual([1, []]);
+  });
+
+  it("a step that ends while its call is made ready: nothing leaves; run again, the message is signed and run once", async () => {
+    let reached = (): void => undefined;
+    let release = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let ended: unknown;
+    let runsOfEnded: number | undefined;
+    const { sends, runs, errors } = await asked(503, ANONYMOUS, true, {
+      onStarted: (app) => {
+        const calls = app.resolve(OutboundCallRepository);
+        const save = calls.saveIfAbsent.bind(calls);
+        // the intent's write takes until after the step's end
+        vi.spyOn(calls, "saveIfAbsent").mockImplementationOnce(async (...intent) => {
+          reached();
+          await released;
+          return save(...intent);
+        });
+      },
+      calling: async (call) => {
+        const step = currentFrame();
+        if (step === undefined) throw new Error("the tool runs in no step");
+        let made: Promise<unknown> = Promise.resolve();
+        const sibling = waiting.then(() => Promise.reject(new Error("the sibling failed")));
+        const run = runInFrame(step, () => {
+          made = call().catch((error: unknown) => error);
+          return Promise.all([made, sibling]);
+        });
+        await expect(run).rejects.toThrow("the sibling failed");
+        release();
+        ended = await made;
+        runsOfEnded = peer.runs.length;
+        return runInFrame(step, call);
+      },
+    });
+
+    expect(runsOfEnded).toBe(0);
+    expect(ended).toMatchObject({ code: "a2a.unavailable", sent: false });
+    // the step's second run: its first answer is lost, and the repeat finds the message
+    expect([sends, runs]).toEqual([2, 1]);
+    expect(errors).toEqual([]);
   });
 
   it("a signed caller has one owner before and after its key rotated: the name, not the key", async () => {

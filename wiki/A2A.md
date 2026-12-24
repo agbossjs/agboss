@@ -377,7 +377,8 @@ export class QuotesA2AEndpoint {}
   output it can read is `A2AError.Remote` `no-task`. For a skill whose card says `reply:
 "message"`, an ambiguous send is resent with its `messageId` only within the card's
   `messageIdempotencyRetention` (15 min when it declares none) — never the tasks' 24 h; past it the
-  call fails closed, `OutboundCallError.Unreconciled`.
+  call fails closed, `OutboundCallError.Unreconciled`. A call that names no skill of an agent with several
+  relies on the shorter of the two retentions when one of them replies so: the agent chooses the skill.
 
 ## 4. The client side — A2A v1.0 (#809)
 
@@ -441,7 +442,8 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   the two sends breaks the match, and **the work may run a second time**:
 
   - _This application's own signature changed_: its `name`, or `propagateTenant` of the agent in its `@Mesh({ peers })`. How a call
-    was signed is recorded with it, so the client sees the change itself: it does not send again, and the call ends as `Unreconciled`.
+    was signed is recorded with it, so the client sees the change itself: it does not send again, and the call ends as `Unreconciled`. For the same reason such a
+    message leaves signed or not at all: one that cannot be signed fails as `A2AError.Unavailable` with `sent: false`.
   - _The agent's side changed_: `propagateTenant` of this caller in the agent's `@Mesh({ peers })`, or the tenant its authenticator
     gives. The client cannot see that. Change it while no call to the agent is pending.
   - _A proxy removes the `X-AGBoss-Mesh` header_ from one of the two: the agent then takes that send for an unsigned caller's. Let

@@ -886,12 +886,7 @@ describe("reconciling a pending accept, by peer", () => {
 
     expect(await reasonOf()).toBe(UNKNOWN_FOREIGN + HOW_TO_TRUST);
     expect(await reasonOf("t-1")).toBe(UNKNOWN_REPLY + HOW_TO_TRUST);
-    for (const word of [
-      "target.application",
-      "contract.application",
-      "A2AMesh.IfSupported",
-      "signingKey",
-    ])
+    for (const word of ["target.application", "contract.application", "signingKey"])
       expect(HOW_TO_TRUST).toContain(word);
   });
 

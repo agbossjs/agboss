@@ -10,4 +10,5 @@ twice. So two things are needed beside the card, as for an MCP server: `target: 
 of a client built by hand), and a signature, `@Mesh({ signingKey })` with a key the agent lists. Without them the message goes out once and the call ends as
 `OutboundCallError.Unreconciled`, which says what is missing. The price: an unsigned caller loses its resends, also where the agent's authenticator names a
 stable owner, for the client cannot know that. A declared agent has to take part in the mesh, or the call is
-refused before it is sent; `mesh: A2AMesh.IfSupported` lifts that alone, and gives an unsigned call no resend.
+refused before it is sent; `mesh: A2AMesh.IfSupported` lifts that alone, and gives an unsigned call no resend. A message whose resends rest on the
+signature leaves signed or not at all: one that cannot be signed fails as `A2AError.Unavailable` with `sent: false`.

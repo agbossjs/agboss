@@ -2,7 +2,6 @@
  * #1619: the headers `@A2AAgent` declares are read from the secret at every request, and a 401 of the agent's
  * authentication renews the secret and sends the request once more — the very same message —, never after anything else.
  */
-import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { resolvedAgentOf } from "../../../src/a2a/client/a2a-agent-config.js";
 import { cardCacheOf } from "../../../src/a2a/client/a2a-client-cache.js";
@@ -20,10 +19,7 @@ import { bearer } from "../../../src/environments/define-env.js";
 import { withAnswerWatch } from "../../../src/mesh/remote-answer-watch.js";
 import { secret } from "../../../src/environments/secret.js";
 import { runInFrame } from "../../../src/flow/context/frame.js";
-import { rememberContextMeshSettings } from "../../../src/mesh/mesh-settings.js";
-import { VirtualClock } from "../../../src/testing/clock.js";
-import { testFrame } from "../../helpers/frame.js";
-import { MESH_DEFAULTS } from "../../helpers/mesh-settings.js";
+import { signedStep } from "../../helpers/signed-step.js";
 import { rotating, TestStore } from "../../environments/support/rotating.js";
 import { AGENT_URL, urlOf } from "./support/sdk-agent.js";
 
@@ -38,24 +34,6 @@ interface Sent {
 
 const BODY = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "SendMessage", params: {} });
 const POST = { method: "POST", body: BODY };
-
-const { privateKey } = generateKeyPairSync("ed25519");
-
-/** A step of an application that signs what it sends, while `signing.isOn`. */
-function signedStep(signing: { readonly isOn: boolean }) {
-  const frame = testFrame();
-  const keys = {
-    peers: new Map(),
-    get signingKey() {
-      return signing.isOn ? privateKey : undefined;
-    },
-  };
-  rememberContextMeshSettings(frame.execution.tenant.application, {
-    ...MESH_DEFAULTS,
-    ...{ application: "a", keys, clock: new VirtualClock() },
-  } as never);
-  return frame;
-}
 
 /** The client's one fetch over a store that holds `k1`; `answer` is the agent, told how many requests came before. */
 async function wired(
@@ -73,7 +51,7 @@ async function wired(
   };
   const { fetch: bare } = cardCacheOf({
     agent: "peer",
-    contract: undefined,
+    contract: { application: "peer-application" },
     resolved: resolvedAgentOf("peer", declared, live.env),
     options: {
       fetcher: async (input, init) => {
@@ -534,19 +512,24 @@ describe("#1619: an A2A agent's headers are live", () => {
   });
 
   it("a body that can be read once is sent once", async () => {
-    const { store, seen, wire, manager } = await wired(denied);
+    const { store, seen, bare, manager } = await wired(denied);
     store.value = "k2";
     const body = new Blob(["{}"]).stream();
 
-    await failureOf(wire(AGENT_URL, { method: "POST", body, duplex: "half" }));
+    // a cancel, which may be asked again: only its body forbids it
+    const cancel = `${AGENT_URL}/tasks/t-1:cancel`;
+    await failureOf(bare(cancel, { method: "POST", body, duplex: "half" }));
 
     expect(seen).toHaveLength(1);
     await manager.close();
   });
 
   it("getHeaders() that gives the credential itself: the declared secret, never sent, hears nothing", async () => {
-    const { store, seen, wire, manager } = await wired(denied, () =>
-      Promise.resolve({ Authorization: "Bearer fresh" }),
+    const { store, seen, wire, manager } = await wired(
+      denied,
+      () => Promise.resolve({ Authorization: "Bearer fresh" }),
+      // too long to be found in the signature by chance
+      "k1-long-enough",
     );
     store.value = "k2";
 

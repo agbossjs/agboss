@@ -2,7 +2,7 @@ import { A2AError } from "../../core/error-families/remote-errors.js";
 import { A2AOriginSite } from "./a2a-guard-errors.js";
 import { observeEcho, type EchoWatch } from "./a2a-echo.js";
 import { originRefusalOf, type OriginPolicy } from "./a2a-origins.js";
-import { mayRepeatA2A } from "./a2a-repeat.js";
+import { isSignedOnly, mayRepeatA2A } from "./a2a-repeat.js";
 import { isJsonRpcBody, judgedAnswer } from "../../mesh/remote-answer-watch.js";
 import { MESH_HTTP_HEADER } from "../../mesh/mesh-http.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
@@ -22,6 +22,7 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_REDIRECTS = 300;
 const HTTP_NOT_REDIRECTS = 400;
 const MAX_REDIRECTS = 3;
+const UNSIGNED = "it leaves only signed, and it could not be signed";
 
 /** A request that never got an answer (a refused connection, a reset, DNS): the fetcher's error. */
 export class A2ANetworkError extends Error {
@@ -113,7 +114,8 @@ async function headersFor(
 
 /**
  * The mesh's own header of this hop (#1320): set last, so neither the client's `headers` nor its
- * `getHeaders()` can name it; a hop with nothing to sign carries none (never a stale one).
+ * `getHeaders()` can name it; a hop with nothing to sign carries none (never a stale one), and one
+ * that leaves only signed is then not sent (#1619).
  */
 function withMeshHeader(
   headers: Headers,
@@ -121,8 +123,9 @@ function withMeshHeader(
   request: OutboundHttpRequest,
 ) {
   const signature = meshHttpHeaderOf(audience, request);
-  if (signature === undefined) headers.delete(MESH_HTTP_HEADER);
-  else headers.set(MESH_HTTP_HEADER, signature);
+  if (signature !== undefined) headers.set(MESH_HTTP_HEADER, signature);
+  else if (isSignedOnly(request)) throw new A2ANotSentError(new Error(UNSIGNED));
+  else headers.delete(MESH_HTTP_HEADER);
 }
 
 /** The init of one hop: the request's own, the merged headers (the mesh's last), no redirect followed. */

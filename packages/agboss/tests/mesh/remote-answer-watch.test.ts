@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { originPolicyOf } from "../../src/a2a/client/a2a-origins.js";
 import { wireFetchOf } from "../../src/a2a/client/a2a-transport.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
+import { signedStep } from "../helpers/signed-step.js";
 import {
   judgedAnswer,
   preparedApart,
@@ -159,15 +161,19 @@ describe("#1619: the watch of a call's answer", () => {
 });
 
 describe("#1843: a listener's own refusal goes through the same decision", () => {
-  const send = (url: string, init: RequestInit) =>
-    wireFetchOf(
+  const send = (url: string, init: RequestInit) => {
+    const wire = wireFetchOf(
       () =>
         Promise.resolve(
           Response.json({ code: "a2a.body-too-large", error: "too large" }, { status: 413 }),
         ),
       () => Promise.resolve({}),
       originPolicyOf("a", "https://agent.example/a2a"),
-    )(url, init).catch(() => undefined);
+      undefined,
+      "peer-application",
+    );
+    return runInFrame(signedStep(), () => wire(url, init)).catch(() => undefined);
+  };
 
   it.each([
     ["JSON-RPC", "https://agent.example/a2a", REQUEST],

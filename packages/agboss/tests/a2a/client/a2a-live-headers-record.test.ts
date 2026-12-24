@@ -217,14 +217,16 @@ describe("#1619: a call sent twice for a 401 is one call", () => {
     expect(intents).toEqual([expect.objectContaining({ status: "pending" })]);
   });
 
-  it("a peer that works and answers 401 to every credential: two requests at most, one intent, no call told as done", async () => {
+  it("a peer that works and answers 401 to every credential: one message and one run however often it is sent, its outcome unknown", async () => {
     const { runs, sends, kept, intents } = await paid(() => false);
 
-    expect(sends).toHaveLength(2);
-    expect(sends[1]?.messageId).toBe(sends[0]?.messageId);
+    // three attempts, the first of them made again with the renewed token
+    expect(sends).toHaveLength(4);
+    expect(new Set(sends.map((one) => one.messageId)).size).toBe(1);
     expect(runs).toBe(1);
-    // a 401 reads as refused, as it does with one request: one intent, closed as failed, and the record tells no call as done
-    expect(intents).toEqual([expect.objectContaining({ status: "failed" })]);
-    expect(kept.flatMap((record) => record.a2aCalls ?? [])).toEqual([]);
+    // a 401 does not prove that nothing ran: one intent, still open, and the record tells no call as done
+    expect(intents).toEqual([expect.objectContaining({ status: "pending" })]);
+    const calls = kept.flatMap((record) => record.a2aCalls ?? []);
+    expect(calls.map((call) => call.status)).not.toContain(A2ACallStatus.Succeeded);
   });
 });
