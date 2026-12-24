@@ -37,7 +37,9 @@ describe("the rule", () => {
     const refusal = refusalOf(ListedStoresApplication, { instances: 2 });
 
     expect(refusal).toThrow("testWith(ListedStoresApplication) at somewhere.test.ts:7:3");
-    expect(refusal).toThrow(/lists ProductionStorage.*storage: "listed".*\.\.\.IN_MEMORY_STORES/);
+    expect(refusal).toThrow(
+      /lists ShopDatabaseStorage, ProductionObjects, .*storage: "listed".*\.\.\.IN_MEMORY_STORES/,
+    );
   });
 
   it("counts one store in providers, a subclass of one in memory too", () => {
