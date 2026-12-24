@@ -10,6 +10,8 @@ export interface Rollout {
   readonly target: DeployTarget;
   /** The object of the migration: the Job, the Cloud Run job, the family of the task. */
   readonly migration: string;
+  /** A name of this release and of no other: ECS finds by it the migration that a script cut before left running. */
+  readonly release: string;
   readonly workloads: readonly {
     readonly role: DeployRole;
     readonly name: string;
@@ -94,10 +96,12 @@ One that still runs: wait for it. One that has failed: read its log, repair it, 
     ),
   }),
   [DeployTarget.Ecs]: (rollout) => ({
-    first: `if [ -z "\${TASK:-}" ]; then
+    first: `# one that a script cut before left running, found by the name of this release
+TASK=$(aws ecs list-tasks --cluster "$CLUSTER" --started-by ${rollout.release} --query 'taskArns[0]' --output text)
+if [ -z "$TASK" ] || [ "$TASK" = None ]; then
   DEFINITION=$(${REGISTER("migration-task-definition.json")})
   TASK=$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$DEFINITION" --launch-type FARGATE \\
-    --network-configuration "$NETWORK" --query 'tasks[0].taskArn' --output text)
+    --started-by ${rollout.release} --network-configuration "$NETWORK" --query 'tasks[0].taskArn' --output text)
 fi
 case "$TASK" in
   "" | None) echo "the migration did not start: no service was updated" >&2; exit 1 ;;
@@ -125,12 +129,11 @@ aws ecs update-service --cluster "$CLUSTER" --service ${name} --task-definition 
 \`stoppedReason\` says why.
 
 \`\`\`sh
-aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --query 'tasks[0].[lastStatus,stoppedReason]'
+aws ecs describe-tasks --cluster "$CLUSTER" --tasks <the ARN the script printed> --query 'tasks[0].[lastStatus,stoppedReason]'
 \`\`\`
 
-A migration that takes long has not failed: the script waits for as long as it runs. When the script was cut, the task goes on: wait for that one,
-do not start a second. \`TASK=<its ARN>\`, exported before the script, makes it do so. One that has failed: read its log, repair it, \`unset TASK\` and
-run the task again.`,
+A migration that takes long has not failed: the script waits for as long as it runs. When the script was cut, the task goes on: run the
+script again, and it waits for that one instead of starting a second. One that has failed: read its log, repair it and run the script again.`,
     stop: `${linesOf(rollout, ({ name }) => `aws ecs update-service --cluster "$CLUSTER" --service ${name} --desired-count 0`)}
 aws ecs wait services-stable --cluster "$CLUSTER" --services ${rollout.workloads.map(({ name }) => name).join(" ")}`,
   }),
