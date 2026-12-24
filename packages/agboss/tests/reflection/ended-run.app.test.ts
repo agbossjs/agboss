@@ -135,6 +135,24 @@ describe("one run is one count (#1664)", () => {
   );
 });
 
+describe("a dry run (#1664)", () => {
+  testWith(EditApplication)(
+    "a simulated run is not one of the application's runs: nothing of it reaches the store",
+    async ({ app, mockModel }) => {
+      mockModel(GateRouter).thenReturn(routeTo(DoneFinish), routeTo(DoneFinish));
+      mockModel(EditorAgent).thenReturn(draft("v1"), draft("v2"));
+
+      await app.simulate(EditStart, { text: "a poem" } as never);
+      await recorder.flush();
+      expect(await store.queryBuckets({ scope: "include-canaries" })).toEqual([]);
+
+      // the run after it is counted: the dry run left nothing behind
+      await execute(app, EditStart, { text: "a poem" });
+      expect(await bucket()).toMatchObject({ totalRuns: 1, succeededRuns: 1 });
+    },
+  );
+});
+
 describe("the time a person took (#1664)", () => {
   testWith(HistoryTreasuryApplication)(
     "a run that waited 25 hours for an approval did not run 25 hours",
