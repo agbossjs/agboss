@@ -1,3 +1,4 @@
+import { forgetTreeRefusalsIn } from "./in-memory-wake-refusals.js";
 import { ActorKeyMismatchError } from "../core/erasure-errors.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import {
@@ -83,6 +84,7 @@ export function markedInMemoryErased(
   now: number,
 ): boolean {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  forgetTreeRefusalsIn(database, tree);
   const stored = database.treeFences.get(key);
   const was = stored?.erasedAt !== undefined;
   // the free text of the row goes: the pause's reason and the pending directive (#1529); the framework's hold too

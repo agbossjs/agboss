@@ -17,6 +17,7 @@ import { stepOf } from "./in-memory-step.js";
 import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
 import { dueActionsIn } from "./in-memory-demand.js";
 import type { DemandQuery } from "./wake-demand.js";
+import { noticeRowId } from "./wake-refusals.js";
 
 /**
  * The built-in default: paused executions in memory — another application instance cannot resume
@@ -38,6 +39,18 @@ export class InMemoryPausedExecutionRepository
             pause.rootExecutionId === rootExecutionId &&
             (pause.status === PauseStatus.Pending || pause.status === PauseStatus.Resolved),
         );
+    if (database !== undefined)
+      database.pauseRows = {
+        pauseOf: (tenantId, pauseId) =>
+          this.pauses().find((pause) => pause.tenantId === tenantId && pause.pauseId === pauseId),
+        headWrittenAt: (tenantId, rowId) =>
+          this.book
+            .mailboxes()
+            .find(
+              (box) =>
+                box.tenantId === tenantId && noticeRowId(box.pauseId, box.recipient) === rowId,
+            )?.headWrittenAt,
+      };
   }
 
   override countDueActions(now: Date, query: DemandQuery = {}): Promise<number> {

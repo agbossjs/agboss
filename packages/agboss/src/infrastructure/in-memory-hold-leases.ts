@@ -17,6 +17,8 @@ import {
 } from "./in-memory-hold-mark.js";
 import { dueHoldActionsIn } from "./in-memory-due-holds.js";
 import type { DemandQuery } from "./wake-demand.js";
+import type { RefusedWork, WakeRefusal, WakeRow } from "./wake-refusals.js";
+import { refusedIn, refusedWorkIn, sweptRefusalsIn, versionIn } from "./in-memory-wake-refusals.js";
 import { lazyLoad, type StoreClock } from "./clock.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 
@@ -66,6 +68,22 @@ export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
 
   override async countDueHoldActions(query: DemandQuery = {}): Promise<number> {
     return dueHoldActionsIn(this.database, this.clock.now(), query);
+  }
+
+  override async wakeVersionOf(row: WakeRow): Promise<string | undefined> {
+    return versionIn(this.database, row);
+  }
+
+  override async refuseWake(refusal: WakeRefusal): Promise<boolean> {
+    return refusedIn(this.database, refusal, this.clock.now());
+  }
+
+  override async countRefusedWork(): Promise<readonly RefusedWork[]> {
+    return refusedWorkIn(this.database, this.clock.now());
+  }
+
+  override async sweepWakeRefusals(): Promise<number> {
+    return sweptRefusalsIn(this.database);
   }
 
   async recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded> {

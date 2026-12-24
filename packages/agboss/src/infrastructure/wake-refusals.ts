@@ -1,0 +1,83 @@
+import type { Milliseconds } from "../units/index.js";
+
+/**
+ * Work a worker looked at and did not do (#786). It stays in its store and in every listing, and a claim and a sweep meet it as
+ * before; only the wake demand leaves it out for a while, so that a pool at zero is not started again and again for what it has
+ * just refused. A mark names the version of the row that was refused: once anybody moves the row, it counts again.
+ */
+
+/** Which piece of work was refused; each hides one clause of the wake demand and no other. */
+export enum WakeRefusalKind {
+  /** A running or parked root that this build may not continue. */
+  Root = "root",
+  /** A cancelled or stopped root whose end failed. */
+  Ending = "ending",
+  /** A queued root this build may not start. */
+  QueuedRoot = "queued-root",
+  /** A pause past its deadline that this build may not expire. */
+  Expiry = "expiry",
+  /** A poll of a channel that polls no more. */
+  Poll = "poll",
+  /** A reassigned pause that could not be sent. */
+  Resend = "resend",
+  /** A notice to a recipient nobody lists. */
+  Notice = "notice",
+  /** An erasure that could not be finished. */
+  Erasure = "erasure",
+}
+
+/** Why it was refused: a code, never a text that could hold data. */
+export enum WakeRefusalReason {
+  /** This build cannot continue or start it; another may. */
+  Incompatible = "incompatible",
+  /** This application has no such workflow, channel or listener. */
+  Unknown = "unknown",
+  /** It was tried and failed. */
+  Failed = "failed",
+  /** It waits for something nobody here can give: a key, an undo. */
+  Blocked = "blocked",
+}
+
+/** One piece of work, by its key in the demand's sources. */
+export interface WakeRow {
+  readonly kind: WakeRefusalKind;
+  readonly tenantId: string;
+  /** A root's or a queued root's execution id, a pause's id, `<pause id>:<recipient>`, an erasure's job id. */
+  readonly rowId: string;
+}
+
+/** How long a refusal hides its row: `first`, doubled with each further refusal of the same version, `most` at the longest. */
+export interface RefusalWait {
+  readonly first: Milliseconds;
+  readonly most: Milliseconds;
+}
+
+/** A refusal to keep (`ExecutionLeaseRepository.refuseWake`). */
+export interface WakeRefusal extends WakeRow {
+  /** The tree the row belongs to: its marks go with it. `""` for an erasure. */
+  readonly rootExecutionId: string;
+  readonly application: string;
+  /** The build that refused and its rank: only its own pool is not woken. None: no pool is. */
+  readonly build?: { readonly buildId: string; readonly buildSequence: number } | undefined;
+  /** What `wakeVersionOf` said before the row was looked at. */
+  readonly version: string;
+  /** The version before the refuser's own claim moved it: a mark of it goes on, its attempts counted and its wait kept. */
+  readonly versionBefore?: string | undefined;
+  readonly reason: WakeRefusalReason;
+  readonly wait: RefusalWait;
+}
+
+/** The rows that are hidden now, by kind and reason (`agboss.cluster.work.refused`). */
+export interface RefusedWork {
+  readonly kind: WakeRefusalKind;
+  readonly reason: WakeRefusalReason;
+  readonly count: number;
+}
+
+/** The wait after the `attempts`th refusal of one version. */
+export const refusalWaitOf = (attempts: number, { first, most }: RefusalWait): number =>
+  Math.min(most, first * 2 ** (attempts - 1));
+
+/** The row id of one recipient's notices of a pause. */
+export const noticeRowId = (pauseId: string, recipient: string): string =>
+  `${pauseId}:${recipient}`;

@@ -14,6 +14,7 @@ import type {
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { deleteInMemoryEndedTrees } from "./in-memory-ended-tree-gc.js";
+import { forgetErasureRefusalsIn } from "./in-memory-wake-refusals.js";
 import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
 import { cancelledInMemoryErasure, markedInMemoryErased } from "./in-memory-erasure-reach.js";
 import {
@@ -80,11 +81,15 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
   }
 
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
-    return Promise.resolve(finishedInMemoryJob(this.database, job, report));
+    const isFinished = finishedInMemoryJob(this.database, job, report);
+    if (isFinished) forgetErasureRefusalsIn(this.database, job.jobId);
+    return Promise.resolve(isFinished);
   }
 
   cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
-    return Promise.resolve(cancelledInMemoryErasure(this.database, jobId));
+    const outcome = cancelledInMemoryErasure(this.database, jobId);
+    forgetErasureRefusalsIn(this.database, jobId);
+    return Promise.resolve(outcome);
   }
 
   treesOfScope(

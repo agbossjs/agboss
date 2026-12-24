@@ -4,6 +4,8 @@ import { CLUSTER_LEASE_EXPIRY } from "../cluster-lease-types.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { ChildDemandCounts, DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
 import { START_WAIT, RESEND_WAIT } from "../wake-demand-waits.js";
+import { WakeRefusalKind } from "../wake-refusals.js";
+import { notRefused } from "./sqlite-wake-refusals.js";
 
 /**
  * The wake demand (#786) on a SQLite file: each count one statement over the committed rows, so an instance that holds
@@ -82,10 +84,22 @@ const IS_UNPARKING = `EXISTS (SELECT 1 FROM thread_status_transitions h WHERE h.
   AND (h.to_status IN ('externally-paused', 'held') OR h.trigger IN ('unpause', 'lift-hold')))`;
 /** What the sweep's looks end (a cancel or a stop that died, whatever freezes the tree) and what they wake, on the records' status index. */
 const UNFINISHED_MOVES = `SELECT COUNT(*) AS n FROM terns r ${FENCE_OF_RECORD}
-  WHERE r.status = 'paused' AND r.run_id IS NOT NULL AND f.erased_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM execution_leases l WHERE l.tenant_id = r.tenant_id
-      AND l.root_execution_id = r.run_id AND l.released = 3)
+  LEFT JOIN execution_leases l ON l.tenant_id = r.tenant_id AND l.root_execution_id = r.run_id
+  WHERE r.status = 'paused' AND r.run_id IS NOT NULL AND f.erased_at IS NULL AND COALESCE(l.released, 0) <> 3
     AND (${ENDING} OR (NOT ${HAS_OPEN_PAUSE} AND NOT ${FROZEN} AND ${IS_UNPARKING}))`;
+
+/** `AND …`: no worker has refused the root of the record `r` (#786), as work to continue or as an end to make. */
+const rootNotRefused = (query: DemandQuery, now: number): Clause =>
+  notRefused(
+    WakeRefusalKind.Root,
+    {
+      tenant: "r.tenant_id",
+      row: "r.run_id",
+      kind: `CASE WHEN ${ENDING} THEN 'ending' ELSE 'root' END`,
+    },
+    query,
+    now,
+  );
 
 /** `ExecutionRecordRepository.countUnleasedRunningRoots` at `now` (ms). */
 export function unleasedRootsOf(
@@ -93,7 +107,9 @@ export function unleasedRootsOf(
   now: number,
   query: DemandQuery = {},
 ): UnleasedRootCounts {
-  const asked = askedOf(query);
+  const wanted = askedOf(query);
+  const left = rootNotRefused(query, now);
+  const asked = { sql: wanted.sql + left.sql, values: [...wanted.values, ...left.values] };
   return {
     unleasedRunningRoots: countOf(
       database,
@@ -158,30 +174,58 @@ function lineOf({ buildId, primaryBuildId }: DemandQuery): Clause {
 /** `RootExecutionQueueRepository.countDemand` at `now` (ms): what waits, and what a claimer died with before it began; never a shadow (#1665). */
 export function rootDemandOf(database: DatabaseSync, now: number, query: DemandQuery = {}): number {
   const line = lineOf(query);
+  const row = { tenant: "q.tenant_id", row: "q.execution_id" };
+  const left = notRefused(WakeRefusalKind.QueuedRoot, row, query, now);
   return countOf(
     database,
     `SELECT COUNT(*) AS n FROM root_execution_queue q
      WHERE q.erased = 0 AND COALESCE(q.is_shadow_dry_run, 0) = 0${line.sql} AND (q.status = 'queued'
        OR (q.status = 'running' AND q.claimed_at <= ? AND NOT EXISTS (SELECT 1 FROM terns r
-         WHERE r.tenant_id = q.tenant_id AND r.run_id = q.execution_id AND r.status <> 'queued')))`,
-    [...line.values, now - START_WAIT],
+         WHERE r.tenant_id = q.tenant_id AND r.run_id = q.execution_id AND r.status <> 'queued')))${left.sql}`,
+    [...line.values, now - START_WAIT, ...left.values],
   );
 }
 
 const pauseField = (name: string): string =>
   `CASE WHEN json_valid(p.pause) THEN json_extract(p.pause, '$.${name}') END`;
-/** A pending pause a timer has something to do with; `?`: now four times, then the resend's cutoff. */
-const PENDING_DUE = `p.status = 'pending' AND (
-  (p.expires_at <= ? AND r.status = 'paused' AND NOT ${FROZEN})
+/** A pending pause a timer has something to do with at `at`, and that no worker has refused; the clauses in the order of their values. */
+function pendingDueOf(now: Date, query: DemandQuery): Clause {
+  const at = now.toISOString();
+  const resendBefore = new Date(now.getTime() - RESEND_WAIT).toISOString();
+  const row = { tenant: "p.tenant_id", row: "p.pause_id" };
+  const left = (kind: WakeRefusalKind): Clause => notRefused(kind, row, query, now.getTime());
+  const expiry = left(WakeRefusalKind.Expiry);
+  const poll = left(WakeRefusalKind.Poll);
+  const resend = left(WakeRefusalKind.Resend);
+  return {
+    sql: `p.status = 'pending' AND (
+  (p.expires_at <= ? AND r.status = 'paused' AND NOT ${FROZEN}${expiry.sql})
   OR (p.remind_at <= ? AND f.hold_reason IS NULL)
   OR (p.next_poll_at <= ? AND (p.poll_claimed_until IS NULL OR p.poll_claimed_until <= ?)
-    AND (p.expires_at IS NULL OR p.expires_at > ?) AND NOT ${FROZEN} AND NOT ${ENDING})
-  OR (p.is_sent = 0 AND ${pauseField("reassignedFrom")} IS NOT NULL AND ${pauseField("askedAt")} < ?))`;
-const DUE_PAUSES = `SELECT COUNT(*) AS n FROM pauses p JOIN terns r ON ${RECORD_OF("p")} ${FENCE_OF_RECORD}
+    AND (p.expires_at IS NULL OR p.expires_at > ?) AND NOT ${FROZEN} AND NOT ${ENDING}${poll.sql})
+  OR (p.is_sent = 0 AND ${pauseField("reassignedFrom")} IS NOT NULL AND ${pauseField("askedAt")} < ?${resend.sql}))`,
+    values: [
+      ...[at, ...expiry.values],
+      ...[at, at, at, at, ...poll.values],
+      ...[resendBefore, ...resend.values],
+    ],
+  };
+}
+
+function duePausesOf(database: DatabaseSync, now: Date, query: DemandQuery): number {
+  const due = pendingDueOf(now, query);
+  const asked = askedOf(query);
+  return countOf(
+    database,
+    `SELECT COUNT(*) AS n FROM pauses p JOIN terns r ON ${RECORD_OF("p")} ${FENCE_OF_RECORD}
   WHERE p.status IN ('pending', 'resolved') AND f.erased_at IS NULL AND (
     r.status NOT IN ('queued', 'running', 'paused')
     OR (p.status = 'resolved' AND r.status = 'paused' AND NOT ${FROZEN})
-    OR (${PENDING_DUE}))`;
+    OR (${due.sql}))${asked.sql}`,
+    [...due.values, ...asked.values],
+  );
+}
+
 /** A notice outlives its root's record: with none it is nobody else's. */
 const DUE_NOTICES = `SELECT COUNT(*) AS n FROM pause_notices n
   LEFT JOIN pauses p ON p.tenant_id = n.tenant_id AND p.pause_id = n.pause_id
@@ -193,16 +237,12 @@ const DUE_NOTICES = `SELECT COUNT(*) AS n FROM pause_notices n
 /** `PausedExecutionRepository.countDueActions`. */
 export function dueActionsOf(database: DatabaseSync, now: Date, query: DemandQuery = {}): number {
   const at = now.toISOString();
-  const resendBefore = new Date(now.getTime() - RESEND_WAIT).toISOString();
-  const ofPause = askedOf(query);
-  const ofNotice = askedOf(query, "p.tenant_id, p.root_execution_id", true);
-  const pauses = countOf(database, `${DUE_PAUSES}${ofPause.sql}`, [
-    ...[at, at, at, at, at],
-    resendBefore,
-    ...ofPause.values,
-  ]);
-  const notices = countOf(database, `${DUE_NOTICES}${ofNotice.sql}`, [at, at, ...ofNotice.values]);
-  return pauses + notices;
+  const asked = askedOf(query, "p.tenant_id, p.root_execution_id", true);
+  const row = { tenant: "n.tenant_id", row: "n.pause_id || ':' || n.recipient" };
+  const left = notRefused(WakeRefusalKind.Notice, row, query, now.getTime());
+  const values = [at, at, ...asked.values, ...left.values];
+  const notices = countOf(database, `${DUE_NOTICES}${asked.sql}${left.sql}`, values);
+  return duePausesOf(database, now, query) + notices;
 }
 
 /** `ExecutionLeaseRepository.countDueHoldActions` at `now` (ms), on the held trees' index. */
@@ -222,10 +262,17 @@ export function dueHoldActionsOf(
 }
 
 /** `ExecutionLeaseRepository.countUnfinishedErasures` at `now` (ms): under no runner's live lease. */
-export const unfinishedErasuresOf = (database: DatabaseSync, now: number): number =>
-  countOf(
-    database,
-    `SELECT COUNT(*) AS n FROM agboss_erasure_jobs
-       WHERE status NOT IN ('completed', 'cancelled') AND lease_until <= ?`,
-    [now],
+export function unfinishedErasuresOf(database: DatabaseSync, now: number): number {
+  const left = notRefused(
+    WakeRefusalKind.Erasure,
+    { tenant: "j.tenant_id", row: "j.job_id" },
+    {},
+    now,
   );
+  return countOf(
+    database,
+    `SELECT COUNT(*) AS n FROM agboss_erasure_jobs j
+       WHERE j.status NOT IN ('completed', 'cancelled') AND j.lease_until <= ?${left.sql}`,
+    [now, ...left.values],
+  );
+}

@@ -22,6 +22,7 @@ import type {
   HoldActionPlan,
 } from "./execution-hold.js";
 import type { DemandQuery } from "./wake-demand.js";
+import type { RefusedWork, WakeRefusal, WakeRow } from "./wake-refusals.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 
 export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
@@ -426,6 +427,22 @@ export abstract class ExecutionLeaseRepository {
    * the tree not erased and its root recorded. Optional until every store has it.
    */
   countDueHoldActions?(query?: DemandQuery): Promise<number>;
+
+  /**
+   * What `row` is now, for a refusal to name (#786): the epoch of a root's lease, the instant a pause or a notice is due by, the
+   * epoch of an erasure. Read before the row is looked at. `undefined` when it is gone. Optional until every store has it.
+   */
+  wakeVersionOf?(row: WakeRow): Promise<string | undefined>;
+  /**
+   * Keeps that a worker looked at a row and did not do it (#786), so that the wake demand leaves it out until the next attempt; no
+   * claim, sweep or listing reads it. Atomic: nothing is written, and the answer is `false`, when the row is no more what
+   * `refusal.version` says. A refusal of the same version that still hides the row is left as it is.
+   */
+  refuseWake?(refusal: WakeRefusal): Promise<boolean>;
+  /** The work that is hidden now, by kind and reason, over all builds (#786). */
+  countRefusedWork?(): Promise<readonly RefusedWork[]>;
+  /** Removes the refusals of builds the application no longer lists and of rows that are gone or moved on (#786); how many. */
+  sweepWakeRefusals?(): Promise<number>;
 
   /**
    * Records an operator's directive on the tree's fence row (#1529, `app.steer`), in one transaction with

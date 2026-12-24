@@ -1,6 +1,7 @@
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
+import { forgetTreeRefusalsIn } from "./in-memory-wake-refusals.js";
 
 /**
  * The lease rows of ended trees (#1661), in memory: what `sqlite-ended-tree-gc.ts` does on a file — a tree whose lease was
@@ -33,6 +34,7 @@ export async function deleteInMemoryEndedTrees(
     const fence = database.treeFences.get(key);
     if (now !== row || fence?.erasedAt !== undefined || fence?.hold !== undefined) continue;
     database.executionLeases.delete(key);
+    forgetTreeRefusalsIn(database, tree);
     gone.push(tree);
   }
   return gone;

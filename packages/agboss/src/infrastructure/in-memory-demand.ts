@@ -16,6 +16,8 @@ import { isAtOrBefore, isBefore } from "./instants.js";
 import type { ChildDemandCounts, DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 import { RESEND_WAIT, START_WAIT } from "./wake-demand-waits.js";
 import { isUnfinishedErasure } from "./execution-erasure.js";
+import { isRefused } from "./in-memory-wake-refusals.js";
+import { noticeRowId, WakeRefusalKind } from "./wake-refusals.js";
 import { StatusTrigger, ThreadStatus } from "../turns/index.js";
 
 const isIn = ({ status }: DemandRecord, one: string): boolean => status === one;
@@ -75,6 +77,18 @@ export function isAsked(
   return buildId === undefined || records.buildOf(tree) === buildId;
 }
 
+/** Whether a worker has refused the root (#786), as work to continue or as an end to make. */
+function isRootRefused(
+  database: InMemoryDatabase,
+  { tenantId, rootExecutionId }: ExecutionTree,
+  query: DemandQuery,
+  now: Date,
+): boolean {
+  const isEnd = isEnding(fenceOf(database, { tenantId, rootExecutionId }));
+  const kind = isEnd ? WakeRefusalKind.Ending : WakeRefusalKind.Root;
+  return isRefused(database, { kind, tenantId, rowId: rootExecutionId }, query, now);
+}
+
 /** `ExecutionRecordRepository.countUnleasedRunningRoots`; `open`: the trees an open pause rests, by their key. */
 export function unleasedRootsIn(
   database: InMemoryDatabase,
@@ -83,7 +97,12 @@ export function unleasedRootsIn(
 ): UnleasedRootCounts {
   const records = demandRecordsOf(database);
   const asked = (status: ExecutionRecordStatus): readonly DemandRecord[] =>
-    records.withStatus(status).filter((record) => isAsked(records, record, record, query));
+    records
+      .withStatus(status)
+      .filter(
+        (record) =>
+          isAsked(records, record, record, query) && !isRootRefused(database, record, query, now),
+      );
   const running = asked(ExecutionRecordStatus.Running).filter((record) =>
     isRootMovable(fenceOf(database, record)),
   );
@@ -158,6 +177,12 @@ export function rootDemandIn(database: InMemoryDatabase, now: Date, query: Deman
   return [...database.rootQueue.values()].filter((row) => {
     if (row.payload === null || row.isShadowDryRun === true) return false;
     if (!isOfLine(row.targetBuildId, query)) return false;
+    const queued = {
+      kind: WakeRefusalKind.QueuedRoot,
+      tenantId: row.tenantId,
+      rowId: row.executionId,
+    };
+    if (isRefused(database, queued, query, now)) return false;
     if (row.status === ExecutionRecordStatus.Queued) return true;
     if (row.status !== ExecutionRecordStatus.Running || row.claimedAt === undefined) return false;
     const { tenantId, executionId } = row;
@@ -182,13 +207,18 @@ function isPendingDue(
   fence: TreeFenceRow | undefined,
   isResting: boolean,
   now: Date,
+  isLeft: (kind: WakeRefusalKind) => boolean,
 ): boolean {
   const isPast = (at: Date | undefined): boolean => at !== undefined && isAtOrBefore(at, now);
   return (
-    (isPast(pause.expiresAt) && isResting && !isFrozen(fence)) ||
+    (isPast(pause.expiresAt) && isResting && !isFrozen(fence) && !isLeft(WakeRefusalKind.Expiry)) ||
     (isPast(pause.remindAt) && fence?.hold === undefined) ||
-    (isPollDueAt(pause, now) && !isFrozen(fence) && !isEnding(fence)) ||
-    isUnsentReplacement(pause, new Date(now.getTime() - RESEND_WAIT))
+    (isPollDueAt(pause, now) &&
+      !isFrozen(fence) &&
+      !isEnding(fence) &&
+      !isLeft(WakeRefusalKind.Poll)) ||
+    (isUnsentReplacement(pause, new Date(now.getTime() - RESEND_WAIT)) &&
+      !isLeft(WakeRefusalKind.Resend))
   );
 }
 
@@ -209,13 +239,19 @@ export function dueActionsIn(
       return false;
     if (!AT_WORK.includes(record.status)) return true;
     const isResting = isIn(record, ExecutionRecordStatus.Paused);
-    return isResolved ? isResting && !isFrozen(fence) : isPendingDue(pause, fence, isResting, now);
+    const isLeft = (kind: WakeRefusalKind): boolean =>
+      isRefused(database, { kind, tenantId: pause.tenantId, rowId: pause.pauseId }, query, now);
+    if (isResolved) return isResting && !isFrozen(fence);
+    return isPendingDue(pause, fence, isResting, now, isLeft);
   };
   const pauseOf = new Map(
     book.pauses.map((pause) => [treeKeyOf(pause.tenantId, pause.pauseId), pause]),
   );
   const isTold = (box: StoredMailbox): boolean => {
     if (!isDueAt(box, now)) return false;
+    const rowId = noticeRowId(box.pauseId, box.recipient);
+    const notice = { kind: WakeRefusalKind.Notice, tenantId: box.tenantId, rowId };
+    if (isRefused(database, notice, query, now)) return false;
     const pause = pauseOf.get(treeKeyOf(box.tenantId, box.pauseId));
     if (pause === undefined) return query.buildId === undefined;
     return (
@@ -228,5 +264,13 @@ export function dueActionsIn(
 /** `ExecutionLeaseRepository.countUnfinishedErasures`. */
 export const unfinishedErasuresIn = (database: InMemoryDatabase, now: Date): number =>
   [...database.erasureJobs.values()].filter(
-    ({ job, leaseUntil }) => isUnfinishedErasure(job.status) && leaseUntil <= now.getTime(),
+    ({ job, leaseUntil }) =>
+      isUnfinishedErasure(job.status) &&
+      leaseUntil <= now.getTime() &&
+      !isRefused(
+        database,
+        { kind: WakeRefusalKind.Erasure, tenantId: job.selector.tenantId, rowId: job.jobId },
+        {},
+        now,
+      ),
   ).length;

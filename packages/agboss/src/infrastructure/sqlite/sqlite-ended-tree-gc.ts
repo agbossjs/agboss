@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { forgetTreeRefusals } from "./sqlite-wake-refusals.js";
 
 /**
  * The lease row of a tree that ended (#1661, SQLite): its lease released (`released` 1, or 2 closed as expired) longer ago
@@ -79,6 +80,7 @@ function removed(connection: SqliteConnection, tree: ExecutionTree, cutoff: numb
     database
       .prepare("DELETE FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?")
       .run(tree.tenantId, tree.rootExecutionId);
+    forgetTreeRefusals(database, tree);
     return true;
   });
 }

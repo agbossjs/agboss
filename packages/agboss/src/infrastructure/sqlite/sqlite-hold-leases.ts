@@ -15,6 +15,13 @@ import type {
 } from "../execution-hold.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { DemandQuery } from "../wake-demand.js";
+import type { RefusedWork, WakeRefusal, WakeRow } from "../wake-refusals.js";
+import {
+  refusedOn,
+  refusedWorkOn,
+  sweptRefusalsOn,
+  wakeVersionOn,
+} from "./sqlite-wake-refusals.js";
 import { SqliteClusterMirror } from "./sqlite-cluster-mirror.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import {
@@ -67,6 +74,23 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
 
   override async countDueHoldActions(query?: DemandQuery): Promise<number> {
     return dueHoldActionsOf(this.connection.database, this.clock.now().getTime(), query);
+  }
+
+  override async wakeVersionOf(row: WakeRow): Promise<string | undefined> {
+    return wakeVersionOn(this.connection.database, row);
+  }
+
+  override async refuseWake(refusal: WakeRefusal): Promise<boolean> {
+    const now = this.clock.now().getTime();
+    return this.connection.transaction(() => refusedOn(this.connection.database, refusal, now));
+  }
+
+  override async countRefusedWork(): Promise<readonly RefusedWork[]> {
+    return refusedWorkOn(this.connection.database, this.clock.now().getTime());
+  }
+
+  override async sweepWakeRefusals(): Promise<number> {
+    return this.connection.transaction(() => sweptRefusalsOn(this.connection.database));
   }
 
   async recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded> {

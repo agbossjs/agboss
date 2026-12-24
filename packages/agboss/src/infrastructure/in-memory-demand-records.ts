@@ -18,6 +18,8 @@ export interface DemandRecords {
   recordOf(tree: ExecutionTree): DemandRecord | undefined;
   /** The build that took the tree last (#1465). */
   buildOf(tree: ExecutionTree): string | undefined;
+  /** The rank of a registered build. */
+  sequenceOf(application: string, buildId: string): number | undefined;
 }
 
 const Row = z.object({
@@ -64,5 +66,16 @@ export const demandRecordsOn = (
       return row === undefined
         ? undefined
         : z.object({ latest_build_id: z.string() }).parse(row).latest_build_id;
+    }),
+  sequenceOf: (application, buildId) =>
+    onDatabase((db) => {
+      const row = db
+        .prepare(
+          "SELECT build_sequence FROM agboss_builds WHERE application_name = ? AND build_id = ?",
+        )
+        .get(application, buildId);
+      return row === undefined
+        ? undefined
+        : z.object({ build_sequence: z.number() }).parse(row).build_sequence;
     }),
 });
