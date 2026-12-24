@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect } from "vitest";
-import { ExecutionRecordRepository } from "../../src/index.js";
+import { ExecutionLeaseRepository, ExecutionRecordRepository } from "../../src/index.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { ExecutionStatus } from "../../src/app/types.js";
@@ -39,7 +39,6 @@ beforeEach(() => {
   stopSeen.cleanups.length = 0;
   stopSeen.cleanupErrors.length = 0;
   delete stopSeen.open;
-  delete stopSeen.cleanupHeld;
   delete stopSeen.started;
 });
 
@@ -267,12 +266,14 @@ describe("#1341c: cancel while the pause is still parking", () => {
     const run = execute(app, GateStart, { text: "go" });
     const threadId = await started;
 
-    // the cancelled tree is still ending when the pause is asked for: one that has ended answers `not-running`
-    const held = deferred<undefined>();
-    stopSeen.cleanupHeld = held.promise;
-    await app.cancel(threadId);
+    // the request alone, as another instance writes it: `app.cancel` here may have ended the run
+    // before the pause is asked for, and a thread that has ended answers `not-running`
+    const rootExecutionId = stopSeen.executionId ?? "";
+    await app
+      .resolve(ExecutionLeaseRepository)
+      .requestCancel({ tenantId: DEFAULT_TENANT_ID, rootExecutionId });
     const refused = await app.pause(threadId).catch((error: unknown) => error);
-    held.resolve(undefined);
+    await app.cancel(threadId);
     await run;
 
     expect(refused).toBeInstanceOf(ExecutionError.AlreadyTerminal);
