@@ -4,7 +4,7 @@
  * that answered, or with one still under way.
  */
 import { Application } from "../../../src/application/application.js";
-import { PlainTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
+import { PlainTextDto, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import {
   Agent,
   Arbiter,
@@ -129,7 +129,7 @@ export class DecisionArbitratedStart {}
 @WorkflowFinish({
   name: "late-workflow-finish",
   description: "Never reached",
-  output: PlainTextDto,
+  output: WorkflowFinishTextDto,
 })
 class LateFinish {}
 
