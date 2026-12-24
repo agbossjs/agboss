@@ -244,7 +244,9 @@ export function wireFetchOf(
         return answer;
       };
     };
-    const response = await renewedOnce(ready, init?.signal ?? undefined);
+    const response = await renewedOnce(ready, init?.signal ?? undefined, {
+      endsWithCall: () => true,
+    });
     const answer = await answerOf(response, isJsonRpcRequest(init));
     if (echo !== undefined) {
       // Stryker disable next-line OptionalChaining: a request with no init asked for no extension (its headers are the client's only), so nothing reads its body

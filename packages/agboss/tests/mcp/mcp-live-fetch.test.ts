@@ -125,6 +125,74 @@ describe("#1619: an MCP request", () => {
     await manager.close();
   });
 
+  const callOf = (params: object) => ({
+    method: "POST",
+    body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params }),
+  });
+  const KEYED = callOf({ name: "pay", _meta: { callId: "call-1" } });
+  const KEYLESS = callOf({ name: "pay", _meta: { traceparent: "t" } });
+
+  it("a call whose first request's headers are ready only after it ended is not sent at all; its cancellation is", async () => {
+    let open = (): void => undefined;
+    const slow = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { manager, seen, send } = await server(async () => {
+      await slow;
+      return {};
+    });
+    const cancelled = JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled" });
+    let late: Promise<unknown> | undefined;
+    let batch: Promise<unknown> | undefined;
+    let notice: Promise<Response> | undefined;
+    const failure = (error: unknown): unknown => error;
+    await inCall(never, () => {
+      late = send(URL0, KEYED).catch(failure);
+      batch = send(URL0, { method: "POST", body: `[${KEYED.body}]` }).catch(failure);
+      return Promise.resolve();
+    });
+    open();
+    expect(await late).toMatchObject({ name: "AbortError" });
+    expect(await batch).toMatchObject({ name: "AbortError" });
+    expect(seen).toHaveLength(0);
+
+    await inCall(AbortSignal.abort(), () => {
+      notice = send(URL0, { method: "POST", body: cancelled });
+      return notice;
+    });
+    expect(seen).toHaveLength(1);
+    await manager.close();
+  });
+
+  it("a call with no idempotency key is not sent again after a 401, and says why; the next one has the new credential", async () => {
+    const { manager, seen, send } = await server();
+
+    const failure = await inCall(never, () => send(URL0, KEYLESS)).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(McpError.Unavailable);
+    expect((failure as Error).message).toMatch(/401.*not sent again.*no idempotency key/);
+    expect(seen).toHaveLength(1);
+    await vi.waitFor(async () => {
+      expect((await send(URL0, KEYLESS)).status).toBe(200);
+    });
+    await manager.close();
+  });
+
+  it.each([
+    ["a call with its callId", KEYED, {}],
+    ["a call whose key is a header", KEYLESS, { "Idempotency-Key": "key-1" }],
+    ["initialize", { method: "POST", body: `{"jsonrpc":"2.0","id":0,"method":"initialize"}` }, {}],
+    ["tools/list", { method: "POST", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` }, {}],
+    ["the open of a stream", { method: "GET" }, {}],
+  ])("%s is sent again after a 401", async (_name, init, headers) => {
+    const { manager, seen, send } = await server(() =>
+      Promise.resolve(headers as Record<string, string>),
+    );
+    expect((await send(URL0, init)).status).toBe(200);
+    expect(seen).toHaveLength(2);
+    await manager.close();
+  });
+
   it("a call that fails ends it too, and its failure is the call's", async () => {
     const { manager, seen, send } = await server();
     let late: Promise<Response> | undefined;

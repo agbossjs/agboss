@@ -316,6 +316,27 @@ describe("#1619: an A2A agent's headers are live", () => {
     expect(seen).toHaveLength(1);
   });
 
+  it("a caller that left while getHeaders() makes the first request's headers sends nothing, whatever its fetcher does", async () => {
+    const abort = new AbortController();
+    let open = (): void => undefined;
+    const slow = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { seen, wire, manager } = await wired(ok, async () => {
+      await slow;
+      return {};
+    });
+
+    const call = failureOf(wire(AGENT_URL, { ...POST, signal: abort.signal }));
+    const left = new Error("left");
+    abort.abort(left);
+    open();
+
+    expect(await call).toBe(left);
+    expect(seen).toEqual([]);
+    await manager.close();
+  });
+
   it("a caller that left while getHeaders() makes the second request's headers sends nothing more", async () => {
     const abort = new AbortController();
     let asked = 0;

@@ -32,6 +32,9 @@ const inMesh = () => {
   return { ...frame, execution: { ...frame.execution, mesh: { chain } } };
 };
 
+/** What `call` gives inside a step: a call that has an idempotency key, so that it may be sent again. */
+const inStep = <T>(call: () => Promise<T>): Promise<T> => runInFrame(inMesh(), call);
+
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
@@ -213,6 +216,23 @@ describe("#1619: an MCP server's headers are live", () => {
     expect(did).toEqual([frame.step.idempotencyKey, frame.step.idempotencyKey]);
   });
 
+  it("a call made outside an execution has no idempotency key: a 401 is its error, which says why it is not sent again", async () => {
+    const server = await served();
+    const { store, pay, secrets } = await connected(server);
+    store.value = "k2";
+    server.state.accepted = "k2";
+
+    const failed = await pay.invoke({ q: "a" }, ctx);
+
+    expect(failed).toMatchObject({ kind: "error", cause: expect.any(McpError.Unavailable) });
+    expect(String((failed as { cause: Error }).cause)).toContain("no idempotency key");
+    expect(server.calls()).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(secrets[0]?.reveal()).toBe("k2");
+    });
+    expect(await pay.invoke({ q: "b" }, ctx)).toEqual({ kind: "ok", value: "paid" });
+  });
+
   it("a 401 the store has no other value for is sent once", async () => {
     const server = await served();
     const { store, pay } = await connected(server);
@@ -278,7 +298,7 @@ describe("#1619: an MCP server's headers are live", () => {
     server.state.accepted = "k2";
     const abort = new AbortController();
 
-    const call = pay.invoke({ q: "a" }, { ...ctx, signal: abort.signal });
+    const call = inStep(() => pay.invoke({ q: "a" }, { ...ctx, signal: abort.signal }));
     await vi.waitFor(() => {
       expect(store.asked).toBe(2);
     });
@@ -303,7 +323,7 @@ describe("#1619: an MCP server's headers are live", () => {
       got.rpc === "tools/call" &&
       unauthorized(res, `bad ${String(got.authorization)}, was Bearer k1, not rotated-secret-2`);
 
-    const failed = await pay.invoke({ q: "a" }, ctx);
+    const failed = await inStep(() => pay.invoke({ q: "a" }, ctx));
 
     expect(server.calls()).toHaveLength(2);
     const { message, cause } = failed as { message: string; cause: Error };
@@ -316,7 +336,7 @@ describe("#1619: an MCP server's headers are live", () => {
     const { store, pay } = await connected(server);
     server.state.accepted = "k2";
     store.isDown = true;
-    await pay.invoke({ q: "a" }, ctx);
+    await inStep(() => pay.invoke({ q: "a" }, ctx));
     const before = server.got.length;
 
     const failed = await pay.invoke({ q: "b" }, ctx);
@@ -336,7 +356,7 @@ describe("#1619: an MCP server's headers are live", () => {
     server.state.accepted = "k2";
     teamStore.isDown = true;
 
-    expect(await pay.invoke({ q: "a" }, ctx)).toEqual({ kind: "ok", value: "paid" });
+    expect(await inStep(() => pay.invoke({ q: "a" }, ctx))).toEqual({ kind: "ok", value: "paid" });
 
     expect(teamStore.asked).toBe(2);
     expect(secrets[1]?.reveal()).toBe("t1");
