@@ -39,6 +39,16 @@ function repeatedKeyOf(document: Document): string | undefined {
 /** The first line of a parser's message: the rest is a picture of the source. */
 const firstLineOf = (text: string): string => text.split("\n")[0] ?? "";
 
+/** Why a parsed document is not read; `undefined` for one that is. */
+function problemOf(document: Document.Parsed): string | undefined {
+  const [found] = [...document.errors, ...document.warnings];
+  if (found !== undefined) return firstLineOf(found.message);
+  const repeated = repeatedKeyOf(document);
+  if (repeated !== undefined) return `the key ${repeated} is given twice in one map`;
+  const { version } = document.directives.yaml;
+  return version === "1.2" ? undefined : `it asks for YAML ${version}, and YAML 1.2 is read`;
+}
+
 /**
  * Every document of `text`, YAML 1.2 (JSON is a subset of it) in the core schema (#1617). An error or a warning of the parser, a key
  * given twice, a file over `MAX_LENGTH`, a document that asks for another YAML version and an alias expanded beyond the parser's limit (a hostile
@@ -60,12 +70,8 @@ export function readManifests(text: string): ManifestRead {
     const documents: Parsed[] = [];
     // no document at all is an empty stream, which has no items to walk
     for (const document of Array.isArray(parsed) ? parsed : []) {
-      const [found] = [...document.errors, ...document.warnings];
-      if (found !== undefined) return unread(firstLineOf(found.message));
-      const repeated = repeatedKeyOf(document);
-      if (repeated !== undefined) return unread(`the key ${repeated} is given twice in one map`);
-      const version = document.directives.yaml.version;
-      if (version !== "1.2") return unread(`it asks for YAML ${version}, and YAML 1.2 is read`);
+      const problem = problemOf(document);
+      if (problem !== undefined) return unread(problem);
       const value = document.toJS() as Parsed;
       if (Array.isArray(value)) documents.push(...value);
       else if (value !== null) documents.push(value);

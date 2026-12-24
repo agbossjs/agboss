@@ -24,6 +24,10 @@ interface Hand {
   readonly containers?: string;
 }
 
+/** `line`, unless the text of the case has its own `word`. */
+const unless = (text: string, word: string, line: string): string =>
+  text.includes(word) ? "" : line;
+
 /** A workload of one good container, with lines added to its spec, its pod and its container. */
 const workload = ({
   kind = "Deployment",
@@ -37,12 +41,12 @@ kind: ${kind}
 metadata:
   name: ${name}
 spec:
-${spec.includes("replicas") ? "" : "  replicas: 1\n"}${spec}  template:
+${unless(spec, "replicas", "  replicas: 1\n")}${spec}  template:
     spec:
-${pod.includes("terminationGrace") ? "" : "      terminationGracePeriodSeconds: 60\n"}${pod}      containers:
+${unless(pod, "terminationGrace", "      terminationGracePeriodSeconds: 60\n")}${pod}      containers:
 ${containers}        - name: app
           image: orders:1
-${container}${container.includes("Probe") ? "" : PROBES}`;
+${container}${unless(container, "Probe", PROBES)}`;
 
 function check(text: string, facts: DeployFacts = FACTS, options: DeployCheckOptions = {}) {
   const read = readDeployment([{ path: "x.yaml", text }]);

@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import {
@@ -10,7 +11,7 @@ import {
   type DeployFacts,
   type DeployRequest,
 } from "../../src/deploy/index.js";
-import { at } from "../../src/deploy/deploy-read.js";
+import { at, textAt } from "../../src/deploy/deploy-read.js";
 import { readManifests } from "../../src/deploy/manifest-read.js";
 import { DEFAULT_DRAIN_TIMEOUT } from "../../src/http/app-http-drain.js";
 import { FACTS, QUICK, REQUEST, SQLITE, TARGETS } from "./facts.js";
@@ -276,15 +277,10 @@ describe("#1617: what the generated files need of an image and a platform", () =
     )?.[0];
     const exitOf = async (answer: () => Promise<{ ok: boolean }>): Promise<number | undefined> => {
       let code: number | undefined;
-      const run = new Function("fetch", "process", `return ${script ?? ""}`) as (
-        fetch: () => Promise<{ ok: boolean }>,
-        process: { exit: (code: number) => void },
-      ) => Promise<void>;
-      await run(answer, {
-        exit: (given) => {
-          code = given;
-        },
-      });
+      const exit = (given: number): void => {
+        code = given;
+      };
+      await runInNewContext(script ?? "", { fetch: answer, process: { exit } });
       return code;
     };
     expect(await exitOf(() => Promise.resolve({ ok: true }))).toBe(0);
@@ -299,7 +295,7 @@ describe("#1617: what the generated files need of an image and a platform", () =
     const documents = manifestsOf(files).flatMap(({ text }) => readManifests(text).documents);
     expect(documents).toHaveLength(3);
     for (const document of documents) {
-      expect(String(at(document, "metadata", "name")).length).toBeLessThanOrEqual(49);
+      expect(textAt(document, "metadata", "name")?.length).toBeLessThanOrEqual(49);
       const labels = Object.keys(at(document, "metadata", "labels") ?? {});
       expect(labels).toEqual(["agboss-role"]);
       for (const key of labels) expect(key).toMatch(/^[a-z][a-z0-9_-]{0,62}$/);
