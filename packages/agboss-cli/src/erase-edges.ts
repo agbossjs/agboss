@@ -38,6 +38,19 @@ export function erasureFailure(error: unknown, flags: string): unknown {
     );
   if (code === "erasure.trees-failed")
     return treesFailed(error as { executionIds?: unknown; jobId?: unknown; step?: unknown });
+  if (code === "erasure.abandon-not-kept") {
+    const jobId = String((error as { jobId?: unknown }).jobId);
+    return new CliError(
+      "conflict",
+      "erase.running",
+      `another instance runs this request (job ${jobId}), which is open without --abandon-undo: the option was not kept`,
+      {
+        hint: "run the same command again in a moment",
+        nextCommand: `agboss erase status ${jobId}`,
+        details: { jobId },
+      },
+    );
+  }
   if (code === "erasure.no-anonymisation-key")
     return new CliError(
       "language",

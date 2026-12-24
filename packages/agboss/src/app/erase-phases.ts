@@ -260,13 +260,13 @@ export async function draining(
     unfinishedUndo: drain.left,
   };
   const isFailed = stuck && drain.failed.size > 0;
-  // a request that fails here is over for this runner: asked again at once, it runs again
+  // a request that ends here is over for this runner: asked again at once, or with abandonUndo, it runs again
   await save(
     surface,
     job,
     stuck ? ErasureStatus.Blocked : ErasureStatus.Erasing,
     progress,
-    isFailed ? RELEASED : RUNNER_LEASE,
+    stuck ? RELEASED : RUNNER_LEASE,
   );
   if (isFailed)
     throw new ErasureTreesFailedError(drain.failed, {

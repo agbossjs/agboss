@@ -7,65 +7,11 @@ import { describe, expect, it, vi } from "vitest";
 import { eraseDataIn } from "../../src/app/erase-data.js";
 import { cancelErasureIn, erasureStatusIn } from "../../src/app/erase-jobs.js";
 import { progressOf } from "../../src/app/erase-report.js";
-import type { EraseSurface } from "../../src/app/erase-surface.js";
-import { EraseStatus, type EraseOptions } from "../../src/app/erase-types.js";
-import {
-  DurableExecutionStatus,
-  ExecutionCancelOutcome,
-  type ExecutionControl,
-} from "../../src/app/execution-control.js";
-import { minutes, seconds, type Milliseconds } from "../../src/units/index.js";
-import { BACKENDS, swept, type ActorBackend } from "./erase-actor.fixture.js";
-
-/** Live trees whose undo is over once the clock is at `end`, on one clock for the runner and the store's leases. */
-async function world(
-  make: () => ActorBackend,
-  parts: { readonly ids: readonly string[]; readonly end?: Milliseconds } & Partial<
-    Pick<ExecutionControl, "cancelExecution">
-  >,
-) {
-  const backend = make();
-  const { clock } = backend;
-  for (const id of parts.ids)
-    await backend.leases.claimExecutionId({
-      ...{ executionId: id, tenantId: "default", ownerId: "ann", threadId: `t-${id}` },
-    });
-  const end = clock.now().getTime() + (parts.end ?? Number.POSITIVE_INFINITY);
-  const control: ExecutionControl = {
-    cancelExecution:
-      parts.cancelExecution ?? (() => Promise.resolve(ExecutionCancelOutcome.Requested)),
-    executionStateOf: () =>
-      Promise.resolve({
-        status:
-          clock.now().getTime() < end
-            ? DurableExecutionStatus.Running
-            : DurableExecutionStatus.Cancelled,
-      }),
-    claimExecutionId: () => Promise.resolve(true),
-  };
-  const surfaceOf = (over: Partial<EraseSurface> = {}) =>
-    backend.surface({
-      control,
-      clock: {
-        now: () => clock.now(),
-        sleep: async (delay) => {
-          await clock.advance(delay);
-        },
-      },
-      stores: {},
-      ...over,
-    });
-  /** The request as an instance that runs no jobs opens it: only the sweep ever runs it. */
-  const opened = async (options: EraseOptions): Promise<string> =>
-    (await eraseDataIn(surfaceOf({ runsJobs: false }), { ownerId: "ann" }, options)).jobId;
-  /** One look of the sweep, and what the request's status says after it. */
-  const look = async (jobId: string) => {
-    await swept(surfaceOf());
-    const report = await erasureStatusIn(surfaceOf(), jobId);
-    return [report?.status, report?.unfinishedUndo];
-  };
-  return { backend, clock, surfaceOf, opened, look };
-}
+import { EraseStatus } from "../../src/app/erase-types.js";
+import { ExecutionCancelOutcome } from "../../src/app/execution-control.js";
+import { minutes, seconds } from "../../src/units/index.js";
+import { BACKENDS } from "./erase-actor.fixture.js";
+import { erasureWorld } from "./erase-drain.fixture.js";
 
 const BLOCKED = [EraseStatus.BlockedByUndo, ["live"]];
 const GIVEN_UP = [EraseStatus.Completed, ["live"]];
@@ -74,7 +20,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "the time of an undo (%s)",
   (_name, make) => {
     it("a sweep's first look gives no undo up, and one that is over by a later look is not lost", async () => {
-      const { clock, opened, look } = await world(make, { ids: ["live"], end: seconds(40) });
+      const { clock, opened, look } = await erasureWorld(make, { ids: ["live"], end: seconds(40) });
       const jobId = await opened({ abandonUndo: true, undoDrainTimeout: seconds(90) });
 
       expect(await look(jobId)).toEqual(BLOCKED);
@@ -86,7 +32,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       ["its own time", seconds(150)],
       ["the default time when it names none", undefined],
     ] as const)("a sweep gives an undo up after %s", async (_what, undoDrainTimeout) => {
-      const { clock, opened, look } = await world(make, { ids: ["live"] });
+      const { clock, opened, look } = await erasureWorld(make, { ids: ["live"] });
       const jobId = await opened({ abandonUndo: true, undoDrainTimeout });
       let at = 0;
 
@@ -99,7 +45,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("a sweep never gives an undo up without abandonUndo", async () => {
-      const { clock, opened, look } = await world(make, { ids: ["live"] });
+      const { clock, opened, look } = await erasureWorld(make, { ids: ["live"] });
       const jobId = await opened({ undoDrainTimeout: seconds(1) });
 
       for (let looks = 0; looks < 3; looks += 1) {
@@ -109,7 +55,9 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("the full time starts again when nobody looked for long, or a runner died in its drain", async () => {
-      const { backend, clock, surfaceOf, opened, look } = await world(make, { ids: ["live"] });
+      const { backend, clock, surfaceOf, opened, look } = await erasureWorld(make, {
+        ids: ["live"],
+      });
       const jobId = await opened({ abandonUndo: true, undoDrainTimeout: seconds(60) });
       expect(await look(jobId)).toEqual(BLOCKED);
       await clock.advance(minutes(11));
@@ -137,7 +85,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     it("a tree told to stop only by a later look gets its full time from there, once", async () => {
       let calls = 0;
       // lost at the first look and at the third: the first loss alone starts the time anew
-      const { clock, opened, look } = await world(make, {
+      const { clock, opened, look } = await erasureWorld(make, {
         ids: ["live"],
         cancelExecution: () => {
           calls += 1;
@@ -157,7 +105,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("a tree no look can tell to stop does not hold the request for ever", async () => {
-      const { clock, opened, look } = await world(make, {
+      const { clock, opened, look } = await erasureWorld(make, {
         ids: ["live"],
         cancelExecution: () => Promise.reject(new Error("bad row")),
       });
@@ -169,7 +117,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("an undo longer than the runner lease is waited for", async () => {
-      const { surfaceOf } = await world(make, { ids: ["live"], end: seconds(70) });
+      const { surfaceOf } = await erasureWorld(make, { ids: ["live"], end: seconds(70) });
 
       const report = await eraseDataIn(
         surfaceOf(),
@@ -181,7 +129,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("cancels that hang to their bound are named by the failure, not lost with the lease", async () => {
-      const { backend, surfaceOf } = await world(make, {
+      const { backend, surfaceOf } = await erasureWorld(make, {
         ids: ["a", "b", "c", "d", "e", "f"],
         cancelExecution: async () => {
           await backend.clock.advance(seconds(15));
@@ -196,7 +144,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("marks that hang to their bound do not lose the lease either", async () => {
-      const { backend, clock, surfaceOf } = await world(make, {
+      const { backend, clock, surfaceOf } = await erasureWorld(make, {
         ids: ["a", "b", "c", "d", "e", "f"],
         end: seconds(0),
       });
@@ -214,7 +162,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("a runner whose request was called off stops within its renewal, long before its timeout", async () => {
-      const { backend, clock, surfaceOf } = await world(make, { ids: ["live"] });
+      const { backend, clock, surfaceOf } = await erasureWorld(make, { ids: ["live"] });
       let slept = 0;
       const surface = surfaceOf({
         clock: {
@@ -235,7 +183,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("a renewal the store fails is asked for again, and does not end the drain", async () => {
-      const { backend, surfaceOf } = await world(make, { ids: ["live"], end: seconds(50) });
+      const { backend, surfaceOf } = await erasureWorld(make, { ids: ["live"], end: seconds(50) });
       const saving = vi
         .spyOn(backend.leases, "saveErasureState")
         .mockRejectedValueOnce(new Error("connection reset"));
@@ -251,7 +199,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("a tree that is marked at last is named no more, also when a store fails after it", async () => {
-      const { backend, surfaceOf } = await world(make, { ids: ["a"], end: seconds(0) });
+      const { backend, surfaceOf } = await erasureWorld(make, { ids: ["a"], end: seconds(0) });
       const marking = vi
         .spyOn(backend.leases, "markErased")
         .mockRejectedValue(new Error("bad row"));
