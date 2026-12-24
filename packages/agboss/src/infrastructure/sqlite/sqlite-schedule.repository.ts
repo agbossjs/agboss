@@ -4,17 +4,20 @@ import type { DataMap } from "../data-map.js";
 import { ErasureKind, type ErasureTarget, type StoreErasure } from "../execution-erasure.js";
 import { stepOf } from "../in-memory-step.js";
 import { SCHEDULE_DATA_MAP } from "../schedule-data-map.js";
-import { erasedRow, isClaimable, isWaiting } from "../schedule-row.js";
-import { giveUpStep, holdStep } from "../schedule-reservation-steps.js";
 import {
-  claimStep,
-  commitStep,
-  declareStep,
-  pauseStep,
-  reserveStep,
-  resumeStep,
+  claimSchedulesStep,
+  commitScheduleStep,
+  declareSchedulesStep,
+  erasedScheduleRow,
+  giveUpScheduleStep,
+  holdScheduleStep,
+  isScheduleClaimable,
+  isScheduleWaiting,
+  pauseScheduleStep,
+  reserveScheduleStep,
+  resumeScheduleStep,
   type ScheduleTables,
-} from "../schedule-steps.js";
+} from "../schedule-store-steps.js";
 import {
   ScheduleRepository,
   type ClaimedSchedule,
@@ -81,7 +84,7 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     { rolledBack = [] }: ScheduleDeclareOptions = {},
   ): Promise<ScheduleDeclareOutcome> {
     const declarer = { application, build, rolledBack, now: this.clock.now() };
-    return this.#step((tables) => declareStep(tables, declarer, definitions));
+    return this.#step((tables) => declareSchedulesStep(tables, declarer, definitions));
   }
 
   list(application: string): Promise<readonly ScheduleRecord[]> {
@@ -99,41 +102,41 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     return stepOf(() => {
       const rows = this.#tables().rowsOf(application);
       // most looks find nothing: they never take the file's write lock
-      if (!rows.some((row) => isClaimable(row, options, this.clock.now()))) return [];
+      if (!rows.some((row) => isScheduleClaimable(row, options, this.clock.now()))) return [];
       return this.connection.transaction(() =>
-        claimStep(this.#tables(), application, options, this.clock.now()),
+        claimSchedulesStep(this.#tables(), application, options, this.clock.now()),
       );
     });
   }
 
   reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome> {
-    return this.#step((tables) => reserveStep(tables, claim, fire));
+    return this.#step((tables) => reserveScheduleStep(tables, claim, fire));
   }
 
   commitEvaluation(
     claim: ScheduleClaim,
     evaluation: ScheduleEvaluation,
   ): Promise<CommitEvaluationOutcome> {
-    return this.#step((tables) => commitStep(tables, claim, evaluation));
+    return this.#step((tables) => commitScheduleStep(tables, claim, evaluation));
   }
 
   giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome> {
-    return this.#step((tables) => giveUpStep(tables, claim));
+    return this.#step((tables) => giveUpScheduleStep(tables, claim));
   }
 
   holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome> {
-    return this.#step((tables) => holdStep(tables, claim));
+    return this.#step((tables) => holdScheduleStep(tables, claim));
   }
 
   pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
-    return this.#step((tables) => pauseStep(tables, key, reason));
+    return this.#step((tables) => pauseScheduleStep(tables, key, reason));
   }
 
   resume(
     key: ScheduleKey,
     { catchesUp }: Pick<ScheduleResumption, "catchesUp">,
   ): Promise<ResumeScheduleOutcome> {
-    return this.#step((tables) => resumeStep(tables, key, catchesUp, this.clock.now()));
+    return this.#step((tables) => resumeScheduleStep(tables, key, catchesUp, this.clock.now()));
   }
 
   readmitTenant(tenantId: string): Promise<boolean> {
@@ -147,7 +150,7 @@ export class SqliteScheduleRepository extends ScheduleRepository {
 
   async countDue(application: string): Promise<number> {
     const rows = await this.list(application);
-    return rows.filter((record) => isWaiting(record, this.clock.now())).length;
+    return rows.filter((record) => isScheduleWaiting(record, this.clock.now())).length;
   }
 
   findReservedRoots(): Promise<readonly ReservedRoot[]> {
@@ -191,7 +194,7 @@ export class SqliteScheduleRepository extends ScheduleRepository {
           .prepare("SELECT * FROM agboss_schedules WHERE tenant_id = ? OR reserved_tenant_id = ?")
           .all(scope.tenantId, scope.tenantId);
         for (const row of rows) {
-          const next = erasedRow(scheduleRowOf(row), scope.tenantId, this.clock.now());
+          const next = erasedScheduleRow(scheduleRowOf(row), scope.tenantId, this.clock.now());
           if (next !== undefined) savedSchedule(database, next);
         }
         return done;

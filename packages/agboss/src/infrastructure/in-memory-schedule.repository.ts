@@ -7,17 +7,19 @@ import { inScopeOf } from "./in-memory-erase.js";
 import { stepOf } from "./in-memory-step.js";
 import { inMemoryProbing, scheduleFireRows } from "./in-memory-tree-probe.js";
 import { SCHEDULE_DATA_MAP } from "./schedule-data-map.js";
-import { erasedRow, isWaiting } from "./schedule-row.js";
-import { giveUpStep, holdStep } from "./schedule-reservation-steps.js";
 import {
-  claimStep,
-  commitStep,
-  declareStep,
-  pauseStep,
-  reserveStep,
-  resumeStep,
+  claimSchedulesStep,
+  commitScheduleStep,
+  declareSchedulesStep,
+  erasedScheduleRow,
+  giveUpScheduleStep,
+  holdScheduleStep,
+  isScheduleWaiting,
+  pauseScheduleStep,
+  reserveScheduleStep,
+  resumeScheduleStep,
   type ScheduleTables,
-} from "./schedule-steps.js";
+} from "./schedule-store-steps.js";
 import {
   ScheduleRepository,
   type ClaimedSchedule,
@@ -102,7 +104,7 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     { rolledBack = [] }: ScheduleDeclareOptions = {},
   ): Promise<ScheduleDeclareOutcome> {
     const declarer = { application, build, rolledBack, now: this.clock.now() };
-    return stepOf(() => declareStep(this.#tables, declarer, definitions));
+    return stepOf(() => declareSchedulesStep(this.#tables, declarer, definitions));
   }
 
   list(application: string): Promise<readonly ScheduleRecord[]> {
@@ -113,37 +115,37 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     application: string,
     options: ScheduleClaimOptions,
   ): Promise<readonly ClaimedSchedule[]> {
-    return stepOf(() => claimStep(this.#tables, application, options, this.clock.now()));
+    return stepOf(() => claimSchedulesStep(this.#tables, application, options, this.clock.now()));
   }
 
   reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome> {
-    return stepOf(() => reserveStep(this.#tables, claim, fire));
+    return stepOf(() => reserveScheduleStep(this.#tables, claim, fire));
   }
 
   commitEvaluation(
     claim: ScheduleClaim,
     evaluation: ScheduleEvaluation,
   ): Promise<CommitEvaluationOutcome> {
-    return stepOf(() => commitStep(this.#tables, claim, evaluation));
+    return stepOf(() => commitScheduleStep(this.#tables, claim, evaluation));
   }
 
   giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome> {
-    return stepOf(() => giveUpStep(this.#tables, claim));
+    return stepOf(() => giveUpScheduleStep(this.#tables, claim));
   }
 
   holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome> {
-    return stepOf(() => holdStep(this.#tables, claim));
+    return stepOf(() => holdScheduleStep(this.#tables, claim));
   }
 
   pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome> {
-    return stepOf(() => pauseStep(this.#tables, key, reason));
+    return stepOf(() => pauseScheduleStep(this.#tables, key, reason));
   }
 
   resume(
     key: ScheduleKey,
     { catchesUp }: Pick<ScheduleResumption, "catchesUp">,
   ): Promise<ResumeScheduleOutcome> {
-    return stepOf(() => resumeStep(this.#tables, key, catchesUp, this.clock.now()));
+    return stepOf(() => resumeScheduleStep(this.#tables, key, catchesUp, this.clock.now()));
   }
 
   readmitTenant(tenantId: string): Promise<boolean> {
@@ -153,7 +155,8 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
   countDue(application: string): Promise<number> {
     return stepOf(() => {
       const now = this.clock.now();
-      return this.#tables.rowsOf(application).filter(({ record }) => isWaiting(record, now)).length;
+      return this.#tables.rowsOf(application).filter(({ record }) => isScheduleWaiting(record, now))
+        .length;
     });
   }
 
@@ -197,7 +200,7 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
         this.database.scheduleErasedTenants.set(scope.tenantId, this.clock.now());
       const rows = [...this.database.schedules.values()];
       for (const row of rows) {
-        const next = erasedRow(row, scope.tenantId, this.clock.now());
+        const next = erasedScheduleRow(row, scope.tenantId, this.clock.now());
         if (next !== undefined) this.#tables.save(next);
       }
       const own = rows.filter(({ record }) => record.tenantId === scope.tenantId);
