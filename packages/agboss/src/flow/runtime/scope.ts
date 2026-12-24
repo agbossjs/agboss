@@ -207,7 +207,7 @@ export function readInput(
  * Read from the edges of the graph; none when no edge writes it (a start's own fields).
  */
 export function expectedProducersOf(
-  graph: RuntimeGraph,
+  graph: Pick<RuntimeGraph, "nodes">,
   slot: ResolvedField["slot"],
 ): readonly string[] {
   const producers = new Set<string>();
@@ -233,7 +233,7 @@ export function expectedProducersOf(
  * producers the analysis expected, never a value; it is the reason to hold the execution.
  */
 export function assertInputPresent(
-  graph: RuntimeGraph,
+  graph: Pick<RuntimeGraph, "nodes">,
   node: Pick<RuntimeNode, "fields"> & { readonly id?: string },
   view: ScopeView,
 ): void {

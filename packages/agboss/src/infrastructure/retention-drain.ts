@@ -47,12 +47,14 @@ export async function drained(
   budget: Budget,
 ): Promise<{ readonly removed: number | undefined; readonly isCutShort: boolean }> {
   let total: number | undefined;
+  // a removal that walks candidates it may keep asks between them, so one ask never outlives the look's budget (#1689)
+  const isOver = () => budget.now() >= budget.endsAt;
   for (;;) {
-    const removed = await remove(cutoff);
+    const removed = await (batch === undefined ? remove(cutoff) : remove(cutoff, isOver));
     if (typeof removed === "number") total = (total ?? 0) + removed;
     if (batch === undefined || typeof removed !== "number" || removed < batch)
       return { removed: total, isCutShort: false };
-    if (budget.now() >= budget.endsAt) return { removed: total, isCutShort: true };
+    if (isOver()) return { removed: total, isCutShort: true };
     await yieldToLoop();
   }
 }

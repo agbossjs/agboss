@@ -807,7 +807,7 @@ describe("#998 PR 2 AC2: structured paused output and agboss run --pause resume"
         "--decision",
         '{"approved":true,"limitUsd":5000}',
         "--answered-by",
-        '{"id":"manager-17","orgId":"holding-hq"}',
+        '{"id":"ops-queue","orgId":"holding-hq"}',
         "--json",
       ],
       cwd,

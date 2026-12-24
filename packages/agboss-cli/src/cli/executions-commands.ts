@@ -2,7 +2,7 @@
 import { ExecutionHistoryStatus } from "@agboss/core";
 import type { CommandSpec, LeafCommandSpec } from "./command-spec.js";
 import { flag, text } from "./options.js";
-import { ALL_TENANTS, OPERATOR_BASE, TENANT } from "./operator-options.js";
+import { ALL_TENANTS, OPERATOR_BASE, OPERATOR_REMOTE, TENANT } from "./operator-options.js";
 import { EXECUTIONS_WRITE_COMMANDS, READ_EXITS } from "./executions-write-commands.js";
 
 const STATUSES: readonly string[] = Object.values(ExecutionHistoryStatus);
@@ -59,7 +59,7 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
           "full",
           "the whole records (steps, input, output) instead of compact headers: it can fill a context window",
         ),
-        ...OPERATOR_BASE,
+        ...OPERATOR_REMOTE,
       ],
       description:
         "Each compact item carries the execution and thread ids, the workflow and its version, the start and finish, the status, when it started and ended, what it spent (usd, tokens, active milliseconds), how many feedback entries and which anomaly codes it has; never a step or a message. --full gives the ExecutionHistoryRecord of each. With --json the result carries items and nextCursor: pass it back as --cursor.",
@@ -87,7 +87,7 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
           writes: true,
         }),
         TENANT,
-        ...OPERATOR_BASE,
+        ...OPERATOR_REMOTE,
       ],
       description:
         "The root execution's ExecutionHistoryRecord. A trace can be large: --output <file> writes it to disk and the command prints { output, bytes }, as agboss describe --output does. An execution nobody kept under this id is records.not-found (exit 3).",
@@ -103,7 +103,7 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
       usage:
         "agboss executions audit <executionId> [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<executionId>",
-      options: [TENANT, ...OPERATOR_BASE],
+      options: [TENANT, ...OPERATOR_REMOTE],
       description:
         "The rows of the execution's tree in the audit log (#501), masked like observer events and kept as long as retention.auditLog says. Another tenant's tree has none. It holds no actor id and no free text.",
       examples: [{ command: "agboss executions audit 7f3a9c --json" }],
@@ -115,7 +115,7 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
       usage:
         "agboss executions outbound <executionId> [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<executionId>",
-      options: [TENANT, ...OPERATOR_BASE],
+      options: [TENANT, ...OPERATOR_REMOTE],
       description:
         "The intents of the outbound call ledger of the tree (#505), requests masked: what a payment or a mail attempted, and whether it is done, pending or ambiguous.",
       examples: [{ command: "agboss executions outbound 7f3a9c --json" }],
@@ -156,7 +156,7 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
         TENANT,
         text("limit", "N", "the most calls one page holds (1 to 1000)", { default: "100" }),
         text("after", "<cursor>", "where to continue: the next of the page before"),
-        ...OPERATOR_BASE,
+        ...OPERATOR_REMOTE,
       ],
       description:
         "A page of the calls whose outcome is not known (#505, #825), in the order recorded. With --json the result carries calls and next: pass it back as --after.",

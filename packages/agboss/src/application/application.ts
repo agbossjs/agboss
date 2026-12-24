@@ -13,6 +13,7 @@ import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { ApplicationDeploymentOptions } from "./deployment.js";
 import type { HoldPolicy } from "./hold-policy.js";
+import type { ApplicationQueueFairnessOptions } from "./queue-fairness.js";
 import type { RetentionOptions } from "./retention.js";
 import type { Placements } from "../flow/analyse/child-placements.js";
 import { withStorageProviders, type ApplicationStorage } from "../storage/storage-assembly.js";
@@ -170,6 +171,11 @@ export interface ApplicationOptions {
    * interval and time to live, and the rules for an application that scales to zero. See `ApplicationDeploymentOptions`.
    */
   readonly deployment?: ApplicationDeploymentOptions;
+  /**
+   * How the workers of the cluster share the durable queues — queued roots and `AnyWorker` children — between tenants, and how
+   * many of them one tenant may have running at once (#1616). See `ApplicationQueueFairnessOptions`.
+   */
+  readonly queueFairness?: ApplicationQueueFairnessOptions;
   /**
    * How long each kind of row the application keeps stays (#834): pause records, execution
    * records, the audit log, cost ledger entries, idempotent effects, outbound calls, mesh answers and

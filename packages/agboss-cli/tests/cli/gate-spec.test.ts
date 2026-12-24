@@ -124,6 +124,10 @@ describe("the command spec of agboss gate (#1464)", () => {
                 "description": "the chat that channel writes to",
                 "name": "AGBOSS_NOTIFY_TELEGRAM_CHAT",
               },
+              {
+                "description": "the GitHub Actions job summary file: the gate appends its Markdown verdict to it unless --no-summary or --summary <file> (read from the process's own environment, never the project's .env)",
+                "name": "GITHUB_STEP_SUMMARY",
+              },
             ],
             "examples": [
               {
@@ -213,6 +217,17 @@ describe("the command spec of agboss gate (#1464)", () => {
                 "value": "<list>",
               },
               {
+                "help": "write the gate's Markdown verdict summary (stages, attribution counts, failing cases and next commands; no case or model text) to <file> (relative to where agboss was run, appended); when omitted and GITHUB_STEP_SUMMARY is set in the process's environment, appends to it automatically",
+                "name": "summary",
+                "type": "string",
+                "value": "<file>",
+              },
+              {
+                "help": "do not append the verdict summary to GITHUB_STEP_SUMMARY automatically",
+                "name": "no-summary",
+                "type": "boolean",
+              },
+              {
                 "help": "model-switch only: the profile in production today (src/config/<name>.config.ts|yaml, a,b layered): the base the candidate is compared with",
                 "name": "base-profile",
                 "type": "string",
@@ -240,7 +255,7 @@ describe("the command spec of agboss gate (#1464)", () => {
               "agboss eval shadow-replay",
             ],
             "summary": "the single CI entry point: every stage the trigger declares in gates.yaml, fail-fast, each stage keeping its layer's exit code (3 language · 6 compatibility · 7 gate) — build and attest included: the manifest of the attested profiles, signed with CI's own key",
-            "usage": "agboss gate run <trigger> [--base-profile <A> --candidate-profile <B> [--shadow-report <file.json>]] [--pr <dir>] [--base <ref>] [--project <dir>] [--attest-key <file>] [--profile <list>] [--application <path>] [--json]",
+            "usage": "agboss gate run <trigger> [--base-profile <A> --candidate-profile <B> [--shadow-report <file.json>]] [--pr <dir>] [--base <ref>] [--project <dir>] [--attest-key <file>] [--summary <file> | --no-summary] [--profile <list>] [--application <path>] [--json]",
           },
         },
         "summary": "the project gate by trigger: static checks of the repository and the process (check), or every stage in CI (run)",

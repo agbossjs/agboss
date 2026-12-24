@@ -35,17 +35,17 @@ export interface ExecutionTreeParts extends CancelParts, Pick<QueuedInterruptPar
   readonly live: LiveRuns;
 }
 
-const stateOf = (parts: CancelParts, tree: ExecutionTreeOfThread): TreeState => ({
+const stateOf = (parts: CancelParts, tree: ExecutionTreeOfThread, threadId: string): TreeState => ({
   runId: tree.rootExecutionId,
-  threadId: tree.threadId,
+  threadId,
   tenantId: tree.tenantId,
   startedVersion: parts.deps.config.version,
 });
 
-/** A tree's key, checked as a key's text (tenant, root execution and thread), never echoed. */
+/** A tree's key, checked as a key's text (tenant, root execution and the thread it names), never echoed. */
 async function checkedTree<T>(tree: ExecutionTreeOfThread, read: () => Promise<T>): Promise<T> {
   return treeRead(tree, () => {
-    const rule = keyTextRuleOf(tree.threadId);
+    const rule = tree.threadId === undefined ? undefined : keyTextRuleOf(tree.threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
     return read();
   });
@@ -132,21 +132,26 @@ async function restStateOf(
 /**
  * Where a tree is from its durable records: its record on its thread (a failure, a stop, a cancel, a run,
  * an answer — the checkpoints of an ended tree are gone, #1321d), else its paused run or a checkpoint
- * still at a finish, else whether any checkpoint shows it began.
+ * still at a finish, else whether any checkpoint shows it began. One with no thread has no record and rests nowhere: only a
+ * checkpoint could show that it began.
  */
 export async function executionStateOf(
   parts: CancelParts,
   tree: ExecutionTreeOfThread,
 ): Promise<DurableExecutionState> {
   return checkedTree(tree, async () => {
-    const state = stateOf(parts, tree);
+    const { threadId } = tree;
+    if (threadId === undefined) return begunStateOf(await hasCheckpoint(parts, tree));
+    const state = stateOf(parts, tree, threadId);
     const record = await rootRecordOf(parts.deps, state);
     const known = recordStateOf(parts, record) ?? (await restStateOf(parts, state));
-    if (known !== undefined) return known;
-    const isBegun = record !== undefined || (await hasCheckpoint(parts, tree));
-    return { status: isBegun ? DurableExecutionStatus.Running : DurableExecutionStatus.NotStarted };
+    return known ?? begunStateOf(record !== undefined || (await hasCheckpoint(parts, tree)));
   });
 }
+
+const begunStateOf = (isBegun: boolean): DurableExecutionState => ({
+  status: isBegun ? DurableExecutionStatus.Running : DurableExecutionStatus.NotStarted,
+});
 
 /**
  * Cancels one tree (#807): its cancel request (#360) saved in that tree first — so a tree that has
@@ -160,35 +165,50 @@ export async function cancelExecution(
 ): Promise<ExecutionCancelOutcome> {
   return checkedTree(request, async () => {
     checkedCallerId("ExecutionCancelRequest", "ownerId", request.ownerId); // #589
-    const { trees, clock, live } = parts;
-    const tree = { tenantId: request.tenantId, rootExecutionId: request.rootExecutionId };
+    const { clock, live } = parts;
+    const { tenantId, rootExecutionId, threadId } = request;
+    const tree = { tenantId, rootExecutionId };
     const requestedAt = clock.now().toISOString();
     await writeCancelRequest(parts, tree, {
       requestedAt,
       ownerId: request.ownerId ?? null,
-      threadId: request.threadId,
+      ...(threadId === undefined ? {} : { threadId }),
     });
-    if (live.abortExecution(tree, request.threadId)) return ExecutionCancelOutcome.Aborted;
+    // a tree with no thread has nothing running here: a run is tracked under its thread
+    if (threadId !== undefined && live.abortExecution(tree, threadId))
+      return ExecutionCancelOutcome.Aborted;
     // a root still in the durable queue (#1614) has run nothing: its row is withdrawn and its record ends cancelled here
     if (await withdrawnRoot(parts, tree, { ownerId: request.ownerId }))
       return ExecutionCancelOutcome.Ended;
-    const durable = await executionStateOf(parts, request);
-    switch (durable.status) {
-      case DurableExecutionStatus.Paused: {
-        const thread = { tenantId: request.tenantId, threadId: request.threadId };
-        // moved on meanwhile (a resume took it): its holder reads the request
-        return (await cancelledPaused(parts, thread, request.rootExecutionId))
-          ? ExecutionCancelOutcome.Ended
-          : ExecutionCancelOutcome.Requested;
-      }
-      case DurableExecutionStatus.Running:
-        return ExecutionCancelOutcome.Requested;
-      case DurableExecutionStatus.NotStarted:
-        return ExecutionCancelOutcome.AwaitingStart;
-      default:
-        // it ended between the request and now: the request goes with the tree's keys
-        await trees.deleteAllInTree(tree);
-        return ExecutionCancelOutcome.AlreadyOver;
-    }
+    if (threadId === undefined)
+      return (await hasCheckpoint(parts, tree))
+        ? ExecutionCancelOutcome.Requested
+        : ExecutionCancelOutcome.AwaitingStart;
+    return cancelledAtRest(parts, { ...request, threadId });
   });
+}
+
+/** The cancel of a tree that does not run here: a paused run ended now, a run elsewhere left to its holder, an ended one left as it is. */
+async function cancelledAtRest(
+  parts: ExecutionTreeParts,
+  tree: ExecutionTreeOfThread & { readonly threadId: string },
+): Promise<ExecutionCancelOutcome> {
+  const { tenantId, rootExecutionId, threadId } = tree;
+  const durable = await executionStateOf(parts, tree);
+  switch (durable.status) {
+    case DurableExecutionStatus.Paused: {
+      // moved on meanwhile (a resume took it): its holder reads the request
+      return (await cancelledPaused(parts, { tenantId, threadId }, rootExecutionId))
+        ? ExecutionCancelOutcome.Ended
+        : ExecutionCancelOutcome.Requested;
+    }
+    case DurableExecutionStatus.Running:
+      return ExecutionCancelOutcome.Requested;
+    case DurableExecutionStatus.NotStarted:
+      return ExecutionCancelOutcome.AwaitingStart;
+    default:
+      // it ended between the request and now: the request goes with the tree's keys
+      await parts.trees.deleteAllInTree({ tenantId, rootExecutionId });
+      return ExecutionCancelOutcome.AlreadyOver;
+  }
 }

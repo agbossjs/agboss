@@ -11,6 +11,7 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { actorOf } from "./cli/operator-options.js";
 import { changeLines, groupHeld, groupLines, heldLine } from "./holds-groups.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss holds list | lift | cancel` (#1458): the application started as `agboss run` starts it, its
@@ -118,6 +119,7 @@ function tenantSelectionOf(context: CommandContext): string {
 }
 
 export const handle: CommandHandler = async (context) => {
+  refuseRemote(context);
   const [subcommand] = context.positionals;
   if (subcommand !== "list" && subcommand !== "lift" && subcommand !== "cancel")
     throw usageError(

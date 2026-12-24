@@ -108,6 +108,8 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
       "compactPayloadsBefore",
       "deleteByMadeAtBefore",
       "deleteByResolvedAtBefore",
+      // #1689: the GC of ended trees' fence rows, a sweep like the others
+      "deleteCollectableFencesBefore",
       "deleteEndedTreeMetadataBefore",
       "deleteExpired",
       "deleteExpiredBefore",

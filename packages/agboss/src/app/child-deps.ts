@@ -7,6 +7,7 @@ import type { GraphDeps } from "../graph/deps.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import type { AnyTool } from "../tools/index.js";
 import { missingInputsValueOf } from "../flow/runtime/missing-input-answer.js";
+import type { ResolvedField } from "../flow/analyse/fields.js";
 import type { DtoClass } from "../dto/types.js";
 
 /**
@@ -103,30 +104,27 @@ export function treeQuestionAnswersOf(
   return (workflow, node) => find(deps, { workflow, node }, new Set());
 }
 
+/** Finds something of an ask for missing inputs by the workflow and node it waits in and the fields it names. */
+type AskLookup<T> = (workflow: string, node: string, fields: readonly string[]) => T | undefined;
+
 /**
- * The validator of a missing input's answer (#1571) in the workflow's tree, by the workflow and node it waits in and
- * the fields the ask names: the answer `{ [field]: value }` is validated as the fields' live shapes in the running
- * build, never one stored with the pause; `undefined` when the node or one of its fields is not in this build.
+ * The fields an ask for missing inputs waits for (#1571), as the workflow's tree has them in the running build: never a
+ * shape stored with the pause; `undefined` when the node or one of the fields is not in this build.
  */
-export function treeMissingInputAnswersOf(
+export function treeMissingInputFieldsOf(
   deps: GraphDeps<string>,
-): (
-  workflow: string,
-  node: string,
-  fields: readonly string[],
-) => ((decision: unknown) => unknown) | undefined {
+): AskLookup<readonly ResolvedField[]> {
   const find = (
     of: GraphDeps<string>,
     at: { readonly workflow: string; readonly node: string; readonly fields: readonly string[] },
     seen: Set<Class>,
-  ): ((decision: unknown) => unknown) | undefined => {
+  ): readonly ResolvedField[] | undefined => {
     if (seen.has(of.graph.type)) return undefined;
     seen.add(of.graph.type);
     const own = of.config.name === at.workflow ? of.graph.nodes.get(at.node) : undefined;
     const found = at.fields.flatMap((name) => own?.fields.find((one) => one.name === name) ?? []);
-    // every field the ask names is the node's: its answer is validated as their live shapes
-    if (found.length > 0 && found.length === at.fields.length)
-      return (decision) => missingInputsValueOf(found, decision);
+    // every field the ask names is the node's
+    if (found.length > 0 && found.length === at.fields.length) return found;
     for (const node of of.graph.nodes.values()) {
       const child =
         node.kind === ComponentKind.Workflow ? of.childDepsOf?.(node.component) : undefined;
@@ -136,4 +134,15 @@ export function treeMissingInputAnswersOf(
     return undefined;
   };
   return (workflow, node, fields) => find(deps, { workflow, node, fields }, new Set());
+}
+
+/** The validator of a missing input's answer (#1571): `{ [field]: value }`, each value as the field's live shape says. */
+export function treeMissingInputAnswersOf(
+  deps: GraphDeps<string>,
+): AskLookup<(decision: unknown) => unknown> {
+  const fieldsAt = treeMissingInputFieldsOf(deps);
+  return (workflow, node, fields) => {
+    const found = fieldsAt(workflow, node, fields);
+    return found === undefined ? undefined : (decision) => missingInputsValueOf(found, decision);
+  };
 }

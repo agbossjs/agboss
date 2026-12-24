@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { PauseNoticeKind, type PauseRecipients, type PauseTimeoutChange } from "./pause-notices.js";
 import { noticesOf } from "./pause-notice-plans.js";
 import type { PauseTrailEntry } from "../channels/pause-contexts.js";
@@ -81,7 +82,7 @@ function timeoutChangedEntryOf(
     ...(change.actor === undefined ? {} : { actor: change.actor }),
     target: pause.target,
     ...(pause.channel === undefined ? {} : { channel: pause.channel }),
-    ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+    ...assignmentOf(pause),
     ...(change.expiresAt === undefined ? {} : { expiresAt: change.expiresAt }),
     ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
     ...(change.reason === undefined ? {} : { reason: change.reason }),

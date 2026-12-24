@@ -1,6 +1,7 @@
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { invalidDto } from "../dto/errors.js";
 import { checkedCallers } from "../flow/context/context-values.js";
+import type { ThreadAccess } from "../run/thread.js";
 
 /**
  * Who an interrupt (`app.cancel`, `app.stop`, `app.pause`, `app.unpause`) is for and who asked (#1624): the
@@ -55,3 +56,9 @@ export function operatorCallerOf(
     });
   return { ownerId, audit: actor?.id ?? ownerId, anyOwner: anyOwner === true };
 }
+
+/** What the caller of an interrupt may touch of `thread`: its own, or — an operator with `anyOwner` — whoever's it is. */
+export const accessOf = (
+  thread: Pick<ThreadAccess, "tenantId" | "threadId">,
+  { ownerId, anyOwner }: OperatorCaller,
+): ThreadAccess => ({ ...thread, ownerId, ...(anyOwner ? { anyOwner: true as const } : {}) });

@@ -56,7 +56,12 @@ async function effectiveOptionsOf(
     folded.replacements.storage === undefined && assembly.hasVirtualWorker !== true
       ? await withIsolatedStorage(declaration.written, placements, assembly.amend === undefined)
       : declaration.written;
-  const replaced = { ...written, ...folded.replacements, ...own };
+  // `queueFairness` is folded field by field over the declared one (#1616): a profile sets one field, the rest stays
+  const fairness =
+    folded.queueFairness === undefined
+      ? {}
+      : { queueFairness: { ...written.queueFairness, ...folded.queueFairness } };
+  const replaced = { ...written, ...folded.replacements, ...own, ...fairness };
   // the database storage and the mesh the profiles' shelves change: a derived class, the declared one untouched
   const changed = componentOptionsOf(replaced, folded);
   if (
@@ -64,6 +69,7 @@ async function effectiveOptionsOf(
     written === declaration.written &&
     Object.keys(folded.replacements).length === 0 &&
     Object.keys(own).length === 0 &&
+    Object.keys(fairness).length === 0 &&
     Object.keys(changed).length === 0
   )
     return declaration.options;

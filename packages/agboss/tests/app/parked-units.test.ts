@@ -17,6 +17,7 @@ import {
 import { parkedAtRest, parkedOutputOf, parkedRecord } from "../../src/app/parked-output.js";
 import { pausedErrorOf, pausedTreeOf } from "../../src/app/paused-tree.js";
 import { endedAtTakeOf } from "../../src/app/take-end.js";
+import type * as CurrentOutput from "../../src/app/current-output.js";
 import type { ExecutionLeases, HeldExecutionLease } from "../../src/app/execution-leases.js";
 import type { TreeMoveParts } from "../../src/app/tree-move-types.js";
 import type { PausedExecutionOutput } from "../../src/app/types.js";
@@ -34,7 +35,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../src/app/cancelled-output.js", () => ({
   checkpointOf: (...args: unknown[]) => mocks.checkpointOf(...args) as unknown,
 }));
-vi.mock("../../src/app/current-output.js", () => ({
+vi.mock("../../src/app/current-output.js", async (actual) => ({
+  ...(await actual<typeof CurrentOutput>()),
   currentOutputOf: (...args: unknown[]) => mocks.currentOutputOf(...args) as unknown,
 }));
 vi.mock("../../src/app/cancel-requests.js", () => ({

@@ -37,6 +37,8 @@ export enum PiiKeyPurpose {
   FieldSummary = "agboss-field-summary-v1",
   /** What seals a queued root's payload — its input and contexts — in the root queue until a worker claims it (#1614): AES-256-GCM. */
   RootQueueSeal = "agboss/pii/root-queue-seal/v1",
+  /** What a kept search's filter and custom scope id are digested under (#1477), bound to the tenant and the `@Rag`: compared, never read. */
+  RagSearch = "agboss/rag/search-identity/v1",
 }
 
 /** The HKDF salt: fixed, the hierarchy's own name (RFC 5869 §3.1 — a salt is optional; a fixed one separates it from other uses of the root). */

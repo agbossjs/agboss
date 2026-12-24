@@ -30,6 +30,8 @@ describe("#267 AC7: app.resume validates the decision before it records it", () 
     ["overrideInput with approved: false", { approved: false, overrideInput: { orderId: "8" } }],
     ["overrideInput the tool does not take", { approved: true, overrideInput: { orderId: 8 } }],
     ["no approved at all", { approve: true }],
+    ["a misspelt reason", { approved: true, reson: "only this once" }],
+    ["a misspelt overrideInput", { approved: true, overideInput: { orderId: "8" } }],
   ] as const)(
     "%s is refused: the pause stays pending",
     async ([, decision], { app, mockModel }) => {

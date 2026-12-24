@@ -36,6 +36,7 @@ vi.mock("../../../src/flow/runtime/workflow-keys.js", () => ({
     configHash: `${deps.name}-hash`,
     components: new Map([[deps.name, { name: deps.name }]]),
   }),
+  recordOfNode: (_records: unknown, name: string) => ({ name }),
 }));
 
 /**
@@ -321,7 +322,7 @@ describe("#1281b: where a held entry undoes", () => {
     expect(site.graph).toBe(trip.graph);
     expect(site.container).toBe(trip.container);
     expect(site.components).toEqual(new Map([["trip", { name: "trip" }]]));
-    expect(site.execution).toEqual({
+    expect(site.execution).toMatchObject({
       executionId: "grandchild",
       workflow: {
         type: trip,
@@ -335,6 +336,40 @@ describe("#1281b: where a held entry undoes", () => {
     expect(Object.isFrozen(site.execution)).toBe(true);
     expect(Object.isFrozen(site.execution.workflow)).toBe(true);
     expect(site.reason).toBe("quorum-excluded");
+  });
+
+  it("#1860: under the steps that launched its children, down from the holder", () => {
+    const launchedBy = [
+      { executionId: "root", nodeId: "middle", visitNumber: 2 },
+      { executionId: "child", nodeId: "trip", visitNumber: 1, itemIndex: 3 },
+    ];
+    const held = entry({ executionId: "grandchild", childPath: ["middle", "trip"], launchedBy });
+
+    const { execution } = heldUndoSiteOf(holder, root, held);
+
+    expect(execution).toMatchObject({ executionId: "grandchild", itemIndex: 3 });
+    expect(execution.parent).toMatchObject({
+      execution: { executionId: "child", workflow: { name: "middle" }, itemIndex: undefined },
+      step: { component: { type: Trip }, idempotencyKey: "child:trip:1:3", itemIndex: 3 },
+    });
+    expect(execution.parent?.execution.parent).toMatchObject({
+      execution: { executionId: "root" },
+      step: { nodeId: "middle", component: { type: Middle }, visitNumber: 2 },
+    });
+    expect(execution.parent?.execution.parent?.execution).toBe(holder.execution);
+  });
+
+  it("#1860: an entry that keeps no launching steps, or not all: right under the holder", () => {
+    const old = entry({ executionId: "grandchild", childPath: ["middle", "trip"] });
+    const partly = [{ executionId: "root", nodeId: "middle", visitNumber: 2 }];
+
+    for (const held of [old, { ...old, launchedBy: partly }]) {
+      const { execution } = heldUndoSiteOf(holder, root, held);
+
+      expect(execution).toMatchObject({ executionId: "grandchild", workflow: { name: "trip" } });
+      expect(execution.parent?.execution).toBe(holder.execution);
+      expect(execution.parent?.step).toMatchObject({ nodeId: "middle", visitNumber: 1 });
+    }
   });
 
   it("a recursion level: the holder's workflow, the level's own execution", () => {

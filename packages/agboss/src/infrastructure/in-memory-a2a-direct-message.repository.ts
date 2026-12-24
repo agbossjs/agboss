@@ -1,4 +1,4 @@
-import { erasing, erasedA2aDirectMessages } from "./in-memory-erase.js";
+import { erasing, erasedA2aDirectMessages, directMessageProbe } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { A2A_DIRECT_MESSAGE_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
@@ -147,9 +147,8 @@ export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageReposito
   }
 
   findByKey(key: A2ADirectMessageKey): Promise<A2ADirectMessageRecord | undefined> {
-    return Promise.resolve(
-      structuredClone(this.database.a2aDirectMessages.get(a2aMessageRowOf(key))),
-    );
+    const found = this.database.a2aDirectMessages.get(a2aMessageRowOf(key));
+    return Promise.resolve(structuredClone(found));
   }
 
   completeIfInFlight(
@@ -254,4 +253,7 @@ export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageReposito
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedA2aDirectMessages);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = directMessageProbe(() => this.database);
 }
