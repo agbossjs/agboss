@@ -33,27 +33,28 @@ import {
 channelTransportContract({
   name: "reference, answers itself",
   replayWindow: REPLAY_WINDOW,
-  harness: ({ app, clock, channel }) => referenceHarness(app, clock, {}, channel),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, {}, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, polls through its channel",
   replayWindow: REPLAY_WINDOW,
-  harness: ({ app, clock, channel }) =>
-    referenceHarness(app, clock, { pollsThroughChannel: true }, channel),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { pollsThroughChannel: true }, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, no timestamp (deduplicated by delivery id)",
-  harness: ({ app, clock, channel }) =>
-    referenceHarness(app, clock, { skipsWindow: true }, channel),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { skipsWindow: true }, channel, isTenantNamed),
 });
 
 channelTransportContract({
   name: "reference, a shared-secret header instead of a signature",
   secretHeader: SECRET_HEADER,
-  harness: ({ app, clock, channel }) =>
-    referenceHarness(app, clock, { usesSecretHeader: true }, channel),
+  harness: ({ app, clock, channel, isTenantNamed }) =>
+    referenceHarness(app, clock, { usesSecretHeader: true }, channel, isTenantNamed),
 });
 
 /** Runs the case named `name` on a reference transport with `flaws`: whether it passed. */
@@ -75,7 +76,7 @@ async function passes(
     ...(hasWindow ? { replayWindow: REPLAY_WINDOW } : {}),
     ...(secretHeader === undefined ? {} : { secretHeader }),
     harness: (context: ChannelTransportContext) =>
-      referenceHarness(context.app, context.clock, flaws, context.channel),
+      referenceHarness(context.app, context.clock, flaws, context.channel, context.isTenantNamed),
   };
   return found.run({ harness, app, clock, target }).then(
     () => true,
@@ -140,6 +141,8 @@ describe("the channel transport contract bites", () => {
     ["a refused person is told why", { tellsNothing: true }],
     ["a refused person is told why", { tellsOneText: true }],
     ["a listener does not start", { skipsStartCheck: true }],
+    ["a listener that names no tenant", { skipsStartCheck: true }],
+    ["a listener that names no tenant", { claimsTenant: true }],
     ["NAT-free: an answer read", { forgetsActor: true }],
     ["a send that replaces", { keepsReplaced: true }],
     ["onPauseClosed delivered twice", { skipsNoticeDedupe: true }],

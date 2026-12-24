@@ -31,6 +31,7 @@ export interface ChannelTransportContext {
     readonly app: ChannelTransportApp;
     readonly channel: string;
     readonly clock: VirtualClock;
+    readonly isTenantNamed: boolean;
 }
 
 // @public

@@ -79,6 +79,8 @@ export interface Flaws {
   readonly refusesUnknownPause?: boolean;
   /** The listener starts wherever it is built. */
   readonly skipsStartCheck?: boolean;
+  /** The start check is told that a tenant is named, whatever the listener was given. */
+  readonly claimsTenant?: boolean;
   readonly keepsReplaced?: boolean;
   /** A notice finds its card by a map this pod filled when it sent, not by the event's `externalRef` (a second pod finds nothing). */
   readonly ignoresExternalRef?: boolean;
@@ -155,8 +157,10 @@ export function referenceHarness(
   clock: VirtualClock,
   flaws: Flaws = {},
   channelName: string = TRANSPORT_CHANNEL,
+  isTenantNamed = true,
 ): ChannelTransportHarness {
-  if (!flaws.skipsStartCheck) assertTakesChannelAnswers(app, { isTenantNamed: true });
+  if (!flaws.skipsStartCheck)
+    assertTakesChannelAnswers(app, { isTenantNamed: isTenantNamed || flaws.claimsTenant === true });
   // the vendor: the messages it holds and how often each was edited, shared by every pod of the channel
   const edits = new Map<string, number>();
   const deliveries = new Set<string>();

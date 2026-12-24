@@ -154,6 +154,11 @@ export interface ChannelTransportContext {
    * `findChannelPauses(app, { channel, … })`.
    */
   readonly channel: string;
+  /**
+   * Whether the harness gives its listener and its NAT-free mode a tenant to look in, or `allTenants: true`. `false` in one case:
+   * give neither, and the transport must not start (`assertTakesChannelAnswers`), for the application has many.
+   */
+  readonly isTenantNamed: boolean;
 }
 
 /** One case's transport over its fake vendor. */

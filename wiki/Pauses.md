@@ -114,9 +114,10 @@ deadline follow the same rule, unless the target has `permitReassign` or `permit
 - **A membership is proved by the channel, never claimed.** A channel package gives the actor as
   `verifiedActor(actor, { groups })`; a `groups` field in an actor, an option or a request's body proves nothing.
 - **A group is only as closed as its chat.** For Telegram the proof of membership is that the answer came from the group's chat, so in a
-  **public group everybody who can act there can approve**, also somebody who has just found it. To limit who answers, use a private
-  group, or name the persons (`assignees: ["123456789"]`) in place of the group. A public Slack channel is the same
-  within its workspace: whoever joins it is a member.
+  **public group everybody who can act there can approve**, also somebody who has just found it. To limit who answers, name the
+  persons (`assignees: ["123456789"]`) in place of the group, or use a private group; that one is as closed as its invite link, for
+  whoever has the link can join. A public Slack channel is the same within its workspace: whoever joins it is a member. A Slack Connect
+  channel has members of other organisations too: name an `orgId` to keep them out.
 - **What a channel verifies is said in `verifies`** on the `@Channel` class: `{ groups: true }`, `{ orgs: true }`, or
   `{ orgId: "T01" }` for a channel that serves one organisation — then every person who acts through it must be of it, on a
   pause for nobody in particular too. A pause for a group or an organisation its channel does not verify fails at the ask
@@ -1769,7 +1770,8 @@ stores.
   `Ingress` or `Api` one whose pauses are in its own memory. It passes on `ExecutionRole.All` and on an `Ingress` with a shared
   storage, and does not ask whether a worker is alive at this moment. `isTenantNamed` says that the listener was given a tenant, a way
   to tell one, or `allTenants: true`. Where the application declares a `tenantContext` and it is `false`, the start is refused too
-  (`[channel.tenant-not-named]`): no answer could be recorded, and the person who answers would be the first to notice.
+  (`[channel.tenant-not-named]`): no answer could be recorded, and the person who answers would be the first to notice. The contract
+  has a case for it: when `context.isTenantNamed` is `false`, your harness gives its listener neither a tenant nor `allTenants`.
 - **Bind every inbound answer to the card.** The pause's `externalRef` is on `findChannelPauses(app, { pauseId })`. An answer
   (a click, a comment, a slash command) whose own message is not the one the ref names is not resumed, however well it is
   signed; a pause with no recorded ref answers nothing. The contract's `TransportDelivery.OffCard` answer proves it, by webhook

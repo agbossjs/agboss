@@ -3,8 +3,8 @@ section: Breaking
 issue: 1520
 ---
 
-**A channel listener that names no tenant does not start where the application has many** (#1520):
-`assertTakesChannelAnswers(app, { isTenantNamed })` takes a required second argument and throws `ConfigError.Option`
-(`[channel.tenant-not-named]`) when the application declares a `tenantContext` and the listener was given neither a tenant nor
-`allTenants: true`. Until now it started, and every answer failed with `ValidationError.TenantRequired`, so the person who
-answered found out and not whoever deployed it. Migration: only for a package that implements a channel transport.
+**A channel listener that names no tenant does not start where the application has many** (#1520): where the application
+declares a `tenantContext`, the check of the listener's start, `assertTakesChannelAnswers(app, { isTenantNamed })`, throws
+`ConfigError.Option` (`[channel.tenant-not-named]`). Every answer would fail, and the person who answers would be the first to
+notice. `channelTransportContract` has a case for it: `context.isTenantNamed` tells a harness whether to name one. Migration:
+only for a package that implements a channel transport.

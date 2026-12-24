@@ -42,7 +42,12 @@ const TOLD_NOT_NOW = otherBuilds;
 /** What a person reads when the application refuses their answer with `refusal`, on a transport of its own. */
 async function toldOf(one: TransportCase, refusal: Error): Promise<string> {
   const app = new FakeTransportApp(one.clock);
-  const harness = await one.target.harness({ app, clock: one.clock, channel: TRANSPORT_CHANNEL });
+  const harness = await one.target.harness({
+    app,
+    clock: one.clock,
+    channel: TRANSPORT_CHANNEL,
+    isTenantNamed: true,
+  });
   try {
     app.recordExternalRef(harness.externalRef);
     app.refuse(harness.actorOf(TransportUser.Unauthorized).id);
