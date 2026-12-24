@@ -107,12 +107,14 @@ describe("the node a run failed in (#1664)", () => {
 
       const kept = await bucket();
       expect(kept).toMatchObject({ toolSpinRuns: 1, failedRuns: 1 });
-      const nodes = Object.values(kept?.nodes ?? {});
-      expect(nodes).toHaveLength(1);
-      expect(nodes[0]).toMatchObject({ visits: 1, errors: 1, toolSpins: 1 });
+      // the start is a visit of its own, and spends nothing
+      expect(Object.keys(kept?.nodes ?? {}).sort()).toEqual(["spin-agent", "spin-workflow-start"]);
+      const agent = kept?.nodes["spin-agent"];
+      expect(agent).toMatchObject({ visits: 1, errors: 1, toolSpins: 1 });
+      expect(agent?.inputTokens).toBeGreaterThan(0);
       // the run's tokens are the nodes': the failed visit is in the total, and in it once
-      expect(kept?.totalInputTokens).toBe(nodes[0]?.inputTokens);
-      expect(kept?.totalOutputTokens).toBe(nodes[0]?.outputTokens);
+      expect(kept?.totalInputTokens).toBe(agent?.inputTokens);
+      expect(kept?.totalOutputTokens).toBe(agent?.outputTokens);
     },
   );
 });
