@@ -207,8 +207,8 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 ### A run three workflows deep can stay paused
 
 - **What you see.** The run stays `paused`, but no question is open, so nobody can answer it.
-- **Who is affected.** Runs where a child of a child waits for an answer, all in one process, when the instance stops just
-  after it took the answer.
+- **Who is affected.** Runs where a child of a child waits for an answer, when the instance stops just after it took the
+  answer. The child in the middle runs in the process of the root workflow (the default). The innermost child can run anywhere.
 - **Until 0.1.4.** Put the question in the root workflow or in its direct child. A run in this state can be ended with `app.cancel`.
 - **After the upgrade.** Nothing to do for new runs.
 
