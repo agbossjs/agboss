@@ -1,4 +1,3 @@
-import { buildIdentityOf } from "../application/instance-own-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { AssembledApplication } from "../application/assemble.js";
 import type { EnvRef } from "../environments/env-ref.js";
@@ -47,7 +46,7 @@ function wakeQueryOf(
 export interface DeployHttpOptions {
   /** `serveAppHttp({ drainTimeout })`. */
   readonly drainTimeout?: Milliseconds | undefined;
-  /** How the application starts where it is deployed, which names its build; absent: not known. */
+  /** How the application starts where it is deployed, which names its build when it is attested; absent: not known. */
   readonly build?: StartedBuild | undefined;
 }
 
@@ -59,8 +58,9 @@ export function deployFactsOf(
 ): DeployFacts {
   const driver = storageDriverOf(assembled.storage?.database?.meta.driver);
   const settings = driver?.settings;
-  const buildId =
-    http.build === undefined ? undefined : buildIdentityOf(assembled, http.build).buildId;
+  // an attested build alone: the hash an unattested instance registers by depends on where it starts and its profile,
+  // and a query of a build that never runs leaves the pool asleep over the work pinned to the real one
+  const buildId = http.build?.buildId;
   return {
     applicationName: assembled.name,
     applicationVersion: assembled.version,

@@ -194,6 +194,8 @@ describe("#1617 AC2: agboss deploy generate", () => {
 
     expect(made.code).toBe(0);
     expect(made.body.warnings?.join(" ")).toContain("Secret resting-application-database");
+    // no build manifest here: the image may be another build than this start
+    expect(made.body.warnings?.join(" ")).toContain("the wake query names no build");
     expect(parse(readFileSync(join(dir, "worker-scaled-object.yaml"), "utf8"))).toMatchObject({
       spec: {
         minReplicaCount: 0,

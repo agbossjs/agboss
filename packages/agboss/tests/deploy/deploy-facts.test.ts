@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { Application } from "../../src/application/application.js";
 import { applicationOf } from "../../src/application/assemble.js";
-import { buildIdentityOf } from "../../src/application/instance-own-build.js";
 import { deployFactsOf } from "../../src/deploy/index.js";
 import { DEFAULT_DRAIN_TIMEOUT } from "../../src/http/app-http-drain.js";
 import {
@@ -70,7 +69,7 @@ describe("#1617: deployFactsOf", () => {
       expect((await factsWith({ poolSize })).poolSize).toBe(10);
   });
 
-  it("the wake query is of the build the application starts as, and of no build when that is not known (#786)", async () => {
+  it("the wake query is of the attested build alone: another start, from another place or profile, is another build (#786)", async () => {
     const driver = defineStorageDriver({
       role: StorageRole.Database,
       backend: "shared-sql",
@@ -101,13 +100,9 @@ describe("#1617: deployFactsOf", () => {
       `SELECT undefined, build-7, ${assembled.name}`,
       whole,
     ]);
-    // unattested: the name an instance registers itself by
-    const own = buildIdentityOf(assembled, UNATTESTED_BUILD).buildId;
-    expect(queriesOf(UNATTESTED_BUILD)).toEqual([
-      own,
-      `SELECT undefined, ${own}, ${assembled.name}`,
-      whole,
-    ]);
+    expect(queriesOf(UNATTESTED_BUILD)).toEqual([undefined, whole, whole]);
+    const overridden = { status: BuildStatus.Overridden, reason: "a drill" };
+    expect(queriesOf(overridden)).toEqual([undefined, whole, whole]);
   });
 
   it("an application with no database storage has no backend", async () => {

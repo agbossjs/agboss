@@ -18,30 +18,6 @@ import { applicationDeclarationOf } from "./application.js";
 import type { InstanceParts } from "./graceful-stop.js";
 import type { ExecutionRole } from "../app/execution-role.js";
 
-/** What names a build: its id, and the snapshot of the workflows it can continue. */
-export interface BuildIdentity {
-  readonly buildId: string;
-  readonly snapshot: ReturnType<typeof resumeSnapshotOf>;
-  readonly snapshotHash: string;
-}
-
-/** What names the build of an application started as `build` says, from the assembly alone. */
-export function buildIdentityOf(
-  assembled: AssembledApplication,
-  build: StartedBuild | undefined,
-): BuildIdentity {
-  const described = describedDataOf(assembled, "base");
-  const snapshot = resumeSnapshotOf(assembled.name, described.workflows);
-  const snapshotHash = snapshotHashOf(snapshot);
-  const buildId =
-    build?.buildId ??
-    versionOf({
-      snapshotHash,
-      workflows: Object.fromEntries(described.workflows.map((one) => [one.name, one.configHash])),
-    });
-  return { buildId, snapshot, snapshotHash };
-}
-
 /**
  * The instance's build for the store (#1465, ADR-0043): its resume snapshot read from the assembly — the same facts
  * `agboss describe --json` carries — and the identity the executions it starts are named by. `buildId` is the
@@ -68,7 +44,15 @@ export function ownBuildOf(
   // a store of its own written before the build store has none: the 0.1.1 rule applies to what it holds
   if (typeof (records.builds as BuildStore | undefined)?.registerBuild !== "function")
     return undefined;
-  const { buildId, snapshot, snapshotHash } = buildIdentityOf(assembled, build);
+  const described = describedDataOf(assembled, "base");
+  const snapshot = resumeSnapshotOf(assembled.name, described.workflows);
+  const snapshotHash = snapshotHashOf(snapshot);
+  const buildId =
+    build?.buildId ??
+    versionOf({
+      snapshotHash,
+      workflows: Object.fromEntries(described.workflows.map((one) => [one.name, one.configHash])),
+    });
   return new OwnBuild({
     application: assembled.name,
     instanceId: parts.contexts.application.instanceId,

@@ -32,7 +32,7 @@ export interface DeployFacts {
   readonly poolSize: number;
   /** The file of a SQLite database, as far as it is known with no environment read. */
   readonly sqliteFile: SqliteFile | undefined;
-  /** The build the application starts as; absent when that is not known here. */
+  /** The attested build the application starts as; absent when no build manifest says it here. */
   readonly buildId?: string | undefined;
   /** What a KEDA scaler asks the database at zero instances (#786), for the pool of `buildId`; absent when the driver gives none. */
   readonly wakeQuery?: KedaWakeQuery | undefined;

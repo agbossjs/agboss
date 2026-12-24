@@ -67,8 +67,8 @@ const triggerMetadataOf = (facts: DeployFacts, wake: KedaWakeQuery): YamlValue =
 const commentOf = ({ buildId }: DeployFacts): string =>
   (buildId === undefined
     ? [
-        "The query names no build, for it is not known here how the application starts: it counts the queued work of every",
-        "build. Work that this build refuses, or that is pinned to another one, then keeps this pool above zero.",
+        "The query names no build, for no attested build manifest says here which one the image is: it counts the queued work",
+        "of every build. Work that this build refuses, or that is pinned to another one, then keeps this pool above zero.",
       ]
     : [
         `The query is of build ${buildId}: its own queued work and what is pinned to no build. Generate this`,
@@ -132,9 +132,12 @@ export function kedaWarningsOf(
 ): readonly string[] {
   if (request.keda !== true) return [];
   const secret = `KEDA reads the database with the Secret ${secretNameOf(applicationObject)}, which is not generated: give it the key ${CONNECTION_KEY}, a connection string as the KEDA scaler takes it, of a user that may only read`;
-  if (facts.maxConcurrentSteps !== undefined) return [secret];
+  const noBuild =
+    "the wake query names no build, so queued work that this build refuses, or that is pinned to another one, keeps the pool above zero: run generate and check where the image's attested build manifest is";
+  const noCap = `the application caps no steps, so an instance is added for ${String(WORK_PER_INSTANCE)} pieces of work, a number nobody measured: set executionLimits.maxConcurrentSteps`;
   return [
     secret,
-    `the application caps no steps, so an instance is added for ${String(WORK_PER_INSTANCE)} pieces of work, a number nobody measured: set executionLimits.maxConcurrentSteps`,
+    ...(facts.buildId === undefined ? [noBuild] : []),
+    ...(facts.maxConcurrentSteps === undefined ? [noCap] : []),
   ];
 }

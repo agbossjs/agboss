@@ -184,6 +184,25 @@ describe("#1617: deploy generate --keda", () => {
     );
   });
 
+  it("a query of no build is told, with where to generate it; one of an attested build is not", () => {
+    const warningsOf = (facts: DeployFacts) => generateDeployment(facts, KEDA).warnings.join("\n");
+    expect(warningsOf(ZERO)).toMatch(
+      /names no build.*where the image's attested build manifest is/,
+    );
+    expect(warningsOf({ ...ZERO, buildId: "build-7" })).not.toContain("names no build");
+  });
+
+  it("the rollout says, before the workloads, how a Deployment applied with replicas keeps its pods", () => {
+    const rolloutOf = (request: typeof KEDA) =>
+      generateDeployment(ZERO, request).files.find(({ path }) => path === "ROLLOUT.md")?.content ??
+      "";
+    const written = rolloutOf(KEDA);
+    const at = written.indexOf("kubectl apply edit-last-applied deployment/<name>");
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(written.indexOf("kubectl apply -f worker-deployment.yaml"));
+    expect(rolloutOf({ ...KEDA, keda: false, minReplicas: 1 })).not.toContain("edit-last-applied");
+  });
+
   it("without --keda nothing of it is written", () => {
     const { files } = generateDeployment(ZERO, { ...REQUEST, target: DeployTarget.Kubernetes });
     expect(files.map(({ path }) => path).filter((path) => /scaled|trigger/.test(path))).toEqual([]);
