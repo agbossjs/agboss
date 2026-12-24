@@ -464,7 +464,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/application/pause-reminder-look.ts",
       "src/application/pause-resend-look.ts",
       "src/application/pause-timers.ts",
-      "src/application/retention-sources.ts",
       "src/application/stop-signals.ts",
       "src/application/types.ts",
       "src/application/workflow-application.ts",
@@ -1061,15 +1060,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the S3 file store: a store of no spend, lease or cancel state", [
     "src/infrastructure/s3/**",
   ]),
-  ...reviewed(
-    "the SQLite stores of history, ids and the queue, and the schema version: no spend, lease or cancel state",
-    [
-      "src/infrastructure/sqlite/sqlite-execution-history.repository.ts",
-      "src/infrastructure/sqlite/sqlite-history-columns.ts",
-      "src/infrastructure/sqlite/sqlite-history-compaction.ts",
-      "src/infrastructure/sqlite/sqlite-schema-version.ts",
-    ],
-  ),
+  ...reviewed("the SQLite stores of history, ids and the queue: no spend, lease or cancel state", [
+    "src/infrastructure/sqlite/sqlite-execution-history.repository.ts",
+    "src/infrastructure/sqlite/sqlite-history-columns.ts",
+    "src/infrastructure/sqlite/sqlite-history-compaction.ts",
+  ]),
   ...reviewed("SQLite storage of the audit log rows; save, read and delete by time", [
     "src/infrastructure/sqlite/sqlite-execution-audit-log.repository.ts",
   ]),

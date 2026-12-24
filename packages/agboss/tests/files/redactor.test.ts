@@ -15,7 +15,16 @@ import {
   REDACTOR_SYSTEM,
   redacted,
 } from "../../src/files/model-image-redactor-work.js";
-import { boxOf, MAX_REGIONS, regionsOf } from "../../src/files/redaction-regions.js";
+import {
+  boxOf,
+  MAX_MIN_PADDING_X,
+  MAX_PADDING_Y,
+  MAX_REGIONS,
+  MIN_PADDING_X_OF_HEIGHT,
+  PADDING_X,
+  PADDING_Y,
+  regionsOf,
+} from "../../src/files/redaction-regions.js";
 import { SILENT_LOG } from "../../src/infrastructure/logger.js";
 import { PiiKind } from "../../src/pii/kinds.js";
 import { seconds } from "../../src/units/index.js";
@@ -254,43 +263,65 @@ describe("AC3: the regions' rules and padding", () => {
     expect(region).toEqual({ target: "card-number", x: 0.1, y: 0.1, w: 0.2, h: 0.2 });
   });
 
-  it("a box of a line is padded by 10 % along it and half its height above and below, clamped to the image", () => {
-    const box = boxOf({ target: "card-number", x: 0.1, y: 0.1, w: 0.5, h: 0.04 }, 1000, 1000);
-    expect([box.left, box.top]).toEqual([50, 80]);
-    // 10 % of 500 px each way
-    expect(box.width).toBeGreaterThanOrEqual(600);
-    expect(box.width).toBeLessThanOrEqual(601);
-    // half a region's height above and below: 0.04 × 1000 = 40 px → 20 px each way
-    expect(box.height).toBeGreaterThanOrEqual(80);
-    expect(box.height).toBeLessThanOrEqual(81);
+  it("boxOf applies 20% horizontal and line-height minimum padding clamped to image bounds", () => {
+    const box = boxOf({ target: "card-number", x: 0.5, y: 0.3, w: 0.5, h: 0.04 }, 1000, 1000);
+    // 20 % of 500 px each way: 100 → left 400; the right side would pass 1000, so it is clamped there
+    expect(box.left).toBeGreaterThanOrEqual(399);
+    expect(box.left).toBeLessThanOrEqual(400);
+    expect(box.left + box.width).toBe(1000);
+    // 65 % of a region's height above and below: 0.04 × 1000 = 40 px → 26 px each way
+    expect(box.top).toBeGreaterThanOrEqual(273);
+    expect(box.top).toBeLessThanOrEqual(274);
+    expect(box.height).toBeGreaterThanOrEqual(92);
+    expect(box.height).toBeLessThanOrEqual(93);
     const edge = boxOf({ target: "card-number", x: 0.95, y: 0.95, w: 0.5, h: 0.5 }, 200, 100);
     expect(edge.left + edge.width).toBeLessThanOrEqual(200);
     expect(edge.top + edge.height).toBeLessThanOrEqual(100);
     const corner = boxOf({ target: "card-number", x: 0, y: 0, w: 0.2, h: 0.02 }, 200, 100);
     expect([corner.left, corner.top]).toEqual([0, 0]);
   });
+
+  it("the padding constants are the 0.1.4 ones (#899)", () => {
+    expect(PADDING_X).toBe(0.2);
+    expect(MIN_PADDING_X_OF_HEIGHT).toBe(0.75);
+    expect(MAX_MIN_PADDING_X).toBe(0.05);
+    expect(PADDING_Y).toBe(0.65);
+    expect(MAX_PADDING_Y).toBe(0.06);
+  });
 });
 
 describe("AC3: the padding is bounded where it would wipe out the image, and floored where a short token would be clipped", () => {
-  it("a tall block pads at most 5 % of the image's height above and below; a line (up to 10 % tall) keeps its half line", () => {
+  it("a tall block pads at most 6 % of the image's height above and below; a line (up to ~9 % tall) keeps 65 % of its height", () => {
     const tall = boxOf({ target: "address", x: 0.1, y: 0.4, w: 0.5, h: 0.3 }, 1000, 1000);
-    // 0.3 tall + 0.05 above + 0.05 below = 0.4 of 1000 px
-    expect(tall.top).toBe(350);
-    expect(tall.height).toBeGreaterThanOrEqual(400);
-    expect(tall.height).toBeLessThanOrEqual(401);
-    const line = boxOf({ target: "card-number", x: 0.1, y: 0.5, w: 0.4, h: 0.1 }, 1000, 1000);
-    // half a line each way: 0.05
-    expect(line.top).toBe(450);
-    expect(line.height).toBeGreaterThanOrEqual(200);
-    expect(line.height).toBeLessThanOrEqual(201);
+    // 0.3 tall + 0.06 above + 0.06 below = 0.42 of 1000 px
+    expect(tall.top).toBeGreaterThanOrEqual(339);
+    expect(tall.top).toBeLessThanOrEqual(340);
+    expect(tall.height).toBeGreaterThanOrEqual(420);
+    expect(tall.height).toBeLessThanOrEqual(422);
+    const line = boxOf({ target: "card-number", x: 0.1, y: 0.5, w: 0.4, h: 0.05 }, 1000, 1000);
+    // 65 % of 0.05 = 0.0325 each way
+    expect(line.top).toBeGreaterThanOrEqual(467);
+    expect(line.top).toBeLessThanOrEqual(468);
+    expect(line.height).toBeGreaterThanOrEqual(114);
+    expect(line.height).toBeLessThanOrEqual(116);
   });
 
-  it("a short token (a CVV) is padded sideways by at least a quarter of its height, so a box a little off keeps no digit out", () => {
+  it("a short token (a CVV) is padded sideways by at least 0.75 of its height, so a box a little off keeps no digit out", () => {
     const cvv = boxOf({ target: "card-number", x: 0.5, y: 0.5, w: 0.025, h: 0.02 }, 1000, 1000);
-    // w × 10 % = 2.5 px would clip a digit; a quarter of the height is 5 px each way
-    expect(cvv.left).toBe(495);
-    expect(cvv.width).toBeGreaterThanOrEqual(35);
-    expect(cvv.width).toBeLessThanOrEqual(36);
+    // w × 20 % = 5 px would clip a digit; three quarters of the height is 15 px each way
+    expect(cvv.left).toBeGreaterThanOrEqual(484);
+    expect(cvv.left).toBeLessThanOrEqual(485);
+    expect(cvv.width).toBeGreaterThanOrEqual(55);
+    expect(cvv.width).toBeLessThanOrEqual(56);
+  });
+
+  it("the sideways floor stops at 5 % of the image: a tall narrow region does not black out a column", () => {
+    const narrow = boxOf({ target: "card-number", x: 0.5, y: 0.2, w: 0.01, h: 0.2 }, 1000, 1000);
+    // 0.75 × 0.2 = 0.15 would be the floor; it is capped at 0.05 each way
+    expect(narrow.left).toBeGreaterThanOrEqual(449);
+    expect(narrow.left).toBeLessThanOrEqual(450);
+    expect(narrow.width).toBeGreaterThanOrEqual(110);
+    expect(narrow.width).toBeLessThanOrEqual(111);
   });
 });
 
@@ -550,4 +581,15 @@ describe("#1257: the work is bound by the image's header and the number of regio
     // per region the redactor allocated a buffer of its box: 1392 MB for the same run before #1257
     expect(peakMb).toBeLessThan(700);
   }, 60_000);
+});
+
+describe("AC3: the model is told to cover every glyph of a datum (#899, 0.1.4)", () => {
+  it("REDACTOR_SYSTEM asks for the span from before the first glyph to after the last, and wider when in doubt", () => {
+    expect(REDACTOR_SYSTEM).toMatch(
+      /every character, digit, separator, prefix, suffix, ascender and descender/u,
+    );
+    expect(REDACTOR_SYSTEM).toMatch(/slightly before its first glyph to slightly after its last/u);
+    expect(REDACTOR_SYSTEM).toMatch(/err wider, never tighter/u);
+    expect(REDACTOR_SYSTEM).toContain('"ID:"');
+  });
 });
