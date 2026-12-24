@@ -14,6 +14,7 @@ export default defineConfig({
     include: [
       "tests/trust/*.test.ts",
       "tests/eval/surface*.test.ts",
+      "tests/eval/judge-model.test.ts",
       "tests/eval/intent-*.test.ts",
       // #1558: the eval-triage evidence of an intent change and its bounds
       "tests/eval/intent/*.test.ts",

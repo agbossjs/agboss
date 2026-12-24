@@ -4765,10 +4765,7 @@ export interface ScoreTracesOptions {
 export const SEED_COUNTS: Readonly<Record<"strict" | "bootstrap", Readonly<Record<JudgeFixtureKind, number>>>>;
 
 // @public
-export function seedGeneratorOf(deps: JudgeBindingDeps, judge: JudgeModelUse, choice: {
-    readonly model?: string | undefined;
-    readonly provider?: string | undefined;
-}): SeedGenerator;
+export function seedGeneratorOf(deps: JudgeBindingDeps, judge: JudgeModelUse, choice: ModelChoice): SeedGenerator;
 
 // @public
 export function seedJudgeDrafts(options: SeedJudgeOptions): Promise<SeedJudgeResult>;
@@ -5885,10 +5882,7 @@ export interface VariantGenerator {
 }
 
 // @public
-export function variantGeneratorOf(deps: JudgeBindingDeps, meta: Pick<EvalSuiteMeta, "name" | "modelProvider">, choice: {
-    readonly model?: string | undefined;
-    readonly provider?: string | undefined;
-}): VariantGenerator | undefined;
+export function variantGeneratorOf(deps: JudgeBindingDeps, meta: Pick<EvalSuiteMeta, "name" | "modelProvider">, choice: ModelChoice): VariantGenerator | undefined;
 
 // @public
 export function variantPromptOf(world: VariantWorld, seed: VariantCaseSeed, count: number): string;

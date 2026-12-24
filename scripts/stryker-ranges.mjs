@@ -28,6 +28,7 @@ export function trustShard() {
     mutate: [
       "src/trust/*.ts",
       "src/eval/surface/*.ts",
+      "src/eval/judge-model.ts",
       "src/eval/intent/*.ts",
       "src/eval/drift/*.ts",
       "src/internal-trust.ts",

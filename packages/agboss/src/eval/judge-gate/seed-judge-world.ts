@@ -2,7 +2,8 @@ import type { AppDeps } from "../../app/app-deps.js";
 import type { BuiltApplication } from "../../application/create-app.js";
 import type { Class } from "../../components/injection.js";
 import { isCodeJudge } from "../../components/judge-decorators.js";
-import type { JudgeBindingDeps, JudgeModelUse } from "../run/judge-check.js";
+import { generatorModelOf, type ModelChoice } from "../judge-model.js";
+import { judgeModelSpecOf, type JudgeBindingDeps, type JudgeModelUse } from "../run/judge-check.js";
 import { checkedJudgeOf, loadedCriterionOf } from "../../components/judge-parts.js";
 import { jsonSchemaOf, validate } from "../../dto/schema.js";
 import type { DtoClass } from "../../dto/types.js";
@@ -14,8 +15,6 @@ import { ComponentKind } from "../../flow/runtime/records.js";
 import { meteredModel } from "../../graph/agent-loop/judge-model.js";
 import { asDeclared } from "../../models/model-pricing.js";
 import { judgeBindingOf } from "../../llm/registry.js";
-import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
-import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import { criterionLoaderOf } from "./judge-world.js";
 import type { JudgeSeedWorld } from "./seed-judge.js";
 
@@ -111,10 +110,6 @@ export interface SeedGenerator {
   readonly warning: string | undefined;
 }
 
-/** The name of the judge's own provider, when it names one. */
-const providerNameOf = (judge: JudgeModelUse): string | undefined =>
-  judge.modelProvider === undefined ? undefined : modelProviderOf(judge.modelProvider).name;
-
 /**
  * The generator model of a seed run (decision 96): `--model` / `--provider` when given, else the judge's own
  * model and provider with the warning `[judge.same-model-family]` — a project with one API key is never
@@ -123,16 +118,17 @@ const providerNameOf = (judge: JudgeModelUse): string | undefined =>
 export function seedGeneratorOf(
   deps: JudgeBindingDeps,
   judge: JudgeModelUse,
-  choice: { readonly model?: string | undefined; readonly provider?: string | undefined },
+  choice: ModelChoice,
 ): SeedGenerator {
   if (isCodeJudge(judge)) throw new Error(`${judge.name}: a code judge has no fixtures to seed`);
   const { gateway } = deps.evaluation;
   if (gateway === undefined) throw new Error(`${judge.name}: the application has no models`);
-  const model = choice.model ?? judge.model ?? DEFAULT_MODEL_ALIAS;
-  const provider = choice.provider ?? providerNameOf(judge);
+  const own = judgeModelSpecOf(deps, judge, undefined);
+  const isChosen = choice.model !== undefined || choice.provider !== undefined;
+  const used = isChosen ? generatorModelOf(judge, choice, deps.evaluation.judgeLevels) : own;
   const binding = judgeBindingOf(
     `${judge.name}-seed`,
-    { model, ...(provider === undefined ? {} : { modelProvider: provider }) },
+    used,
     deps.config,
     gateway,
     deps.evaluation.pricing ?? asDeclared,
@@ -140,17 +136,17 @@ export function seedGeneratorOf(
   const spent: UsageRecord[] = [];
   const modelCalls = meteredModel({ name: `${judge.name}-seed`, binding }, spent);
   return {
-    model,
+    model: used.model,
     generate: (prompt) => modelCalls.invoke(prompt),
     spentUsd: () => totalCost(spent),
-    warning: familyWarningOf(judge, model),
+    warning: familyWarningOf(judge.name, own.model, used.model),
   };
 }
 
 /** The same-family warning, when the generator is of the judge's own vendor. */
-function familyWarningOf(judge: JudgeModelUse, model: string): string | undefined {
-  const family = judge.model === undefined ? undefined : modelFamilyOf(judge.model);
+function familyWarningOf(judge: string, own: string, model: string): string | undefined {
+  const family = modelFamilyOf(own);
   return family !== undefined && family === modelFamilyOf(model)
-    ? `[judge.same-model-family] the drafts of ${judge.name} are written by ${model}, of the family of the judge's own model ${judge.model ?? ""} — name --model of another vendor to get fixtures it did not write for itself`
+    ? `[judge.same-model-family] the drafts of ${judge} are written by ${model}, of the family of the judge's own model ${own} — name --model of another vendor to get fixtures it did not write for itself`
     : undefined;
 }
