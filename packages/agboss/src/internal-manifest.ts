@@ -37,7 +37,7 @@ export {
 } from "./manifest/attestation.js";
 export {
   BuildCode,
-  BuildError,
+  buildRefusalOf,
   OVERRIDE_VARIABLE,
   type BuildProblem,
 } from "./manifest/build-error.js";

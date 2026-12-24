@@ -25,7 +25,7 @@ means that there is no public page for it yet.
 | [A failed undo of a child workflow is not reported](#a-failed-undo-of-a-child-workflow-is-not-reported) | core 0.1.1 to 0.1.3 | Run in part | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
 | [Pause and stop do not reach a queued child in time](#pause-and-stop-do-not-reach-a-queued-child-in-time) | core 0.1.1 to 0.1.3 | Run in part | [#1859](https://github.com/agbossjs/agboss/issues/1859), [#1861](https://github.com/agbossjs/agboss/issues/1861) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | Run | [#1853](https://github.com/agbossjs/agboss/pull/1853) |
-| [A rolling change of the idempotency secret can repeat a call](#a-rolling-change-of-the-idempotency-secret-can-repeat-a-call) | core 0.1.1 to 0.1.3 | Run | Planned |
+| [A rolling change of the idempotency secret can repeat a call](#a-rolling-change-of-the-idempotency-secret-can-repeat-a-call) | core, postgres and mongodb 0.1.1 to 0.1.3, mysql 0.1.3 | Run in part | [agbossjs/postgres#169](https://github.com/agbossjs/postgres/pull/169), [agbossjs/mysql#21](https://github.com/agbossjs/mysql/pull/21), [agbossjs/mongodb#133](https://github.com/agbossjs/mongodb/pull/133) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | Read | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [An instance without the workflow ends a waiting run without its undo](#an-instance-without-the-workflow-ends-a-waiting-run-without-its-undo) | core 0.1.1 to 0.1.3 | Read | Planned |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | Run | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
@@ -57,7 +57,7 @@ means that there is no public page for it yet.
 | [A shadow replay can report a wrong match](#a-shadow-replay-can-report-a-wrong-match) | core and cli 0.1.3 | Read | [#1826](https://github.com/agbossjs/agboss/pull/1826) |
 | [Suggested command lines are not quoted](#suggested-command-lines-are-not-quoted) | cli 0.1.2, 0.1.3 | Read | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 
-The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mysql`, `@agboss/github`, `@agboss/slack` and
+The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mysql`, `@agboss/mongodb`, `@agboss/github`, `@agboss/slack` and
 `@agboss/telegram`.
 
 ## Money and lost work
@@ -185,18 +185,25 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 
 ### A rolling change of the idempotency secret can repeat a call
 
-- **What you see.** While instances with the old and the new `idempotencySecret` run together, a payment can be sent twice, or an effect of
-  `Idempotency.runOnce` can be done twice. The two calls have different keys, so the outside system does not see the repeat.
+- **What you see.** While instances write with different `idempotencySecret`s, a payment can be sent twice, or an effect of
+  `Idempotency.runOnce` can be done twice. The two calls have different keys, so the outside system does not see the repeat. On PostgreSQL,
+  MySQL and MongoDB a call that was still pending when the secret changed can also not be finished or tried again.
 - **Who is affected.** Applications that use a business key (`key`) with `Idempotency.sendOnce` or `Idempotency.runOnce`, and change
-  `idempotencySecret` while some instances still know only the old one. An ordinary rolling deployment does this. We ran it with two instances on one SQLite file.
-- **Until 0.1.4.** Do not let instances with different secrets run at the same time:
-  1. Stop all instances.
-  2. Set the new secret as `idempotencySecret` and the old one as `previousIdempotencySecret`.
-  3. Start the instances again. Keep the previous secret as long as keys made with it live.
-
-  Do not use a rolling deployment in several steps instead. From the code, on PostgreSQL, MySQL and MongoDB two instances can then still send the same call at
-  the same moment.
-- **After the upgrade.** If you changed the secret in a rolling deployment, look for repeated calls from that time in the outside system.
+  `idempotencySecret` while instances are running. An ordinary rolling deployment does this. We ran it with 0.1.3 and two instances on one SQLite
+  file, where one instance knew only the old secret. A rollout in two steps, where each instance knows both secrets, does not help: two
+  instances can still send the same call at the same moment. We saw this on PostgreSQL with the code of 0.1.4 before its fix, and read the same
+  fault in the released packages for PostgreSQL, MySQL and MongoDB.
+- **Until 0.1.4.** The best is not to change the secret. If you have to, do not let instances with different secrets run at the same time. We did not
+  test these steps:
+  1. Look at `app.pendingOutboundCallsOf` and let the calls that are still pending finish. The list
+     [can miss calls](#the-list-of-pending-outbound-calls-can-miss-calls).
+  2. Stop all instances.
+  3. Set the new secret as `idempotencySecret` and the old one as `previousIdempotencySecret`. Without the old one a call can be sent twice.
+  4. Start the instances again. Keep the previous secret until nothing stored under it is left, pending calls included. A row
+     whose secret is gone is not found, and its call is sent again.
+- **After the upgrade.** Change the secret only when every instance runs 0.1.4, and in two steps: first all instances know both
+  secrets, then they write with the new one. Changing it in one step will still not be safe. If you changed the secret in a rolling
+  deployment, look for repeated calls from that time in the outside system.
 
 ### A refused A2A call may be sent again
 

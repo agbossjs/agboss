@@ -221,7 +221,8 @@ describe("#1471: the lease store's data map, executed", () => {
     const erase = (scope: ErasureScope) =>
       leases.eraseData({ scope, keys: () => Promise.resolve({ roots: [], threads: [] }) });
     const done = (cleared: number) => ({
-      erased: {},
+      // no worker refused any of its work (#786)
+      erased: { agboss_wake_refusals: 0 },
       tombstoned: {},
       cleared: { agboss_tree_fences: cleared },
       notSelected: [],

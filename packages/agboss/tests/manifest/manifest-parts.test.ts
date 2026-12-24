@@ -15,6 +15,7 @@ import {
   BuildCode,
   BuildError,
   BuildNotAttestedError,
+  buildRefusalOf,
   OVERRIDE_VARIABLE,
 } from "../../src/manifest/build-error.js";
 import { BuildStatus, UNATTESTED_BUILD } from "../../src/manifest/build-status.js";
@@ -53,6 +54,15 @@ describe("the errors of a build", () => {
     expect(error.name).toBe("BuildError");
     expect(error.code).toBe(BuildCode.ManifestInvalid);
     expect(error.message).toBe(`[${BuildCode.ManifestInvalid}] words`);
+  });
+
+  it("a build's refusal is its text, of a refused start too; any other error is none", () => {
+    expect(buildRefusalOf(new BuildError(BuildCode.ManifestInvalid, "words"))).toBe(
+      `[${BuildCode.ManifestInvalid}] words`,
+    );
+    const problem = { code: BuildCode.FilesDiffer, message: "one" };
+    expect(buildRefusalOf(new BuildNotAttestedError([problem]))).toContain("not attested: one");
+    expect(buildRefusalOf(new Error("the disk is full"))).toBeUndefined();
   });
 
   it("a refused start lists every problem and says how to go on, under the first one's code", () => {

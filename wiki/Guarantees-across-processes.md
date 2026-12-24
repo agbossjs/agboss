@@ -193,6 +193,10 @@ These permanent negative tests prove it (`tests/faults/sabotage.test.ts`):
 - A lease store whose **cancel mark never lands** (`requestCancel` answers and writes nothing, #909 —
   the fence reverted): 19 and 19b fail on `no-effect-after-cancel`, because the held write or
   intent was accepted after the cancel answered.
+- A lease store that **keeps an A2A task's id twice** (#811): 17 and 17b fail on `a2a-tasks-once`, because two starts
+  hold one id. The late start still runs nothing: the read that settles the task cancels its tree beside the fence of the
+  id (#1609). With a tree store that **never reads a cancel request back** as well, both fences are gone, and the same
+  scenarios also fail because a task settled `a2a.start-lost` ran the order's steps.
 
 **A set that opts out fails the suite.** Before its scenarios `faultSuite` runs `fences atomically:
 no store declares LeaseCheck.WithoutDoubleChargeProtection` (#584): a set whose fenced-effect or
