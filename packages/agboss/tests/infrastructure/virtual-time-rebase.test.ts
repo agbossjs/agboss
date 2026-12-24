@@ -11,6 +11,7 @@ import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sql
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
 const ROUND_ROBIN = { strategy: QueueBalancingStrategy.TenantRoundRobin };
@@ -32,7 +33,7 @@ function inMemoryRoots(): OpenedRoots {
   const database = new InMemoryDatabase();
   const application = applicationOn("rebase", "i-1");
   return {
-    roots: new InMemoryRootExecutionQueueRepository(new VirtualClock(), application, database),
+    roots: new InMemoryRootExecutionQueueRepository(storeClockOf(new VirtualClock()), application, database),
     write: ({ systemTime, tenants }) => {
       const updatedAt = new Date(START);
       const states = Object.entries(tenants).map(
@@ -50,7 +51,7 @@ function sqliteRoots(): OpenedRoots {
   const { database } = connection;
   const clock = new VirtualClock();
   return {
-    roots: new SqliteRootExecutionQueueRepository(connection, clock, applicationOn(path, "i-1")),
+    roots: new SqliteRootExecutionQueueRepository(connection, storeClockOf(clock), applicationOn(path, "i-1")),
     write: ({ systemTime, tenants }) => {
       database
         .prepare(

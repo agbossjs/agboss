@@ -1,6 +1,6 @@
 import type { ApplicationContext } from "../../../src/flow/context/application-context.js";
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
-import type { Clock } from "../../../src/infrastructure/clock.js";
+import type { Clock, StoreClock } from "../../../src/infrastructure/clock.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import type { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import type { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
@@ -17,7 +17,7 @@ import { inMemoryTarget } from "../contracts/store-kinds.js";
 /** Runs every published case of the fair claim on a pair of queues (#1616) and names the ones that refuse it. */
 
 type RootsClass = new (
-  clock: Clock,
+  clock: Pick<StoreClock, "now">,
   application: ApplicationContext,
   database: InMemoryDatabase,
 ) => InMemoryRootExecutionQueueRepository;
@@ -50,7 +50,7 @@ export const refusedBy = async (
   Children: ChildrenClass = InMemoryChildExecutionQueueRepository,
 ): Promise<{ queue: string[]; children: string[]; shared: string[] }> => ({
   queue: await failedOf(
-    inMemoryTarget(({ clock, application, database }) => new Roots(clock, application, database)),
+    inMemoryTarget(({ storeClock, application, database }) => new Roots(storeClock, application, database)),
     ROOT_FAIRNESS_GROUPS.flatMap((group) => group.cases),
   ),
   children: await failedOf(
@@ -61,7 +61,7 @@ export const refusedBy = async (
   ),
   shared: await failedOf(
     inMemoryTarget(({ clock, storeClock, application, database }) => ({
-      rootQueue: new Roots(clock, application, database),
+      rootQueue: new Roots(storeClock, application, database),
       childQueue: new Children(clock, application, database),
       leases: new InMemoryExecutionLeaseRepository(storeClock, application, database),
     })),

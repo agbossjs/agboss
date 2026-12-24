@@ -2,6 +2,7 @@
  * #1616: a place under `maxConcurrentPerTenant` that another process frees. Nobody tells this instance of it, so while rows wait its
  * claimers look again after `lookAgainAfter` (5 seconds by default) instead of at the next sweep, which is 30 seconds away.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LookAgain } from "../../src/app/remote/look-pacing.js";
 import { QueueFairnessWiring } from "../../src/app/remote/queue-fairness-wiring.js";
@@ -109,6 +110,21 @@ describe("#1616: when the wiring looks again", () => {
     expect(look).toHaveBeenCalledTimes(1);
     await clock.advance(minutes(1));
     expect(look).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it("a look is nobody's call (#1865): it sees nothing of the run whose end freed the place", async () => {
+    const request = new AsyncLocalStorage<string>();
+    const { clock, wiring, look, off } = rigOf(CAP_OF_ONE);
+    look.mockImplementation(() => request.getStore());
+
+    await request.run("the run of tenant a", async () => {
+      wiring.left({ tenantId: "a", executionId: "r-1" });
+      await wiring.lookAgainWhileWaiting(heldQueue(1));
+    });
+    await clock.advance(seconds(5));
+
+    expect(look.mock.results.map(({ value }) => value as unknown)).toEqual([undefined, undefined]);
     off();
   });
 

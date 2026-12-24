@@ -1,11 +1,11 @@
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-import { claimableIn } from "./in-memory-root-queue-ops.js";
+import { claimableIn, sweptIn } from "./in-memory-root-queue-ops.js";
 import { givenBackIn, prunedLevels } from "./in-memory-queue-levels.js";
 import { fairlyClaimed } from "./in-memory-tenant-queue.js";
 import type { RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
-import { claimedRoot, endedRoot, isKeyExpired, rootClaimOrder } from "./root-queue-results.js";
+import { claimedRoot, endedRoot, rootClaimOrder, type KeptRoot } from "./root-queue-results.js";
 import type { QueueClaimFairness } from "./tenant-fairness.js";
 
 /** What the in-memory root queue does to its rows from a claim to the retention: each a synchronous step, so each is atomic. */
@@ -75,16 +75,13 @@ export function endedIn(
   return true;
 }
 
-/** `RootExecutionQueueRepository.deleteExpiredBefore`. */
-export function expiredDeletedIn(database: InMemoryDatabase, cutoff: Date): number {
-  let count = 0;
-  for (const [key, root] of [...database.rootQueue]) {
-    const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
-    const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
-    if (!isEnded || isKept) continue;
-    database.rootQueue.delete(key);
-    count += 1;
-  }
+/** `RootExecutionQueueRepository.deleteExpiredBefore`: the levels' virtual times that say nothing more go with the rows, uncounted (#1616). */
+export function expiredDeletedIn(
+  database: InMemoryDatabase,
+  cutoff: Date,
+  kept: readonly KeptRoot[],
+): number {
+  const count = sweptIn(database, cutoff, kept);
   prunedLevels(database, cutoff);
   return count;
 }

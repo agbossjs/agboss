@@ -33,7 +33,7 @@ export function inMemoryStore(): OpenedStore {
     const application = applicationOn("in-memory", instanceId);
     return {
       clock,
-      roots: new InMemoryRootExecutionQueueRepository(clock, application, database),
+      roots: new InMemoryRootExecutionQueueRepository(storeClockOf(clock), application, database),
       children: new InMemoryChildExecutionQueueRepository(clock, application, database),
       leases: new InMemoryExecutionLeaseRepository(storeClockOf(clock), application, database),
       statesKept: () =>
@@ -50,7 +50,7 @@ export function sqliteStore(): OpenedStore {
     const application = applicationOn(path, instanceId);
     return {
       clock,
-      roots: new SqliteRootExecutionQueueRepository(connection, clock, application),
+      roots: new SqliteRootExecutionQueueRepository(connection, storeClockOf(clock), application),
       children: new SqliteChildExecutionQueueRepository(connection, clock, application),
       leases: new SqliteExecutionLeaseRepository(connection, storeClockOf(clock), application),
       statesKept: () =>

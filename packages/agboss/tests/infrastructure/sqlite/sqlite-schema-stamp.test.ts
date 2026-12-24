@@ -122,7 +122,7 @@ describe("#1617: a file this build only reads is not locked", () => {
 
   it("a newer file this build reads opens on a read-only connection, and no statement is run on it", () => {
     const path = temporarySqlitePath();
-    stampedDatabase(113, SQLITE_SCHEMA_VERSION, path).close();
+    stampedDatabase(SQLITE_SCHEMA_VERSION + 1, SQLITE_SCHEMA_VERSION, path).close();
     const readOnly = spied(new DatabaseSync(path, { readOnly: true }));
 
     checkedSchemaVersion(readOnly.database, { now: new Date(0) });

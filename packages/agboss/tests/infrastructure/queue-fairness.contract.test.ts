@@ -31,22 +31,22 @@ for (const target of storeTargets<ChildExecutionQueueRepository>(
   childQueueFairnessContract({ ...target, capabilities: [StoreCapability.WatchQueued] });
 
 for (const target of storeTargets<RootExecutionQueueRepository>(
-  ({ clock, application, database }) =>
-    new InMemoryRootExecutionQueueRepository(clock, application, database),
-  ({ clock, application, connection }) =>
-    new SqliteRootExecutionQueueRepository(connection(), clock, application),
+  ({ storeClock, application, database }) =>
+    new InMemoryRootExecutionQueueRepository(storeClock, application, database),
+  ({ storeClock, application, connection }) =>
+    new SqliteRootExecutionQueueRepository(connection(), storeClock, application),
 ))
   // the capability is the queue contract's: the target of both may be one
   rootQueueFairnessContract({ ...target, capabilities: [StoreCapability.WatchQueued] });
 
 for (const target of storeTargets<TenantCapStores>(
   ({ clock, storeClock, application, database }) => ({
-    rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+    rootQueue: new InMemoryRootExecutionQueueRepository(storeClock, application, database),
     childQueue: new InMemoryChildExecutionQueueRepository(clock, application, database),
     leases: new InMemoryExecutionLeaseRepository(storeClock, application, database),
   }),
   ({ clock, storeClock, application, connection }) => ({
-    rootQueue: new SqliteRootExecutionQueueRepository(connection(), clock, application),
+    rootQueue: new SqliteRootExecutionQueueRepository(connection(), storeClock, application),
     childQueue: new SqliteChildExecutionQueueRepository(connection(), clock, application),
     leases: new SqliteExecutionLeaseRepository(connection(), storeClock, application),
   }),

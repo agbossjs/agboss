@@ -123,11 +123,11 @@ export function resumeShard() {
     mutate: [
       "src/resume/resume-{contracts,flow,flow-facts,other-checks,problems,read,relation,scope-checks,site,snapshot}.ts",
       "src/resume/child-entries.ts",
-      "src/app/{own-build,resume-gate,resting-point}.ts",
+      "src/app/{own-build,build-deps,resume-gate,resting-point}.ts",
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
-      "src/turns/builds{,-executions,-forget,-rows,-stamp}.ts",
+      "src/turns/builds{,-executions,-forget,-rows,-snapshots,-stamp}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
       "src/infrastructure/{queued-snapshots,sqlite/sqlite-queued-snapshots}.ts",
     ],
@@ -195,7 +195,7 @@ export function cancelShard() {
       "src/app/cancel-fenced.ts",
       "src/core/execution-cancelled.ts",
       // #1341c: an operator's pause and its lift — the command, the park, the unpause, the pause mark's reads
-      "src/app/{pause-thread,unpause-thread,unpause-move,parked-output,paused-tree}.ts",
+      "src/app/{pause-thread,unpause-thread,unpause-move,own-execution,parked-output,paused-tree}.ts",
       // #1694: whether a holder's own token is under its tree's pause or hold fence, and the end it defers to its rest
       "src/app/{fenced-holder,deferred-end,deferred-rest}.ts",
       // #1624: who an interrupt is for and who asked — the owner, or an audited operator that may reach any owner's thread

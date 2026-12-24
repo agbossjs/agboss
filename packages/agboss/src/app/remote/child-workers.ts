@@ -20,7 +20,8 @@ import type { QueuedChildParts } from "./queued-child-run.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing, requeueIfStillClaimed } from "./look-pacing.js";
 import { orReleased } from "../lease-guard.js";
-import { releasedUnlessUsed, requeuedOf } from "./pre-held.js";
+import { inNobodysCall } from "./nobodys-call.js";
+import { childGivenBack, releasedUnlessUsed, requeuedOf } from "./pre-held.js";
 import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 
 /**
@@ -70,11 +71,15 @@ class Workers implements ChildWorkers {
 
   constructor(private readonly parts: ChildWorkerParts) {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
-    this.#onQueued = () => void this.#look();
+    // the hints call back inside the call that queued or awaits a child: a claim gets nothing of its context (#1865)
+    this.#onQueued = inNobodysCall(() => void this.#look());
     const unq = remoteChildSignals.onQueued(this.#onQueued);
     const unp = parts.fairness?.whenPlaceFreed(this.#onQueued);
-    const unr = remoteChildSignals.onRunning((row) => void this.#reclaim(row));
-    const unw = whenRoomIsLeft(parts.capacity, this.#running, () => void this.#look(true));
+    const unr = remoteChildSignals.onRunning(
+      inNobodysCall((row: QueuedChildExecution) => void this.#reclaim(row)),
+    );
+    const onRoom = inNobodysCall(() => void this.#look(true));
+    const unw = whenRoomIsLeft(parts.capacity, this.#running, onRoom);
     this.#unsubscribe = () => {
       unq();
       unp?.();
@@ -90,6 +95,8 @@ class Workers implements ChildWorkers {
     this.#unsubscribe();
     await this.#loop;
     await this.#watch.close();
+    // a look a wake-up began: it may hold a claim, which it gives back
+    await this.#looking;
     await Promise.allSettled([...this.#running.values()].map((child) => child.done));
   }
 
@@ -133,6 +140,7 @@ class Workers implements ChildWorkers {
     while (!this.#stopped.signal.aborted && this.#room() > 0) {
       const claimed = await claimedChild(this.parts);
       if (claimed === undefined) return;
+      if (this.#pacing.isStopped()) return childGivenBack(this.parts, claimed, this.#onQueued);
       if (this.#isLeftToOthers(claimed))
         // not written: a claimed row with no lease, which any instance reclaims
         return this.#putBack(claimed).catch(() => undefined);

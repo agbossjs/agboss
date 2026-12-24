@@ -1,4 +1,4 @@
-import { Ttl, type Milliseconds } from "../units/index.js";
+import { ms, Ttl, type Milliseconds } from "../units/index.js";
 import { effectiveRunTtlOf } from "./run-ttl.js";
 import {
   MIN_TREE_METADATA_HORIZON,
@@ -13,6 +13,7 @@ import type { ExecutionTree } from "../infrastructure/execution-tree.repository.
 import type { FileOwner } from "../infrastructure/file.repository.js";
 import { fileExpiryOf } from "./file-expiry.js";
 import { a2aExpiriesOf } from "./a2a-expiries.js";
+import { claimHoldOf } from "../schedules/schedule-policies.js";
 import type { AssembledApplication } from "./assemble.js";
 import { erasureStoresOf } from "./erasure-stores.js";
 
@@ -117,6 +118,23 @@ const fileOwnerIsLive =
     }
   };
 
+/**
+ * How long the root queue remembers an ended root: as long as the pause records stay, and never shorter than a claim of a schedule
+ * holds (#1615). Until its claim is over, an enqueue that stalled is accepted; the row says that its run was there already.
+ */
+const endedRootRetentionOf = ({
+  pauseRecordRetention,
+  schedules,
+  componentOptions,
+}: AssembledApplication): Milliseconds =>
+  ms(
+    Math.max(
+      pauseRecordRetention,
+      claimHoldOf(undefined),
+      ...schedules.map((cls) => claimHoldOf(componentOptions.scheduleMetaOf(cls)?.timeout)),
+    ),
+  );
+
 export const retentionSourcesOf = (
   infrastructure: Infrastructure,
   assembled: AssembledApplication,
@@ -144,7 +162,17 @@ export const retentionSourcesOf = (
     // the ended roots of the durable queue (#1614), as long as the pause records stay: an unkeyed row then, a keyed one once its business key ran out too
     {
       what: "the ended roots of the root queue",
-      remove: (cutoff) => infrastructure.rootQueue.deleteExpiredBefore(cutoff),
+      // a root an open reservation names stays past it (#1615): its row says that the slot was started
+      remove: async (cutoff) =>
+        infrastructure.rootQueue.deleteExpiredBefore(
+          cutoff,
+          await infrastructure.schedules.findReservedRoots(),
+        ),
+      retention: endedRootRetentionOf(assembled),
+    },
+    {
+      what: "the fired slots of the schedules",
+      remove: (cutoff) => infrastructure.schedules.deleteFiresBefore(assembled.name, cutoff),
       retention: assembled.pauseRecordRetention,
     },
     ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),

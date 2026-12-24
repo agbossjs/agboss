@@ -9,10 +9,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { AGBossError } from "../../src/core/errors.js";
+import { liftedTree } from "../../src/app/hold-changes.js";
 import { OwnBuild } from "../../src/app/own-build.js";
 import type { ChannelSender } from "../../src/channels/channel-sender.js";
 import {
   HOLD_POLICY_PAGE,
+  SettledNotices,
   HoldPolicyAction,
   holdPolicyLookOf,
   type HoldPolicyActionRecord,
@@ -96,6 +98,7 @@ async function ownOf(
     heartbeatBuild: () => Promise.resolve(3),
     buildSequenceOf: () => Promise.resolve(3),
     executionBuild: () => Promise.resolve(taken),
+    ensureSnapshot: () => Promise.resolve(),
     findSnapshot: () => Promise.resolve(undefined),
   });
   const own = new OwnBuild({
@@ -606,6 +609,96 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
     );
 
     it(
+      "each instance takes the held tree's lease once for a notice, not at every tick; the next stage and the next hold once more",
+      withTarget(target, async ({ clock, first, second }) => {
+        const pager = channelOf();
+        const application: HoldPolicy = {
+          escalation: { channel: PagerChannel, escalateAfter: hours(1) },
+        };
+        const options = { workflow: workflowOf({ channel: pager }), application };
+        const one = await instanceOf(first, clock, options);
+        const two = await instanceOf(second, clock, options);
+        const taken = () => [one.leasesTaken.count, two.leasesTaken.count];
+        const ticks = async (): Promise<void> => {
+          for (const { look } of [one, two, one, two, one, two]) await look.run();
+        };
+        await held(first, "build-3", HoldReason.RequiredInputMissing);
+        await ticks();
+        expect(taken()).toEqual([1, 1]);
+
+        await clock.advance(hours(1));
+        await ticks();
+        expect(taken()).toEqual([2, 2]);
+
+        await first.leases.clearFrameworkHold(ROOT);
+        await held(first, "build-3", HoldReason.RequiredInputMissing);
+        await ticks();
+        expect(taken()).toEqual([3, 3]);
+        expect(pager.sent).toHaveLength(3);
+      }),
+    );
+
+    it(
+      "a notice whose channel fails takes the lease again until it is told",
+      withTarget(target, async ({ clock, first }) => {
+        const send = vi
+          .fn<ChannelSender["send"]>()
+          .mockRejectedValueOnce(new Error("the pager is down"))
+          .mockResolvedValue({ cancelled: true });
+        const one = await instanceOf(first, clock, {
+          workflow: workflowOf({ channel: { send } }),
+          application: { escalation: { channel: PagerChannel } },
+        });
+        await held(first, "build-3", HoldReason.RequiredInputMissing);
+        for (let tick = 0; tick < 4; tick += 1) await one.look.run();
+
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(one.leasesTaken.count).toBe(2);
+      }),
+    );
+
+    it(
+      "an automatic lift that finds the lease taken by a notice lifts at the next tick",
+      withTarget(target, async ({ clock, first, second }) => {
+        await held(first);
+        const notice = await second.leases.acquire("default", "root-1", hours(1));
+        const one = await instanceOf(first, clock);
+        await one.look.run();
+        expect((await first.leases.pauseOf(ROOT)).hold).toBeDefined();
+
+        if (notice !== undefined) await second.leases.release(notice);
+        await one.look.run();
+        expect((await first.leases.pauseOf(ROOT)).hold).toBeUndefined();
+        expect(one.actions.map((record) => record.outcome)).toEqual(["gone", "lifted"]);
+      }),
+    );
+
+    it(
+      "an operator's lift goes through while a notice has the lease",
+      withTarget(target, async ({ clock, first, second }) => {
+        const hold = await held(first);
+        const notice = await second.leases.acquire("default", "root-1", hours(1));
+        const lifted = await liftedTree(
+          {
+            leases: first.leases,
+            pauses,
+            trees: { saveIfAbsentInTree: () => Promise.resolve(true) },
+            records: {
+              findByTenantIdAndRunId: () => Promise.resolve(undefined),
+              lastTurns: () => Promise.resolve([]),
+            },
+            clock,
+          },
+          { ...ROOT, hold },
+        );
+
+        expect(notice).toBeDefined();
+        expect(lifted).toBe(true);
+        expect((await first.leases.pauseOf(ROOT)).hold).toBeUndefined();
+      }),
+    );
+
+    it(
       "a tree cancelled by its ttl is not told after: no lease is taken for a notice",
       withTarget(target, async ({ clock, first }) => {
         await held(first, "build-3", HoldReason.RequiredInputMissing);
@@ -1045,6 +1138,41 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
   );
 
   it(
+    "#1851: a hold this build cannot name: its due instant stays as a newer build left it, told, late or failed",
+    withTarget(target, async ({ clock, first }) => {
+      const { leases } = first;
+      await leases.raiseFrameworkHold(ROOT, { reason: HoldReason.Unrecognised });
+      const heldAt = clock.now().getTime();
+      const planned = vi.spyOn(leases, "planHoldAction");
+      const one = await instanceOf(first, clock);
+      const failing = await instanceOf(first, clock, {
+        workflow: workflowOf({
+          channelOf: () => {
+            throw new StoreDownError("the channels are down");
+          },
+        }),
+        application: { escalation: { channel: PagerChannel } },
+      });
+
+      await failing.look.run();
+      expect(failing.log.codes).toContain("hold.policy-failed");
+      expect(await nextActionOf(leases)).toBe(heldAt);
+      // the first notice, then the second: neither is a newer build's action
+      await one.look.run();
+      expect(await nextActionOf(leases)).toBe(heldAt);
+      await clock.advance(hours(4));
+      await one.look.run();
+
+      expect(one.actions.map((record) => record.action)).toEqual([
+        HoldPolicyAction.Escalation,
+        HoldPolicyAction.Escalation,
+      ]);
+      expect(await nextActionOf(leases)).toBe(heldAt);
+      expect(planned).not.toHaveBeenCalled();
+    }),
+  );
+
+  it(
     "#786: a plan is kept for its own hold only: not over a newer epoch, not once a lift began, not on a tree that is not held",
     withTarget(target, async ({ clock, first }) => {
       const { leases } = first;
@@ -1068,4 +1196,13 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
       expect(await nextActionOf(leases)).toBeNull();
     }),
   );
+});
+
+describe("the notices an instance found settled", () => {
+  it("are bounded: the oldest is forgotten first", () => {
+    const settled = new SettledNotices(2);
+    for (const key of ["a", "b", "b", "c"]) settled.add(key);
+
+    expect(["a", "b", "c"].map((key) => settled.has(key))).toEqual([false, true, true]);
+  });
 });

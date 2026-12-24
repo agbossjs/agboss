@@ -95,7 +95,7 @@ const parts = (placement: ChildPlacement) => ({
   version: "1.0.0",
   modelProvider: TestModelProvider,
   storage: sqliteTestStorage({ keyed: false }),
-  workflows: [BranchesRootWorkflow],
+  workflows: [BranchesRootWorkflow, BranchesWorkflow],
   budgets: TEST_BUDGETS,
   defaults: { workflows: { placement } },
 });

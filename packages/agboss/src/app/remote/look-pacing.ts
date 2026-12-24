@@ -35,6 +35,11 @@ export class LookPacing {
     return this.#holdOff !== undefined;
   }
 
+  /** Whether the workers are being stopped, as of now: asked again after every wait. */
+  isStopped(): boolean {
+    return this.stopped.aborted;
+  }
+
   /** The take of the lease of tree `key` was refused: no look before the backoff has passed. */
   refused(key: string): void {
     if (this.#holdOff !== undefined) return;

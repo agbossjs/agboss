@@ -9,6 +9,7 @@ import { countsRowsAtWork, type QueueClaimFairness } from "../../infrastructure/
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
 import { LookAgain } from "./look-pacing.js";
+import { inNobodysCall } from "./nobodys-call.js";
 
 /** Which queue a claim is of, and whose cap skipped it: the labels of `agboss.instance.queue.quota_skips` (never a tenant). */
 export interface QuotaSkip {
@@ -98,11 +99,12 @@ export class QueueFairnessWiring {
     );
   }
 
-  /** `look` at every place freed in this process, and again while a cap holds rows back, once a cap is set; the function ends both. */
+  /** `look` at every place freed in this process, and again while a cap holds rows back, once a cap is set; the function ends both. The look is made in nobody's call (#1865): the place is often another tenant's. */
   whenPlaceFreed(look: () => void): () => void {
     if (!this.hasCaps) return () => undefined;
-    const offFreed = remoteChildSignals.onPlaceFreed(look);
-    const offAgain = this.#again?.add(look);
+    const looked = inNobodysCall(look);
+    const offFreed = remoteChildSignals.onPlaceFreed(looked);
+    const offAgain = this.#again?.add(looked);
     return () => {
       offFreed();
       offAgain?.();

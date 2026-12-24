@@ -201,6 +201,9 @@ export interface ErasureStores {
 export interface ErasureWorld {
     close?(): void | Promise<void>;
     rawRows(): Promise<readonly RawRow[]>;
+    readonly snapshotSweep?: SnapshotSweepHold | {
+        readonly declined: string;
+    };
     // (undocumented)
     readonly stores: ErasureStores;
 }
@@ -270,6 +273,12 @@ export interface FencingContractOptions {
 
 // @public
 export function fileContract(target: ContractTarget<FileRepository>): void;
+
+// @public
+export interface HeldSnapshotSweep {
+    blocked(): Promise<void>;
+    commit(): Promise<number>;
+}
 
 // @public
 export interface InterleavingOptions {
@@ -377,6 +386,11 @@ export interface SeenResume {
     readonly isRecorded: boolean;
     readonly options: ResumeOptions | undefined;
     readonly request: ResumeRequest;
+}
+
+// @public
+export interface SnapshotSweepHold {
+    hold(application: string, since: number): Promise<HeldSnapshotSweep>;
 }
 
 // @public

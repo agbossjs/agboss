@@ -34,7 +34,8 @@ import { ApplicationStoppingError } from "../core/errors.js";
 import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
 import { treeToolsOf, treeQuestionAnswersOf, treeMissingInputAnswersOf } from "./child-deps.js";
 import { rootMovesOf, type RootMoves } from "./root-moves.js";
-import { intakeCallsOf } from "./intake-calls.js";
+import { intakeCallsOf, scheduledCallOf } from "./intake-calls.js";
+import type { ScheduledRoots } from "./scheduled-root.js";
 import { answerPartsOf } from "./answer-parts.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
 import { reassignPauseOf, replacementSendsOf } from "./pause-reassignment.js";
@@ -59,6 +60,8 @@ export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves
   readonly refuse: (deadline: AbortSignal) => void;
   readonly settled: () => Promise<void>;
   readonly interrupt: (reason: ApplicationStoppingError) => void;
+  /** Starts its roots for the schedules (#1615); loaded with the first one. */
+  readonly scheduled: () => Promise<ScheduledRoots>;
 }
 
 /** One workflow of an application over already assembled parts (a profile applied). */
@@ -124,6 +127,10 @@ export async function buildApp(
   };
   const resuming = { ...answers, ...replies, admit, accepting, moves, ownerOf, inline, leases };
   const resends = replacementSendsOf(resuming, { pauses, clock: business, deps });
+  const intake = {
+    ...{ deps, bundle, contexts, parts, inline, admit, accepting, byId },
+    cancel: cancelParts,
+  };
   const app: WorkflowApp = {
     name: deps.config.name,
     version: deps.config.version,
@@ -192,10 +199,7 @@ export async function buildApp(
       // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
       return result as ExecutionOutput<never>;
     },
-    ...intakeCallsOf({
-      ...{ deps, bundle, contexts, parts, inline, admit, accepting, byId, resuming },
-      cancel: cancelParts,
-    }),
+    ...intakeCallsOf({ ...intake, resuming }),
     ...interruptControlsOf(cancelParts, moves, parts.ownBuild),
     setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),
     reassignPause: reassignPauseOf({ ...resends, owned, accepting, leases }),
@@ -225,5 +229,6 @@ export async function buildApp(
     ...rootMovesOf({ ...gate, deps, moves, current, policy, cancel: cancelParts }),
     ...timerLooksOf(resends, leasing.repository),
     ...byId,
+    scheduled: scheduledCallOf(intake, cancelParts),
   };
 }

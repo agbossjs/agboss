@@ -48,7 +48,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(112);
+    expect(SQLITE_SCHEMA_VERSION).toBe(113);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -145,7 +145,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
         .prepare(`SELECT type FROM pragma_table_info('${table}') WHERE name = ?`)
         .get(column);
     // a 0.1.3 file gets this build's stamp at open: a 0.1.3 build then refuses it (it would ignore a collected tree's last token)
-    expect(versionOf(path)).toBe(112);
+    expect(versionOf(path)).toBe(113);
     expect(typeOf("agboss_tree_fences", "lease_ended_at")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "ended_token")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "fence_collected")).toEqual({ type: "INTEGER" });
@@ -172,7 +172,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
 });
 
 describe("#1689: what a migrated file has still to apply", () => {
-  it("a released 0.1.3 file (108) has the root queue, the trees' ends and the wake demand pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
+  it("a released 0.1.3 file (108) has the root queue, the trees' ends, the wake demand and the fair claims pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
     const at = (stamp: number): string => {
       const path = temporarySqlitePath();
       connectionTo(path).onDestroy();
@@ -189,14 +189,16 @@ describe("#1689: what a migrated file has still to apply", () => {
       ["schema-min-reader-version", 110, "online-safe"],
       ["tree-ends-fence-gc", 111, "stop-required"],
       ["wake-refusals", 112, "online-safe"],
+      ["fair-queue-claims", 113, "stop-required"],
     ]);
-    // no build below 111 reads the file after the trees' ends; the wake demand's step keeps that number
-    expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([109, 109, 111, 111]);
+    // no build below 111 reads the file after the trees' ends, the wake demand's step keeps that number; none below 113 after the fair claims
+    expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([109, 109, 111, 111, 113]);
     const ofDevelopment = await inspectedSqliteSchema(at(109));
     expect(ofDevelopment.pending.map((step) => step.name)).toEqual([
       "schema-min-reader-version",
       "tree-ends-fence-gc",
       "wake-refusals",
+      "fair-queue-claims",
     ]);
     const of012 = await inspectedSqliteSchema(at(107));
     expect(of012.pending.map((step) => step.name)).toEqual([
@@ -205,9 +207,10 @@ describe("#1689: what a migrated file has still to apply", () => {
       "schema-min-reader-version",
       "tree-ends-fence-gc",
       "wake-refusals",
+      "fair-queue-claims",
     ]);
-    expect((await inspectedSqliteSchema(at(111))).rollout).toBe("online-safe");
-    expect((await inspectedSqliteSchema(at(112))).rollout).toBe("current");
+    expect((await inspectedSqliteSchema(at(112))).rollout).toBe("stop-required");
+    expect((await inspectedSqliteSchema(at(113))).rollout).toBe("current");
   });
 });
 

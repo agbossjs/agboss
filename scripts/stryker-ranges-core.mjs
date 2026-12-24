@@ -18,7 +18,7 @@ export function fencingShard() {
       "src/infrastructure/in-memory-pause-mark.ts",
       // #1458: the framework's hold on both tree-fence rows, its cursor and its reasons
       "src/infrastructure/{in-memory-hold-mark,in-memory-hold-leases,execution-hold}.ts",
-      "src/infrastructure/sqlite/{sqlite-framework-hold,sqlite-hold-leases}.ts",
+      "src/infrastructure/sqlite/{sqlite-framework-hold,sqlite-held-trees,sqlite-hold-leases}.ts",
       "src/app/{held-lease,lease-fence}.ts",
     ],
   };

@@ -21,7 +21,7 @@ import type { PausedExecutionRepository } from "../../../infrastructure/paused-e
 import type { ExecutionStateType } from "../state.js";
 import type { BudgetMeter } from "../../../budgets/execution-budgets.js";
 import type { RemoteChildRun } from "./remote-child-run.js";
-import { lostToClaim, rowOf } from "./remote-claim.js";
+import { lostToClaim, savedChild } from "./remote-claim.js";
 import { remoteChildSignals } from "./remote-child-signals.js";
 import { remoteFailureOf } from "./remote-failure.js";
 
@@ -57,6 +57,8 @@ export interface RemoteChildren {
    * takes it only when that build may continue it. Absent (or `undefined` before the build registers): the row names none.
    */
   readonly build?: (() => BuildRef | undefined) | undefined;
+  /** Called once a row is queued: the snapshot of that build is stored, or saved again (#1614). It never rejects: a failure is logged. */
+  readonly keepSnapshot?: ((child: QueuedChildExecution) => Promise<void>) | undefined;
   /** Yields the holder's lease in `ExecutionLeaseRepository` while waiting for remote children (#333 PR 4). */
   readonly yieldWhile?: (<T>(wait: () => Promise<T>) => Promise<T>) | undefined;
 }
@@ -122,7 +124,7 @@ async function queuedRow(
   const { queue } = site.children;
   const found = await queue.findByTenantIdAndExecutionId(site.tenantId, site.executionId);
   if (found !== undefined) return { row: found, isQueuedHere: false };
-  const isQueuedHere = await queue.saveIfAbsent(await rowOf(site, site.run));
+  const isQueuedHere = await savedChild(site, site.run);
   remoteChildSignals.queued();
   const row = await queue.findByTenantIdAndExecutionId(site.tenantId, site.executionId);
   return { row, isQueuedHere };
@@ -194,9 +196,7 @@ async function settledRow(
     const answer: unknown = interrupt(waitingOf(site));
     const resume = resumeMapOf(answer);
     if (await answersThread(graph, config, site.run.thread, resume, site.pauses)) {
-      isRequeued = await site.children.queue.saveIfAbsent(
-        await rowOf(site, { ...site.run, resume }),
-      );
+      isRequeued = await savedChild(site, { ...site.run, resume });
       if (isRequeued) remoteChildSignals.queued();
     }
   }

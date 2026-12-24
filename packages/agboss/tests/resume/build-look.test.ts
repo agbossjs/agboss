@@ -131,6 +131,7 @@ const store = (): BuildStore => ({
     calls.looked.push(since);
     return Promise.resolve(live);
   },
+  ensureSnapshot: () => Promise.resolve(),
   findSnapshot: (_, hash) => {
     calls.found.push(["find", hash]);
     const one = stored[hash];

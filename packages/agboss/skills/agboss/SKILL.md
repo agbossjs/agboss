@@ -258,7 +258,7 @@ A tree the framework cannot continue safely is **held** (`HoldReason`: `restored
 - to page somebody, list a `@Channel({ target: HoldEscalationNotice })` in `@Application({ channels })` and name it in
   `holdPolicy.escalation.channel` (`[hold-policy.invalid-channel]` otherwise);
 - a `ttl` (a timed cancel with the full undo) is opt-in and refused under `checkpoint-unreadable`
-  (`[hold-policy.ttl-on-unreadable]`) and on a workflow whose tools are not read-only or whose actions lack
+  (`[hold-policy.ttl-on-unreadable]`), under `unrecognised` (`[hold-policy.action-on-unrecognised]`, as an `autoLift` there) and on a workflow whose tools are not read-only or whose actions lack
   `compensateWith` (`[hold-policy.ttl-without-undo]`) — never add a `ttl` to get past a rule;
 - operators read `npx agboss holds list --json` (`groups` by reason and build, each with its recommended command) and
   lift or cancel with `--dry-run` first.

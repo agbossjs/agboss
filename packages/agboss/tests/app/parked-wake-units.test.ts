@@ -17,7 +17,16 @@ import { runningOutcome } from "../../src/run/execute.js";
 import { StatusTrigger, ThreadStatus, type Turn } from "../../src/turns/index.js";
 import { usd } from "../../src/units/index.js";
 
-const mocks = vi.hoisted(() => ({ pauses: vi.fn() }));
+const mocks = vi.hoisted(() => ({ pauses: vi.fn(), hasTreeCutShort: vi.fn() }));
+
+vi.mock("../../src/run/run-budgets.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readingGraphOf: () => "graph",
+}));
+vi.mock("../../src/flow/runtime/answered-interrupts.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  hasTreeCutShort: (...args: unknown[]) => mocks.hasTreeCutShort(...args) as unknown,
+}));
 
 const recordOf = (status: string, runId: string | null = "root-1"): Turn =>
   ({
@@ -99,6 +108,7 @@ function partsOf(
 
 beforeEach(() => {
   mocks.pauses.mockReset();
+  mocks.hasTreeCutShort.mockReset();
   mocks.pauses.mockResolvedValue([{ status: "taken" }, { status: "cancelled" }]);
 });
 
@@ -228,6 +238,26 @@ describe("#1341c: the wake of a parked root", () => {
 
     expect(await wakeParkedOf(parts, records)(recordOf(ExecutionRecordStatus.Paused))).toBe(false);
     expect(tryHold).not.toHaveBeenCalled();
+  });
+
+  it("beside an open question a tree is woken only when its hold was lifted last and a branch was cut short; no other tree's checkpoint is read", async () => {
+    mocks.pauses.mockResolvedValue([{ status: "pending" }]);
+    const wokenWith = async (last: object, isCutShort: boolean): Promise<boolean> => {
+      mocks.hasTreeCutShort.mockResolvedValue(isCutShort);
+      const { parts, records } = partsOf({ history: [last] });
+      return wakeParkedOf(parts, records)(recordOf(ExecutionRecordStatus.Paused));
+    };
+
+    expect(await wokenWith({ trigger: StatusTrigger.Unpause }, true)).toBe(false);
+    expect(await wokenWith({ toStatus: ThreadStatus.Held }, true)).toBe(false);
+    expect(mocks.hasTreeCutShort).not.toHaveBeenCalled();
+
+    expect(await wokenWith({ trigger: StatusTrigger.LiftHold }, false)).toBe(false);
+    expect(await wokenWith({ trigger: StatusTrigger.LiftHold }, true)).toBe(true);
+    expect(mocks.hasTreeCutShort).toHaveBeenLastCalledWith(
+      "graph",
+      expect.objectContaining({ runId: "root-1", tenantId: "acme" }),
+    );
   });
 
   it("an application with no pause stores has no business rest to read: the root is woken by its history alone", async () => {

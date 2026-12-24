@@ -77,8 +77,8 @@ CREATE INDEX IF NOT EXISTS root_execution_queue_tenants
 /**
  * What each level of the two queues keeps for the fair claim (#1616) — a level is a queue and a depth, `root` always 1 —: of each tenant
  * its virtual time and how many claims it made; and the level's own virtual time, in a table of its own that no tenant id can name, with
- * the sums of the waiting tenants' shares it moves by. `CREATE … IF NOT EXISTS`, with no stamp of
- * its own: the tables come with 0.1.4, whose stamp a 0.1.3 build refuses to open.
+ * the sums of the waiting tenants' shares it moves by. Under the stamp 113, which no
+ * older build opens.
  */
 export const TENANT_QUEUE_STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS tenant_queue_state (
   tenant_id TEXT NOT NULL, queue TEXT NOT NULL, depth INTEGER NOT NULL, virtual_time INTEGER NOT NULL,

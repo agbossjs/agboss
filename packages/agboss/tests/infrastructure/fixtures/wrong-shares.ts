@@ -1,7 +1,7 @@
 import type { ApplicationContext } from "../../../src/flow/context/application-context.js";
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import type { ChildClaimEligibility } from "../../../src/infrastructure/child-claim.js";
-import type { Clock } from "../../../src/infrastructure/clock.js";
+import type { Clock, StoreClock } from "../../../src/infrastructure/clock.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import {
   treeKeyOf,
@@ -35,7 +35,7 @@ import { QueueBalancingStrategy } from "../../../src/models/policies/rate-limit-
 /** A root queue and a child queue of one kind. */
 export interface WrongPair {
   readonly Roots: new (
-    clock: Clock,
+    clock: Pick<StoreClock, "now">,
     application: ApplicationContext,
     database: InMemoryDatabase,
   ) => InMemoryRootExecutionQueueRepository;
@@ -80,7 +80,7 @@ function claiming(around: Around): WrongPair {
   return {
     Roots: class extends InMemoryRootExecutionQueueRepository {
       constructor(
-        private readonly time: Clock,
+        private readonly time: Pick<StoreClock, "now">,
         application: ApplicationContext,
         private readonly rows: InMemoryDatabase,
       ) {
@@ -209,7 +209,7 @@ function givingBack(
   return {
     Roots: class extends InMemoryRootExecutionQueueRepository {
       constructor(
-        clock: Clock,
+        clock: Pick<StoreClock, "now">,
         application: ApplicationContext,
         private readonly rows: InMemoryDatabase,
       ) {

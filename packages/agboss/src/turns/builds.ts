@@ -2,8 +2,9 @@ import { forgetting } from "./builds-forget.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { BuildDrift, BuildRegistration, BuildStore, LiveBuild } from "./build-types.js";
-import { buildExecutionMethods, type QueuedSnapshots } from "./builds-executions.js";
+import { buildExecutionMethods } from "./builds-executions.js";
 import { BuildRow, buildOf, inTransaction, refOf } from "./builds-rows.js";
+import { savedSnapshot, type QueuedSnapshots } from "./builds-snapshots.js";
 import type { ErasedWriteGuard } from "./types.js";
 
 const ListedRow = BuildRow.extend({ registered_at: z.string() });
@@ -67,19 +68,21 @@ function driftOf(db: DatabaseSync, registration: BuildRegistration): readonly Bu
 function registrations(
   db: DatabaseSync,
   now: () => Date,
-): Pick<BuildStore, "registerBuild" | "activateBuild"> {
+): Pick<BuildStore, "registerBuild" | "ensureSnapshot" | "activateBuild"> {
   return {
+    // one statement that writes: it runs before a sweep's transaction or after it, never within
+    ensureSnapshot: (snapshot) =>
+      new Promise((resolve) => {
+        inTransaction(db, () => {
+          savedSnapshot(db, snapshot, now().toISOString());
+        });
+        resolve();
+      }),
     registerBuild: (registration) =>
       Promise.resolve(
         inTransaction(db, () => {
           const at = now().toISOString();
-          db.prepare("INSERT OR IGNORE INTO agboss_snapshots VALUES (?, ?, ?, ?, ?)").run(
-            registration.application,
-            registration.snapshotHash,
-            registration.snapshotFormatVersion,
-            registration.payload,
-            at,
-          );
+          savedSnapshot(db, registration, at);
           const known = buildOf(db, registration.application, registration.buildId);
           if (known !== undefined)
             return { ...known, isNew: false, drift: driftOf(db, registration) };

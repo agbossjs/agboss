@@ -190,7 +190,9 @@ async function openedAs(
     start: checked.name,
     input: plainOf(checked.input),
   });
-  await parts.inline.offloadNew(checked.input, { tenantId, ownerId: executionId });
+  // a failed offload deletes the files of a new id only: those of a reserved one may be the queued root's
+  const { offload, offloadNew } = parts.inline;
+  await (isReserved ? offload : offloadNew)(checked.input, { tenantId, ownerId: executionId });
   const row = await queuedRowOf(parts, checked, { executionId, threadId }, keyed).catch(
     async (error: unknown) => {
       // a payload no worker could read (past the codec's limit, #1689) is refused here, and its blobs go with it (best effort)

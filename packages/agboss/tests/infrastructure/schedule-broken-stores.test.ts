@@ -11,9 +11,11 @@ import { scheduleClaimCases } from "../../src/testing/contracts/schedule-claim.c
 import { scheduleDeclareCases } from "../../src/testing/contracts/schedule-declare.cases.js";
 import { scheduleErasureCases } from "../../src/testing/contracts/schedule-erasure.cases.js";
 import { scheduleFireCases } from "../../src/testing/contracts/schedule-fire.cases.js";
+import { scheduleGiveUpCases } from "../../src/testing/contracts/schedule-give-up.cases.js";
 import { schedulePauseCases } from "../../src/testing/contracts/schedule-pause.cases.js";
 import { scheduleRetimeCases } from "../../src/testing/contracts/schedule-retime.cases.js";
 import { scheduleSettleCases } from "../../src/testing/contracts/schedule-settle.cases.js";
+import { scheduleSinceCases } from "../../src/testing/contracts/schedule-since.cases.js";
 import { scheduleSkippedCases } from "../../src/testing/contracts/schedule-skipped.cases.js";
 import { scheduleTakeoverCases } from "../../src/testing/contracts/schedule-takeover.cases.js";
 import {
@@ -25,7 +27,9 @@ import {
 const CASES = [
   ...[...scheduleDeclareCases(), ...scheduleRetimeCases(), ...scheduleClaimCases()],
   ...[...scheduleFireCases(), ...scheduleSettleCases(), ...scheduleTakeoverCases()],
-  ...[...schedulePauseCases(), ...scheduleErasureCases(), ...scheduleSkippedCases()],
+  ...[...schedulePauseCases(), ...scheduleErasureCases(), ...scheduleGiveUpCases()],
+  ...scheduleSinceCases(),
+  ...scheduleSkippedCases(),
 ];
 
 /** The contract's target whose two instances share a memory, each made by `storeOf`. */

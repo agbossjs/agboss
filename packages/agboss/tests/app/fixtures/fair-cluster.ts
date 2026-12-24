@@ -18,6 +18,7 @@ import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { queuedRoot } from "../../../src/testing/contracts/queued-root.js";
+import { storeClockOf } from "../../helpers/store-clock.js";
 
 /**
  * #1616: a cluster of root workers on one in-memory queue, a fake clock and runners the test ends by hand. Two test files share it.
@@ -76,7 +77,7 @@ export function cluster(
       profiles: ["test"],
     });
   const queueOf = (instanceId: string) =>
-    new InMemoryRootExecutionQueueRepository(clock, contexts(instanceId), database);
+    new InMemoryRootExecutionQueueRepository(storeClockOf(clock), contexts(instanceId), database);
   const started: string[] = [];
   const ends = new Map<string, () => void>();
   const skips: QuotaSkip[] = [];

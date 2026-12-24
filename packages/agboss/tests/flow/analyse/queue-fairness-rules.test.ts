@@ -26,6 +26,7 @@ import { hours, seconds, type Milliseconds } from "../../../src/units/index.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { applicationOn } from "../../infrastructure/contracts/store-kinds.js";
 import { QueueBalancingStrategy } from "../../../src/models/index.js";
+import { storeClockOf } from "../../helpers/store-clock.js";
 import { FairApplication } from "../../config/fixtures/fairness-app/fairness.application.js";
 
 const options = (rest: Partial<ApplicationOptions>): ApplicationOptions => ({
@@ -292,7 +293,7 @@ describe("#1616 M2: [application.fair-queue-required]", () => {
   it("one that says it does and lacks what a cap needs is refused; so is a store given as a value", () => {
     const rest = { queueFairness: { maxConcurrentPerTenant: 1 } };
     const value = new PlainRoots(
-      new VirtualClock(),
+      storeClockOf(new VirtualClock()),
       applicationOn("fair", "w-1"),
       new InMemoryDatabase(),
     );

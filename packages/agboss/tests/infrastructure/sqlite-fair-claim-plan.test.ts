@@ -12,6 +12,7 @@ import { waitingSharesOf } from "../../src/infrastructure/sqlite/sqlite-waiting-
 import { ROOT_LEVEL } from "../../src/infrastructure/tenant-fairness.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
 const TABLES = ["child_execution_queue", "root_execution_queue"] as const;
@@ -86,7 +87,7 @@ describe("#1616: the order of a root claim with no fairness", () => {
     const path = temporarySqlitePath();
     const roots = new SqliteRootExecutionQueueRepository(
       connectionTo(path),
-      new VirtualClock(),
+      storeClockOf(new VirtualClock()),
       applicationOn(path),
     );
     // 40 rows of 3 tenants over 6 instants, saved in an order that is neither the time's nor the id's

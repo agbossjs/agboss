@@ -117,6 +117,31 @@ const ROOT_FAIRNESS_CASES: readonly ContractCase<RootExecutionQueueRepository>[]
     },
   },
   {
+    name: "fair claim (#1616): a schedule's root that is not queued, its slot taken or its time over, charges no one (#1615)",
+    run: async ({ clock, first }) => {
+      const slotted = (id: string, at: number, enqueueUntil?: Date) =>
+        first.enqueue(
+          root(id, {
+            tenantId: "A",
+            queuedAt: new Date(START + at * 1000),
+            scheduleSlotKey: "app:daily:1",
+            enqueueUntil,
+          }),
+        );
+      expect(await slotted("A-late", 0, clock.now())).toEqual({ kind: "late" });
+      expect(await slotted("A-1", 0)).toMatchObject({ kind: "enqueued" });
+      expect(await slotted("A-again", 0)).toMatchObject({ kind: "slot-taken" });
+      await ROOTS.save(first, { tenant: "B", id: "B-1", at: 1 });
+      await ROOTS.save(first, { tenant: "A", id: "A-2", at: 2 });
+
+      // had A paid for the roots that were not queued, B would be first
+      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-1");
+      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("B-1");
+      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBe("A-2");
+      expect(await ROOTS.claim(first, ROUND_ROBIN)).toBeUndefined();
+    },
+  },
+  {
     name: "fair claim (#1616): the build's filter holds under a cap and with excluded tenants (#1465 R11)",
     run: async ({ first }) => {
       await first.enqueue(stamped("A-1", "A", 0, "h2"));

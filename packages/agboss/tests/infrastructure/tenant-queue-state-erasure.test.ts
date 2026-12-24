@@ -44,7 +44,7 @@ function inMemoryStack(): Stack {
   const database = new InMemoryDatabase();
   return {
     leases: new InMemoryExecutionLeaseRepository(storeClockOf(clock), context, database),
-    queue: new InMemoryRootExecutionQueueRepository(clock, context, database),
+    queue: new InMemoryRootExecutionQueueRepository(storeClockOf(clock), context, database),
   };
 }
 
@@ -58,7 +58,7 @@ function sqliteStack(): Stack {
       storeClockOf(clock),
       applicationOn(path),
     ),
-    queue: new SqliteRootExecutionQueueRepository(connection, clock, applicationOn(path)),
+    queue: new SqliteRootExecutionQueueRepository(connection, storeClockOf(clock), applicationOn(path)),
   };
 }
 

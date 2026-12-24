@@ -3,7 +3,7 @@ import { ChildPlacement } from "../../../src/flow/child-placement.js";
 import type { ChildClaimEligibility } from "../../../src/infrastructure/child-claim.js";
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import type { ChildExecutionEnd } from "../../../src/infrastructure/child-queue-results.js";
-import type { Clock } from "../../../src/infrastructure/clock.js";
+import type { Clock, StoreClock } from "../../../src/infrastructure/clock.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import {
   treeKeyOf,
@@ -73,7 +73,7 @@ function remark(
 const rootsWith = (changed: Changed): WrongPair["Roots"] =>
   class extends InMemoryRootExecutionQueueRepository {
     constructor(
-      clock: Clock,
+      clock: Pick<StoreClock, "now">,
       application: ApplicationContext,
       private readonly rows: InMemoryDatabase,
     ) {

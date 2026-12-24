@@ -55,7 +55,19 @@ const WAKE_DEMAND: MigrationStepInfo = {
   version: 112,
   name: "wake-refusals",
   safety: MigrationSafety.OnlineSafe,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  // the step's own fact, as above
+  minReaderVersion: 111,
+};
+
+/**
+ * What the fair claims of both queues keep (#1616): the levels' virtual times, a row's wait and its charge. Stop-required: an older build
+ * would claim past a tenant's cap and leave a stale wait or charge on the rows it moves.
+ */
+const FAIR_CLAIMS: MigrationStepInfo = {
+  version: 113,
+  name: "fair-queue-claims",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 113,
 };
 
 /**
@@ -70,7 +82,7 @@ const UNFINISHED: MigrationStepInfo = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
-const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, TREE_ENDS, WAKE_DEMAND];
+const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, TREE_ENDS, WAKE_DEMAND, FAIR_CLAIMS];
 
 const isFinished = (database: DatabaseSync): boolean =>
   hasWholeBaseline(database) && !hasPendingTurnMigration(database);

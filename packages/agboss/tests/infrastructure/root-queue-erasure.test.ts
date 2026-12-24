@@ -45,7 +45,7 @@ function inMemoryStack(): Stack {
   const database = new InMemoryDatabase();
   return {
     leases: new InMemoryExecutionLeaseRepository(storeClockOf(clock), context, database),
-    queue: new InMemoryRootExecutionQueueRepository(clock, context, database),
+    queue: new InMemoryRootExecutionQueueRepository(storeClockOf(clock), context, database),
   };
 }
 
@@ -59,7 +59,11 @@ function sqliteStack(): Stack {
       storeClockOf(clock),
       applicationOn(path),
     ),
-    queue: new SqliteRootExecutionQueueRepository(connection, clock, applicationOn(path)),
+    queue: new SqliteRootExecutionQueueRepository(
+      connection,
+      storeClockOf(clock),
+      applicationOn(path),
+    ),
   };
 }
 
@@ -256,7 +260,7 @@ describe("#1614 AC4: a queued row marked erased is not claimable (in-memory)", (
   it("AC4: the claim skips it", async () => {
     const clock = new VirtualClock();
     const database = new InMemoryDatabase();
-    const queue = new InMemoryRootExecutionQueueRepository(clock, context, database);
+    const queue = new InMemoryRootExecutionQueueRepository(storeClockOf(clock), context, database);
     await queue.enqueue(queuedRoot("r-1"));
     const entry = [...database.rootQueue][0];
     if (entry === undefined) throw new Error("a queued row");
@@ -269,7 +273,11 @@ describe("#1614 AC4: a queued row marked erased is not claimable (in-memory)", (
 describe("#1614 AC1: the in-memory queue's rows and instances", () => {
   it("AC1: a worker view of the queue claims as its own instance", async () => {
     const database = new InMemoryDatabase();
-    const queue = new InMemoryRootExecutionQueueRepository(new VirtualClock(), context, database);
+    const queue = new InMemoryRootExecutionQueueRepository(
+      storeClockOf(new VirtualClock()),
+      context,
+      database,
+    );
     const other = queue.asWorker("instance-2");
     await queue.enqueue(queuedRoot("r-1"));
 
@@ -283,7 +291,11 @@ describe("#1614 AC1: the in-memory queue's rows and instances", () => {
 
   it("AC1: a running row with no claim time is no claim: it is neither put back nor ended as one", async () => {
     const database = new InMemoryDatabase();
-    const queue = new InMemoryRootExecutionQueueRepository(new VirtualClock(), context, database);
+    const queue = new InMemoryRootExecutionQueueRepository(
+      storeClockOf(new VirtualClock()),
+      context,
+      database,
+    );
     await queue.enqueue(queuedRoot("r-1"));
     await queue.claimNextQueued();
     const entry = [...database.rootQueue][0];

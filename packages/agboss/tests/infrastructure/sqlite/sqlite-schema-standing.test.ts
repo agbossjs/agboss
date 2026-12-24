@@ -51,13 +51,20 @@ const ENDS = {
   version: 111,
   name: "tree-ends-fence-gc",
   safety: MigrationSafety.StopRequired,
-  minReaderVersion: SQLITE_MIN_READER_VERSION,
+  minReaderVersion: 111,
 };
 /** #786: what the wake demand reads. */
 const WAKE = {
-  version: SQLITE_SCHEMA_VERSION,
+  version: 112,
   name: "wake-refusals",
   safety: MigrationSafety.OnlineSafe,
+  minReaderVersion: 111,
+};
+/** #1616: an older build would claim past a tenant's cap. */
+const FAIR = {
+  version: SQLITE_SCHEMA_VERSION,
+  name: "fair-queue-claims",
+  safety: MigrationSafety.StopRequired,
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
@@ -141,31 +148,34 @@ describe("#1617: where a stamp stands", () => {
     expect(MIGRATED_FROM).toBe(107);
     expect(standingOf(fileAt(MIGRATED_FROM, MIGRATED_FROM), MIGRATED_FROM)).toEqual({
       rollout: "stop-required",
-      pending: [STEER, QUEUE, COLUMN, ENDS, WAKE],
+      pending: [STEER, QUEUE, COLUMN, ENDS, WAKE, FAIR],
     });
   });
 
   it("a file of the released 0.1.3 (108) is stop-required: that build refuses the file once it is migrated", () => {
     expect(standingOf(fileAt(108, 108), 108)).toEqual({
       rollout: "stop-required",
-      pending: [QUEUE, COLUMN, ENDS, WAKE],
+      pending: [QUEUE, COLUMN, ENDS, WAKE, FAIR],
     });
   });
 
   it("a stamp below the min reader (109, 110) is stop-required, though the column's own step is online-safe", () => {
-    expect(SQLITE_MIN_READER_VERSION).toBe(111);
+    expect(SQLITE_MIN_READER_VERSION).toBe(113);
     expect(standingOf(fileAt(109, 109), 109)).toEqual({
       rollout: "stop-required",
-      pending: [COLUMN, ENDS, WAKE],
+      pending: [COLUMN, ENDS, WAKE, FAIR],
     });
     expect(standingOf(fileAt(110, 109), 110)).toEqual({
       rollout: "stop-required",
-      pending: [ENDS, WAKE],
+      pending: [ENDS, WAKE, FAIR],
     });
   });
 
-  it("a file of the trees' ends (111) has the wake demand's step alone, online-safe: a build at 111 still reads it", () => {
-    expect(standingOf(fileAt(111, 111), 111)).toEqual({ rollout: "online-safe", pending: [WAKE] });
+  it("a file of the trees' ends (111) has the wake demand's step and the fair claims', which stops a build at 111", () => {
+    expect(standingOf(fileAt(111, 111), 111)).toEqual({
+      rollout: "stop-required",
+      pending: [WAKE, FAIR],
+    });
   });
 
   it("a stamp below the baseline is incompatible, and so is a stamp 0 beside a table of the baseline; a stamp 0 beside none is new", () => {

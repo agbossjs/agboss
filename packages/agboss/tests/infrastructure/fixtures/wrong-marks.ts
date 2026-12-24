@@ -1,7 +1,7 @@
 import { InMemoryChildExecutionQueueRepository } from "../../../src/infrastructure/in-memory-child-execution-queue.repository.js";
 import type { ChildClaimEligibility } from "../../../src/infrastructure/child-claim.js";
 import type { ApplicationContext } from "../../../src/flow/context/application-context.js";
-import type { Clock } from "../../../src/infrastructure/clock.js";
+import type { Clock, StoreClock } from "../../../src/infrastructure/clock.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import {
   treeKeyOf,
@@ -22,7 +22,7 @@ import {
 /** An in-memory root queue that reads and rewrites its own rows. */
 abstract class OwnRows extends InMemoryRootExecutionQueueRepository {
   constructor(
-    clock: Clock,
+    clock: Pick<StoreClock, "now">,
     application: ApplicationContext,
     protected readonly rows: InMemoryDatabase,
   ) {

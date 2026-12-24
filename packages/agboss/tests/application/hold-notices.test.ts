@@ -403,11 +403,11 @@ describe("#1552: a notice's claim against a store that answers otherwise", () =>
   };
 
   /** Sources over a store whose key is taken and whose row reads `found`. */
-  const sourcesOver = (found: unknown): NoticeSources => ({
+  const sourcesOver = (found: unknown, isClaimed = true): NoticeSources => ({
     outboundCalls: asFixture<OutboundCallRepository>({
       saveIfAbsent: () => Promise.resolve(false),
       findByKey: () => Promise.resolve(found),
-      markPending: () => Promise.resolve(true),
+      markPending: () => Promise.resolve(isClaimed),
       markCompleted: () => Promise.resolve(true),
     }),
     log: logOf(),
@@ -422,11 +422,19 @@ describe("#1552: a notice's claim against a store that answers otherwise", () =>
       "a pending row written under this very lease's token",
       { status: OutboundCallStatus.Pending, attempt: 1, attemptOwner: "x", token: 7 },
     ],
-  ])("%s: not sent", async (_, found) => {
+  ])("%s: not sent now, a later look asks again", async (_, found) => {
     const channel = channelOf();
 
-    expect(await sentNotice(sourcesOver(found), noticeOf(tree, channel))).toBe(
-      NoticeOutcome.Already,
+    expect(await sentNotice(sourcesOver(found), noticeOf(tree, channel))).toBe(NoticeOutcome.Busy);
+    expect(channel.sent).toEqual([]);
+  });
+
+  it("a failed row another instance claims in between: not sent now, a later look asks again", async () => {
+    const channel = channelOf();
+    const found = { status: OutboundCallStatus.Failed, attempt: 1, attemptOwner: "x", token: 6 };
+
+    expect(await sentNotice(sourcesOver(found, false), noticeOf(tree, channel))).toBe(
+      NoticeOutcome.Busy,
     );
     expect(channel.sent).toEqual([]);
   });

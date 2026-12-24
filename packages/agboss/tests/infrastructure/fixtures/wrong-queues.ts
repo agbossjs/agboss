@@ -1,5 +1,5 @@
 import type { ApplicationContext } from "../../../src/flow/context/application-context.js";
-import type { Clock } from "../../../src/infrastructure/clock.js";
+import type { StoreClock } from "../../../src/infrastructure/clock.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import {
   treeKeyOf,
@@ -48,7 +48,7 @@ const lockedRows = new WeakMap<InMemoryDatabase, Set<string>>();
 /** An in-memory root queue whose claim reads and writes in steps of its own. */
 abstract class SteppedRoots extends InMemoryRootExecutionQueueRepository {
   constructor(
-    protected readonly time: Clock,
+    protected readonly time: Pick<StoreClock, "now">,
     protected readonly me: ApplicationContext,
     protected readonly rows: InMemoryDatabase,
   ) {
@@ -171,7 +171,7 @@ const counters = new WeakMap<InMemoryDatabase, Map<string, number>>();
 export class LeakyRoots extends InMemoryRootExecutionQueueRepository {
   readonly #running: Map<string, number>;
 
-  constructor(clock: Clock, application: ApplicationContext, database: InMemoryDatabase) {
+  constructor(clock: Pick<StoreClock, "now">, application: ApplicationContext, database: InMemoryDatabase) {
     super(clock, application, database);
     this.#running = counters.get(database) ?? new Map<string, number>();
     counters.set(database, this.#running);

@@ -25,6 +25,7 @@ import {
   type QueueFairnessWiring,
   type QuotaSkip,
 } from "../app/remote/queue-fairness-wiring.js";
+import { allOf, schedulesOf } from "./schedule-worker-start.js";
 
 /**
  * The workers of one application instance besides its executions: the claims of queued children
@@ -247,13 +248,12 @@ export function workersOf(
   // #1616: one tenant load for the roots' and the children's claims of this instance
   const { infrastructure, onQuotaSkip } = parts;
   const fairness = fairnessWiringOf(assembled.queueFairness, infrastructure, onQuotaSkip);
-  const children = childWorkersOf(workflows, parts, signal, fairness);
-  const roots = rootWorkersOf(workflows, parts, signal, fairness);
   return {
-    workers: {
-      stop: () => Promise.all([children.stop(), roots.stop()]).then(() => undefined),
-      startFailure: roots.startFailure,
-    },
+    workers: allOf(
+      childWorkersOf(workflows, parts, signal, fairness),
+      rootWorkersOf(workflows, parts, signal, fairness),
+      schedulesOf(assembled, workflows, parts, signal),
+    ),
     supervisor: isolatedSupervisorOf(assembled, parts, fairness),
   };
 }
