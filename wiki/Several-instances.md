@@ -949,8 +949,9 @@ export class ChargeOrderAction {
   call and run begun before step 2 was complete has ended, and from the last end the longest `ttl` more (with `Ttl.Forever`:
   never remove it). A row whose secret is gone is not found, and the same business key is sent again.
 
-  Going back takes the same steps in the other order: from step 2 to step 1, then to the old secret alone. From step 2
-  straight to the old secret alone is as unsafe as one rollout. With all instances stopped, step 1 can be left out.
+  To go back from step 2, roll out step 1 again and stay there: the old secret alone does not find what was written under
+  the new one, so the new one may go only by the rule above. Before step 2 has begun nothing is written under the new secret,
+  and step 1 can simply be undone. With all instances stopped, step 1 can be left out.
 - **Another fingerprint is refused:** `IdempotencyError.KeyConflict` (`idempotency.key-conflict`:
   `effect`, `businessKeyHash?`), nothing run or sent. The handle is 12 hex characters of
   `HMAC(subkey, "business-key\0" + key)`, under a subkey derived from the application's PII key (the storage's `piiSecret`) — as `HMAC(piiKey, "agboss/business-key-handle/v1")`.
