@@ -90,6 +90,9 @@ export async function writeExecutionSse(
   }
 }
 
+const refusedResponse = ({ status, body }: SseRefusal): Response =>
+  new Response(body, { status, headers: { "content-type": "application/json; charset=utf-8" } });
+
 /** `executionSseResponse` (#1613): see `./execution-sse.ts`. */
 export async function executionSseResponse(
   app: SseApp,
@@ -107,11 +110,7 @@ export async function executionSseResponse(
     options,
     AbortSignal.any([request.signal, stop.signal]),
   );
-  if ("refusal" in stream)
-    return new Response(stream.refusal.body, {
-      status: stream.refusal.status,
-      headers: { "content-type": "application/json; charset=utf-8" },
-    });
+  if ("refusal" in stream) return refusedResponse(stream.refusal);
   const drain = streamDrainOf(app);
   const leave = (): void => {
     stop.abort();

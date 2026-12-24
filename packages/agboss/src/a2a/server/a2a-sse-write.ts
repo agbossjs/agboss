@@ -63,7 +63,8 @@ export async function awaitedStep<T>(
 ): Promise<SseStep<T>> {
   // a step nobody waits for any more may still fail: the stream was ended before it
   pending.catch(() => undefined);
-  if (drain?.aborted === true) return "drained";
+  const isDraining = (): boolean => drain?.aborted === true;
+  if (isDraining()) return "drained";
   const tick = new AbortController();
   const wake = (): void => {
     tick.abort();
@@ -75,7 +76,7 @@ export async function awaitedStep<T>(
   );
   try {
     const step = await Promise.race([pending.then((value) => ({ value })), idle]);
-    return step ?? (drain?.aborted === true ? "drained" : "idle");
+    return step ?? (isDraining() ? "drained" : "idle");
   } finally {
     drain?.removeEventListener("abort", wake);
     tick.abort();
