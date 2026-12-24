@@ -3,7 +3,6 @@ import { LimitError } from "../../src/core/error-families/limit-errors.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
 import * as a2a from "../../src/a2a/index.js";
-import * as cloud from "../../src/cloud/index.js";
 import * as channelTransport from "../../src/channel-transport.js";
 import * as cloud from "../../src/cloud/index.js";
 import * as dto from "../../src/dto/index.js";

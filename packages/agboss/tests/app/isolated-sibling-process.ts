@@ -46,6 +46,7 @@ const { app } = await builtApplicationOf(
   IsolatedSiblingsApplication,
   {},
   {
+    registersBuild: true,
     isolatedLauncher: (spec, listener) =>
       launchFork(spec, {
         onClaimed: (id) => {

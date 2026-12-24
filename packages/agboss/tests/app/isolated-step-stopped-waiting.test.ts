@@ -12,7 +12,7 @@ import {
 } from "../../src/app/interrupt-requests.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionPausedError, ExecutionStoppedError } from "../../src/app/lease-stopped.js";
-import { watchRunningChild } from "../../src/app/remote/child-registry.js";
+import { watchRunningChild } from "../../src/app/remote/child-watch.js";
 import { ForkPermit, ForkStepSlots } from "../../src/app/remote/fork-permit.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
@@ -56,7 +56,10 @@ async function waitingStep() {
   const rows: { current: QueuedChildExecution | undefined } = { current: ROW };
   const queue = { findByTenantIdAndExecutionId: () => Promise.resolve(rows.current) } as never;
   const stop = new AbortController();
-  const watching = watchRunningChild({ clock, queue, trees, leases }, ROW, stop, lease);
+  // the root runs: nothing here ends it (#1892)
+  const records = { findByTenantIdAndRunId: () => Promise.resolve(undefined) };
+  const parts = { clock, queue, trees, leases, records };
+  const watching = watchRunningChild(parts, ROW, stop, lease);
 
   const permit = new ForkPermit(() => undefined);
   permit.waits(true);

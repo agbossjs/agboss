@@ -338,6 +338,7 @@ const failureOf = async (
     { processEnv: env, handleSignals: false },
     {
       clock: new VirtualClock(),
+      registersBuild: true,
       idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS,
       piiTestKey: TEST_PSEUDONYM_KEY,
     },

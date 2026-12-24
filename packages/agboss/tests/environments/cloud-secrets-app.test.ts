@@ -24,7 +24,11 @@ const built = {
   processEnv: { AGBOSS_IDEMPOTENCY_SECRET: "test-idempotency-secret" },
   handleSignals: false,
 };
-const seams = { idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS, piiTestKey: TEST_PSEUDONYM_KEY };
+const seams = {
+  registersBuild: true,
+  idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS,
+  piiTestKey: TEST_PSEUDONYM_KEY,
+};
 
 describe("#1619: an application that binds its secrets", () => {
   it("starts on the store's secret with the process variable unset, rotates it, and stops its timers at close", async () => {
