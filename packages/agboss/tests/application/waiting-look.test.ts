@@ -53,7 +53,12 @@ async function looked(roots: readonly QueuedRootExecution[], notices: readonly s
     isCancelRequested: () => Promise.resolve(false),
     stopOf: () => Promise.resolve(undefined),
   };
-  const own = asFixture<OwnBuild>({ application: "shop", ref: BUILD });
+  // no root or child here names a build, so what this build may claim of others' decides nothing
+  const own = asFixture<OwnBuild>({
+    ...{ application: "shop", ref: BUILD, snapshot: { workflows: {} }, clock: { now: () => NOW } },
+    refreshedRank: () => Promise.resolve(BUILD.buildSequence),
+    records: { listBuilds: () => Promise.resolve([]) },
+  });
   const unread = roots.filter((one) => one.payloadCodec === "zstd");
   const look = waitingLookOf(
     asFixture<WaitingSources>({
