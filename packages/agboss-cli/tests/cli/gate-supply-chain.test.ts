@@ -16,7 +16,7 @@ import {
   recordedRegistry,
   writeRecordedLockfile,
 } from "../supply-chain/recorded.js";
-import { agboss, envelope, fixture, type AgbossCall } from "./agboss.js";
+import { agboss, DESK_ALIASES_ALLOWED, envelope, fixture, type AgbossCall } from "./agboss.js";
 import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
@@ -33,7 +33,7 @@ gates:
   pull-request: {}
   protected: { attest: [] }
   release: { attest: [] }
-`;
+${DESK_ALIASES_ALLOWED}`;
 
 interface Project {
   readonly dir: string;

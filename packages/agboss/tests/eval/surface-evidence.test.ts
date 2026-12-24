@@ -44,6 +44,8 @@ import {
   GetOrderTool,
   RefundTool,
 } from "../flow/fixtures/eval-desk.fixture.js";
+import { ModelProvider, OpenAiCompatibleDriver } from "../../src/models/index.js";
+import { minutes, seconds } from "../../src/units/index.js";
 import { EvalTier } from "../../src/eval/suite/tier.js";
 import { VariantRelationKind } from "../../src/eval/suite/variant-relation.js";
 
@@ -557,6 +559,30 @@ class TemplateJudge {}
 })
 class OwnModelJudge {}
 
+const chained = {
+  timeout: seconds(5),
+  maxStreamDuration: minutes(5),
+  driver: OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" }),
+};
+
+@ModelProvider({ ...chained, name: "chained-backup", models: { default: "backup/judge" } })
+class ChainedBackup {}
+
+@ModelProvider({
+  ...chained,
+  name: "chained-provider",
+  models: { default: "main/judge" },
+  fallback: ChainedBackup,
+})
+class ChainedProvider {}
+
+@Judge({
+  output: DeskAnswerDto,
+  prompt: inline("Judge it."),
+  modelProvider: ChainedProvider,
+})
+class ChainedJudge {}
+
 @Judge({ output: DeskAnswerDto })
 class CodeOnlyJudge {
   judge(): never {
@@ -657,6 +683,19 @@ describe("the surfaces of a suite", () => {
     );
     expect(plain?.parts.prompt).toBe(
       digest(judgeEvidenceOf(plainRecord, () => "")?.promptIdentityDigest),
+    );
+  });
+
+  it("a judge declared on a provider that falls back has the hops in its identity", () => {
+    const [, surface] = surfacesOfSuite(metaOf({ judges: [ChainedJudge] }), {}).slice(1);
+    expect(surface?.parts.model).toBe(
+      digest(
+        modelIdentityDigest({
+          provider: classIdOf(ChainedProvider),
+          model: "default",
+          fallbackChain: [{ provider: "chained-backup", model: "backup/judge" }],
+        }),
+      ),
     );
   });
 

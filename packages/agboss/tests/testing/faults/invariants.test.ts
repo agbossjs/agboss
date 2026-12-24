@@ -10,6 +10,7 @@ import {
   OutboundCallEventOutcome,
   type ExecutionAuditEventRecord,
 } from "../../../src/infrastructure/execution-audit-log.repository.js";
+import { HoldReason } from "../../../src/infrastructure/execution-hold.js";
 import { OutboundCallStatus } from "../../../src/infrastructure/outbound-call.repository.js";
 import type { OutboundCallRecord } from "../../../src/infrastructure/outbound-call-record.js";
 import type { FaultRun, PodEventFact } from "../../../src/testing/faults/facts.js";
@@ -829,6 +830,42 @@ describe("#484 AC1: the invariant checker fails on a broken run", () => {
     // never twice
     expect(childrenOnce({ ...once, events: [...once.events, { ...ended, pod: "a" }] })).toEqual([
       "child c-1 was heard ending 2 times, at most once",
+    ]);
+  });
+
+  it("#1458 AC4: no-framework-hold — a hold the framework raised, answered or not; a cancel's mark is none", () => {
+    const { run, history } = healthy();
+    const tree = { tenantId: "default", rootExecutionId: "root-1" };
+    operation(history, {
+      process: "a",
+      operation: StoreHoldPoint.LeaseIsCancelRequested,
+      key: "root-1",
+      input: tree,
+      output: false,
+    });
+    expect(invariantsOf(run)).toEqual([]);
+
+    const held = { operation: StoreHoldPoint.LeaseRaiseFrameworkHold, key: "root-1" };
+    operation(history, {
+      ...held,
+      process: "a",
+      input: { ...tree, reason: HoldReason.RestoredValueInvalid },
+    });
+    unanswered(history, {
+      ...held,
+      process: "b",
+      input: { ...tree, reason: HoldReason.CheckpointUnreadable },
+    });
+
+    expect(violationsOf(run)).toEqual([
+      {
+        invariant: FaultInvariant.NoFrameworkHold,
+        message: "tree root-1 was held by the framework (a): restored-value-invalid",
+      },
+      {
+        invariant: FaultInvariant.NoFrameworkHold,
+        message: "tree root-1 was held by the framework (b): checkpoint-unreadable",
+      },
     ]);
   });
 

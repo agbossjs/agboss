@@ -10,6 +10,9 @@ export enum OutboundCallErrorKind {
   PayloadTooLarge = "payload-too-large",
   Unmasked = "unmasked",
   InvalidRecovery = "invalid-recovery",
+  NotExecuted = "not-executed",
+  NotPending = "not-pending",
+  NotFound = "not-found",
 }
 
 /** An outbound call to an external system was refused, is in flight, or cannot be settled. */
@@ -20,7 +23,10 @@ export type OutboundCallError =
   | OutboundCallError.ResultNotStored
   | OutboundCallError.PayloadTooLarge
   | OutboundCallError.Unmasked
-  | OutboundCallError.InvalidRecovery;
+  | OutboundCallError.InvalidRecovery
+  | OutboundCallError.NotExecuted
+  | OutboundCallError.NotPending
+  | OutboundCallError.NotFound;
 
 /** The variants of `OutboundCallError`, each with the facts it carries. */
 export declare namespace OutboundCallError {
@@ -67,7 +73,9 @@ export declare namespace OutboundCallError {
     readonly reason:
       | "outbound-call.payload-too-large"
       | "outbound-call.unmasked"
-      | "outbound-call.result-unstorable";
+      | "outbound-call.result-unstorable"
+      /** An operator said that the call was carried out, and gave no result. */
+      | "outbound-call.settled-without-result";
   };
   /** The call's payload is over the size a store keeps. */
   export type PayloadTooLarge = ErrorVariant<
@@ -96,6 +104,26 @@ export declare namespace OutboundCallError {
     /** What is wrong with it. */
     readonly problem: string;
   };
+  /** An operator settled the call as not carried out (`app.settleOutboundCall`). */
+  export type NotExecuted = ErrorVariant<
+    OutboundCallErrorKind.NotExecuted,
+    "outbound-call.not-executed"
+  > & { readonly call: string; readonly target: string; readonly operation: string } & {
+    readonly idempotencyKey: string;
+  };
+  /** The call to settle has ended already: a reconciliation or another operator was first. */
+  export type NotPending = ErrorVariant<
+    OutboundCallErrorKind.NotPending,
+    "outbound-call.not-pending"
+  > & { readonly call: string; readonly target: string; readonly operation: string } & {
+    readonly idempotencyKey: string;
+    /** How it ended. */
+    readonly status: "completed" | "failed";
+  };
+  /** The tenant has no such call, or its data was erased. */
+  export type NotFound = ErrorVariant<OutboundCallErrorKind.NotFound, "outbound-call.not-found"> & {
+    readonly idempotencyKey: string;
+  };
 }
 
 /** `OutboundCallError`: the family's constructor and its variants'. */
@@ -109,6 +137,9 @@ export const OutboundCallError: FamilyConstructor<
     PayloadTooLarge: OutboundCallError.PayloadTooLarge;
     Unmasked: OutboundCallError.Unmasked;
     InvalidRecovery: OutboundCallError.InvalidRecovery;
+    NotExecuted: OutboundCallError.NotExecuted;
+    NotPending: OutboundCallError.NotPending;
+    NotFound: OutboundCallError.NotFound;
   }
 > = defineFamily({
   name: "OutboundCallError",
@@ -122,5 +153,8 @@ export const OutboundCallError: FamilyConstructor<
     PayloadTooLarge: ["the call's payload is over the size a store keeps"],
     Unmasked: ["the call's payload was not masked"],
     InvalidRecovery: ["the call's recovery answer is not valid"],
+    NotExecuted: ["an operator settled the call as not carried out"],
+    NotPending: ["the call has ended already: there is nothing to settle"],
+    NotFound: ["the tenant has no such call, or its data was erased"],
   },
 });

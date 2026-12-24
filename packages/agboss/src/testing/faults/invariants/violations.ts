@@ -50,6 +50,11 @@ export enum FaultInvariant {
    * of an expiring pause is dated before the pause's `expiresIn` ran out.
    */
   NoAnswerAfterDeadline = "no-answer-after-deadline",
+  /**
+   * The framework holds no tree (#1458 AC4): every pod of a run is one build on one store, so a
+   * crash, a hand-over or a store that fails is recovered from, never taken for unsafe data.
+   */
+  NoFrameworkHold = "no-framework-hold",
 }
 
 /** One broken invariant, said plainly. */

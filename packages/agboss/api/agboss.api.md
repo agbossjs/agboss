@@ -681,7 +681,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
 }
 
 // @public
-export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, BuildCommands, ClusterDemandRead, OperatorCommands<TApp>, EnqueueCommands<TApp> {
+export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, SettleCommands<TApp>, BuildCommands, ClusterDemandRead, OperatorCommands<TApp>, EnqueueCommands<TApp> {
 }
 
 // @public (undocumented)
@@ -744,6 +744,7 @@ export interface ApplicationOptions {
     readonly modelProvider?: Class;
     readonly name: string;
     readonly observers?: readonly Class<ExecutionObserver>[];
+    readonly pendingCallWarningAfter?: Milliseconds;
     readonly piiPolicies?: readonly Class[];
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
@@ -3770,11 +3771,12 @@ export enum ExecutionAuditEventKind {
     HandedOver = "handed-over",
     IdempotencyRun = "idempotency-run",
     OutboundCall = "outbound-call",
+    OutboundCallSettled = "outbound-call-settled",
     Takeover = "takeover"
 }
 
 // @public
-export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord;
+export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord;
 
 // @public (undocumented)
 export abstract class ExecutionAuditLogRepository {
@@ -6796,6 +6798,8 @@ export function InMemoryObjectDriver(): ObjectDriver;
 
 // @public
 export class InMemoryOutboundCallRepository extends OutboundCallRepository {
+    anonymiseActor(request: ActorAnonymisation): Promise<Readonly<Record<string, number>>>;
+    bindActorKeyring(keyring: ActorKeyring | undefined): void;
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
@@ -6806,6 +6810,8 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    // (undocumented)
+    findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
@@ -6816,9 +6822,13 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     // (undocumented)
     markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim): Promise<boolean>;
     // (undocumented)
+    pendingSince(before: Date): Promise<StalePendingCalls>;
+    // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
+    // (undocumented)
+    settle(settling: OutboundCallSettling): Promise<boolean>;
     // (undocumented)
     static readonly store: StoreDescriptor;
 }
@@ -8545,6 +8555,14 @@ export interface OutboundCall<TRequest> {
 }
 
 // @public
+export interface OutboundCallActor {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly orgId?: string;
+}
+
+// @public
 export interface OutboundCallClosedLease {
     // (undocumented)
     readonly leaseExecutionId: string;
@@ -8555,7 +8573,7 @@ export interface OutboundCallClosedLease {
 }
 
 // @public
-export type OutboundCallError = OutboundCallError.InFlight | OutboundCallError.Superseded | OutboundCallError.Unreconciled | OutboundCallError.ResultNotStored | OutboundCallError.PayloadTooLarge | OutboundCallError.Unmasked | OutboundCallError.InvalidRecovery;
+export type OutboundCallError = OutboundCallError.InFlight | OutboundCallError.Superseded | OutboundCallError.Unreconciled | OutboundCallError.ResultNotStored | OutboundCallError.PayloadTooLarge | OutboundCallError.Unmasked | OutboundCallError.InvalidRecovery | OutboundCallError.NotExecuted | OutboundCallError.NotPending | OutboundCallError.NotFound;
 
 // @public
 export namespace OutboundCallError {
@@ -8568,6 +8586,24 @@ export namespace OutboundCallError {
         readonly call: string;
         readonly problem: string;
     };
+    export type NotExecuted = ErrorVariant<OutboundCallErrorKind.NotExecuted, "outbound-call.not-executed"> & {
+        readonly call: string;
+        readonly target: string;
+        readonly operation: string;
+    } & {
+        readonly idempotencyKey: string;
+    };
+    export type NotFound = ErrorVariant<OutboundCallErrorKind.NotFound, "outbound-call.not-found"> & {
+        readonly idempotencyKey: string;
+    };
+    export type NotPending = ErrorVariant<OutboundCallErrorKind.NotPending, "outbound-call.not-pending"> & {
+        readonly call: string;
+        readonly target: string;
+        readonly operation: string;
+    } & {
+        readonly idempotencyKey: string;
+        readonly status: "completed" | "failed";
+    };
     export type PayloadTooLarge = ErrorVariant<OutboundCallErrorKind.PayloadTooLarge, "outbound-call.payload-too-large"> & {
         readonly call: string;
         readonly part: "request" | "result";
@@ -8579,7 +8615,9 @@ export namespace OutboundCallError {
         readonly target: string;
         readonly operation: string;
     } & {
-        readonly reason: "outbound-call.payload-too-large" | "outbound-call.unmasked" | "outbound-call.result-unstorable";
+        readonly reason: "outbound-call.payload-too-large" | "outbound-call.unmasked" | "outbound-call.result-unstorable"
+        /** An operator said that the call was carried out, and gave no result. */
+        | "outbound-call.settled-without-result";
     };
     export type Superseded = ErrorVariant<OutboundCallErrorKind.Superseded, "outbound-call.superseded"> & {
         readonly call: string;
@@ -8613,6 +8651,9 @@ export const OutboundCallError: FamilyConstructor<OutboundCallError, {
     PayloadTooLarge: OutboundCallError.PayloadTooLarge;
     Unmasked: OutboundCallError.Unmasked;
     InvalidRecovery: OutboundCallError.InvalidRecovery;
+    NotExecuted: OutboundCallError.NotExecuted;
+    NotPending: OutboundCallError.NotPending;
+    NotFound: OutboundCallError.NotFound;
 }>;
 
 // @public
@@ -8621,6 +8662,12 @@ export enum OutboundCallErrorKind {
     InFlight = "in-flight",
     // (undocumented)
     InvalidRecovery = "invalid-recovery",
+    // (undocumented)
+    NotExecuted = "not-executed",
+    // (undocumented)
+    NotFound = "not-found",
+    // (undocumented)
+    NotPending = "not-pending",
     // (undocumented)
     PayloadTooLarge = "payload-too-large",
     // (undocumented)
@@ -8659,6 +8706,7 @@ export interface OutboundCallEvent extends NodeEvent {
 // @public
 export enum OutboundCallEventOutcome {
     Ambiguous = "ambiguous",
+    AnsweredAfterSettlement = "answered-after-settlement",
     AttemptSuperseded = "attempt-superseded",
     Cancelled = "cancelled",
     Failed = "failed",
@@ -8714,6 +8762,8 @@ export interface OutboundCallIntent {
     // (undocumented)
     readonly step: OutboundCallStep;
     readonly target: string;
+    readonly timeout?: number;
+    readonly ttl?: number | null;
     readonly workflow: string;
 }
 
@@ -8769,6 +8819,7 @@ export interface OutboundCallRecord extends OutboundCallIntent {
     readonly readAt?: string;
     readonly recordedAt: string;
     readonly result?: string;
+    readonly settlement?: OutboundCallSettlement;
     // (undocumented)
     readonly status: OutboundCallStatus;
     // (undocumented)
@@ -8783,12 +8834,15 @@ export abstract class OutboundCallRepository {
     abstract findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     abstract findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     abstract findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    abstract findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
     abstract leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
     abstract markCompleted(key: EffectKey, attemptOwner: string, result: string, expiresAt: Date | null): Promise<boolean>;
     abstract markFailed(key: EffectKey, attemptOwner: string, failure: OutboundCallFailure, expiresAt: Date | null): Promise<boolean>;
     abstract markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim): Promise<boolean>;
+    abstract pendingSince(before: Date): Promise<StalePendingCalls>;
     abstract ping(): Promise<void>;
     abstract saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
+    abstract settle(settling: OutboundCallSettling): Promise<boolean>;
     static readonly store: StoreDescriptor;
 }
 
@@ -8798,6 +8852,37 @@ export enum OutboundCallSendStatus {
     Reconciled = "reconciled",
     Replayed = "replayed",
     Sent = "sent"
+}
+
+// @public
+export type OutboundCallSettledAs = "executed" | "not-executed";
+
+// @public
+export interface OutboundCallSettledRecord extends ExecutionAuditEventBase {
+    readonly actor?: OutboundCallActor;
+    // (undocumented)
+    readonly attempt: number;
+    // (undocumented)
+    readonly idempotencyKey: string;
+    // (undocumented)
+    readonly kind: ExecutionAuditEventKind.OutboundCallSettled;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly operation: string;
+    // (undocumented)
+    readonly settledAs: OutboundCallSettledAs;
+    // (undocumented)
+    readonly target: string;
+}
+
+// @public
+export interface OutboundCallSettlement {
+    readonly actor?: OutboundCallActor;
+    // (undocumented)
+    readonly outcome: OutboundCallSettledAs;
+    readonly reason?: string;
+    readonly settledAt: string;
 }
 
 // @public
@@ -11228,6 +11313,20 @@ export interface SetPauseTimeoutRequest {
 }
 
 // @public
+export interface SettleCommands<TApp> {
+    settleOutboundCall(...request: TenantRequestArgs<TApp, SettleOutboundCallRequest>): Promise<OutboundCallRecord>;
+}
+
+// @public
+export interface SettleOutboundCallRequest {
+    readonly actor: PauseActor;
+    readonly id: string;
+    readonly outcome: OutboundCallSettledAs;
+    readonly reason: string;
+    readonly result?: unknown;
+}
+
+// @public
 export type ShownContent = string | readonly ShownBlock[];
 
 // @public
@@ -11791,6 +11890,9 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
 // @public
 export class SqliteOutboundCallRepository extends OutboundCallRepository {
     constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">);
+    // (undocumented)
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
@@ -11800,6 +11902,8 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    // (undocumented)
+    findByTenantIdAndIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<OutboundCallRecord | undefined>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
@@ -11810,10 +11914,14 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     // (undocumented)
     markPending(key: EffectKey, expected: OutboundCallState, claim: OutboundCallClaim): Promise<boolean>;
     // (undocumented)
+    pendingSince(before: Date): Promise<StalePendingCalls>;
+    // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    // (undocumented)
+    settle(settling: OutboundCallSettling): Promise<boolean>;
     // (undocumented)
     static readonly store: StoreDescriptor;
 }
@@ -14491,6 +14599,9 @@ export interface ZlibCodecOptions {
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "PayloadTooLarge".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "Unmasked".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "InvalidRecovery".
+// src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "NotExecuted".
+// src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "NotPending".
+// src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "NotFound".
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "NotPaused".
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "UnknownPause".
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "Closed".
@@ -15269,6 +15380,9 @@ export interface ZlibCodecOptions {
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markPending".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markCompleted".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markFailed".
+// src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndIdempotencyKey".
+// src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "settle".
+// src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "pendingSince".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndRootExecutionId".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndStatus".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "leaseStateOf".
@@ -15289,8 +15403,18 @@ export interface ZlibCodecOptions {
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "nodeId".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "step".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "id".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "orgId".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "outcome".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "name".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "target".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "operation".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "idempotencyKey".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "attempt".
+// src/infrastructure/outbound-call-record.ts - (ae-undocumented) Missing documentation for "settledAs".
 // src/infrastructure/pause-poll-transitions.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/pause-poll-transitions.ts - (ae-undocumented) Missing documentation for "until".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "HandlerFailed".
@@ -15464,9 +15588,13 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markPending".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markCompleted".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "markFailed".
+// src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndIdempotencyKey".
+// src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "settle".
+// src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "pendingSince".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndRootExecutionId".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "leaseStateOf".
 // src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
+// src/infrastructure/sqlite/sqlite-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "anonymiseActor".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "polls".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndThreadId".

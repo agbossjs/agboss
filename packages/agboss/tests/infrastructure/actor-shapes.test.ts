@@ -44,6 +44,28 @@ describe("#1471: actor shapes", () => {
     });
   });
 
+  it("#1843: a call names the operator who settled it, on its own and in a history record; nothing else of it", () => {
+    const call = {
+      settlement: { outcome: "executed", actor: { id: "emp-7", orgId: "acme" }, reason: "emp-7" },
+      request: { actor: { id: "emp-7" } },
+    };
+    const kept = {
+      ...call,
+      settlement: { outcome: "executed", actor: { id: "anon-1", orgId: "acme!" }, reason: "emp-7" },
+    };
+    expect(actorIdsOf(ActorShape.OutboundCall, call)).toStrictEqual(["emp-7"]);
+    expect(rewrittenActors(ActorShape.OutboundCall, call, map)).toStrictEqual(kept);
+    const pending = { status: "pending", actor: { id: "emp-7" } };
+    expect(actorIdsOf(ActorShape.OutboundCall, pending)).toStrictEqual([]);
+    expect(rewrittenActors(ActorShape.OutboundCall, pending, map)).toStrictEqual(pending);
+
+    const record = { outboundCalls: [call, pending] };
+    expect(actorIdsOf(ActorShape.History, record)).toStrictEqual(["emp-7"]);
+    expect(rewrittenActors(ActorShape.History, record, map)).toStrictEqual({
+      outboundCalls: [kept, pending],
+    });
+  });
+
   it("an answer names its actor; a missing or unreadable one is left", () => {
     expect(
       actorIdsOf(ActorShape.PauseAnswer, { decision: "emp-7", actor: { id: "emp-7" } }),

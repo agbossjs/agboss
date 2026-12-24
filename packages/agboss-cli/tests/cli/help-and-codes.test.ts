@@ -18,6 +18,7 @@ const NEW: Readonly<Record<string, readonly string[]>> = {
     "watch",
     "pending-outbound",
     "feedback",
+    "settle-outbound",
     "export",
     "stats",
   ],

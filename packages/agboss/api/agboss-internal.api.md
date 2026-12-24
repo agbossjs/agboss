@@ -286,6 +286,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly graph: RuntimeGraph;
     readonly guardrails?: AssembledGuardrails;
     readonly hasFileStore?: boolean;
+    readonly judgeLevels?: JudgeLevels;
     readonly judges?: (services: WorkflowServices) => ReadonlyMap<string, JudgeInstance>;
     readonly knowledge?: (services: WorkflowServices) => ReadonlyMap<string, readonly KnowledgeSource[]>;
     readonly knowledgeBases?: (services: WorkflowServices) => readonly {
@@ -3325,7 +3326,7 @@ export const loadWorkflow: (path: string, options?: {
 export const MANIFEST_FILE = "agboss.manifest.json";
 
 // @public
-export const MANIFEST_FORMAT_VERSION = 1;
+export const MANIFEST_FORMAT_VERSION = 2;
 
 // @public
 export const manifestDigestOf: (manifest: ReplayManifest) => string;
@@ -3359,6 +3360,9 @@ export interface ManifestModelHop {
     // (undocumented)
     readonly snapshotKind: SnapshotKind;
 }
+
+// @public
+export const manifestModelsOf: (assembled: Pick<AssembledApplication, "workflows">) => Readonly<Record<string, ManifestModel>>;
 
 // @public
 export interface ManifestPrompt {
@@ -3431,6 +3435,8 @@ export const METRICS: {
     readonly rootsUnclaimable: MetricSpec;
     readonly workRefused: MetricSpec;
     readonly wakeDemand: MetricSpec;
+    readonly pendingCalls: MetricSpec;
+    readonly oldestPendingCallAge: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;
@@ -4763,10 +4769,7 @@ export interface ScoreTracesOptions {
 export const SEED_COUNTS: Readonly<Record<"strict" | "bootstrap", Readonly<Record<JudgeFixtureKind, number>>>>;
 
 // @public
-export function seedGeneratorOf(deps: JudgeBindingDeps, judge: JudgeModelUse, choice: {
-    readonly model?: string | undefined;
-    readonly provider?: string | undefined;
-}): SeedGenerator;
+export function seedGeneratorOf(deps: JudgeBindingDeps, judge: JudgeModelUse, choice: ModelChoice): SeedGenerator;
 
 // @public
 export function seedJudgeDrafts(options: SeedJudgeOptions): Promise<SeedJudgeResult>;
@@ -5883,10 +5886,7 @@ export interface VariantGenerator {
 }
 
 // @public
-export function variantGeneratorOf(deps: JudgeBindingDeps, meta: Pick<EvalSuiteMeta, "name" | "modelProvider">, choice: {
-    readonly model?: string | undefined;
-    readonly provider?: string | undefined;
-}): VariantGenerator | undefined;
+export function variantGeneratorOf(deps: JudgeBindingDeps, meta: Pick<EvalSuiteMeta, "name" | "modelProvider">, choice: ModelChoice): VariantGenerator | undefined;
 
 // @public
 export function variantPromptOf(world: VariantWorld, seed: VariantCaseSeed, count: number): string;

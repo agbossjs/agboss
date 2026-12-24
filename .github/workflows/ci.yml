@@ -1,8 +1,8 @@
 name: CI
 
-# CI diet (user decision, 2026-12-23): a pull request runs the light set: `static`, `tests` (unit 1..6), `packages`,
-# `packed-project`, `a2a-tck`, `changelog-fragments` and the `check` roll-up. The heavy rest, `tests` (faults 1..3), the
-# merged `coverage` of all nine shards (it needs the faults blobs) and `engines-floor` (unit 1..4 and cli on Node 22.16),
+# CI diet (user decision, 2026-12-23): a pull request runs the light set: `static`, `tests` (unit 1..8), `packages`
+# (cli 1..3, examples), `packages-coverage`, `packed-project`, `a2a-tck`, `changelog-fragments` and the `check` roll-up. The heavy rest, `tests` (faults 1..3), the
+# merged `coverage` of all eleven shards (it needs the faults blobs) and `engines-floor` (unit 1..4 and cli on Node 22.16),
 # runs on every push to main, every night and on demand (`gh workflow run ci.yml --ref <branch>`), never on a pull
 # request. The ruleset requires only `check` and `changelog-fragments`; `check` takes those skipped jobs as passed on a
 # pull request and as red anywhere else.
@@ -74,15 +74,15 @@ jobs:
 
   # The core suite: vitest's two projects in shards, one runner each (`faults` runs one file at a
   # time inside its shard, as its `singleFork` demands). A shard writes its results and coverage
-  # into a blob; the `coverage` job merges them and holds the thresholds. 6 + 3 shards: `unit` was
+  # into a blob; the `coverage` job merges them and holds the thresholds. 8 + 3 shards: `unit` was
   # ~13 min and `faults` ~12 min of one runner each, after each other.
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    # a pull request: unit 1..6; main, the nightly and a dispatch: unit 1..6 + faults 1..3
+    # a pull request: unit 1..8; main, the nightly and a dispatch: unit 1..8 + faults 1..3
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"project":"unit","shard":1,"of":6},{"project":"unit","shard":2,"of":6},{"project":"unit","shard":3,"of":6},{"project":"unit","shard":4,"of":6},{"project":"unit","shard":5,"of":6},{"project":"unit","shard":6,"of":6}]}' || '{"include":[{"project":"unit","shard":1,"of":6},{"project":"unit","shard":2,"of":6},{"project":"unit","shard":3,"of":6},{"project":"unit","shard":4,"of":6},{"project":"unit","shard":5,"of":6},{"project":"unit","shard":6,"of":6},{"project":"faults","shard":1,"of":3},{"project":"faults","shard":2,"of":3},{"project":"faults","shard":3,"of":3}]}') }}
+      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"project":"unit","shard":1,"of":8},{"project":"unit","shard":2,"of":8},{"project":"unit","shard":3,"of":8},{"project":"unit","shard":4,"of":8},{"project":"unit","shard":5,"of":8},{"project":"unit","shard":6,"of":8},{"project":"unit","shard":7,"of":8},{"project":"unit","shard":8,"of":8}]}' || '{"include":[{"project":"unit","shard":1,"of":8},{"project":"unit","shard":2,"of":8},{"project":"unit","shard":3,"of":8},{"project":"unit","shard":4,"of":8},{"project":"unit","shard":5,"of":8},{"project":"unit","shard":6,"of":8},{"project":"unit","shard":7,"of":8},{"project":"unit","shard":8,"of":8},{"project":"faults","shard":1,"of":3},{"project":"faults","shard":2,"of":3},{"project":"faults","shard":3,"of":3}]}') }}
     name: tests (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.of }})
     steps:
       - uses: actions/checkout@v5
@@ -143,10 +143,21 @@ jobs:
           path: coverage.json
           retention-days: 1
 
-  # The other packages' suites (own thresholds, unchanged) and the example's model check.
+  # The other packages' suites (own thresholds, unchanged) and the example's model check. The CLI's suite took
+  # 21-30 min as one job, longer than every other job of a pull request: it runs in three shards, whose blobs
+  # `packages-coverage` merges and holds against the thresholds of packages/agboss-cli/vitest.config.ts.
   packages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: cli, shard: 1, of: 3, label: "cli 1/3" }
+          - { suite: cli, shard: 2, of: 3, label: "cli 2/3" }
+          - { suite: cli, shard: 3, of: 3, label: "cli 3/3" }
+          - { suite: examples, label: "examples" }
+    name: packages (${{ matrix.label }})
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -155,8 +166,44 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm run coverage -w @agboss/cli -w flow-patterns-example
-      - run: npm run check:models
+      - name: Run the CLI's shard
+        if: matrix.suite == 'cli'
+        run: >-
+          npm run coverage:shard -w @agboss/cli --
+          --shard=${{ matrix.shard }}/${{ matrix.of }}
+          --outputFile.blob=.vitest-reports/blob-cli-${{ matrix.shard }}-${{ matrix.of }}.json
+      # not `blob-*`: that is what the core's `coverage` job downloads
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.suite == 'cli'
+        with:
+          name: cli-blob-${{ matrix.shard }}-${{ matrix.of }}
+          path: packages/agboss-cli/.vitest-reports/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+      - if: matrix.suite == 'examples'
+        run: npm run coverage -w flow-patterns-example
+      - if: matrix.suite == 'examples'
+        run: npm run check:models
+
+  packages-coverage:
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-blob-*
+          path: packages/agboss-cli/.vitest-reports
+          merge-multiple: true
+      - name: Merge the CLI's shards and check the coverage thresholds
+        run: npm run coverage:merge -w @agboss/cli
 
   # #1226, #1253: `engines.node` is a floor CI otherwise never runs (.nvmrc is Node 24): the unit project and the
   # CLI's suite run on exactly that floor on every push to main, nightly and on demand, not on a pull request (the RAG tests, whose connector needs FTS5 of
@@ -204,9 +251,9 @@ jobs:
   # The one required check. Red unless every job above passed: a skipped or cancelled job is not
   # a pass here (GitHub counts a skipped required job as one, hence `always()` and the test). The one
   # exception: on a pull request `coverage` and `engines-floor` are skipped on purpose (see `on:`), and
-  # only they may be; main, the nightly and a dispatch hold all five to `success`.
+  # only they may be; main, the nightly and a dispatch hold all six to `success`.
   check:
-    needs: [static, tests, coverage, packages, engines-floor]
+    needs: [static, tests, coverage, packages, packages-coverage, engines-floor]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -217,7 +264,7 @@ jobs:
           LIGHT: ${{ github.event_name == 'pull_request' && '["coverage","engines-floor"]' || '[]' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e --argjson light "$LIGHT" 'length == 5 and (to_entries | all(.[]; .value.result == "success" or (.value.result == "skipped" and ([.key] | inside($light)))))' > /dev/null || {
+          echo "$RESULTS" | jq -e --argjson light "$LIGHT" 'length == 6 and (to_entries | all(.[]; .value.result == "success" or (.value.result == "skipped" and ([.key] | inside($light)))))' > /dev/null || {
             echo "check: a job did not pass" >&2
             exit 1
           }

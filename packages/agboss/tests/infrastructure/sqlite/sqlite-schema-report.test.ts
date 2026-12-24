@@ -67,6 +67,14 @@ const TREE_ENDS_STEP = {
   minReaderVersion: 111,
 };
 
+/** #1843: an older build's erasure would leave who settled a call, so none reads the file after this step. */
+const SETTLEMENT_STEP = {
+  version: 113,
+  name: "outbound-call-settlement",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 113,
+};
+
 const WAKE_STEP = {
   version: 112,
   name: "wake-refusals",
@@ -133,10 +141,17 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
     const report = await reportAt(stamped("released-0-1-3", 108));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: 108 });
-    expect(report?.pending).toEqual([QUEUE_STEP, MIN_READER_STEP, TREE_ENDS_STEP, WAKE_STEP, FAIR_STEP]);
+    expect(report?.pending).toEqual([
+      QUEUE_STEP,
+      MIN_READER_STEP,
+      TREE_ENDS_STEP,
+      WAKE_STEP,
+      SETTLEMENT_STEP,
+      FAIR_STEP,
+    ]);
   });
 
-  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the trees' ends the wake demand's and the fair claims'", async () => {
+  it("the 0.1.2 baseline has the stop-required steer and queue steps before the column, the settlement of calls and the fair claims last", async () => {
     const report = await reportAt(stamped("baseline", MIGRATED_FROM));
 
     expect(report).toMatchObject({ rollout: "stop-required", minReaderVersion: MIGRATED_FROM });
@@ -151,6 +166,7 @@ describe("#1617: the report of a SQLite file says its min reader", () => {
       MIN_READER_STEP,
       TREE_ENDS_STEP,
       WAKE_STEP,
+      SETTLEMENT_STEP,
       FAIR_STEP,
     ]);
   });

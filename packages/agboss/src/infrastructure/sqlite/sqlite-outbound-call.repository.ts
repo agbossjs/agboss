@@ -1,4 +1,5 @@
 import { scrubbingOn } from "./sqlite-scrub.js";
+import { anonymisingCalls, bindingKeyring } from "./sqlite-actor-stores.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { OUTBOUND_CALL_DATA_MAP } from "../service-data-maps.js";
@@ -18,18 +19,15 @@ import {
   type OutboundCallRecord,
   type OutboundCallClaim,
   type OutboundCallEnding,
+  type OutboundCallSettling,
   type OutboundCallState,
+  type StalePendingCalls,
 } from "../outbound-call.repository.js";
 import { pendingOutboundCallOf } from "../fenced-effect-key.js";
 import { sqlitePageOf } from "./sqlite-outbound-call-pages.js";
-import { OUTBOUND_CALL_COLUMNS, recordFound, recordOf } from "./sqlite-outbound-call-schema.js";
-import { writtenOver } from "./sqlite-outbound-call-write.js";
-import {
-  checkSqliteCancel,
-  oneRowChanged,
-  SqliteConnection,
-  sqliteImplementation,
-} from "./sqlite-connection.js";
+import { recordFound, recordOf } from "./sqlite-outbound-call-schema.js";
+import { insertedIntent, writtenOver } from "./sqlite-outbound-call-write.js";
+import { checkSqliteCancel, SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { checkSqliteFence, raiseSqliteMark } from "./sqlite-fenced-effect.repository.js";
 
 /**
@@ -59,6 +57,9 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
    */
   readonly #changes = lazyLoad(import("../outbound-call-changes.js"));
 
+  /** What reads and ends a call outside its lease (#1843), loaded so too. */
+  readonly #settling = lazyLoad(import("./sqlite-outbound-call-settle.js"));
+
   /** The store's time as a record keeps it (#658: when a read by key read). */
   #now(): string {
     return this.clock.now().toISOString();
@@ -82,24 +83,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
       // recorded already — under the key, or under the digest of a secret since rotated
       if (this.#found(key) !== undefined) return false;
       const record = pendingOutboundCallOf(key, intent, this.clock.now());
-      const { changes } = this.connection.database
-        .prepare(
-          `INSERT OR IGNORE INTO outbound_calls (${OUTBOUND_CALL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
-        )
-        .run(
-          key.scopeKey,
-          key.idempotencyKey,
-          key.name,
-          key.tenantId,
-          intent.rootExecutionId,
-          record.status,
-          JSON.stringify(record),
-          key.businessKey ?? null,
-          key.ownerId ?? null,
-          key.threadId ?? null,
-        );
-      // the row was read absent in this transaction, so the insert cannot be ignored
-      return oneRowChanged(changes);
+      return insertedIntent(this.connection.database, key, record);
     });
   }
 
@@ -156,6 +140,30 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
         expiresAt?.getTime() ?? null,
       ),
     );
+  }
+
+  async findByTenantIdAndIdempotencyKey(
+    tenantId: string,
+    idempotencyKey: string,
+  ): Promise<OutboundCallRecord | undefined> {
+    const { sentWith } = await this.#settling;
+    return this.connection.serve(
+      () => sentWith(this.connection.database, tenantId, idempotencyKey)[0]?.record,
+    );
+  }
+
+  async settle(settling: OutboundCallSettling): Promise<boolean> {
+    const { settledInFile } = await this.#settling;
+    return this.connection.serve(() =>
+      this.connection.transaction(() =>
+        settledInFile(this.connection.database, settling, this.#now()),
+      ),
+    );
+  }
+
+  async pendingSince(before: Date): Promise<StalePendingCalls> {
+    const { pendingInFile } = await this.#settling;
+    return this.connection.serve(() => pendingInFile(this.connection.database, before));
   }
 
   findAllByTenantIdAndRootExecutionId(
@@ -238,6 +246,10 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, OUTBOUND_CALL_DATA_MAP);
+
+  /** The operators who settled a call (#1843) are actors: the key of the write guard, and their anonymisation. */
+  readonly bindActorKeyring = bindingKeyring(() => this.connection);
+  readonly anonymiseActor = anonymisingCalls(() => this.connection);
 
   /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
   readonly holdsDataOf = probingOn(() => this.connection, OUTBOUND_CALL_DATA_MAP);

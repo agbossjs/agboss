@@ -325,8 +325,9 @@ unique key and lock it (`FOR UPDATE`), never only the lease.
 
 - `saveIfAbsent` is `INSERT … ON CONFLICT DO NOTHING`;
 - `markPending` is a compare-and-set:
-  `UPDATE … SET status = 'pending', attempt = $a, attempt_owner = $o WHERE … AND status = $s AND attempt = $n AND attempt_owner = $p`,
-  which wins only when one row changed;
+  `UPDATE … SET status = 'pending', attempt = $a, attempt_owner = $o, timeout = COALESCE($t, timeout) … WHERE … AND status = $s AND attempt = $n AND attempt_owner = $p`,
+  which wins only when one row changed; the claim's `timeout` and `ttl` take the place of the ones before when it
+  names them (`ttl: null` is a value: kept for good);
 - `markCompleted` and `markFailed` compare the attempt owner the same way;
 - `leaseStateOf` is `SELECT … FOR UPDATE` on the lease row, then the conditional close, in one
   transaction.
@@ -1403,7 +1404,7 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   a held tree is asked about again only a horizon later, so an object store is not listed per execution at every tick.
 - The "holds" verdicts are kept for at most one ask's page (`FENCE_ROWS_PER_ASK`), the oldest dropped first: a dropped
   verdict is only asked again.
-- A SQLite file a build with this GC opened is stamped `111`; a 0.1.3 build refuses it (`StoreError.SchemaTooNew`), so no
+- A SQLite file a build with this GC opened is stamped `111` or above; a 0.1.3 build refuses it (`StoreError.SchemaTooNew`), so no
   older instance ignores a collected tree's last token. `agboss db status` shows the step `tree-ends-fence-gc`
   (stop-required): stop the older instances first.
 - Assumptions: `TREE_CLOCK_SKEW_MARGIN` (one lease, 30 s) bounds how far an instance's clock runs from the store's — the

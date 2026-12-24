@@ -63,6 +63,7 @@ A run fails with `FaultInvariantError`, naming each invariant it broke:
 | `effects-once` | Each order execution that finished has one business row and at most one `Ran`; the other calls are `Replayed`, `Joined` or `Refused`. Each order was paid once at the gateway, reached it once, under one idempotency key, with at most one `Sent`. |
 | `no-undo-on-hand-over` | A hand-over undoes nothing. A real failure undoes once. |
 | `no-effect-after-cancel` (#909) | Once a tree's `requestCancel` answered (`lease.requestCancel`), no fenced write that ran, no intent recorded and no attempt claimed by a store operation **invoked after it** — except the tree's undo's (`isCompensation`); a write already open when it was asked may commit. |
+| `no-framework-hold` (#1458) | The framework holds no tree (`lease.raiseFrameworkHold` is never asked): the pods of a run are one build on one store, so no fault makes what they restore unfit. |
 | `trees-finish` | Every order finished (a declined one failed), and every batch finished, within the scenario's bound. |
 | `linearizable` | The history has an order the sequential model of the fencing stores explains (#533). See below. |
 

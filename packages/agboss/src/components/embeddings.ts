@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { StepLocal } from "../core/step-local.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { currentFrame } from "../flow/context/frame.js";
 import type { UsageRecord } from "../finops/usage.js";
@@ -219,7 +219,7 @@ export function embeddingServicesOf(
 }
 
 /** Where a `@Rag`'s embeddings spend goes while its pipeline runs `retrieve` or `index`. */
-const ragSpend = new AsyncLocalStorage<UsageRecord[]>();
+const ragSpend = new StepLocal<UsageRecord[]>();
 
 /**
  * `work` run as a knowledge base's `retrieve` or `index` (internal): every `Embeddings` call in it is collected,

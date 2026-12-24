@@ -11,7 +11,9 @@ import type {
   OutboundCallFailure,
   OutboundCallIntent,
   OutboundCallRecord,
+  OutboundCallSettling,
   OutboundCallState,
+  StalePendingCalls,
 } from "./outbound-call-record.js";
 
 /**
@@ -33,14 +35,19 @@ export {
   type OutboundCallStatusQuery,
 } from "./outbound-call-pages.js";
 export type {
+  OutboundCallActor,
   OutboundCallClaim,
   OutboundCallLease,
   OutboundCallEnding,
   OutboundCallFailure,
   OutboundCallIntent,
   OutboundCallRecord,
+  OutboundCallSettledAs,
+  OutboundCallSettlement,
+  OutboundCallSettling,
   OutboundCallState,
   OutboundCallStep,
+  StalePendingCalls,
 } from "./outbound-call-record.js";
 
 /**
@@ -73,8 +80,8 @@ export abstract class OutboundCallRepository {
   abstract saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
 
   /**
-   * The intent goes `Pending` at `claim` — the next attempt and its new owner (a resend after
-   * `notSent()` or a failure) — only while it is still as `expected`: its status, attempt and
+   * The intent goes `Pending` at `claim` — the next attempt, its new owner, and the `timeout` and `ttl` it is made
+   * with (a resend after `notSent()` or a failure) — only while it is still as `expected`: its status, attempt and
    * attempt owner as the caller read them. A compare-and-set in the fenced transaction, the
    * caller's lease checked first; `false` when another call moved it first (or it is gone): the
    * caller must not send.
@@ -105,6 +112,32 @@ export abstract class OutboundCallRepository {
     failure: OutboundCallFailure,
     expiresAt: Date | null,
   ): Promise<boolean>;
+
+  /**
+   * The tenant's call sent with `idempotencyKey` (`OutboundCallRecord.idempotencyKey`), whatever its
+   * lease: what an operator reads before settling it. Of several rows (a step's calls of a version up to 0.1.3, one for
+   * each lease), the pending one, else the last. `undefined` for none, another tenant's, or one
+   * whose data was erased.
+   */
+  abstract findByTenantIdAndIdempotencyKey(
+    tenantId: string,
+    idempotencyKey: string,
+  ): Promise<OutboundCallRecord | undefined>;
+
+  /**
+   * Ends a call outside its lease: an operator settles one of unknown outcome, or the answer of its own
+   * attempt arrives after that. A compare-and-set in one transaction, no lease checked and none changed:
+   * only while the call is as `expected` — its status, attempt, attempt owner and what an operator had
+   * said of it — and the very row that is so is written. `false`, nothing changed, when it moved, is gone, or its data was erased. So of a
+   * settlement, a reconciliation, a new attempt and another settlement exactly one wins.
+   */
+  abstract settle(settling: OutboundCallSettling): Promise<boolean>;
+
+  /**
+   * The `Pending` calls of every tenant whose current attempt started before `before` (one recorded
+   * without that time: that was recorded before it), an erased one left out: how many, and the oldest.
+   */
+  abstract pendingSince(before: Date): Promise<StalePendingCalls>;
 
   /** Every call of one tree of a tenant, in the order recorded. */
   abstract findAllByTenantIdAndRootExecutionId(

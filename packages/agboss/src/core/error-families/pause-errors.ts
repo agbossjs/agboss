@@ -130,8 +130,8 @@ export declare namespace PauseError {
   /** A pause's timeout is not a valid duration. */
   export type InvalidTimeout = ErrorVariant<PauseErrorKind.InvalidTimeout, "pause.invalid-timeout">;
   /**
-   * A step called `app.unpause` (or `app.steer` with `unpause: true`) for the execution it runs in (#1857): nothing was
-   * changed. Lift that pause from outside the execution. A step may end or pause its own execution: `app.stop`,
+   * A step or an observer's hook called `app.unpause` (or `app.steer` with `unpause: true`) for the execution it runs in, or for one that
+   * called for it (#1857): nothing was changed. Lift that pause from outside the execution. A step may end or pause its own execution: `app.stop`,
    * `app.cancel` and `app.pause` work from there.
    */
   export type OwnExecution = ErrorVariant<PauseErrorKind.OwnExecution, "pause.own-execution">;

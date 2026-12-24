@@ -153,6 +153,8 @@ export const OUTBOUND_CALL_DATA_MAP: DataMap = {
         [None]:
           "scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, business_key, seq, owner_id, thread_id, erased",
       },
+      // #1843: the operator who settled a call
+      ["record"],
     ),
   },
 };

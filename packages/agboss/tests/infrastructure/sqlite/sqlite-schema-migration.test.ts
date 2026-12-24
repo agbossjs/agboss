@@ -14,6 +14,10 @@ import {
   MIGRATED_FROM,
   stampOf,
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
+import {
+  PENDING_FROM,
+  SENT_KEY,
+} from "../../../src/infrastructure/sqlite/sqlite-outbound-call-schema.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 import { inspectedSqliteSchema } from "../../../src/storage/sqlite-schema-report.js";
 
@@ -189,15 +193,19 @@ describe("#1689: what a migrated file has still to apply", () => {
       ["schema-min-reader-version", 110, "online-safe"],
       ["tree-ends-fence-gc", 111, "stop-required"],
       ["wake-refusals", 112, "online-safe"],
+      ["outbound-call-settlement", 113, "stop-required"],
       ["fair-queue-claims", 114, "stop-required"],
     ]);
-    // no build below 111 reads the file after the trees' ends, the wake demand's step keeps that number; none below 114 after the fair claims
-    expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([109, 109, 111, 111, 114]);
+    // the wake demand's step keeps the number of the trees' ends; no older build reads the file after either of the last two
+    expect(of013.pending.map((step) => step.minReaderVersion)).toEqual([
+      109, 109, 111, 111, 113, 114,
+    ]);
     const ofDevelopment = await inspectedSqliteSchema(at(109));
     expect(ofDevelopment.pending.map((step) => step.name)).toEqual([
       "schema-min-reader-version",
       "tree-ends-fence-gc",
       "wake-refusals",
+      "outbound-call-settlement",
       "fair-queue-claims",
     ]);
     const of012 = await inspectedSqliteSchema(at(107));
@@ -207,9 +215,11 @@ describe("#1689: what a migrated file has still to apply", () => {
       "schema-min-reader-version",
       "tree-ends-fence-gc",
       "wake-refusals",
+      "outbound-call-settlement",
       "fair-queue-claims",
     ]);
     expect((await inspectedSqliteSchema(at(112))).rollout).toBe("stop-required");
+    expect((await inspectedSqliteSchema(at(113))).rollout).toBe("stop-required");
     expect((await inspectedSqliteSchema(at(114))).rollout).toBe("current");
   });
 });
@@ -232,5 +242,46 @@ describe("#1689: root_execution_queue.payload_codec is added to a file that lack
       .get();
     expect(declared).toEqual({ type: "TEXT" });
     connection.onDestroy();
+  });
+});
+
+describe("#1843: a 0.1.3 file gains the indexes a call is settled and watched by", () => {
+  it("opens stamped as this build, both indexes made and used, its calls kept", () => {
+    const path = releasedFile(109);
+    const old = openSqliteDatabase(path);
+    old.exec("DROP INDEX outbound_calls_by_sent_key; DROP INDEX outbound_calls_pending_from;");
+    old.close();
+
+    const { database } = connectionTo(path);
+    const planOf = (sql: string): string =>
+      JSON.stringify(database.prepare(`EXPLAIN QUERY PLAN ${sql}`).all());
+
+    expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
+    expect(
+      planOf(`SELECT seq FROM outbound_calls WHERE tenant_id = 't' AND ${SENT_KEY} = 'k'`),
+    ).toContain("outbound_calls_by_sent_key");
+    expect(
+      planOf(
+        `SELECT COUNT(*) FROM outbound_calls WHERE status = 'pending' AND erased = 0 AND ${PENDING_FROM} < 'x'`,
+      ),
+    ).toContain("outbound_calls_pending_from");
+  });
+
+  it("a call whose record is no JSON stops neither the opening nor a write of its row", () => {
+    const path = releasedFile(109);
+    const old = openSqliteDatabase(path);
+    old.exec("DROP INDEX outbound_calls_by_sent_key; DROP INDEX outbound_calls_pending_from;");
+    old.exec(
+      "INSERT INTO outbound_calls (scope_key, idempotency_key, name, tenant_id, root_execution_id, status, record) VALUES ('s', 'i', 'charge', 'default', 'root-1', 'pending', 'no json')",
+    );
+    old.close();
+
+    const { database } = connectionTo(path);
+    database.exec("UPDATE outbound_calls SET record = 'nor this'");
+
+    expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
+    expect(database.prepare("SELECT record FROM outbound_calls").all()).toEqual([
+      { record: "nor this" },
+    ]);
   });
 });

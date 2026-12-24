@@ -1,4 +1,5 @@
 import type { CliCode } from "./cli-codes.js";
+import { OUTBOUND_CALL_CODES } from "./cli-codes-outbound-calls.js";
 import type { CliErrorKind } from "./errors.js";
 
 const of = (
@@ -9,6 +10,7 @@ const of = (
 
 /** The failures of the operator commands (#1624): `agboss pauses`, `threads`, `executions`, `health`, `doctor` and `db`. */
 export const OPERATOR_CODES: readonly CliCode[] = [
+  ...OUTBOUND_CALL_CODES,
   ...of("usage", [
     ["thread.unknown", "the tenant has no thread of this id", "check the thread id and --tenant"],
     [

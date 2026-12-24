@@ -41,6 +41,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/operator/operator-surface.ts", "src/operator/local-surface.ts"],
   ),
   ...reviewed(
+    "`agboss executions settle-outbound` (#1843): turns its flags into one `app.settleOutboundCall` and prints what it answers; who wins, what is refused and what is kept is the core's sharded command; pinned by tests/cli/executions-cli.test.ts",
+    ["src/executions-settle.ts"],
+  ),
+  ...reviewed(
     "the reads and probes of the operator surface (#1624): `executions-read.ts`, `executions-tree.ts` and `executions-shared.ts` (the not-found and not-kept refusals, the `--limit` range) turn the flags of `executions list | get | audit | outbound | pending-outbound | feedback` into the `App` call of its name and prints what it answers (a compact header is `compact-execution.ts`'s mapping of the record's own fields), `health.ts` runs the probe and says exit 4 for an unhealthy answer, `doctor.ts` composes the checks the other commands already make (`environmentProblems`, the state file's mode, `inspectedDatabaseOf`, the readiness) into one report; no spend, lease, fence or cancel decision, nothing is written but a requested `--output` file; pinned by tests/cli/executions-cli.test.ts and tests/cli/health-doctor-cli.test.ts",
     [
       "src/executions-read.ts",
@@ -230,6 +234,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/cli-codes-holdout.ts",
       "src/cli/cli-codes-inspect.ts",
       "src/cli/cli-codes-operator.ts",
+      "src/cli/cli-codes-outbound-calls.ts",
       "src/cli/cli-codes-erase.ts",
       "src/cli/cli-codes-other.ts",
       "src/cli/cli-codes-observability.ts",

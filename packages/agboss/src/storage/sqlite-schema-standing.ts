@@ -60,6 +60,17 @@ const WAKE_DEMAND: MigrationStepInfo = {
 };
 
 /**
+ * The step of an operator's word on an outbound call (#1843): its indexes, and the triggers of who settled it. Stop-required: an
+ * older build's erasure and anonymisation would leave the actor and the reason in the call's record.
+ */
+const CALL_SETTLEMENT: MigrationStepInfo = {
+  version: 113,
+  name: "outbound-call-settlement",
+  safety: MigrationSafety.StopRequired,
+  minReaderVersion: 113,
+};
+
+/**
  * What the fair claims of both queues keep (#1616): the levels' virtual times, a row's wait and its charge. Stop-required: an older build
  * would claim past a tenant's cap and leave a stale wait or charge on the rows it moves.
  */
@@ -82,7 +93,15 @@ const UNFINISHED: MigrationStepInfo = {
   minReaderVersion: SQLITE_MIN_READER_VERSION,
 };
 
-const STEPS = [PENDING_STEER, ROOT_QUEUE, MIN_READER_COLUMN, TREE_ENDS, WAKE_DEMAND, FAIR_CLAIMS];
+const STEPS = [
+  PENDING_STEER,
+  ROOT_QUEUE,
+  MIN_READER_COLUMN,
+  TREE_ENDS,
+  WAKE_DEMAND,
+  CALL_SETTLEMENT,
+  FAIR_CLAIMS,
+];
 
 const isFinished = (database: DatabaseSync): boolean =>
   hasWholeBaseline(database) && !hasPendingTurnMigration(database);

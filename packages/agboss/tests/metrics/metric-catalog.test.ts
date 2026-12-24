@@ -47,6 +47,8 @@ const DOCUMENTED = {
   "agboss.cluster.children.queued": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.children.running": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.children.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
+  "agboss.cluster.outbound_calls.pending": [MetricKind.ObservableGauge, "{call}", []],
+  "agboss.cluster.outbound_calls.oldest_pending.age": [MetricKind.ObservableGauge, "s", []],
   "agboss.cluster.roots.queued": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.roots.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
   "agboss.instance.roots.held_back": [MetricKind.ObservableGauge, "{execution}", []],

@@ -396,7 +396,16 @@ Reconciliation…)` when the lookup reads the other system's own records, `Outbo
   `OutboundRecovery.replayWithin(hours(24))` when a resend relies on the key's replay (`timeout` below the window, `ttl` at least it). An attempt answered
   after a newer one took it over fails the step with `OutboundCallError.Superseded`.
   `app.pendingOutboundCallsOf({ tenantId, limit?, after? })` pages what waits for an operator
-  (`{ calls, next? }`, #825).
+  (`{ calls, next? }`, #825). They look it up in the other system, then say what became of it (#1843):
+  `app.settleOutboundCall({ tenantId, id, outcome: "executed" | "not-executed", result?, actor: { id }, reason })`
+  or `agboss executions settle-outbound <id> --outcome … --reason … --actor … --yes` (`id` = the call's
+  `idempotencyKey`). Never guess `"not-executed"`: another execution under the business key then sends the call
+  again. Nothing is asked or sent and an ended run is not started again; the step gets `result`
+  (`OutboundCallError.ResultNotStored` without one) or `OutboundCallError.NotExecuted`. Too late:
+  `OutboundCallError.NotPending`; an answer that comes later is kept and logged
+  (`outbound-call.answered-after-settlement`). A call that waits longer than
+  `@Application({ pendingCallWarningAfter })` (default `hours(24)`) is the warning `outbound-call.unsettled`;
+  alert on the gauge `agboss.cluster.outbound_calls.oldest_pending.age`.
 - **Business keys (#508, #825).** `runOnce({ name: "charge", key: "order:42", fingerprint: { amountUsd }, ttl, execute })` — one effect per tenant, name and business key, another
   fingerprint a conflict; a keyed `runOnce` needs `fingerprint` or `withoutFingerprint: true`
   (a compile error without), a keyed `sendOnce` needs neither (its

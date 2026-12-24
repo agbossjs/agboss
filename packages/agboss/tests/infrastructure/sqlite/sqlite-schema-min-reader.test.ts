@@ -108,7 +108,7 @@ describe("#1617 AC3: the stamp carries min_reader_version", () => {
 });
 
 describe("#1617 AC3: a newer file an N-1 build reads", () => {
-  it.each([109, 111, 114])(
+  it.each([109, 110, 111, 113, 114])(
     "a file at 115 whose min reader is %i opens as it is: no stamp written, its own table kept",
     (minReader) => {
       const path = laterFile(115, minReader);

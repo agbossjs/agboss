@@ -144,6 +144,7 @@ export async function instanceMetricsOf(
     payloadCodec: infrastructure.payloadCodec,
     pauses: infrastructure.pausedExecutions,
     holds: infrastructure.executionLeases,
+    outboundCalls: infrastructure.outboundCalls,
     demand: applicationDemandOf(infrastructure, assembled),
     unclaimable: applicationUnclaimableOf(infrastructure),
     refused: async () => (await leasingOf(infrastructure).repository.countRefusedWork?.()) ?? [],
