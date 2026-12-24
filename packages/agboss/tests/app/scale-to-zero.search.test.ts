@@ -20,6 +20,7 @@ import type { TestApp } from "../../src/testing/test-app.js";
 import type { VirtualClock } from "../../src/testing/clock.js";
 import { hours, seconds } from "../../src/units/index.js";
 import { answerOf, execute } from "../helpers/flow.js";
+import { rejectionOf, settle } from "./fixtures/fence-takeover.js";
 import {
   Apply,
   JobSearchApplication,
@@ -122,6 +123,18 @@ async function plantedTrees(
   return trees;
 }
 
+/** Whether the call was refused; one that waits for the lease of a holder that died gets the time for it to pass. */
+async function carriedOut({ clock }: Cluster, call: Promise<unknown>): Promise<boolean> {
+  let isOver = false;
+  const refused = rejectionOf(call).then((error) => {
+    isOver = true;
+    return error !== undefined;
+  });
+  await settle();
+  if (!isOver) await clock.advance(SWEEP);
+  return refused;
+}
+
 /** Up to four operations on random trees; one the tree's state refuses is part of the walk: it changes nothing. */
 async function walked(
   cluster: Cluster,
@@ -135,8 +148,8 @@ async function walked(
     const at = below(trees.length);
     const tree = trees[at];
     if (operation === undefined || tree === undefined) continue;
-    const [result] = await Promise.allSettled([operation(cluster, tree)]);
-    story.push(`${String(at)}: ${String(name)}${result.status === "rejected" ? " (refused)" : ""}`);
+    const isRefused = await carriedOut(cluster, operation(cluster, tree));
+    story.push(`${String(at)}: ${String(name)}${isRefused ? " (refused)" : ""}`);
   }
   return story.join("; ");
 }

@@ -51,6 +51,7 @@ const DOCUMENTED = {
   "agboss.cluster.roots.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
   "agboss.instance.roots.codec_skipped": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.roots.unleased": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.roots.unclaimable": [MetricKind.ObservableGauge, "{execution}", ["state"]],
   "agboss.cluster.wake_demand": [MetricKind.ObservableGauge, "{work}", ["queue", "tier"]],
   "agboss.instance.step_slots.limit": [MetricKind.ObservableGauge, "{slot}", []],
   "agboss.instance.step_slots.busy": [MetricKind.ObservableGauge, "{slot}", []],
@@ -220,8 +221,10 @@ const BOUNDED: Readonly<Record<string, readonly (string | boolean)[]>> = {
   attested: [false],
   unattested_reason: ["not-attested"],
   // the kinds of work an autoscaler is told of (#786); every root is of one tier until #1616
-  queue: ["roots", "children", "pauses", "schedules", "erasures"],
+  queue: ["roots", "children", "pauses", "holds", "schedules", "erasures"],
   tier: ["default"],
+  // the queued roots pinned to a build with no worker (#786)
+  state: ["unregistered", "offline"],
 };
 
 const meter = instanceMeter();
