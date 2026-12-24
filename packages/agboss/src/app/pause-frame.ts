@@ -1,8 +1,13 @@
 import { parseTraceparent } from "../tracing/w3c-trace-context.js";
 import type { FrameTrace } from "../flow/context/frame-trace.js";
-import { nodeRecordIn, workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
+import { joinKeysOf, nodeRecordIn, workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
+import {
+  openedExecutionOf,
+  type LaunchedLevel,
+} from "../flow/runtime/compensation/launching-step.js";
+import type { EntryLaunch } from "../flow/compensation.js";
 import type { StepDescriptor, WorkflowDescriptor } from "../flow/context/execution-context.js";
-import type { FrameSpec } from "../flow/context/frame.js";
+import type { ExecutionFacts, FrameSpec } from "../flow/context/frame.js";
 import { idempotencyKeyOf } from "../flow/context/idempotency.js";
 import { contextsOutsideExecution, tenantOfExecution } from "../flow/context/runtime-contexts.js";
 import { DEFAULT_TENANT, type ExecutionContextValues } from "../flow/context/context-values.js";
@@ -61,18 +66,57 @@ export async function pauseTreeOf(
   };
 }
 
-/** The workflow a pause waits in, as its frame names it, and its graph deps. */
-function pauseWorkflowOf(
+/** A workflow as the frame of its execution names it, with the version the execution started on. */
+const startedAs = (own: GraphDeps<string>, startedVersion = ""): WorkflowDescriptor => {
+  const identity = workflowIdentityOf(own);
+  return Object.freeze({
+    ...identity,
+    startedVersion: startedVersion === "" ? identity.version : startedVersion,
+  });
+};
+
+/** A launching step's key (`branchKeyOf`); a node's name never starts with a digit, an execution's id may hold a `:`. */
+const LAUNCH_KEY = /^(.+):([^:\d][^:]*):(\d+)(?::(\d+))?$/;
+
+/** The steps that launched the pause's execution, from the root's down, as its record keeps them (#337). */
+function launchesOf(pause: PauseRecord): readonly EntryLaunch[] {
+  const { rootExecutionId, executionId, branchKeys = [] } = pause;
+  if (executionId === rootExecutionId) return [];
+  // the last key is the waiting step's own
+  const keys = branchKeys.slice(0, -1);
+  const launches = keys.flatMap((key): readonly EntryLaunch[] => {
+    const [, launcher, nodeId, visit, item] = LAUNCH_KEY.exec(key) ?? [];
+    if (launcher === undefined || nodeId === undefined) return [];
+    const launch = { executionId: launcher, nodeId, visitNumber: Number(visit) };
+    return [item === undefined ? launch : { ...launch, itemIndex: Number(item) }];
+  });
+  // one that cannot be read would hang the executions after it under the wrong step
+  const isWhole = launches.length === keys.length && launches[0]?.executionId === rootExecutionId;
+  if (isWhole) return launches;
+  // a record without them: right under the root, the tree is the right one
+  return [{ executionId: rootExecutionId, nodeId: "", visitNumber: 1 }];
+}
+
+/**
+ * The execution of a pause under its parents up to `root`, each in the workflow its launching step names. A parent whose
+ * launching step a deploy removed keeps its id and its place, and is shown with the paused execution's workflow.
+ */
+function executionOf(
   deps: GraphDeps<string>,
   pause: PauseRecord,
-  tree: PauseTree,
-): { readonly own: GraphDeps<string>; readonly workflow: WorkflowDescriptor } {
-  const own = ownDepsOf(deps, pause.workflow);
-  // the version it started on is the tree's for the workflow given; a child's is its own
-  const kept = own === deps ? tree.startedVersion : "";
-  const identity = workflowIdentityOf(own);
-  const startedVersion = kept === "" ? identity.version : kept;
-  return { own, workflow: { ...identity, startedVersion } };
+  root: ExecutionFacts,
+): ExecutionFacts {
+  const launchedBy = launchesOf(pause);
+  let launcher = deps;
+  const levels = launchedBy.map(({ nodeId }, index): LaunchedLevel => {
+    const { graph } = launcher;
+    const { components } = joinKeysOf(launcher);
+    const node = index === launchedBy.length - 1 ? undefined : graph.nodes.get(nodeId);
+    const child = node === undefined ? undefined : launcher.childDepsOf?.(node.component);
+    launcher = child ?? ownDepsOf(deps, pause.workflow);
+    return { launcher: { components, graph }, workflow: startedAs(launcher) };
+  });
+  return openedExecutionOf(root, levels, { executionId: pause.executionId, launchedBy });
 }
 
 /** The waiting step of a pause: its agent (or question, #659), node, visit, item, copy and tool call. */
@@ -93,30 +137,30 @@ function pauseStepOf(pause: PauseRecord, own: GraphDeps<string>): StepDescriptor
   });
 }
 
-/** The frame of a pause's execution (tenant, fields, owner) and waiting step; `signal` its own. */
+/** The frame of a pause's execution (tenant, fields, owner, parents) and waiting step; `signal` its own. */
 export function pauseFrameOf(
   deps: GraphDeps<string> & Pick<AppDeps, "tracing">,
   pause: PauseRecord,
   tree: PauseTree,
   signal: AbortSignal = new AbortController().signal,
 ): FrameSpec {
-  const { own, workflow } = pauseWorkflowOf(deps, pause, tree);
+  const workflow = startedAs(deps, tree.startedVersion);
   const contexts = deps.contexts ?? contextsOutsideExecution(workflow);
   const { tenant, execution } = tree.contexts;
+  const root: ExecutionFacts = Object.freeze({
+    executionId: pause.rootExecutionId,
+    threadId: pause.threadId,
+    ownerId: tree.ownerId,
+    signal,
+    workflow,
+    tenant: tenantOfExecution(contexts, tenant),
+    values: execution,
+    // what a poll, a notice or a send made at pause time makes its spans with (#1611)
+    ...(deps.tracing?.emitter === undefined ? {} : { tracing: deps.tracing.emitter }),
+  });
   return {
-    execution: Object.freeze({
-      executionId: pause.executionId,
-      threadId: pause.threadId,
-      ownerId: tree.ownerId,
-      signal,
-      workflow,
-      tenant: tenantOfExecution(contexts, tenant),
-      values: execution,
-      itemIndex: pause.itemIndex,
-      // what a poll, a notice or a send made at pause time makes its spans with (#1611)
-      ...(deps.tracing?.emitter === undefined ? {} : { tracing: deps.tracing.emitter }),
-    }),
-    step: pauseStepOf(pause, own),
+    execution: executionOf(deps, pause, root),
+    step: pauseStepOf(pause, ownDepsOf(deps, pause.workflow)),
     // under the span of the step that paused: the spans these calls make nest there
     ...pauseTraceOf(pause),
   };

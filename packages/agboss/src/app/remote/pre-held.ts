@@ -1,6 +1,11 @@
-import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
+import type {
+  ChildExecutionQueueRepository,
+  QueuedChildExecution,
+} from "../../infrastructure/child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
+import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { HeldExecutionLease } from "../execution-leases.js";
+import { requeueIfStillClaimed } from "./look-pacing.js";
 
 /**
  * A reclaimed child's lease kept for one look's own claim (#720): the look took it out of `preHeld` when it
@@ -26,3 +31,18 @@ export const requeuedOf = (
   status: ExecutionRecordStatus.Queued,
   queuedAt,
 });
+
+/** A child claimed while its workers were being stopped (#1865) goes back to the queue, never begun; one that cannot is left to a later look. */
+export async function childGivenBack(
+  { queue, log }: { readonly queue: ChildExecutionQueueRepository; readonly log: FrameworkLog },
+  row: QueuedChildExecution,
+  own: () => void,
+): Promise<void> {
+  try {
+    await requeueIfStillClaimed(queue, row, own);
+  } catch (error) {
+    const { executionId, tenantId } = row;
+    const text = `the child ${executionId}, claimed during the stop, could not be put back: ${String(error)}`;
+    log.warn("child-queue.failed", text, { executionId, tenantId });
+  }
+}

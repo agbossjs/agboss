@@ -34,7 +34,7 @@ S6:
   action.compensator-compensates action.compensator-not-an-action action.invalid-compensator-input
   action.self-compensation flow.committer-unreachable flow.compensation-out-of-order
   flow.uncommitted-action flow.uncompensated-action
-  hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo
+  hold-policy.action-on-unrecognised hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo
 S7:
   graph.limit-handler-uses-model
 S8:

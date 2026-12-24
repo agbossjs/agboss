@@ -71,6 +71,23 @@ const SKIPPED_CASES: readonly ContractCase<ScheduleRepository>[] = [
     },
   },
   {
+    name: "slots nobody can count are kept on the reservation as the counted ones are, through a declaration and a second try",
+    run: async ({ clock, first, second }) => {
+      const uncounted = { from: at(-9), until: at(-2), cadence: "every new moon" };
+      await declared(first);
+      const { claim } = await claimedNow(first);
+      await first.reserveFire(claim, { ...FIRE, uncounted });
+      expect((await recordIn(second)).reserved?.uncounted).toEqual(uncounted);
+      await declared(second, { ...HOURLY, ...dueAt(60) });
+
+      await clockTo(clock, 5);
+      const again = await claimedNow(second);
+      await second.reserveFire(again.claim, FIRE);
+
+      expect((await recordIn(first)).reserved?.uncounted).toEqual(uncounted);
+    },
+  },
+  {
     name: "a reservation moves the schedule on: the slots that come after it are kept, or answered, by the next declaration",
     run: async ({ clock, first, second }) => {
       const ways = [

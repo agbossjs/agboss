@@ -20,6 +20,8 @@ const UNNAMED = "snapshot-unnamed";
 export interface SnapshotSweepCase {
   readonly name: string;
   readonly needs: "rootQueue" | "childQueue";
+  /** Whether the case holds a sweep open: a world says how (`snapshotSweep`), or declines it with the reason. */
+  readonly holdsSweep?: boolean;
   readonly run: (world: Case) => Promise<void>;
 }
 
@@ -32,6 +34,14 @@ function storeOf<TKey extends keyof ErasureStores>(
   if (store === undefined) throw new Error(`the world has no ${key}`);
   return store;
 }
+
+/** The snapshot of the build that queues, as it saves it again. */
+const SNAPSHOT = {
+  application: APP,
+  snapshotHash: NAMED,
+  snapshotFormatVersion: 2,
+  payload: JSON.stringify({ snapshotHash: NAMED }),
+};
 
 /** Registers two builds with no instance alive: the snapshots `NAMED` and `UNNAMED`. */
 async function twoBuilds(world: Case): Promise<void> {
@@ -56,6 +66,13 @@ async function leftAfterSweep(world: Case): Promise<readonly string[]> {
 const KEPT =
   "the sweep keeps the snapshot of the build that queued it, and removes the one nothing names";
 const GONE = "the sweep removes a snapshot only an ended row names";
+
+/** A root queued, then its snapshot ensured: the order of `app.enqueue`. */
+async function queuedAndEnsured(world: Case, executionId: string): Promise<void> {
+  const root = queuedRoot(executionId, { snapshotHash: NAMED, buildSequence: 1 });
+  await storeOf(world, "rootQueue").enqueue(root);
+  await storeOf(world, "records").builds.ensureSnapshot(SNAPSHOT);
+}
 
 const CASES: readonly SnapshotSweepCase[] = [
   {
@@ -108,6 +125,50 @@ const CASES: readonly SnapshotSweepCase[] = [
       expect(await leftAfterSweep(world), `removed: ${GONE}`).toEqual([]);
     },
   },
+  {
+    name: "ensureSnapshot saves a snapshot that is gone, once, and moves no rank",
+    needs: "rootQueue",
+    run: async (world) => {
+      const { builds } = storeOf(world, "records");
+      await twoBuilds(world);
+      const ranks = await builds.listBuilds(APP);
+      expect(await leftAfterSweep(world)).toEqual([]);
+
+      await queuedAndEnsured(world, "r-1");
+      await builds.ensureSnapshot({ ...SNAPSHOT, payload: "another" });
+
+      const { snapshotHash, snapshotFormatVersion, payload } = SNAPSHOT;
+      const saved = { snapshotHash, snapshotFormatVersion, payload };
+      expect(await builds.listSnapshots(APP)).toEqual([saved]);
+      expect(await builds.listBuilds(APP), "the ranks").toEqual(ranks);
+      expect(await leftAfterSweep(world), `queued: ${KEPT}`).toEqual([NAMED]);
+    },
+  },
+  {
+    name: "a root queued while a sweep that has read the queues is not committed keeps its snapshot",
+    needs: "rootQueue",
+    holdsSweep: true,
+    run: async (world) => {
+      const { builds } = storeOf(world, "records");
+      await twoBuilds(world);
+      const since = world.clock.now().getTime() + 3_600_000;
+      const { snapshotSweep } = world.world;
+      if (snapshotSweep === undefined || "declined" in snapshotSweep)
+        throw new Error(
+          "the erasure target's world has records and a root queue and no snapshotSweep: give its hold, or { declined: why }",
+        );
+      const held = await snapshotSweep.hold(APP, since);
+
+      const queued = queuedAndEnsured(world, "r-1");
+      // either the call waits for the sweep, or it is over before the sweep commits
+      await Promise.race([queued, held.blocked()]);
+      await held.commit();
+      await queued;
+
+      const left = (await builds.listSnapshots(APP)).map((one) => one.snapshotHash);
+      expect(left, "the snapshot of the queued root is stored after the sweep").toEqual([NAMED]);
+    },
+  },
 ];
 
 /** The cases, each run on a new world of `target`; `skip` is called with the reason when the world lacks a store. */
@@ -124,8 +185,11 @@ export const snapshotSweepCases = (
         const lacking = (["records", one.needs] as const).find(
           (key) => world.world.stores[key] === undefined,
         );
-        if (lacking === undefined) await one.run(world);
-        else skip(`the erasure target's world has no ${lacking}`);
+        const { snapshotSweep: sweep } = world.world;
+        if (lacking !== undefined) skip(`the erasure target's world has no ${lacking}`);
+        else if (one.holdsSweep === true && sweep !== undefined && "declined" in sweep)
+          skip(`declined: ${sweep.declined}`);
+        else await one.run(world);
       }),
   }));
 

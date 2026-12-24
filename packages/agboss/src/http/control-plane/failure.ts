@@ -60,6 +60,7 @@ const RAISED_BEFORE_A_WRITE: ReadonlySet<string> = new Set([
   "pause.incompatible-target",
   "pause.invalid-timeout",
   "pause.not-paused",
+  "pause.own-execution",
   "pause.permission-denied",
   "pause.uninterpretable-reply",
   "pause.unknown-pause",

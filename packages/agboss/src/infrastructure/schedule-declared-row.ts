@@ -51,12 +51,21 @@ const nextIn = (definition: ScheduleDefinition): WholeScheduleNext =>
       }
     : NOWHERE;
 
+/** The slots of an enabled schedule are taken anew: they are its own from the store's now on. */
+const sinceNow = (
+  { isEnabled }: ScheduleDefinition,
+  now: Date,
+): Pick<ScheduleRecord, "cadenceSince"> => (isEnabled ? { cadenceSince: now } : {});
+
 const freshRow = (
-  { application, build }: Declarer,
+  { application, build, now }: Declarer,
   definition: ScheduleDefinition,
   token: number,
 ): ScheduleRow => ({
-  record: { application, ...definition, ...nextIn(definition), isPaused: false, build },
+  record: {
+    ...{ application, ...definition, ...nextIn(definition), ...sinceNow(definition, now) },
+    ...{ isPaused: false, build },
+  },
   token,
 });
 
@@ -66,7 +75,7 @@ const isRetimed = (record: ScheduleRecord, next: ScheduleDefinition): boolean =>
   record.timeZone !== next.timeZone ||
   record.calendar !== next.calendar;
 
-type Placed = ScheduleNext & Pick<ScheduleRecord, "passedSlotAt" | "passedRest">;
+type Placed = ScheduleNext & Pick<ScheduleRecord, "passedSlotAt" | "passedRest" | "cadenceSince">;
 
 /**
  * Whether the declaration's search, made anew under the same words, says that the calendar opens earlier than the row knows.
@@ -109,9 +118,10 @@ function retimed(
 ): { readonly at: Placed; readonly dropped: readonly (OpenSlots | undefined)[] } {
   const open = openSlotOf(record, now);
   const passed = passedIn(record);
+  const own = { ...nextIn(next), ...sinceNow(next, now) };
   return open === undefined
-    ? { at: { ...nextIn(next), ...passedOf(passed) }, dropped: [] }
-    : { at: { ...nextIn(next), ...passedOf(open) }, dropped: [uncovered(passed, record)] };
+    ? { at: { ...own, ...passedOf(passed) }, dropped: [] }
+    : { at: { ...own, ...passedOf(open) }, dropped: [uncovered(passed, record)] };
 }
 
 /** The reservation for the next claimer to settle: nobody waits for the end of a pause any more. */

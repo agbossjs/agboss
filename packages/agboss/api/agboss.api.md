@@ -1288,6 +1288,7 @@ export interface BuildStamp {
 export interface BuildStore {
     readonly activateBuild: (application: string, buildId: string) => Promise<BuildRef | undefined>;
     readonly buildSequenceOf: (application: string, buildId: string) => Promise<number | undefined>;
+    readonly ensureSnapshot: (snapshot: SnapshotRegistration) => Promise<void>;
     // (undocumented)
     readonly executionBuild: (tenantId: string, rootExecutionId: string) => Promise<ExecutionBuild | undefined>;
     // (undocumented)
@@ -2012,6 +2013,7 @@ export interface ClaimedSchedule {
     // (undocumented)
     readonly claim: ScheduleClaim;
     readonly claimedAt: Date;
+    readonly claimedUntil: Date;
     // (undocumented)
     readonly record: ScheduleRecord;
 }
@@ -3346,7 +3348,11 @@ export type EnqueueRootOutcome = {
     readonly row: QueuedRootExecution;
 } | {
     readonly kind: "conflict";
-} | SlotTaken | {
+} | SlotTaken
+/** It came after its `enqueueUntil`, and no row of it is there: nothing was written. */
+| {
+    readonly kind: "late";
+} | {
     readonly kind: "erased";
 };
 
@@ -4901,7 +4907,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5370,6 +5376,8 @@ interface FinishHandling<TInstance, THead extends PathHead, TRemaining> {
 export interface FireToReserve extends ReservedFire {
     readonly next?: ScheduleNext | undefined;
     readonly skipped?: SkippedSlotCounts | undefined;
+    // (undocumented)
+    readonly uncounted?: UncountedSlots | undefined;
 }
 
 // @public
@@ -5658,14 +5666,12 @@ export type ForkWorkflowVersion = Pick<WorkflowRecord, "version" | "configHash">
 export function formatLogEntry(entry: LogEntry): string;
 
 // @public
-export interface FrameworkHold {
+export interface FrameworkHold extends ReadHoldReason {
     readonly heldAt: number;
     // (undocumented)
     readonly heldByBuildId?: string | undefined;
     readonly holdEpoch: number;
     readonly liftAt: number | null;
-    // (undocumented)
-    readonly reason: HoldReason;
 }
 
 // @public
@@ -6057,6 +6063,7 @@ export interface HeldExecution {
     readonly liftAt?: Date | undefined;
     // (undocumented)
     readonly reason: HoldReason;
+    readonly recordedReason?: string | undefined;
     // (undocumented)
     readonly tenantId: string;
     readonly threadId?: string | undefined;
@@ -6282,6 +6289,7 @@ export interface HoldPolicy {
     readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
     readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
     readonly escalation?: HoldEscalationPolicy;
+    readonly [HoldReason.Unrecognised]?: UnrecognisedHoldPolicy;
 }
 
 // @public
@@ -6291,7 +6299,8 @@ export enum HoldReason {
     ModelSnapshotMismatch = "model-snapshot-mismatch",
     NoCompatibleBuild = "no-compatible-build",
     RequiredInputMissing = "required-input-missing",
-    RestoredValueInvalid = "restored-value-invalid"
+    RestoredValueInvalid = "restored-value-invalid",
+    Unrecognised = "unrecognised"
 }
 
 // @public
@@ -9102,7 +9111,7 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
 }
 
 // @public
-export type PauseError = PauseError.NotPaused | PauseError.UnknownPause | PauseError.Closed | PauseError.WrongRespondent | PauseError.PermissionDenied | PauseError.EscalationLimitExceeded | PauseError.IncompatibleTarget | PauseError.UninterpretableReply | PauseError.ChannelInterpreterMissing | PauseError.ExpiryHandlerFailed | PauseError.WorkingCalendar | PauseError.UpdateContended | PauseError.StepKeyMismatch | PauseError.InvalidTimeout;
+export type PauseError = PauseError.NotPaused | PauseError.UnknownPause | PauseError.Closed | PauseError.WrongRespondent | PauseError.PermissionDenied | PauseError.EscalationLimitExceeded | PauseError.IncompatibleTarget | PauseError.UninterpretableReply | PauseError.ChannelInterpreterMissing | PauseError.ExpiryHandlerFailed | PauseError.WorkingCalendar | PauseError.UpdateContended | PauseError.StepKeyMismatch | PauseError.InvalidTimeout | PauseError.OwnExecution;
 
 // @public
 export namespace PauseError {
@@ -9123,6 +9132,7 @@ export namespace PauseError {
     export type IncompatibleTarget = ErrorVariant<PauseErrorKind.IncompatibleTarget, "pause.incompatible-target">;
     export type InvalidTimeout = ErrorVariant<PauseErrorKind.InvalidTimeout, "pause.invalid-timeout">;
     export type NotPaused = ErrorVariant<PauseErrorKind.NotPaused, "pause.not-paused">;
+    export type OwnExecution = ErrorVariant<PauseErrorKind.OwnExecution, "pause.own-execution">;
     export type PermissionDenied = ErrorVariant<PauseErrorKind.PermissionDenied, "pause.permission-denied">;
     export type StepKeyMismatch = ErrorVariant<PauseErrorKind.StepKeyMismatch, "pause.step-key-mismatch">;
     export type UninterpretableReply = ErrorVariant<PauseErrorKind.UninterpretableReply, "pause.uninterpretable-reply"> & {
@@ -9157,6 +9167,7 @@ export const PauseError: FamilyConstructor<PauseError, {
     UpdateContended: PauseError.UpdateContended;
     StepKeyMismatch: PauseError.StepKeyMismatch;
     InvalidTimeout: PauseError.InvalidTimeout;
+    OwnExecution: PauseError.OwnExecution;
 }>;
 
 // @public
@@ -9175,6 +9186,8 @@ export enum PauseErrorKind {
     InvalidTimeout = "invalid-timeout",
     // (undocumented)
     NotPaused = "not-paused",
+    // (undocumented)
+    OwnExecution = "own-execution",
     // (undocumented)
     PermissionDenied = "permission-denied",
     // (undocumented)
@@ -9953,6 +9966,7 @@ export interface QueuedRootExecution {
     readonly claimedAt?: Date | undefined;
     // (undocumented)
     readonly endedAt?: Date | undefined;
+    readonly enqueueUntil?: Date | undefined;
     readonly erased?: boolean | undefined;
     readonly executionId: string;
     // (undocumented)
@@ -10208,6 +10222,13 @@ export interface ReachedRun {
     readonly runId: string;
     // (undocumented)
     readonly threadId: string;
+}
+
+// @public
+export interface ReadHoldReason {
+    // (undocumented)
+    readonly reason: HoldReason;
+    readonly recordedReason?: string | undefined;
 }
 
 // @public
@@ -10661,7 +10682,7 @@ export abstract class RootExecutionQueueRepository {
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<number>;
-    abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+    abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
@@ -10961,6 +10982,7 @@ export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "s
     readonly bufferedSlotAt?: Date | undefined;
     // (undocumented)
     readonly build?: ScheduleBuild | undefined;
+    readonly cadenceSince?: Date | undefined;
     readonly droppedSlotAt?: Date | undefined;
     readonly erasedAt?: Date | undefined;
     // (undocumented)
@@ -10986,6 +11008,8 @@ export abstract class ScheduleRepository {
     abstract declare(application: string, definitions: readonly ScheduleDefinition[], build?: ScheduleBuild, options?: ScheduleDeclareOptions): Promise<ScheduleDeclareOutcome>;
     abstract deleteFiresBefore(application: string, cutoff: Date): Promise<number>;
     abstract eraseData(target: ErasureTarget): Promise<StoreErasure>;
+    abstract findReservedRoots(): Promise<readonly ReservedRoot[]>;
+    abstract giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome>;
     abstract holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
     abstract list(application: string): Promise<readonly ScheduleRecord[]>;
     abstract pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
@@ -11356,6 +11380,7 @@ type SkipOf<TInstance, THead extends PathHead> = THead extends SideHead ? SkipHa
 // @public
 export interface SlotRest {
     readonly cadence: string;
+    readonly since?: Date | undefined;
     readonly until: Date;
 }
 
@@ -11365,6 +11390,9 @@ export interface SlotTaken {
     // (undocumented)
     readonly kind: "slot-taken";
 }
+
+// @public
+export type SnapshotRegistration = Pick<BuildRegistration, "application" | "snapshotHash" | "snapshotFormatVersion" | "payload">;
 
 // @public
 export interface SoftLimitOptions {
@@ -11884,7 +11912,7 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
 
 // @public
 export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
-    constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
+    constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">, applicationContext: ApplicationContext);
     // (undocumented)
     claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
     // (undocumented)
@@ -11897,7 +11925,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     // (undocumented)
     countDemand(query?: DemandQuery): Promise<number>;
     static readonly dataMap: DataMap;
-    deleteExpiredBefore(cutoff: Date): Promise<number>;
+    deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
     // (undocumented)
     enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
@@ -11937,6 +11965,10 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     // (undocumented)
     deleteFiresBefore(application: string, cutoff: Date): Promise<number>;
     eraseData(input: ErasureTarget): Promise<StoreErasure>;
+    // (undocumented)
+    findReservedRoots(): Promise<readonly ReservedRoot[]>;
+    // (undocumented)
+    giveUpReservation(claim: ScheduleClaim): Promise<GiveUpReservationOutcome>;
     // (undocumented)
     holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
@@ -13401,6 +13433,12 @@ export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
 }
 
 // @public
+export interface UnrecognisedHoldPolicy extends Pick<HoldReasonPolicy, "escalation"> {
+    readonly autoLift?: never;
+    readonly ttl?: never;
+}
+
+// @public
 export interface UnrecordedBuildPage {
     // (undocumented)
     readonly items: readonly {
@@ -14424,6 +14462,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "UpdateContended".
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "StepKeyMismatch".
 // src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "InvalidTimeout".
+// src/core/error-families/pause-errors.ts - (ae-undocumented) Missing documentation for "OwnExecution".
 // src/core/error-families/remote-errors.ts - (ae-undocumented) Missing documentation for "Conflict".
 // src/core/error-families/remote-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/remote-errors.ts - (ae-undocumented) Missing documentation for "Unavailable".
@@ -15257,6 +15296,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "isEnabled".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "slotAt".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "uncounted".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "isPaused".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "lastFiredAt".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "reserved".
@@ -15450,11 +15490,13 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "claimDue".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "reserveFire".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "commitEvaluation".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "giveUpReservation".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "holdReservation".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "pause".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "resume".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "readmitTenant".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "countDue".
+// src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "findReservedRoots".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "deleteFiresBefore".
 // src/infrastructure/tree-gone.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/tree-gone.ts - (ae-undocumented) Missing documentation for "executionId".

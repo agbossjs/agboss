@@ -112,11 +112,15 @@ export const sqliteErasureTarget = (): ErasureContractTarget => {
           a2aDirectMessages: new SqliteA2ADirectMessageRepository(connection),
           executionHistory: new SqliteExecutionHistoryRepository(connection),
           childQueue: new SqliteChildExecutionQueueRepository(connection, clock, application),
-          rootQueue: new SqliteRootExecutionQueueRepository(connection, clock, application),
+          rootQueue: new SqliteRootExecutionQueueRepository(connection, storeClock, application),
           executionStreams: new SqliteExecutionStreamRepository(connection),
           schedules: new SqliteScheduleRepository(connection, storeClock),
           fencedEffects: new SqliteFencedEffectRepository(connection, storeClock),
           outboundCalls: new SqliteOutboundCallRepository(connection, storeClock),
+        },
+        snapshotSweep: {
+          declined:
+            "SQLite reads the queues and removes in one synchronous BEGIN IMMEDIATE transaction",
         },
         rawRows: () => Promise.resolve([...rowsOf(connection.database), ...filesOf(folder)]),
       };

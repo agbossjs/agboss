@@ -22,9 +22,12 @@ export const uncovered = (
 
 /** What nobody looked at yet and has come by `now`: from the row's next slot on, or from the one its search stands at. */
 export function openSlotOf(record: ScheduleRecord, now: Date): OpenSlots | undefined {
+  const { cadence, cadenceSince } = record;
   const slotAt = record.nextSlotAt ?? record.search?.slotAt;
   if (slotAt === undefined || slotAt > now) return undefined;
-  return uncovered({ slotAt, rest: { until: now, cadence: record.cadence } }, record);
+  // a slot of the cadence before, which waits for its calendar: this cadence's come after the change
+  const since = cadenceSince !== undefined && slotAt < cadenceSince ? cadenceSince : undefined;
+  return uncovered({ slotAt, rest: { until: now, cadence, since } }, record);
 }
 
 /** What a declaration before this one left to be looked at. */

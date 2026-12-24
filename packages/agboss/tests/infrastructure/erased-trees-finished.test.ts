@@ -27,6 +27,7 @@ import { VirtualClock } from "../../src/testing/clock.js";
 import { instanceContextOf } from "../../src/testing/contracts/instance-context.js";
 import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 import { sqliteErasureTarget } from "./contracts/erasure-world.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 
 /** The in-memory stores over one database, each entry of its maps a raw row. */
 const inMemoryTarget: ErasureContractTarget = {
@@ -36,7 +37,11 @@ const inMemoryTarget: ErasureContractTarget = {
     return {
       stores: {
         leases: new InMemoryExecutionLeaseRepository(storeClock, application, database),
-        rootQueue: new InMemoryRootExecutionQueueRepository(clock, application, database),
+        rootQueue: new InMemoryRootExecutionQueueRepository(
+          storeClockOf(clock),
+          application,
+          database,
+        ),
         executionStreams: new InMemoryExecutionStreamRepository(database),
       },
       rawRows: () =>
@@ -139,7 +144,7 @@ describe("the write-ahead log of a sweep that met a reader (SQLite)", () => {
     const { clock, storeClock, application } = instanceContextOf(new VirtualClock(), "instance-1");
     return {
       connection,
-      queue: new SqliteRootExecutionQueueRepository(connection, clock, application),
+      queue: new SqliteRootExecutionQueueRepository(connection, storeClockOf(clock), application),
       leases: new SqliteExecutionLeaseRepository(connection, storeClock, application),
     };
   };

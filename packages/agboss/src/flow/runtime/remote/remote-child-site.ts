@@ -1,7 +1,8 @@
 import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
 import type { RunContext } from "../../../core/run-context.js";
 import type { GraphDeps } from "../../../graph/deps.js";
-import { isQueued } from "../../child-placement.js";
+import { currentDryRunScope } from "../../../app/dry-run-scope.js";
+import { isQueued, type ChildPlacement } from "../../child-placement.js";
 import { rootFactsOf, type Frame } from "../../context/frame.js";
 import type { EndedChild } from "../child-exit.js";
 import type { ChildEntered } from "../child-identity.js";
@@ -29,6 +30,14 @@ const pauseLinksOf = (run: RunContext): { readonly pauseLinks?: readonly AgbossS
 };
 
 /**
+ * Whether a child of this placement is queued. In a dry run none is (#1865): a worker claims from the application's queue and runs
+ * in its own context, so it would never see the run's overlay of the stores, and would write for real. The child runs in the
+ * parent's process, inside the dry run, and so do its own children.
+ */
+const isQueuedNow = (placement: ChildPlacement): boolean =>
+  isQueued(placement) && currentDryRunScope() === undefined;
+
+/**
  * The queue site of a child launched with a queued `placement`, when it can run
  * elsewhere: its own thread (ADR-0022), a shared checkpointer and the instance's queue.
  */
@@ -41,7 +50,7 @@ export function remoteSiteOf(
   const { thread } = entered;
   const children = deps.remoteChildren;
   const { placement } = node;
-  if (placement === undefined || !isQueued(placement)) return undefined;
+  if (placement === undefined || !isQueuedNow(placement)) return undefined;
   if (children === undefined || checkpointer === undefined || thread === undefined)
     return undefined;
   const { identity } = entered;

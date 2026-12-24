@@ -135,8 +135,8 @@ export abstract class ExecutionRecordRepository {
   abstract lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]>;
   abstract byIds(ids: readonly string[]): Promise<Turn[]>;
   /**
-   * A page of the records with `query.status`, oldest first: up to `query.limit`, after the page
-   * whose `nextCursor` is `query.cursor`. Recovery reads `ExecutionRecordStatus.Running` (#265 S30).
+   * A page of the records with `query.status`, oldest first, those of the same instant in the order they
+   * were appended: up to `query.limit`, after the page whose `nextCursor` is `query.cursor`. Recovery reads `ExecutionRecordStatus.Running` (#265 S30).
    */
   abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
   /**

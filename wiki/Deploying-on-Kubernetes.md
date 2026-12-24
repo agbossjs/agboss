@@ -447,7 +447,8 @@ if (demand.totalWakeDemand > 0) await startAWorker();
 
 It counts what a worker started now would move, by source: running roots and children no live instance holds, queued ones,
 pauses due now (an expiry, a reminder, a poll, an answer nobody took), notices to deliver, a due action of a
-[hold policy](Held-executions) (a notice, a timed cancel, the end of a `minHoldAge`), unfinished erasures and an operator's
+[hold policy](Held-executions) (a notice, a timed cancel, the end of a `minHoldAge`), the [schedules](Schedules) with a due
+slot, unfinished erasures and an operator's
 cancel, stop or unpause that died half-way. An execution an operator paused at work counts until a worker has written that it
 rests. It leaves out what rests: a pause whose deadline is ahead, a held execution that waits for an operator, one that rests
 paused, a queued shadow of an experiment. What a live worker holds is not
@@ -480,6 +481,11 @@ spec:
   reads 0, and KEDA does not stop a worker under the work it holds.
 - **It reads the database only.** With a cluster lease store (`@ClusterStorage`) it cannot see which leases are live. That
   costs a pod that stays a little longer, never work that is missed.
+- **A due schedule wakes the pool of the primary build, never a canary's.** It counts until a worker decided on its slot, and
+  then the queued execution counts. The autoscaler's poll and the start of a pod come before the look, so give the schedule a
+  `misfireGrace` above their sum, 2 minutes or more. A slot that `BufferOne` keeps waits for its execution to end. When that
+  end comes from an instance that is no worker (a cancel of a paused execution), the slot is started with the next thing that
+  wakes the pool, the schedule's next slot at the latest.
 - **What the demand does not count**: the clean-up of expired records and files. It waits for the next worker. If yours must
   run on time, keep one replica.
 - **A held execution is lifted by the build that can continue it** only while that build runs. A new build deployed at zero

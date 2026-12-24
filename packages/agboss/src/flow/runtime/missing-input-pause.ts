@@ -5,7 +5,7 @@ import {
   HOLD_MISSING_INPUT_TARGET,
 } from "../../channels/hold-targets.js";
 import { descriptionOf, expectedReplyOf } from "../../channels/missing-input-format.js";
-import type { ResolvedAskMissingInput } from "../../application/hold-policy.js";
+import type { ResolvedAskMissingInput } from "../../application/hold-policy-ask.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { Clock } from "../../infrastructure/clock.js";

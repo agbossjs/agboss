@@ -16,6 +16,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { OPTED_OUT_REASON } from "../../../src/testing/contracts/fencing-gate.js";
 import {
+  isRolloutCase,
   LOADED_CASE_TIMEOUT,
   runContractFixtures,
   type FixtureCase,
@@ -152,7 +153,7 @@ describe("#543 AC2: the opt-out is the author's statement, never overridden", ()
     const unflagged = casesOf(UNFLAGGED, "fenced effect contract (check-then-write effects)");
 
     // what the opt-out does not excuse: one write per key, a lease or not — these still run, and fail
-    expect(named(honest, "fail")).toEqual([
+    expect(named(honest, "fail").filter((name) => !isRolloutCase(name))).toEqual([
       "AC3: two instances call one key at once: one Ran, one Replayed, the write runs once",
       "#508: two instances racing on one business key from two executions write once",
       "#508 AC3: a concurrent call with another fingerprint under one business key is refused, not joined",

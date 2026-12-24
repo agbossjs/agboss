@@ -25,6 +25,7 @@ export function servedBuildStore(store: BuildStore, connection: SqliteConnection
     listBuilds: on(store.listBuilds),
     buildSequenceOf: on(store.buildSequenceOf),
     findSnapshot: on(store.findSnapshot),
+    ensureSnapshot: on(store.ensureSnapshot),
     listSnapshots: on(store.listSnapshots),
     stampExecution: on(store.stampExecution),
     executionBuild: on(store.executionBuild),
