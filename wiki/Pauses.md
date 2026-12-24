@@ -1687,12 +1687,21 @@ stores.
 - **Record the answer, then acknowledge** (#1614). Give every answer to `app.enqueueResume({ pauseId, decision | reply }, { tenantId,
   actor })`: it is validated and written before the call resolves, and a worker continues the execution. Never wait for `app.resume` in
   a webhook, nor fall back to it: a vendor gives a few seconds and delivers again. An answer is recorded once however often it is
-  delivered, on whichever pod; report `accepted` to `reportChannelInbound` once it is.
+  delivered, on whichever pod; report `accepted` to `reportChannelInbound` once it is. An instance that also runs the background
+  continues the execution at once; an `Ingress` one leaves it to a worker's next sweep, up to 30 s
+  ([Several instances](Several-instances#roles-and-the-root-queue-1614)).
 - **Tell a refusal from a failure** with `channelRefusalOf(error)` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
   expected? }` for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
   `unknown-pause`, `wrong-person`, `invalid-value`, `not-understood` (tell the person `expected`), `on-hold`, `limit-reached` — answer
   a `2xx` and tell the person why. `undefined` is a failure that may pass (a store that is down, a pod that stops): answer a `5xx` and
   forget the delivery id, so the redelivery is taken.
+- **A second delivery is told "already answered", never "you answered this".** The redelivery of an answer that was recorded and a
+  second person's click both find the pause `closed` with `closedAs: answered`: the application does not say whose answer it was.
+  Word the message to the person so that it is true for both, and acknowledge it with a `2xx`.
+- **Require the channel's name where an answer carries no pause id.** A comment or a thread reply names its card, not the pause:
+  the listener finds it by the `externalRef`, and two channels of one application may give the same reference. Take the
+  `@Channel`'s name as a required option of such a listener (the GitHub listener's `channel`) and pass it to `findChannelPauses`
+  as `channel`.
 - **Check the instance when the listener starts**: `assertTakesChannelAnswers(app)` throws `ConfigError.Option`
   (`[channel.answers-not-continued]`) where a recorded answer would never be continued — an instance that only reads its stores, an
   `Ingress` or `Api` one whose pauses are in its own memory. It passes on `ExecutionRole.All` and on an `Ingress` with a shared

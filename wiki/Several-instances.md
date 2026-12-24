@@ -1994,8 +1994,11 @@ waiting for `AnyWorker` children never deadlocks behind roots.
   `answered` …) — it never queues a second root, reopens a cancelled one or leaves its uploaded files behind. Another input is
   `IdempotencyError.KeyConflict`; so is a key reused by another owner or on another named thread. It needs `idempotencySecret` (#825).
 - **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
-  `Pending → Resolved`) and wakes the workers; a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves: a wake-up that fails is
-  logged (`resume.wake-failed`) and a worker's next sweep continues the tree.
+  `Pending → Resolved`); a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance. The answer stands once the call resolves.
+  An instance that recorded the answer and also runs the background (`All`, `Worker`) continues that tree at once, in process, under its
+  lease and within its free step slots; one whose lease is held or that finds no slot is looked at again a second later, then left to the
+  sweep. An answer recorded on an `Ingress` or `Api` instance waits for a worker's next sweep, up to 30 s: no store wakes another
+  instance for an answer yet, so let an `All` instance take the clicks where that is too long.
 - **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
   worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
   the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).

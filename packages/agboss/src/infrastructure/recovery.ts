@@ -14,6 +14,7 @@ import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { ErasureResume } from "./execution-erasure.js";
 import { removeExpired, type RetentionSources } from "./retention-sweep.js";
+import { RootWakes, type AnsweredRoot, type StartedRecovery } from "./root-wakes.js";
 
 export { removeExpired, type RetentionSources } from "./retention-sweep.js";
 
@@ -49,6 +50,8 @@ export interface RecoverySweep {
   lastSweptAt(): Date;
   /** Whether `stop()` was called. */
   isStopped(): boolean;
+  /** Continues one tree now, whose answer this instance recorded (#1614); nothing on an instance that runs no sweep. */
+  wake(root: AnsweredRoot): void;
 }
 
 /**
@@ -84,6 +87,7 @@ class Sweeper implements RecoverySweep {
   readonly #loop: Promise<void>;
   #lastSweptAt: Date;
   readonly #orphans: OrphanLook | undefined;
+  readonly #wakes: RootWakes;
   /** Where a look cut short by the free step slots stopped: the next one goes on after it. */
   #resumeAfter: string | undefined;
 
@@ -97,6 +101,15 @@ class Sweeper implements RecoverySweep {
     this.#orphans = orphanLookOf(looked, (text) => {
       this.#log({ code: "recovery.failed", text, isBroken: true });
     });
+    this.#wakes = new RootWakes({
+      ...{ records: sources.records, clock: sources.clock, wakes: sources.wakes },
+      stopped: this.#stopped.signal,
+      recover: (record) => this.#recoveryOf(record),
+      report: ({ tenantId, rootExecutionId: executionId }, error) => {
+        const text = `the answer of execution ${executionId} is recorded, but it could not be continued at once (${String(error)}): the next sweep continues it`;
+        this.#log({ code: "recovery.failed", text, isBroken: true, executionId, tenantId });
+      },
+    });
     this.#loop = this.#run();
   }
 
@@ -108,9 +121,14 @@ class Sweeper implements RecoverySweep {
     return this.#stopped.signal.aborted;
   }
 
+  wake(root: AnsweredRoot): void {
+    this.#wakes.wake(root);
+  }
+
   async stop(): Promise<void> {
     this.#stopped.abort();
     await this.#loop;
+    await this.#wakes.settled();
     await Promise.allSettled([...this.#inFlight.values()]);
   }
 
@@ -211,6 +229,16 @@ class Sweeper implements RecoverySweep {
       }
       if (page.nextCursor === undefined || this.#stopped.signal.aborted) return;
     }
+  }
+
+  /** The recovery of a root woken by its answer: the one at work, or one started within the free step slots. */
+  #recoveryOf(record: Turn): StartedRecovery | undefined {
+    const atWork = this.#inFlight.get(record.id);
+    if (atWork !== undefined) return { done: atWork, isJoined: true };
+    if (this.#recoveriesAllowed() <= 0) return undefined;
+    this.#recover(record);
+    const done = this.#inFlight.get(record.id);
+    return done === undefined ? undefined : { done, isJoined: false };
   }
 
   /** Starts the record's recovery; `false` when it is not this instance's to start now. */

@@ -169,6 +169,8 @@ export function recoveryShard() {
       "src/app/recovery-pass.ts",
       // #1187: a paused root beside an untaken answer, woken under its lease
       "src/app/answered-wake.ts",
+      // #1614: an answered tree continued at once by the instance that recorded the answer
+      "src/infrastructure/root-wakes.ts",
       "src/app/ended-tree.ts",
       "src/app/tree-ends.ts",
       "src/app/{tree-moves,recovery-take,tree-drain,lost-attempt,unstarted-run}.ts",
