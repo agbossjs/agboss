@@ -76,6 +76,18 @@ describe("#825: the key a call is sent under", () => {
     expect(build(new SilentLogger(), clock)).not.toThrow();
   });
 
+  it("#1689 review: a key names the holder of the step's lease, and none where the fence names none", () => {
+    const held = testExecutionContext({
+      executionId: "execution-1",
+      fence: { holderInstanceId: "instance-1" },
+    });
+
+    expect(effectKeyOf(held, "charge").holderInstanceId).toBe("instance-1");
+    expect(
+      effectKeyOf(testExecutionContext({ executionId: "execution-1" }), "charge"),
+    ).not.toHaveProperty("holderInstanceId");
+  });
+
   it("options without a business key make no key (a JavaScript caller)", () => {
     const executionContext = testExecutionContext({ executionId: "execution-1" });
 

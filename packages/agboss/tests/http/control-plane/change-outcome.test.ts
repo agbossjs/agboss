@@ -11,6 +11,7 @@ import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { PauseError } from "../../../src/core/error-families/pause-errors.js";
 import { ErasureInProgressError } from "../../../src/core/erasure-errors.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
+import { ErasureAbandonNotKeptError } from "../../../src/app/erase-options.js";
 import { ErasureError, ErasureNoKeyError } from "../../../src/app/erase-scope.js";
 import { fakeApp, post, serve, TOKENS, type FakeApp, type Served } from "./listener-fixture.js";
 
@@ -112,6 +113,7 @@ describe("#1626 G2: a failure that is not known to come before a write", () => {
     [404, new ExecutionError.UnknownThread({ message: "m" })],
     [409, new ErasureError("m")],
     [409, new ErasureNoKeyError("m")],
+    [409, new ErasureAbandonNotKeptError("j1")],
     [409, new ErasureInProgressError()],
     [409, new ExecutionError.Erased({ tenantId: "t", rootExecutionId: "r" })],
   ])(
