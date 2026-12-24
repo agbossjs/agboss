@@ -106,7 +106,9 @@ export abstract class RootExecutionQueueRepository {
    * row, as `ExecutionRecordRepository.createThread` says it (#1609): the row seeded when absent, locked by its key alone, its
    * `erased_at` then tested — before any other lock. A root saved again under its own `(tenantId, executionId)`, keyed or not,
    * is `replayed` with the row that is there, whatever its status (`erased` for an erased one): never a second row and never a
-   * unique-key error, two saves at once included — `app.enqueue` asks again this way when the answer of a save was lost. Else:
+   * unique-key error, two saves at once included — `app.enqueue` asks again this way when the answer of a save was lost. When the
+   * row it met is withdrawn before it is read, the save is made again, a bounded number of times: it is never `erased`, for no
+   * erasure took the row, and a save that loses every time rejects with `StoreError.Unavailable`. Else:
    * `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
    * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
    * fingerprint is the same, `conflict` when the fingerprint differs, `slot-taken` when another root has its `scheduleSlotKey`
