@@ -6,6 +6,7 @@ import { StoreError } from "../../src/core/error-families/store-errors.js";
 import * as root from "../../src/index.js";
 import * as internal from "../../src/internal.js";
 import * as stores from "../../src/stores/index.js";
+import * as cloud from "../../src/cloud/index.js";
 import * as models from "../../src/models/index.js";
 import { ModelKind } from "../../src/llm/decision-errors.js";
 import { seconds } from "../../src/units/index.js";
@@ -45,6 +46,7 @@ export const fixtures: Readonly<Record<string, object>> = Object.fromEntries([
   fx(root.ExecutionLeaseLostError, { rootExecutionId: "root-1" }),
   fx(stores.InvalidA2APageTokenError, {}),
   fx(root.NotPausedError, { message }),
+  fx(cloud.SecretStoreError, { message, status: 503 }),
   fx(models.ModelProviderFailureError, { failure: ModelFailure.Timeout, retryAfter: seconds(1) }),
   fx(root.ModelCallError, { code: "model.circuit-open", provider: "openai", message }),
   fx(models.ModelProviderInputError, { kind: "image", mediaType: "image/png" }),

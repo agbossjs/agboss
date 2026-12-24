@@ -1,3 +1,4 @@
+import type { ForkPermit } from "../app/remote/fork-permit.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { Class } from "../components/injection.js";
@@ -5,7 +6,7 @@ import type { Clock, IdGenerator, StoreClock } from "../infrastructure/clock.js"
 import type { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import type { FingerprintKeys } from "../infrastructure/fenced-effect-key.js";
 import type { ExecutionLeaseGate } from "./lease-gate.js";
-import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
+import type { ForkLauncher } from "../app/remote/fork-handle.js";
 
 /**
  * What whoever starts an instance on the internal path says, with no default (#1625): one that registers a build works — it
@@ -24,6 +25,8 @@ export interface InstanceDuty {
  * the application lists an `IdGenerator`) and its `VirtualClock` — always, whatever `Clock` the
  * application lists: tests never run on real time. In production the listed ones, else built-in.
  */
+import type { SecretRotation } from "./secret-rotation.js";
+
 export interface InstanceSeams {
   /** The program's entry file the build check holds to the attested files (#1461); absent = `process.argv[1]`. */
   readonly entry?: string | undefined;
@@ -35,6 +38,10 @@ export interface InstanceSeams {
   readonly instanceId?: string;
   readonly database?: InMemoryDatabase;
   readonly clock?: Clock;
+  /** The secrets a cloud store holds, fetched before the instance is built (#1619): stopped with it. */
+  readonly rotation?: SecretRotation | undefined;
+  /** What the container made before the instance was built (the `Clock` the secrets' refresh runs on): its lifecycle is the instance's. */
+  readonly earlyCreated?: readonly unknown[] | undefined;
   /**
    * The business time (#884): pause deadlines, budgets' windows, memory TTLs, history's times, what a
    * component injecting `Clock` reads. Absent = `clock`, the runtime's — production and `testWith`.
@@ -59,11 +66,14 @@ export interface InstanceSeams {
   /**
    * An isolated worker's fork (#1286b, `isolated-fork-main.ts`): the instance claims the one child
    * it was started for and runs only that — no recovery sweep, no pause timers, no general claim, no
-   * supervisor. `onEnded` is called once, when the child's pass ended or there was nothing to claim.
+   * supervisor. `onClaimed` is called with the claim's instance once the child is claimed, `onEnded` once, when the child's pass ended or there was nothing to claim.
    */
   readonly isolatedChild?: {
     readonly tenantId: string;
     readonly executionId: string;
+    /** Whether the process has its step slot (`maxConcurrentSteps`): its steps wait for it. Absent: it has. */
+    readonly permit?: Pick<ForkPermit, "granted">;
+    readonly onClaimed?: (instanceId: string) => void;
     readonly onEnded: () => void;
   };
   /**

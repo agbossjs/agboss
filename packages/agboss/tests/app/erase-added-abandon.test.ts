@@ -17,7 +17,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "abandonUndo added to an open request (%s)",
   (_name, make) => {
     it("by an instance that runs no jobs: the sweep goes past the undo", async () => {
-      const { clock, surfaceOf, opened, look } = await erasureWorld(make, { ids: ["live"] });
+      const { clock, surfaceOf, opened, look, past } = await erasureWorld(make, { ids: ["live"] });
       const jobId = await opened({ undoDrainTimeout: seconds(60) });
       await look(jobId);
       await clock.advance(seconds(61));
@@ -28,7 +28,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       });
       expect(again).toMatchObject({ jobId, status: EraseStatus.Running });
 
-      expect(await look(jobId)).toEqual(GIVEN_UP);
+      expect(await past(jobId)).toEqual(GIVEN_UP);
     });
 
     it("at once after a run that ended blocked: nobody runs the request any more", async () => {
@@ -56,7 +56,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("with its own drain time, which a look goes by", async () => {
-      const { clock, surfaceOf, opened, look } = await erasureWorld(make, { ids: ["live"] });
+      const { clock, surfaceOf, opened, look, past } = await erasureWorld(make, { ids: ["live"] });
       const jobId = await opened({ undoDrainTimeout: seconds(1) });
       await eraseDataIn(surfaceOf({ runsJobs: false }), ANN, {
         abandonUndo: true,
@@ -67,7 +67,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await clock.advance(seconds(61));
       expect(await look(jobId)).toEqual(BLOCKED);
       await clock.advance(seconds(61));
-      expect(await look(jobId)).toEqual(GIVEN_UP);
+      expect(await past(jobId)).toEqual(GIVEN_UP);
     });
 
     it("while another instance runs the request: refused by name, nothing changed", async () => {
@@ -100,17 +100,21 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
     });
 
     it("outlives the instance that added it and died in its drain", async () => {
-      const { clock, surfaceOf, opened, look } = await erasureWorld(make, { ids: ["live"] });
+      const { clock, surfaceOf, opened, look, past } = await erasureWorld(make, { ids: ["live"] });
       const jobId = await opened({ undoDrainTimeout: seconds(60) });
       const dying = surfaceOf({
-        clock: { now: () => clock.now(), sleep: () => Promise.reject(new Error("it died")) },
+        clock: {
+          now: () => clock.now(),
+          monotonicNow: () => clock.monotonicNow(),
+          sleep: () => Promise.reject(new Error("it died")),
+        },
       });
       await expect(eraseDataIn(dying, ANN, { abandonUndo: true })).rejects.toThrow("it died");
 
       await clock.advance(seconds(61));
       expect(await look(jobId)).toEqual(BLOCKED);
       await clock.advance(seconds(61));
-      expect(await look(jobId)).toEqual(GIVEN_UP);
+      expect(await past(jobId)).toEqual(GIVEN_UP);
     });
   },
 );

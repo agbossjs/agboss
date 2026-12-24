@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { treeKeyOf } from "../../../infrastructure/in-memory-database.js";
 import type { QueuedChildExecution } from "../../../infrastructure/child-execution-queue.repository.js";
 
 /**
@@ -21,6 +20,9 @@ export interface ChildEndWatch {
   close(): void;
 }
 
+/** Told when the run of `key` begins to wait for its remote children, and when it goes on. */
+export type ParentWaitListener = (key: string, isWaiting: boolean) => void;
+
 /** One set of hints: the claimers, the reclaimers, the children being claimed and the parents waiting. */
 class ChildSignals {
   readonly #claimers = new Set<() => void>();
@@ -29,6 +31,8 @@ class ChildSignals {
   readonly #claiming = new Set<string>();
   readonly #waiting = new Map<string, Set<AbortController>>();
   readonly #waitingParents = new Map<string, object>();
+  readonly #placeLooks = new Set<() => void>();
+  readonly #waitListeners = new Set<ParentWaitListener>();
 
   onQueued(claim: () => void): () => void {
     this.#claimers.add(claim);
@@ -75,12 +79,33 @@ class ChildSignals {
   }
 
   parentWaits(key: string, holder: object, isWaiting: boolean): void {
+    const was = this.#waitingParents.has(key);
     if (isWaiting) this.#waitingParents.set(key, holder);
     else if (this.#waitingParents.get(key) === holder) this.#waitingParents.delete(key);
+    if (this.#waitingParents.has(key) === was) return;
+    for (const listener of [...this.#waitListeners]) listener(key, isWaiting);
+  }
+
+  onParentWaits(listener: ParentWaitListener): () => void {
+    this.#waitListeners.add(listener);
+    return () => {
+      this.#waitListeners.delete(listener);
+    };
   }
 
   isParentWaiting(key: string): boolean {
     return this.#waitingParents.has(key);
+  }
+
+  onPlaceFreed(look: () => void): () => void {
+    this.#placeLooks.add(look);
+    return () => {
+      this.#placeLooks.delete(look);
+    };
+  }
+
+  placeFreed(): void {
+    for (const look of [...this.#placeLooks]) look();
   }
 
   watchEnd(key: string): ChildEndWatch {
@@ -164,24 +189,24 @@ export const remoteChildSignals = {
     current().parentWaits(key, holder, isWaiting);
   },
 
-  /** What `holder`, the holder of a tree's lease, says of its wait (`parentWaits`): over by itself once the lease is `lost`. */
-  waitOf(
-    holder: { readonly tenantId: string; readonly rootExecutionId: string },
-    lost: AbortSignal,
-  ): (isWaiting: boolean) => void {
-    const waits = (isWaiting: boolean): void => {
-      const key = treeKeyOf(holder.tenantId, holder.rootExecutionId);
-      current().parentWaits(key, holder, isWaiting);
-    };
-    lost.addEventListener("abort", () => {
-      waits(false);
-    });
-    return waits;
-  },
-
   /** Whether the run of `key` only waits for its remote children, in this process (#1616): it is not at work. */
   isParentWaiting(key: string): boolean {
     return current().isParentWaiting(key);
+  },
+
+  /** Calls `listener` whenever a run begins to wait for its remote children or goes on; returns how to stop. */
+  onParentWaits(listener: ParentWaitListener): () => void {
+    return current().onParentWaits(listener);
+  },
+
+  /** Calls `look` when a place under a tenant's cap may be free (#1616); returns how to stop. */
+  onPlaceFreed(look: () => void): () => void {
+    return current().onPlaceFreed(look);
+  },
+
+  /** A claim ended, or a parent waits for its children: a row a tenant's cap held may be claimed now (#1616). */
+  placeFreed(): void {
+    current().placeFreed();
   },
 
   watchEnd(key: string): ChildEndWatch {

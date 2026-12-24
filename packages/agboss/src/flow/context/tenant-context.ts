@@ -20,6 +20,9 @@ export const namedTenantId = (tenantId: string = DEFAULT_TENANT_ID): string => t
 /** A tenant's weight when none is given: one share of a provider's slots per round (#266 S60). */
 export const DEFAULT_TENANT_WEIGHT = 1;
 
+/** The greatest `weight` a tenant may have (#1616): the values of `app.execute(…, { tenant })` are refused above it. */
+export const MAX_TENANT_WEIGHT = 1000;
+
 /**
  * The organization of the current execution: the type and the DI token (`deps: [TenantContext]`,
  * or the project's subclass). The injected object reads the current execution on every access; a
@@ -29,7 +32,10 @@ export abstract class TenantContext {
   // `declare`: the framework sets them on its own instance; a subclass adds its fields only
   /** The organization; `"default"` when the execution names none. */
   declare readonly tenantId: string;
-  /** A positive integer, default 1: its share of a provider's slots under `TenantWeighted`. */
+  /**
+   * A whole number from 1 to 1000, default 1 (anything else is refused when the execution starts): under `TenantWeighted`, its share of
+   * a provider's slots (`rateLimitPolicy`) and of the queued executions the workers claim (`queueFairness`).
+   */
   declare readonly weight: number;
   /** The application the tenant's execution runs in: the one `ApplicationContext` of the instance. */
   declare readonly application: ApplicationContext;

@@ -221,7 +221,8 @@ export function instanceAppOf(
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
-  erasures.resume = erasureResumeOf(surface, () => app, refuser);
+  const { maxErasureRetryPause: maxRetryPause } = assembled;
+  erasures.resume = erasureResumeOf(surface, () => app, { maxRetryPause, refuser });
   return { app, infrastructure, closed: stop.closed, log };
 }
 

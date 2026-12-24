@@ -49,7 +49,7 @@ async function openedCallsOf(
   const calls = await readCallsOf(keeper.outboundCalls, record);
   if (calls?.some((call) => call.unreadable) === false)
     return { outboundCalls: calls.map(keptCallOf([root])).map(quoting(record)) };
-  const text = `the history of execution ${executionId} is kept without its outbound calls: the application's PII secret does not open them, or a row is damaged`;
+  const text = `the history of execution ${executionId} is kept without its outbound calls: the application's PII secret does not open them, they were stored unsealed (by 0.1.3, or before there was a PII secret), or a row is damaged`;
   root.log.warn("execution-history.failed", text, { executionId, tenantId });
   return { outboundCallsUnreadable: true };
 }

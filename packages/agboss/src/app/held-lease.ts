@@ -9,31 +9,16 @@ import type { Clock } from "../infrastructure/clock.js";
 import type { HeldExecutionLease, RenewalCheck } from "./execution-leases.js";
 import { reclaimedOf, reportTake, type LeaseTake, type LeaseTaking } from "./execution-leases.js";
 import { FencedHolders, isHandedOver, type FencedRefusalError } from "./handed-over.js";
-import {
-  EXECUTION_LEASE,
-  keptInBackground,
-  LeaseFence,
-  renewalOf,
-  sentAtOf,
-} from "./lease-fence.js";
+import { keptInBackground, LeaseFence, reclaimOf, renewalOf, sentAtOf } from "./lease-fence.js";
 import { ExecutionLeaseLostError, leaseTakenWhileYieldedError, scopeKeyOf } from "./lease-lost.js";
+import { heldAtRelease, heldWhileYieldsRun } from "./lease-lost.js";
 import { Abandonment } from "./lease-abandon.js";
 import { leasedRenewal, leaseScope } from "./lease-scope.js";
 import { leaseReleases } from "./lease-releases.js";
 import { LeaseAttempts, LeaseTurns, LeaseYields } from "./lease-yields.js";
-import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
-import { ReportingLease } from "./lease-reporting.js";
+import { WaitingMark } from "./waiting-mark.js";
+import { ReportingLease, type HeldLeaseStart } from "./lease-reporting.js";
 import type { Milliseconds } from "../units/index.js";
-import { heldAtRelease, heldWhileYieldsRun } from "./lease-lost.js";
-
-/**
- * How a held lease began: when it was asked for (`sentAt`, on both of the clock's counts, #533) and why
- * it was taken (#501).
- */
-export interface HeldLeaseStart {
-  readonly sentAt: ReturnType<typeof sentAtOf>;
-  readonly take?: LeaseTake | undefined;
-}
 
 /**
  * A tree's lease held by this instance (`execution-leases.ts`): renewed and watched in the
@@ -48,15 +33,13 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   readonly tenantId: string;
   readonly scopeKey: string;
   readonly signal: AbortSignal;
-  readonly #checks: RenewalCheck[] = [];
+  readonly #checks: RenewalCheck[] = [() => this.#waiting.renewed()];
   readonly #lost = new AbortController();
   readonly #stopped = new AbortController();
   readonly #fence: LeaseFence;
   #current: ExecutionLease | undefined;
   /** Whether `#current` is yielded in the store now (#516). */
   #isYieldedNow = false;
-  /** This process knows whether the tree only waits for its remote children: then it takes no step slot next (#1614). */
-  readonly #waits: (isWaiting: boolean) => void;
   /** The renewals and reclaims of the store, one after another (#516). */
   readonly #turns = new LeaseTurns();
   /** When the lease is yielded: never under a running step of the tree (#471). */
@@ -71,6 +54,8 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   readonly #take: LeaseTake | undefined;
   /** The hand-over of an unanswered store call (#928), once. */
   readonly #abandonment = new Abandonment();
+  /** The run's queue row, marked while it only waits for its remote children (#1616). */
+  readonly #waiting: WaitingMark;
   /** The outbound calls' attempts in flight under it (#508): released only once they settled. */
   readonly #attempts: LeaseAttempts;
 
@@ -87,6 +72,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     this.repository = taking.repository;
     this.clock = taking.clock;
     this.#attempts = new LeaseAttempts(this.clock);
+    this.#waiting = new WaitingMark(taking, initial, this.#lost.signal);
     this.#take = take;
     this.reports.held(initial);
     this.rootExecutionId = this.leaseExecutionId = tree.rootExecutionId;
@@ -101,7 +87,6 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     // the abort event fires once (`forget` is the same either way)
     // Stryker disable next-line StringLiteral: its holder is forgotten at the release as well; a fenced write of a lost holder's token only aborts what is aborted already
     this.#lost.signal.addEventListener("abort", this.#holder.forget);
-    this.#waits = remoteChildSignals.waitOf(this, this.#lost.signal);
     const working = AbortSignal.any([this.#stopped.signal, this.#lost.signal]);
     taking.heldLeases?.hold(working);
     keptInBackground(this.clock, working, this.#fence, () => this.renew());
@@ -220,9 +205,10 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     this.#stopped.abort();
     this.#holder.forget();
     this.#isYieldedNow = false;
-    this.#waits(false);
+    const isOurs = isSettled && !this.#lost.signal.aborted;
+    await this.#waiting.close(isOurs);
     // an attempt still in flight: renewals stop, nothing released — the lease expires (#508)
-    if (isSettled && !this.#lost.signal.aborted) {
+    if (isOurs) {
       const held = heldAtRelease(this.#current);
       this.#current = undefined;
       await (isRetired ? this.repository.retire(held) : this.repository.release(held));
@@ -238,10 +224,10 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   async #yieldLease(held: ExecutionLease): Promise<void> {
     if (this.#isYieldedNow) return;
     this.#isYieldedNow = true;
-    this.#waits(true);
     this.#holder.forget();
     // the time left is unused (a yield extends nothing); null: the store did not answer
     if ((await this.repository.yield(held).catch(() => null)) === undefined) this.#fence.lose();
+    this.#waiting.set(true, held.token);
   }
 
   /** Takes the yielded lease back before a step runs (#516): the next token, or the holder stops. */
@@ -250,16 +236,14 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     const sentAt = sentAtOf(this.clock);
     const next = await this.#turns.run(async () => {
       // unanswered, it hands over (#928): its token is never trusted, so it expires
-      const reclaimed = await leaseScope(this, () =>
-        this.repository.reclaim(held, EXECUTION_LEASE),
-      );
+      const reclaimed = await leaseScope(this, () => reclaimOf(this.repository, held));
       // in the turn, so the next renewal renews the reclaimed lease; a failed one changes nothing
       this.#current = reclaimed ?? this.#current;
       return reclaimed;
     });
     if (next === undefined) this.#fence.lose(leaseTakenWhileYieldedError(this.leaseExecutionId));
     this.#isYieldedNow = false;
-    this.#waits(false);
+    this.#waiting.set(false, next.token);
     this.reports.held(next);
     this.#holder.hold(next.token);
     this.#fence.reclaimed(sentAt, next.remaining);

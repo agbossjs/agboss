@@ -278,6 +278,15 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
   ): Promise<ExecutionLease | undefined>;
 
   /**
+   * Whether the lease of the key was removed (#1876): `acquire` answers `undefined` for good because the sweep of ended trees
+   * removed the lease row, or the fence row of the tree the execution belongs to. `false` for any other key: a free, held or
+   * retired lease, and an id the tenant never claimed. A call that waits for a lease asks it after each `acquire` that gave
+   * none, and is refused (`ExecutionError.AlreadyTerminal`) instead of waiting for ever. A store that removes leases
+   * (`deleteEndedTreeMetadataBefore`) must have it; only one that keeps them all may leave it out.
+   */
+  isLeaseRemoved?(tree: ExecutionTree): Promise<boolean>;
+
+  /**
    * Extends the lease by `duration` from now and answers the time it has left (#533: `remaining`,
    * on the store's clock — never shorter than before); `undefined` once it is over — expired (`now
    * >= expiresAt`, #534: the instant of expiry belongs to the next taker, the holder included),
@@ -542,7 +551,8 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
    * Whether the tree the execution belongs to takes no payload write any more (#1689): erased, or its fence row being or
    * already collected; `undefined` for any other, an id the tenant never claimed included. One read of the rows the payload
    * writers of the same backend check inside their own transaction: what a store without that transaction (files) asks
-   * after its write.
+   * after its write. A holder asks it beside each take, renewal and reclaim of its lease, and an erasure relies on the answer:
+   * read what is written, as the lease itself is, never a replica that may be behind.
    */
   abstract treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
 

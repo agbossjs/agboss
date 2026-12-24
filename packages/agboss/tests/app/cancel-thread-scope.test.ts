@@ -16,6 +16,7 @@ import {
 } from "./fixtures/root-worker.fixture.js";
 import { resetSeen, SearchStart } from "./fixtures/run-input.workflow.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
+import { erasedOn } from "../helpers/erased.js";
 
 beforeAll(() => {
   vi.stubEnv(SEALED_ROOT_PII_VARIABLE, "thread-scope-seal-key");
@@ -253,7 +254,7 @@ for (const storage of ["memory", "sqlite"] as const)
         const mine = await parts.queuedWithoutThread({ ownerId: "me" });
         const theirs = await parts.queuedWithoutThread({ ownerId: "them" });
 
-        const report = await parts.api.eraseData({ ownerId: "me" });
+        const report = await erasedOn(parts.api, { ownerId: "me" });
 
         expect(report.status).toBe("completed");
         expect(await parts.queue.findByTenantIdAndExecutionId("default", mine)).toMatchObject({

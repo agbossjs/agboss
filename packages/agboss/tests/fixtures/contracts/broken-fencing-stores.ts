@@ -32,11 +32,8 @@ import {
   type IdempotencyRunOutcome,
   type FencedEffectWork,
 } from "../../../src/infrastructure/fenced-effect.repository.js";
-import {
-  checkInMemoryCancel,
-  prunedFencedAt,
-  treeKeyOf,
-} from "../../../src/infrastructure/in-memory-database.js";
+import { checkInMemoryCancel, treeKeyOf } from "../../../src/infrastructure/in-memory-database.js";
+import { prunedFencedAt } from "../../../src/infrastructure/in-memory-expiry.js";
 import {
   checkInMemoryFence,
   InMemoryFencedEffectRepository,

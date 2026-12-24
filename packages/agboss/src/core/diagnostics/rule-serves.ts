@@ -41,7 +41,7 @@ S8:
   application.lease-check-not-atomic
   a2a.file-store-not-shared a2a.file-store-required a2a.message-skill-pause
   a2a.message-store-not-shared a2a.task-store-not-shared a2a.unpriced-foreign-peer
-  application.ambiguous-start application.endpoint-unknown-start
+  application.ambiguous-start application.endpoint-unknown-start application.fair-queue-required
   application.idempotency-key-required application.isolated-worker-invalid application.no-workflows
   application.not-a-workflow application.not-an-endpoint application.store-backend-mismatch
   application.store-backend-undeclared application.store-descriptor-invalid
@@ -62,7 +62,8 @@ S8:
   model.missing-provider model.price-invalid pause.incompatible-escalation-target pii.not-a-policy
   pii.secret-required rag.not-a-reranker storage.cluster-needs-durable-lease-store
   storage.database-required storage.driver-invalid storage.not-a-storage storage.providers-conflict
-  storage.retention-conflict storage.secret-shared store.data-map-missing
+  storage.object-driver-needs-database storage.retention-conflict storage.secret-shared
+  storage.rotating-encryption-secret store.data-map-missing
   schedule.not-a-schedule schedule.start-unlisted
   tool-interceptor.not-an-interceptor
   tool-interceptor.target-not-a-tool tool-interceptor.unresolved-tool workflow.file-policy-required
@@ -133,7 +134,7 @@ advice:
   schedule.misfire-grace-too-short-for-scale-to-zero
 other-layer:
   a2a.no-contract a2a.no-url application.endpoint-unlisted environment.invalid-value
-  environment.missing-variable eval.cache-tracked-in-git federation.duplicate-application federation.incompatible-schema
+  environment.missing-variable environment.secret-fetch-failed eval.cache-tracked-in-git federation.duplicate-application federation.incompatible-schema
   federation.missing-target federation.snapshot-schema federation.version-not-bumped
   gate.period-budget-needs-store http.not-an-authenticator model.no-matching-endpoint model.unpinned-alias retention.compaction-shorter-than-schedule skills.link-blocked skills.link-failed
   skills.local-edit skills.no-framework skills.outside-project skills.setting-invalid

@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
-import { eraseDataIn, resumedErasures } from "../../src/app/erase-data.js";
+import { eraseDataIn } from "../../src/app/erase-data.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
 import {
   DurableExecutionStatus,
@@ -17,7 +17,7 @@ import { executionControlOf } from "../../src/app/execution-control.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { seconds, type Milliseconds } from "../../src/units/index.js";
-import { BACKENDS } from "./erase-actor.fixture.js";
+import { BACKENDS, swept } from "./erase-actor.fixture.js";
 import { ANN, ends, parked } from "./erase-parked.fixture.js";
 import {
   hangRefunds,
@@ -50,6 +50,7 @@ function failingLate(late: Error) {
   let slept = 0;
   const clock = {
     now: () => new Date(1_000_000 + slept),
+    monotonicNow: () => slept,
     sleep: (delay: Milliseconds) => {
       slept += delay;
       return Promise.resolve();
@@ -102,10 +103,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await eraseDataIn({ ...surface, runsJobs: false }, { ownerId: "ann" }, {});
       const told: string[] = [];
 
-      await resumedErasures(surface, {
-        failed: new Map(),
-        onFailure: (text) => told.push(text),
-      });
+      await swept(surface, { onFailure: (text) => told.push(text) });
 
       expect(told).toHaveLength(1);
       expect(told[0]).toContain("the end of execution live failed after its erasure went on");

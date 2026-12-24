@@ -13,6 +13,7 @@ import {
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import { DurableExecutionStatus, type ExecutionControl } from "./execution-control.js";
+import { isRecord } from "./erase-json.js";
 import type { Progress } from "./erase-report.js";
 import { ErasureError, type TreeSources } from "./erase-scope.js";
 import { targetOf } from "./store-call-bound.js";
@@ -33,7 +34,7 @@ export interface EraseSurface {
   readonly runsJobs?: boolean | undefined;
   /** The application's knowledge bases (`@Rag`): erased by their scope (#1471). */
   readonly rags?: readonly RagTarget[] | undefined;
-  readonly clock: Pick<Clock, "now" | "sleep">;
+  readonly clock: Pick<Clock, "now" | "monotonicNow" | "sleep">;
   /** Told of the end of a tree that failed after the request went on without it (#1863): the recovery sweep's, for the log. */
   readonly onLateFailure?: ((text: string) => void) | undefined;
   readonly newJobId: () => string;
@@ -85,6 +86,18 @@ export function erasablesOf(surface: EraseSurface): readonly (readonly [string, 
       );
   }
   return found;
+}
+
+/** What a store says it did. One that says nothing (an adapter that forgot its `return`) may have done nothing (#1400). */
+export function answeredBy<T extends object>(
+  name: string,
+  method: string,
+  answer: T | undefined,
+): T {
+  if (isRecord(answer)) return answer;
+  throw new ErasureError(
+    `the ${name} store did not say what it did: its ${method} must return the counts of its rows`,
+  );
 }
 
 /** The stand-in for a surface with no record store: it tells no runs. */

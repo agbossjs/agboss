@@ -23,4 +23,6 @@ export enum StoreErrorKind {
   LockTimeout = "lock-timeout",
   PayloadTooLarge = "payload-too-large",
   UnknownCompressionCodec = "unknown-compression-codec",
+  DatabaseAuthFailed = "database-auth-failed",
+  CredentialsUnavailable = "credentials-unavailable",
 }

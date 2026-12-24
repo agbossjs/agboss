@@ -8,7 +8,8 @@ export const EXECUTION_LEASES_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_lea
   tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, holder_instance_id TEXT NOT NULL,
   lease_epoch INTEGER NOT NULL, expires_at INTEGER NOT NULL, released INTEGER NOT NULL,
   yielded INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (tenant_id, root_execution_id));`;
+  PRIMARY KEY (tenant_id, root_execution_id));
+CREATE INDEX IF NOT EXISTS execution_leases_live ON execution_leases (expires_at) WHERE released = 0;`;
 
 /**
  * The leases the sweep of ended trees reads, in the order of their end (#1661, #1689): a tree kept for good stays a

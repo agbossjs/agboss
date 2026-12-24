@@ -14,6 +14,11 @@ import { declared, recordDeclaration, type InputFields } from "./declaration.js"
  * (a pure data mapping returns its value; no `input` declared: `execute()`). Without `output` it is
  * done for its side effect and the flow goes straight to the next `.to…`. `implements
  * ActionHandler<Self>` is optional: it only checks the signature.
+ *
+ * Once an erasure (`app.eraseData`) of its tree has completed, the framework refuses every write it guards: a `fenced`,
+ * `sendOnce` or `runOnce` that has not begun, a checkpoint, any next step. It cannot stop an `execute` that already runs: one
+ * that ignores `executionContext.signal` can still make an effect of its own, and a request already on the wire is not called
+ * back. For whatever must not happen after an erasure pass the signal on, and use `fenced`, `sendOnce` or `runOnce`.
  */
 export interface ActionBaseOptions<TDeps extends readonly Token[] = readonly Token[]> {
   /** Ends with `-action` (`send-offer-action`). */

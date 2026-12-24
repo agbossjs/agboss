@@ -1,3 +1,4 @@
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
@@ -65,6 +66,8 @@ async function movedAfterAnswer(
     await parts.moves.resumed(answer, { ownerId });
   } catch (error) {
     const turnId = answer.run?.turnId;
+    // a tree erased meanwhile has no record left that could say how its run ended
+    if (error instanceof ExecutionError.Erased) return;
     if (isHandedOver(error) || (turnId !== undefined && (await parts.endedByRun(turnId)))) return;
     throw error;
   }

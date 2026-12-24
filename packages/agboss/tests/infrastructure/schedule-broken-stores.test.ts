@@ -13,6 +13,7 @@ import { scheduleErasureCases } from "../../src/testing/contracts/schedule-erasu
 import { scheduleFireCases } from "../../src/testing/contracts/schedule-fire.cases.js";
 import { scheduleGiveUpCases } from "../../src/testing/contracts/schedule-give-up.cases.js";
 import { schedulePauseCases } from "../../src/testing/contracts/schedule-pause.cases.js";
+import { scheduleRaceCases } from "../../src/testing/contracts/schedule-race.cases.js";
 import { scheduleRetimeCases } from "../../src/testing/contracts/schedule-retime.cases.js";
 import { scheduleSettleCases } from "../../src/testing/contracts/schedule-settle.cases.js";
 import { scheduleSinceCases } from "../../src/testing/contracts/schedule-since.cases.js";
@@ -23,12 +24,17 @@ import {
   PauseWithoutToken,
   type Breakage,
 } from "../fixtures/contracts/schedule-broken-stores.js";
+import {
+  ComparesRevision,
+  ComparesTokenAlone,
+} from "../fixtures/contracts/schedule-document-stores.js";
 
 const CASES = [
   ...[...scheduleDeclareCases(), ...scheduleRetimeCases(), ...scheduleClaimCases()],
   ...[...scheduleFireCases(), ...scheduleSettleCases(), ...scheduleTakeoverCases()],
   ...[...schedulePauseCases(), ...scheduleErasureCases(), ...scheduleGiveUpCases()],
   ...scheduleSinceCases(),
+  ...scheduleRaceCases(),
   ...scheduleSkippedCases(),
 ];
 
@@ -74,5 +80,15 @@ describe("#1615: scheduleContract and stores that are wrong", () => {
     expect(await failedBy(targetOf(PauseWithoutToken))).toContain(
       "a pause racing with a reservation and with a commit is never lost",
     );
+  });
+
+  it("fails a document store that compares the token alone, in every race with a claim's holder and nowhere else", async () => {
+    expect(await failedBy(targetOf(ComparesTokenAlone))).toEqual(
+      scheduleRaceCases().map(({ name }) => name),
+    );
+  });
+
+  it("passes the same store when it compares a revision that every write moves", async () => {
+    expect(await failedBy(targetOf(ComparesRevision))).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import type { ApplicationOptions } from "../application/application.js";
 import type { EnvOverrides } from "../environments/define-env.js";
+import type { SecretOverrides } from "../environments/overrides.js";
 import type { EnvContract } from "../environments/env-ref.js";
 import type { Class } from "../components/injection.js";
 import type { LoadedProfile } from "./config-files.js";
@@ -79,6 +80,8 @@ export interface FoldedConfig {
   readonly profiles: readonly string[];
   /** `configureEnv` values, one per `defineEnv`, a later profile winning per key. */
   readonly env: readonly EnvOverrides<EnvContract>[];
+  /** The `configureSecrets` of every profile in layering order (#1619); `mergedSecrets` makes a later one win per key. */
+  readonly secrets: readonly SecretOverrides[];
   readonly defaults?: unknown;
   readonly modelProviders: Readonly<Record<string, ModelProviderOverlay>>;
   /** The limits of each `@Budget` by its name, the profiles folded (a later one wins per limit). */
@@ -115,6 +118,7 @@ export interface FoldedConfig {
 export const unchangedConfig = (profiles: readonly string[]): FoldedConfig => ({
   profiles,
   env: [],
+  secrets: [],
   modelProviders: {},
   budgets: {},
   memories: {},
@@ -197,6 +201,7 @@ export function foldedConfigOf(
   return {
     profiles,
     env: envOf(layers),
+    secrets: layers.flatMap((layer) => ([] as SecretOverrides[]).concat(layer.spec.secrets ?? [])),
     ...(defaults === undefined ? {} : { defaults }),
     modelProviders: providersOf(layers),
     budgets: budgetsOf(layers),

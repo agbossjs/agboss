@@ -6,9 +6,13 @@ import type {
 } from "../infrastructure/execution-lease.repository.js";
 import { waitOf } from "../infrastructure/clock.js";
 import { minutes, seconds, type Milliseconds } from "../units/index.js";
+import { unlessErased } from "./lease-erased.js";
 import { ExecutionLeaseLostError, leaseExpiredError } from "./lease-lost.js";
 
-/** The length of a tree's lease — fixed, not a setting (Q58). */
+/**
+ * The length of a tree's lease — fixed, not a setting (Q58). An erasure relies on it: it completes one such
+ * lease after its last mark (`erase-holders.ts`), so with lengths that differ it would have to wait for the longest.
+ */
 export const EXECUTION_LEASE: Milliseconds = seconds(30);
 
 /**
@@ -228,6 +232,13 @@ async function expireInBackground(
   }
 }
 
+/** The yielded lease `held` taken back in the store, for the next length of a lease; `undefined`: another's, or its tree is erased. */
+export const reclaimOf = (
+  repository: ExecutionLeaseRepository,
+  held: ExecutionLease,
+): Promise<ExecutionLease | undefined> =>
+  unlessErased(repository, held, () => repository.reclaim(held, EXECUTION_LEASE));
+
 /**
  * A renewal of `held` in the store, sent now (`sentAt`, the monotonic clock, #533): `renewed` the
  * time the store says the lease has left, `false` when it is over, `undefined` when the store did not
@@ -238,7 +249,9 @@ export async function renewalOf(
   held: ExecutionLease,
 ): Promise<{ readonly sentAt: SentAt; readonly renewed: Milliseconds | false | undefined }> {
   const sentAt = sentAtOf(clock);
-  const renewed = await repository.renew(held, EXECUTION_LEASE).then(
+  const renewed = await unlessErased(repository, held, () =>
+    repository.renew(held, EXECUTION_LEASE),
+  ).then(
     (remaining) => remaining ?? false,
     (): undefined => undefined,
   );

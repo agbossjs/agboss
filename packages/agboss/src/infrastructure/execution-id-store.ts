@@ -51,6 +51,7 @@ export type ExecutionIdStore = Pick<
   | "treesOfScope"
   | "markErased"
   | "treeGoneOf"
+  | "isLeaseRemoved"
 > &
   ClusterLeaseMirror;
 

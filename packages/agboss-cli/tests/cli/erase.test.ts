@@ -6,7 +6,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionLeaseRepository, ExecutionTreeRepository } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
 import { hours } from "@agboss/core/units";
@@ -16,6 +16,7 @@ import { PausedExecutionRepository } from "@agboss/core";
 import { SqliteActorApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/actor.application.js";
 import { pauseOf } from "../../../agboss/src/testing/contracts/paused-execution-data.js";
 import { ErasureKind } from "../../../agboss/src/infrastructure/execution-erasure.js";
+import { skipErasureWaits } from "../../../agboss/tests/helpers/skipped-waits.js";
 import { ActorKeyring } from "../../../agboss/src/infrastructure/actor-keys.js";
 
 const APPLICATION = new URL(
@@ -28,6 +29,9 @@ const ENV = {
   AGBOSS_SQLITE_TEST_IDEMPOTENCY: "erase-test-idempotency-secret-0123456789",
 };
 const BASE = ["--application", APPLICATION] as const;
+
+beforeEach(skipErasureWaits);
+afterEach(() => vi.restoreAllMocks());
 
 interface Report {
   readonly status: string;
@@ -109,16 +113,16 @@ describe("#1471: agboss erase", () => {
   });
 
   it("an owner's erasure erases that owner's trees and no other's, and says what an owner does not select", async () => {
-    const done = envelope(
-      await agboss(
-        ["erase", "owner", ...BASE, "--owner", "u-1", "--confirm", "owner:default/u-1", "--json"],
-        CWD,
-        ENV,
-      ),
+    const call = await agboss(
+      ["erase", "owner", ...BASE, "--owner", "u-1", "--confirm", "owner:default/u-1", "--json"],
+      CWD,
+      ENV,
     );
+    const done = envelope(call);
     const report = done.result as Report;
     expect(report).toMatchObject({ status: "completed", trees: { total: 1 } });
     expect(report.notices.join(" ")).toContain("actor selector");
+    expect(call.stderr).toContain("answers 30 s after");
     expect(await left()).toEqual(["run-b"]);
   });
 

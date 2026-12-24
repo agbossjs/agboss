@@ -7,7 +7,8 @@ ledgerEntriesTtl, … })` names a driver and every store of the database — rec
 trees, rate limits, checkpoints, the child queue, the fenced effect, the outbound calls, the audit log,
 mesh requests, A2A tasks — is created by it over one connection per storage, never listed one by one.
 The core ships `SqliteDriver({ path })` (and `SqliteDriver.inMemory()` for tests): WAL, `busy_timeout`,
-every atomic operation in `BEGIN IMMEDIATE`, time from the framework's clock. The application takes it as
+every atomic operation in `BEGIN IMMEDIATE`, time from the framework's clock. `maxErasureRewrite` (256 MB by default) is the largest
+file that an erasure rewrites ([Erasure](Erasure#files-of-sqlite)). The application takes it as
 `storage: StoreStorage` (or `{ database, cluster?, objects? }` with a `@ClusterStorage` and an
 `@ObjectStorage` beside it); none → `InMemoryDatabaseStorage`, nothing written to the home folder and
 an assembly warning. The two secrets of the application — the PII key and the idempotency key — are fields
@@ -130,3 +131,19 @@ export class PrefixedIdGenerator extends IdGenerator {
   }
 }
 ```
+
+## Database IAM login (#1619)
+
+`@agboss/core/stores` gives a store package the tokens of a cloud login, signed with no SDK: `RdsIamAuth({ region, hostname?, port?, username?, auth? })`
+(RDS and Aurora; the host, port and user come from the driver's url), `RedisIamAuth({ cloud: "aws", region, clusterName, userId, serverless?, auth? })` and
+`RedisIamAuth({ cloud: "gcp", auth? })` (ElastiCache, `serverless: true` for a serverless cache, and Memorystore, whose user is always `default`), `CloudSqlIamAuth({ auth? })` (the `sqlservice.login` scope, whatever
+scopes `auth` names) and `MongoIamAuth({ kind: "aws-iam", region, auth? } | { kind: "oidc", tokenProvider })`, whose `mechanism` is
+`"aws-iam"` (the source gives keys, `credentials()`) or `"oidc"` (a token of any other provider here).
+
+Each is a frozen descriptor; the driver resolves its settings at start and asks `createSource` for one `DatabaseAuthSource` per pool:
+`token()` (single-flight, renewed five minutes before it ends), `peekToken()`, `warm()`, `rejected(token)` (the server refused it: dropped, the next connect asks
+for another), `remainingMs()` (how long it still lives) and `nextRefreshInMs()`. A token's life is what the cloud gave (an RDS or ElastiCache token is valid for 900 s, AWS's own number), never more
+than the keys it is signed with. A login that cannot be had is `StoreError.DatabaseAuthFailed` (`store.database-auth-failed`, `provider`, the
+failure as its `cause`); a failed exchange is backed off, never retried in a loop. A pool recycles connections by a lifetime derived from the
+token's, so open connections and the transactions on them finish on the credential they began with. The store packages take these in
+[#1628](https://github.com/agbossjs/agboss/issues/1628). See [ADR-0049](ADR-0049-Profile-bound-rotating-secrets-and-IAM-database-pools).

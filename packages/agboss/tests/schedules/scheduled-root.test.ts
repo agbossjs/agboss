@@ -83,6 +83,21 @@ describe("#1615: a schedule's root in the queue", () => {
   );
 });
 
+describe("#1616: a schedule's root among its tenant's", () => {
+  const tenant = { tenantId: "acme", weight: 3 };
+  testWith(scheduledApplication("memory", [scheduleWith({ tenant })], [RecordingLogger]), WORKER)(
+    "counts for its tenant's share as app.enqueue's does",
+    async ({ app, clock }) => {
+      await app.ready();
+      const { calls } = queuedBy(app);
+
+      await pass(clock, minutes(5));
+
+      expect(calls.map(([row]) => [row.tenantId, row.tenantWeight])).toEqual([["acme", 3]]);
+    },
+  );
+});
+
 describe("#1615: the files of a slot's root", () => {
   const kept = testWith(
     scheduledApplication("memory", [scheduleWith({ misfireGrace: minutes(4) })], [RecordingLogger]),

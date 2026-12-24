@@ -279,18 +279,22 @@ export const isActorPauseSource = (store: unknown): store is ActorPauseSource =>
   store !== null &&
   typeof Reflect.get(store, "openPausesOf") === "function";
 
-/** What a try to clear a file's write-ahead log of erased bytes found: the file, and whether it is now clean. */
+/** What a try to clear a file of erased bytes found: the file, and whether it is now clean. */
 export interface StorageScrub {
   readonly file: string;
   readonly isClean: boolean;
+  /** Why the file itself could not be rewritten; absent when only its write-ahead log is not clean. */
+  readonly rewriteProblem?: string | undefined;
 }
 
 /**
- * A store whose file keeps a write-ahead log (#1471 AC7): `scrubStorage` checkpoints and truncates it, so an erased or
- * anonymised value is gone from the log as well as from the file. One try; the engine retries while it is not clean.
+ * A store whose file can keep bytes of what was erased (#1471 AC7): `scrubStorage` rewrites the file when it owes that, then
+ * checkpoints and truncates its write-ahead log. One try; the engine retries while it is not clean. With `erasure`, a request
+ * that is about to complete asks: the file is rewritten once for it, also when the request found no row to erase, since a sweep
+ * may have deleted its rows before. It is one object for all calls of the request; a retention sweep gives none.
  */
 export interface ScrubbableStore {
-  scrubStorage(): Promise<StorageScrub>;
+  scrubStorage(asked?: { readonly erasure: object }): Promise<StorageScrub>;
 }
 
 /** Whether `store` scrubs its file. */
@@ -309,9 +313,6 @@ export const isActorKeyBound = (store: unknown): store is ActorKeyBound =>
   typeof store === "object" &&
   store !== null &&
   typeof Reflect.get(store, "bindActorKeyring") === "function";
-
-/** What the recovery sweep calls to finish the erasures nobody runs: told, per job it could not finish, in words; the number it took. */
-export type ErasureResume = (onFailure: (text: string) => void) => Promise<number>;
 
 /** A run the record store ties to a scope: its root execution id and the thread and owner its records name. */
 export interface ReachedRun {

@@ -53,6 +53,8 @@ const DOCUMENTED = {
   "agboss.cluster.roots.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
   "agboss.instance.roots.held_back": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.instance.roots.codec_skipped": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.queue.tenants_active": [MetricKind.ObservableGauge, "{tenant}", []],
+  "agboss.instance.queue.quota_skips": [MetricKind.Counter, "{look}", ["queue", "scope"]],
   "agboss.cluster.roots.unleased": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.roots.unclaimable": [MetricKind.ObservableGauge, "{execution}", ["state"]],
   "agboss.cluster.work.refused": [MetricKind.ObservableGauge, "{work}", ["kind", "reason"]],

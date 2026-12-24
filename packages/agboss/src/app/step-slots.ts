@@ -56,6 +56,11 @@ export class StepSlots implements StepHolds {
   /** The slots held now per lease (`scopeKey`), for `holdsSlot`; a lease with none is absent. */
   readonly #heldBy = new Map<string, number>();
   readonly #queue: SlotQueue<QueueClaim>;
+  /**
+   * What a step that has a slot and entered its lease still waits for before it works; absent: nothing. The process of an isolated child
+   * needs a slot of its supervisor too (`ForkStepSlots`); `false` when `signal` aborts first.
+   */
+  readonly granted?: (signal: AbortSignal, watch?: QueueWatch) => Promise<boolean>;
 
   constructor(
     readonly maxConcurrentSteps: number,

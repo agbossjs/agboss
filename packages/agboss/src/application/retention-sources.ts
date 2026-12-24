@@ -5,7 +5,7 @@ import {
   treeMetadataHorizonOf,
   type EndedTreeSources,
 } from "../infrastructure/ended-tree-gc.js";
-import { endedTreeOf } from "../infrastructure/ended-tree.js";
+import { finishedTreeOf } from "../infrastructure/ended-tree.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { RetentionSources } from "../infrastructure/retention-sweep.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
@@ -67,7 +67,7 @@ const endedTreesOf = (
     ttl: effectiveRunTtlOf(workflow, assembled),
   }));
   const forever = new Set(ttls.filter(({ ttl }) => ttl === Ttl.Forever).map(({ name }) => name));
-  const ended = endedTreeOf(infrastructure.records);
+  const ended = finishedTreeOf(infrastructure.records, infrastructure.pausedExecutions);
   // the build identity in our own records: what this application wrote when it took the tree
   const isOwn: EndedTreeSources["isOwn"] = async ({ tenantId, rootExecutionId }) => {
     const build = await infrastructure.records.builds.executionBuild(tenantId, rootExecutionId);
@@ -79,7 +79,7 @@ const endedTreesOf = (
     application: assembled.name,
     isOwn,
     // a record that is gone ended with its run's TTL, if the tree was ours; a live, paused or forever-kept one stays, and so does an
-    // accepted root that waits for its worker without a record (#1614): the end is for good, no worker could take it afterwards
+    // accepted root that waits for its worker without a record (#1614) and an ended tree with an open pause (#1876): the end is for good, no worker could take it afterwards
     isEnded: async (tree, notOurs) => {
       const record = await infrastructure.records.findByTenantIdAndRunId(
         tree.tenantId,
@@ -181,6 +181,7 @@ export const retentionSourcesOf = (
       clock: businessClockOf(infrastructure),
       workflows: assembled.workflows.map((workflow) => workflow.graph.type),
       options: assembled.componentOptions,
+      maxRetryPause: assembled.maxErasureRetryPause,
       isLive: fileOwnerIsLive(infrastructure),
     }),
   ],

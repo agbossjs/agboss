@@ -16,6 +16,7 @@ import type { EnqueueOptions } from "../../src/app/enqueue-types.js";
 import type { NewTurn } from "../../src/turns/index.js";
 import { usd } from "../../src/units/index.js";
 import { EnqueueFiles } from "./fixtures/enqueue.fixture.js";
+import { erasedOn } from "../helpers/erased.js";
 
 /**
  * #1614 AC2, AC4: `app.enqueue` on one set of stores — the queued root's row, thread and `queued` record, the business key's
@@ -277,7 +278,7 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     const call = { idempotencyKey: "webhook:9", ownerId: "owner-9" };
     const first = await enqueue(app, variant, bundleOf("same"), call);
     const leases = app.resolve(ExecutionLeaseRepository);
-    await app.eraseData({ tenantId: "default", ownerId: "owner-9" });
+    await erasedOn(app, { tenantId: "default", ownerId: "owner-9" });
     for (let delivery = 2; delivery <= 4; delivery += 1)
       await expect(enqueue(app, variant, bundleOf("same"), call)).rejects.toBeInstanceOf(
         ExecutionError.Erased,

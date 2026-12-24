@@ -1,63 +1,23 @@
-import type { ChildPlacement } from "../flow/child-placement.js";
-import type { ExecutionRecordStatus } from "./execution-record.repository.js";
 import type { ChildClaimEligibility } from "./child-claim.js";
+import type { QueueClaimFairness } from "./tenant-fairness.js";
 import type {
   ChildExecutionEnd,
   ChildExecutionQueueCounts,
   ChildExecutionQueueWatch,
+  OpenChild,
+  OpenChildPage,
 } from "./child-queue-results.js";
 import type { ChildDemandCounts, DemandQuery } from "./wake-demand.js";
 
-export type { ChildExecutionEnd, ChildExecutionQueueCounts, ChildExecutionQueueWatch };
-
-/** One queued child execution, as the queue keeps it (#333 PR 2). */
-export interface QueuedChildExecution {
-  /** The tenant of its tree. */
-  readonly tenantId: string;
-  /** The child's own execution id. */
-  readonly executionId: string;
-  /** The root of its tree. */
-  readonly rootExecutionId: string;
-  /** The execution that launched it. */
-  readonly parentExecutionId: string;
-  /** The application's workflow whose tree it is (its root's): how a worker finds the child's graph. */
-  readonly rootWorkflow: string;
-  /** The child workflow's `name`. */
-  readonly workflow: string;
-  /** Its level in the tree, from 2: the deepest are claimed first. */
-  readonly depth: number;
-  /** `Queued` → `Running` (claimed) → `Paused` (waiting for an answer) or `Answered` / `Failed`. */
-  readonly status: ExecutionRecordStatus;
-  /** What the worker runs it with (framework data, JSON): its first state, thread and parents. */
-  readonly run: string;
-  /** When its parent queued it (the framework's clock). */
-  readonly queuedAt: Date;
-  /** The instance that claimed it (`applicationContext.instanceId`). */
-  readonly instanceId?: string | undefined;
-  /** When it was claimed. */
-  readonly claimedAt?: Date | undefined;
-  /** When it ended. */
-  readonly endedAt?: Date | undefined;
-  /** A failed child's error (framework data, JSON: the names, codes and messages of its chain). */
-  readonly failure?: string | undefined;
-  /** Where it runs (#1286); absent = any worker claims it. An `IsolatedWorker` row is never claimed by the general workers. */
-  readonly placement?: ChildPlacement | undefined;
-  /**
-   * The instance that must not claim it (#1286, `OtherWorker`): the one that queued it. A claim by this
-   * instance skips the row; kept across a requeue.
-   */
-  readonly excludeInstanceId?: string | undefined;
-  /**
-   * The build that queued it (#1465, ADR-0043): its `buildId`, the hash of its resume snapshot, its rank, and where the
-   * child was launched from — `entryKey`, `"${rootWorkflow}:${parentWorkflow}:${launchingNode}"`. A claim by another build
-   * takes the row only when it may continue it (`ChildClaimEligibility`). Absent on a row queued by an instance that
-   * has no build (a store of its own written before the build store): it is claimed as before.
-   */
-  readonly buildId?: string | undefined;
-  readonly snapshotHash?: string | undefined;
-  readonly buildSequence?: number | undefined;
-  readonly entryKey?: string | undefined;
-}
+export type {
+  ChildExecutionEnd,
+  ChildExecutionQueueCounts,
+  ChildExecutionQueueWatch,
+  OpenChild,
+  OpenChildPage,
+};
+export type { QueueClaimFairness, QueuedChildExecution };
+import type { QueuedChildExecution } from "./queued-child-execution.js";
 
 /**
  * Infrastructure (#333 PR 2, ADR-0022): the queue of child executions launched with
@@ -75,7 +35,10 @@ export abstract class ChildExecutionQueueRepository {
    * round trip, never a scan.
    */
   abstract ping(): Promise<void>;
-  /** Saves a `Queued` child unless its id is already queued; `true` when this call saved it. */
+  /**
+   * Saves a `Queued` child unless its id is already queued; `true` when this call saved it. A claim it queues again gives its tenant
+   * back what a fair claim charged for it (#1616).
+   */
   abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
   /** The child by its tenant and id; `undefined` when it is not (or no longer) queued. */
   abstract findByTenantIdAndExecutionId(
@@ -87,30 +50,39 @@ export abstract class ChildExecutionQueueRepository {
    * instance: `Running`, with its `instanceId` and `claimedAt`. Atomic: a child is claimed once.
    * Skips a row whose `excludeInstanceId` is this instance (`OtherWorker`, #1286) and a row whose
    * `placement` is `IsolatedWorker` (its own process claims it, #1286b). With `eligibility` (#1465) it skips every
-   * row the claiming build may not continue — in the same atomic step, so of two builds the one that may takes it.
+   * row the claiming build may not continue — in the same atomic step, so of two builds the one that may takes it. With
+   * `fairness` (#1616) the deepest still goes first, then the tenant its strategy serves, then the longest waiting, then by id; a
+   * row whose tenant is at `maxConcurrentPerTenant` (its roots and children at work, counted together: `markWaitingForChildren`) or in
+   * `excludeTenantIds` is skipped, in the same atomic step: a row the build or the cap skips never charges its tenant, and two
+   * claims at once never take a tenant over its cap. A store that does so declares `static readonly claimsFairly = true`.
    */
   abstract claimFirstByStatusQueuedOrderByDepthDesc(
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined>;
   /**
    * The `Queued` children with `placement` `IsolatedWorker`, the deepest first, then the longest
    * waiting, at most `limit` (#1286b): what an instance's supervisor forks a process for. A read —
-   * nothing is claimed.
+   * nothing is claimed. With `fairness` (#1616) only those that may run now — no more of a tenant than it has places under
+   * `maxConcurrentPerTenant`, none of `excludeTenantIds` — and, of one depth, in the order of their tenants' turns.
    */
   abstract findQueuedIsolatedWorkerChildren(
     limit: number,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<readonly QueuedChildExecution[]>;
   /**
    * The targeted claim of an `IsolatedWorker` child (#1286b): claims that one child for this instance
    * — `Running`, with its `instanceId` and `claimedAt` — when it is `Queued` and its `placement` is
    * `IsolatedWorker`; `undefined` otherwise. Atomic like the general claim: of two forks of one child
-   * exactly one gets it. With `eligibility` (#1465) a child the claiming build may not continue is not claimed.
+   * exactly one gets it. With `eligibility` (#1465) a child the claiming build may not continue is not claimed. With `fairness`
+   * (#1616) neither is a child whose tenant is at its cap or excluded, and a claim is charged to the tenant as the general one is.
    */
   abstract claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined>;
   /**
    * Ends a child this instance claimed (`Running`, its `instanceId`); `false` when it is not this
@@ -132,6 +104,32 @@ export abstract class ChildExecutionQueueRepository {
     tenantId: string,
     executionId: string,
   ): Promise<boolean>;
+  /**
+   * Puts a claimed child back in the queue as of `queuedAt` — one conditional update of the row that is still `Running` with
+   * this `claimedAt`, its run, placement and build kept (#1892). `false`, and nothing written, for any other row and for none:
+   * never an insert or an upsert, so a child whose tree ended and whose row was removed — before the call or during it — does
+   * not come back. `claimedAt` is the time as this store returned it, compared to the millisecond: a store that keeps finer
+   * times must still match its own answer. Of two instances that put one claim back at once exactly one gets `true`.
+   * A child of a tree that `saveIfAbsent` refuses (its fence row has `erased_at`, or it was collected) stays as it is too:
+   * `false`, checked in the transaction of the update, never `ExecutionError.Erased`. A store that claims fairly gives the
+   * tenant back what the claim was charged in that same transaction, and clears the charge and the wait for children (#1616);
+   * the token of the last such mark stays, as after `saveIfAbsent`.
+   */
+  abstract requeueIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+    queuedAt: Date,
+  ): Promise<boolean>;
+  /**
+   * The `Queued` and `Running` children of every tenant and tree, at most `limit`, after the cursor `after` of the page before
+   * (#1892): what the recovery sweep finds a child of an ended tree by. A read of the ids alone: a child's run is neither read
+   * nor decoded, so a row this instance cannot open stops no page. The order is by tenant, then id, stable and total. The
+   * cursor is the store's own, opaque to its caller; it goes on when the row it was built from is gone. A child that stays
+   * open for the whole pass is seen exactly once; one queued or removed between two pages may be seen or not. No
+   * `nextCursor` on the last page, also when exactly `limit` children were left.
+   */
+  abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
   /** Removes every queued child of a tree (its root ended). */
   abstract deleteAllByTenantIdAndRootExecutionId(
     tenantId: string,
@@ -161,4 +159,29 @@ export abstract class ChildExecutionQueueRepository {
    * a child queued in this process wakes the claimer at once, any other at the sweep.
    */
   watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
+  /**
+   * How many tenants have a `Queued` or `Running` row in this store's queues, roots and children together (#1616): what
+   * `agboss.cluster.queue.tenants_active` reports — a number, never a tenant. Optional: a store without it reports none.
+   */
+  countActiveTenants?(): Promise<number>;
+  /**
+   * Marks a claimed child as waiting for its own remote children, or at work again (#1616); `false` when it is not this store's `Running`
+   * or `Paused` child. A waiting row takes no place under `maxConcurrentPerTenant`, so a tenant whose parents fill its cap can still
+   * run their children. Never refused: a parent that goes on may take its tenant over the cap. A store with `watchQueued` wakes the
+   * claimers when a row starts to wait: the place it leaves is its child's. Needed by a store that `claimsFairly`.
+   *
+   * `leaseToken`: as for a root (`RootExecutionQueueRepository.markWaitingForChildren`) — a call under a lease the run has moved on from
+   * changes nothing and answers `false`.
+   */
+  markWaitingForChildren?(
+    tenantId: string,
+    executionId: string,
+    isWaiting: boolean,
+    leaseToken: number,
+  ): Promise<boolean>;
+  /**
+   * Whether a `Queued` child of any placement waits that may run now under `fairness` (#1616), its tenant having room: a read,
+   * nothing is claimed. A root is claimed only while there is none. Needed by a store that `claimsFairly`.
+   */
+  hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
 }

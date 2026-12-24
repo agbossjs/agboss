@@ -166,6 +166,8 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
+  // #1619: a secret a cloud store rotates under the running application — the live cell, the fail-closed start, the fail-open refresh, the refusal
+  "environments-secrets": models.environmentsSecretsShard(),
   // #1626: the remote control plane's authentication and RBAC: the lattice, the principal's admission, the OIDC verifier, the static bearer
   "control-plane": models.controlPlaneAuthShard(),
   "models-bedrock": models.bedrockShard(),

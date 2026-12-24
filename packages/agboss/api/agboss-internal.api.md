@@ -100,7 +100,7 @@ export interface AppDeps extends AgentExecutionDeps<string> {
 }
 
 // @public
-export interface AppDepsOptions {
+export interface AppDepsOptions extends SecretStoreOptions {
     readonly branchScheduler?: BranchScheduler;
     readonly connectMcp?: McpConnect;
     // (undocumented)
@@ -237,6 +237,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly compensationTimeout: Milliseconds;
     readonly deployment: ApplicationDeployment;
     readonly endpoints: readonly Class[];
+    readonly erasureLookTimeout: Milliseconds;
     // (undocumented)
     readonly executionContext: ExecutionContextClass;
     readonly executionRecordRetention?: Milliseconds;
@@ -248,6 +249,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly ledgerEntryRetention?: Milliseconds | undefined;
     readonly maxAnswerTakes?: number;
     readonly maxConcurrentSteps?: number;
+    readonly maxErasureRetryPause: Milliseconds;
     readonly maxMeshHops: number;
     readonly maxStreamEventsPerTree: number;
     readonly mesh?: MeshMeta;
@@ -3439,6 +3441,8 @@ export const METRICS: {
     readonly rootsCodecSkipped: MetricSpec;
     readonly rootsHeldBack: MetricSpec;
     readonly rootsOldestQueued: MetricSpec;
+    readonly queueTenantsActive: MetricSpec;
+    readonly queueQuotaSkips: MetricSpec;
     readonly rootsUnleased: MetricSpec;
     readonly rootsUnclaimable: MetricSpec;
     readonly workRefused: MetricSpec;
@@ -3820,12 +3824,12 @@ export interface OpenedExecutionStream {
 }
 
 // @public
-export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv" | "secretsFetch"> & {
     readonly command?: string;
 }): Promise<OpenedExecutionHistory>;
 
 // @public
-export function openExecutionStream(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+export function openExecutionStream(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv" | "secretsFetch"> & {
     readonly command?: string;
 }): Promise<OpenedExecutionStream>;
 
@@ -4712,8 +4716,7 @@ export interface RuntimeContexts {
 
 // @public (undocumented)
 export class S3Client {
-    constructor(location: S3Location, clock: Pick<Clock, "now">, fetcher: typeof fetch);
-    // (undocumented)
+    constructor(location: S3Location, clock: Clock, fetcher: typeof fetch, environment?: NodeJS.ProcessEnv);
     delete(key: string): Promise<void>;
     get(key: string, firstBytes?: number): Promise<Uint8Array | undefined>;
     keys(prefix: string, startAfter?: string): AsyncGenerator<string>;
@@ -4722,22 +4725,15 @@ export class S3Client {
 }
 
 // @public
-export interface S3Credentials {
-    // (undocumented)
-    readonly accessKeyId: string;
-    // (undocumented)
-    readonly secretAccessKey: string;
-}
-
-// @public
 export interface S3Location {
+    readonly auth: ResolvedAwsAuth;
     // (undocumented)
     readonly bucket: string;
-    // (undocumented)
-    readonly credentials: S3Credentials;
+    readonly commandTimeout?: Milliseconds | undefined;
     readonly endpoint?: string | undefined;
     // (undocumented)
     readonly region: string;
+    readonly secrets?: readonly Secret[] | undefined;
 }
 
 // @public
@@ -5084,7 +5080,9 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver implements Latest
     put(config: RunnableConfig, checkpoint: Parameters<BaseCheckpointSaver["put"]>[1], metadata: Parameters<BaseCheckpointSaver["put"]>[2]): Promise<RunnableConfig>;
     // (undocumented)
     putWrites(...input: Parameters<BaseCheckpointSaver["putWrites"]>): Promise<void>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -5387,6 +5385,14 @@ export interface SurrogateStream {
     readonly letters: (count: number) => string;
     // (undocumented)
     readonly pick: <T>(list: readonly T[]) => T;
+}
+
+// @public
+export class SystemClock extends Clock {
+    // (undocumented)
+    now(): Date;
+    // (undocumented)
+    sleep(delay: Milliseconds, signal?: AbortSignal): Promise<void>;
 }
 
 // @public
@@ -6009,6 +6015,9 @@ export const whyIntentDoesNotCover: (intent: IntentChange, target: IntentTarget)
 
 // @public
 export function wilsonInterval(counts: PassCounts): PassRateInterval;
+
+// @public
+export function withApplicationEnv<T>(assembled: AssembledApplication, options: ApplicationEnvOptions, work: (processEnv: NodeJS.ProcessEnv, envOf: ApplicationEnv["envOf"]) => Promise<T>): Promise<T>;
 
 // @public
 export function withDraft(existing: EvalDraftsFile | undefined, report: EvalRunReport, draft: EvalDraft): EvalDraftsFile;
@@ -6928,15 +6937,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "config".
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "registry".
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "observer".
+// src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "now".
+// src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "sleep".
 // src/infrastructure/execution-history-export.ts - (ae-undocumented) Missing documentation for "from".
 // src/infrastructure/execution-history-export.ts - (ae-undocumented) Missing documentation for "to".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "bucket".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "region".
-// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "credentials".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "S3Client".
-// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "delete".
-// src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "accessKeyId".
-// src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "getTuple".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "latestByStep".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "list".

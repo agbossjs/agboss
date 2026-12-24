@@ -176,6 +176,8 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
       { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "thread_id" },
       { [None]: "job_id, tenant_id, kind, owner_id, thread_id" },
     ),
+    // how many rewrites of the file erasures asked for, and up to which it was rewritten (#1471 AC7): two counts
+    agboss_file_rewrites: collection(Keep, {}, { [None]: "id, owed, done" }),
     ...WAKE_REFUSAL_COLLECTIONS,
     execution_ids: collection(
       Keep,

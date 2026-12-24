@@ -183,7 +183,12 @@ describe("#1065: a pass and the answers it took", () => {
 
     expect(output).toEqual(held);
     expect(mocks.observedPass).toHaveBeenCalledOnce();
-    expect(mocks.raisedHold).toHaveBeenCalledExactlyOnceWith(parts, STATE, "answer-not-taken");
+    expect(mocks.raisedHold).toHaveBeenCalledExactlyOnceWith(
+      parts,
+      STATE,
+      "answer-not-taken",
+      undefined,
+    );
     expect(onExecutionPause).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ isHeld: true, holdReason: "raised-reason" }),
     );
@@ -460,7 +465,12 @@ describe("#1458: a checkpoint no key opens holds the tree", () => {
 
     expect(output).toBe(parked);
     expect(mocks.holdReasonOf).toHaveBeenCalledWith(unreadable);
-    expect(mocks.raisedHold).toHaveBeenCalledExactlyOnceWith(parts, STATE, "unreadable");
+    expect(mocks.raisedHold).toHaveBeenCalledExactlyOnceWith(
+      parts,
+      STATE,
+      "unreadable",
+      unreadable,
+    );
     expect(mocks.heldOutputOf).toHaveBeenCalledExactlyOnceWith(
       (parts as { deps: unknown }).deps,
       STATE,

@@ -28,7 +28,9 @@ export interface DatabaseMigrationRun extends StorageMigration {
 function databaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv) {
   const driver = driverOf(storage?.database?.meta, StorageRole.Database);
   if (driver === undefined) return undefined;
-  const settings: ResolvedSettings | undefined = resolvedStorageOf(storage, processEnv).database;
+  // its own settings alone: a migration needs no key of the cluster's store or the files'
+  const database = storage?.database === undefined ? undefined : { database: storage.database };
+  const settings: ResolvedSettings | undefined = resolvedStorageOf(database, processEnv).database;
   return { driver, settings };
 }
 

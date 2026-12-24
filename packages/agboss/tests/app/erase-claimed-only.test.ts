@@ -33,6 +33,7 @@ import {
   seen,
   Start,
 } from "./fixtures/run-context.workflow.js";
+import { erasedOn, erasedWhileAtWork } from "../helpers/erased.js";
 
 sqliteFilePerTest();
 beforeEach(resetSeen);
@@ -85,7 +86,7 @@ describe.each(applications)("#1471: a tree with a claimed id and no thread (%s)"
         expect(left).toMatchObject({ isErased: false });
         expect(left?.threadId).toBeUndefined();
 
-        const report = await app.eraseData(selection);
+        const report = await erasedOn(app, selection);
 
         expect(report).toMatchObject({
           status: EraseStatus.Completed,
@@ -103,7 +104,7 @@ describe.each(applications)("#1471: a tree with a claimed id and no thread (%s)"
         ).rejects.toBeInstanceOf(ExecutionError.Erased);
         // the block is gone with the request: the owner starts again, and is erased again
         await start(app, options);
-        expect((await app.eraseData(selection)).status).toBe(EraseStatus.Completed);
+        expect((await erasedOn(app, selection)).status).toBe(EraseStatus.Completed);
         expect((await treesOf(app)).map((tree) => tree.isErased)).toEqual([true, true]);
       });
 
@@ -118,14 +119,16 @@ describe.each(applications)("#1471: a tree with a claimed id and no thread (%s)"
       const createThread = records.createThread.bind(records);
       const threads: string[] = [];
       const asked: NewThread[] = [];
+      let erasure: Awaited<ReturnType<typeof erasedWhileAtWork>> | undefined;
       vi.spyOn(records, "createThread").mockImplementationOnce(async (thread) => {
         asked.push(thread);
-        expect((await app.eraseData({ ownerId: "ann" })).status).toBe(EraseStatus.Completed);
+        erasure = await erasedWhileAtWork(app, { ownerId: "ann" });
         threads.push(await createThread(thread));
         return threads[0] ?? "";
       });
 
       await expect(start(app, options)).rejects.toBeInstanceOf(ExecutionError.Erased);
+      expect((await erasure?.completed())?.status).toBe(EraseStatus.Completed);
 
       // its late write is refused in the store: no thread comes back after the report
       expect(threads).toEqual([]);

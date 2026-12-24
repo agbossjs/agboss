@@ -7,6 +7,7 @@ import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { channelDecisionOf } from "../../src/app/channel-decision.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
+import { erasedWriteOf } from "../../src/infrastructure/erasure-write.js";
 import { PauseClosedReason, PauseResolution } from "../../src/infrastructure/pause-record.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 
@@ -70,6 +71,15 @@ describe("#946: a channel's decision for a pause", () => {
   it("a hand-over after the decision is the run's outcome, not a failed send", async () => {
     const { decide } = decisionWith({
       resumed: () => Promise.reject(new ExecutionLeaseLostError({ message: "lost" } as never)),
+    });
+
+    await expect(decide(pause, {}, "c")).resolves.toBeUndefined();
+  });
+
+  it("a tree erased after the decision is no failed send either", async () => {
+    const tree = { tenantId: "default", rootExecutionId: "root-1" };
+    const { decide } = decisionWith({
+      resumed: () => Promise.reject(erasedWriteOf(tree, "the take of its lease")),
     });
 
     await expect(decide(pause, {}, "c")).resolves.toBeUndefined();

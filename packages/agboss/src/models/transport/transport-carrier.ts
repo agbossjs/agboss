@@ -1,4 +1,5 @@
 import type { Attempt, AttemptCarrier } from "../calls/model-call.js";
+import { untilAborted } from "../calls/per-attempt.js";
 import { ModelFailure } from "../model-failure.js";
 import { ModelProviderInputError, unsupportedInputOf } from "./input-error.js";
 import { ModelProviderFailureError } from "./failure-error.js";
@@ -6,26 +7,6 @@ import type { ModelProviderRequest, ModelProviderResponse } from "./transport.js
 
 /** One call of a transport provider: its `complete(request)` (#385). */
 export type TransportCall = (request: ModelProviderRequest) => Promise<ModelProviderResponse>;
-
-/** Why the signal aborted, as an error. */
-function reasonOf(signal: AbortSignal): Error {
-  const reason: unknown = signal.reason;
-  return reason instanceof Error ? reason : new Error(String(reason));
-}
-
-/** The call, ended by `signal` too: an SDK that ignores it cannot hold the attempt past its timeout. */
-export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(reasonOf(signal));
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => {
-      reject(reasonOf(signal));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    void work.then(resolve, reject).finally(() => {
-      signal.removeEventListener("abort", onAbort);
-    });
-  });
-}
 
 /** The tokens an answer used (0 when it reports none it can be read by: it is checked later). */
 export function tokensOf(answer: ModelProviderResponse): number {
@@ -68,6 +49,7 @@ export function transportCarrier(
   return {
     send: async (signal): Promise<Attempt<ModelProviderResponse>> => {
       try {
+        // ended by `signal` too: an SDK that ignores it cannot hold the attempt past its timeout
         const answer = await untilAborted(complete({ ...request, signal }), signal);
         return { kind: "answered", answer };
       } catch (error) {

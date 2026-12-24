@@ -80,7 +80,7 @@ function setup(options: { taskId?: string | undefined; isRefused?: boolean } = {
     order.push("wait");
     return Promise.resolve(waited);
   }) as never);
-  vi.mocked(callPeerOf).mockReturnValue("call-peer" as never);
+  vi.mocked(callPeerOf).mockReturnValue({ peer: "call-peer" } as never);
   vi.mocked(settledPeerOf).mockReturnValue({ application: "peer", mesh: false } as never);
   const clocks = [NOW, LATER];
   const clock = { now: vi.fn(() => clocks.shift() ?? LATER), sleep: vi.fn() };
@@ -266,11 +266,7 @@ describe("#1366: a call charges the peer's price at the accept and settles after
     });
     expect((given.sign as (m: unknown) => unknown)("msg")).toBe("signed");
     expect(made.activation.sign).toHaveBeenCalledWith("msg");
-    expect(callPeerOf).toHaveBeenCalledWith(
-      made.wire.checked.card,
-      made.wire.checked.peer,
-      "skill-1",
-    );
+    expect(callPeerOf).toHaveBeenCalledWith(made.wire.checked, "skill-1", "peer-app");
     expect(made.cards.wireOf).toHaveBeenCalledWith(made.clock, controller.signal);
   });
 

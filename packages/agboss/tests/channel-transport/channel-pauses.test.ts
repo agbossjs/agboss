@@ -3,6 +3,7 @@
  * and a channel that compares it there never finds its own message. `findChannelPauses` gives it as `send` returned it;
  * every operator read, listener event and record stays masked.
  */
+import { erasedOn } from "../helpers/erased.js";
 import { beforeEach, describe, expect } from "vitest";
 import { findChannelPauses } from "../../src/channel-transport.js";
 import { PauseStatus, ValidationError } from "../../src/index.js";
@@ -114,7 +115,7 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     const query = { channel, externalRef: SLACK_REF, anyStatus: true } as const;
     expect((await findChannelPauses(app, query)).items).toHaveLength(2);
 
-    await app.eraseData({ threadId: "review-o-1" });
+    await erasedOn(app, { threadId: "review-o-1" });
 
     const left = (await findChannelPauses(app, query)).items;
     expect(left.map((one) => one.pauseId)).toEqual([kept]);

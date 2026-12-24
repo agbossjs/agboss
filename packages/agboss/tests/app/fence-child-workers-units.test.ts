@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   completedChild: vi.fn(),
   announcePass: vi.fn(),
   watchRunningChild: vi.fn(),
+  isRootOver: vi.fn(),
   childTakeOf: vi.fn(),
   isSameRunningClaim: vi.fn(),
   requeueIfStillClaimed: vi.fn(),
@@ -34,8 +35,13 @@ vi.mock("../../src/app/remote/child-completion.js", () => ({
   completedChild: mocks.completedChild,
 }));
 vi.mock("../../src/app/remote/child-end-event.js", () => ({ announcePass: mocks.announcePass }));
-vi.mock("../../src/app/remote/child-registry.js", () => ({
+vi.mock("../../src/app/remote/child-watch.js", () => ({
   watchRunningChild: mocks.watchRunningChild,
+  stopIfRootEnded: () => Promise.resolve(),
+  isRootOver: mocks.isRootOver,
+  isLeftToSweep: () => false,
+}));
+vi.mock("../../src/app/remote/child-registry.js", () => ({
   childTakeOf: mocks.childTakeOf,
   isSameRunningClaim: mocks.isSameRunningClaim,
 }));
@@ -109,7 +115,7 @@ interface Setup {
   readonly queue: {
     claimFirstByStatusQueuedOrderByDepthDesc: ReturnType<typeof vi.fn>;
     findByTenantIdAndExecutionId: ReturnType<typeof vi.fn>;
-    saveIfAbsent: ReturnType<typeof vi.fn>;
+    requeueIfClaimed: ReturnType<typeof vi.fn>;
   };
   readonly leases: { tryHold: ReturnType<typeof vi.fn>; pauseOf: ReturnType<typeof vi.fn> };
   readonly log: { warn: ReturnType<typeof vi.fn> };
@@ -123,7 +129,7 @@ function setup(options: { capacity?: unknown; held?: unknown[] } = {}) {
   const queue = {
     claimFirstByStatusQueuedOrderByDepthDesc: vi.fn(() => Promise.resolve(rows.shift())),
     findByTenantIdAndExecutionId: vi.fn(),
-    saveIfAbsent: vi.fn(() => Promise.resolve(true)),
+    requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
   };
   const held = options.held ?? [];
   const leases = {
@@ -169,6 +175,7 @@ beforeEach(() => {
   mocks.watchRunningChild.mockResolvedValue(undefined);
   mocks.announcePass.mockResolvedValue(undefined);
   mocks.requeueIfStillClaimed.mockResolvedValue(undefined);
+  mocks.isRootOver.mockResolvedValue(false);
   mocks.isSameRunningClaim.mockReturnValue(true);
   mocks.completedChild.mockResolvedValue({
     pass: { end: { status: ExecutionRecordStatus.Answered } },
@@ -566,11 +573,12 @@ describe("#1366: a running child's reclaim", () => {
       expect.objectContaining({ isTakeover: true }),
     );
     expect(mocks.childTakeOf).toHaveBeenCalledWith(s.queue, running, true);
-    expect(s.queue.saveIfAbsent).toHaveBeenCalledWith({
-      ...running,
-      status: ExecutionRecordStatus.Queued,
-      queuedAt: new Date("2026-01-05T09:00:00.000Z"),
-    });
+    expect(s.queue.requeueIfClaimed).toHaveBeenCalledWith(
+      "acme",
+      "child-1",
+      running.claimedAt,
+      new Date("2026-01-05T09:00:00.000Z"),
+    );
   });
 
   it.each([
@@ -638,7 +646,7 @@ describe("#1366: a running child's reclaim", () => {
     await until(() => s.leases.tryHold.mock.calls.length === 1);
     await turn();
 
-    expect(s.queue.saveIfAbsent).not.toHaveBeenCalled();
+    expect(s.queue.requeueIfClaimed).not.toHaveBeenCalled();
   });
 
   it("#1763 a child of a tree the framework holds: no lease asked for, until the hold is lifted or cannot be read", async () => {
@@ -665,11 +673,28 @@ describe("#1366: a running child's reclaim", () => {
     await until(() => s.leases.tryHold.mock.calls.length === 1);
   });
 
+  it("#1892 a child whose root ended: no lease asked for, nothing put back", async () => {
+    const s = setup({ held: [lease()] });
+    s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
+    mocks.isRootOver.mockResolvedValue(true);
+    s.start();
+    await until(() => s.sleeps.length === 1);
+
+    remoteChildSignals.running(running);
+    await until(() => mocks.isRootOver.mock.calls.length === 1);
+    await turn();
+    await turn();
+
+    expect(mocks.isRootOver.mock.calls[0]?.[1]).toBe(running);
+    expect(s.leases.tryHold).not.toHaveBeenCalled();
+    expect(s.queue.requeueIfClaimed).not.toHaveBeenCalled();
+  });
+
   it("the claim moved on since the take: the lease goes back, never held unused", async () => {
     const held = lease();
     const s = setup({ held: [held] });
     s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
-    s.queue.saveIfAbsent.mockResolvedValue(false);
+    s.queue.requeueIfClaimed.mockResolvedValue(false);
     s.start();
     await until(() => s.sleeps.length === 1);
     const claimsBefore = s.queue.claimFirstByStatusQueuedOrderByDepthDesc.mock.calls.length;
@@ -689,7 +714,7 @@ describe("#1366: a running child's reclaim", () => {
     const held = lease();
     const s = setup({ held: [held] });
     s.queue.findByTenantIdAndExecutionId.mockResolvedValue(running);
-    s.queue.saveIfAbsent.mockRejectedValue(new Error("the queue is down"));
+    s.queue.requeueIfClaimed.mockRejectedValue(new Error("the queue is down"));
     s.start();
     await until(() => s.sleeps.length === 1);
 

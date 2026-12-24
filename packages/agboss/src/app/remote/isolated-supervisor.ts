@@ -10,9 +10,13 @@ import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import type { SlotHold } from "../../flow/runtime/launch/slot-queue.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
-import type { ProfileSelection } from "../../config/profile-names.js";
 import type { StepHolds } from "../step-slots.js";
+import type { QueueFairnessWiring } from "./queue-fairness-wiring.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
+import type { ForkHandle, ForkLauncher, ForkSpec } from "./fork-handle.js";
+import { ForkSlot, slotForFork } from "./fork-slot.js";
+import { queuedIsolatedRows } from "./queue-reads.js";
+import { ForkWatch } from "./fork-watch.js";
 
 /**
  * The supervisor of one application instance's isolated workers (#1286b, D9): it only forks. A child
@@ -21,34 +25,13 @@ import { ChildQueueWatch } from "./child-queue-watch.js";
  * sweep) and starts one process per row. The process is a worker of its own — its own `instanceId`,
  * a claim of that one child by its id — that exits when the child ends or pauses. A row that is
  * `Queued` again (the child was paused and resumed; its fork died and a live worker reclaimed it)
- * is forked again. Each live fork holds one of the instance's step slots (#332), so an instance
- * with `maxConcurrentSteps` never runs more forks than it has slots; without a cap there is no limit.
+ * is forked again. Each fork at work holds one of the instance's step slots (#332), and none while it only
+ * waits for its own children (`ForkSlot`): one of those may need the slot. So with `maxConcurrentSteps` an instance starts a fork
+ * only for a free slot, and has at most as many forks at one depth, waiting ones included; without a cap there is no limit.
+ * With `queueFairness` (#1616) it forks only for a child whose tenant has a place, in the tenants' turns, and looks again when a place is
+ * free. The fork's own claim holds the cap and is charged: one refused there exits, and its child is forked for again.
+ * A fork that lives and does nothing is ended (`ForkWatch`), or its child would never get another.
  */
-
-/** What a fork is started with: its child, the entry module and the profiles of the instance. */
-export interface ForkSpec {
-  /** The entry module (`@Application({ isolatedWorker: { entry } })`). */
-  readonly entry: string;
-  readonly tenantId: string;
-  readonly executionId: string;
-  /** The profiles `createApp({ profile })` named, as given; absent = the default one. */
-  readonly profile?: ProfileSelection | undefined;
-  /** The temporary SQLite file the instance's database is (`SqliteDriver.inMemory()`): the fork opens the same one. */
-  readonly databasePath?: string | undefined;
-}
-
-/** One started process. */
-export interface ForkHandle {
-  /** Resolves, never rejects, once the process is gone (it exited, or could not start). */
-  readonly exited: Promise<void>;
-  /** Asks it to stop gracefully (SIGTERM): its application closes, its child stays `Running`. */
-  terminate(): void;
-  /** Ends it now (SIGKILL). */
-  kill(): void;
-}
-
-/** Starts a process for `spec`: a child process in production, a recorder in a test. */
-export type ForkLauncher = (spec: ForkSpec) => ForkHandle;
 
 /** The child queue and the slots the supervisor reads. */
 export interface IsolatedSupervisorParts {
@@ -61,8 +44,13 @@ export interface IsolatedSupervisorParts {
   readonly slots?: StepHolds | undefined;
   /** What this instance's build may fork a process for (#1465): the claim's filter, as `ChildWorkerParts.eligibility`. */
   readonly eligibility?: (() => Promise<ChildClaimEligibility>) | undefined;
+  /** The tenants' share of the queue (#1616): which children may have a process now. */
+  readonly fairness?: QueueFairnessWiring | undefined;
   /** Aborted at the end of the instance's stop (its shutdown timeout): the forks still there are ended. */
   readonly deadline: AbortSignal;
+  /** How long a process may take to claim its child, and to close after it (`ForkWatch`). */
+  readonly startTimeout?: Milliseconds | undefined;
+  readonly shutdownTimeout: Milliseconds;
 }
 
 export interface IsolatedSupervisor {
@@ -76,8 +64,8 @@ const LOOK_LIMIT = 64;
 const REFORK_BACKOFF: Milliseconds = seconds(1);
 
 interface RunningFork {
-  readonly handle: ForkHandle;
-  readonly hold: SlotHold | undefined;
+  readonly slot: ForkSlot;
+  readonly watch: ForkWatch;
 }
 
 class Supervisor implements IsolatedSupervisor {
@@ -88,13 +76,19 @@ class Supervisor implements IsolatedSupervisor {
   readonly #watch: ChildQueueWatch;
   readonly #unsubscribe: () => void;
   readonly #loop: Promise<void>;
+  readonly #onQueued = (): void => void this.#look();
   #looking: Promise<void> | undefined;
   #asked = false;
   #isRetrying = false;
 
   constructor(private readonly parts: IsolatedSupervisorParts) {
-    const onQueued = (): void => void this.#look();
-    this.#unsubscribe = remoteChildSignals.onQueued(onQueued);
+    const onQueued = this.#onQueued;
+    const offQueued = remoteChildSignals.onQueued(onQueued);
+    const offPlaces = parts.fairness?.whenPlaceFreed(onQueued);
+    this.#unsubscribe = () => {
+      offQueued();
+      offPlaces?.();
+    };
     this.#watch = new ChildQueueWatch(parts.queue, onQueued, parts.log);
     this.#loop = this.#sweep();
   }
@@ -105,11 +99,11 @@ class Supervisor implements IsolatedSupervisor {
     await this.#loop;
     await this.#watch.close();
     await this.#looking;
-    const live = [...this.#forks.values()];
-    for (const fork of live) fork.handle.terminate();
-    const exited = Promise.all(live.map((fork) => fork.handle.exited));
+    const live = [...this.#forks.values()].map(({ watch }) => watch.handle);
+    for (const handle of live) handle.terminate();
+    const exited = Promise.all(live.map((handle) => handle.exited));
     const kill = (): void => {
-      for (const fork of live) fork.handle.kill();
+      for (const handle of live) handle.kill();
     };
     if (this.parts.deadline.aborted) kill();
     else this.parts.deadline.addEventListener("abort", kill, { once: true });
@@ -120,6 +114,7 @@ class Supervisor implements IsolatedSupervisor {
     while (!this.#stopped.signal.aborted) {
       await this.#watch.open();
       await this.#look();
+      for (const { watch } of this.#forks.values()) watch.look();
       await this.parts.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
     }
   }
@@ -137,47 +132,45 @@ class Supervisor implements IsolatedSupervisor {
     while (this.#asked && !this.#stopped.signal.aborted) {
       this.#asked = false;
       await this.#forkQueued();
+      // a place that another process frees is told to nobody here (#1616)
+      await this.parts.fairness?.lookAgainWhileWaiting(this.parts.queue);
     }
   }
 
   async #forkQueued(): Promise<void> {
-    const { queue, log } = this.parts;
-    let rows: readonly QueuedChildExecution[];
-    try {
-      rows = await queue.findQueuedIsolatedWorkerChildren(
-        LOOK_LIMIT,
-        await this.parts.eligibility?.(),
-      );
-    } catch (error) {
-      log.warn("child-queue.failed", `the child queue could not be read: ${String(error)}`, {});
-      return;
-    }
+    const rows = await queuedIsolatedRows(this.parts, LOOK_LIMIT);
     for (const row of rows) {
       if (this.#stopped.signal.aborted) return;
       const key = treeKeyOf(row.tenantId, row.executionId);
-      if (this.#forks.has(key)) continue;
+      // queued again while its process lives: that one closes, or it hangs
+      this.#forks.get(key)?.watch.look();
+      if (this.#forks.has(key) || this.#isFull(row.depth)) continue;
       if (this.#isRecent(key)) {
         this.#lookAgainSoon();
         continue;
       }
-      const hold = await this.#slotFor(row);
+      const hold = await slotForFork(this.parts.slots, row.depth, this.#stopped.signal);
       if (hold === null) return;
       this.#start(row, key, hold);
     }
   }
 
+  /** As many processes at `depth` as the instance has slots, waiting ones included: a deeper one can still start, so none waits for ever. */
+  #isFull(depth: number): boolean {
+    const most = this.parts.slots?.maxConcurrentSteps;
+    if (most === undefined) return false;
+    return [...this.#forks.values()].filter(({ slot }) => slot.depth === depth).length >= most;
+  }
+
+  /** A slot is free again: a queued child of either kind may take it. */
+  #slotFreed(): void {
+    remoteChildSignals.queued(this.#onQueued);
+    if (!this.#stopped.signal.aborted) void this.#look();
+  }
+
   #isRecent(key: string): boolean {
     const at = this.#forkedAt.get(key);
     return at !== undefined && this.parts.clock.now().getTime() - at < REFORK_BACKOFF;
-  }
-
-  /** A step slot of the instance for a fork: `undefined` without a cap, `null` when none is free. */
-  async #slotFor(row: QueuedChildExecution): Promise<SlotHold | undefined | null> {
-    const { slots } = this.parts;
-    if (slots === undefined) return undefined;
-    if (slots.freeSlots() <= 0) return null;
-    const hold = await slots.take({ depth: row.depth, closesBranch: false }, this.#stopped.signal);
-    return hold ?? null;
   }
 
   #lookAgainSoon(): void {
@@ -192,25 +185,56 @@ class Supervisor implements IsolatedSupervisor {
   #start(row: QueuedChildExecution, key: string, hold: SlotHold | undefined): void {
     const { tenantId, executionId } = row;
     this.#forkedAt.set(key, this.parts.clock.now().getTime());
-    let handle: ForkHandle;
+    const slot = new ForkSlot(this.parts.slots, row.depth, hold);
+    const handle = this.#launched(row, slot, () => watch);
+    if (handle === undefined) return;
+    const watch = new ForkWatch(this.parts, handle, { tenantId, executionId });
+    this.#forks.set(key, { slot, watch });
+    void handle.exited.then(() => {
+      this.#forks.delete(key);
+      slot.end();
+      this.parts.fairness?.placeFreed();
+      this.#slotFreed();
+    });
+  }
+
+  /** The started process of `row`; `undefined` when it did not start. `watch` is read when the process says something, never before. */
+  #launched(
+    { tenantId, executionId }: QueuedChildExecution,
+    slot: ForkSlot,
+    watch: () => ForkWatch,
+  ): ForkHandle | undefined {
     try {
-      handle = this.parts.launch({ ...this.parts.spec, tenantId, executionId });
+      return this.parts.launch(
+        { ...this.parts.spec, tenantId, executionId },
+        {
+          onWaiting: (isWaiting, wait) => {
+            const granted = (): void => {
+              watch().handle.grant(wait);
+            };
+            if (slot.waits(isWaiting, granted)) this.#slotFreed();
+          },
+          onClaimed: (instanceId) => {
+            watch().claimed(instanceId);
+          },
+          onEnded: () => {
+            watch().ended();
+          },
+          onAnswer: () => {
+            watch().answered();
+          },
+        },
+      );
     } catch (error) {
-      hold?.release();
+      slot.end();
       this.parts.log.error(
         "isolated-worker.fork-failed",
         `the process of child execution ${executionId} did not start: ${String(error)}`,
         { executionId, tenantId },
       );
       this.#lookAgainSoon();
-      return;
+      return undefined;
     }
-    this.#forks.set(key, { handle, hold });
-    void handle.exited.then(() => {
-      this.#forks.delete(key);
-      hold?.release();
-      if (!this.#stopped.signal.aborted) void this.#look();
-    });
   }
 }
 

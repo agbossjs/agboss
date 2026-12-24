@@ -2,6 +2,7 @@ import type { ErasureScope, StoreErasure } from "./execution-erasure.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";
+import { erasedTenantQueueState } from "./in-memory-queue-levels.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 
 /** One queued root erased: tombstoned when it has a business key, else deleted; which of the two. */
@@ -40,10 +41,11 @@ export function erasedRootQueue(database: InMemoryDatabase, scope: ErasureScope)
     if (erasedRoot(database, key, row) === "erased") erased += 1;
     else tombstoned += 1;
   }
+  const state = erasedTenantQueueState(database, scope);
   return {
-    erased: { root_execution_queue: erased },
+    erased: { root_execution_queue: erased, ...state.erased },
     tombstoned: { root_execution_queue: tombstoned },
     cleared: {},
-    notSelected: [],
+    notSelected: state.notSelected,
   };
 }

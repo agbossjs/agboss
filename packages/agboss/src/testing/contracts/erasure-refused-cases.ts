@@ -14,6 +14,7 @@ import { REFUSED_TREE_WRITERS } from "./erasure-late-marked.js";
 import { REFUSED_RUN_WRITERS } from "./erasure-late-runs.js";
 import { plantAll } from "./erasure-plant.js";
 import { queuedRoot } from "./queued-root.js";
+import { requeueOfGoneCase } from "./erasure-requeue.case.js";
 import { hitsOf } from "./erasure-sweep.js";
 import { erased, expectNone, inWorld, where } from "./erasure-world.js";
 
@@ -159,4 +160,5 @@ const raceCase = (target: ErasureContractTarget, writer: RacedWriter): ErasureCa
 export const erasureRefusedCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
   ...[...REFUSED_WRITERS, ...REFUSED_TREE_WRITERS].map((writer) => refusedCase(target, writer)),
   ...[...REFUSED_WRITERS.map(racedWriter), RACED_ENQUEUE].map((writer) => raceCase(target, writer)),
+  requeueOfGoneCase(target),
 ];

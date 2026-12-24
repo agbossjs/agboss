@@ -120,11 +120,18 @@ const undoCase = (target: ErasureContractTarget): ErasureCase => ({
       ).rejects.toBeInstanceOf(ErasureInProgressError);
       // the refused request's runner lease is over: another call takes the job over
       await world.clock.advance("61s");
-      const abandoned = await eraseDataIn(
+      const abandoning = eraseDataIn(
         surface,
         { tenantId: "t-a" },
         { undoDrainTimeout: ms(0), abandonUndo: true },
       );
+      // it answers one lease after the last mark: whoever still held a tree has stopped by then
+      const isAnswered = { is: false };
+      const settled = abandoning.finally(() => {
+        isAnswered.is = true;
+      });
+      while (!isAnswered.is) await world.clock.advance("1s");
+      const abandoned = await settled;
       expect(abandoned.status).toBe(EraseStatus.Completed);
       expect(abandoned.unfinishedUndo).toStrictEqual(["root-t-a-o-1", "root-t-a-o-2"]);
       expectNone(where(hitsOf(await world.world.rawRows(), gone)), "left after abandonUndo");

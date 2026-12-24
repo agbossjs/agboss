@@ -1,10 +1,10 @@
+import type { EnvContract } from "@agboss/core";
 import type { AssembledWorkflow } from "@agboss/core/internal";
 import {
   describeServices,
   contextsOutsideExecution,
   indexEmbeddingServicesOf,
-  envResolverOf,
-  profileEnvOf,
+  withApplicationEnv,
 } from "@agboss/core/internal";
 import { RagScope, type RagIndexReport } from "@agboss/core/rag";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
@@ -29,14 +29,15 @@ interface KnowledgeBase {
 function knowledgeBasesOf(
   workflows: readonly AssembledWorkflow[],
   env: NodeJS.ProcessEnv,
+  envOf: (contract: EnvContract) => unknown,
 ): readonly KnowledgeBase[] {
   // no router runs here; the sources read the application's contexts
   const bases = workflows.flatMap((workflow) => {
     const base = {
       router: describeServices.router,
       contexts: contextsOutsideExecution(workflow.config),
-      // a real run: the profile's configureEnv over the process's variables, an unset one a failure
-      container: { envOf: envResolverOf(profileEnvOf(workflow), env) },
+      // a real run: what an instance reads (#1619), an unset variable a failure
+      container: { envOf },
     };
     // a source that embeds its chunks (#1519) reaches the application's embeddings providers, its
     // texts read through the application's PII policies (#1713)
@@ -159,18 +160,20 @@ export const handle: CommandHandler = async (context) => {
     loaded,
     textOption(context.values, "profile"),
   );
-  const bases = selected(context, knowledgeBasesOf(assembled.workflows, context.io.env));
-  if (bases.length === 0) context.say(`No knowledge bases in "${assembled.name}".`);
-  const stop = stopSignal();
-  try {
-    return {
-      result: {
-        ...(given.tenant === undefined ? {} : { tenantId: given.tenant }),
-        ...(given.scope === undefined ? {} : { scopeId: given.scope }),
-        indexed: await indexAll(context, bases, given, stop.signal),
-      },
-    };
-  } finally {
-    stop.release();
-  }
+  return withApplicationEnv(assembled, { processEnv: context.io.env }, async (env, envOf) => {
+    const bases = selected(context, knowledgeBasesOf(assembled.workflows, env, envOf));
+    if (bases.length === 0) context.say(`No knowledge bases in "${assembled.name}".`);
+    const stop = stopSignal();
+    try {
+      return {
+        result: {
+          ...(given.tenant === undefined ? {} : { tenantId: given.tenant }),
+          ...(given.scope === undefined ? {} : { scopeId: given.scope }),
+          indexed: await indexAll(context, bases, given, stop.signal),
+        },
+      };
+    } finally {
+      stop.release();
+    }
+  });
 };

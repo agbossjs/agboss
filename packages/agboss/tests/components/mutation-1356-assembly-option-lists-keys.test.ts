@@ -68,6 +68,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "channelListeners",
       "services",
       "storage",
+      "secrets",
       "budgets",
       "observers",
       "healthChecks",
@@ -95,7 +96,12 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
       },
       queueFairness: {
-        keys: ["balancing", "maxConcurrentPerTenant", "maxConcurrentPerTenantOnInstance"],
+        keys: [
+          "balancing",
+          "maxConcurrentPerTenant",
+          "maxConcurrentPerTenantOnInstance",
+          "lookAgainAfter",
+        ],
       },
       executionLimits: {
         keys: [
@@ -104,6 +110,8 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
           "maxConcurrentSteps",
           "maxAnswerTakes",
           "compensationTimeout",
+          "erasureLookTimeout",
+          "maxErasureRetryPause",
         ],
       },
       defaults: {

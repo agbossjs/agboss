@@ -20,6 +20,7 @@ means that there is no public page for it yet.
 | [A cancel can miss the undo of a running action](#a-cancel-can-miss-the-undo-of-a-running-action) | core 0.1.1 to 0.1.3 | Run in part | [#1850](https://github.com/agbossjs/agboss/issues/1850), [#1852](https://github.com/agbossjs/agboss/issues/1852) |
 | [A failed branch leaves the work of a queued child without its undo](#a-failed-branch-leaves-the-work-of-a-queued-child-without-its-undo) | core 0.1.1 to 0.1.3 | Run | [#1850](https://github.com/agbossjs/agboss/issues/1850) |
 | [An undo can be sent twice after a cancel](#an-undo-can-be-sent-twice-after-a-cancel) | core 0.1.1 to 0.1.3 | Run | [#1868](https://github.com/agbossjs/agboss/issues/1868) |
+| [A refund can be paid twice when a run is cancelled during its undo](#a-refund-can-be-paid-twice-when-a-run-is-cancelled-during-its-undo) | core 0.1.3 | Run | Planned |
 | [An automatic undo cannot send its call under a PII policy](#an-automatic-undo-cannot-send-its-call-under-a-pii-policy) | core 0.1.1 to 0.1.3 | Run | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
 | [The undo call of a child workflow is not listed with its run](#the-undo-call-of-a-child-workflow-is-not-listed-with-its-run) | core 0.1.1 to 0.1.3 | Run | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
 | [A failed undo of a child workflow is not reported](#a-failed-undo-of-a-child-workflow-is-not-reported) | core 0.1.1 to 0.1.3 | Run in part | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
@@ -182,6 +183,17 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Do not call `app.pause` on workflows with such children or parallel launches. There is no way to continue a
   run that was already paused there: an unpause ends it.
 - **After the upgrade.** Nothing to do for new pauses.
+
+### A refund can be paid twice when a run is cancelled during its undo
+
+- **What you see.** One undo action runs twice in the same run, for example a refund is paid twice. The run ends `cancelled`.
+- **Who is affected.** Runs whose undo action (`compensateWith`) moves money or does something else that must not be repeated, when the run is
+  cancelled while an undo is already at work. The defect does not need a child workflow or a second instance. No value of
+  `compensationTimeout` avoids it.
+- **Until 0.1.4.** Give every undo action that must happen once a business key: call `Idempotency.sendOnce` or `Idempotency.runOnce` in it with a
+  `key` made from the payment it undoes, for example the payment's id. Let the outside system refuse a repeat of the same refund too, if it can.
+  From the code, both runs of the undo then have the same key; we did not test this. Do not cancel a run while its undo is at work.
+- **After the upgrade.** Look in the outside system for repeated refunds of runs that were cancelled soon after a step had failed.
 
 ### A rolling change of the idempotency secret can repeat a call
 
@@ -418,6 +430,14 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Also erase the threads or the owners of these pauses. This deletes all data of the thread or the owner, not only
   the person's part.
 - **After the upgrade.** References that an earlier erasure left are still there. Erase their threads or owners.
+
+### On SQLite, bytes of erased data can stay in the file
+
+- **What you see.** `app.eraseData` reports success and no query finds the data. A search through the bytes of the database file
+  sometimes still finds a piece of it.
+- **Who is affected.** Applications on SQLite that erase data, by tenant, owner, thread or actor. Other databases are not affected by this.
+- **Until 0.1.4.** After an erasure, run `VACUUM` and then `PRAGMA wal_checkpoint(TRUNCATE)` on the file while no instance runs.
+- **After the upgrade.** The first retention sweep rewrites a file of up to 256 MB. Rewrite a larger one yourself, with the same two commands.
 
 ### A slow instance can write after an erasure
 

@@ -20,7 +20,9 @@ import type {
  * takeover, a recovery). A worker that stops between its completion and the announcement leaves it
  * unannounced: at most once, never twice. A child its worker stopped because its tree was cancelled
  * or ended, whose row went with the tree, is announced by that worker too (`onExecutionError`,
- * `ExecutionCancelledError`): no parent will ever read it. A failure whose row was completed is its
+ * `ExecutionCancelledError`): no parent will ever read it. One stopped because its root ended while its row is still there
+ * (#1892) is announced when the row is gone by now, as in a clean-up under way; one an instance left behind when it died in
+ * that clean-up is not: its row waits for the sweep, which announces no child. A failure whose row was completed is its
  * parent's to announce (`assertAnnouncing`, `child-failure.ts`), the undo running there.
  */
 

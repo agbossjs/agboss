@@ -37,6 +37,8 @@ afterEach(letAllGo);
 /** Well below the 30 s between two looks of the sweep: whoever waits for it gives the undo up. */
 const WAIT = seconds(5);
 const ABANDON = { abandonUndo: true, undoDrainTimeout: WAIT };
+/** The most a request takes that completes: its drain, given up long before a look, and the lease its trees' holders have. */
+const DONE = seconds(40);
 
 /** `work` while the clock goes on by up to `time`, second by second. */
 async function during<T>(clock: VirtualClock, time: Milliseconds, work: Promise<T>): Promise<T> {
@@ -70,7 +72,7 @@ describe.each([
       // the step in flight at the pause ended with it
       const shipped = [...refunds.shipped];
 
-      const report = await during(clock, seconds(10), last.eraseData(ANN, ABANDON));
+      const report = await during(clock, DONE, last.eraseData(ANN, ABANDON));
 
       expect(refunds.sent).toEqual(["payment-o-1"]);
       expect(report).toMatchObject({
@@ -93,7 +95,7 @@ describe.each([
       const root = await parked(first, "o-1");
       const letGo = hangRefunds();
 
-      const report = await during(clock, seconds(10), last.eraseData(ANN, ABANDON));
+      const report = await during(clock, DONE, last.eraseData(ANN, ABANDON));
 
       expect(refunds.begun).toEqual(["payment-o-1"]);
       expect(report).toMatchObject({
@@ -123,7 +125,7 @@ describe.each([
 
       letGo();
       await settle();
-      const done = await during(clock, seconds(10), last.eraseData(ANN, wait));
+      const done = await during(clock, DONE, last.eraseData(ANN, wait));
       expect(done).toMatchObject({ status: EraseStatus.Completed, unfinishedUndo: [] });
       expect(refunds.sent).toEqual(["payment-o-1"]);
     });
@@ -136,11 +138,7 @@ describe.each([
       await parked(first, "o-1");
       refunds.failWith = new Error("the bank refused");
 
-      const report = await during(
-        clock,
-        seconds(10),
-        last.eraseData(ANN, { undoDrainTimeout: WAIT }),
-      );
+      const report = await during(clock, DONE, last.eraseData(ANN, { undoDrainTimeout: WAIT }));
 
       expect(refunds.begun.length).toBeGreaterThan(0);
       expect(refunds.sent).toEqual([]);
@@ -157,7 +155,7 @@ describe.each([
       await parked(first, "o-2");
       const letGo = hangRefunds();
 
-      const report = await during(clock, seconds(12), last.eraseData(ANN, ABANDON));
+      const report = await during(clock, DONE, last.eraseData(ANN, ABANDON));
 
       expect([...refunds.begun].sort()).toEqual(["payment-o-1", "payment-o-2"]);
       expect(report.unfinishedUndo).toHaveLength(2);

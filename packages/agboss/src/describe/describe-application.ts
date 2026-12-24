@@ -1,5 +1,6 @@
 import type { AssembledApplication } from "../application/assemble.js";
 import { a2aAgentLines } from "./a2a-agents.js";
+import { secretLines } from "./secret-lines.js";
 import { applicationLines, describedApplicationOf } from "./application.js";
 import { channelLines } from "./channels.js";
 import { describeWorkflow } from "./describe-workflow.js";
@@ -39,6 +40,7 @@ export function describeAssembledApplication(
     ...applicationLines(described),
     ...channelLines(assembled),
     ...a2aAgentLines(assembled),
+    ...secretLines(assembled),
     ...scheduleLines(described.schedules ?? [], description.scheduleTimes),
     ...assembled.workflows.flatMap((workflow) => [
       "",

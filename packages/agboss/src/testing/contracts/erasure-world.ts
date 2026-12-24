@@ -59,6 +59,13 @@ const trackedStores = (stores: ErasureStores, clock: VirtualClock): ErasureStore
 
 let jobs = 0;
 
+/** The case's clock as the engine waits on it: a wait moves it, so a request that waits for its trees' holders takes no real time. */
+const movedByWaits = (clock: VirtualClock): EraseSurface["clock"] => ({
+  now: () => clock.now(),
+  monotonicNow: () => clock.monotonicNow(),
+  sleep: (delay) => clock.advance(delay),
+});
+
 /** Runs `body` on a new world of `target`, planted unless `isPlanted` is false, and closes it. */
 export async function inWorld(
   target: ErasureContractTarget,
@@ -82,7 +89,7 @@ export async function inWorld(
           Object.entries(world.stores).filter(([name]) => name !== "leases"),
         ),
         control: undefined,
-        clock,
+        clock: movedByWaits(clock),
         newJobId: () => `erasure-contract-job-${String((jobs += 1))}`,
         keyring: KEYRING,
       }),

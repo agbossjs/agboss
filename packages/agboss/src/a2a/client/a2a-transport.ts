@@ -1,18 +1,15 @@
-import type { AgentCard } from "@a2a-js/sdk";
-import {
-  ClientFactory,
-  ClientFactoryOptions,
-  JsonRpcTransportFactory,
-  RestTransportFactory,
-  type Client,
-} from "@a2a-js/sdk/client";
 import { A2AError } from "../../core/error-families/remote-errors.js";
 import { A2AOriginSite } from "./a2a-guard-errors.js";
 import { observeEcho, type EchoWatch } from "./a2a-echo.js";
 import { originRefusalOf, type OriginPolicy } from "./a2a-origins.js";
+import { isSignedOnly, mayRepeatA2A } from "./a2a-repeat.js";
 import { isJsonRpcBody, judgedAnswer } from "../../mesh/remote-answer-watch.js";
 import { MESH_HTTP_HEADER } from "../../mesh/mesh-http.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
+import { isRecord } from "../../models/calls/event-stream.js";
+import { secretsIn } from "../../cloud/live-headers.js";
+import { keptKeysOf, renewedOnce, type ReadyRequest } from "../../cloud/renewed-request.js";
+import { answered, sentHeadersOf, type AnsweredRequest } from "../../models/secret-refusals.js";
 
 /**
  * The client's wire (#809): the official SDK's `Client` over the agent's card, every request
@@ -25,6 +22,7 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_REDIRECTS = 300;
 const HTTP_NOT_REDIRECTS = 400;
 const MAX_REDIRECTS = 3;
+const UNSIGNED = "it leaves only signed, and it could not be signed";
 
 /** A request that never got an answer (a refused connection, a reset, DNS): the fetcher's error. */
 export class A2ANetworkError extends Error {
@@ -51,9 +49,6 @@ export class HttpStatusError extends Error {
     super(`HTTP ${String(httpStatus)}`);
   }
 }
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null;
 
 /** A failed response's JSON body, `undefined` when it has none. */
 const bodyOf = (response: Response): Promise<unknown> =>
@@ -98,27 +93,29 @@ const isRedirect = (response: Response): boolean =>
   response.type === "opaqueredirect" ||
   (response.status >= HTTP_REDIRECTS && response.status < HTTP_NOT_REDIRECTS);
 
-/** The request's headers: the client's (static, then `getHeaders()`), the SDK's own last. */
+type MadeHeaders = Pick<AnsweredRequest, "sent"> & { readonly headers: Headers };
+
+/** The request's headers: the client's (static, then `getHeaders()`), the SDK's own last, the idempotency key of the `refused` one it repeats; and the secrets in them. */
 async function headersFor(
   headersOf: () => Promise<Record<string, string>>,
   init: RequestInit | undefined,
-): Promise<Headers> {
-  let extra: Record<string, string>;
+  refused: AnsweredRequest | undefined,
+): Promise<MadeHeaders> {
   try {
-    extra = await headersOf();
+    const extra = await headersOf();
+    const headers = sentHeadersOf({ headers: extra });
+    const own = { ...Object.fromEntries(new Headers(init?.headers)), ...keptKeysOf(refused) };
+    for (const [name, value] of Object.entries(own)) headers.set(name, value);
+    return { headers, sent: secretsIn(extra) };
   } catch (error) {
-    throw new A2ANotSentError(error); // a token refresh that failed: nothing went out
+    throw new A2ANotSentError(error); // a token refresh that failed, a value no header can carry: nothing went out
   }
-  const headers = new Headers(extra);
-  new Headers(init?.headers).forEach((value, name) => {
-    headers.set(name, value);
-  });
-  return headers;
 }
 
 /**
  * The mesh's own header of this hop (#1320): set last, so neither the client's `headers` nor its
- * `getHeaders()` can name it; a hop with nothing to sign carries none (never a stale one).
+ * `getHeaders()` can name it; a hop with nothing to sign carries none (never a stale one), and one
+ * that leaves only signed is then not sent (#1619).
  */
 function withMeshHeader(
   headers: Headers,
@@ -126,8 +123,9 @@ function withMeshHeader(
   request: OutboundHttpRequest,
 ) {
   const signature = meshHttpHeaderOf(audience, request);
-  if (signature === undefined) headers.delete(MESH_HTTP_HEADER);
-  else headers.set(MESH_HTTP_HEADER, signature);
+  if (signature !== undefined) headers.set(MESH_HTTP_HEADER, signature);
+  else if (isSignedOnly(request)) throw new A2ANotSentError(new Error(UNSIGNED));
+  else headers.delete(MESH_HTTP_HEADER);
 }
 
 /** The init of one hop: the request's own, the merged headers (the mesh's last), no redirect followed. */
@@ -175,7 +173,6 @@ function judgedFetch(fetcher: typeof fetch, url: string, init: RequestInit, isJs
 interface Hop {
   readonly url: string;
   readonly isGet: boolean;
-  readonly isJsonRpc: boolean;
   readonly redirects: number;
 }
 
@@ -191,32 +188,29 @@ function redirectedOf(policy: OriginPolicy, response: Response, hop: Hop): strin
   return next;
 }
 
-/**
- * An answer as the client takes it: a redirect followed (`redirectedOf`); an answer from another
- * origin (a fetcher that followed a redirect itself) refused; a refused caller, an A2A error
- * answer (for the SDK) or a status.
- */
-async function answerOf(
-  policy: OriginPolicy,
-  response: Response,
-  hop: Hop,
-): Promise<Response | { readonly next: string }> {
-  if (isRedirect(response)) return { next: redirectedOf(policy, response, hop) };
+/** The URL a redirect leads to (`redirectedOf`); none for an answer — one from another origin (a fetcher that followed a redirect itself) is refused. */
+function nextOf(policy: OriginPolicy, response: Response, hop: Hop): string | undefined {
+  if (isRedirect(response)) return redirectedOf(policy, response, hop);
   const answeredFrom = response.url === "" ? hop.url : response.url;
   const elsewhere = originRefusalOf(policy, answeredFrom, A2AOriginSite.Redirect);
   if (elsewhere !== undefined) throw elsewhere;
+  return undefined;
+}
+
+/** An answer as the client takes it: a refused caller, an A2A error answer (for the SDK) or a status. */
+async function answerOf(response: Response, isJsonRpc: boolean): Promise<Response> {
   if (response.ok) return response;
   const rejection = await callerRejectionOf(response);
   if (rejection !== undefined) throw rejection;
-  if (await isA2AErrorBody(response, hop.isJsonRpc)) return response;
+  if (await isA2AErrorBody(response, isJsonRpc)) return response;
   throw new HttpStatusError(response.status);
 }
 
 /**
  * The fetch every request of a client goes through: only to the client's origins (any other is
  * `A2AError.OriginRefused`, nothing sent — so its headers never leave them), redirects never followed by
- * the fetcher (`redirect: "manual"`), the caller's headers on each request, the answer as
- * `answerOf` takes it — and, for a send that asked for `echo.uri`, whether its answer echoed it.
+ * the fetcher (`redirect: "manual"`), the caller's headers on each request, a request its authentication
+ * refused sent once more with a renewed secret (`renewedOnce`, #1619), the answer as `answerOf` takes it — and, for a send that asked for `echo.uri`, whether its answer echoed it.
  */
 export function wireFetchOf(
   fetcher: typeof fetch,
@@ -225,39 +219,48 @@ export function wireFetchOf(
   echo?: EchoWatch,
   audience?: string,
 ): typeof fetch {
-  return async (input, init) => {
-    let url = urlOfInput(input);
-    const refused = originRefusalOf(policy, url, A2AOriginSite.Request);
-    if (refused !== undefined) throw refused;
-    const home = url;
-    const headers = await headersFor(headersOf, init);
+  /** The request with what its headers hold now, its redirects followed: its answer, and what it was made of. */
+  const sentNow = async (home: string, init: RequestInit | undefined, made: MadeHeaders) => {
     const isGet = (init?.method ?? "GET").toUpperCase() === "GET";
     const isJsonRpc = isJsonRpcBody(init?.body);
-    for (let redirects = 0; ; redirects += 1) {
-      const hop = hopInitOf(init, headers, audience, { url, home });
-      const response = await judgedFetch(fetcher, url, hop, isJsonRpc);
-      const answer = await answerOf(policy, response, { url, isGet, isJsonRpc, redirects });
-      if (answer instanceof Response) {
-        if (echo !== undefined) {
-          // Stryker disable next-line OptionalChaining: a request with no init asked for no extension (its headers are the client's only), so nothing reads its body
-          observeEcho(echo.uri, { headers, body: init?.body }, answer, echo.onEcho);
-        }
-        return answer;
-      }
-      url = answer.next;
+    for (let url = home, redirects = 0; ; redirects += 1) {
+      const hop = hopInitOf(init, made.headers, audience, { url, home });
+      const target = url;
+      const send = () => judgedFetch(fetcher, target, hop, isJsonRpc);
+      const answer = await answered(send, hop, made.sent);
+      const next = nextOf(policy, answer.response, { url, isGet, redirects });
+      if (next === undefined) return answer;
+      url = next;
     }
   };
-}
-
-/** The SDK client of a checked card: JSON-RPC or HTTP+JSON, whichever the card prefers. */
-export function sdkClientOf(card: AgentCard, fetchImpl: typeof fetch): Promise<Client> {
-  const factory = new ClientFactory(
-    ClientFactoryOptions.createFrom(ClientFactoryOptions.default, {
-      transports: [
-        new JsonRpcTransportFactory({ fetchImpl }),
-        new RestTransportFactory({ fetchImpl }),
-      ],
-    }),
-  );
-  return factory.createFromAgentCard(card);
+  return async (input, init) => {
+    const url = urlOfInput(input);
+    const refused = originRefusalOf(policy, url, A2AOriginSite.Request);
+    if (refused !== undefined) throw refused;
+    let headers: RequestInit["headers"];
+    const request = { url, method: init?.method ?? "GET", body: init?.body };
+    const mayRepeat = () => mayRepeatA2A(request, audience);
+    const ready: ReadyRequest = async (repeated) => {
+      const made = await headersFor(headersOf, init, repeated);
+      return async () => {
+        // asked again as it leaves: the step may have ended since, and its signature with it
+        if (repeated !== undefined && !mayRepeat()) throw new A2ANotSentError(undefined);
+        const answer = await sentNow(url, init, made);
+        headers = answer.init?.headers;
+        return answer;
+      };
+    };
+    const response = await renewedOnce(ready, init?.signal ?? undefined, {
+      endsWithCall: () => true,
+      mayRepeat,
+      isUnsent: (error) => error instanceof A2ANotSentError,
+    });
+    const answer = await answerOf(response, isJsonRpcBody(init?.body));
+    if (echo !== undefined) {
+      const asked = new Headers(headers);
+      // Stryker disable next-line OptionalChaining: a request with no init asked for no extension (its headers are the client's only), so nothing reads its body
+      observeEcho(echo.uri, { headers: asked, body: init?.body }, answer, echo.onEcho);
+    }
+    return answer;
+  };
 }

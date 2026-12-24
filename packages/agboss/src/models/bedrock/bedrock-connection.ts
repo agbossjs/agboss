@@ -1,5 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { isRegionName } from "./bedrock-region.js";
+import { isRegionName } from "../../cloud/aws-region.js";
 import type { ProviderConnection } from "../handler.js";
 import {
   AwsCredentialSource,
@@ -45,7 +45,10 @@ export function credentialSourceOf(
   connection: ProviderConnection,
 ): AwsCredentialSource {
   const options: DriverCredentialSourceOptions = {
-    auth: resolvedAwsAuthOf(protocol.auth, connection),
+    // read at every use: keys a cloud store rotates are the next request's (#1619)
+    get auth() {
+      return resolvedAwsAuthOf(protocol.auth, connection);
+    },
     isAuthDefaulted: protocol.authDefaulted,
     log: connection.log,
     region: regionOf(connection),

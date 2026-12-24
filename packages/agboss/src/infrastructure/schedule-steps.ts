@@ -43,11 +43,15 @@ export interface FiredSlot {
   readonly executionId: string;
 }
 
-/** The rows of a store, as a step reads and writes them. */
+/**
+ * The rows of a store, as a step reads and writes them: those of the transaction the step runs in, already locked. A store
+ * whose driver answers later reads them first and gives the step what it read; it writes what `save` and `saveFire` were given.
+ */
 export interface ScheduleTables {
   /** The application's rows, by name. */
   rowsOf(application: string): readonly ScheduleRow[];
   rowAt(key: ScheduleKey): ScheduleRow | undefined;
+  /** Writes every field of the row, one without a value as none; the last one given for a row counts. */
   save(row: ScheduleRow): void;
   /** What the ledger says of a slot. */
   firedAt(key: ScheduleKey, slotAt: Date): FiredSlot | undefined;

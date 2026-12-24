@@ -18,6 +18,7 @@ import type { TestApp } from "../../../src/testing/index.js";
 import { ms, seconds } from "../../../src/units/index.js";
 import { answerOf, execute } from "../../helpers/flow.js";
 import { Start } from "../fixtures/run-context.workflow.js";
+import { erasedOn } from "../../helpers/erased.js";
 
 /**
  * One seed of the search over erasures (#1471): starts, queued roots and answers of two owners, each — or a worker of the
@@ -208,7 +209,7 @@ export class ErasureSearch {
   }
 
   async #erased(selection: { readonly tenantId: string; readonly ownerId?: string }) {
-    const report = await this.app.eraseData(selection as { readonly tenantId: string }, {
+    const report = await erasedOn(this.app, selection as { readonly tenantId: string }, {
       undoDrainTimeout: ms(0),
       abandonUndo: true,
     });

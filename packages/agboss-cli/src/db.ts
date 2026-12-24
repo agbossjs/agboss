@@ -6,6 +6,7 @@ import {
   MigrationRefusal,
   MigrationRefusedError,
   refusalOfMigration,
+  withApplicationEnv,
   type DatabaseMigrationRun,
 } from "@agboss/core/internal";
 import type { StorageSchemaReport } from "@agboss/core/stores";
@@ -61,15 +62,26 @@ export function dbErrorOf(error: unknown): unknown {
   );
 }
 
-/** The assembled storage of the application the options name. */
-async function storageOf(context: CommandContext) {
+/**
+ * `work` on the assembled storage of the application the options name, and on the environment an instance would read: the
+ * secrets a cloud store holds for the database (no other: a role that may read nothing else is enough) and the profile's
+ * `configureEnv` (#1619), so the database is the application's, never one a variable of the shell names.
+ */
+async function onStorage<T>(
+  context: CommandContext,
+  work: (
+    ...on: readonly [Parameters<typeof inspectedDatabaseOf>[0], NodeJS.ProcessEnv]
+  ) => Promise<T>,
+): Promise<T> {
   const loaded = await loadCliApplication(context);
   const assembled = await assembleApplication(
     context,
     loaded,
     textOption(context.values, "profile"),
   );
-  return assembled.storage;
+  return withApplicationEnv(assembled, { processEnv: context.io.env, reads: "database" }, (env) =>
+    work(assembled.storage, env),
+  );
 }
 
 /** The report as `--json` carries it: what a driver said, nothing else. */
@@ -92,7 +104,7 @@ function statusLines(context: CommandContext, report: StorageSchemaReport): void
 
 /** `agboss db status`: what the schema is, and what stands between it and this build's; never fails on what it finds. */
 async function status(context: CommandContext): Promise<CommandOutcome> {
-  const report = await inspectedDatabaseOf(await storageOf(context), context.io.env);
+  const report = await onStorage(context, inspectedDatabaseOf);
   if (report === undefined) {
     context.say(
       "the application's database driver reports no schema (it keeps none, or cannot read it)",
@@ -106,7 +118,7 @@ async function status(context: CommandContext): Promise<CommandOutcome> {
 /** `agboss db check [--online-only]`: exit 0 when the database is ready for this build, else a compatibility failure (exit 6). */
 async function check(context: CommandContext): Promise<CommandOutcome> {
   const onlineOnly = flagOption(context.values, "online-only");
-  const report = await inspectedDatabaseOf(await storageOf(context), context.io.env);
+  const report = await onStorage(context, inspectedDatabaseOf);
   if (report === undefined) {
     context.say("the application's database driver reports no schema: nothing to check");
     return { result: { backend: null, rollout: "unknown", ready: true } };
@@ -135,11 +147,13 @@ async function check(context: CommandContext): Promise<CommandOutcome> {
 
 /** `agboss db migrate [--online-only] [--allow-live-leases] [--dry-run]`. */
 async function migrate(context: CommandContext): Promise<CommandOutcome> {
-  const run = await migratedDatabaseOf(await storageOf(context), context.io.env, {
-    allowLiveLeases: flagOption(context.values, "allow-live-leases"),
-    onlineOnly: flagOption(context.values, "online-only"),
-    dryRun: flagOption(context.values, "dry-run"),
-  });
+  const run = await onStorage(context, (storage, env) =>
+    migratedDatabaseOf(storage, env, {
+      allowLiveLeases: flagOption(context.values, "allow-live-leases"),
+      onlineOnly: flagOption(context.values, "online-only"),
+      dryRun: flagOption(context.values, "dry-run"),
+    }),
+  );
   return migrated(context, run);
 }
 

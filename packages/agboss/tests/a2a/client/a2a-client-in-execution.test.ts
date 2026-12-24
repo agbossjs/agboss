@@ -29,6 +29,7 @@ const caller = async (spec: Parameters<typeof callerOf>[0]) => {
 };
 
 const AGBOSS = { idempotencyRetention: hours(24) };
+const SIGNING = { own: meshKeyPair(), peer: meshKeyPair() };
 const PEER = { application: "peer-application", skill: "ask-workflow-start" };
 
 describe("#809: the accept round trip through Idempotency.sendOnce", () => {
@@ -38,7 +39,7 @@ describe("#809: the accept round trip through Idempotency.sendOnce", () => {
       agboss: AGBOSS,
     });
     agent.loseSendAnswers = 1; // the agent accepted the message, its answer never arrived
-    const { ask, replies, errors } = await caller({ agent, target: PEER });
+    const { ask, replies, errors } = await caller({ agent, target: PEER, signing: SIGNING });
 
     await ask("is invoice 7 paid?");
 

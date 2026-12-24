@@ -4,10 +4,11 @@ import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
 import type { ComponentOptions } from "../components/component-options.js";
 import { ttlMillisOf } from "../files/file-ttl.js";
-import { minutes } from "../units/index.js";
+import { minutes, type Milliseconds } from "../units/index.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { Expiry } from "../infrastructure/expiry.js";
 import type { FileOwner, FileRepository } from "../infrastructure/file.repository.js";
+import { UnreadableRecords } from "../infrastructure/unreadable-records.js";
 
 /**
  * Per workflow with a finite `@FilePolicy.ttl` (a workflow with no policy: the built-in 24 hours):
@@ -47,20 +48,33 @@ export const fileExpiryOf = (sources: {
   readonly options: ComponentOptions;
   /** Whether an owner has an execution or an A2A task: what keeps its files from the orphan sweep. */
   readonly isLive: (owner: FileOwner) => Promise<boolean>;
+  /** The longest a file that cannot be read is left alone (`executionLimits.maxErasureRetryPause`, #1400). */
+  readonly maxRetryPause?: Milliseconds | undefined;
 }): Expiry => ({
   what: "the files of ended executions",
   remove: async () => {
     const now = sources.clock.now();
-    const expired = await sources.files.deleteExpired({
-      now,
-      cutoffsByWorkflow: fileCutoffsOf(sources.workflows, now, sources.options),
-    });
+    const { maxRetryPause } = sources;
+    const pauses = maxRetryPause === undefined ? {} : { maxRetryPause };
+    // a file that cannot be read fails either sweep at its end, and keeps the other from nothing (#1400)
+    const unreadable = new UnreadableRecords();
+    const expired = await unreadable.past(() =>
+      sources.files.deleteExpired({
+        now,
+        cutoffsByWorkflow: fileCutoffsOf(sources.workflows, now, sources.options),
+        ...pauses,
+      }),
+    );
     // a file whose owner never came to be (a crashed upload, an attempt that ran no tree)
-    const orphans = await sources.files.deleteOrphans({
-      createdBefore: new Date(now.getTime() - ORPHAN_AFTER),
-      isLive: sources.isLive,
-    });
-    return expired + orphans;
+    const orphans = await unreadable.past(() =>
+      sources.files.deleteOrphans({
+        createdBefore: new Date(now.getTime() - ORPHAN_AFTER),
+        isLive: sources.isLive,
+        ...pauses,
+      }),
+    );
+    unreadable.check();
+    return (expired?.value ?? 0) + (orphans?.value ?? 0);
   },
   retention: 0,
 });

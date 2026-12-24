@@ -9,6 +9,7 @@ import { executionControlOf } from "../../src/app/execution-control.js";
 import { ExecutionRecordRepository } from "../../src/index.js";
 import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
+import { skipErasureWaits } from "../helpers/skipped-waits.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import { ANN, ends, parked, started } from "./erase-parked.fixture.js";
 import {
@@ -26,7 +27,10 @@ beforeEach(() => {
   resetFencedEffect();
   resetRefunds();
 });
-afterEach(letAllGo);
+afterEach(() => {
+  letAllGo();
+  vi.restoreAllMocks();
+});
 
 const begun = () =>
   vi.waitFor(() => {
@@ -61,6 +65,7 @@ describe("an instance that closes while the undo is under way", () => {
   it.each(["an erasure", "app.cancel"])(
     "%s: the next instance does not send the refund again",
     async (how) => {
+      skipErasureWaits();
       const first = await started(ParkedOrderSqliteApplication);
       await parked(first, "o-1");
       const letGo = hangRefunds();
@@ -95,6 +100,7 @@ describe("an instance that closes while the undo is under way", () => {
 
 describe("an undo that was given up and ends after the data is gone", () => {
   it("writes no row that names the person or the order", async () => {
+    skipErasureWaits();
     const app = await started(ParkedOrderSqliteApplication);
     await parked(app, "o-1");
     const letGo = hangRefunds();

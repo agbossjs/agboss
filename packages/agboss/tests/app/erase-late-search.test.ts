@@ -3,7 +3,6 @@
  * on both built-in stores, with one question at the end of each: does any store hold a value of an erased tree after the report
  * said completed? The value itself is looked for: in every row of every store, and in the bytes of the SQLite file and its log.
  */
-import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import type { Class } from "../../src/components/injection.js";
 import {
@@ -28,6 +27,7 @@ import {
   resetSeen,
 } from "./fixtures/run-context.workflow.js";
 import { ErasureSearch } from "./support/erasure-search.js";
+import { isInFile, placesOf } from "./support/value-places.js";
 
 const file = sqliteFilePerTest();
 beforeEach(resetSeen);
@@ -59,15 +59,23 @@ const inMemory = (app: TestApp): string => {
   ]);
 };
 
-const onFile = (): string =>
-  [file.path, `${file.path}-wal`]
-    .filter((path) => existsSync(path))
-    .map((path) => readFileSync(path).toString("latin1"))
-    .join("\n");
+/** Whether a value is held, and where: named of a value that is left. */
+interface Holding {
+  readonly holds: (value: string) => boolean;
+  readonly places: (value: string) => readonly string[];
+}
+const holdingInMemory = (app: TestApp): Holding => {
+  const held = inMemory(app);
+  return { holds: (value) => held.includes(value), places: () => ["in memory"] };
+};
+const holdingOnFile = (): Holding => ({
+  holds: (value) => isInFile(file.path, value),
+  places: (value) => placesOf(file.path, value),
+});
 
 describe.each([
-  ["in memory", testWith(KeptCheckoutApplication), inMemory, 60],
-  ["on SQLite", testWith(KeptSqliteCheckoutApplication, { storage: "listed" }), onFile, 60],
+  ["in memory", testWith(KeptCheckoutApplication), holdingInMemory, 60],
+  ["on SQLite", testWith(KeptSqliteCheckoutApplication, { storage: "listed" }), holdingOnFile, 60],
 ] as const)("#1471: erasures under a random schedule (%s)", (_name, test, heldBy, seeds) => {
   test(
     "no store holds a value of an erased tree after completed; the others' values are kept",
@@ -86,10 +94,12 @@ describe.each([
       let kept = 0;
       for (let seed = 1; seed <= (MORE_SEEDS || seeds); seed += 1) {
         const values = await search.trial(seed);
-        const held = heldBy(app);
-        left.push(...values.erased.filter((value) => held.includes(value)));
+        const { holds, places } = heldBy(app);
+        // the place is looked for at once: the next trial writes over it
+        for (const value of values.erased.filter(holds))
+          left.push(`${value}: ${places(value).join(", ")}`);
         threads.push(...values.threads);
-        kept += values.kept.filter((value) => held.includes(value)).length;
+        kept += values.kept.filter(holds).length;
       }
 
       expect(left).toEqual([]);

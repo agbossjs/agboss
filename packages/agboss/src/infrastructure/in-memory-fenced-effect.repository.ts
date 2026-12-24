@@ -35,11 +35,10 @@ import {
   checkInMemoryCancel,
   checkInMemoryErased,
   IN_MEMORY_DATABASE,
-  laterExpiry,
-  prunedFencedAt,
   treeKeyOf,
   type InMemoryDatabase,
 } from "./in-memory-database.js";
+import { laterExpiry, prunedFencedAt } from "./in-memory-expiry.js";
 import { assertFingerprintDecided } from "./fenced-effect-fingerprint.js";
 import { appliedEffectWrites, inEffectWrites, inTurns } from "./in-memory-effect-writes.js";
 

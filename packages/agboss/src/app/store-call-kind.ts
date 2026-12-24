@@ -68,7 +68,9 @@ export function limitOf(contract: Class, method: string): StoreCallLimit {
     ? trustedLease(scope.lease, method)
     : undefined;
   if (lease?.left === undefined) {
-    const isRenewal = method === "renew" && isContractOf(contract, ExecutionLeaseRepository);
+    // `scope.isRenewal` without a lease: the read a renewal waits for (`confirmingRead`)
+    const isRenewal =
+      isContractOf(contract, ExecutionLeaseRepository) && (method === "renew" || scope.isRenewal);
     const bound = isRenewal ? RENEW_BOUND : STORE_CALL_BOUND;
     return { kind: StoreCallKind.Unleased, bound, lease: undefined };
   }

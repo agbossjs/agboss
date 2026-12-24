@@ -3,7 +3,8 @@
  * after a deploy that removed the workflow — knows none of its undos. It never ends the tree: the erasure is blocked by the undo,
  * a cancel answers `Requested`, and the tree stays as it is for an instance that has its workflow.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { skipErasureWaits } from "../helpers/skipped-waits.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
 import { ExecutionCancelOutcome, executionControlOf } from "../../src/app/execution-control.js";
 import { ExecutionRecordRepository } from "../../src/index.js";
@@ -24,7 +25,10 @@ beforeEach(() => {
   resetFencedEffect();
   resetRefunds();
 });
-afterEach(letAllGo);
+afterEach(() => {
+  letAllGo();
+  vi.restoreAllMocks();
+});
 
 describe.each([
   ["parked by an operator", parked],
@@ -35,6 +39,7 @@ describe.each([
     ["two workflows", UnrelatedPairApplication],
   ] as const)("on an instance with %s, none of them its own", (_count, Other) => {
     it("is not erased: its undo blocks the request, and its own instance finishes it", async () => {
+      skipErasureWaits();
       const owner = await started(ParkedOrderSqliteApplication);
       const other = await started(Other);
       try {

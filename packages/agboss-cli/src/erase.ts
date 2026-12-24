@@ -11,6 +11,7 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { erasureFailure, manifestOf } from "./erase-edges.js";
 import { handleJob } from "./erase-job.js";
+import { lines } from "./erase-lines.js";
 import { openControlApp, type ControlApp } from "./operator/control-app.js";
 import { placePartsOf } from "./operator/remote-options.js";
 
@@ -101,27 +102,6 @@ function drainOf(context: CommandContext): number {
   );
 }
 
-const lines = (context: CommandContext, report: EraseReport): void => {
-  const { actorPseudonym } = report.selector;
-  context.say(
-    actorPseudonym === undefined
-      ? `${report.status === EraseStatus.DryRun ? "would erase" : "erased"}: ${String(report.trees.total)} execution tree(s), ${String(report.trees.cancelled)} cancelled or already over`
-      : `${report.status === EraseStatus.DryRun ? "would pseudonymise" : "pseudonymised"} the actor as ${actorPseudonym} (keyed HMAC; irreversible once the key is rotated out and destroyed)`,
-  );
-  for (const [store, done] of Object.entries(report.stores))
-    for (const [kind, counts] of [
-      ["erased", done.erased],
-      ["tombstoned", done.tombstoned],
-      ["cleared", done.cleared],
-      ["anonymised", done.anonymised ?? {}],
-    ] as const)
-      for (const [collection, count] of Object.entries(counts))
-        context.say(`  ${store}.${collection}: ${kind} ${String(count)}`);
-  for (const notice of report.notices) context.say(`note: ${notice}`);
-  if (report.unfinishedUndo.length > 0)
-    context.say(`undo unfinished: ${report.unfinishedUndo.join(", ")}`);
-};
-
 export const handle: CommandHandler = async (context) => {
   const [subcommand] = context.positionals;
   if (subcommand === "status" || subcommand === "cancel") return handleJob(context, subcommand);
@@ -156,6 +136,10 @@ async function run(
 ): Promise<CommandOutcome> {
   const { tenantId, key } = selection;
   const manifest = manifestOf(context);
+  if (selection.subcommand !== "actor" && !flagOption(context.values, "dry-run"))
+    context.say(
+      "an erasure that reaches an execution answers 30 s after it marked the last one: once no instance can hold a lease of one",
+    );
   try {
     const report = await app
       .eraseData(
@@ -214,9 +198,9 @@ function finished(context: CommandContext, report: EraseReport): CommandOutcome 
       failure: new CliError(
         "conflict",
         "erase.completed-with-residue",
-        `completed with residue: the write-ahead log of ${(report.residue ?? []).join(", ")} could not be truncated (another connection holds it)`,
+        `completed with residue: ${(report.residue ?? []).join(", ")} may still hold bytes of what was erased`,
         {
-          hint: "close the other connections and run PRAGMA wal_checkpoint(TRUNCATE) on the file",
+          hint: "the notices of the report say for each file why, and what to run",
           nextCommand: statusCommand,
         },
       ),

@@ -11,6 +11,7 @@ import { CacheRetention, type PromptCaching } from "./prompt-caching.js";
 import type { Reasoning } from "./reasoning.js";
 import { completionFetch } from "./answered-fetch.js";
 import { usageOnceFetch } from "./usage-once.js";
+import { wireHeadersOf } from "./wire-headers.js";
 import { wireFetch, type CacheControl, type WirePlan } from "./wire.js";
 
 /** No provider-specific request fields: only `{}` fits. */
@@ -21,6 +22,10 @@ export interface CachingRequest {
   readonly caching: PromptCaching;
   readonly model: string;
 }
+
+/** `key` as a bearer, refused without quoting it when a header cannot carry it. */
+const bearerOf = (key: string, who: string): string =>
+  wireHeadersOf({ authorization: `Bearer ${key}` }, who).get("authorization") ?? "";
 
 export const EPHEMERAL: CacheControl = { type: "ephemeral" };
 
@@ -45,7 +50,8 @@ export abstract class OpenAiCompatibleProvider<
     const { settings, connection } = request;
     const clientOf = (Client: typeof ChatOpenAI): ChatOpenAI =>
       new Client({
-        apiKey: connection.apiKey ?? "none",
+        // the client lives as long as the application: the key and the headers of the moment go in by `liveHeadersFetch`
+        apiKey: "none",
         model: settings.model,
         temperature: temperatureOf(settings),
         maxTokens: settings.maxTokens,
@@ -60,12 +66,15 @@ export abstract class OpenAiCompatibleProvider<
           fetch: completionFetch(
             usageOnceFetch(
               this.responseFetch(
-                wireFetch(this.wirePlanOf(request), connection.fetch, connection.provider),
+                wireFetch(
+                  this.wirePlanOf(request),
+                  this.liveHeadersFetch(connection),
+                  connection.provider,
+                ),
               ),
             ),
             connection.provider,
           ),
-          defaultHeaders: this.headersOf(connection),
         },
       });
     const loaded = loadedChatOpenAI();
@@ -77,6 +86,21 @@ export abstract class OpenAiCompatibleProvider<
       ls_temperature: temperatureOf(settings),
       ls_max_tokens: settings.maxTokens,
     });
+  }
+
+  /** The connection's `fetch` with its key and headers read for each request (#1619): a rotated one is the next request's. */
+  private liveHeadersFetch(connection: ProviderConnection): typeof fetch {
+    return async (input, init) => {
+      const { apiKey } = connection;
+      const headers = new Headers(init?.headers);
+      const live = wireHeadersOf(this.headersOf(connection), connection.provider);
+      if (apiKey !== undefined) headers.set("authorization", bearerOf(apiKey, connection.provider));
+      // a driver's own headers win, its authorization too
+      live.forEach((value, name) => {
+        headers.set(name, value);
+      });
+      return await connection.fetch(input, { ...init, headers });
+    };
   }
 
   /** Everything this provider adds to a request of `request`'s model. */

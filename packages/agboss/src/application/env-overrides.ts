@@ -59,10 +59,11 @@ function assertNoSecretOverrides(layers: readonly EnvOverrides<EnvContract>[]): 
 export function withEnvOverrides(
   options: BuildOptions,
   profiled: AssembledApplication["envOverrides"],
+  secrets: ReadonlyMap<unknown, unknown> = new Map(),
 ): BuildOptions {
   assertNoSecretOverrides([...profiled, ...(options.envOverrides ?? [])]);
   const overrides = mergedByContract([...profiled, ...(options.envOverrides ?? [])]);
-  const processEnv = processEnvWith(options.processEnv ?? process.env, overrides);
+  const processEnv = processEnvWith(options.processEnv ?? process.env, overrides, secrets);
   if (processEnv === (options.processEnv ?? process.env) && options.processEnv === undefined)
     return options;
   const { container } = options;
@@ -105,3 +106,12 @@ export const envOverridesOf = (
   given: TestEnvOverrides | undefined,
 ): readonly EnvOverrides<EnvContract>[] =>
   given === undefined ? [] : ([] as EnvOverrides<EnvContract>[]).concat(given);
+
+/** The process variables the instance reads, with the profiles' `configureEnv` values and a test's over them: what a secret store's settings are read from. */
+export function overriddenProcessEnv(
+  options: BuildOptions,
+  profiled: AssembledApplication["envOverrides"],
+): NodeJS.ProcessEnv {
+  const overrides = mergedByContract([...profiled, ...(options.envOverrides ?? [])]);
+  return processEnvWith(options.processEnv ?? process.env, overrides);
+}

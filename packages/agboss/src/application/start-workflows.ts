@@ -1,3 +1,4 @@
+import { marksWaits } from "./queue-fairness.js";
 import type { BuildOptions, WorkflowDepsParts } from "../app/app-deps.js";
 import { buildApp, type BuiltApp } from "../app/create-app.js";
 import type { Class } from "../components/injection.js";
@@ -29,6 +30,7 @@ async function buildWorkflows(
     clock,
     processEnv: options.processEnv ?? process.env,
   });
+  const isWaitMarked = marksWaits(assembled.queueFairness);
   const byClass = new Map<Class, GraphDeps<string>>();
   const childDepsOf = (workflow: Class): GraphDeps<string> | undefined => byClass.get(workflow);
   const bundles = new Map(assembled.workflows.map((bundle) => [bundle.graph.type, bundle]));
@@ -36,7 +38,12 @@ async function buildWorkflows(
     const bundle = bundles.get(type);
     if (bundle === undefined) continue;
     const history = historyOf(assembled, parts.infrastructure);
-    const workflow = await buildApp(bundle, options, { ...parts, ...history, childDepsOf });
+    const workflow = await buildApp(bundle, options, {
+      ...parts,
+      ...history,
+      childDepsOf,
+      isWaitMarked,
+    });
     byClass.set(type, workflow.deps);
     built.push(workflow);
     const { pii, config, treeRules: rules } = workflow.deps;

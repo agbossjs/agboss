@@ -23,12 +23,15 @@ export const leaseScope = <T>(lease: FrameLease, work: () => Promise<T>): Promis
 
 /** Runs `work` outside any lease: its store calls are bounded, never a hand-over. */
 export const outsideLease = <T>(work: () => Promise<T>): Promise<T> =>
-  // Stryker disable next-line BooleanLiteral: equivalent: `callScopeOf` answers a null lease with `isRenewal: false` before it reads the flag
   storage.run({ lease: null, isRenewal: false }, work);
 
 /** Runs a renewal of `lease` that hands over when it is unanswered (`renewNow`'s). */
 export const leasedRenewal = <T>(lease: FrameLease, work: () => Promise<T>): Promise<T> =>
   storage.run({ lease, isRenewal: true }, work);
+
+/** Runs the read a renewal waits for beside its own request: bounded as the renewal is, never a hand-over by itself. */
+export const confirmingRead = <T>(work: () => Promise<T>): Promise<T> =>
+  storage.run({ lease: null, isRenewal: true }, work);
 
 /** The lease a store call started now runs under, and whether it is a leased renewal. */
 export interface CallScope {
@@ -39,7 +42,7 @@ export interface CallScope {
 /** The scope of a call started now: the scope's lease, else the frame's; none outside both. */
 export function callScopeOf(): CallScope {
   const scope = storage.getStore();
-  if (scope?.lease === null) return { lease: undefined, isRenewal: false };
+  if (scope?.lease === null) return { lease: undefined, isRenewal: scope.isRenewal };
   // an explicit scope is more specific than the frame the work happens to run inside
   const lease = scope?.lease ?? currentFrame()?.execution.lease;
   return { lease, isRenewal: scope?.isRenewal === true };

@@ -1,8 +1,8 @@
 import { timeoutError, timeoutOn, type Clock } from "../../infrastructure/clock.js";
 import type { Milliseconds } from "../../units/index.js";
 import { StreamTooLongError } from "../calls/event-stream-guard.js";
+import { untilAborted } from "../calls/per-attempt.js";
 import type { CircuitBreaker } from "../circuit-breaker.js";
-import { untilAborted } from "./transport-carrier.js";
 
 /** What a streamed call's waits and end run under. */
 export interface StreamLimits {

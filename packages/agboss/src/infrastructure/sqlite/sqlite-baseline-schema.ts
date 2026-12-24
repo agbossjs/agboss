@@ -18,6 +18,7 @@ import {
 import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/sqlite-actors.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { WAKE_REFUSALS_SCHEMA } from "./sqlite-wake-refusals.js";
+import { FILE_REWRITES_SCHEMA, isWithoutDebts, seedRewrites } from "./sqlite-rewrite.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
 import { SCHEDULES_ADDED, SCHEDULES_SCHEMA } from "./sqlite-schedule-schema.js";
 import {
@@ -33,6 +34,7 @@ import {
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
   ROOT_QUEUE_SCHEMA,
+  TENANT_QUEUE_STATE_SCHEMA,
 } from "./sqlite-tables.js";
 
 /**
@@ -61,6 +63,7 @@ const BASELINE_DDL: readonly string[] = [
   COST_LEDGER_SCHEMA,
   CHILD_QUEUE_SCHEMA,
   ROOT_QUEUE_SCHEMA,
+  TENANT_QUEUE_STATE_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
   // #1613: under the stamp of #1614 and stop-required with it: 0.1.3 would leave these rows behind an erasure (ADR-0044)
@@ -77,6 +80,8 @@ const BASELINE_DDL: readonly string[] = [
   // #1471: the actor index and the rewrites, and the triggers of the tables they index (the Turn store adds its own)
   ACTOR_TABLES_SCHEMA,
   BASELINE_ACTOR_TRIGGERS,
+  // #1471: under the stamp 114
+  FILE_REWRITES_SCHEMA,
 ];
 
 /** Each column a later release added to a baseline table. */
@@ -91,6 +96,15 @@ const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ["execution_ids", "fence_collected", "INTEGER"],
   // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
   ["root_execution_queue", "payload_codec", "TEXT"],
+  // #1616: the tenant's weight in a `TenantWeighted` claim; NULL = 1
+  ["child_execution_queue", "tenant_weight", "INTEGER"],
+  // #1616: a claimed row that waits for its remote children, under which lease token its worker said so, and what its claim was charged; NULL = at work, nothing
+  ["child_execution_queue", "is_waiting", "INTEGER"],
+  ["child_execution_queue", "waiting_token", "INTEGER"],
+  ["child_execution_queue", "fair_charge", "INTEGER"],
+  ["root_execution_queue", "is_waiting", "INTEGER"],
+  ["root_execution_queue", "waiting_token", "INTEGER"],
+  ["root_execution_queue", "fair_charge", "INTEGER"],
   ...SCHEDULES_ADDED,
 ];
 
@@ -125,7 +139,9 @@ function addedColumns(database: DatabaseSync): void {
 export function ensureBaselineSchema(database: DatabaseSync): void {
   database.exec("BEGIN IMMEDIATE");
   try {
+    const owesOne = isWithoutDebts(database);
     for (const ddl of BASELINE_DDL) database.exec(ddl);
+    seedRewrites(database, owesOne);
     addedColumns(database);
     database.exec("COMMIT");
   } catch (error) {
@@ -147,6 +163,7 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
+  "agboss_file_rewrites",
   "agboss_schedule_erased_tenants",
   "agboss_schedule_fires",
   "agboss_schedules",
@@ -175,10 +192,13 @@ export const BASELINE_TABLES: readonly string[] = [
   "pause_notices",
   "paused_executions",
   "pauses",
+  "queue_system_time",
+  "queue_waiting_shares",
   "rate_limit_pauses",
   "rate_limit_slots",
   "rate_limit_window_entries",
   "root_execution_queue",
+  "tenant_queue_state",
   "thread_status_transitions",
 ];
 

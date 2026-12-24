@@ -296,6 +296,7 @@ describe("#1471: every erasure write of the lease store waits for another proces
 describe("#1471: the checkpoint that scrubs the log", () => {
   const connectionAnswering = (answer: unknown) => ({
     path: "/some/file.sqlite",
+    rewrite: { problem: () => Promise.resolve(undefined) },
     serve: <T>(work: () => T) => Promise.resolve(work()),
     database: { prepare: () => ({ get: () => answer }) },
   });

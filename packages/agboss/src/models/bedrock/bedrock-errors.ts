@@ -1,5 +1,6 @@
 import { awsErrorTextOf } from "../../cloud/aws-error-text.js";
 import { bytesWithin } from "../../cloud/bounded-body.js";
+import { textWithoutEchoed } from "../echoed-secrets.js";
 import { parsedJson } from "../calls/event-stream.js";
 import { statusOfException } from "../../cloud/aws-exception-status.js";
 import { isRecord } from "./bedrock-types.js";
@@ -35,12 +36,20 @@ export class BedrockError extends Error {
   }
 }
 
-/** The error of a stream's exception frame: its type and its payload's `message`. */
-export function errorOfException(type: string | undefined, payload: unknown): BedrockError {
+/**
+ * The error of a stream's exception frame: its type and its payload's `message`, without the `secrets` its request carried: the
+ * frames are not scrubbed on their way, for each has a checksum.
+ */
+export function errorOfException(
+  type: string | undefined,
+  payload: unknown,
+  secrets: readonly string[] = [],
+): BedrockError {
   const name = type ?? "internalServerException";
   const message =
     isRecord(payload) && typeof payload.message === "string" ? payload.message : "the call failed";
-  return new BedrockError(statusOfException(name), name, message);
+  // before it is cut to its length: no part of a secret is left at the cut
+  return new BedrockError(statusOfException(name), name, textWithoutEchoed(message, secrets));
 }
 
 /** The error a non-2xx answer is: its type from the header, its message from the body. */

@@ -65,9 +65,11 @@ class RoundTripQueue extends InMemoryChildExecutionQueueRepository {
     return super.findByTenantIdAndExecutionId(tenantId, executionId);
   }
 
-  override async saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
+  override async requeueIfClaimed(
+    ...claim: Parameters<InMemoryChildExecutionQueueRepository["requeueIfClaimed"]>
+  ): Promise<boolean> {
     await turn();
-    return super.saveIfAbsent(child);
+    return super.requeueIfClaimed(...claim);
   }
 }
 
@@ -115,6 +117,7 @@ describe("#923 AC2: a refused child lease take backs off on the clock", () => {
         queue: new RoundTripQueue(clock, context, database),
         leases: executionLeasesOf(new CountingLeases(storeClock, context, database), clock),
         trees: new InMemoryExecutionTreeRepository(database),
+        records: { findByTenantIdAndRunId: () => Promise.resolve(undefined) },
         registry: childRegistryOf([]),
         serde: new MemorySaver().serde,
         clock,

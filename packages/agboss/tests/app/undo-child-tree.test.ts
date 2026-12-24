@@ -21,6 +21,7 @@ import {
   undoApplicationOf,
   type UndoPart,
 } from "./fixtures/undo-outbound.fixture.js";
+import { erasedOn } from "../helpers/erased.js";
 
 sqliteFilePerTest();
 beforeEach(resetOutbound);
@@ -122,7 +123,7 @@ for (const store of ["memory", "sqlite"] as const) {
         }) => {
           await undone(app, starts[part], part);
 
-          await app.eraseData(scope);
+          await erasedOn(app, scope);
 
           const calls = await everyCallOf(app);
           expect(paid(calls)).toEqual(["charge", "refund"]);
@@ -133,7 +134,8 @@ for (const store of ["memory", "sqlite"] as const) {
         app,
       }) => {
         outbound.beforeRefund = () =>
-          app.eraseData(
+          erasedOn(
+            app,
             { threadId: THREAD },
             { abandonUndo: true, undoDrainTimeout: 0 as Milliseconds },
           );

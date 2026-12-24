@@ -1,5 +1,6 @@
 import type { BuiltApp } from "../app/create-app.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { QueueFairnessWiring } from "../app/remote/queue-fairness-wiring.js";
 import { leaveRootOf } from "./left-work.js";
 import type { WorkerParts } from "./instance-workers.js";
 
@@ -22,6 +23,7 @@ export function rootWorkersOf(
   workflows: readonly BuiltApp[],
   parts: WorkerParts,
   interruption: AbortSignal,
+  fairness?: QueueFairnessWiring,
 ): RootWorkersHandle {
   if (parts.isolated?.child !== undefined || workflows.length === 0) return NONE;
   const { infrastructure, log } = parts;
@@ -42,6 +44,7 @@ export function rootWorkersOf(
         runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
         eligibility: eligible.rootEligibilityOf(parts.ownBuild),
         codec: infrastructure.payloadCodec,
+        fairness,
         onLeft: leaveRootOf(parts.refuser),
         heldRoots: parts.auditLog?.heldLeases?.roots,
       }),

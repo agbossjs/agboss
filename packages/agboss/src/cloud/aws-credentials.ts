@@ -3,14 +3,15 @@ import { systemClock, type Clock } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { Milliseconds } from "../units/index.js";
 import {
-  checkedKeys,
   ecsCredentials,
   environmentKeysOf,
+  givenKeysOf,
   instanceCredentials,
   podIdentityCredentials,
   type MetadataIo,
 } from "./aws-metadata.js";
 import { signAwsRequest, type AwsTemporaryCredentials } from "./aws-sigv4.js";
+import { stsEndpointOf } from "./aws-region.js";
 import { credentialsOfStsXml, refusalOfStsXml } from "./aws-sts-xml.js";
 import {
   credentialFetchOf,
@@ -58,6 +59,7 @@ export type ResolvedAwsAuth =
 
 /** What a credential source works with. */
 export interface AwsCredentialSourceOptions {
+  /** Read at every use: a getter gives keys that rotate. */
   readonly auth: ResolvedAwsAuth;
   readonly region: string;
   /** The process's variables (`ProviderSettingSource.env`): the chain reads them, nothing else does. */
@@ -87,16 +89,14 @@ interface AssumedRole {
   readonly roleSessionName?: string | undefined;
 }
 
+export { stsEndpointOf } from "./aws-region.js";
+
 const STS_VERSION = "2011-06-15";
 const DEFAULT_SESSION = "agboss";
 const FOREVER = Number.POSITIVE_INFINITY;
 
 const refused = (what: string): ConfigError.ModelProvider =>
   new ConfigError.ModelProvider({ message: `AWS credentials: ${what}` });
-
-/** The STS endpoint of a region (China's partition has its own suffix). */
-export const stsEndpointOf = (region: string): string =>
-  `https://sts.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}/`;
 
 /** What to set when there are no credentials at all (review 0.1.4 M-5). */
 const ADVICE =
@@ -121,11 +121,7 @@ export class AwsCredentialSource {
     this.#clock = options.clock ?? systemClock;
     this.#base = new RefreshingCache(() => this.#fromChain(), this.#clock);
     const { auth } = options;
-    if (auth.kind === "credentials")
-      checkedKeys(auth.keys, {
-        accessKeyId: "AwsAuth.credentials accessKeyId",
-        sessionToken: "AwsAuth.credentials sessionToken",
-      });
+    if (auth.kind === "credentials") givenKeysOf(auth.keys);
     this.#metadataFetch = credentialFetchOf(
       options.fetch,
       this.#clock,
@@ -151,9 +147,14 @@ export class AwsCredentialSource {
   }
 
   /** Keys with more than five minutes left, renewed once for every caller that waits. */
-  credentials(): Promise<AwsTemporaryCredentials> {
+  async credentials(): Promise<AwsTemporaryCredentials> {
     const { auth } = this.#options;
-    return auth.kind === "credentials" ? Promise.resolve(auth.keys) : this.#top.get();
+    return auth.kind === "credentials" ? givenKeysOf(auth.keys) : await this.#top.get();
+  }
+
+  /** How long until the keys held are worth renewing (`RefreshingCache.nextRenewalInMs`). */
+  nextRenewalInMs(): number | undefined {
+    return this.#top.nextRenewalInMs();
   }
 
   /** The service refused `accessKeyId`'s keys (`ExpiredToken`): they are not used again; the next caller renews. */

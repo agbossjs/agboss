@@ -110,7 +110,7 @@ export const SINCE_TEXT = `
   ask.channel-ignored hold-policy.action-on-unrecognised hold-policy.invalid-assignees
   limits.max-answer-takes-invalid
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
-  limits.max-concurrent-per-tenant-invalid
+  limits.max-concurrent-per-tenant-invalid application.fair-queue-required
   retention.unbounded-storage
   pii.timeout-invalid
   schedule.calendar-search-window-invalid schedule.cron-invalid schedule.cron-unreachable schedule.duplicate-name
@@ -118,6 +118,8 @@ export const SINCE_TEXT = `
   schedule.misfire-grace-invalid schedule.misfire-grace-too-short-for-scale-to-zero schedule.not-a-schedule
   schedule.option-invalid schedule.start-unlisted schedule.timezone-invalid schedule.timezone-required
   vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target
+  environment.secret-fetch-failed storage.rotating-encryption-secret
+  storage.object-driver-needs-database
   model.unpinned-alias
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer

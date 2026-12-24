@@ -84,6 +84,8 @@ export type {
   ChildExecutionEnd,
   ChildExecutionQueueCounts,
   ChildExecutionQueueWatch,
+  OpenChild,
+  OpenChildPage,
   ChildExecutionRecord,
   ChildLaunchRecord,
   CompensationEntry,
@@ -157,6 +159,7 @@ export type {
   PendingQuestion,
   NewStatusTransition,
   PreviousLeaseHolder,
+  QueueClaimFairness,
   QueuedChildExecution,
   QuorumGroupRecord,
   RateLimitLease,
@@ -178,34 +181,16 @@ export type {
   WrittenLedgerMark,
 } from "../index.js";
 
-// the A2A task and direct-message stores an application serves (#807, #860, #1320): the contracts a
-// store extends, its records, and the built-in in-memory and SQLite stores for `@Application({ providers })`
-export {
-  A2ATaskRepository,
-  A2ATaskSaveStatus,
-  A2ATaskState,
-  InvalidA2APageTokenError,
-  isTerminalA2ATaskState,
-  type A2AEndpointOwned,
-  type A2AMessageKey,
-  type A2AMessageRecord,
-  type A2ATaskKey,
-  type A2ATaskPage,
-  type A2ATaskPause,
-  type A2ATaskQuery,
-  type A2ATaskRecord,
-  type A2ATaskSave,
-  type A2ATaskStatus,
-  type A2ATerminalTaskState,
-  type InvalidA2APageTokenErrorOptions,
-  type NewA2ATask,
-} from "../infrastructure/a2a-task.repository.js";
-export * from "../infrastructure/a2a-direct-message.repository.js";
+export * from "./a2a-contract-types.js";
 export * from "../infrastructure/root-execution-queue.repository.js";
 export * from "../infrastructure/schedule.repository.js";
+// the rules of a schedule's row (#1615), the same functions for every store that keeps them
+export * from "../infrastructure/schedule-store-steps.js";
 export { ScheduleOverlapPolicy } from "../schedules/schedule-policies.js";
 // store contracts whose values the root names as types only (#1324)
 export { CompensationEntryStatus } from "../flow/compensation.js";
+// the order a claim of a durable queue is asked for (#1616, `QueueClaimFairness.strategy`)
+export { QueueBalancingStrategy } from "../models/policies/rate-limit-policy.js";
 export { InMemoryA2ATaskRepository } from "../infrastructure/in-memory-a2a-task.repository.js";
 export { InMemoryA2ADirectMessageRepository } from "../infrastructure/in-memory-a2a-direct-message.repository.js";
 export { SqliteA2ATaskRepository } from "../infrastructure/sqlite/sqlite-a2a-task.repository.js";

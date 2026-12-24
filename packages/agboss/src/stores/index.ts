@@ -193,14 +193,6 @@ export type {
 // storage drivers (#1321): what `PostgresDriver`, `MongoDriver` and `RedisDriver` are made with, and the
 // settings a connection reads once its application started
 export * from "./storage-driver-exports.js";
-export {
-  CLUSTER_SETTINGS,
-  DATABASE_SETTINGS,
-  DEFAULT_WATCH_LIVENESS,
-  OBJECT_SETTINGS,
-  type DriverTimeouts,
-  type ResolvedSettings,
-} from "../storage/settings.js";
 
 // the rules every store keeps the same, from the core (#1324): the status change a write makes, the
 // page of a status listing, the pause that takes another's place
@@ -275,3 +267,6 @@ export { StoreHoldPoint } from "../testing/holds/store-points.js";
 
 // the checkpoint saver contract (#1553): the classes the runtime compiles with
 export * from "./checkpoint-saver.js";
+
+// the cloud logins of a database (#1619)
+export * from "./database-auth.js";

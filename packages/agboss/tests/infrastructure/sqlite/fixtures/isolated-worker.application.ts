@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,6 +22,7 @@ import {
   ExternalTask,
   Ttl,
 } from "../../../../src/index.js";
+import { QueueBalancingStrategy } from "../../../../src/models/index.js";
 import { env } from "../../../../src/environments/index.js";
 import { hours, usd, days, seconds } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
@@ -68,7 +70,14 @@ export class IsolatedProbeAction {
     };
     log({ phase: "start", name, ...where });
     this.spend.record({ service: "probe-api", cost: usd(0.25) });
-    if (name === "hold") {
+    if (name === "helper") {
+      // what an MCP server is to its application: a process that nothing but a signal ends
+      const helper = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], {
+        stdio: "ignore",
+      });
+      log({ phase: "helper", name, helper: helper.pid });
+    }
+    if (name === "hold" || (name === "helper" && !existsSync(join(dir(), "release")))) {
       for (;;) {
         if (this.context.signal.aborted) {
           log({ phase: "aborted", name, ...where });
@@ -235,6 +244,8 @@ export class IsolatedProcessStorage {}
   version: "1.0.0",
   workflows: [IsolatedRunRootWorkflow, IsolatedAskRootWorkflow],
   isolatedWorker: { entry: import.meta.url },
+  // #1616: one isolated child of a tenant at work at a time
+  queueFairness: { balancing: QueueBalancingStrategy.TenantRoundRobin, maxConcurrentPerTenant: 1 },
   budgets: TEST_BUDGETS,
   storage: IsolatedProcessStorage,
   providers: [IsolatedChannel],

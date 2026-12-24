@@ -35,8 +35,8 @@ export interface WakeRefuser {
   ): Promise<void>;
   /** This instance lacks what the work needs (a key, a codec): refused for its own build, and tried again as a failure is. */
   blockedHere(row: RefusedRow): Promise<void>;
-  /** The work of `row` was tried and failed, or waits for what no build can give. */
-  failed(row: RefusedRow, reason: WakeRefusalReason): Promise<void>;
+  /** The work of `row` was tried and failed, or waits for what no build can give; `wait`: its worker's own pauses, the kind's when none. */
+  failed(row: RefusedRow, reason: WakeRefusalReason, wait?: RefusalWait): Promise<void>;
   /** Runs `work` on a root and keeps its refusal; the error goes on to the caller. */
   attempted<T>(tree: ExecutionTree, attempt: RootAttempt, work: () => Promise<T>): Promise<T>;
 }
@@ -109,20 +109,25 @@ class Refuser implements WakeRefuser {
 
   async blockedHere(row: RefusedRow): Promise<void> {
     const build = this.own?.ref;
-    if (build !== undefined) await this.#tried(row, WakeRefusalReason.Blocked, build);
+    if (build !== undefined) await this.#tried(row, WakeRefusalReason.Blocked, { build });
   }
 
-  failed(row: RefusedRow, reason: WakeRefusalReason): Promise<void> {
-    return this.#tried(row, reason);
+  failed(row: RefusedRow, reason: WakeRefusalReason, wait?: RefusalWait): Promise<void> {
+    return this.#tried(row, reason, { wait });
   }
 
-  async #tried(row: RefusedRow, reason: WakeRefusalReason, build?: BuildRef): Promise<void> {
+  async #tried(
+    row: RefusedRow,
+    reason: WakeRefusalReason,
+    of: { readonly build?: BuildRef; readonly wait?: RefusalWait | undefined },
+  ): Promise<void> {
     const version = await this.seen(row);
     // the attempt's own claim raised the epoch by one: the refusal of the epoch before goes on
     const versionBefore =
       CLAIMED.has(row.kind) && version !== undefined ? String(Number(version) - 1) : undefined;
-    const wait = row.kind === WakeRefusalKind.Erasure ? REFUSED_ERASURE : REFUSED_BY_FAILURE;
-    await this.#refuse(row, { version, versionBefore, reason, wait, build });
+    const wait =
+      of.wait ?? (row.kind === WakeRefusalKind.Erasure ? REFUSED_ERASURE : REFUSED_BY_FAILURE);
+    await this.#refuse(row, { version, versionBefore, reason, wait, build: of.build });
   }
 
   async attempted<T>(

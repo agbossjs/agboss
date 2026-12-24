@@ -20,6 +20,7 @@ import {
   resetOutbound,
   undoApplicationOf,
 } from "./fixtures/undo-outbound.fixture.js";
+import { erasedOn } from "../helpers/erased.js";
 
 const identities = vi.hoisted(() => ({ isOlder: false, written: 0 }));
 
@@ -107,13 +108,14 @@ describe("an undo begun by an older build", () => {
         await clock.advance(seconds(1));
         return outbound.sent.includes("refund") && outbound.hangsOnce === undefined;
       }, "the refund to be sent");
+      // from here on only the second instance runs it: its sweep may take the tree over while the first one closes
+      outbound.refundRan = undefined;
       // shorter than the call's own timeout, which would end the undo as failed
       const closed = first.close({ timeout: seconds(2) });
       await clock.advance(seconds(2));
       await closed;
       await run.catch(() => undefined);
       expect(refundRoots()).toEqual(["execution-2"]);
-      outbound.refundRan = undefined;
 
       await until(async () => {
         await clock.advance(seconds(10));
@@ -172,7 +174,8 @@ describe("a result kept inside an undo (runOnce)", () => {
       const before: string[] = [];
       outbound.beforeRefund = () => {
         before.push(...tablesWith(PAYER));
-        return app.eraseData(
+        return erasedOn(
+          app,
           { threadId: THREAD },
           { abandonUndo: true, undoDrainTimeout: 0 as Milliseconds },
         );

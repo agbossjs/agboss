@@ -231,6 +231,18 @@ async function takeSlots(site: TreeSlotSite, slots: TreeSlotRegistry): Promise<S
 }
 
 /**
+ * The slot of the step's process (#332), asked for once the lease is entered: only a step at work asks for it, and keeps it. What was
+ * found while the step waited holds for it (#1616): a cancel, an erased tree or a lost lease ends the wait, and an `AfterStep` stop or
+ * pause, which refuses the steps that enter, refuses this one too.
+ */
+async function slotOfProcess({ execution, slots, watch }: TreeSlotSite): Promise<void> {
+  if ((await slots?.instance?.granted?.(execution.signal, watch)) === false)
+    throw cancelledWaiting("a step slot of the instance");
+  const stopped = execution.lease?.stoppedAfterStep;
+  if (stopped !== undefined) throw stopped;
+}
+
+/**
  * Runs one step's `work` in a slot of its tree and of its instance: waits in the queue while either
  * is at its cap, releases both when the work ends, fails or pauses. A wait the execution's signal
  * ends (a cancel, its launch's `FailFast` abort) throws `ExecutionCancelledError`, the work never run.
@@ -245,6 +257,7 @@ export async function inTreeSlot<TResult>(
   const body = async (): Promise<TResult> => {
     const leave = await site.execution.lease?.enterStep();
     try {
+      await slotOfProcess(site);
       return await inStepEntry(site.slots?.steps, site, work);
     } finally {
       leave?.();

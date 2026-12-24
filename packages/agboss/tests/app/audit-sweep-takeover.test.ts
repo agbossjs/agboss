@@ -39,6 +39,7 @@ function setup() {
     pauses: {
       setAsideStaleNoticesBefore: () => Promise.resolve([]),
       deleteByResolvedAtBefore: () => Promise.resolve(0),
+      findAllByTenantIdAndRootExecutionId: () => Promise.resolve([]),
     } as never,
     pauseRecordRetention: hours(1),
     auditLog,

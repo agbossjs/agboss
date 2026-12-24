@@ -1,8 +1,8 @@
-import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
+import type { StoreDescriptor } from "./execution-lease.repository.js";
 import { stepOf } from "./in-memory-step.js";
-import { erasing, erasedChildQueue, childQueueProbe } from "./in-memory-erase.js";
+import { childQueueProbe, erasing } from "./in-memory-erase.js";
+import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
-import { ChildPlacement } from "../flow/child-placement.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
@@ -11,15 +11,26 @@ import {
   type QueuedChildExecution,
 } from "./child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
+import { queueCountsOf } from "./child-queue-order.js";
+import type { ChildClaimEligibility } from "./child-claim.js";
+import type {
+  ChildExecutionEnd,
+  ChildExecutionQueueCounts,
+  OpenChildPage,
+} from "./child-queue-results.js";
+import { byBytes } from "./text-order.js";
+import { activeTenantsIn } from "./in-memory-tenant-queue.js";
 import {
-  canRequeue,
-  claimedRow,
-  generalClaimable,
-  isolatedClaimable,
-  queueCountsOf,
-} from "./child-queue-order.js";
-import { mayClaim, type ChildClaimEligibility } from "./child-claim.js";
-import type { ChildExecutionEnd, ChildExecutionQueueCounts } from "./child-queue-results.js";
+  claimedChildIn,
+  claimedIsolatedIn,
+  endedChildIn,
+  hasChildUnderCap,
+  listedIsolatedIn,
+  requeuedChildIn,
+  savedChildIn,
+} from "./in-memory-child-queue-ops.js";
+import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
+import type { QueueClaimFairness } from "./tenant-fairness.js";
 import { childDemandIn } from "./in-memory-demand.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import type { ChildDemandCounts, DemandQuery } from "./wake-demand.js";
@@ -32,6 +43,8 @@ import type { ChildDemandCounts, DemandQuery } from "./wake-demand.js";
 export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
+  static readonly claimsFairly = true;
+  static readonly store: StoreDescriptor = { backend: "in-memory" };
 
   constructor(
     private readonly clock: Clock,
@@ -52,23 +65,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   }
 
   saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
-    return stepOf(() => this.#saved(child));
-  }
-
-  #saved(child: QueuedChildExecution): boolean {
-    refusedIfGoneInMemory(this.database, child, "saveQueuedChild");
-    const key = treeKeyOf(child.tenantId, child.executionId);
-    const stored = this.database.childQueue.get(key);
-    if (stored !== undefined && !canRequeue(stored, child)) return false;
-    this.database.childQueue.set(key, {
-      ...child,
-      status: ExecutionRecordStatus.Queued,
-      instanceId: undefined,
-      claimedAt: undefined,
-      endedAt: undefined,
-      failure: undefined,
-    });
-    return true;
+    return stepOf(() => savedChildIn(this.database, child));
   }
 
   findByTenantIdAndExecutionId(
@@ -80,43 +77,31 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   claimFirstByStatusQueuedOrderByDepthDesc(
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
-    const [first] = generalClaimable(
-      this.database.childQueue.values(),
-      this.applicationContext.instanceId,
-      eligibility,
-    );
-    if (first === undefined) return Promise.resolve(undefined);
-    const claimed = claimedRow(first, this.applicationContext.instanceId, this.clock.now());
-    this.database.childQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);
-    return Promise.resolve(claimed);
+    const { instanceId } = this.applicationContext;
+    const claim = { instanceId, eligibility, fairness, now: this.clock.now() };
+    return stepOf(() => claimedChildIn(this.database, claim));
   }
 
   findQueuedIsolatedWorkerChildren(
     limit: number,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<readonly QueuedChildExecution[]> {
-    return Promise.resolve(
-      isolatedClaimable(this.database.childQueue.values(), eligibility).slice(0, limit),
-    );
+    const read = { eligibility, fairness, now: this.clock.now() };
+    return stepOf(() => listedIsolatedIn(this.database, limit, read));
   }
 
   claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
     eligibility?: ChildClaimEligibility,
+    fairness?: QueueClaimFairness,
   ): Promise<QueuedChildExecution | undefined> {
-    const key = treeKeyOf(tenantId, executionId);
-    const stored = this.database.childQueue.get(key);
-    if (
-      stored?.status !== ExecutionRecordStatus.Queued ||
-      stored.placement !== ChildPlacement.IsolatedWorker ||
-      !mayClaim(stored, eligibility)
-    )
-      return Promise.resolve(undefined);
-    const claimed = claimedRow(stored, this.applicationContext.instanceId, this.clock.now());
-    this.database.childQueue.set(key, claimed);
-    return Promise.resolve(claimed);
+    const { instanceId } = this.applicationContext;
+    const claim = { instanceId, eligibility, fairness, now: this.clock.now() };
+    return stepOf(() => claimedIsolatedIn(this.database, treeKeyOf(tenantId, executionId), claim));
   }
 
   completeByTenantIdAndExecutionId(
@@ -124,19 +109,9 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     executionId: string,
     end: ChildExecutionEnd,
   ): Promise<boolean> {
-    const key = treeKeyOf(tenantId, executionId);
-    const stored = this.database.childQueue.get(key);
-    const isOwn =
-      stored?.status === ExecutionRecordStatus.Running &&
-      stored.instanceId === this.applicationContext.instanceId;
-    if (stored === undefined || !isOwn) return Promise.resolve(false);
-    this.database.childQueue.set(key, {
-      ...stored,
-      status: end.status,
-      endedAt: this.clock.now(),
-      failure: end.failure,
-    });
-    return Promise.resolve(true);
+    const { instanceId } = this.applicationContext;
+    const ended = { ...end, instanceId, at: this.clock.now() };
+    return stepOf(() => endedChildIn(this.database, treeKeyOf(tenantId, executionId), ended));
   }
 
   withdrawByTenantIdAndExecutionIdIfQueued(
@@ -150,6 +125,34 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     return Promise.resolve(true);
   }
 
+  requeueIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+    queuedAt: Date,
+  ): Promise<boolean> {
+    const key = treeKeyOf(tenantId, executionId);
+    return stepOf(() => requeuedChildIn(this.database, key, { claimedAt, queuedAt }));
+  }
+
+  findOpen(limit: number, after = ""): Promise<OpenChildPage> {
+    const { Queued, Running } = ExecutionRecordStatus;
+    const open = [...this.database.childQueue]
+      .filter(([, { status }]) => status === Queued || status === Running)
+      .filter(([key]) => byBytes(key, after) > 0)
+      .sort(([first], [second]) => byBytes(first, second));
+    const page = open.slice(0, limit);
+    const last = page.at(-1)?.[0];
+    return Promise.resolve({
+      items: page.map(([, { tenantId, executionId, rootExecutionId }]) => ({
+        tenantId,
+        executionId,
+        rootExecutionId,
+      })),
+      ...(open.length > limit && last !== undefined ? { nextCursor: last } : {}),
+    });
+  }
+
   deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void> {
     for (const [key, child] of this.database.childQueue)
       if (child.tenantId === tenantId && child.rootExecutionId === rootExecutionId)
@@ -159,6 +162,24 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
 
   countByStatus(): Promise<ChildExecutionQueueCounts> {
     return Promise.resolve(queueCountsOf(this.database.childQueue.values()));
+  }
+
+  override countActiveTenants(): Promise<number> {
+    return Promise.resolve(activeTenantsIn(this.database));
+  }
+
+  override markWaitingForChildren(
+    tenantId: string,
+    executionId: string,
+    isWaiting: boolean,
+    leaseToken: number,
+  ): Promise<boolean> {
+    const mark = { key: treeKeyOf(tenantId, executionId), isWaiting, leaseToken };
+    return stepOf(() => isMarkedWaitingIn(this.database, this.database.childQueue, mark));
+  }
+
+  override hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean> {
+    return stepOf(() => hasChildUnderCap(this.database, { fairness, now: this.clock.now() }));
   }
 
   override countDemand(query: DemandQuery = {}): Promise<ChildDemandCounts> {

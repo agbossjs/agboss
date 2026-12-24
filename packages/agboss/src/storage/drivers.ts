@@ -1,14 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { env } from "../environments/env-readers.js";
-import type { EnvRef, SecretRef } from "../environments/env-ref.js";
-import { secret } from "../environments/secret.js";
+import type { Bytes } from "../units/index.js";
+import type { EnvRef } from "../environments/env-ref.js";
 import { migratedSqlite } from "./sqlite-migrate.js";
 import { inspectedSqliteSchema } from "./sqlite-schema-report.js";
 import { InMemoryFileRepository } from "../infrastructure/in-memory-file.repository.js";
 import { LocalDiskFileRepository } from "../infrastructure/local-disk-file.repository.js";
-import { S3FileRepository } from "../infrastructure/s3/s3-file.repository.js";
 import { SqliteA2ADirectMessageRepository } from "../infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 import { SqliteA2ATaskRepository } from "../infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import { SqliteCheckpointSaver } from "../infrastructure/sqlite/sqlite-checkpoint-saver.js";
@@ -46,6 +44,15 @@ import {
 export interface SqliteDriverOptions {
   /** The database file; its folder is created. */
   readonly path: string | EnvRef<string>;
+  /**
+   * The largest file that an erasure rewrites (`VACUUM`), 256 MB by default. SQLite can leave a copy of an erased row in the unused
+   * part of a page; only a rewrite removes it. It takes about 0.6 s per 100 MB on a fast SSD and up to ten times that on a slow disk;
+   * meanwhile this process does nothing else, and another process's write waits, for 20 s at most: then it fails with
+   * `StoreError.LockTimeout`. So allow no more than your disk rewrites well within 20 s. It needs
+   * free space of up to twice the file. An erasure on a larger file ends as `completed-with-residue` and names the file. `0`: never
+   * rewrite, so every erasure on the file ends that way.
+   */
+  readonly maxErasureRewrite?: Bytes | undefined;
 }
 
 /** Every SQLite store, over the one connection of the database storage. */
@@ -73,8 +80,9 @@ export const SQLITE_STORES = [
 const sqlite = (
   path: string | EnvRef<string> | (() => string),
   describes: string,
+  options: Pick<SqliteDriverOptions, "maxErasureRewrite"> = {},
 ): DatabaseDriver => {
-  const settings: Record<string, unknown> = { kind: "sqlite" };
+  const settings: Record<string, unknown> = { kind: "sqlite", ...options };
   if (typeof path === "function") {
     // the file is the process's own, not a place the operator chose: an isolated worker is handed it
     settings.isTemporary = true;
@@ -131,8 +139,12 @@ function temporaryFile(): string {
  * two instances open two connections to one file.
  */
 export function SqliteDriver(options: SqliteDriverOptions): DatabaseDriver {
-  const { path } = options;
-  return sqlite(path, typeof path === "string" ? `sqlite ${path}` : `sqlite (${path.variable})`);
+  const { path, maxErasureRewrite } = options;
+  return sqlite(
+    path,
+    typeof path === "string" ? `sqlite ${path}` : `sqlite (${path.variable})`,
+    maxErasureRewrite === undefined ? {} : { maxErasureRewrite },
+  );
 }
 
 /**
@@ -144,43 +156,6 @@ SqliteDriver.inMemory = (): DatabaseDriver => {
   let file: string | undefined;
   return sqlite(() => (file ??= temporaryFile()), "sqlite (a temporary file)");
 };
-
-/** `S3Driver({ bucket })` options. */
-export interface S3DriverOptions {
-  readonly bucket: string | EnvRef<string>;
-  /** Default: `AWS_REGION` of the process. */
-  readonly region?: string | EnvRef<string>;
-  /** An S3-compatible endpoint (`https://minio.internal:9000`); none: AWS. */
-  readonly endpoint?: string | EnvRef<string>;
-  /** Default: `AWS_ACCESS_KEY_ID` of the process. */
-  readonly accessKeyId?: SecretRef;
-  /** Default: `AWS_SECRET_ACCESS_KEY` of the process. */
-  readonly secretAccessKey?: SecretRef;
-  /** The key prefix every object is under; default `agboss-a2a-files/`. */
-  readonly prefix?: string | EnvRef<string>;
-}
-
-const defined = (options: object): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
-
-/** The files in an S3 bucket (or an S3-compatible store), signed with Signature Version 4. */
-export function S3Driver(options: S3DriverOptions): ObjectDriver {
-  const { bucket } = options;
-  return defineStorageDriver({
-    role: StorageRole.Objects,
-    backend: "s3",
-    describes: `s3 ${typeof bucket === "string" ? bucket : `(${bucket.variable})`}`,
-    // what the options leave out is read from the process's own AWS variables, at start
-    settings: {
-      kind: "s3",
-      region: env("AWS_REGION"),
-      accessKeyId: secret("AWS_ACCESS_KEY_ID"),
-      secretAccessKey: secret("AWS_SECRET_ACCESS_KEY"),
-      ...defined(options),
-    },
-    providers: [S3FileRepository],
-  });
-}
 
 /** `LocalDiskDriver({ directory })` options. */
 export interface LocalDiskDriverOptions {

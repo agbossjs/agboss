@@ -15,6 +15,8 @@ const state: {
   failure: Error | undefined;
   migrateOptions: unknown[];
   profiles: unknown[];
+  envs: unknown[];
+  reads: unknown[];
   /** What the application's listing gives; an error: it cannot be opened. */
   pauses: readonly unknown[] | Error;
   closed: number;
@@ -24,15 +26,31 @@ const state: {
   failure: undefined,
   migrateOptions: [],
   profiles: [],
+  envs: [],
+  reads: [],
   pauses: [],
   closed: 0,
 };
 
 vi.mock("@agboss/core/internal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agboss/core/internal")>()),
-  inspectedDatabaseOf: () =>
-    state.failure === undefined ? Promise.resolve(state.report) : Promise.reject(state.failure),
-  migratedDatabaseOf: (_storage: unknown, _env: unknown, options: unknown) => {
+  // the environment of the application, made of the process's (#1619)
+  withApplicationEnv: (
+    _assembled: unknown,
+    options: { readonly processEnv: NodeJS.ProcessEnv; readonly reads?: string },
+    work: (env: NodeJS.ProcessEnv) => Promise<unknown>,
+  ) => {
+    state.reads.push(options.reads);
+    return work({ ...options.processEnv, FROM: "application" });
+  },
+  inspectedDatabaseOf: (_storage: unknown, env: unknown) => {
+    state.envs.push(env);
+    return state.failure === undefined
+      ? Promise.resolve(state.report)
+      : Promise.reject(state.failure);
+  },
+  migratedDatabaseOf: (_storage: unknown, env: unknown, options: unknown) => {
+    state.envs.push(env);
     state.migrateOptions.push(options);
     return state.failure === undefined ? Promise.resolve(state.run) : Promise.reject(state.failure);
   },
@@ -93,10 +111,26 @@ beforeEach(() => {
   state.failure = undefined;
   state.migrateOptions = [];
   state.profiles = [];
+  state.envs = [];
+  state.reads = [];
   state.pauses = [];
   state.closed = 0;
   said.length = 0;
   warned.length = 0;
+});
+
+describe("#1619: the environment of agboss db", () => {
+  it("every verb opens the database by the application's environment, never the shell's alone", async () => {
+    state.report = report();
+    state.run = { backend: "fixture-sql", applied: [], dryRun: false };
+    await handle(contextOf(["status"]));
+    await handle(contextOf(["check"]));
+    await handle(contextOf(["migrate"]));
+    await migrateDatabase(contextOf(["db"]));
+    expect(state.envs).toEqual(Array.from({ length: 4 }, () => ({ FROM: "application" })));
+    // and asks for the database's secrets, no other: a migration's role may read nothing else
+    expect(state.reads).toEqual(Array.from({ length: 4 }, () => "database"));
+  });
 });
 
 describe("agboss db status", () => {

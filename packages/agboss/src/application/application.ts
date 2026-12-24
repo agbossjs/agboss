@@ -2,6 +2,7 @@ import { ComponentKind } from "../flow/runtime/records.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { recordOptionKeys } from "../components/option-keys.js";
 import { APPLICATION_KEYS } from "../components/decorator-options.js";
+import type { SecretsOption } from "../environments/overrides.js";
 import type { PromptVariables } from "../components/prompt-variables.js";
 import { callerFile } from "../components/call-site.js";
 import type { Class, Provider, ServiceEntry } from "../components/injection.js";
@@ -30,6 +31,12 @@ import { withStorageProviders, type ApplicationStorage } from "../storage/storag
 export interface IsolatedWorkerOptions {
   /** A file URL (`import.meta.url`) or an absolute path of the entry module. */
   readonly entry: string;
+  /**
+   * How long a process may take from its start to the claim of its child, loading your modules and connecting to the stores included.
+   * One that takes longer is ended and started again (`isolated-worker.ended-hung` in the log). Default `minutes(1)`, at most 24 hours
+   * (`[limits.timeout-invalid]`): raise it when your application starts slowly.
+   */
+  readonly startTimeout?: Milliseconds;
 }
 
 /** `@Application({ executionLimits })`: the limits of what the instance runs. */
@@ -55,6 +62,11 @@ export interface ApplicationExecutionLimits {
    * queue (a step closing a branch first, then the deepest) — never an error; a full instance is
    * `Degraded` in `app.checkReadiness()` and its recovery sweep leaves orphaned executions to other
    * instances. Unset → no cap.
+   *
+   * Not a limit of memory where children run as `IsolatedWorker`: a process that only waits for its own children holds no slot but
+   * stays alive, so an instance has up to this many processes at each depth of a tree. Never more than this many are at work: one whose
+   * wait is over starts its next step once it has a slot again. An instance claims at most as many `AnyWorker` children of one
+   * depth, waiting ones included, and leaves the next to other instances.
    */
   readonly maxConcurrentSteps?: number;
   /**
@@ -72,6 +84,20 @@ export interface ApplicationExecutionLimits {
    * bound. Default `seconds(15)`; at most 24 hours (`[limits.timeout-invalid]`, #1141).
    */
   readonly compensationTimeout?: Milliseconds;
+  /**
+   * How long one look of the recovery sweep waits for the erasures it finishes (#1400: `app.eraseData` requests whose
+   * instance died or that failed) before it goes on to the runs of instances that died; an erasure that takes longer
+   * goes on beside the looks. Default `seconds(10)`; at most 24 hours (`[limits.timeout-invalid]`).
+   */
+  readonly erasureLookTimeout?: Milliseconds;
+  /**
+   * The longest an instance leaves alone an erasure that met a record it cannot read (`StoreError.UnreadableRecord`,
+   * #1400) before it tries again by itself: 5 minutes after the first failure, twice as long after each next one, up to
+   * this. A request asked again by hand (`app.eraseData`) runs at once. The same pauses hold for the files the `ttl` and orphan sweeps of `S3FileRepository`
+   * cannot remove for such a record. Default `hours(6)`; at most 24 hours
+   * (`[limits.timeout-invalid]`).
+   */
+  readonly maxErasureRetryPause?: Milliseconds;
 }
 
 /**
@@ -131,6 +157,12 @@ export interface ApplicationOptions {
    * `retention.auditLog` and `retention.costLedgerEntries` were.
    */
   readonly storage?: ApplicationStorage;
+  /**
+   * The secrets of the application's `defineEnv`s that a cloud store holds (#1619):
+   * `[configureSecrets(appEnv, AwsSecretsManagerProvider({ region }), { apiKey: "prod/api-key" })]`. They are fetched
+   * when the application starts, fail-closed, and kept fresh while it runs; a profile's `secrets` win per key.
+   */
+  readonly secrets?: SecretsOption;
   /** Every `@Budget` of the application (`config/budget.config.ts`). */
   readonly budgets?: readonly Class[];
   /**

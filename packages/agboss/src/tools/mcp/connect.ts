@@ -5,8 +5,8 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { z } from "zod";
 import { McpTransport, type McpServerConfig } from "../../config/mcp-server-config.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
-import { mergedHeaders, resolvedServerOf, type Env, type ResolvedMcpServer } from "./resolve.js";
-import { judgedAnswer, withAnswerWatch } from "../../mesh/remote-answer-watch.js";
+import { resolvedServerOf, type Env, type ResolvedMcpServer } from "./resolve.js";
+import { withAnswerWatch } from "../../mesh/remote-answer-watch.js";
 import { callFailureOf } from "./call-failure.js";
 import { schemaDifferences } from "./compat.js";
 import { argumentsCheckOf, type ArgumentsCheck } from "./arguments-check.js";
@@ -21,7 +21,7 @@ import {
 } from "../../mesh/mesh-envelope.js";
 import { outboundMeshOf, type OutboundMesh } from "../../mesh/outbound-mesh.js";
 import { takeRunReport } from "../../mesh/mesh-report.js";
-import { signedFetch } from "./signed-fetch.js";
+import { inCall, mcpFetchOf } from "./live-fetch.js";
 import { meshHttpHeaderOf, type OutboundHttpRequest } from "../../mesh/outbound-http.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
 import type { ApplicationContext } from "../../flow/context/application-context.js";
@@ -61,7 +61,7 @@ interface ListedTool {
 
 /**
  * stdio: a process with the resolved env; http: the declared headers under the class's
- * `getHeaders()`, read on every request.
+ * `getHeaders()`, read on every request (`mcpFetchOf`).
  */
 export const defaultTransport: TransportFactory = (_name, server, headers, meshHeader) => {
   if (server.transport === McpTransport.Stdio) {
@@ -71,14 +71,8 @@ export const defaultTransport: TransportFactory = (_name, server, headers, meshH
       env: { ...server.env },
     });
   }
-  const withHeaders: typeof fetch = async (input, init) => {
-    const own = new Headers(init?.headers);
-    const prepare = async () =>
-      mergedHeaders(server.headers, await headers(), Object.fromEntries(own));
-    const request = { binding: "mcp", body: init?.body, prepare, isOwnFetch: true } as const;
-    return judgedAnswer(request, (merged) => signedFetch(fetch, input, init, merged, meshHeader));
-  };
-  return new StreamableHTTPClientTransport(new URL(server.url), { fetch: withHeaders });
+  const send = mcpFetchOf(server, headers, meshHeader);
+  return new StreamableHTTPClientTransport(new URL(server.url), { fetch: send });
 };
 
 /** Where a server's tools differ from the declared ones: our tools' names and the kind of difference, never the server's own words. */
@@ -158,9 +152,10 @@ const callerFor =
     // server's application when it declares one (PR 3)
     const mesh = outboundMeshOf(JSON.stringify(args), audience);
     const meta = mesh === undefined ? {} : { _meta: callMetaOf(mesh) };
+    const params = { name: tool, arguments: args, ...meta };
     const result = await withAnswerWatch(
       audience !== undefined, // `target.application` declares the server an AGBoss application
-      () => client.callTool({ name: tool, arguments: args, ...meta }, undefined, { signal }),
+      () => inCall(signal, () => client.callTool(params, undefined, { signal })),
       (error, isNotExecuted) => callFailureOf(error, signal, isNotExecuted),
     );
     const reported = resultMetaOf(result);

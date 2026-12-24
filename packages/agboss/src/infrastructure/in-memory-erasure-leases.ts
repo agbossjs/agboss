@@ -27,6 +27,7 @@ import {
   closedInMemoryUnused,
   cancelledInMemoryErasure,
   isInMemoryFenceCollected,
+  isInMemoryLeaseEnded,
   markedInMemoryErased,
   inMemoryTreeGone,
 } from "./in-memory-erasure-reach.js";
@@ -152,6 +153,10 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
   override closeUnusedExecutionId(execution: ClaimedExecution): Promise<void> {
     closedInMemoryUnused(this.database, execution, this.clock.now().getTime());
     return Promise.resolve();
+  }
+
+  override isLeaseRemoved(tree: ExecutionTree): Promise<boolean> {
+    return Promise.resolve(isInMemoryLeaseEnded(this.database, tree));
   }
 
   treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined> {

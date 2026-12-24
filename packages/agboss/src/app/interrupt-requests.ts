@@ -102,12 +102,13 @@ export const interruptOf = (
   tree: ExecutionTree,
   leases?: Pick<ExecutionLeases, "isCancelRequested">,
 ): Promise<InterruptRequest | undefined> =>
-  keyedInterruptOf(trees, tree, leases).catch(() => undefined);
+  interruptStrictOf(trees, tree, leases).catch(() => undefined);
 
-async function keyedInterruptOf(
+/** `interruptOf`, a store error rethrown: for a look that must know whether the store answered (#1892). */
+export async function interruptStrictOf(
   trees: ExecutionTreeRepository,
   tree: ExecutionTree,
-  leases: Pick<ExecutionLeases, "isCancelRequested"> | undefined,
+  leases?: Pick<ExecutionLeases, "isCancelRequested">,
 ): Promise<InterruptRequest | undefined> {
   // one key holds the first request, a cancel or a stop: one read, as a cancel alone always took
   const found = await trees.findByIdInTree(tree, CANCEL_REQUEST_KEY);
@@ -214,7 +215,7 @@ export async function interruptCauseOf(
   threadId: string,
 ): Promise<ExecutionCancelledError> {
   const found =
-    (await keyedInterruptOf(parts.trees, tree, parts.leases)) ??
+    (await interruptStrictOf(parts.trees, tree, parts.leases)) ??
     (await markedInterruptStrictOf(parts.leases, tree));
   const request =
     found?.kind === InterruptKind.Cancel ? await outrankedOf(parts, tree, found) : found;

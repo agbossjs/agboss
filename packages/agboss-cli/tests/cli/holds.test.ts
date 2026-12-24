@@ -256,7 +256,9 @@ describe("#1552 AC3: agboss holds list groups", () => {
     expect(run.stdout).toContain(
       `run: agboss holds lift --reason checkpoint-unreadable --tenant default ${BASE.join(" ")} --dry-run`,
     );
-    expect(run.stdout).toContain("recommended: restore the piiSecret / piiPreviousSecrets keyring");
+    expect(run.stdout).toContain(
+      "recommended: restore the PII secret that sealed the checkpoint (piiSecret / previousPiiSecret), then lift them; when the log's execution.held names an outbound call that was stored unsealed, no secret helps",
+    );
     expect(run.stdout).toContain("g-1");
   });
 });

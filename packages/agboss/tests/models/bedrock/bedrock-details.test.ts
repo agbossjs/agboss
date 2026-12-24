@@ -446,6 +446,9 @@ describe("#1618 AC1 and AC5: errors and frames", () => {
       message: "the call failed",
     });
     expect(errorOfException("x", { message: 5 }).message).toBe("the call failed");
+    // a secret the cut goes through is gone whole
+    const cut = { message: `${"x".repeat(495)}team-CANARY` };
+    expect(errorOfException("x", cut, ["team-CANARY"]).message).toBe(`${"x".repeat(495)}[key]`);
   });
 
   it("an HTTP error is typed by its header, else by the body's __type, else unknown; its message by the body", async () => {

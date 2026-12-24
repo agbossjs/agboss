@@ -70,6 +70,9 @@ export function checkpointSaverContract(target: ContractTarget<BaseCheckpointSav
 export function childExecutionQueueContract(target: ContractTarget<ChildExecutionQueueRepository>): void;
 
 // @public
+export function childQueueFairnessContract(target: ContractTarget<ChildExecutionQueueRepository>): void;
+
+// @public
 export interface ClusterLeaseSet {
     readonly cluster: ExecutionLeaseRepository;
     readonly database: ExecutionIdStore;
@@ -152,6 +155,7 @@ export function erasureContract(target: ErasureContractTarget): void;
 
 // @public
 export interface ErasureContractTarget {
+    readonly fencesLateFiles?: boolean;
     readonly name: string;
     reset?(): void | Promise<void>;
     readonly unplantable?: ReadonlyMap<string, string>;
@@ -342,6 +346,9 @@ export interface RawRow {
 export function rootExecutionQueueContract(target: ContractTarget<RootExecutionQueueRepository>): void;
 
 // @public
+export function rootQueueFairnessContract(target: ContractTarget<RootExecutionQueueRepository>): void;
+
+// @public
 export function runConformanceSabotage(options: ConformanceSabotageOptions): Promise<SabotageRun>;
 
 // @public
@@ -483,6 +490,27 @@ export interface StoreSet {
     readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
     // (undocumented)
     readonly schedule?: StoreEntry<ScheduleRepository>;
+}
+
+// @public
+export function tenantCapContract(target: ContractTarget<TenantCapStores>): void;
+
+// @public
+export interface TenantCapStores {
+    // (undocumented)
+    readonly childQueue: ChildExecutionQueueRepository;
+    readonly leases?: ExecutionLeaseRepository;
+    // (undocumented)
+    readonly rootQueue: RootExecutionQueueRepository;
+}
+
+// @public
+export function tenantQueueStateErasureContract(target: ErasureContractTarget, names?: TenantQueueStateNames): void;
+
+// @public
+export interface TenantQueueStateNames {
+    readonly claimedTotal?: string;
+    readonly collection?: string;
 }
 
 // @public
@@ -661,6 +689,8 @@ export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<Eras
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "pausedExecution".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "rateLimit".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "stores".
+// src/testing/contracts/tenant-cap-subject.ts - (ae-undocumented) Missing documentation for "rootQueue".
+// src/testing/contracts/tenant-cap-subject.ts - (ae-undocumented) Missing documentation for "childQueue".
 // src/testing/contracts/wake-demand-data.ts - (ae-undocumented) Missing documentation for "world".
 
 // (No @packageDocumentation comment for this package)

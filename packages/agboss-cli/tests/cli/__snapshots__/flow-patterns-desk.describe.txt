@@ -61,6 +61,7 @@ data map
     agboss_tree_fences: holds payload; erasure clear-field; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id
     agboss_erasure_jobs: holds none; erasure keep; keys tenant=tenant_id, owner=owner_id, thread=thread_id
     agboss_erasure_blocks: holds none; erasure keep; keys tenant=tenant_id, owner=owner_id, thread=thread_id
+    agboss_file_rewrites: holds none; erasure keep; keys none
     agboss_wake_refusals: holds none; erasure delete; keys tenant=tenant_id, root=root_execution_id
     execution_ids: holds none; erasure keep; keys tenant=tenant_id, execution=execution_id, root=root_execution_id
   ExecutionTreeRepository → SqliteExecutionTreeRepository
@@ -81,8 +82,14 @@ data map
     execution_history: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=execution_id; actor record
   ChildExecutionQueueRepository → SqliteChildExecutionQueueRepository
     child_execution_queue: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id
+    tenant_queue_state: holds none; erasure delete; keys tenant=tenant_id
+    queue_system_time: holds none; erasure keep; keys none
+    queue_waiting_shares: holds none; erasure keep; keys none
   RootExecutionQueueRepository → SqliteRootExecutionQueueRepository
     root_execution_queue: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=execution_id, owner=owner_id, thread=thread_id
+    tenant_queue_state: holds none; erasure delete; keys tenant=tenant_id
+    queue_system_time: holds none; erasure keep; keys none
+    queue_waiting_shares: holds none; erasure keep; keys none
   FencedEffectRepository → SqliteFencedEffectRepository
     fenced_effect_marks: holds none; erasure keep; keys none
     fenced_effect_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id

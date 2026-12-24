@@ -24,6 +24,7 @@ import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/
 import { SqliteExecutionRecordRepository } from "../../src/infrastructure/sqlite/sqlite-execution-record.repository.js";
 import { SqlitePausedExecutionRepository } from "../../src/infrastructure/sqlite/sqlite-paused-execution.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { hours } from "../../src/units/index.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import {
   applicationOn,
@@ -79,7 +80,12 @@ const surfaceOf =
       executionHistory: stores.history,
     },
     control: undefined,
-    clock: stores.clock,
+    // a wait moves the clock: nobody else does while a test awaits the request
+    clock: {
+      now: () => stores.clock.now(),
+      monotonicNow: () => stores.clock.monotonicNow(),
+      sleep: (delay) => stores.clock.advance(delay),
+    },
     newJobId: () => `job-${String((jobs += 1))}`,
     keyring: KEY,
     ...over,
@@ -173,4 +179,10 @@ export const eraseActor = (
 
 /** One look of the recovery sweep over the backend's surface; its failures told to `told`. */
 export const swept = (surface: EraseSurface, state: Partial<SweepState> = {}): Promise<number> =>
-  resumedErasures(surface, { failed: new Map(), onFailure: () => undefined, ...state });
+  resumedErasures(surface, {
+    failed: new Map(),
+    onFailure: () => undefined,
+    isStopped: () => false,
+    maxRetryPause: hours(6),
+    ...state,
+  });

@@ -120,7 +120,7 @@ async function queuedRowOf(
     status: ExecutionRecordStatus.Queued,
     payload: stored.text,
     payloadCodec: stored.codecId,
-    tenantWeight: 1,
+    tenantWeight: checked.contexts.tenant.weight,
     queuedAt: parts.clock.now(),
     buildId: ref?.buildId,
     snapshotHash: ref?.snapshotHash,

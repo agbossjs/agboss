@@ -3,6 +3,7 @@ import {
   type ErasureJob,
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
+import { UnreadableRecords } from "../infrastructure/unreadable-records.js";
 import { reportOf, type Progress } from "./erase-report.js";
 import { erasedRag, notReachedRags, reachedRags } from "./erase-rags.js";
 import {
@@ -12,29 +13,48 @@ import {
   treesOf,
   type TreeFailures,
 } from "./erase-scope.js";
+import { withMarkedAt } from "./erase-holders.js";
 import { RunnerLease } from "./erase-runner-lease.js";
-import { RELEASED, erasablesOf, save, sourcesOf, type EraseSurface } from "./erase-surface.js";
+import {
+  RELEASED,
+  answeredBy,
+  erasablesOf,
+  save,
+  sourcesOf,
+  type EraseSurface,
+} from "./erase-surface.js";
 
 /** Phase 2 of an erasure of a scope (#1471, ADR-0037): `erased_at` on every tree, then the data maps. */
 
-/** `erased_at` on every tree of the scope; the trees that could not be marked, once all the others are. */
+/** What marking came to: the trees of the scope, whether this runner set a mark, and the trees that could not be marked. */
+interface MarkedTrees {
+  readonly trees: number;
+  readonly hasNewMark: boolean;
+  readonly failed: TreeFailures;
+}
+
+/** `erased_at` on every tree of the scope; every one is tried, also when another fails. */
 async function markedErased(
   surface: EraseSurface,
   scope: ErasureScope,
   lease: RunnerLease,
-): Promise<TreeFailures> {
+): Promise<MarkedTrees> {
   const failed: TreeFailures = new Map();
+  let trees = 0;
+  let hasNewMark = false;
   for await (const page of treesOf(sourcesOf(surface), scope))
     for (const { tenantId, rootExecutionId, ownerId, threadId } of page) {
+      trees += 1;
       await lease.renewed();
       try {
         // awaited in the `try`: a store may throw at once instead of rejecting (the SQLite one does)
-        await surface.leases.markErased({ tenantId, rootExecutionId, ownerId, threadId });
+        if (await surface.leases.markErased({ tenantId, rootExecutionId, ownerId, threadId }))
+          hasNewMark = true;
       } catch (error) {
         failed.set(rootExecutionId, error);
       }
     }
-  return failed;
+  return { trees, hasNewMark, failed };
 }
 
 /**
@@ -53,28 +73,49 @@ async function failedMarks(
   throw new ErasureTreesFailedError(failed, { jobId: job.jobId, step: ErasureStep.Mark });
 }
 
-/** Phase 2: `erased_at` on every tree, then each store's data map, saved after each store. */
+/** Phase 2 done: its progress, and when this runner had seen every tree marked, on its monotonic clock. */
+interface Erased {
+  readonly progress: Progress;
+  readonly marked: number;
+}
+
+/**
+ * Phase 2: `erased_at` on every tree, then each store's data map, saved after each store. A store that holds a record it
+ * cannot read is not saved as done, and the others are erased all the same (#1400): no retry reads that record, so to
+ * stop at it would keep the erased's data in every store after it. The phase then fails, the job unfinished.
+ */
 export async function erasing(
   surface: EraseSurface,
   job: ErasureJob,
   scope: ErasureScope,
   start: Progress,
-): Promise<Progress> {
+): Promise<Erased> {
   const lease = new RunnerLease(surface, job, { status: ErasureStatus.Erasing, progress: start });
-  const failed = await markedErased(surface, scope, lease);
+  const { trees, hasNewMark, failed } = await markedErased(surface, scope, lease);
   // every tree is marked now: what an earlier attempt failed at is over
-  const { unmarked: over, ...marked } = start;
-  if (failed.size > 0) return failedMarks(surface, job, marked, failed);
-  // the status names them no more, whatever a store does next
-  if (over !== undefined) await save(surface, job, ErasureStatus.Erasing, marked);
-  let progress: Progress = marked;
+  const { unmarked: over, ...rest } = start;
+  if (failed.size > 0) return failedMarks(surface, job, rest, failed);
+  const marked = surface.clock.monotonicNow();
+  // a mark that failed before may have been set, its answer lost: this runner counts it as its own
+  const isNew = hasNewMark || over !== undefined;
+  let progress = trees > 0 ? withMarkedAt(rest, surface.clock.now().getTime(), isNew) : rest;
+  // the status names them no more, whatever a store does next; and whoever goes on knows since when the trees are marked
+  if (over !== undefined || progress !== rest)
+    await save(surface, job, ErasureStatus.Erasing, progress);
+  const unreadable = new UnreadableRecords();
   for (const [name, store] of erasablesOf(surface)) {
     if (name in progress.stores) continue;
-    const done = await store.eraseData({ scope, keys: () => keysOf(sourcesOf(surface), scope) });
-    progress = { ...progress, stores: { ...progress.stores, [name]: reportOf(done) } };
+    const done = await unreadable.past(() =>
+      store.eraseData({ scope, keys: () => keysOf(sourcesOf(surface), scope) }),
+    );
+    if (done === undefined) continue;
+    const report = reportOf(answeredBy(name, "eraseData", done.value));
+    progress = { ...progress, stores: { ...progress.stores, [name]: report } };
     await save(surface, job, ErasureStatus.Erasing, progress);
   }
-  return ragsErased(surface, job, scope, progress);
+  progress = await ragsErased(surface, job, scope, progress);
+  unreadable.check();
+  return { progress, marked };
 }
 
 /** Phase 2 for the knowledge bases (`@Rag`): the sources the selector reaches delete their passages, one saved step each; the ones it cannot reach by its key are named. */

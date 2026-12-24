@@ -106,12 +106,14 @@ describe("#201 AC1: a run paused under another workflow version is not resumed b
     expect(done.status).toBe(ExecutionStatus.Finished);
     expect(done.output).toEqual({ text: "Sent." });
     expect(sent).toEqual(["boss@example.com"]);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({
-      threadId: paused.threadId,
-      paused: { workflowVersion: "1.0.0" },
-      current: { workflowVersion: "2.0.0" },
-    });
+    // the answer asks it, and so may a look of the timers that meets the pause first (#1465): always about this run
+    expect(asked.length).toBeGreaterThan(0);
+    for (const one of asked)
+      expect(one).toMatchObject({
+        threadId: paused.threadId,
+        paused: { workflowVersion: "1.0.0" },
+        current: { workflowVersion: "2.0.0" },
+      });
     expect(asked[0]?.paused.configHash).not.toBe(asked[0]?.current.configHash);
   });
 

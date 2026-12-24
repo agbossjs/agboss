@@ -720,8 +720,10 @@ export interface ApplicationDeploymentOptions {
 export interface ApplicationExecutionLimits {
     readonly childClaimTimeout?: Milliseconds;
     readonly compensationTimeout?: Milliseconds;
+    readonly erasureLookTimeout?: Milliseconds;
     readonly maxAnswerTakes?: number;
     readonly maxConcurrentSteps?: number;
+    readonly maxErasureRetryPause?: Milliseconds;
     readonly shutdownTimeout?: Milliseconds;
 }
 
@@ -751,6 +753,7 @@ export interface ApplicationOptions {
     readonly queueFairness?: ApplicationQueueFairnessOptions;
     readonly retention?: RetentionOptions;
     readonly schedules?: readonly Class[];
+    readonly secrets?: SecretsOption;
     readonly services?: readonly ServiceEntry[];
     readonly storage?: ApplicationStorage;
     readonly tenantContext?: TenantContextClass;
@@ -762,6 +765,7 @@ export interface ApplicationOptions {
 // @public
 export interface ApplicationQueueFairnessOptions {
     readonly balancing?: QueueBalancingStrategy;
+    readonly lookAgainAfter?: Milliseconds;
     readonly maxConcurrentPerTenant?: number;
     readonly maxConcurrentPerTenantOnInstance?: number;
 }
@@ -1871,15 +1875,20 @@ export interface ChildExecutionQueueCounts {
 
 // @public
 export abstract class ChildExecutionQueueRepository {
-    abstract claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
-    abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    abstract claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
+    abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
+    countActiveTenants?(): Promise<number>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
-    abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
+    abstract findOpen(limit: number, after?: string): Promise<OpenChildPage>;
+    abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
+    hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
+    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     abstract ping(): Promise<void>;
+    abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date, queuedAt: Date): Promise<boolean>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
@@ -2440,7 +2449,7 @@ export namespace ConfigError {
     export type CredentialsUnavailable = ErrorVariant<ConfigErrorKind.CredentialsUnavailable, "config.credentials-unavailable">;
     export type Dto = ErrorVariant<ConfigErrorKind.Dto, "config.dto">;
     export type Environment = ErrorVariant<ConfigErrorKind.Environment, "config.environment"> & {
-        readonly envCode?: "environment.missing-variable" | "environment.invalid-value" | undefined;
+        readonly envCode?: `environment.${"missing-variable" | "invalid-value" | "secret-fetch-failed"}` | undefined;
     };
     export type EvalCase = ErrorVariant<ConfigErrorKind.EvalCase, "config.eval-case"> & {
         readonly suite?: string | undefined;
@@ -2602,6 +2611,7 @@ export interface ConfigSpec {
     readonly queueFairness?: QueueFairnessOverlay;
     readonly ragRerankers?: Readonly<Record<string, ComponentModelConfig>>;
     readonly schedules?: Readonly<Record<string, ScheduleOverlay>>;
+    readonly secrets?: SecretsOption;
     readonly storage?: ApplicationOptions["storage"];
     readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
     readonly workflows?: Readonly<Record<string, WorkflowConfig>>;
@@ -2609,6 +2619,11 @@ export interface ConfigSpec {
 
 // @public
 export const configureEnv: <TContract extends EnvContract>(contract: TContract, values: Readonly<Partial<InferEnv<TContract>>>) => EnvOverrides<TContract>;
+
+// @public
+export function configureSecrets<TContract extends EnvContract>(contract: TContract, source: SecretDriver | SecretSourceProvider, bindings: {
+    readonly [K in keyof TContract & string as TContract[K] extends SecretRef | OptionalSecretRef ? K : never]?: SecretBindingTarget;
+}, options?: SecretsOptions): SecretOverrides<TContract>;
 
 // @public
 export class ConsoleLogger extends Logger {
@@ -4152,7 +4167,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "planHoldAction" | "countDueHoldActions" | "wakeVersionOf" | "refuseWake" | "findWaitingRows" | "countRefusedWork" | "sweepWakeRefusals" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "countUnfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased" | "treeGoneOf"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "planHoldAction" | "countDueHoldActions" | "wakeVersionOf" | "refuseWake" | "findWaitingRows" | "countRefusedWork" | "sweepWakeRefusals" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "countUnfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased" | "treeGoneOf" | "isLeaseRemoved"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -4204,6 +4219,7 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    isLeaseRemoved?(tree: ExecutionTree): Promise<boolean>;
     readonly keepsFenceRows: string | undefined;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
@@ -4909,7 +4925,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "application.fair-queue-required" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.action-on-unrecognised" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "hold-policy.invalid-assignees" | "ask.channel-ignored" | "limits.max-answer-takes-invalid" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | ScheduleRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5189,6 +5205,7 @@ export interface FileModelOverlay {
 export interface FileOrphanSweep {
     readonly createdBefore: Date;
     readonly isLive: (owner: FileOwner) => Promise<boolean>;
+    readonly maxRetryPause?: Milliseconds;
 }
 
 // @public
@@ -5311,6 +5328,7 @@ export interface FileSummary {
 // @public
 export interface FileSweep {
     readonly cutoffsByWorkflow: ReadonlyMap<string, Date>;
+    readonly maxRetryPause?: Milliseconds;
     readonly now: Date;
 }
 
@@ -5679,6 +5697,9 @@ export interface FrameworkHoldRequest {
     // (undocumented)
     readonly reason: HoldReason;
 }
+
+// @public
+export const fromProcess: SecretSourceProvider;
 
 // @public
 export type GcpAuth = ({
@@ -6911,6 +6932,7 @@ export const isAnonymisable: (store: unknown) => store is AnonymisableStore;
 // @public
 export interface IsolatedWorkerOptions {
     readonly entry: string;
+    readonly startTimeout?: Milliseconds;
 }
 
 // @public
@@ -8468,6 +8490,24 @@ export type OnWatchLost = (error: unknown) => void;
 export function onWorkflow<const TRef extends TargetRef>(source: TRef & KindCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, SourceHead>;
 
 // @public
+export interface OpenChild {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export interface OpenChildPage {
+    // (undocumented)
+    readonly items: readonly OpenChild[];
+    // (undocumented)
+    readonly nextCursor?: string;
+}
+
+// @public
 export type OperatorCommands<TApp> = SteerCommands<TApp> & WatchCommands<TApp> & SimulateCommands;
 
 // @public (undocumented)
@@ -10005,6 +10045,14 @@ export function provide<T>(token: InjectionToken<T> | Class<T>, value: T extends
 export type Provider = Class | ValueProvider | ClassProvider;
 
 // @public
+export interface QueueClaimFairness {
+    readonly areLeasesElsewhere?: boolean | undefined;
+    readonly excludeTenantIds?: readonly string[] | undefined;
+    readonly maxConcurrentPerTenant?: number | undefined;
+    readonly strategy: QueueBalancingStrategy;
+}
+
+// @public
 export interface QueuedChildExecution {
     readonly buildId?: string | undefined;
     // (undocumented)
@@ -10017,7 +10065,9 @@ export interface QueuedChildExecution {
     readonly excludeInstanceId?: string | undefined;
     readonly executionId: string;
     readonly failure?: string | undefined;
+    readonly fairCharge?: number | undefined;
     readonly instanceId?: string | undefined;
+    readonly isWaiting?: boolean | undefined;
     readonly parentExecutionId: string;
     readonly placement?: ChildPlacement | undefined;
     readonly queuedAt: Date;
@@ -10028,6 +10078,8 @@ export interface QueuedChildExecution {
     readonly snapshotHash?: string | undefined;
     readonly status: ExecutionRecordStatus;
     readonly tenantId: string;
+    readonly tenantWeight?: number | undefined;
+    readonly waitingToken?: number | undefined;
     readonly workflow: string;
 }
 
@@ -10045,12 +10097,14 @@ export interface QueuedRootExecution {
     readonly executionId: string;
     // (undocumented)
     readonly experimentId?: string | undefined;
+    readonly fairCharge?: number | undefined;
     readonly fingerprint?: string | undefined;
     readonly idempotencyExpiresAt?: Date | null | undefined;
     readonly idempotencyKeyDigest?: string | undefined;
     readonly instanceId?: string | undefined;
     // (undocumented)
     readonly isShadowDryRun?: boolean | undefined;
+    readonly isWaiting?: boolean | undefined;
     // (undocumented)
     readonly ownerId?: string | undefined;
     readonly payload: string | null;
@@ -10073,6 +10127,7 @@ export interface QueuedRootExecution {
     readonly threadId: string;
     // (undocumented)
     readonly variantId?: string | undefined;
+    readonly waitingToken?: number | undefined;
     readonly workflow: string;
 }
 
@@ -10750,10 +10805,11 @@ export interface RootExecutionQueueCounts {
 
 // @public
 export abstract class RootExecutionQueueRepository {
-    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs, fairness?: QueueClaimFairness): Promise<QueuedRootExecution | undefined>;
     codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    countActiveTenants?(): Promise<number>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
     countDemand?(query?: DemandQuery): Promise<number>;
     abstract deleteExpiredBefore(cutoff: Date, kept?: readonly KeptRoot[]): Promise<number>;
@@ -10761,6 +10817,8 @@ export abstract class RootExecutionQueueRepository {
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    hasQueuedUnderCap?(fairness: QueueClaimFairness): Promise<boolean>;
+    markWaitingForChildren?(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     notifyWorkAvailable?(): Promise<void>;
     abstract ping(): Promise<void>;
     abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
@@ -10887,12 +10945,15 @@ export function S3Driver(options: S3DriverOptions): ObjectDriver;
 // @public
 export interface S3DriverOptions {
     readonly accessKeyId?: SecretRef;
+    readonly auth?: AwsAuth;
     // (undocumented)
     readonly bucket: string | EnvRef<string>;
+    readonly commandTimeout?: Milliseconds;
     readonly endpoint?: string | EnvRef<string>;
     readonly prefix?: string | EnvRef<string>;
     readonly region?: string | EnvRef<string>;
     readonly secretAccessKey?: SecretRef;
+    readonly sessionToken?: SecretRef | OptionalSecretRef;
 }
 
 // @public
@@ -11197,7 +11258,9 @@ export interface ScoreQuestion {
 // @public
 export interface ScrubbableStore {
     // (undocumented)
-    scrubStorage(): Promise<StorageScrub>;
+    scrubStorage(asked?: {
+        readonly erasure: object;
+    }): Promise<StorageScrub>;
 }
 
 // @public
@@ -11215,6 +11278,30 @@ export class Secret {
 export const secret: SecretReader;
 
 // @public
+export type SecretBindingTarget = TextSetting | SecretFieldSelector;
+
+// @public
+export interface SecretFieldSelector {
+    readonly jsonKey?: string;
+    // (undocumented)
+    readonly secretId: TextSetting;
+    readonly version?: string;
+    readonly versionId?: string;
+}
+
+// @public
+export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
+    // (undocumented)
+    readonly bindings: Readonly<Record<string, SecretBindingTarget>>;
+    // (undocumented)
+    readonly contract: TContract;
+    readonly refreshInterval?: RefreshInterval | undefined;
+    // (undocumented)
+    readonly source: SecretDriver | SecretSourceProvider;
+    readonly timeout?: Milliseconds | undefined;
+}
+
+// @public
 export interface SecretReader {
     // (undocumented)
     (variable: string): Secret & SecretRef;
@@ -11228,6 +11315,15 @@ export interface SecretRef {
     readonly [secretRefBrand]: true;
     // (undocumented)
     readonly variable: string;
+}
+
+// @public
+export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
+
+// @public
+export interface SecretsOptions {
+    readonly refreshInterval?: RefreshInterval;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -11546,11 +11642,15 @@ export interface SpinThresholdSettings {
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
-    claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
-    claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<QueuedChildExecution | undefined>;
+    // (undocumented)
+    static readonly claimsFairly = true;
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
+    // (undocumented)
+    countActiveTenants(): Promise<number>;
     countByStatus(): Promise<ChildExecutionQueueCounts>;
     // (undocumented)
     countDemand(query?: DemandQuery): Promise<ChildDemandCounts>;
@@ -11561,13 +11661,25 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
-    findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
+    findOpen(limit: number, after?: string): Promise<OpenChildPage>;
+    // (undocumented)
+    findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility, fairness?: QueueClaimFairness): Promise<readonly QueuedChildExecution[]>;
+    // (undocumented)
+    hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
+    // (undocumented)
+    markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
+    requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date, queuedAt: Date): Promise<boolean>;
+    // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
@@ -11602,6 +11714,7 @@ export namespace SqliteDriver {
 
 // @public
 export interface SqliteDriverOptions {
+    readonly maxErasureRewrite?: Bytes | undefined;
     readonly path: string | EnvRef<string>;
 }
 
@@ -11654,7 +11767,9 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     // (undocumented)
     save(record: ExecutionHistoryRecord): Promise<void>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -11753,7 +11868,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     reachOfScope(...args: Parameters<ErasureReach["reachOfScope"]>): ReturnType<ErasureReach["reachOfScope"]>;
     // (undocumented)
     savePauseAnswer(...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>): Promise<void>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     // (undocumented)
@@ -11783,7 +11900,9 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
     ping(): Promise<void>;
     // (undocumented)
     readAfter(tree: ExecutionTree, afterSequence: number, limit: number): Promise<ExecutionStreamSlice | undefined>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -11800,7 +11919,9 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsentInTree(tree: ExecutionTree, key: string, value: ExecutionTreeValue): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -11815,7 +11936,9 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
     ping(): Promise<void>;
     // (undocumented)
     protected runInTransaction<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     static readonly store: StoreDescriptor;
 }
@@ -11840,7 +11963,9 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
     saveIfAbsent(record: MeshRequestRecord): Promise<boolean>;
     // (undocumented)
     saveResponse(key: MeshRequestKey, attemptId: string, response: unknown): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -11875,7 +12000,9 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     settle(settling: OutboundCallSettling): Promise<boolean>;
     // (undocumented)
@@ -11960,7 +12087,9 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     retryNotice(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): Promise<boolean>;
     // (undocumented)
     save(paused: PausedExecution): Promise<void>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
     // (undocumented)
     setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     // (undocumented)
@@ -12011,13 +12140,17 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
 export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">, applicationContext: ApplicationContext);
     // (undocumented)
-    claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs, fairness?: QueueClaimFairness): Promise<QueuedRootExecution | undefined>;
+    // (undocumented)
+    static readonly claimsFairly = true;
     // (undocumented)
     codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     // (undocumented)
     completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    // (undocumented)
+    countActiveTenants(): Promise<number>;
     countByStatus(): Promise<RootExecutionQueueCounts>;
     // (undocumented)
     countDemand(query?: DemandQuery): Promise<number>;
@@ -12032,7 +12165,11 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     // (undocumented)
     findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    // (undocumented)
+    hasQueuedUnderCap(fairness: QueueClaimFairness): Promise<boolean>;
     readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
+    // (undocumented)
+    markWaitingForChildren(tenantId: string, executionId: string, isWaiting: boolean, leaseToken: number): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -12041,7 +12178,11 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     // (undocumented)
     requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
     watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
@@ -12081,7 +12222,9 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
     // (undocumented)
     resume(key: ScheduleKey, input: Pick<ScheduleResumption, "catchesUp">): Promise<ResumeScheduleOutcome>;
-    readonly scrubStorage: () => Promise<StorageScrub>;
+    readonly scrubStorage: (asked?: {
+        readonly erasure: object;
+    }) => Promise<StorageScrub>;
 }
 
 // @public
@@ -12613,7 +12756,7 @@ export enum StopRequestState {
 }
 
 // @public
-export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.ttl-invalid";
+export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.object-driver-needs-database" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.rotating-encryption-secret" | "storage.ttl-invalid";
 
 // @public
 export interface StorageScrub {
@@ -12621,6 +12764,7 @@ export interface StorageScrub {
     readonly file: string;
     // (undocumented)
     readonly isClean: boolean;
+    readonly rewriteProblem?: string | undefined;
 }
 
 // @public
@@ -14740,6 +14884,10 @@ export interface ZlibCodecOptions {
 // src/environments/env-ref.ts - (ae-undocumented) Missing documentation for "variable".
 // src/environments/overrides.ts - (ae-undocumented) Missing documentation for "contract".
 // src/environments/overrides.ts - (ae-undocumented) Missing documentation for "values".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "secretId".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "contract".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "source".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "bindings".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "toString".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "toJSON".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "[inspect.custom]".
@@ -15160,9 +15308,11 @@ export interface ZlibCodecOptions {
 // src/infrastructure/actor-keys.ts - (ae-undocumented) Missing documentation for "previousKey".
 // src/infrastructure/child-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/child-claim.ts - (ae-undocumented) Missing documentation for "entries".
-// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "snapshotHash".
-// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "buildSequence".
-// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "entryKey".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/child-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "source".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "spent".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "maxSpend".
@@ -15377,6 +15527,9 @@ export interface ZlibCodecOptions {
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "TreeEnded".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "Reassigned".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "buildSequence".
+// src/infrastructure/queued-child-execution.ts - (ae-undocumented) Missing documentation for "entryKey".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "entries".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ownerId".
@@ -15427,6 +15580,8 @@ export interface ZlibCodecOptions {
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "bufferedSlotAt".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "CommitEvaluationOutcome".
 // src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "PauseScheduleOutcome".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimsFairly".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
@@ -15435,7 +15590,12 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimIsolatedWorkerByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawByTenantIdAndExecutionIdIfQueued".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findOpen".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteAllByTenantIdAndRootExecutionId".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countActiveTenants".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "markWaitingForChildren".
+// src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "hasQueuedUnderCap".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countDemand".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "findUsageByCounter".
@@ -15588,10 +15748,15 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "clearWindow".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pauseUntil".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pausedUntil".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimsFairly".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "enqueue".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimNextQueued".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countActiveTenants".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "markWaitingForChildren".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "hasQueuedUnderCap".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "codecBlocked".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeIfClaimed".
@@ -15835,7 +16000,7 @@ export interface ZlibCodecOptions {
 // src/storage/compression.ts - (ae-undocumented) Missing documentation for "maxDecompressedBytes".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "inMemory".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "SqliteDriver".
-// src/storage/drivers.ts - (ae-undocumented) Missing documentation for "bucket".
+// src/storage/s3-driver.ts - (ae-undocumented) Missing documentation for "bucket".
 // src/storage/storage-assembly.ts - (ae-undocumented) Missing documentation for "database".
 // src/storage/storage-decorators.ts - (ae-undocumented) Missing documentation for "description".
 // src/storage/storage-decorators.ts - (ae-undocumented) Missing documentation for "name".

@@ -31,9 +31,10 @@ export type * from "./schedule-store-types.js";
  * reservation, and the next claimer finishes that same slot with that same execution id.
  *
  * Every method is one atomic step on the store's own time (`StoreClock`): of two instances whose clocks differ neither sees a
- * claim end early. Every row has a token, and whatever writes the row moves it, but for `reserveFire` and `giveUpReservation`: a write that names the
- * token it read — `replaceOne({ …, claim_token })`, `UPDATE … WHERE claim_token = ?` — undoes no other one, and a pause that
- * comes between a claimer's read and its write wins. An instant that is an invalid `Date` is refused, nothing written.
+ * claim end early. Every row has a token, and whatever writes the row moves it, but for `reserveFire` and `giveUpReservation`:
+ * the holder of a claim writes only while its token is the row's, so a pause that comes between its read and its write wins.
+ * The token is no revision of the row: a store that compares instead of locking has one of its own, which every write moves
+ * (`schedule-store-steps.ts`). An instant that is an invalid `Date` is refused, nothing written.
  */
 export abstract class ScheduleRepository {
   /** Resolves when the store is reachable (one fast round trip), rejects with why not (#300). */

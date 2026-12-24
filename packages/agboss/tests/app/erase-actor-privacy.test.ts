@@ -19,8 +19,11 @@ import { ActorKeyMismatchError } from "../../src/core/erasure-errors.js";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
 import {
   ErasureStatus,
+  isAnonymisable,
   type AnonymisableStore,
 } from "../../src/infrastructure/execution-erasure.js";
+import type { NewTurn } from "../../src/turns/index.js";
+import { usd } from "../../src/units/index.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import {
   BACKENDS,
@@ -43,6 +46,18 @@ const pauseNaming = (
   ...pauseOf(id, `run-1:s:1:${id}`),
   tenantId,
   assignees: [...assignees],
+});
+
+const turnOf = (threadId: string, task: string): NewTurn => ({
+  ...{ runId: `run-${task}`, threadId, tenantId: "acme", workflow: "b", task, status: "answered" },
+  ...{ replyWith: `finish ${task}`, stopReason: "", route: [], steps: [], costUsd: usd(0) },
+  ...{
+    promptVersion: "p",
+    modelVersion: "m",
+    replayOf: null,
+    configVersion: null,
+    configHash: null,
+  },
 });
 
 /** A surface whose `crashAt`-th store call dies, and whose stores tell `onStore` what they are asked. */
@@ -85,7 +100,11 @@ describe("#1471 H1: the log of the file is clean before an erasure completes (SQ
     reader.prepare("SELECT COUNT(*) FROM pauses").get();
     try {
       // the pauses between the tries are not waited for: the reader stays
-      const clock = { now: () => sqlite.clock.now(), sleep: () => Promise.resolve() };
+      const clock = {
+        now: () => sqlite.clock.now(),
+        monotonicNow: () => sqlite.clock.monotonicNow(),
+        sleep: () => Promise.resolve(),
+      };
       const report = await eraseActor(sqlite, { tenantId: "acme", actorId: ACTOR }, undefined, {
         clock,
       });
@@ -96,6 +115,80 @@ describe("#1471 H1: the log of the file is clean before an erasure completes (SQ
       reader.exec("ROLLBACK");
       reader.close();
     }
+  });
+
+  /** What the file owes, and up to where it was rewritten. */
+  const debtsOf = (sqlite: ActorBackend): { owed: number; done: number } =>
+    sqlite.connection?.database.prepare("SELECT owed, done FROM agboss_file_rewrites").get() as {
+      owed: number;
+      done: number;
+    };
+
+  it("an actor's anonymisation owes a rewrite in the store, and asked again owes no other", async () => {
+    const sqlite = backend();
+    const { pauses } = sqlite;
+    if (!isAnonymisable(pauses)) throw new Error("the pauses are not anonymisable");
+    await pauses.findOrCreateByStepKey(pauseNaming("p1"));
+    const [rewrite] = KEY.rewritesOf("acme", ACTOR, {
+      pseudonym: KEY.pseudonymOf("acme", ACTOR),
+      anonymiseOrgId: false,
+    });
+
+    const asked = { tenantId: "acme", actorId: ACTOR, keyring: KEY, rewrite };
+    await pauses.anonymiseActor(asked);
+    const { owed, done } = debtsOf(sqlite);
+    expect([owed > 0, done]).toEqual([true, 0]);
+
+    await pauses.anonymiseActor(asked);
+    expect(debtsOf(sqlite)).toEqual({ owed, done });
+  });
+
+  it("a completed actor request paid for its rows; the sealed id, wiped at its end, is the next sweep's", async () => {
+    const sqlite = backend();
+    await sqlite.pauses.findOrCreateByStepKey(pauseNaming("p1"));
+
+    const report = await eraseActor(sqlite, { tenantId: "acme", actorId: ACTOR });
+
+    expect(report.status).toBe(EraseStatus.Completed);
+    const { owed, done } = debtsOf(sqlite);
+    expect([done > 0, owed - done]).toEqual([true, 1]);
+  });
+
+  it("the rewrite keeps the place of every Turn: what a compaction has read stays read, the rest unread", async () => {
+    const sqlite = backend();
+    const { records } = sqlite;
+    const database = sqlite.connection?.database;
+    await sqlite.pauses.findOrCreateByStepKey(pauseNaming("p1"));
+    const of = { tenantId: "acme", workflow: "b" };
+    const [gone, thread] = [await records.createThread(of), await records.createThread(of)];
+    const turns = [];
+    for (let at = 1; at <= 7; at += 1) {
+      await records.append(turnOf(gone, `gone-${String(at)}`));
+      turns.push(await records.append(turnOf(thread, `t${String(at)}`)));
+    }
+    const [first, , , fourth] = turns;
+    if (first === undefined || fourth === undefined) throw new Error("no turns");
+    await records.addSummary({
+      ...{ ...of, threadId: thread, memory: "m", fromTurnId: first.id, toTurnId: fourth.id },
+      ...{ turns: 4, text: "so far", costUsd: usd(0) },
+    });
+    // gaps before, between and after what the summary covers: a renumbering would move every Turn
+    database?.prepare("DELETE FROM terns WHERE thread_id = ?").run(gone);
+    const places = "SELECT rowid AS place, id FROM terns ORDER BY rowid";
+    const before = database?.prepare(places).all();
+    const unread = async () =>
+      (await records.uncovered("acme", thread, "m")).map(({ task }) => task);
+    expect(await unread()).toEqual(["t5", "t6", "t7"]);
+
+    await eraseActor(sqlite, { tenantId: "acme", actorId: ACTOR });
+
+    // VACUUM keeps the undeclared rowids of a table only while it has an index: a summary stores those of its Turns
+    expect(database?.prepare("PRAGMA index_list(terns)").all()).not.toEqual([]);
+    expect(debtsOf(sqlite).done).toBeGreaterThan(0);
+    expect(database?.prepare(places).all()).toEqual(before);
+    expect(await unread()).toEqual(["t5", "t6", "t7"]);
+    expect(await records.pruneThreadTurns("acme", thread, 1, ["m"])).toBe(4);
+    expect(await unread()).toEqual(["t5", "t6", "t7"]);
   });
 
   it("a tenant's erasure leaves no erased text in the file or its log", async () => {

@@ -56,7 +56,7 @@ export function observedPass(
     } catch (error) {
       // the framework cannot continue the tree safely (#1458): it is held, no step ran, nothing undone
       const holdReason = holdReasonOf(error);
-      if (holdReason !== undefined) return heldPassOf(parts, moving, state, holdReason);
+      if (holdReason !== undefined) return heldPassOf(parts, moving, state, holdReason, error);
       if (!isExecutionCancelled(error)) throw error;
       // an operator's pause parks the tree (#1341c): nothing undone, no record ended — the pass
       // returns the paused output and the drain writes the rest (`passesOf`)
@@ -91,10 +91,11 @@ async function heldPassOf(
   moving: TreeMoveParts["deps"],
   state: TreeState,
   reason: HoldReason,
+  error: unknown,
 ): Promise<ExecutionOutput> {
   const { keptEntries } = await lazyLoad(import("./compensation/kept-entries.js"));
   await keptEntries(moving, state);
-  return heldOutputOf(parts.deps, state, await raisedHold(parts, state, reason));
+  return heldOutputOf(parts.deps, state, await raisedHold(parts, state, reason, error));
 }
 
 /**

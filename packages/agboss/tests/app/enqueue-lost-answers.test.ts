@@ -25,6 +25,7 @@ import {
   seen,
   ShortlistDto,
 } from "./fixtures/run-input.workflow.js";
+import { erasedOn } from "../helpers/erased.js";
 
 beforeAll(() => {
   vi.stubEnv(SEALED_ROOT_PII_VARIABLE, "lost-answers-seal-key");
@@ -350,7 +351,7 @@ for (const storage of ["memory", "sqlite"] as const)
         expect(await queue.withdrawQueuedByExecutionId("default", root.executionId)).toBe(true);
         expect(await statusOf(root.executionId)).toBe("queued");
 
-        const report = await api.eraseData({ ownerId: "owner-gone" }, { undoDrainTimeout: ms(0) });
+        const report = await erasedOn(api, { ownerId: "owner-gone" }, { undoDrainTimeout: ms(0) });
 
         expect(report.status).toBe("completed");
         expect(await statusOf(root.executionId)).toBeUndefined();

@@ -39,6 +39,12 @@ export async function withAnswerWatch<T>(
   }
 }
 
+/** Whether this runs in a watched call: what may do work at the peer. */
+export const isInWatchedCall = (): boolean => storage.getStore() !== undefined;
+
+/** Whether this runs in a watched call to an AGBoss application; in no call, or one to another peer, it does not. */
+export const isCallToAGBoss = (): boolean => storage.getStore()?.isAGBossPeer === true;
+
 /** The JSON of a text; `undefined` when it is none. */
 function jsonOf(text: unknown): unknown {
   if (typeof text !== "string") return undefined;
@@ -100,6 +106,21 @@ async function isProofOf(
     body: jsonOf(text),
     requestId: requestIdOf(request.body),
   });
+}
+
+/** Makes what a request needs (its headers) apart from sending it: when that fails, it was never sent; until then it may yet leave. */
+export async function preparedApart<T>(prepare: () => Promise<T>): Promise<T> {
+  const watch = storage.getStore();
+  if (watch === undefined) return await prepare();
+  watch.unproven += 1;
+  try {
+    return await prepare();
+  } catch (error) {
+    watch.proven += 1;
+    throw error;
+  } finally {
+    watch.unproven -= 1;
+  }
 }
 
 /** Makes one request: its answer handed on as it is, judged when a call is watched. */

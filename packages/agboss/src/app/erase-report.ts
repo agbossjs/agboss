@@ -22,6 +22,8 @@ export interface Progress {
   readonly unmarked?: readonly string[] | undefined;
   /** A job still blocked: how long the recovery sweep's looks have waited for its undos. */
   readonly waiting?: Waiting | undefined;
+  /** When every tree was marked, of a request that has any: it completes a lease later (`erase-holders.ts`). */
+  readonly markedAt?: number | undefined;
   /** `abandonUndo` that a later call added to the open request. */
   readonly abandon?: AddedAbandon | undefined;
 }
@@ -40,11 +42,15 @@ function isProgress(value: unknown): value is Progress {
     typeof value.cancelled === "number" &&
     isRecord(value.stores) &&
     Array.isArray(value.unfinishedUndo) &&
-    (value.unmarked === undefined || Array.isArray(value.unmarked)) &&
-    (value.waiting === undefined || isWaiting(value.waiting)) &&
-    (value.abandon === undefined || isAdded(value.abandon))
+    isAbsentOr(Array.isArray, value.unmarked) &&
+    isAbsentOr((at) => typeof at === "number", value.markedAt) &&
+    isAbsentOr(isWaiting, value.waiting) &&
+    isAbsentOr(isAdded, value.abandon)
   );
 }
+
+const isAbsentOr = (is: (value: unknown) => boolean, value: unknown): boolean =>
+  value === undefined || is(value);
 
 const isAdded = (value: unknown): value is AddedAbandon =>
   isRecord(value) &&

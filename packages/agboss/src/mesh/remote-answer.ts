@@ -5,7 +5,9 @@
  * neither is an error under the request's own id: servers on the official SDKs answer `-32602` after the
  * work too (a result that fails its output schema, an executor that ends without publishing), and any
  * handler may throw a code. What is no proof is of unknown outcome: reconciled or left to a person,
- * never sent again as a call that failed.
+ * never sent again as a call that failed. The one exception is `renewedOnce` (`cloud/renewed-request.ts`): a request whose rotated
+ * secret an authentication refused goes once more, a call only to an AGBoss application, which knows the repeat by its key; the
+ * first request stays unproven.
  */
 
 /** The binding a request went out on: what its rejections look like. */
@@ -14,7 +16,7 @@ export type AnswerBinding = "a2a-json-rpc" | "a2a-rest" | "mcp";
 /** One HTTP answer to a call, as the wire gave it. */
 export interface RemoteAnswer {
   readonly binding: AnswerBinding;
-  /** The peer is an AGBoss application: declared as one (MCP's `target`), or its card says so (A2A). */
+  /** The peer is an AGBoss application: the caller declares it one (`target.application`), for A2A by `callPeerOf`. */
   readonly isAGBossPeer: boolean;
   readonly status: number;
   /** The answer is a stream of events: it began, so what it says may come after the work. */

@@ -1,3 +1,4 @@
+import type { VariantSpec } from "./family.js";
 import type { StoreOutcomeSource } from "../../infrastructure/store-call-timeout.js";
 
 /** The sentences of the `StoreError` variants made of their facts: a store, a call, a record's name — never a stored value. */
@@ -98,3 +99,32 @@ export const unknownCompressionCodecMessageOf = (
   facts: Partial<{ readonly codec: string }>,
 ): string =>
   `a stored payload names the compression codec "${facts.codec ?? "?"}", which this application has no decoder for — list it in @DatabaseStorage({ additionalDecoders })`;
+
+/** What each variant of `StoreError` says: its sentence, or the one made of its facts. */
+export const STORE_ERROR_VARIANTS = {
+  OutcomeUnknown: [outcomeUnknownMessageOf],
+  CallTimeout: [callTimeoutMessageOf],
+  Unavailable: [unavailableMessageOf],
+  UnreadableRecord: [unreadableRecordMessageOf, undefined, { hidden: ["ids"] }],
+  Mismatch: ["the store does not match what the application declares"],
+  LiveLeases: ["the store holds live leases"],
+  SchemaMissing: ["the store has no schema"],
+  SchemaTooNew: ["the store's schema is newer than this version"],
+  MigrationChanged: ["an applied migration changed"],
+  SettingsInvalid: ["the store's settings are not valid"],
+  DeploymentUnsupported: ["the store's deployment is not supported"],
+  DurabilityInsufficient: ["the store does not make writes durable enough"],
+  CollationInvalid: ["the store's collation is not the one required"],
+  LedgerMarkMissing: ["a ledger entry has no mark"],
+  LeaseKeyConflict: ["a lease key is held under another scope"],
+  ObjectStorage: ["an object storage call failed"],
+  LedgerCutoffInvalid: [ledgerCutoffInvalidMessageOf],
+  LedgerEntryExpired: [ledgerEntryExpiredMessageOf],
+  LedgerEntryInvalid: [ledgerEntryInvalidMessageOf],
+  ClusterLeaseBehind: ["the cluster's lease is behind the database's lease row"],
+  LockTimeout: ["the store's lock stayed held by another process past the wait"],
+  PayloadTooLarge: [payloadTooLargeMessageOf],
+  UnknownCompressionCodec: [unknownCompressionCodecMessageOf],
+  DatabaseAuthFailed: ["the cloud login of a database gave no credential"],
+  CredentialsUnavailable: ["the store could not get the credentials it signs with"],
+} satisfies Readonly<Record<string, VariantSpec>>;

@@ -198,6 +198,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/eval/extract-cases-cli.ts",
       "src/erase-edges.ts",
       "src/erase-job.ts",
+      "src/erase-lines.ts",
       "src/erase.ts",
       "src/eval/calibration-lines.ts",
       "src/eval/chaos-options.ts",

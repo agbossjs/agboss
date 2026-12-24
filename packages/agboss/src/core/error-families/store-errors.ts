@@ -1,7 +1,7 @@
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
 import type { StoreOutcomeSource } from "../../infrastructure/store-call-timeout.js";
 import type { Milliseconds } from "../../units/index.js";
-import * as says from "./store-error-messages.js";
+import { STORE_ERROR_VARIANTS } from "./store-error-messages.js";
 import { withOf } from "./store-error-of.js";
 export type { StoreErrorOfKind, StoreErrorStatics } from "./store-error-of.js";
 import type { StoreErrorStatics } from "./store-error-of.js";
@@ -33,7 +33,9 @@ export type StoreError =
   | StoreError.ClusterLeaseBehind
   | StoreError.LockTimeout
   | StoreError.PayloadTooLarge
-  | StoreError.UnknownCompressionCodec;
+  | StoreError.UnknownCompressionCodec
+  | StoreError.DatabaseAuthFailed
+  | StoreError.CredentialsUnavailable;
 
 /** The variants of `StoreError`, each with the facts it carries. */
 export declare namespace StoreError {
@@ -85,6 +87,17 @@ export declare namespace StoreError {
   export type LiveLeases = ErrorVariant<StoreErrorKind.LiveLeases, "store.live-leases">;
   /** The store has no schema. */
   export type SchemaMissing = ErrorVariant<StoreErrorKind.SchemaMissing, "store.schema-missing">;
+  /**
+   * A database's cloud login (an IAM token, #1619) could not be had when a connection needed it: the cloud's
+   * token service or credential chain failed or refused. Never quotes a token; the failure is the `cause`.
+   */
+  export type DatabaseAuthFailed = ErrorVariant<
+    StoreErrorKind.DatabaseAuthFailed,
+    "store.database-auth-failed"
+  > & {
+    /** The login: `rds-iam`, `cloud-sql-iam`, `redis-iam`, `mongo-iam`. */
+    readonly provider: string;
+  };
   /** The store's schema is newer than this version. */
   export type SchemaTooNew = ErrorVariant<StoreErrorKind.SchemaTooNew, "store.schema-too-new"> & {
     /** The schema version the store's data is at. */
@@ -184,6 +197,11 @@ export declare namespace StoreError {
     /** The codec id the payload names (the id is text the application wrote, never the payload). */
     readonly codec: string;
   };
+  /** The store could not get the credentials it signs with (#1400): its credential source failed — the original error is the `cause`, never a key in the message. */
+  export type CredentialsUnavailable = ErrorVariant<
+    StoreErrorKind.CredentialsUnavailable,
+    "store.credentials-unavailable"
+  >;
 }
 
 /** `StoreError`: the family's constructor and its variants'. */
@@ -213,6 +231,8 @@ export const StoreError: FamilyConstructor<
     LockTimeout: StoreError.LockTimeout;
     PayloadTooLarge: StoreError.PayloadTooLarge;
     UnknownCompressionCodec: StoreError.UnknownCompressionCodec;
+    DatabaseAuthFailed: StoreError.DatabaseAuthFailed;
+    CredentialsUnavailable: StoreError.CredentialsUnavailable;
   }
 > &
   StoreErrorStatics = withOf(
@@ -220,30 +240,6 @@ export const StoreError: FamilyConstructor<
     name: "StoreError",
     code: "store",
     kinds: StoreErrorKind,
-    variants: {
-      OutcomeUnknown: [says.outcomeUnknownMessageOf],
-      CallTimeout: [says.callTimeoutMessageOf],
-      Unavailable: [says.unavailableMessageOf],
-      UnreadableRecord: [says.unreadableRecordMessageOf, undefined, { hidden: ["ids"] }],
-      Mismatch: ["the store does not match what the application declares"],
-      LiveLeases: ["the store holds live leases"],
-      SchemaMissing: ["the store has no schema"],
-      SchemaTooNew: ["the store's schema is newer than this version"],
-      MigrationChanged: ["an applied migration changed"],
-      SettingsInvalid: ["the store's settings are not valid"],
-      DeploymentUnsupported: ["the store's deployment is not supported"],
-      DurabilityInsufficient: ["the store does not make writes durable enough"],
-      CollationInvalid: ["the store's collation is not the one required"],
-      LedgerMarkMissing: ["a ledger entry has no mark"],
-      LeaseKeyConflict: ["a lease key is held under another scope"],
-      ObjectStorage: ["an object storage call failed"],
-      LedgerCutoffInvalid: [says.ledgerCutoffInvalidMessageOf],
-      LedgerEntryExpired: [says.ledgerEntryExpiredMessageOf],
-      LedgerEntryInvalid: [says.ledgerEntryInvalidMessageOf],
-      ClusterLeaseBehind: ["the cluster's lease is behind the database's lease row"],
-      LockTimeout: ["the store's lock stayed held by another process past the wait"],
-      PayloadTooLarge: [says.payloadTooLargeMessageOf],
-      UnknownCompressionCodec: [says.unknownCompressionCodecMessageOf],
-    },
+    variants: STORE_ERROR_VARIANTS,
   }),
 );

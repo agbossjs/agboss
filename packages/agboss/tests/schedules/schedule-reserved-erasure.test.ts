@@ -50,7 +50,8 @@ async function erasedWhileReserved(app: TestApp, clock: VirtualClock): Promise<v
   );
   expect((await rowIn(app))?.reserved?.executionId).toBe(executionId);
   const erasure = app.eraseData({ threadId });
-  await pass(clock, seconds(1));
+  // an erasure that reaches a tree waits one lease (30 s) for its running work (#1689)
+  await pass(clock, seconds(31));
   expect((await erasure).status).toBe("completed");
 }
 

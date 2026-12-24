@@ -9,9 +9,11 @@ export type StorageRuleCode =
   | "storage.driver-invalid"
   | "storage.database-required"
   | "storage.cluster-needs-durable-lease-store"
+  | "storage.object-driver-needs-database"
   | "storage.providers-conflict"
   | "storage.retention-conflict"
   | "storage.secret-shared"
+  | "storage.rotating-encryption-secret"
   | "storage.ttl-invalid";
 
 /** Codes of an `@A2AEndpoint`: its ttl, and a start listed twice (#1320). */
@@ -95,6 +97,7 @@ export type ExtraRuleCode =
   | "limits.loop-policy-invalid"
   // the tenants' share of the durable queues (#1616), reported by `src/application/queue-fairness.ts`
   | "limits.max-concurrent-per-tenant-invalid"
+  | "application.fair-queue-required"
   // a declared `softLimits` (#1550): a factor not above 1 or a ceiling not above 0
   | "soft-limits.invalid-threshold"
   | ContextRuleCode

@@ -38,9 +38,11 @@ interface Summary {
   readonly output?: { readonly name: string };
   readonly spend?: number;
   readonly cancelled?: boolean;
+  readonly childStatuses?: readonly string[];
   readonly firstFork?: number;
   readonly resumedStatus?: string;
   readonly killed?: number;
+  readonly stopped?: number;
   readonly forkPid?: number;
   readonly forkAliveAfterClose?: boolean;
 }
@@ -116,6 +118,26 @@ describe("#1286b: an IsolatedWorker child runs in a process of its own", () => {
     expect(done?.executionId).toBe(starts[0]?.executionId);
     expect(summary.alive[String(summary.killed)]).toBe(false);
   }, 150_000);
+
+  it("a fork that hangs is ended with what it started, and the child finished in a new fork", async () => {
+    const summary = await drive("hang");
+
+    expect(summary.status).toBe("finished");
+    const [done] = phases(summary, "done");
+    expect(phases(summary, "done")).toHaveLength(1);
+    expect(phases(summary, "start")[0]?.pid).toBe(summary.stopped);
+    expect(done?.pid).not.toBe(summary.stopped);
+    expect(done?.pid).not.toBe(summary.driver.pid);
+  }, 150_000);
+
+  it("#1616: under a cap of 1 a tenant's second child waits for the first one's process to end, then runs in its own", async () => {
+    const summary = await drive("capped");
+
+    expect(summary.status).toBe("finished,finished");
+    expect(summary.childStatuses).toEqual(["queued", "running"]);
+    expect(summary.lines.map((line) => line.phase)).toEqual(["start", "done", "start", "done"]);
+    expect(new Set(phases(summary, "start").map((line) => line.pid)).size).toBe(2);
+  }, 90_000);
 
   it("closing the application ends its forks: none is left running", async () => {
     const summary = await drive("teardown");

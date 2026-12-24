@@ -452,11 +452,17 @@ describe("#1458: a pass that meets a step that must not run", () => {
     const hold = { reason: HoldReason.RequiredInputMissing };
     mocks.raisedHold.mockResolvedValue(hold);
     mocks.heldOutputOf.mockReturnValue("the held output");
-    s.pass.mockRejectedValue(new HeldStepError(HoldReason.RequiredInputMissing, "held"));
+    const error = new HeldStepError(HoldReason.RequiredInputMissing, "held");
+    s.pass.mockRejectedValue(error);
 
     expect(await run(s)).toBe("the held output");
 
-    expect(mocks.raisedHold).toHaveBeenCalledWith(s.parts, STATE, HoldReason.RequiredInputMissing);
+    expect(mocks.raisedHold).toHaveBeenCalledWith(
+      s.parts,
+      STATE,
+      HoldReason.RequiredInputMissing,
+      error,
+    );
     expect(mocks.heldOutputOf).toHaveBeenCalledWith(s.deps, STATE, hold);
     expect(mocks.cancelledOutputOf).not.toHaveBeenCalled();
     expect(mocks.parkedOutputOf).not.toHaveBeenCalled();

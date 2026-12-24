@@ -4,6 +4,8 @@
  * the tree in this process; `eraseData` opens the job — blocking new work at once — and a worker's sweep runs it.
  */
 import { beforeEach, describe, expect } from "vitest";
+import { EraseStatus } from "../../src/app/erase-types.js";
+import { until } from "../helpers/until.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { ExecutionError } from "../../src/index.js";
@@ -147,11 +149,12 @@ describe("#1614 an Ingress instance's controls", () => {
       }),
     ).rejects.toMatchObject({ code: "execution.erasure-in-progress" });
     await worker.ready();
-    await clock.advance(seconds(31));
-    await expect
-      .poll(async () => (await ingress.erasureStatus(report.jobId))?.status)
-      .toBe("completed");
+    // one look of the sweep erases, and a later one completes: the holders of the trees have a lease to stop
     const queue = ingress.resolve(RootExecutionQueueRepository);
+    await until(async () => {
+      await clock.advance(seconds(31));
+      return (await ingress.erasureStatus(report.jobId))?.status === EraseStatus.Completed;
+    }, "the sweep completes the erasure");
     expect(await queue.findByTenantIdAndExecutionId("default", queued.executionId)).toBeUndefined();
   });
   test("AC1: a cancel on an Ingress writes why it was asked with the request", async ({

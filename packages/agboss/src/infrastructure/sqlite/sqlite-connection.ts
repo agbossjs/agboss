@@ -9,6 +9,7 @@ import type { OnDestroy } from "../../components/container/lifecycle.js";
 import { classifiedDatabase } from "./sqlite-outcome.js";
 import { ensureBaselineSchema } from "./sqlite-baseline-schema.js";
 import { scrubAtOpen } from "./sqlite-scrub.js";
+import { DEFAULT_MAX_ERASURE_REWRITE, FileRewrite } from "./sqlite-rewrite.js";
 import { BUSY_TIMEOUT } from "./sqlite-open.js";
 export { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
 import { CleanAttempt, inImmediateTransaction, joinedTransaction } from "./sqlite-attempt.js";
@@ -44,9 +45,13 @@ export { SQLITE_SCHEMA_VERSION } from "./sqlite-schema-version.js";
  * Time values are parameters from the framework's clock, never SQLite's own.
  */
 
-/** What a SQLite implementation reads from its driver's settings: the `path` (`:memory:` in tests). */
+/** What a SQLite implementation reads from its driver's settings: the `path` (`:memory:` in tests), the largest file an erasure rewrites. */
 const SqliteSettings = z.object({
   sqlitePath: z.string().min(1, "path is empty — a file path, or :memory: in tests"),
+  maxErasureRewrite: z
+    .number("maxErasureRewrite is not a size — mb(256), or 0 for never")
+    .nonnegative("maxErasureRewrite is below 0 — a size, or 0 for never")
+    .default(DEFAULT_MAX_ERASURE_REWRITE),
 });
 
 /** One row of `PRAGMA table_info`: a column's name. */
@@ -64,6 +69,8 @@ const ColumnRow = z.looseObject({ name: z.string() });
 export class SqliteConnection implements OnDestroy {
   /** The file (`SqliteDriver`'s `path`); `:memory:` keeps the database in this connection only. */
   readonly path: string;
+  /** @internal The rewrite the file owes after an erasure. */
+  readonly rewrite: FileRewrite;
   readonly #prepared = new Set<string>();
   readonly #database: DatabaseSync;
   readonly #mutex: SqliteMutex<SqliteTransactionScope>;
@@ -89,6 +96,7 @@ export class SqliteConnection implements OnDestroy {
     // the wait for another process's lock fits the lease, or the instance does not start
     assertLockWaitBudget({ lease: EXECUTION_LEASE, holdCap: SQLITE_HOLD_CAP });
     this.path = parsed.data.sqlitePath;
+    this.rewrite = new FileRewrite(this, parsed.data.maxErasureRewrite);
     this.#isReadOnly = settings.isReadOnly === true;
     const { database, mutex } = openedSqliteOf(settings, this.path, storeClock.now());
     try {

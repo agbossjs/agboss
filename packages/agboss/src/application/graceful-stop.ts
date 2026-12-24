@@ -1,5 +1,5 @@
 import { checkedTimer, MAX_TIMEOUT } from "../units/timer-limits.js";
-import { ApplicationStoppingError } from "../core/errors.js";
+import { interruptionOf, shutdownGraceOf } from "./shutdown-grace.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { CloseOptions } from "../app/types.js";
 import { stopComponents } from "../components/container/lifecycle.js";
@@ -9,7 +9,7 @@ import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { AssembledApplication } from "./assemble.js";
 import { waitOf, type Clock } from "../infrastructure/clock.js";
-import { seconds, type Milliseconds } from "../units/index.js";
+import type { Milliseconds } from "../units/index.js";
 import type { StepHolds } from "../app/step-slots.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import type { AuditLogWriter } from "../app/execution-leases.js";
@@ -19,11 +19,10 @@ import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import type { PauseTimers } from "./pause-timers.js";
 import { instanceTimersOf, type InstanceTimerParts } from "./instance-timers.js";
 import type { OwnBuild } from "../app/own-build.js";
-import type { ErasureResume } from "../infrastructure/execution-erasure.js";
+import type { ErasureResume } from "../infrastructure/erasure-look.js";
 import {
   continuesNothing,
   workersOf,
-  idleLooks,
   beatOnlyTimersOf,
   type IsolatedParts,
 } from "./instance-workers.js";
@@ -32,7 +31,9 @@ import { stoppedTimersOf } from "./stopped-timers.js";
 import { stoppingOf } from "./stopping-sweep.js";
 import { refusingSweepOf } from "./refusing-sweep.js";
 import { wakeRefuserOf, type WakeRefuser } from "./wake-refuser.js";
+import { idleLooks } from "./idle-looks.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
+import type { QuotaSkip } from "../app/remote/queue-fairness-wiring.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
  * its own recovery sweep stopped, `onStop` once, the running executions awaited up to the shutdown
@@ -44,16 +45,7 @@ import { runsBackground, ExecutionRole } from "../app/execution-role.js";
  * interrupts sooner and ends sooner (`close({ timeout: 0 })`: stops waiting for the bodies at once).
  */
 
-/** The most a stop keeps for the interrupted step bodies (#367 S3). */
-const MAX_SHUTDOWN_GRACE: Milliseconds = seconds(5);
-
-/**
- * The part of a shutdown timeout kept for the step bodies its interrupted executions left running
- * (#367 S3): `min(seconds(5), 20 % of timeout)` — `seconds(25)` → `seconds(5)`, `seconds(10)` →
- * `seconds(2)`; the executions are interrupted at `timeout − grace`.
- */
-export const shutdownGraceOf = (timeout: Milliseconds): Milliseconds =>
-  waitOf(Math.min(MAX_SHUTDOWN_GRACE, Math.floor(timeout / 5)));
+export { shutdownGraceOf } from "./shutdown-grace.js";
 
 /** What the stop of one instance works on. */
 export interface GracefulStopParts {
@@ -79,11 +71,6 @@ export interface GracefulStop {
   /** Resolves when the stop has finished (createApp removes its signal listeners then). */
   readonly closed: Promise<void>;
 }
-
-const interruptionOf = (timeout: Milliseconds): ApplicationStoppingError =>
-  new ApplicationStoppingError({
-    message: `the app is stopping and its shutdown timeout (${String(timeout)} ms) is ending: the execution is interrupted — it stays running: the next take of its lease continues it (another instance, or this application once it starts again)`,
-  });
 
 /**
  * Until the sweep and the executions ended, then the bodies their passes left running (#367) up to
@@ -179,6 +166,8 @@ export interface InstanceParts extends Pick<
   readonly created: readonly unknown[];
   readonly infrastructure: Infrastructure;
   readonly log: FrameworkLog;
+  /** Counts a claim a tenant's cap skipped (#1616); none without a meter provider. */
+  readonly onQuotaSkip?: ((skip: QuotaSkip) => void) | undefined;
   /** The instance's step slots (#332): its sweep recovers only into free ones. */
   readonly stepSlots?: StepHolds | undefined;
   /** The instance's build (#1465): its liveness and the executions no live build can continue. */
@@ -219,7 +208,10 @@ export function stopOf(
   const { clock } = parts.infrastructure;
   const interruption = new AbortController();
   /** The unfinished erasures the sweep takes (#1471): bound once the application exists (the sweep starts first). */
-  const erasures: { resume: ErasureResume } = { resume: () => Promise.resolve(0) };
+  const erasures: { resume: ErasureResume; readonly lookTimeout: Milliseconds } = {
+    resume: () => Promise.resolve(0),
+    lookTimeout: assembled.erasureLookTimeout,
+  };
   const role = parts.role ?? ExecutionRole.All;
   // #1614: only `All` and `Worker` sweep, claim and tick
   const watch = watchTriedOf();
@@ -230,7 +222,7 @@ export function stopOf(
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
-      records: parts.infrastructure.records,
+      ...{ records: parts.infrastructure.records, children: parts.infrastructure.childQueue },
       ...refusingSweepOf(workflows, refuser, interruption.signal),
       log: parts.log,
       signal: interruption.signal,
@@ -249,11 +241,7 @@ export function stopOf(
   const stopTimers = stoppedTimersOf(timers, parts);
   const stopping = stoppingOf(sweep, [workers, supervisor, ...answers], stopTimers, parts);
   const stop = gracefulStopOf({
-    workflows,
-    created: parts.created,
-    sweep: stopping,
-    clock,
-    interruption,
+    ...{ workflows, created: parts.created, sweep: stopping, clock, interruption },
     shutdownTimeout: assembled.shutdownTimeout,
     steps: parts.stepsAtStop,
     logs: parts.logs,

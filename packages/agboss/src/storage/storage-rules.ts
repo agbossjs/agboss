@@ -92,6 +92,28 @@ function clusterViolations(application: string, storage: AssembledStorage): Rule
   ];
 }
 
+/**
+ * An object driver that keeps its files in the application's own database is on that database's backend (#1400):
+ * `PostgresObjectDriver()` with no `url` reads the pool of a `PostgresDriver`, and of nothing else. The mismatch is named
+ * by the two backends, never by a connection setting.
+ */
+function objectDriverViolations(application: string, storage: AssembledStorage): RuleViolation[] {
+  const { database, objects } = storage;
+  const files = objects === undefined ? undefined : driverOf(objects.meta, StorageRole.Objects);
+  const needed = files?.needsDatabaseBackend;
+  const shared = database === undefined ? undefined : driverOf(database.meta, StorageRole.Database);
+  // no database, or none made by a driver: another rule says so
+  if (objects === undefined || needed === undefined || shared === undefined) return [];
+  if (shared.backend === needed) return [];
+  return [
+    violation(
+      "storage.object-driver-needs-database",
+      `${objects.cls.name}'s driver keeps its files in the application's ${needed} database, but ${database?.cls.name ?? "the database"}'s driver is ${shared.backend} — give the object driver a connection of its own (url), or use a ${needed} database driver`,
+      [application],
+    ),
+  ];
+}
+
 /** One ttl: a duration in range, or one of the `Ttl` values it takes. */
 function ttlOrValueProblemOf(value: unknown, allowed: readonly Ttl[], isAboveLease: boolean) {
   if (typeof value === "string")
@@ -160,6 +182,7 @@ export function storageViolations(
     ...slotViolations(application, options.storage),
     ...driverViolations(application, storage),
     ...clusterViolations(application, storage),
+    ...objectDriverViolations(application, storage),
     ...ttlViolations(application, storage),
     ...secretViolations(application, storage),
     ...conflictViolations(application, storage, own.providers ?? []),

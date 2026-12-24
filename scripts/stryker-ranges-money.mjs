@@ -8,6 +8,7 @@ export function storeBoundShard() {
       "src/app/store-call-{bound,kind,outcome}.ts",
       "src/infrastructure/sqlite/sqlite-{outcome,write-sql}.ts",
       "src/app/lease-abandon.ts",
+      "src/app/lease-erased.ts",
       "src/app/lease-scope.ts",
     ],
   };
@@ -67,6 +68,7 @@ export function cancelStoresShard() {
     configFile: "vitest.mutation-cancel-stores.config.ts",
     mutate: [
       "src/infrastructure/in-memory-database.ts",
+      "src/infrastructure/in-memory-expiry.ts",
       "src/infrastructure/sqlite/sqlite-connection.ts",
       "src/infrastructure/sqlite/sqlite-required-transaction.ts",
       "src/infrastructure/sqlite/sqlite-lease-schema.ts",

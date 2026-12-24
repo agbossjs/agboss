@@ -3,12 +3,10 @@ import type { EraseSelection } from "../../app/erase-types.js";
 import { ACTORS, type Canary, type ErasureContractTarget } from "./erasure-data.js";
 import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
+import { lateWritersOf } from "./erasure-late-files.js";
 import { erasureOwnerlessCases } from "./erasure-ownerless-cases.js";
 import { erasureStoreCases } from "./erasure-schedule-cases.js";
 import { lateCase } from "./erasure-late-case.js";
-import { LATE_WRITERS } from "./erasure-late.js";
-import { LEASE_LATE_WRITERS } from "./erasure-late-leases.js";
-import { STREAM_LATE_WRITERS } from "./erasure-late-stream.js";
 import { plantAll } from "./erasure-plant.js";
 import { actorBearingOf, gapsOf, hitsOf, undeclaredIn } from "./erasure-sweep.js";
 import { sharedThreadCase } from "./erasure-shared-thread.js";
@@ -201,9 +199,7 @@ export const erasureCases = (
   ...erasureStoreCases(target),
   ...(withFaults
     ? [
-        ...[...LATE_WRITERS, ...LEASE_LATE_WRITERS, ...STREAM_LATE_WRITERS].map((writer) =>
-          lateCase(target, writer),
-        ),
+        ...lateWritersOf(target).map((writer) => lateCase(target, writer)),
         ...erasureFaultCases(target),
         ...erasureAppCases(target),
       ]

@@ -87,8 +87,10 @@ export function erasureShard() {
       "src/infrastructure/turn-store-actors.ts",
       "src/infrastructure/sqlite/sqlite-actor-*.ts",
       "src/infrastructure/sqlite/sqlite-pause-notice-actors.ts",
-      // the write-ahead log checkpoint before an erasure completes (#1471 AC7)
+      // the rewrite of the file and the write-ahead log checkpoint before an erasure completes (#1471 AC7)
       "src/infrastructure/sqlite/sqlite-scrub.ts",
+      "src/infrastructure/sqlite/sqlite-rewrite.ts",
+      "src/infrastructure/sqlite/sqlite-erase-actions.ts",
     ],
   };
 }

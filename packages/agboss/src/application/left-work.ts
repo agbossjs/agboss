@@ -55,9 +55,9 @@ export const leaveErasureOf =
   (refuser: WakeRefuser | undefined) =>
   async (
     { jobId, selector: { tenantId } }: ErasureJob,
-    { reason, isKeyMissing }: ErasureLeft,
+    { reason, isKeyMissing, wait }: ErasureLeft,
   ): Promise<void> => {
     const row = { kind: WakeRefusalKind.Erasure, tenantId, rowId: jobId, rootExecutionId: "" };
     if (isKeyMissing === true) await refuser?.blockedHere(row);
-    else await refuser?.failed(row, reason);
+    else await refuser?.failed(row, reason, wait);
   };

@@ -8,6 +8,7 @@ import { fencedRefusalOf } from "../../src/app/lease-lost.js";
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import {
   fencedErrorOf,
   FencedHolders,
@@ -121,18 +122,26 @@ describe("#633: LeaseAttempts", () => {
 });
 
 /** A lease store that gives `lease` (or none) and records what it was asked. */
-function storeOf(lease?: object) {
+function storeOf(lease?: object, more: object = {}) {
   const acquire = vi.fn(() => Promise.resolve(lease));
   const release = vi.fn(() => Promise.resolve(true));
   return {
     acquire,
     release,
-    repository: { acquire, release } as never,
+    // no tree of these tests is erased
+    repository: {
+      acquire,
+      release,
+      treeGoneOf: () => Promise.resolve(undefined),
+      ...more,
+    } as never,
   };
 }
 
 const TREE = { tenantId: "acme", rootExecutionId: "root-1" };
 const reason = "recovered" as never;
+/** What `storeOf` takes to give the lease: renewed, it is still held. */
+const LEASE_ROW = { ...TREE, token: 1, remaining: seconds(30) };
 
 describe("#633: a take of work already over (#520)", () => {
   it("over before the store is asked: nothing asked", async () => {
@@ -198,6 +207,48 @@ describe("#633: a call waiting for a tree's lease", () => {
 
     await expect(holding).rejects.toThrow("caller gone");
     expect(closes.length).toBe(2);
+  });
+});
+
+describe("#1876: a call waiting for a lease that was removed", () => {
+  /** A store that gives `lease` (or none) and says from its `tries + 1`st answer on that the lease was removed. */
+  const removedAfter = (tries: number, lease?: object) => {
+    const isLeaseRemoved = vi.fn(() => Promise.resolve(isLeaseRemoved.mock.calls.length > tries));
+    return { isLeaseRemoved, repository: storeOf(lease, { isLeaseRemoved }).repository };
+  };
+  it("is refused at once: the execution ended", async () => {
+    const { repository, isLeaseRemoved } = removedAfter(0);
+    const leases = executionLeasesOf(repository, new VirtualClock());
+
+    const refused = leases.hold(TREE);
+
+    await expect(refused).rejects.toBeInstanceOf(ExecutionError.AlreadyTerminal);
+    await expect(refused).rejects.toMatchObject({
+      details: { executionId: TREE.rootExecutionId, tenantId: TREE.tenantId },
+    });
+    expect(isLeaseRemoved).toHaveBeenCalledExactlyOnceWith(TREE);
+  });
+
+  it("removed while the call waits: refused at the next try", async () => {
+    const { repository } = removedAfter(1);
+    const clock = new VirtualClock();
+    const leases = executionLeasesOf(repository, clock);
+    const refused = expect(leases.hold(TREE)).rejects.toThrow(ExecutionError.AlreadyTerminal);
+
+    await flushed();
+    await clock.advance(seconds(1));
+
+    await refused;
+  });
+
+  it("a try that gives the lease asks nothing more", async () => {
+    const { repository, isLeaseRemoved } = removedAfter(0, LEASE_ROW);
+    const leases = executionLeasesOf(repository, new VirtualClock());
+
+    const held = await leases.hold(TREE);
+
+    expect(isLeaseRemoved).not.toHaveBeenCalled();
+    await held.release();
   });
 });
 

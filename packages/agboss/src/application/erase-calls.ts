@@ -4,8 +4,10 @@ import { DEFAULT_EXECUTION_ROLE, runsForeground } from "../app/execution-role.js
 import type { Class } from "../components/injection.js";
 import { erasureStoresOf } from "./erasure-stores.js";
 import { lazyLoad } from "../infrastructure/clock.js";
-import type { ErasureResume } from "../infrastructure/execution-erasure.js";
+import type { ErasureResume } from "../infrastructure/erasure-look.js";
+import type { SweepState } from "../app/erase-data.js";
 import type { EraseCommands } from "../app/erase-types.js";
+import type { Milliseconds } from "../units/index.js";
 import { executionControlOf } from "../app/execution-control.js";
 import type { EraseSurface } from "../app/erase-surface.js";
 import type { RagTarget } from "../app/erase-rags.js";
@@ -103,15 +105,17 @@ export const eraseCallsOf = (
 export const erasureResumeOf = (
   surface: InstanceSurface,
   app: () => AnyTenantApp,
-  refuser?: WakeRefuser,
+  {
+    maxRetryPause,
+    refuser,
+  }: { readonly maxRetryPause: Milliseconds; readonly refuser?: WakeRefuser | undefined },
 ): ErasureResume => {
   // the jobs this instance could not finish, and when: asked again after a while, never in front of the others
-  const failed = new Map<string, number>();
-  return async (onFailure) => {
+  const failed: SweepState["failed"] = new Map();
+  return async (look) => {
     const { resumedErasures } = await lazyLoad(import("../app/erase-data.js"));
     return resumedErasures(eraseSurfaceOf(surface, app), {
-      failed,
-      onFailure,
+      ...{ ...look, failed, maxRetryPause },
       // #786: one that is not finished wakes no pool until its next attempt
       onLeft: leaveErasureOf(refuser),
     });
