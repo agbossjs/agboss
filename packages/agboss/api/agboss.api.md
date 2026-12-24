@@ -3155,6 +3155,11 @@ export type EnqueueRootOutcome = {
     readonly row: QueuedRootExecution;
 } | {
     readonly kind: "conflict";
+}
+/** A schedule slot (#1615): another root already holds this `scheduleSlotKey` — the slot was fired, by this or another instance. */
+| {
+    readonly kind: "slot-taken";
+    readonly row: QueuedRootExecution;
 } | {
     readonly kind: "erased";
 };

@@ -21,6 +21,7 @@ import type { BuildStore } from "../../src/turns/index.js";
 import { IN_MEMORY_DATABASE } from "../../src/infrastructure/in-memory-database.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { hours, Ttl, usd } from "../../src/units/index.js";
 import { readerApplication } from "../files/reader.factory.js";
@@ -126,9 +127,10 @@ describe("#1614 AC2: the checks, before anything is written", () => {
     async ({ app }) => {
       await app.ready();
       const queue = app.resolve(RootExecutionQueueRepository);
-      const first = await app.enqueue(plain.Start, bundle(1) as never);
-      const held = await queue.findByTenantIdAndExecutionId("default", first.executionId);
-      vi.spyOn(queue, "enqueue").mockResolvedValue({ kind: "slot-taken", row: held! });
+      vi.spyOn(queue, "enqueue").mockResolvedValue({
+        kind: "slot-taken",
+        row: queuedRoot("another-root"),
+      });
 
       const refused = await app
         .enqueue(plain.Start, bundle(1) as never)
