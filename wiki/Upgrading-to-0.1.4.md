@@ -48,7 +48,7 @@ The defects of 0.1.3, each with what to do after the upgrade, are on [Known issu
   migration: `agboss db migrate` builds your application, so an application that does not assemble cannot migrate.
 - Set `runTtl` and `maxKeptTurns` as you want them (the warning at the top).
 - Run `agboss check` until it passes.
-- If you attest your builds, build and attest again: the manifest names the version of the core.
+- If you attest your builds, build and attest again ([CLI, gates and evals](#cli-gates-and-evals)). A manifest of 0.1.3 stops the start.
 - Leave `idempotencySecret` and `piiSecret` as they are. A new `idempotencySecret` goes out later, in two rollouts, once every
   instance runs 0.1.4 ([Several instances](Several-instances)).
 
@@ -119,6 +119,7 @@ PII secret does not help here either.
 
 1. Look in the other system whether the call took effect. Its `idempotencyKey` is in the listed call.
 2. End the execution with `app.stop(threadId)`. Its steps are not undone, so undo by hand what must be undone.
+   `app.settleOutboundCall` writes down the outcome of a pending call, but does not free the execution: the stored request stays in clear, so the call stays unreadable.
 3. A new execution with the same business key is held too, as long as the old row is there. Delete that row when you know that the call may be sent again,
    or start the new execution with another key.
 
@@ -287,6 +288,33 @@ try {
 }
 ```
 
+#### No call to the application inside `runOnce`
+
+A call that starts or moves an execution is refused inside `Idempotency.runOnce` with `IdempotencyError.ExternalCallInTransaction` (#1894): the
+transaction does not cover what another execution does. This holds for `app.execute`, `app.enqueue`, `app.resume`, `app.cancel` and the others that
+change something. Calls that only read are allowed.
+
+```ts no-check: 0.1.3
+await this.idempotency.runOnce({
+  name: "ship",
+  ttl: hours(24),
+  execute: async (transaction) => {
+    await markShipped(transaction, orderId);
+    await this.app.enqueue(NotifyStart, { orderId });
+  },
+});
+```
+
+```ts no-check: a fragment
+await this.idempotency.runOnce({
+  name: "ship",
+  ttl: hours(24),
+  execute: (transaction) => markShipped(transaction, orderId),
+});
+// after it, or in a step of its own; the key makes a repeat harmless
+await this.app.enqueue(NotifyStart, { orderId }, { idempotencyKey: `notify:${orderId}` });
+```
+
 #### New cases in a `switch`
 
 A `switch` that covers every value of one of these no longer compiles, or falls through:
@@ -441,6 +469,20 @@ tenant, or say that it serves all of them. The options are in the README of each
 | an intent signed after the record it covers | refused: `[eval.intent-after-record]`, exit 7 (#1590) |
 | `agboss eval shadow-replay` answers any search of a kept record | a search that 0.1.3 recorded is `diverged-boundary`; replay executions that 0.1.4 recorded (#1477) |
 
+- **Build and attest again** (#1461). The build manifest has `formatVersion` 2 and seals the fallback chain of each model. A manifest of 0.1.3 stops the
+  start of a profile that the gate attests, and `AGBOSS_UNATTESTED_START_REASON` does not let it through. Run `agboss gate run <trigger>`.
+- **Name exact models** (#1461). `agboss gate check` and `agboss gate run` refuse a model named by an alias, a fallback's too: `[model.unpinned-alias]`, exit 7,
+  on `protected`, `release` and every trigger with `attest:`. Other triggers warn. Name a dated or versioned model, set the slot's `modelSnapshot`
+  (a fallback has none), or allow the alias in `gates.yaml`:
+
+```yaml
+models:
+  allowUnpinnedAliases:
+    - { model: "moonshotai/kimi-k2.6", reason: "the provider names no dated version" }
+```
+
+- **Approve the judges and their baselines again** (#1466). The hash a judge is approved under has changed. Run the judge gate and approve;
+  `agboss eval status` lists what waits.
 - Warnings are errors where your gate says `language: { warnings: error }`. Two are new: `[log.raw-console]` and `[retention.unbounded-storage]`.
 - An intent that names `nodes` and covers a record signed before 0.1.4 needs the suite's `target` to be readable. If it is not, sign a new
   intent without `nodes`.
@@ -467,6 +509,8 @@ Nothing here breaks your build. Read it before somebody asks why.
 - An A2A agent that answers a send with a 4xx may have done the work. The call is now "outcome unknown" and is not sent again blindly; a foreign
   agent's ends as `OutboundCallError.Unreconciled` (#1619).
 - The arguments of an MCP call are checked against the server's schema before it is sent (#1843).
+- A call of unknown outcome that waits longer than 24 hours is the warning `outbound-call.unsettled`. An operator who has looked it up in the other
+  system ends it with `app.settleOutboundCall` or `agboss executions settle-outbound <id>` (#1843).
 - `sendOnce` returns an answer that is no JSON as it is. Before, the step failed after the call was made.
 - An answer to `app.resume` that ends in a store error may have been recorded all the same. Look at the pause before you ask the person again.
 - `app.resume` of an execution that ended meanwhile is `PauseError.Closed`.
@@ -520,6 +564,7 @@ This part is only for authors of a store package. Run `storeConformance` first: 
 | `FileRepository` | `deleteFile(file)` | removes one file of one owner; the same id of another owner stays |
 | `PausedExecutionRepository` | `resolveByTenantIdAndPauseId(…)` | keeps `assigneeGroups` and `assigneeOrgId` as it keeps `assignees`, and compares `seen` |
 | `PausePollRepository` | `resolveOnPollByTenantIdAndPauseId(…, actor, seen)` | `seen` is required: an answer does not count when the pause was given to somebody else meanwhile |
+| `OutboundCallRepository` | `findByTenantIdAndIdempotencyKey`, `settle`, `pendingSince` | an operator ends a call of unknown outcome; one of several settlements and attempts wins |
 | `BuildStore` | `forgetExecutionBuilds(trees)` | removes the build identity of ended trees |
 | | `ensureSnapshot` | saves a snapshot that is absent, and waits for a sweep that is under way |
 | | `sweepSnapshots` | keeps the snapshots that queued and running rows of the root and child queues name |
@@ -547,6 +592,7 @@ A store that loses a group or an organisation on one of its writes lets anybody 
 - **A change of the secret.** Look a business key up under both digests, and lock both in one order before you write.
 - **Order by number.** Pages of calls and pauses are ordered by the numeric id, not by its text.
 - **An unknown hold is a hold.** Read the stored word with `holdReasonOfWord`, and list `HoldReason.Unrecognised` as every word outside `KNOWN_HOLD_WORDS`.
+- **An outbound call names an actor.** The store needs `bindActorKeyring` and `anonymiseActor`, or the anonymisation of an actor is refused.
 - **Migrations.** A step is `online-safe` or `stop-required`. A `stop-required` step has its own version as `minReaderVersion`; anything else is refused with
   `ConfigError.Option`. Implement `inspectSchema`, or `agboss db status` cannot read your store.
 
