@@ -143,6 +143,31 @@ export interface RequestRules {
   readonly onceBecause?: (refused: AnsweredRequest) => Error | undefined;
 }
 
+/** The request `ready` makes, and its answer; not sent when the call it ends with has ended while it was made ready. */
+async function firstOf(
+  ready: ReadyRequest,
+  signal: AbortSignal | undefined,
+  rules: RequestRules,
+): Promise<AnsweredRequest> {
+  const send = await ready();
+  if (rules.endsWithCall?.() === true) signal?.throwIfAborted();
+  return carriedBy(await send());
+}
+
+/** What sends the request the authentication `refused` once more; `undefined` when it cannot be sent again, or no more. */
+async function repeatOf(
+  refused: AnsweredRequest,
+  ready: ReadyRequest,
+  signal: AbortSignal | undefined,
+  rules: RequestRules,
+): Promise<(() => Promise<AnsweredRequest>) | undefined> {
+  if (!isRepeatable(refused.init?.body)) return undefined;
+  const why = rules.onceBecause?.(refused);
+  if (why !== undefined) throw why;
+  if (!(await secretsRenewed(refused.sent, signal))) return undefined;
+  return await untilLeft(ready(refused), signal);
+}
+
 /**
  * The answer to the request `ready` makes, made once more when the authentication refused it and the store has another value.
  * `signal` is the call's: once it aborts nothing more is sent, however far the second request is. An error answer comes back without
@@ -153,17 +178,12 @@ export async function renewedOnce(
   signal?: AbortSignal,
   rules: RequestRules = {},
 ): Promise<Response> {
-  const sendFirst = await ready();
-  if (signal?.aborted === true && rules.endsWithCall?.() === true) signal.throwIfAborted();
-  const first = carriedBy(await sendFirst());
+  const first = await firstOf(ready, signal, rules);
   if (first.response.status !== HTTP_UNAUTHORIZED || first.sent.length === 0) return judged(first);
   const isAuthentication = await isAuthenticationRefusal(first.response, signal);
+  // told before the wait for another value: it is what starts the fetch
   const refusal = judged(first, { isSure: isAuthentication && !isBesideAnother(first) });
-  if (!isAuthentication || !isRepeatable(first.init?.body)) return refusal;
-  const why = rules.onceBecause?.(first);
-  if (why !== undefined) throw why;
-  if (!(await secretsRenewed(first.sent, signal))) return refusal;
-  const send = await untilLeft(ready(first), signal);
+  const send = isAuthentication ? await repeatOf(first, ready, signal, rules) : undefined;
   if (send === undefined) return refusal;
   const others = first.sent.map((one) => one.value);
   return judged(carriedBy(await send()), { others });
