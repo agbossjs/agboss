@@ -11,7 +11,7 @@ import { erasedRag, notReachedRags, reachedRags } from "./erase-rags.js";
 import { ErasureStep, ErasureTreesFailedError, keysOf, treesOf } from "./erase-scope.js";
 import { ExecutionCancelOutcome } from "./execution-control.js";
 import { RunnerLease } from "./erase-runner-lease.js";
-import { isAbandonedAt, waitingAt } from "./erase-waiting.js";
+import { isAbandonedAt, waitingAfter } from "./erase-waiting.js";
 import type { EraseOptions } from "./erase-types.js";
 import {
   DEFAULT_DRAIN,
@@ -115,6 +115,8 @@ async function drained(
   readonly cancelled: number;
   readonly left: readonly string[];
   readonly failed: ReadonlyMap<string, unknown>;
+  /** Those of `failed` whose cancel failed: nobody told them to stop. */
+  readonly uncancelled: readonly string[];
 }> {
   const uncancelled: Uncancelled = new Map();
   let count = 0;
@@ -133,7 +135,12 @@ async function drained(
   }
   const failed: TreeFailures = new Map(look.unread);
   for (const [root, { error }] of uncancelled) failed.set(root, error);
-  return { cancelled: count, left: [...look.live, ...failed.keys()], failed };
+  return {
+    cancelled: count,
+    left: [...look.live, ...failed.keys()],
+    failed,
+    uncancelled: [...uncancelled.keys()],
+  };
 }
 
 /** `erased_at` on every tree of the scope; the trees that could not be marked, once all the others are. */
@@ -236,12 +243,13 @@ export async function draining(
 ): Promise<{ readonly progress: Progress; readonly stuck: boolean }> {
   if (job.status !== ErasureStatus.Blocked) return { progress: at.from, stuck: false };
   const { options, isLook } = at;
-  const waiting = isLook ? waitingAt(at.from, surface.clock.now().getTime()) : undefined;
+  const lookedAt = surface.clock.now().getTime();
   const { waiting: _before, ...from } = at.from;
   // renewed without the wait: a runner that dies here leaves none, and the undos get their full time again
   const lease = new RunnerLease(surface, job, { status: ErasureStatus.Blocked, progress: from });
   const timeout = isLook ? NO_WAIT : (options.undoDrainTimeout ?? DEFAULT_DRAIN);
   const drain = await drained(surface, at.scope, timeout, lease);
+  const waiting = isLook ? waitingAfter(at.from, { at: lookedAt, ...drain }) : undefined;
   const isAbandoned =
     waiting === undefined ? options.abandonUndo === true : isAbandonedAt(options, waiting);
   const stuck = drain.left.length > 0 && !isAbandoned;

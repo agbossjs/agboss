@@ -43,7 +43,10 @@ function isProgress(value: unknown): value is Progress {
 }
 
 const isWaiting = (value: unknown): value is Waiting =>
-  isRecord(value) && typeof value.since === "number" && typeof value.lookedAt === "number";
+  isRecord(value) &&
+  typeof value.since === "number" &&
+  typeof value.lookedAt === "number" &&
+  Array.isArray(value.untold);
 
 export const reportOf = (store: StoreErasure): StoreReport => ({
   erased: store.erased,

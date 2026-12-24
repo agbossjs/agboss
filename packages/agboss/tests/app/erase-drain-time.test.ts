@@ -134,6 +134,40 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(await look(jobId)).toEqual(GIVEN_UP);
     });
 
+    it("a tree told to stop only by a later look gets its full time from there, once", async () => {
+      let calls = 0;
+      // lost at the first look and at the third: the first loss alone starts the time anew
+      const { clock, opened, look } = await world(make, {
+        ids: ["live"],
+        cancelExecution: () => {
+          calls += 1;
+          return calls % 2 === 1
+            ? Promise.reject(new Error("connection reset"))
+            : Promise.resolve(ExecutionCancelOutcome.Requested);
+        },
+      });
+      const jobId = await opened({ abandonUndo: true, undoDrainTimeout: seconds(100) });
+
+      for (let looks = 0; looks < 3; looks += 1) {
+        expect(await look(jobId)).toEqual(BLOCKED);
+        await clock.advance(seconds(61));
+      }
+      expect(await look(jobId)).toEqual(GIVEN_UP);
+      expect(calls).toBe(4);
+    });
+
+    it("a tree no look can tell to stop does not hold the request for ever", async () => {
+      const { clock, opened, look } = await world(make, {
+        ids: ["live"],
+        cancelExecution: () => Promise.reject(new Error("bad row")),
+      });
+      const jobId = await opened({ abandonUndo: true, undoDrainTimeout: seconds(60) });
+
+      expect(await look(jobId)).toEqual(BLOCKED);
+      await clock.advance(seconds(61));
+      expect(await look(jobId)).toEqual(GIVEN_UP);
+    });
+
     it("an undo longer than the runner lease is waited for", async () => {
       const { surfaceOf } = await world(make, { ids: ["live"], end: seconds(70) });
 
