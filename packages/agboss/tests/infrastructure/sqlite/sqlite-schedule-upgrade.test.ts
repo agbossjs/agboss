@@ -32,6 +32,7 @@ const BUILDS: readonly (readonly [string, readonly string[]])[] = [
       "DROP TABLE agboss_schedule_erased_tenants",
       "DROP TABLE root_execution_queue",
       "DROP INDEX agboss_tree_fences_lease_ended",
+      "DROP INDEX execution_ids_fence_marks",
       "ALTER TABLE agboss_tree_fences DROP COLUMN lease_ended_at",
       "ALTER TABLE execution_ids DROP COLUMN ended_token",
       "ALTER TABLE execution_ids DROP COLUMN fence_collected",
