@@ -221,6 +221,9 @@ export interface ApprovalLedgerEntry {
 export function approvedSigningLevelOf(ledgerText: string, registry: VerifiedRegistry, start?: SigningMode): SigningMode | undefined;
 
 // @public
+export const areStoragesRead: () => boolean;
+
+// @public
 export interface AssembledApplication extends StorageFields, P.ProfileFields, ChildFields {
     // (undocumented)
     readonly application: Class;
@@ -541,7 +544,7 @@ export interface BuiltApplication {
 }
 
 // @public
-export function builtApplicationOf(application: Class, options?: BuildApplicationOptions, seams?: InstanceSeams): Promise<BuiltApplication>;
+export function builtApplicationOf(application: Class, options: BuildApplicationOptions, seams: InstanceSeams & InstanceDuty): Promise<BuiltApplication>;
 
 // @public
 export function builtForEvalOf(application: Class, options?: BuildApplicationOptions, suite?: string): Promise<BuiltApplication>;
@@ -902,7 +905,7 @@ export enum CostSource {
 export function createAppDeps(bundle: AssembledWorkflow, given?: AppDepsOptions): Promise<AppDeps>;
 
 // @public
-export function createAppWith(application: Class, options?: BuildApplicationOptions): Promise<AnyTenantApp>;
+export function createAppWith(application: Class, input: BuildApplicationOptions & InstanceDuty): Promise<AnyTenantApp>;
 
 // @public
 export function createFilesystemHoldoutStore(root: string): HoldoutStore;
@@ -3463,6 +3466,9 @@ export function openExecutionHistory(application: Class, options?: Pick<BuildApp
 export function openExecutionStream(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
     readonly command?: string;
 }): Promise<OpenedExecutionStream>;
+
+// @public
+export function openStoragesForReading(): () => void;
 
 // @public
 export const OVERRIDE_VARIABLE = "AGBOSS_UNATTESTED_START_REASON";

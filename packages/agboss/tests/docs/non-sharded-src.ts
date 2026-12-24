@@ -1062,11 +1062,12 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/infrastructure/s3/**",
   ]),
   ...reviewed(
-    "the SQLite stores of history, ids and the queue, and the schema version: no spend, lease or cancel state",
+    "the SQLite stores of history, ids and the queue, the schema version and the open for reading (#1849): no spend, lease or cancel state",
     [
       "src/infrastructure/sqlite/sqlite-execution-history.repository.ts",
       "src/infrastructure/sqlite/sqlite-history-columns.ts",
       "src/infrastructure/sqlite/sqlite-history-compaction.ts",
+      "src/infrastructure/sqlite/sqlite-read-only.ts",
       "src/infrastructure/sqlite/sqlite-schema-version.ts",
     ],
   ),

@@ -86,6 +86,11 @@ export const OPERATOR_CODES: readonly CliCode[] = [
       "stop the instances, then agboss db migrate",
     ],
     [
+      "db.schema-missing",
+      "the database is not there, or its schema is not one this command may read; a read-only server neither creates nor migrates one",
+      "agboss db status says what it is at; the application's own start or agboss db migrate brings it to this build's schema",
+    ],
+    [
       "db.schema-too-new",
       "a newer build migrated the database: deploy that build, a migration is not rolled back",
     ],

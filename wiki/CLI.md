@@ -399,8 +399,9 @@ variable says so in `warnings`: name it in `.env.example`. With `--read-only` on
 policy's own commands, not `eval matrix`, which runs the application's actions, not `eval shadow-replay`; `eval calibrate` has no `live`) and
 `agboss_test` runs replay only, without `fuzz` and `chaos` (they run the application's own code, unmocked), whatever `AGBOSS_VCR_*`,
 `AGBOSS_FUZZ` or `AGBOSS_CHAOS` the server was started with, and no tool has an option that writes a file (`output` of `describe` and `executions get`); the project's tests run as in CI, so a missing snapshot is not written.
-A command that reads executions, pauses, threads, health or snapshots opens the application's store as the application does: a SQLite file that is
-missing is made, and one of an older version is migrated. A project's `.mcp.json`:
+No call of such a server creates, migrates or stamps a database (#1849): the storage is opened for reading, and one that is missing or not at this build's schema is
+refused with `db.schema-missing` or `db.schema-too-new` (exit 6); `agboss_db_status` says what it is at. A store package with `SchemaSetup.MigrateOnStart` only checks its schema there, and
+`.agboss/cli.sqlite` is not made: without one an application in memory has empty stores. A project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }

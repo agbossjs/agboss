@@ -4,6 +4,7 @@ import { FileRepository } from "../infrastructure/file.repository.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { SQLITE_STORES } from "../storage/drivers.js";
 import { InMemoryDatabaseStorage } from "../storage/in-memory-storage.js";
+import { openedSettings } from "../storage/settings.js";
 import { resolvedStorageOf } from "../storage/storage-assembly.js";
 import type { ApplicationContainerSources } from "./application-container.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -60,7 +61,7 @@ export const sourcesOf = (
     contexts: parts.contexts,
     idGenerator: parts.seams.idGenerator,
     storage: usesCliSqlite
-      ? { ...resolved, database: { kind: "sqlite", path: cliSqlitePath } }
+      ? { ...resolved, database: openedSettings({ kind: "sqlite", path: cliSqlitePath }) }
       : resolved,
     componentOptions: assembled.componentOptions,
   };

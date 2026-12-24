@@ -86,9 +86,9 @@ export class SqliteConnection implements OnDestroy {
     assertLockWaitBudget({ lease: EXECUTION_LEASE, holdCap: SQLITE_HOLD_CAP });
     this.path = parsed.data.sqlitePath;
     const { database, mutex } = openedSqliteOf(settings, this.path);
-    checkedSchemaVersion(database);
+    if (settings.isReadOnly !== true) checkedSchemaVersion(database);
     try {
-      ensureBaselineSchema(database);
+      if (settings.isReadOnly !== true) ensureBaselineSchema(database);
       // the open above may wait for the file (synchronous startup); from here on no wait blocks the loop
       database.exec("PRAGMA busy_timeout = 0");
     } catch (error) {

@@ -1,5 +1,6 @@
 import { ConfigError, keyTextRuleOf } from "@agboss/core";
 import { ProfileError } from "@agboss/core/internal";
+import { StoreError, StoreErrorKind } from "@agboss/core/stores";
 import { ScaffoldConflictError, ScaffoldError, ScaffoldUsageError } from "../scaffold/errors.js";
 import { NoTextStartError } from "./text-start.js";
 
@@ -120,12 +121,23 @@ function scaffoldError(error: ScaffoldError): CliError {
   return new CliError("language", "scaffold.project", error.message);
 }
 
+/** The refusals of a database whose schema is not this build's (exit 6), and the command that says what it is at. */
+const SCHEMA_ERRORS: Readonly<Partial<Record<StoreErrorKind, string>>> = {
+  [StoreErrorKind.SchemaMissing]: "db.schema-missing",
+  [StoreErrorKind.SchemaTooNew]: "db.schema-too-new",
+};
+const NEXT = { nextCommand: "agboss db status --json" };
+
 /** Any thrown value → a CliError with its kind; anything unrecognised is internal (exit 1). */
 export function cliErrorOf(error: unknown): CliError {
   if (error instanceof CliError) return error;
   if (error instanceof ScaffoldError) return scaffoldError(error);
   if (error instanceof ConfigError.Environment)
     return new CliError("language", error.code, error.message);
+  if (error instanceof StoreError) {
+    const schema = SCHEMA_ERRORS[error.kind];
+    if (schema !== undefined) return new CliError("compatibility", schema, error.message, NEXT);
+  }
   const message = error instanceof Error ? error.message : String(error);
   const known = PROJECT_ERRORS.find(([type]) => error instanceof type);
   if (known !== undefined) return new CliError("language", known[1], message);

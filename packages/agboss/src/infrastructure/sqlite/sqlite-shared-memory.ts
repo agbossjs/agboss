@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ResolvedSettings } from "../../storage/settings.js";
 import { mutexOfSqliteFile, SqliteMutex } from "./sqlite-mutex.js";
+import { openSqliteForReading } from "./sqlite-read-only.js";
 import { openSqliteDatabase } from "./sqlite-open.js";
 
 /**
@@ -27,6 +28,6 @@ export function sharedMemorySettings(database: DatabaseSync): ResolvedSettings {
 /** What a connection made with `settings` runs on: what they share, else the database at `path` opened for it alone. */
 export const openedSqliteOf = (settings: ResolvedSettings, path: string): OpenedSqlite =>
   memories.get(settings) ?? {
-    database: openSqliteDatabase(path),
+    database: settings.isReadOnly === true ? openSqliteForReading(path) : openSqliteDatabase(path),
     mutex: mutexOfSqliteFile(path),
   };

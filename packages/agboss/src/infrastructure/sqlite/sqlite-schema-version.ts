@@ -31,7 +31,7 @@ export const MIGRATED_FROM = 107;
  * rolled back over a migrated file. Deploy the newer build again — a migration is never rolled back.
  * A `StoreError.SchemaTooNew`: the versions are its `applied` and `expected`.
  */
-function schemaTooNew(applied: number, expected: number): StoreError.SchemaTooNew {
+export function schemaTooNew(applied: number, expected: number): StoreError.SchemaTooNew {
   return StoreError.of(StoreErrorKind.SchemaTooNew, {
     message: `the SQLite file is at schema version ${String(applied)}, newer than this build's ${String(expected)}: a newer @agboss/core migrated it — deploy that version, a migration is not rolled back`,
     applied,

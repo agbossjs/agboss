@@ -27,9 +27,13 @@ export interface CallRequest {
   readonly argv: readonly string[];
   /** How long it, and what it started, has to end by itself once the server is gone. */
   readonly graceMs: number;
+  /** The server is a `--read-only` one: the call opens every storage for reading. */
+  readonly readOnly: boolean;
 }
 
 export interface FreshLimits {
+  /** Whether the calls may only read (`--read-only`). */
+  readonly readOnly: boolean;
   readonly timeoutMs: number;
   /** The most bytes of an envelope, and of what the call prints besides. */
   readonly maxOutput: number;
@@ -94,7 +98,7 @@ export function freshRunOf(
       const file = join(dir, "envelope.json");
       end = await runChild({
         argv: [...entry, file],
-        message: { argv, graceMs: limits.graceMs } satisfies CallRequest,
+        message: { argv, graceMs: limits.graceMs, readOnly: limits.readOnly } satisfies CallRequest,
         cwd: io.cwd,
         env: io.env,
         timeoutMs: limits.timeoutMs,

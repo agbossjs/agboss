@@ -1,6 +1,7 @@
 import {
   closeSync,
   constants,
+  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -9,6 +10,7 @@ import {
 } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
+import { areStoragesRead } from "@agboss/core/internal";
 import { flagOption, type CommandContext } from "./context.js";
 import {
   checkedEntry,
@@ -138,6 +140,8 @@ export function cliStateOf(
   afterOpen: (path: string) => void = () => undefined,
 ): CliState | undefined {
   if (flagOption(context.values, "ephemeral")) return undefined;
+  // a process that only reads makes no state (#1849): with none there, the stores are empty ones in memory
+  if (areStoragesRead() && !existsSync(cliSqliteFileOf(context))) return undefined;
   const entries = new HeldEntries();
   try {
     return heldStateOf(context, entries, afterOpen);
@@ -146,6 +150,10 @@ export function cliStateOf(
     throw error;
   }
 }
+
+/** Where the state of a call is. */
+const cliSqliteFileOf = ({ io }: CommandContext): string =>
+  join(cliStateRootOf(io.cwd, io.env.HOME), CLI_STATE_FOLDER, CLI_SQLITE_FILENAME);
 
 function heldStateOf(
   context: CommandContext,

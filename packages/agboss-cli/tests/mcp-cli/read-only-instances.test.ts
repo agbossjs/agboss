@@ -1,11 +1,21 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionLeaseRepository, HoldReason } from "@agboss/core";
 import type * as Internal from "@agboss/core/internal";
+import { openStoragesForReading } from "@agboss/core/internal";
 import { SqliteCheckoutApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.js";
 import { COMMANDS } from "../../src/cli/commands.js";
 import { toolEntriesOf } from "../../src/mcp-cli/tool-schemas.js";
@@ -36,13 +46,19 @@ vi.mock("@agboss/core/internal", async (original) => {
 });
 
 interface Envelope {
-  readonly error?: { readonly code: string };
+  readonly result?: unknown;
+  readonly error?: { readonly code: string; readonly message: string };
 }
 
 const APPLICATION = new URL(
   "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.ts",
   import.meta.url,
 ).pathname;
+/** A value that is there. */
+function defined<TValue>(value: TValue | undefined): TValue {
+  if (value === undefined) throw new Error("no value");
+  return value;
+}
 const CWD = mkdtempSync(join(tmpdir(), "agboss-read-only-"));
 const DATABASE = join(CWD, "app.db");
 const ENV = {
@@ -150,6 +166,11 @@ const call = (words: string, args: readonly string[]) =>
     ENV,
   );
 
+/** A whole database beside the one the commands are given: what a test starts from. */
+const KEPT = join(CWD, "kept", "current.db");
+const digestOf = (path: string): string =>
+  createHash("sha256").update(readFileSync(path)).digest("hex");
+
 describe("a command of a read-only server", () => {
   beforeAll(async () => {
     writeFileSync(
@@ -157,6 +178,7 @@ describe("a command of a read-only server", () => {
       JSON.stringify({ agboss: { application: APPLICATION } }),
     );
     writeFileSync(join(CWD, "tsconfig.json"), JSON.stringify({ files: [] }));
+    mkdirSync(dirname(KEPT));
     const { createAppWith } = await import("@agboss/core/internal");
     const app = await createAppWith(SqliteCheckoutApplication, {
       processEnv: ENV,
@@ -209,4 +231,121 @@ describe("a command of a read-only server", () => {
     expect(started).toEqual([false]);
     expect(project()).toEqual(before);
   });
+
+  describe("opens a database for reading (#1849)", () => {
+    let release: () => void = () => undefined;
+
+    beforeEach(() => {
+      const database = new DatabaseSync(DATABASE);
+      database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      database.close();
+      copyFileSync(DATABASE, KEPT);
+      release = openStoragesForReading();
+    });
+    afterEach(() => {
+      release();
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(`${DATABASE}${suffix}`, { force: true });
+      copyFileSync(KEPT, DATABASE);
+    });
+
+    const stamped = (version: number): void => {
+      const database = new DatabaseSync(DATABASE);
+      database.prepare("UPDATE agboss_schema SET version = ?").run(version);
+      database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      database.close();
+    };
+    const starting = [
+      ...Object.entries(STARTING),
+      ["executions watch", ["e1", "--no-follow"]] as const,
+    ];
+    const answerOf = async (words: string, args: readonly string[]): Promise<Envelope> => {
+      const lines = (await call(words, args)).stdout.trim();
+      // a watch writes a line for each event before its envelope
+      return JSON.parse(
+        lines.startsWith("{\n") ? lines : defined(lines.split("\n").at(-1)),
+      ) as Envelope;
+    };
+
+    const expectRefused = (words: string, { error, result }: Envelope): void => {
+      if (words !== "doctor") {
+        expect(error).toMatchObject({ code: "db.schema-missing" });
+        expect(error?.message).toContain("agboss db status");
+        return;
+      }
+      // the report goes on: the check that starts the application says it cannot
+      const { checks } = result as {
+        readonly checks: readonly { readonly check: string; readonly level: string }[];
+      };
+      expect(checks).toContainEqual(expect.objectContaining({ check: "readiness", level: "fail" }));
+    };
+
+    it.each(starting)("%s makes no file where there is none", async (words, args) => {
+      rmSync(DATABASE, { force: true });
+      const before = filesIn(CWD);
+
+      const answer = await answerOf(words, args);
+
+      expectRefused(words, answer);
+      expect(existsSync(DATABASE)).toBe(false);
+      expect(filesIn(CWD)).toEqual(before);
+    });
+
+    it.each(starting)("%s leaves the file of an older build as it is", async (words, args) => {
+      stamped(107);
+      const before = digestOf(DATABASE);
+
+      const answer = await answerOf(words, args);
+
+      expectRefused(words, answer);
+      expect(digestOf(DATABASE)).toBe(before);
+    });
+
+    it("refuses the file of a newer build as every start does", async () => {
+      stamped(100_000);
+      const before = digestOf(DATABASE);
+
+      expect((await answerOf("holds list", [])).error).toMatchObject({
+        code: "db.schema-too-new",
+      });
+      expect(digestOf(DATABASE)).toBe(before);
+    });
+
+    it.each(starting)("%s answers on a current file as it does elsewhere", async (words, args) => {
+      const before = rowsOf(DATABASE);
+      const reading = await answerOf(words, args);
+      expect(rowsOf(DATABASE)).toEqual(before);
+      release();
+
+      const usual = await answerOf(words, args);
+
+      expect(reading.error).toEqual(usual.error);
+      expect(shapeOf(reading.result)).toEqual(shapeOf(usual.result));
+    });
+
+    it("db status and db check still say what a missing and an older database are", async () => {
+      stamped(107);
+      const old = await answerOf("db status", []);
+      rmSync(DATABASE, { force: true });
+      const missing = await answerOf("db status", []);
+
+      expect([old.result, missing.result]).toMatchObject([
+        { rollout: "stop-required" },
+        { rollout: "uninitialized" },
+      ]);
+      expect(existsSync(DATABASE)).toBe(false);
+    });
+  });
 });
+
+/** What an answer holds without its times: two calls are made one after the other. */
+function shapeOf(result: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(result ?? null, (key, value: unknown) =>
+      /At$|Ms$|^duration$/u.test(key)
+        ? undefined
+        : typeof value === "string"
+          ? value.replace(/oldest \d+s/gu, "oldest")
+          : value,
+    ),
+  ) as unknown;
+}

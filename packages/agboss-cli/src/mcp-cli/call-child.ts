@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { openStoragesForReading } from "@agboss/core/internal";
 import { runCli } from "../cli/run-cli.js";
 import { GROUP, watchServer } from "./call-watch.js";
 import type { CallRequest } from "./fresh-run.js";
@@ -21,7 +22,7 @@ process.on("SIGTERM", () => {
   if (!isOrphan && process.listenerCount("SIGTERM") === 1) process.exit(143);
 });
 
-const { argv, graceMs } = await new Promise<CallRequest>((resolve) => {
+const { argv, graceMs, readOnly } = await new Promise<CallRequest>((resolve) => {
   process.once("message", resolve);
 });
 watchServer(graceMs);
@@ -31,6 +32,8 @@ process.once("disconnect", () => {
   process.kill(GROUP, "SIGTERM");
 });
 
+// before any code of the project runs, and for all of it: a new command is covered without being told
+if (readOnly) openStoragesForReading();
 let output = "";
 // before any `.env` of the project is read into it
 const trustedEnv = { ...process.env };

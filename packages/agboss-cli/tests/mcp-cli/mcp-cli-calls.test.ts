@@ -291,7 +291,13 @@ describe("the variables a call gets", () => {
 });
 
 describe("one call in a process of its own", () => {
-  const limits = { timeoutMs: 20_000, maxOutput: 1000, graceMs: 2000, drainMs: 1000 };
+  const limits = {
+    readOnly: false,
+    timeoutMs: 20_000,
+    maxOutput: 1000,
+    graceMs: 2000,
+    drainMs: 1000,
+  };
   /** Runs `code` as the call's process: `file` is where the envelope goes. */
   const runOf = async (code: string, over: Partial<typeof limits> = {}, signal = never) => {
     const root = freshRoot("fresh-run");

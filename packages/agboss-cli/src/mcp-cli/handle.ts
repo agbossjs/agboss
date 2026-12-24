@@ -30,15 +30,17 @@ export const handle: CommandHandler = async (context) => {
     millisecondsOf("mcp-cli", option, requiredText(context.values, option));
   const given = textOption(context.values, "cwd");
   const cwd = resolve(context.io.cwd, ...(given === undefined ? [] : [given]));
+  const readOnly = flagOption(context.values, "read-only");
   await serveMcp(
     {
       commands: COMMANDS,
       io: context.io,
-      readOnly: flagOption(context.values, "read-only"),
+      readOnly,
       cwd,
       version: versionsAt(cwd).cliVersion,
       run: runCli,
       runFresh: freshRunOf({
+        readOnly,
         timeoutMs: ms("call-timeout"),
         maxOutput: MAX_OUTPUT,
         graceMs: ms("stop-grace"),

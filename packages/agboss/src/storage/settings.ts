@@ -1,4 +1,5 @@
 import { InjectionToken } from "../components/injection.js";
+import { SchemaSetup } from "../stores/schema-setup.js";
 import { sec, type Milliseconds } from "../units/index.js";
 
 /**
@@ -72,4 +73,37 @@ export interface DriverTimeouts {
   readonly commandTimeout?: Milliseconds;
   /** How long a transaction may sit idle before the server ends it (PostgreSQL). */
   readonly idleInTransactionTimeout?: Milliseconds;
+}
+
+let isReading = false;
+
+/**
+ * The settings a store is opened with: as resolved, or, in a process that only reads, those that change nothing at the start. A store
+ * package that migrates there on request (`SchemaSetup.MigrateOnStart`) checks instead; a SQLite file
+ * is read (`isReadOnly`). A database of the
+ * process's own, in memory or in a temporary file, is made as ever.
+ */
+export function openedSettings(settings: ResolvedSettings): ResolvedSettings {
+  const isOwn = settings.isTemporary === true || settings.path === ":memory:";
+  if (!isReading || isOwn) return settings;
+  return {
+    ...settings,
+    ...(settings.schemaSetup === undefined ? {} : { schemaSetup: SchemaSetup.Check }),
+    ...(settings.kind === "sqlite" ? { isReadOnly: true } : {}),
+  };
+}
+
+/** Whether this process only reads the storages of its applications (`openStoragesForReading`). */
+export const areStoragesRead = (): boolean => isReading;
+
+/**
+ * From here on this process opens every storage for reading (#1849): what an operator's question to a `--read-only` server may do.
+ * Nothing is created, migrated or stamped; a database that is missing or not at this build's schema is refused. Returns the way
+ * back, for a test.
+ */
+export function openStoragesForReading(): () => void {
+  isReading = true;
+  return () => {
+    isReading = false;
+  };
 }
