@@ -25,7 +25,7 @@ import { notRefused } from "./sqlite-wake-refusals.js";
 
 /**
  * The wake demand (#786) on a SQLite file: each count one statement over the committed rows, so an instance that holds
- * nothing reads the same as one that works. The clauses name the rows by alias: `r` a root's record (`terns`), `f` its fence,
+ * nothing reads the same as one that works. The clauses name the rows by alias: `r` a root's record, `f` its fence,
  * `l` a lease. A tree with no fence row is neither frozen nor marked; one with no lease row is held by nobody.
  */
 

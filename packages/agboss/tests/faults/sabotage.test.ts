@@ -28,8 +28,12 @@
  *
  * #811 AC4 — the A2A scenarios bite (`broken-a2a-stores.ts`):
  * - a lease store that says "kept" to an id kept before (`KeepingAgainSqliteExecutionLeaseRepository`):
- *   17's and 17b's read repair fence nothing — the task's id kept twice, and the thawed start runs
- *   the task settled start-lost;
+ *   the id's fence of 17's and 17b's read repair fences nothing — the task's id is kept twice. The
+ *   thawed start still runs nothing: a repair that keeps the id cancels its tree too (#1609), and the
+ *   start reads that request at its first lease take;
+ * - that lease store beside a tree store that never reads a cancel request back
+ *   (`keeping-again-blind.fault-stores.ts`): both fences gone, the thawed start runs the task settled
+ *   start-lost;
  * - a tree store that never reads a cancel request back (`CancelBlindSqliteExecutionTreeRepository`):
  *   17b's thawed start runs past its tree's cancel; 18's running pass is never stopped, and let go
  *   after two leases it charges and pays more than a lease after the cancel request; 18c's resumed
@@ -102,6 +106,9 @@ const forgedToken = sqliteFaultTarget(
 );
 const keepingAgain = sqliteFaultTarget(
   fileURLToPath(new URL("./keeping-again.fault-stores.ts", import.meta.url)),
+);
+const keepingAgainBlind = sqliteFaultTarget(
+  fileURLToPath(new URL("./keeping-again-blind.fault-stores.ts", import.meta.url)),
 );
 const cancelBlind = sqliteFaultTarget(
   fileURLToPath(new URL("./cancel-blind.fault-stores.ts", import.meta.url)),
@@ -269,25 +276,36 @@ const KEPT_TWICE =
   /^execution id \S+ was kept [2-9] times \(by [ab](, [ab])+\): two starts under one task$/u;
 
 describe("#811 AC4: a broken store fails the A2A scenario that targets it", () => {
-  it("a lease store that keeps an id twice: 17's fence fences nothing — the id kept twice, the start-lost task run", async () => {
-    const failure = await failureOf(s17AcceptCrash, keepingAgain);
-    expect(a2aMessagesOf(failure)).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(KEPT_TWICE),
-        expect.stringMatching(RAN_START_LOST),
-      ]),
-    );
-  }, 120_000);
+  it.each([
+    ["17", s17AcceptCrash],
+    ["17b", s17bIdKeptCrash],
+  ])(
+    "a lease store that keeps an id twice: %s's fence fences nothing, the id kept twice — the cancel beside it (#1609) still stops the thawed start, nothing run",
+    async (_name, scenario) => {
+      const failure = await failureOf(scenario, keepingAgain);
+      const messages = a2aMessagesOf(failure);
+      expect(messages).toContainEqual(expect.stringMatching(KEPT_TWICE));
+      expect(messages).not.toContainEqual(expect.stringMatching(RAN_START_LOST));
+    },
+    120_000,
+  );
 
-  it("a lease store that keeps an id twice: 17b's fence wins over the kept id — kept twice, the frozen start runs", async () => {
-    const failure = await failureOf(s17bIdKeptCrash, keepingAgain);
-    expect(a2aMessagesOf(failure)).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(KEPT_TWICE),
-        expect.stringMatching(RAN_START_LOST),
-      ]),
-    );
-  }, 120_000);
+  it.each([
+    ["17", s17AcceptCrash],
+    ["17b", s17bIdKeptCrash],
+  ])(
+    "a lease store that keeps an id twice, beside a tree store blind to cancel requests: neither fence of %s holds — the id kept twice, the start-lost task run",
+    async (_name, scenario) => {
+      const failure = await failureOf(scenario, keepingAgainBlind);
+      expect(a2aMessagesOf(failure)).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(KEPT_TWICE),
+          expect.stringMatching(RAN_START_LOST),
+        ]),
+      );
+    },
+    120_000,
+  );
 
   it("a tree store blind to cancel requests: 17b's thawed start runs past its tree's cancel", async () => {
     const failure = await failureOf(s17bIdKeptCrash, cancelBlind);
