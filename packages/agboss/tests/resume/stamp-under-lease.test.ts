@@ -107,7 +107,7 @@ beforeEach(() => {
 describe.each([
   ["a recovery", (own: OwnBuild) => recoverRootOf(partsOf(own))(RECORD, signal)],
   ["an expiry", (own: OwnBuild) => expireRootOf(partsOf(own))(RECORD, signal)],
-])("%s of a tree two builds look at", (name, look) => {
+])("%s of a tree two builds look at", (_name, look) => {
   /** The old build started the tree; the new one looks at it. */
   async function deployed(): Promise<OwnBuild> {
     const old = await buildOf("build-1", {});
@@ -126,10 +126,8 @@ describe.each([
     mocks.restingPointOfRoot.mockResolvedValue(SECOND);
     const again = look(next);
 
-    // an expiry leaves such a root without an error
-    if (name === "a recovery")
-      await expect(again).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
-    else await again;
+    // the caller keeps the refusal, of a recovery and of an expiry (#786)
+    await expect(again).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
     expect(afterLoss).toBe("build-1");
     expect(await latest()).toBe("build-1");
     expect(tree.moved).toEqual([]);
@@ -139,11 +137,7 @@ describe.each([
     const next = await deployed();
     mocks.restingPointOfRoot.mockResolvedValueOnce(FIRST).mockResolvedValue(SECOND);
 
-    const looked = look(next);
-
-    if (name === "a recovery")
-      await expect(looked).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
-    else await looked;
+    await expect(look(next)).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
     expect(mocks.restingPointOfRoot).toHaveBeenCalledTimes(2);
     expect(await latest()).toBe("build-1");
     expect(tree.moved).toEqual([]);
