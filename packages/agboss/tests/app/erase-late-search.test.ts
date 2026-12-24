@@ -33,8 +33,10 @@ const file = sqliteFilePerTest();
 beforeEach(resetSeen);
 afterEach(() => vi.restoreAllMocks());
 
-/** More seeds for a search by hand: `SEARCH_SEEDS=2000 npx vitest run <this file> --testTimeout=900000`. */
+/** More seeds for a search by hand: `SEARCH_SEEDS=2000 npx vitest run <this file>`. */
 const MORE_SEEDS = Number(process.env.SEARCH_SEEDS ?? 0);
+/** The 60 trials on a file take a loaded machine more than vitest's 20 s. */
+const SEARCH_TIMEOUT = MORE_SEEDS === 0 ? 120_000 : 900_000;
 
 /** The rows of the instance's database, and the checkpointer's own maps with their bytes as text. */
 const inMemory = (app: TestApp): string => {
@@ -67,36 +69,37 @@ describe.each([
   ["in memory", testWith(KeptCheckoutApplication), inMemory, 60],
   ["on SQLite", testWith(KeptSqliteCheckoutApplication), onFile, 60],
 ] as const)("#1471: erasures under a random schedule (%s)", (_name, test, heldBy, seeds) => {
-  test("no store holds a value of an erased tree after completed; the others' values are kept", async ({
-    app,
-    mockModel,
-  }) => {
-    mockModel(Clerk).respondWith((request) => {
-      const text = JSON.stringify(request);
-      const value = /secret~\d+~\d+~/u.exec(text)?.[0] ?? "";
-      return text.includes("charge secret") && !text.includes('"tool"')
-        ? callTool(Charge, { text: value })
-        : replyWith(ReceiptDto, { text: `Done ${value}` });
-    });
-    await app.ready();
-    const search = new ErasureSearch(app);
-    const left: string[] = [];
-    const threads: string[] = [];
-    let kept = 0;
-    for (let seed = 1; seed <= (MORE_SEEDS || seeds); seed += 1) {
-      const values = await search.trial(seed);
-      const held = heldBy(app);
-      left.push(...values.erased.filter((value) => held.includes(value)));
-      threads.push(...values.threads);
-      kept += values.kept.filter((value) => held.includes(value)).length;
-    }
+  test(
+    "no store holds a value of an erased tree after completed; the others' values are kept",
+    async ({ app, mockModel }) => {
+      mockModel(Clerk).respondWith((request) => {
+        const text = JSON.stringify(request);
+        const value = /secret~\d+~\d+~/u.exec(text)?.[0] ?? "";
+        return text.includes("charge secret") && !text.includes('"tool"')
+          ? callTool(Charge, { text: value })
+          : replyWith(ReceiptDto, { text: `Done ${value}` });
+      });
+      await app.ready();
+      const search = new ErasureSearch(app);
+      const left: string[] = [];
+      const threads: string[] = [];
+      let kept = 0;
+      for (let seed = 1; seed <= (MORE_SEEDS || seeds); seed += 1) {
+        const values = await search.trial(seed);
+        const held = heldBy(app);
+        left.push(...values.erased.filter((value) => held.includes(value)));
+        threads.push(...values.threads);
+        kept += values.kept.filter((value) => held.includes(value)).length;
+      }
 
-    expect(left).toEqual([]);
-    expect(threads).toEqual([]);
-    expect(search.unexpected).toEqual([]);
-    // it did what it is about
-    expect(kept).toBeGreaterThan(0);
-    for (const [what, count] of Object.entries(search.counts))
-      expect(count, what).toBeGreaterThan(0);
-  });
+      expect(left).toEqual([]);
+      expect(threads).toEqual([]);
+      expect(search.unexpected).toEqual([]);
+      // it did what it is about
+      expect(kept).toBeGreaterThan(0);
+      for (const [what, count] of Object.entries(search.counts))
+        expect(count, what).toBeGreaterThan(0);
+    },
+    SEARCH_TIMEOUT,
+  );
 });

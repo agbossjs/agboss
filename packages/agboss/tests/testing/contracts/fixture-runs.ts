@@ -105,3 +105,9 @@ export const namesOf = (
   run.cases
     .filter((found) => found.file === file && found.state === state)
     .map((found) => found.name);
+
+/**
+ * Whether a case is of an idempotency secret's rollout (#1628). The broken fenced-effect stores of the fixtures know one secret
+ * only, so they fail these cases for that, whatever else a fixture is broken for.
+ */
+export const isRolloutCase = (name: string): boolean => name.startsWith("#1628");
