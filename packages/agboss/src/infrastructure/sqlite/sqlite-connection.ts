@@ -8,6 +8,7 @@ import type { Class } from "../../components/injection.js";
 import type { OnDestroy } from "../../components/container/lifecycle.js";
 import { classifiedDatabase } from "./sqlite-outcome.js";
 import { ensureBaselineSchema } from "./sqlite-baseline-schema.js";
+import { scrubAtOpen } from "./sqlite-scrub.js";
 import { checkedSchemaVersion } from "./sqlite-schema-version.js";
 import { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
 export { BUSY_TIMEOUT, openSqliteDatabase } from "./sqlite-open.js";
@@ -92,6 +93,7 @@ export class SqliteConnection implements OnDestroy {
       ensureBaselineSchema(database);
       // the open above may wait for the file (synchronous startup); from here on no wait blocks the loop
       database.exec("PRAGMA busy_timeout = 0");
+      scrubAtOpen(database);
     } catch (error) {
       database.close();
       throw error;

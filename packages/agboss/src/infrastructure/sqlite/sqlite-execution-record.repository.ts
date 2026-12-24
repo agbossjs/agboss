@@ -32,6 +32,7 @@ import {
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { queuedSnapshotsOn } from "./sqlite-queued-snapshots.js";
 import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
@@ -72,6 +73,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
+          queuedSnapshots: () => queuedSnapshotsOn(connection.database),
           // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
           refuseErased: (tree, writer) => {
             refusedIfGone(connection.database, tree, writer);

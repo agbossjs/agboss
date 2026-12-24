@@ -39,6 +39,8 @@ export default defineConfig({
       "tests/application/sealed-infrastructure.test.ts",
       "tests/app/interrupt-thread-units.test.ts",
       "tests/infrastructure/root-queue-erasure.test.ts",
+      // #1614: the sweep erases what an erasure had left
+      "tests/infrastructure/erased-trees-finished.test.ts",
       "tests/infrastructure/store-conformance.in-memory.test.ts",
       "tests/infrastructure/store-conformance.sqlite.test.ts",
     ],
