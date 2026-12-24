@@ -1,16 +1,22 @@
 /**
  * #1843 — `app.settleOutboundCall` of an application: a charge whose outcome nobody knew ends the run; an
  * operator finds it among the pending calls and settles it. The ended run is not started again, the provider
- * is not asked, and what the operator writes is masked by the workflow's own policies.
+ * is not asked, and what the operator writes is masked by the workflow's own policies. Until then the log and
+ * the gauges say that the call waits.
  */
 import { beforeEach, describe, expect } from "vitest";
+import { Application } from "../../src/application/application.js";
 import { OutboundCallStatus } from "../../src/index.js";
 import { ExecutionAuditEventKind } from "../../src/infrastructure/execution-audit-log.repository.js";
 import { testWith } from "../../src/testing/index.js";
-import { minutes } from "../../src/units/index.js";
+import { hours, minutes } from "../../src/units/index.js";
+import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute } from "../helpers/flow.js";
+import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
+import { collect, instanceMeter, valueOf } from "../metrics/support/metric-reader.js";
 import { rejectionOf } from "./fixtures/fence-takeover.js";
 import {
+  ChargeWorkflow,
   ChargeWorkflowStart,
   OutboundCallApplication,
   resetRuns,
@@ -23,6 +29,7 @@ const TREE = { tenantId: "default", rootExecutionId: "execution-1" };
 beforeEach(() => {
   resetGateway();
   resetRuns();
+  resetLogged();
 });
 
 describe("#1843: app.settleOutboundCall", () => {
@@ -62,4 +69,54 @@ describe("#1843: app.settleOutboundCall", () => {
     });
     expect({ calls: gateway.calls.length, lookups: gateway.lookups.length }).toEqual(seen);
   });
+});
+
+@Application({
+  name: "watched-calls-application",
+  version: "1.0.0",
+  workflows: [ChargeWorkflow],
+  budgets: TEST_BUDGETS,
+  providers: [RecordingLogger],
+  pendingCallWarningAfter: hours(2),
+})
+class WatchedCallsApplication {}
+
+describe("#1843: a call of unknown outcome that nobody settles", () => {
+  const meter = instanceMeter();
+  const watched = testWith(WatchedCallsApplication, {
+    instances: [{ meterProvider: meter.provider }],
+  });
+  const warnings = () => logged.filter((entry) => entry.code === "outbound-call.unsettled");
+
+  watched(
+    "is said after pendingCallWarningAfter, and counted until it is settled",
+    async ({ app, clock }) => {
+      gateway.gates.before = 1;
+      gateway.lookup = LookupMode.Unknown;
+      const run = rejectionOf(execute(app, ChargeWorkflowStart, { text: "order-7" }));
+      await frozenCharges(1);
+      await clock.advance(minutes(3));
+      await run;
+      const { calls } = await app.pendingOutboundCallsOf({ tenantId: "default" });
+      const id = String(calls[0]?.idempotencyKey);
+      expect(warnings()).toEqual([]);
+      expect(valueOf(await collect(meter), "agboss.cluster.outbound_calls.pending")).toBe(1);
+
+      await clock.advance(hours(2));
+      expect(warnings()).toHaveLength(1);
+      expect(warnings()[0]).toMatchObject({ level: "warn", tenantId: "default" });
+      expect(warnings()[0]?.message).toContain(id);
+      expect(
+        valueOf(await collect(meter), "agboss.cluster.outbound_calls.oldest_pending.age"),
+      ).toBeGreaterThanOrEqual(7200);
+
+      await app.settleOutboundCall({
+        id,
+        outcome: "not-executed",
+        actor: { id: "ada" },
+        reason: "not in the books",
+      });
+      expect(valueOf(await collect(meter), "agboss.cluster.outbound_calls.pending")).toBe(0);
+    },
+  );
 });
