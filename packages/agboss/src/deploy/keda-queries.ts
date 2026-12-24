@@ -11,6 +11,12 @@ export interface KedaWakeQueryOptions {
    * sleeps over work.
    */
   readonly primaryBuildId?: string | undefined;
+  /**
+   * `@Application({ name })`: whose due schedules count (#1615). It is given, not looked up by the build, for a build that no
+   * worker has started yet is not registered. Without it those of every application on the database count: a pool may start
+   * for another's, and never sleeps over its own. A canary's query counts none.
+   */
+  readonly application?: string | undefined;
 }
 
 /** A wake query as its KEDA scaler takes it. */
@@ -35,8 +41,8 @@ export type StorageKedaWakeQuery = (
   options: KedaWakeQueryOptions,
 ) => KedaWakeQuery;
 
-/** A build id goes into a query's text: only what no database reads as syntax. */
-const BUILD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
+/** A build id and an application's name go into a query's text: only what no database reads as syntax. */
+const LITERAL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
 
 /** What KEDA cannot do without and `made` does not say. */
 function lackingOf(made: KedaWakeQuery): string | undefined {
@@ -59,9 +65,13 @@ export function kedaWakeQueryOf(
     throw StoreError.of(StoreErrorKind.SettingsInvalid, {
       message: "a wake query is one pool's: give buildId (a canary) or primaryBuildId, not both",
     });
-  if (builds.some((id) => !BUILD_ID.test(id)))
+  if (builds.some((id) => !LITERAL.test(id)))
     throw StoreError.of(StoreErrorKind.SettingsInvalid, {
       message: "a wake query takes a build id of letters, digits and . _ : - only",
+    });
+  if (options.application !== undefined && !LITERAL.test(options.application))
+    throw StoreError.of(StoreErrorKind.SettingsInvalid, {
+      message: "a wake query takes an application's name of letters, digits and . _ : - only",
     });
   if (driver.kedaWakeQuery === undefined)
     throw StoreError.of(StoreErrorKind.DeploymentUnsupported, {

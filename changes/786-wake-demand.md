@@ -15,7 +15,7 @@ Work a worker looked at and did not do does not keep a pool awake: what its buil
 start, a listener or a key it does not know) counts for the pools of the other builds, and of other applications on the store,
 only; what failed is tried again after a growing wait, 1 minute (an erasure 5) to 1 hour. Nothing is dropped: a claim, a sweep and a listing still meet it, the log says
 `wake.work-refused` once and the gauge `agboss.cluster.work.refused` (`kind`, `reason`) counts it.
-`kedaWakeQueryOf(driver, { primaryBuildId? | buildId? })` returns the query a KEDA scaler asks
+`kedaWakeQueryOf(driver, { primaryBuildId? | buildId?, application? })` returns the query a KEDA scaler asks
 at zero pods; it is the store package's (`StorageDriver.kedaWakeQuery`), and a driver without one is refused.
 For a store of your own: new optional methods `ExecutionRecordRepository.countUnleasedRunningRoots`,
 `PausedExecutionRepository.countDueActions`, `RootExecutionQueueRepository.countDemand`,

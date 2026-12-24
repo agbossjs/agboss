@@ -18,12 +18,13 @@ describe("#786: kedaWakeQueryOf", () => {
     expect(kedaWakeQueryOf(driver)).toBe(QUERY);
     expect(kedaWakeQueryOf(driver, { buildId: "2026.12.24-a1" })).toBe(QUERY);
 
-    expect(kedaWakeQueryOf(driver, { primaryBuildId: "2026.12.24-a2" })).toBe(QUERY);
+    const primary = { primaryBuildId: "2026.12.24-a2", application: "shop-application" };
+    expect(kedaWakeQueryOf(driver, primary)).toBe(QUERY);
 
     expect(kedaWakeQuery.mock.calls).toEqual([
       [settings, {}],
       [settings, { buildId: "2026.12.24-a1" }],
-      [settings, { primaryBuildId: "2026.12.24-a2" }],
+      [settings, { primaryBuildId: "2026.12.24-a2", application: "shop-application" }],
     ]);
   });
 
@@ -79,11 +80,11 @@ describe("#786: kedaWakeQueryOf", () => {
   });
 
   it.each(["", "a' OR 1=1 --", "a\nb", "-a", "a".repeat(201)])(
-    "a build id that a query could read as syntax is refused before the driver sees it: %j",
-    (buildId) => {
+    "a build id or a name that a query could read as syntax is refused before the driver sees it: %j",
+    (text) => {
       const kedaWakeQuery = vi.fn(() => QUERY);
       const driver = { backend: "postgres", settings, kedaWakeQuery };
-      for (const options of [{ buildId }, { primaryBuildId: buildId }])
+      for (const options of [{ buildId: text }, { primaryBuildId: text }, { application: text }])
         expect(() => kedaWakeQueryOf(driver, options)).toThrow(
           expect.objectContaining({ kind: StoreErrorKind.SettingsInvalid }) as Error,
         );
