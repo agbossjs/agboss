@@ -9,6 +9,7 @@ import type { CommandContext, CommandHandler } from "./cli/context.js";
 import { CliError } from "./cli/errors.js";
 import { reasonOf } from "./operator/redact.js";
 import { openLocalOperatorSurface } from "./operator/local-surface.js";
+import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss doctor` (#1624): the preflight a person or a coding agent runs before the application does — the variables
@@ -171,6 +172,7 @@ async function attempted(
 }
 
 export const handle: CommandHandler = async (context) => {
+  refuseRemote(context);
   const environment = await attempted("environment", () => variables(context));
   // booting the application needs its variables: with one missing, the checks that start it say so instead
   const isBootable = environment.every((one) => one.level !== "fail");

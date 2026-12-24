@@ -1,0 +1,121 @@
+import { CliError } from "../cli/errors.js";
+import type { RemoteTarget } from "./remote-options.js";
+import { envelopeOf, failureOf } from "./remote-answer.js";
+import { isChange, outcomeUnknown, unreachable, wasNeverSent } from "./remote-outcome.js";
+
+/**
+ * The control plane's HTTP client (#1626): one call, its `{ ok, data }` envelope read, a refusal made the CLI's own error
+ * — the exit codes of a local call — and nothing of the token, the answer's body or a network error's text in it. No redirect is
+ * followed (the token would go with it), and no call is made twice.
+ */
+
+/** One call. */
+export interface RemoteCall {
+  readonly method: "GET" | "POST";
+  readonly path: string;
+  readonly query?: Readonly<
+    Record<string, string | number | boolean | readonly string[] | undefined>
+  >;
+  readonly body?: Readonly<Record<string, unknown>>;
+  /** What `--actor` (and `--org`) said: the identity the user expects to act as. */
+  readonly expectedActor?: { readonly id: string; readonly orgId?: string | undefined } | undefined;
+  /** The words of the read-only command that shows what this change did, when its answer is lost. */
+  readonly check?: readonly string[];
+  /** A refusal of the application, told as the thread's `stop` does. */
+  readonly command?: "stop";
+}
+
+/** The largest answer read: a page of records, not a store. */
+const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
+/** How long a call may take at most, answer included. */
+const CALL_TIMEOUT_MS = 120_000;
+
+/** Where a call goes, its query written: a list as a repeated name, nothing for an absent value. */
+function urlOf(target: RemoteTarget, call: RemoteCall): URL {
+  const url = new URL(`${target.base}${call.path}`);
+  for (const [name, value] of Object.entries(call.query ?? {}))
+    for (const one of [value].flat())
+      if (one !== undefined) url.searchParams.append(name, String(one));
+  return url;
+}
+
+/** Who calls, as whom, and — for every change, with or without a body of its own — that it is JSON: the control plane takes no other. */
+const headersOf = (
+  { token }: RemoteTarget,
+  { method, expectedActor }: RemoteCall,
+): Record<string, string> => ({
+  authorization: `Bearer ${token}`,
+  accept: "application/json",
+  ...(method === "GET" ? {} : { "content-type": "application/json" }),
+  ...(expectedActor === undefined ? {} : { "x-agboss-expected-actor": expectedActor.id }),
+  ...(expectedActor?.orgId === undefined ? {} : { "x-agboss-expected-org": expectedActor.orgId }),
+});
+
+/** The control plane at a target. */
+export class RemoteClient {
+  constructor(
+    private readonly target: RemoteTarget,
+    private readonly fetchWith: typeof fetch,
+  ) {}
+
+  /** The `Response` of a call, its status not yet read. */
+  async send(call: RemoteCall): Promise<Response> {
+    try {
+      return await this.fetchWith(urlOf(this.target, call), {
+        method: call.method,
+        headers: headersOf(this.target, call),
+        redirect: "error",
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        ...(call.method === "GET" ? {} : { body: JSON.stringify(call.body ?? {}) }),
+      });
+    } catch (error) {
+      if (isChange(call) && !wasNeverSent(error)) throw outcomeUnknown(this.target, call);
+      throw unreachable();
+    }
+  }
+
+  /** The `data` of a call, or the error it answered. */
+  async call<T>(call: RemoteCall): Promise<T> {
+    const response = await this.send(call);
+    const envelope = envelopeOf(await this.#textOf(response, call));
+    // a gateway that gave up waiting, or a page that is not the control plane's: neither says what became of the change
+    const isRefusal = response.status >= 400 && response.status < 500;
+    if (envelope === undefined && !isRefusal && isChange(call))
+      throw outcomeUnknown(this.target, call);
+    if (response.status !== 200 || envelope?.ok !== true)
+      throw failureOf(response.status, envelope, call.command);
+    return envelope.data as T;
+  }
+
+  /** The answer's text; of a change's that did not arrive whole, nothing is known. */
+  async #textOf(response: Response, call: RemoteCall): Promise<string> {
+    try {
+      return await boundedText(response);
+    } catch (error) {
+      if (isChange(call)) throw outcomeUnknown(this.target, call);
+      throw error;
+    }
+  }
+}
+
+/** The answer's body as text; an answer over the bound or one that stalls is an unreachable control plane. */
+async function boundedText(response: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of (response.body ?? []) as AsyncIterable<Uint8Array>) {
+      size += chunk.length;
+      if (size > MAX_ANSWER_BYTES) break;
+      chunks.push(chunk);
+    }
+  } catch {
+    size = MAX_ANSWER_BYTES + 1;
+  }
+  if (size > MAX_ANSWER_BYTES)
+    throw new CliError(
+      "internal",
+      "remote.answer-too-large",
+      "the control plane's answer is too large or did not arrive",
+    );
+  return Buffer.concat(chunks).toString("utf8");
+}
