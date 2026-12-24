@@ -1,6 +1,6 @@
-import { defineConfig } from "../../../../../src/index.js";
+import { defineConfig, seconds } from "../../../../../src/index.js";
 
-/** A later profile: the cap of five wins over `weighted`'s three, the balancing stays. */
+/** A later profile: the cap of five wins over `weighted`'s three, the balancing stays; the second look comes sooner. */
 export default defineConfig({
-  queueFairness: { maxConcurrentPerTenant: 5, lookAgainAfter: 2_000 },
+  queueFairness: { maxConcurrentPerTenant: 5, lookAgainAfter: seconds(2) },
 });
