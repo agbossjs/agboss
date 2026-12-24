@@ -3,18 +3,23 @@
  * reads what an instance would: the secrets a cloud store holds and the selected profile's `configureEnv`, never a stale
  * variable of the operator's shell in their place.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Application } from "../../src/application/application.js";
 import { withApplicationEnv } from "../../src/application/application-env.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { openExecutionHistory } from "../../src/application/execution-history-store.js";
 import { openExecutionStream } from "../../src/application/execution-stream-open.js";
-import type { SecretSourceProvider } from "../../src/environments/secret-runtime.js";
-import { Secret } from "../../src/environments/secret.js";
 import {
+  SecretRotationManager,
+  type SecretSourceProvider,
+} from "../../src/environments/secret-runtime.js";
+import { Secret } from "../../src/environments/secret.js";
+import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import {
+  ClusterStorage,
   configureEnv,
   configureSecrets,
   DatabaseStorage,
@@ -169,4 +174,107 @@ describe("#1619: the environment of a command that opens the stores", () => {
       );
     },
   );
+});
+
+/** A database, a cluster and a provider's key, each held by a store of its own: what each is asked is what a role must read. */
+const apart = defineEnv({
+  url: secret("APART_DB_URL"),
+  cluster: secret("APART_CLUSTER_URL"),
+  idem: secret("APART_IDEMPOTENCY"),
+});
+const fakeDriver = <TRole extends StorageRole>(role: TRole, url: unknown) =>
+  defineStorageDriver<TRole>({
+    role,
+    backend: "fake",
+    describes: "fake",
+    settings: { kind: "fake", url },
+    providers: [],
+    // a cluster needs durable lease rows of its database; nothing here makes one
+    leaseStore: SqliteExecutionLeaseRepository,
+    inspectSchema: (settings: { url?: unknown }) => {
+      opened.push(urlOf(settings));
+      return Promise.resolve(undefined);
+    },
+    migrate: (settings: { url?: unknown }) => {
+      opened.push(urlOf(settings));
+      return Promise.resolve({ applied: [] });
+    },
+  } as never);
+
+@DatabaseStorage({
+  name: "apart-storage",
+  auditLogTtl: hours(1),
+  ledgerEntriesTtl: hours(1),
+  idempotencySecret: apart.idem,
+  driver: fakeDriver(StorageRole.Database, apart.url),
+})
+class ApartStorage {}
+@ClusterStorage({ name: "apart-cluster", driver: fakeDriver(StorageRole.Cluster, apart.cluster) })
+class ApartCluster {}
+
+const given: string[] = [];
+/** A store whose role may read the database's secret and nothing else. */
+const databaseOnly: SecretSourceProvider = {
+  kind: "own",
+  describes: "own store",
+  resolve: ({ secretId }) => {
+    given.push(secretId);
+    return secretId === "prod/db"
+      ? Promise.resolve({ value: "store:prod/db" })
+      : Promise.reject(new Error("403"));
+  },
+};
+
+@Application({
+  name: "apart-application",
+  version: "1.0.0",
+  workflows: [BookOrderWorkflow],
+  budgets: TEST_BUDGETS,
+  storage: { database: ApartStorage, cluster: ApartCluster },
+  secrets: [
+    configureSecrets(apart, databaseOnly, {
+      url: "prod/db",
+      cluster: "prod/cluster",
+      idem: { secretId: "prod/idem", version: "1" },
+    }),
+  ],
+})
+class ApartApplication {}
+
+describe("#1619: a role that may read the database's secret and no other", () => {
+  it("is enough for db status and db migrate: nothing else is asked for", async () => {
+    given.length = 0;
+    const app = await applicationOf(ApartApplication, { withoutIdempotencyKeys: true });
+    const options = { processEnv: {}, reads: "database" } as const;
+    await withApplicationEnv(app, options, (values) => inspectedDatabaseOf(app.storage, values));
+    await withApplicationEnv(app, options, (values) =>
+      migratedDatabaseOf(app.storage, values, { allowLiveLeases: false }),
+    );
+    // the status reads the schema; the migration reads it and applies
+    expect(opened).toEqual(["store:prod/db", "store:prod/db", "store:prod/db"]);
+    expect(given).toEqual(["prod/db", "prod/db"]);
+  });
+
+  it("is not for what opens the stores: it reads every bound secret", async () => {
+    const app = await applicationOf(ApartApplication, { withoutIdempotencyKeys: true });
+    await expect(
+      withApplicationEnv(app, { processEnv: {} }, () => Promise.resolve()),
+    ).rejects.toThrow("[environment.secret-fetch-failed]");
+  });
+});
+
+describe("#1619: an open that fails after the secrets were fetched", () => {
+  it.each([
+    ["the execution history", openExecutionHistory],
+    ["the execution streams", openExecutionStream],
+  ])("%s: leaves no refresh behind", async (_what, open) => {
+    const closed = vi.spyOn(SecretRotationManager.prototype, "close");
+    const notFolder = join(folder, "a-file");
+    writeFileSync(notFolder, "");
+    const processEnv = { OFFLINE_SQLITE_PATH: join(notFolder, "history.db") };
+    await expect(open(OfflineSqliteApplication, { processEnv })).rejects.toThrow();
+    expect(store.asked).toBe(1);
+    expect(closed).toHaveBeenCalledTimes(1);
+    closed.mockRestore();
+  });
 });

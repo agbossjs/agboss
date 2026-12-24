@@ -50,9 +50,9 @@ import {
   A2ANotSentError,
   bodyTextOf,
   HttpStatusError,
-  sdkClientOf,
   wireFetchOf,
 } from "../../../src/a2a/client/a2a-transport.js";
+import { sdkClientOf } from "../../../src/a2a/client/a2a-sdk-client.js";
 import {
   isDefiniteSendFailure,
   MAX_CAUSES,

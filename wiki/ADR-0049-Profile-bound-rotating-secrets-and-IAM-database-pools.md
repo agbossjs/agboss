@@ -21,7 +21,7 @@ never be.
    `[environment.secret-fetch-failed]`, never the answer), and a background refresh on the application's `Clock` replaces the
    value. One fetch serves every JSON key of one `(store, secret id, version)`.
 3. **A refresh is fail-open until the value is refused.** A store that is down keeps the value in hand, warns and is asked again
-   after a backoff (1 s doubling to 30 s). A refusal from the provider — a 401, Bedrock's 403 of a bad credential, Google's 400 of an API key or
+   after a backoff (1 s doubling to 30 s), which no refusal shortens. A refusal from the provider — a 401, Bedrock's 403 of a bad credential, Google's 400 of an API key or
    an `invalid_grant` — or `secretInvalidate` refreshes once, however many callers say it at once. It condemns only the credential
    the refused request carried: while that cannot be renewed it is no longer served. The request's other secrets are fetched again and served on.
 4. **The stores speak HTTP and sign with `AwsAuth` / `GcpAuth`; no SDK.** Descriptors are frozen and load nothing; settings are
@@ -35,23 +35,31 @@ never be.
    `Ttl.Forever` alone are no pin: `Ttl.Forever` stops the polling of one instance, and every pod started after a rotation reads the new
    value. The framework reads these keys by variable name, so a bound variable carries the value it had at the start there. One
    variable is one secret for every reader, and no other component's key is the same secret (`[storage.secret-shared]`). That is
-   judged twice: by the place, in any version and however it is spelled (an ARN or its name, a default endpoint, an outer slash, a
-   JSON key left out), before anything is fetched; and by the value, once the stores have answered and before anything is built — a
-   sealing key equal to, or inside, another bound secret refuses the start, naming the bindings only. The values are compared at the start, not
-   at a refresh. A key that seals stored data is asked for once, whatever the interval.
+   judged twice, and neither check is complete. By the place, in any version, before anything is fetched. Compared: an AWS name or ARN
+   in a region, whichever of AWS's endpoints is asked, and the account when both tell it; a Google project as written, id and
+   endpoint; a Vault address and the one path its namespace, mount and id make; the `kind`, `describes` and id of a store of one's own;
+   a JSON key, one left out overlapping every field. Not compared, since only a request could tell: a Google project's number and its id,
+   Google's regional and mTLS endpoints, a host name of one's own that leads to a store, a copy or a replica, an ARN without its
+   ending whose name ends like one. By the value, once the stores have answered and before anything is built: a sealing key equal to, inside or a
+   field of another bound secret, and a bound one against the process's secrets — for the versions that start read, not at a refresh. So a secret
+   the place misses is found only when both bindings read one version. A refusal names the bindings only. A key that seals stored data is asked for
+   once, whatever the interval, and keeps the value of the start.
+   A sealing key in use that ends with white space cannot be held by a store: it is rotated from its variable through `previous…Secret`.
 6. **A database login is a source, not a password.** `RdsIamAuth`, `RedisIamAuth`, `CloudSqlIamAuth` and `MongoIamAuth` give a
-   source whose credential every new connection reads (a token; the keys of the role for MongoDB's `aws-iam` mechanism): renewed five minutes before it ends, one exchange for all callers,
+   source whose credential every new connection reads (a token; the keys of the role for MongoDB's `aws-iam` mechanism): renewed five minutes before it ends (a connect in its last ten seconds waits for the renewal), one exchange for all callers,
    a refused token dropped from the cache (a mint in the same second may sign the same bytes), a failed exchange backed off and told as `StoreError.DatabaseAuthFailed`. Open pools are never
    torn down; a pool recycles connections by a lifetime derived from the token's, so new connections use new tokens and a
    transaction in flight finishes on the credential it began with.
 
 ## Consequences
 
-- A rotated key or header of a model driver needs no restart. What is read once does: the headers of MCP servers and A2A agents, the
-  keys of S3 and of the mesh, a database password. A store outage during a refresh costs a warning, not an outage.
+- A rotated key or header of a model driver, an MCP server or an A2A agent needs no restart. What is read once does: the environment of a
+  stdio MCP server, the keys of S3, a database password. The mesh's keys are rotated by an overlap of the old and the new one at every peer, never live at one side.
+- A `401` of an MCP server's or an A2A agent's authentication is followed by one more request, with the same message id and idempotency key, once the store
+  has given another value; no other failure is, for the call may move money and only a refusal before the message is read proves that nothing ran. A store outage during a refresh costs a warning, not an outage.
 - A secret that seals data is rotated by a rollout (`previous…Secret`), as before.
 - A database password read from a plain variable is the value of the start: only a `DatabaseAuthProvider` rotates live.
-- A command that opens the stores without the application (`agboss db`, `doctor`, `rag index`, `executions`) fetches the same secrets, or fails:
-  it never falls back to a variable of the shell.
+- A command that opens the stores without the application (`agboss db`, `doctor`, `rag index`, `executions`, eval cases from past
+  executions) fetches the same secrets, or fails: it never falls back to a variable of the shell. `agboss db` fetches the database's only.
 - The version a sealing key is pinned to must outlive the data: the store may delete an old one (see [Environments](Environments)).
 - The satellite stores (`@agboss/postgres`, `mysql`, `redis`, `mongodb`) take the sources in #1628.

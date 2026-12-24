@@ -3,7 +3,7 @@ import type { Class } from "../components/injection.js";
 import type { ExecutionHistoryRepository } from "../infrastructure/execution-history.repository.js";
 import { resolvedStorageOf } from "../storage/storage-assembly.js";
 import { applicationContainerOf, resolveInfrastructure } from "./application-container.js";
-import { openedApplicationEnv } from "./application-env.js";
+import { openedApplicationEnv, openedOrStopped } from "./application-env.js";
 import { applicationOf } from "./assemble.js";
 import type { BuildApplicationOptions } from "./create-app.js";
 import { assemblySnapshotHashOf } from "../describe/assembly-snapshot.js";
@@ -44,25 +44,27 @@ export async function openExecutionHistory(
   );
   const env = await openedApplicationEnv(assembled, options);
   const { clock, created, envOf } = env;
-  const onCreate = (instance: unknown): void => {
-    created.push(instance);
-  };
-  const contexts = contextsOf(assembled, options, {}, clock);
-  const storage = resolvedStorageOf(assembled.storage, env.processEnv);
-  const sources = { modules: assembled.modules, clock, contexts, storage };
-  const shared = applicationContainerOf(sources, { onCreate, envOf });
-  const { executionHistory } = resolveInfrastructure(shared, {
-    application: shared,
-    onCreate,
-    envOf,
+  return openedOrStopped(created, async () => {
+    const onCreate = (instance: unknown): void => {
+      created.push(instance);
+    };
+    const contexts = contextsOf(assembled, options, {}, clock);
+    const storage = resolvedStorageOf(assembled.storage, env.processEnv);
+    const sources = { modules: assembled.modules, clock, contexts, storage };
+    const shared = applicationContainerOf(sources, { onCreate, envOf });
+    const { executionHistory } = resolveInfrastructure(shared, {
+      application: shared,
+      onCreate,
+      envOf,
+    });
+    await startComponents(created);
+    return {
+      application: assembled.name,
+      isKept: assembled.executionRecordRetention !== undefined,
+      history: executionHistory,
+      snapshotHash: assemblySnapshotHashOf(assembled),
+      profile: assembled.profiles.length === 0 ? "base" : assembled.profiles.join("+"),
+      close: () => stopComponents(created),
+    };
   });
-  await startComponents(created);
-  return {
-    application: assembled.name,
-    isKept: assembled.executionRecordRetention !== undefined,
-    history: executionHistory,
-    snapshotHash: assemblySnapshotHashOf(assembled),
-    profile: assembled.profiles.length === 0 ? "base" : assembled.profiles.join("+"),
-    close: () => stopComponents(created),
-  };
 }

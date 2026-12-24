@@ -15,6 +15,7 @@ import { GcpSecretManagerProvider } from "../../src/cloud/gcp-secret-manager.js"
 import { VaultSecretProvider } from "../../src/cloud/vault-secrets.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { secret } from "../../src/environments/secret.js";
+import { bedrockEndpointOf } from "../../src/models/bedrock/bedrock-drivers.js";
 import { newClock, routed } from "./cloud.fixture.js";
 
 const folder = mkdtempSync(join(tmpdir(), "agboss-region-"));
@@ -78,6 +79,29 @@ describe("#1619: a region that is no region's name", () => {
     expect(() => stsEndpointOf("evil.test/#")).not.toThrow(/evil/u);
     expect(stsEndpointOf("us-gov-west-1")).toBe("https://sts.us-gov-west-1.amazonaws.com/");
     expect(stsEndpointOf("cn-north-1")).toBe("https://sts.cn-north-1.amazonaws.com.cn/");
+    // the European Sovereign Cloud, whose partition has a domain of its own
+    expect(stsEndpointOf("eusc-de-east-1")).toBe("https://sts.eusc-de-east-1.amazonaws.eu/");
+  });
+});
+
+describe("#1619: a region of the European Sovereign Cloud", () => {
+  it("asks Secrets Manager and Bedrock on its partition's domain", async () => {
+    const region = "eusc-de-east-1";
+    const { fetch, asked } = routed();
+    const clock = newClock();
+    const store = AwsSecretsManagerProvider({ region }).create(
+      { region },
+      { clock, fetch, environment: { AWS_ACCESS_KEY_ID: "a", AWS_SECRET_ACCESS_KEY: "b" } },
+    );
+    await store
+      .resolve({ secretId: "p" }, { fetch, clock, signal: new AbortController().signal })
+      .catch(() => undefined);
+    expect(asked.map((one) => one.url)).toEqual([
+      "https://secretsmanager.eusc-de-east-1.amazonaws.eu/",
+    ]);
+    expect(bedrockEndpointOf({ region })).toBe(
+      "https://bedrock-runtime.eusc-de-east-1.amazonaws.eu",
+    );
   });
 });
 

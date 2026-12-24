@@ -20,8 +20,8 @@ export { secretInvalidate } from "./secret-verdicts.js";
  * JSON keys read it — renewed on the application's clock, fail-open: a store that is down leaves the value in hand in
  * place, warns and is asked again after a backoff. A caller the server refused says so with `secretInvalidate`, naming
  * the value it was refused: one fetch follows (a fetch already in flight is not joined, it may hold the refused value),
- * a refusal of a value that has moved on is ignored, and refusals are rate-limited, so a 401 that is not the key's fault
- * is no storm of calls to the store. While a refused value cannot be replaced it is no longer served.
+ * a refusal of a value that has moved on is ignored, and refusals are rate-limited and wait for the backoff of a store that
+ * failed, so a 401 that is not the key's fault is no storm of calls to the store. While a refused value cannot be replaced it is no longer served.
  */
 
 /** What a store gives for a secret: its text, and how long the store says it holds, when it says. */
@@ -149,8 +149,14 @@ export class SecretRotationManager {
         });
       return cell.value;
     });
-    secretRotates(secret, (said, value) => {
-      this.#told(group, cell, said, value);
+    secretRotates(secret, {
+      told: (said, value) => {
+        this.#told(group, cell, said, value);
+      },
+      settled: async (value) => {
+        // a fetch that was in flight when the value was refused is followed by another: wait for that one too
+        while (group.flight !== undefined && cell.value === value) await group.flight;
+      },
     });
     return secret;
   }
@@ -168,6 +174,8 @@ export class SecretRotationManager {
   }
 
   #invalidate(group: Group): void {
+    // the store failed a moment ago and is asked again when its backoff ends: a refusal is no reason to ask it sooner
+    if (group.isFailing && group.flight === undefined) return;
     const now = this.#options.clock.monotonicNow();
     if (
       group.lastInvalidatedAt !== undefined &&
@@ -207,10 +215,10 @@ export class SecretRotationManager {
       })
       .finally(() => {
         group.flight = undefined;
-        if (group.isAgain) {
-          group.isAgain = false;
-          void this.#refresh(group);
-        } else this.#arm(group);
+        const isAsked = group.isAgain && !group.isFailing;
+        group.isAgain = false;
+        if (isAsked) void this.#refresh(group);
+        else this.#arm(group);
       });
     return group.flight;
   }

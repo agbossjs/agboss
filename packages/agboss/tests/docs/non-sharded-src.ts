@@ -1545,7 +1545,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the tool interceptors: guardrails", ["src/tool-interceptors/**"]),
   ...reviewed(
-    "the tools' definitions: declarations (signed-fetch.ts is mutated by the a2a-client shard, so its directory lists the others)",
+    "the tools' definitions: declarations (signed-fetch.ts and live-fetch.ts are mutated by the a2a-client shard, so their directory lists the others)",
     [
       "src/tools/define-tool.ts",
       "src/tools/index.ts",

@@ -1,0 +1,212 @@
+/**
+ * #1619: what an execution keeps of an A2A call that a 401 made two requests of — one call, one intent, one charge —,
+ * even when the peer did the work and then answered 401.
+ */
+import { mkdtempSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  Action,
+  Application,
+  bearer,
+  configureSecrets,
+  defineEnv,
+  ExecutionStatus,
+  secret,
+  SqliteCostLedgerRepository,
+  SqliteExecutionHistoryRepository,
+  SqliteExecutionLeaseRepository,
+  SqliteOutboundCallRepository,
+  Ttl,
+  Workflow,
+  WorkflowFinish,
+  WorkflowStart,
+  type Tracked,
+} from "../../../src/index.js";
+import { A2AAgent, A2AClient } from "../../../src/a2a/index.js";
+import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
+import { A2ACallOperation, A2ACallStatus } from "../../../src/flow/runtime/a2a-calls.js";
+import { historyRecordsOf, openExecutionHistory } from "../../../src/internal.js";
+import type { ExecutionHistoryRecord } from "../../../src/stores/index.js";
+import { createTestAppWith } from "../../../src/testing/create-app-with.js";
+import { days, hours, seconds, usd } from "../../../src/units/index.js";
+import { TestStore } from "../../environments/support/rotating.js";
+import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { execute, onStart } from "../../helpers/flow.js";
+import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
+import { AGENT_URL, scripts, SdkAgent } from "./support/sdk-agent.js";
+
+const peerEnv = defineEnv({ key: secret("PAYMENTS_PEER_KEY") });
+
+class PaidDto {
+  @Text()
+  text!: string;
+}
+
+/** An application whose one action pays through the peer, its credential in a store that holds `k1`. */
+function payingOf(store: TestStore, fetcher: typeof fetch) {
+  @A2AAgent({
+    name: "payments-agent",
+    url: AGENT_URL,
+    headers: { authorization: bearer(peerEnv.key) },
+    input: WorkflowStartTextDto,
+    output: PaidDto,
+    costPerCall: usd(2),
+  })
+  class PaymentsAgent extends A2AClient<WorkflowStartTextDto, PaidDto> {
+    constructor() {
+      super({ fetcher });
+    }
+  }
+
+  @Action({
+    timeout: seconds(30),
+    name: "pay-action",
+    description: "Pays through the peer",
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
+    input: { message: WorkflowStartTextDto },
+    output: PaidDto,
+    deps: [PaymentsAgent],
+  })
+  class PayAction {
+    constructor(private readonly peer: PaymentsAgent) {}
+
+    execute({ message }: { readonly message: Tracked<WorkflowStartTextDto> }): Promise<PaidDto> {
+      return this.peer.execute({ text: message.text });
+    }
+  }
+
+  @WorkflowStart({
+    name: "pay-workflow-start",
+    description: "What to pay",
+    input: WorkflowStartTextDto,
+  })
+  class PayStart {}
+
+  @WorkflowFinish({ name: "pay-workflow-finish", description: "Paid", output: PaidDto })
+  class PayFinish {}
+
+  @Workflow({
+    name: "pay-workflow",
+    version: "1.0.0",
+    runTtl: days(7),
+    historyTtl: Ttl.Forever,
+    flow: [onStart(PayStart).toAction(PayAction).toFinish(PayFinish)],
+  })
+  class PayWorkflow {}
+
+  @Application({
+    name: "pay-application",
+    version: "1.0.0",
+    storage: sqliteTestStorage({
+      only: [
+        SqliteExecutionHistoryRepository,
+        SqliteExecutionLeaseRepository,
+        SqliteOutboundCallRepository,
+        SqliteCostLedgerRepository,
+      ],
+    }),
+    workflows: [PayWorkflow],
+    budgets: TEST_BUDGETS,
+    retention: { executionRecords: hours(24) },
+    secrets: [configureSecrets(peerEnv, store.provider, { key: "prod/peer-key" })],
+  })
+  class PayApplication {}
+
+  return { PayApplication, PayStart };
+}
+
+/** What one paid execution left: the requests, the runs of the peer's work, the kept record, intents and spend. */
+async function paid(accepts: (authorization: string | null) => boolean) {
+  const store = new TestStore("k1");
+  let runs = 0;
+  const complete = scripts.completeWith({ data: { text: "paid" } });
+  const peer = new SdkAgent({
+    script: (context, bus, agent) => {
+      runs += 1;
+      return complete(context, bus, agent);
+    },
+    // the peer deduplicates by messageId, as an AGBoss one does
+    agboss: { idempotencyRetention: hours(24) },
+  });
+  // the work first, then the refusal: a server that checks the credential too late
+  const fetcher: typeof fetch = async (input, init) => {
+    const answer = await peer.fetcher(input, init);
+    const isSend = init?.method === "POST";
+    const authorization = new Headers(init?.headers).get("authorization");
+    return !isSend || accepts(authorization) ? answer : new Response("denied", { status: 401 });
+  };
+  const { PayApplication, PayStart } = payingOf(store, fetcher);
+  const path = join(mkdtempSync(join(tmpdir(), "agboss-live-headers-")), "pay.db");
+  const processEnv = {
+    AGBOSS_SQLITE_TEST_PATH: path,
+    AGBOSS_SQLITE_TEST_IDEMPOTENCY: "live-headers-test-idempotency-secret-0123456789",
+  };
+  const app = await createTestAppWith(PayApplication, {
+    processEnv,
+    handleSignals: false,
+    cloudSecrets: true,
+  });
+  store.value = "k2";
+  let status: ExecutionStatus | undefined;
+  try {
+    const tenant = { tenantId: "acme" };
+    status = await execute(app, PayStart, { text: "invoice 7" }, { tenant }).then(
+      (output) => output.status,
+      () => undefined,
+    );
+  } finally {
+    await app.close();
+  }
+  const opened = await openExecutionHistory(PayApplication, {
+    processEnv: { ...processEnv, PAYMENTS_PEER_KEY: "unused" },
+  });
+  const kept: ExecutionHistoryRecord[] = [];
+  try {
+    const reading = { from: new Date(0), to: new Date("9999-01-01"), tenantId: "acme" };
+    for await (const record of historyRecordsOf(opened.history, reading)) kept.push(record);
+  } finally {
+    await opened.close();
+  }
+  const db = new DatabaseSync(path);
+  const intents = db.prepare("SELECT status, record FROM outbound_calls").all();
+  const spent = db.prepare("SELECT DISTINCT spent_usd FROM cost_ledger").all();
+  db.close();
+  const sends = peer.received.filter((one) => one.method === "SendMessage");
+  return { status, runs, sends, kept, intents, spent, text: JSON.stringify([kept, intents]) };
+}
+
+describe("#1619: a call sent twice for a 401 is one call", () => {
+  it("the peer did the work and then answered 401: the same message again, one run, one record, one intent, one price", async () => {
+    const { status, runs, sends, kept, intents, spent, text } = await paid(
+      (authorization) => authorization === "Bearer k2",
+    );
+
+    expect(status).toBe(ExecutionStatus.Finished);
+    expect(sends.map((one) => one.headers.authorization)).toEqual(["Bearer k1", "Bearer k2"]);
+    expect(sends[0]?.messageId).toBeDefined();
+    expect(sends[1]?.messageId).toBe(sends[0]?.messageId);
+    expect(runs).toBe(1);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.a2aCalls?.map((call) => [call.operation, call.status])).toEqual([
+      [A2ACallOperation.Execute, A2ACallStatus.Succeeded],
+    ]);
+    expect(intents).toHaveLength(1);
+    expect(spent).toEqual([{ spent_usd: 2 }]);
+    expect(text).not.toMatch(/Bearer|"k1"|"k2"/);
+  });
+
+  it("a peer that works and answers 401 to every credential: two requests at most, one intent, no call told as done", async () => {
+    const { runs, sends, kept, intents } = await paid(() => false);
+
+    expect(sends).toHaveLength(2);
+    expect(sends[1]?.messageId).toBe(sends[0]?.messageId);
+    expect(runs).toBe(1);
+    // nobody knows whether the peer worked: one intent stays open for reconcile, and the record tells no call as done
+    expect(intents).toEqual([expect.objectContaining({ status: "pending" })]);
+    expect(kept.flatMap((record) => record.a2aCalls ?? [])).toEqual([]);
+  });
+});

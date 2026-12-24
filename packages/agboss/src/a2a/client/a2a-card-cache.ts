@@ -6,7 +6,8 @@ import type { A2AClientContract } from "./a2a-client-options.js";
 import type { OriginPolicy } from "./a2a-origins.js";
 import { A2A_MESH_EXTENSION } from "../a2a-extension-uris.js";
 import type { ExtensionEcho } from "./a2a-echo.js";
-import { sdkClientOf, wireFetchOf } from "./a2a-transport.js";
+import { sdkClientOf } from "./a2a-sdk-client.js";
+import { wireFetchOf } from "./a2a-transport.js";
 
 /**
  * A client's agent card and SDK client (#809): fetched on first use through the client's one
