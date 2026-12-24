@@ -458,6 +458,9 @@ payment is written to the ledger and then to the root's record at once; the next
 tenant and the application hold every payment once, and a budget the first try used up refuses the next.
 
 - **A stored summary is not paid for again.** One whose own write was lost is made again: two payments, both counted.
+- **Only a budget stops the tries.** A store that never accepts the summary costs one model call per try, for as long as the
+  root is tried: about every 30 seconds when the store does not answer, about every 16 when it refuses at once. Give the
+  workflow a budget (`@Budget`), so that such a root ends `failed` with what it spent.
 - **What can be missed.** The ledger and the record are two writes. A worker that dies between the provider's answer and the
   ledger's write leaves a payment nobody counted; one that dies between the two leaves it in the budgets and not in `costUsd`.
 - **What the record does not say.** `memory:earlier-tries` is an amount without tokens, and its `costSource` is `api` whatever the
