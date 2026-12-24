@@ -45,7 +45,7 @@ test.for([{ isErasedBetween: false }, { isErasedBetween: true }])(
       database
         .prepare("SELECT fence_collected IS NOT NULL AS marked FROM execution_ids")
         .all()
-        .map((row) => row["marked"]);
+        .map((row) => row.marked);
     // the process dies while the stores are asked: the page is marked, and nothing settles it
     await new Promise<void>((asked) => {
       void leases.deleteCollectableFencesBefore?.(LATER, 10, () => {
