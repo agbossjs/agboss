@@ -68,6 +68,7 @@ const answeredBy = (base: readonly string[]) => ({
   owner: text("u-1", "ownerId"),
   "answered-by": text("sre", "id"),
   org: text("ops", "orgId", [...base, "--answered-by", "sre"]),
+  "any-assignee": flag("anyAssignee=true", [...base, "--answered-by", "sre"]),
   ...TENANT,
   ...PROFILE,
 });
@@ -106,6 +107,8 @@ export const PAUSES: Readonly<Record<string, Reach>> = {
       target: text("desk", "target"),
       channel: text("mail", "channel"),
       assignee: text("emp-7", "assignees"),
+      "assignee-group": text("C-1", "group"),
+      "any-org": flag("anyOrg=true"),
       timeout: { given: ["2h"], pair: "timeout=7200000" },
       reason: text("on leave", "reason"),
       "dry-run": flag("call=listPauses"),

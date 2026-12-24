@@ -12,7 +12,7 @@ import { actorOf } from "./cli/operator-options.js";
 import { changeLines, groupHeld, groupLines, heldLine } from "./holds-groups.js";
 import type { TenantScope } from "./operator/operator-surface.js";
 import { openControlApp, type ControlApp } from "./operator/control-app.js";
-import { remotePartsOf } from "./operator/remote-options.js";
+import { placePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss holds list | lift | cancel` (#1458): the application started as `agboss run` starts it, its
@@ -113,11 +113,11 @@ const selectionPartsOf = (context: CommandContext): readonly CommandPart[] => [
   ...tenantPartsOf(context),
 ];
 
-/** The tenant and the remote of the list, repeated in the commands its groups recommend. */
+/** The tenant of the list and the application it asked, repeated in the commands its groups recommend. */
 const tenantPartsOf = (context: CommandContext): readonly CommandPart[] => [
   ["tenant", textOption(context.values, "tenant")],
   ["all-tenants", flagOption(context.values, "all-tenants")],
-  ...remotePartsOf(context),
+  ...placePartsOf(context),
 ];
 
 export const handle: CommandHandler = async (context) => {

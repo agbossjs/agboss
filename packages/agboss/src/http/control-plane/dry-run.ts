@@ -1,3 +1,4 @@
+import { assignmentOf } from "../../channels/pause-assignment.js";
 import { PauseStatus } from "../../infrastructure/pause-record.js";
 import type { AnyTenantApp } from "../../app/types.js";
 import { ThreadStatus } from "../../turns/index.js";
@@ -51,7 +52,7 @@ export async function pauseDryRun(
     tenantId: pause.tenantId,
     target: pause.target,
     ...(pause.channel === undefined ? {} : { channel: pause.channel }),
-    ...(pause.assignees === undefined ? {} : { assignees: pause.assignees }),
+    ...assignmentOf(pause),
     ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
     wouldChange,
   };

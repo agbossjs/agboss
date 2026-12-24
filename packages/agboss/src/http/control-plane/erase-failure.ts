@@ -59,3 +59,18 @@ export const namedFailure = (
   tenantId: string | undefined,
   error: unknown,
 ): Error => namingErasure(principal, tenantId, namingPauses(principal, error));
+
+/**
+ * What the last line of a streamed erasure that failed says: the status went with the first line, so the request left open is
+ * named here as a refusal names it — its code, its ids, whether the change may have been made. Of any other error, only the latter.
+ */
+export function lastLineFactsOf(
+  error: unknown,
+  isDryRun: boolean,
+): Readonly<Record<string, unknown>> {
+  if (error instanceof ControlPlaneRefusal && error.erasure !== undefined) {
+    const { code, mayHaveRun, erasure } = error;
+    return { code, ...(mayHaveRun ? { mayHaveRun } : {}), ...erasure };
+  }
+  return isDryRun ? {} : { mayHaveRun: true };
+}

@@ -318,6 +318,42 @@ describe("#1626 AC5: agboss erase --remote", () => {
     expect([exit, body.error?.code]).toEqual([9, "remote.outcome-unknown"]);
   });
 
+  const streamedFailure = (last: object) => {
+    plane.answerWith = (_req, res) => {
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      const entry = { kind: "provenance", entryKind: "execution", tenantId: "acme", id: "e1" };
+      res.end(`${JSON.stringify(entry)}\n${JSON.stringify({ kind: "error", ...last })}\n`);
+    };
+    const words = ["erase", "owner", "--owner", "o1", "--tenant", "acme", "--yes"];
+    return plane.run([...words, "--provenance-manifest-out", "failed.jsonl"]);
+  };
+
+  it.each([
+    [
+      "stopped at some executions",
+      { code: "erasure.trees-failed", mayHaveRun: true, executionIds: ["e1"], total: 1 },
+      "erase.trees-failed",
+    ],
+    ["could not take --abandon-undo", { code: "erasure.abandon-not-kept" }, "erase.running"],
+  ])("an erasure that %s after its manifest began names its request", async (_what, last, code) => {
+    const { exit, body } = await streamedFailure({ ...last, jobId: "job-1" });
+    expect([exit, body.error?.code]).toEqual([4, code]);
+    expect(body.error?.nextCommand).toBe(`agboss erase status job-1 --remote ${plane.origin}`);
+  });
+
+  it.each([
+    ["no request", { code: "erasure.trees-failed", mayHaveRun: true }],
+    ["a code that is not an erasure's", { code: "sql.down", jobId: "job-1" }],
+    ["no code", { jobId: "job-1" }],
+    [
+      "a refusal that may have run",
+      { code: "erasure.abandon-not-kept", mayHaveRun: true, jobId: "job-1" },
+    ],
+  ])("a stream that ends with %s leaves the outcome unknown", async (_what, last) => {
+    const { exit, body } = await streamedFailure(last);
+    expect([exit, body.error?.code]).toEqual([9, "remote.outcome-unknown"]);
+  });
+
   it("--provenance-manifest-out: each tree and thread is a line of the local file, as a local call writes it", async () => {
     plane.outcomes.set(
       "eraseData",

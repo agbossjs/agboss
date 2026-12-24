@@ -12,7 +12,7 @@ import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { erasureFailure, manifestOf } from "./erase-edges.js";
 import { handleJob } from "./erase-job.js";
 import { openControlApp, type ControlApp } from "./operator/control-app.js";
-import { remotePartsOf } from "./operator/remote-options.js";
+import { placePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss erase tenant | owner | thread | actor` (#1471): the application started as `agboss run` starts it, its
@@ -77,7 +77,7 @@ function assertConfirmed(context: CommandContext, selection: Selection): void {
       hint: "run it with --dry-run first, then with --confirm once the selector is the one meant",
       nextCommand: commandLineOf(`erase ${selection.subcommand}`, [
         ...selectionParts(selection),
-        ...remotePartsOf(context),
+        ...placePartsOf(context),
         ["dry-run", true],
       ]),
     },
@@ -172,7 +172,7 @@ async function run(
         },
       )
       .catch((error: unknown) => {
-        throw erasureFailure(error, selectionParts(selection), remotePartsOf(context));
+        throw erasureFailure(error, selectionParts(selection), placePartsOf(context));
       });
     return finished(context, report);
   } finally {
@@ -181,7 +181,7 @@ async function run(
 }
 
 function finished(context: CommandContext, report: EraseReport): CommandOutcome {
-  const statusCommand = commandLineOf("erase status", [report.jobId, ...remotePartsOf(context)]);
+  const statusCommand = commandLineOf("erase status", [report.jobId, ...placePartsOf(context)]);
   // another instance runs it: not a success, and nothing is said as done
   if (report.status === EraseStatus.Running)
     context.say(`running (job ${report.jobId}) — check with ${statusCommand}`);

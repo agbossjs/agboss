@@ -11,7 +11,7 @@ import {
 } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
 import { openControlApp, type ControlApp } from "./operator/control-app.js";
-import { remotePartsOf } from "./operator/remote-options.js";
+import { placePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss snapshots export | activate` (#1465, ADR-0043): the application started as `agboss run` starts it — but
@@ -46,7 +46,7 @@ function assertConfirmed(context: CommandContext, buildId: string): void {
       hint: "run it with --dry-run first, then with --yes once the build is the one meant",
       nextCommand: commandLineOf("snapshots activate", [
         ["build", buildId],
-        ...remotePartsOf(context),
+        ...placePartsOf(context),
         ["dry-run", true],
       ]),
     },
@@ -117,7 +117,7 @@ async function activated(
       `the application never registered build ${buildId}`,
       {
         hint: "agboss snapshots export lists the builds of the store, by rank",
-        nextCommand: commandLineOf("snapshots export", [...remotePartsOf(context), ["json", true]]),
+        nextCommand: commandLineOf("snapshots export", [...placePartsOf(context), ["json", true]]),
       },
     );
   context.say(activationLine(result));

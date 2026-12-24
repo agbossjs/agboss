@@ -93,6 +93,55 @@ describe("#1626: an erasure that stays open", () => {
     });
   });
 
+  const streamedLast = async (error: Error): Promise<unknown> => {
+    Object.assign(fake.app, {
+      eraseData: async (
+        _selection: unknown,
+        options: { provenanceManifest: (entry: object) => unknown },
+      ) => {
+        await options.provenanceManifest({ kind: "execution", tenantId: "acme", id: "e1" });
+        throw error;
+      },
+    });
+    const response = await fetch(`${served.origin}/control/v1/erase`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKENS.acmeEraser}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        selection: { tenantId: "acme", ownerId: "u-42" },
+        streamProvenance: true,
+      }),
+    });
+    const lines = (await response.text()).trimEnd().split("\n");
+    expect([response.status, lines.length]).toEqual([200, 2]);
+    return JSON.parse(lines[1] ?? "");
+  };
+
+  it.each([
+    [
+      "that failed at some executions",
+      treesFailed,
+      {
+        code: "erasure.trees-failed",
+        mayHaveRun: true,
+        jobId: "job-1",
+        executionIds: FAILED.slice(0, 100),
+        total: 120,
+      },
+    ],
+    [
+      "that could not take an abandoned undo, which changed nothing",
+      () => new ErasureAbandonNotKeptError("job-1"),
+      { code: "erasure.abandon-not-kept", jobId: "job-1" },
+    ],
+    [
+      "that failed at something else",
+      () => new Error("owner u-42: disk full"),
+      { code: "control.stream-failed", mayHaveRun: true },
+    ],
+  ])("a stream of its manifest ends with the request %s", async (_what, failure, last) => {
+    expect(await streamedLast(failure())).toEqual({ kind: "error", ...last });
+  });
+
   it("names the request that could not take an abandoned undo: nothing was changed", async () => {
     fake.outcomes.set("eraseData", new ErasureAbandonNotKeptError("job-1"));
     const answer = await erase(TOKENS.acmeEraser);

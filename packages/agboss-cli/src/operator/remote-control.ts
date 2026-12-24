@@ -6,10 +6,10 @@ import type {
   ProvenanceEntry,
 } from "@agboss/core";
 import type { ControlApp } from "./control-app.js";
-import { ApplicationRefusal } from "./remote-answer.js";
+import { ApplicationRefusal, failureOf, openErasureOf } from "./remote-answer.js";
 import type { CommandWords, RemoteCall, RemoteClient } from "./remote-client.js";
 import { isChange, outcomeUnknown, streamBroken } from "./remote-outcome.js";
-import { kindLineOf, unbrokenLines } from "./remote-stream.js";
+import { kindLineOf, unbrokenLines, type KindLine } from "./remote-stream.js";
 import { bodyOf, paramsOf } from "./remote-values.js";
 import { STEER_REFUSALS } from "./refusals.js";
 
@@ -107,6 +107,16 @@ function eraseCall(selection: Selection, options: EraseOptions): RemoteCall {
   };
 }
 
+/** The failure a stream ended with, when its last line names the request it left open; none leaves the outcome unknown. */
+function namedFailureOf(call: RemoteCall, line: KindLine | undefined): Error | undefined {
+  if (line?.kind !== "error") return undefined;
+  const { code, mayHaveRun } = line;
+  const known = mayHaveRun === true ? call.openCodes : call.ownCodes;
+  if (typeof code !== "string" || known?.has(code) !== true) return undefined;
+  const envelope = { ok: false, error: { ...line, code, mayHaveRun: mayHaveRun === true } };
+  return openErasureOf(envelope).jobId === undefined ? undefined : failureOf(200, envelope, call);
+}
+
 /** An erasure whose trees and threads are streamed before its report: each goes to `sink` as it comes. */
 async function erasedWithManifest(
   client: RemoteClient,
@@ -125,7 +135,7 @@ async function erasedWithManifest(
         id: line.id,
       } as ProvenanceEntry);
     else if (line?.kind === "report") report = line.report;
-    else throw broken();
+    else throw namedFailureOf(call, line) ?? broken();
   }
   if (report === undefined) throw broken();
   return report as EraseReport;

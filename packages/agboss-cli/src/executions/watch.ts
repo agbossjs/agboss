@@ -12,7 +12,7 @@ import { CliError, tenantOptionOf, usageError } from "../cli/errors.js";
 import { commandLineOf } from "../cli/command-line.js";
 import { jsonText, printableDeep } from "../cli/printable.js";
 import { remoteClientOf } from "../operator/open-surface.js";
-import { isRemote, remotePartsOf } from "../operator/remote-options.js";
+import { isRemote, placePartsOf } from "../operator/remote-options.js";
 import { watchedOf } from "../operator/remote-records.js";
 
 /**
@@ -124,7 +124,7 @@ async function remoteStream(context: CommandContext): Promise<Watched> {
         nextCommand: commandLineOf("executions get", [
           ...(executionId === undefined ? [] : [executionId]),
           ["tenant", textOption(context.values, "tenant")],
-          ...remotePartsOf(context),
+          ...placePartsOf(context),
         ]),
       },
     );

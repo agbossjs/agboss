@@ -17,8 +17,11 @@ A change whose effect is not known is no longer answered as refused: an actor's 
 refusal, and a `steer` whose execution ended while it was recorded and whose directive an agent may have read, answer that the change
 may have been made (`mayHaveRun`), and the messages of `app.eraseData` and `app.steer` say so.
 A remote's URL with credentials, a query or a fragment, by `--remote` or `AGBOSS_REMOTE_URL`, is refused before the command says or asks
-anything, and is not repeated; so is a `--token-env` that is no variable's name. A suggested command names the remote and where its
-token is, never the token.
+anything, and is not repeated; so is a `--token-env` that is no variable's name. A suggested command names the remote and the
+variable or file its token is in, and for a local call the `--profile` and `--application` it was given: the dry run suggested
+for an `agboss erase … --profile eu` looked at the default profile's store.
+A pause is reassigned to declared groups remotely too: `POST /pauses/:id/reassign` takes `{ "group": "<id>" }` beside texts in `assignees`, its
+audit entries name the groups, and a remote dry run shows a pause's `assigneeGroups` and `assigneeOrgId`.
 An erasure that stops at some executions names its open request to a caller who may erase in the tenant: the control plane's error has `jobId`,
 the first 100 `executionIds` and their `total`, and `agboss erase … --remote` ends with `erase.trees-failed` (exit 4) and the command that asks for
-the request, as a local call does.
+the request, as a local call does; also when its provenance manifest was streamed.

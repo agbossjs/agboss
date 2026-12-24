@@ -112,15 +112,27 @@ const flagsOf = ({ values }: CommandContext): readonly CommandPart[] => [
   ),
 ];
 
+/** Which local application the command boots, as given. */
+const applicationPartsOf = ({ values }: CommandContext): readonly CommandPart[] =>
+  LOCAL_ONLY.map((name) => [
+    name,
+    name === "ephemeral" ? flagOption(values, name) : textOption(values, name),
+  ]);
+
 /**
- * The remote of the command as given, to repeat in the command that follows (`--remote https://… --token-env X`); under
+ * Where the command acts, as given, to repeat in the command that follows: one that left it out would look at — or erase from —
+ * another application. The local application's options, and the remote's (`--remote https://… --token-env X`); under
  * `mcp-cli --remote` the server's own, which no call names. Named by `AGBOSS_REMOTE_URL`, only the options are repeated: the
  * environment names the URL again. Never a token: its variable or file. The URL holds no secret (`assertRemoteSafe`).
  */
-export function remotePartsOf(context: CommandContext): readonly CommandPart[] {
+export function placePartsOf(context: CommandContext): readonly CommandPart[] {
   const { remote } = context.io;
   if (remote !== undefined) return [["remote", remote.base], ...remote.flags];
-  return [["remote", textOption(context.values, "remote")], ...flagsOf(context)];
+  return [
+    ...applicationPartsOf(context),
+    ["remote", textOption(context.values, "remote")],
+    ...flagsOf(context),
+  ];
 }
 
 /**

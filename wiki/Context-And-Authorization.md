@@ -449,7 +449,7 @@ fills one in. A parameter in the query of a change is `400` too: `?dryRun=true` 
 | Route                                                      | Needs      | Body                                                                        |
 | ---------------------------------------------------------- | ---------- | --------------------------------------------------------------------------- |
 | `POST /pauses/:id/answer`                                  | `operate`  | `decision` or `reply`, `includeRecord?`                                     |
-| `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?`, `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?` |
+| `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?` (each a text, or `{ "group": "<id>" }`), `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?` |
 | `POST /threads/:id/cancel`, `/stop`, `/pause`, `/unpause`  | `operate`  | `ownerId?`, `anyOwner?`, `reason?`, `mode?` (stop, pause: `after-step` or `immediate`), `dryRun?` (cancel, stop) |
 | `POST /threads/:id/steer`                                  | `operate`  | `instruction`, `agent?`, `unpause?`, `ownerId?`                             |
 | `POST /holds/lift`, `/holds/cancel`                        | `operate`  | `executionId`, `threadId`, `reason` or `heldByBuildId` (all given apply), or `all: true`; `limit?`, `operatorReason?`, `dryRun?`, `allTenants?` |
@@ -464,11 +464,12 @@ the answer that woke it, an undo that failed in a cancel — is `500` with the e
 An erasure that stopped at some executions (`500 erasure.trees-failed`) stays open: the error also has its `jobId`, the first 100 `executionIds` it
 failed at and their `total`, so a caller who may erase in that tenant can ask for it at `/erase/:job` or call it off. `409 erasure.abandon-not-kept`
 (another instance runs the request, and `abandonUndo` was not added to it) has the `jobId`. Neither says what an execution failed on: the instance's log does.
+With `streamProvenance` the status went with the first line, so the last line (`"kind": "error"`) says the same: that code, `mayHaveRun` and those fields.
 `dryRun` of a cancel or a stop does not say whether the thread is the named owner's; the change itself does. A pause change never names an `ownerId`: the operator is always the one recorded.
 
 Each change writes two `control.audit` entries under one `requestId` (the `x-request-id` of the answer): `attempted` before the application is
 asked, and `outcome` when the request is over, with the `status`, `succeeded`, `refused` or `failed`, the `errorCode`, `mayHaveRun` when a failure may have come after the change, `aborted` when the
-client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about and `dryRun`; neither
+client left first, and what the change says of itself (an erasure's status as `result`, a bulk's `matched` and `changed`). Both name the action, the principal's id, the tenant the request named, the ids the change is about (of a reassignment to groups the first ten as `assigneeGroups`, a JSON text, and `assigneeGroupCount`; never a person) and `dryRun`; neither
 holds a body, a reason, an instruction or a pause's id (its key instead). These names and ids are not masked by your `piiPolicies`, or two
 operators known by their e-mail would be one: use an actor id that is no personal data, because an erasure does not reach a log. An erasure's entries name the operator and what is forgotten by
 keyed pseudonyms: give the listener an `auditKey`, a `secret("…")` of at least 32 bytes, or they change at every start.
