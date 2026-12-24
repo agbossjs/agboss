@@ -254,6 +254,8 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
     "the RAG index is its own file with its own DatabaseSync and busy timeout, not the application's connection",
   "rag/sqlite-fts-write.ts": "the RAG index's own file (see sqlite-fts-schema)",
   "rag/sqlite-fts.ts": "the RAG index's own file (see sqlite-fts-schema)",
+  "testing/proof-database.ts":
+    "opens the database in memory of one proof with no test (#1625): no file and no other process, so no lock to wait on; it runs no statement, a SqliteConnection does",
   "testing/units/unit-rag-documents.ts":
     "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
   "storage/sqlite-schema-report.ts":
