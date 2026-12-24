@@ -10,6 +10,7 @@ import { plantRootQueue } from "./erasure-plant-root-queue.js";
 import { plantPauses, plantRecords } from "./erasure-plant-records.js";
 import { plantPolledPause } from "./erasure-plant-polls.js";
 import { plantSteer } from "./erasure-plant-steer.js";
+import { plantSchedule } from "./erasure-plant-schedule.js";
 import { plantExecutionStream } from "./erasure-plant-stream.js";
 import {
   plantChildQueue,
@@ -49,6 +50,7 @@ export async function plantSubject(
   await plantChildQueue(stores, subject, ledger);
   await plantRootQueue(stores, subject, ledger);
   await plantExecutionStream(stores, subject, ledger);
+  await plantSchedule(stores, subject, ledger);
   await plantMessages(stores, subject, ledger);
   await plantHistory(stores, subject, ledger);
   return lease;

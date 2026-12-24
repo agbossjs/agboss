@@ -121,6 +121,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "budgets",
     "observers",
     "healthChecks",
+    "schedules",
     "modelProvider",
     "mesh",
     "endpoints",
@@ -143,6 +144,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "childClaimTimeout",
       "shutdownTimeout",
       "maxConcurrentSteps",
+      "maxAnswerTakes",
       "compensationTimeout",
     ]),
     deployment: optionKeys<ApplicationDeploymentOptions>()([

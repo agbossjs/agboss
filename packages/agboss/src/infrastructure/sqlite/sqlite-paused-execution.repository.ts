@@ -87,8 +87,9 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     return this.#store.markSentByTenantIdAndPauseId(...args);
   }
 
+  /** `isForWorkers` (#1614) tells nobody here: the store has no `watchAnswered`, the workers' sweep continues the tree. */
   resolveByTenantIdAndPauseId(
-    ...args: Parameters<PausedExecutionRepository["resolveByTenantIdAndPauseId"]>
+    ...args: Parameters<SqlitePauseStore["resolveByTenantIdAndPauseId"]>
   ): Promise<PauseRecord | undefined> {
     return this.#store.resolveByTenantIdAndPauseId(...args);
   }

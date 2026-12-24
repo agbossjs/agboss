@@ -15,15 +15,13 @@ import type { WorkflowMeta } from "./meta-types.js";
  * workflow class — the container is keyed on it.
  */
 
-/** A model's temperature when neither the component nor `defaults.models` sets one. */
-export const DEFAULT_TEMPERATURE = 0;
-
 /** A router model by id: a chat model asked for JSON (a decision model is told by its provider's driver at assembly). */
 export const routerModelOfId = (model: string): RouterModel => ({ kind: "llm", model });
 
 const chatDefaultsOf = (models: ModelDefaults | undefined): ChatDefaults =>
   withoutUndefined({
-    temperature: models?.temperature ?? DEFAULT_TEMPERATURE,
+    // unset stays unset (review 0.1.4 Q2): the provider sends its own default, or none
+    temperature: models?.temperature,
     maxTokens: models?.maxTokens,
     thinking: models?.reasoning,
     cache: models?.cache,

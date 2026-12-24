@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { eraseDataIn } from "../../src/app/erase-data.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { CanaryLedger, type Subject } from "../../src/testing/contracts/erasure-data.js";
-import { REFUSED_WRITERS } from "../../src/testing/contracts/erasure-late-records.js";
+import { REFUSED_RECORD_WRITERS } from "../../src/testing/contracts/erasure-late-records.js";
 import { hitsOf } from "../../src/testing/contracts/erasure-sweep.js";
 import { inWorld } from "../../src/testing/contracts/erasure-world.js";
 import {
@@ -30,12 +30,12 @@ describe.each([inMemoryProbeTarget(), sqliteErasureTarget()])(
   "#1614 x #1689: late writes of a queued root behind the GC ($name)",
   (target) => {
     describe.each(["erased", "collected"])("of the %s tree", (tree) => {
-      it.each(REFUSED_WRITERS)("$name", (writer) =>
+      it.each(REFUSED_RECORD_WRITERS)("$name", (writer) =>
         inWorld(target, async (world) => {
-          const { leases, records } = world.world.stores;
-          if (records === undefined) throw new Error("the set has a record store");
+          const { stores } = world.world;
+          const { leases } = stores;
           const ledger = new CanaryLedger("late~");
-          const late = { records, subject: subjectOf(tree), ledger };
+          const late = { stores, subject: subjectOf(tree), ledger };
           await emptyTree(leases, "erased", "erased-thread");
           await emptyTree(leases, "collected", "collected-thread");
           await eraseDataIn(world.surface(), { tenantId: TENANT, threadId: "erased-thread" });
@@ -48,8 +48,8 @@ describe.each([inMemoryProbeTarget(), sqliteErasureTarget()])(
 
           // the sweep ran: it took the tree that only ended, and kept the erased one's row
           expect(gone.map(({ rootExecutionId }) => rootExecutionId)).toEqual(["collected"]);
-          await writer.prepare?.(late);
-          await expect(writer.run(late)).rejects.toBeInstanceOf(ExecutionError.Erased);
+          const write = await writer.writeOf(late);
+          await expect(write()).rejects.toBeInstanceOf(ExecutionError.Erased);
           expect(hitsOf(await world.world.rawRows(), ledger.all())).toEqual([]);
         }),
       );

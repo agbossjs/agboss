@@ -1,4 +1,5 @@
 import { StepError } from "../../core/error-families/step-errors.js";
+import { RecordedError, type ErrorRecord } from "../../core/error-record.js";
 import type { UsageRecord } from "../../finops/usage.js";
 
 /**
@@ -46,6 +47,12 @@ function takeStopCause(runId: string, callId: string): unknown {
   const cause = causes.get(key);
   causes.delete(key);
   return cause;
+}
+
+/** The failure of the step a call stored (#899): the error it threw, or after a restart the one its record gives. */
+export function storedFailureOf(runId: string, callId: string, failure: ErrorRecord): Error {
+  const kept = takeStopCause(runId, callId);
+  return kept instanceof Error ? kept : new RecordedError(failure);
 }
 
 /** What the stopped call was: its agent, tool, call id and run. */

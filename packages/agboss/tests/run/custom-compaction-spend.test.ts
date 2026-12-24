@@ -46,6 +46,7 @@ function run() {
   const base: CompactionRun = {
     tenantId: "t",
     threadId: "th",
+    rootExecutionId: "run-1",
     budgetLeftUsd: usd(10),
     budgetLeftTokens: undefined,
     callbacks: [],

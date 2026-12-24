@@ -1,8 +1,16 @@
 import { StoreError } from "../core/error-families/store-errors.js";
 import { DEFAULT_UNKNOWN_CODEC_WAIT } from "../storage/payload-codec.js";
+import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import type { AppDeps } from "./app-deps.js";
 import { QueueCodecUnknownError } from "./queue-codec-unknown.js";
+
+/** The end of a root whose tree is over for good (#1689): no record is left to say why, so the worker's log does. */
+export const TREE_OVER = {
+  kind: "ended",
+  status: ExecutionRecordStatus.Failed,
+  unrecorded: "its tree is erased, or ended and collected",
+} as const;
 
 /**
  * What ends a root whose payload cannot be opened (#1689): a payload past the limit, always; a codec this build has no decoder

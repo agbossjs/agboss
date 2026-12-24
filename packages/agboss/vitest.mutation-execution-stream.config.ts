@@ -18,6 +18,8 @@ export default defineConfig({
       "tests/infrastructure/tree-data-probe-contract.test.ts",
       "tests/infrastructure/store-conformance.{in-memory,sqlite}.test.ts",
       "tests/execution-stream/*.test.ts",
+      // #1614: the sweep erases what an erasure had left
+      "tests/infrastructure/erased-trees-finished.test.ts",
       "tests/application/retention-units.test.ts",
     ],
   },

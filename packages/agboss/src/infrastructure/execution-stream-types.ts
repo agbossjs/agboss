@@ -27,6 +27,7 @@ export type ExecutionTimelineEvent =
       readonly requestedAfterSequence: number;
       readonly firstAvailableSequence: number;
     }
+  /** At least once per execution, as `onExecutionStart` is (#1609): a root begun again tells it again. */
   | { readonly kind: "execution-started"; readonly start: string; readonly threadId: string }
   | { readonly kind: "text-delta"; readonly step: StreamStep; readonly delta: string }
   | { readonly kind: "discarded"; readonly step: StreamStep; readonly reason: StreamDiscardReason }

@@ -41,9 +41,10 @@ test.for([{ isErasedBetween: false }, { isErasedBetween: true }])(
     const { database } = app.resolve(SqliteConnection);
     database.exec("DELETE FROM execution_leases; UPDATE agboss_tree_fences SET lease_ended_at = 1");
     const leases = app.resolve(ExecutionLeaseRepository);
+    // a lifted mark is kept below 0, so that the next one is greater
     const marks = (): unknown[] =>
       database
-        .prepare("SELECT fence_collected IS NOT NULL AS marked FROM execution_ids")
+        .prepare("SELECT COALESCE(fence_collected >= 0, 0) AS marked FROM execution_ids")
         .all()
         .map((row) => row.marked);
     // the process dies while the stores are asked: the page is marked, and nothing settles it

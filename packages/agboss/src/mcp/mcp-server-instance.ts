@@ -43,6 +43,13 @@ export function servedEndpointOf(app: AnyTenantApp, endpoint: Class): McpEndpoin
 /** What of a request the transport's `extra` hands the server: the identity it verified, if it does. */
 type CallExtra = Pick<RequestHandlerExtra<never, never>, "signal" | "authInfo">;
 
+/** What a transport adds to the calls of its connection. */
+export interface McpServing {
+  readonly trustIncomingTraceContext?: boolean | undefined;
+  /** Runs each tool call, for a transport that keeps count of those at work. */
+  readonly atWork?: (<T>(call: () => T | Promise<T>) => Promise<T>) | undefined;
+}
+
 /**
  * The MCP server of `options` for one connection. `sessionOf` names the identity of each message
  * from that message's own `extra` (#1319b): a connection that is one caller's returns it; an HTTP
@@ -52,7 +59,7 @@ export function mcpServerOf(
   app: AnyTenantApp,
   options: McpEndpointOptions,
   sessionOf: (extra: CallExtra) => McpCaller,
-  trustIncomingTraceContext?: boolean,
+  { trustIncomingTraceContext, atWork = async (call) => call() }: McpServing = {},
 ): McpServer {
   const mcp = new McpServer(
     { name: options.name, version: options.version },
@@ -91,11 +98,8 @@ export function mcpServerOf(
     // a trusted call with a callId runs once (#398 PR 2b): a repeat gets the kept result
     const tenantId = session.tenant?.tenantId;
     const ownerId = stableOwnerOf(session);
-    return dedupedMcpCall(
-      app,
-      { tool: name, args, peer: admission.peer, callId, tenantId, ownerId },
-      run,
-    );
+    const deduped = { tool: name, args, peer: admission.peer, callId, tenantId, ownerId };
+    return atWork(() => dedupedMcpCall(app, deduped, run));
   });
 
   return mcp;

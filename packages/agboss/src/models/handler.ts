@@ -1,3 +1,4 @@
+import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { ProviderFetch } from "./calls/model-call.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
@@ -33,6 +34,8 @@ export interface ProviderConnection {
   readonly environment?: NodeJS.ProcessEnv;
   /** The application's runtime clock (retry waits, a token's expiry); absent: the system's. */
   readonly clock?: Clock;
+  /** The framework's log: what a driver says once (review 0.1.4 M-5: no credentials at all). Absent: nothing. */
+  readonly log?: FrameworkLog;
   /**
    * The raw transport, with none of the provider's timeout, retries, rate limit or breaker: a driver's credential
    * and token requests only (#1618), which have their own timeouts and must never open a model's breaker.
@@ -121,6 +124,8 @@ export interface EmbeddingAnswer {
   readonly vectors: readonly Float32Array[];
   /** The input tokens the API reported; when it reports none, an estimate (one token per three UTF-8 bytes of each text, rounded up). */
   readonly inputTokens: number;
+  /** `inputTokens` is an estimate, in full or in part: the API reported none. */
+  readonly isEstimated?: true | undefined;
   /** The model's own version, when the API names it (`model` of an OpenAI answer). */
   readonly modelVersion?: string | undefined;
 }

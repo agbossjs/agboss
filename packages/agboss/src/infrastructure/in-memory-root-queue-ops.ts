@@ -14,6 +14,7 @@ import {
   isKeyExpired,
   sameFingerprint,
   sameKey,
+  slotTakenBy,
   withoutKey,
   type EnqueueRootOutcome,
 } from "./root-queue-results.js";
@@ -46,6 +47,19 @@ function keyedIn(
   return undefined;
 }
 
+/** The outcome of a schedule slot a stored row holds (#1615): at most one root per `scheduleSlotKey`, in any state. */
+function slotTakenIn(
+  database: InMemoryDatabase,
+  root: QueuedRootExecution,
+): EnqueueRootOutcome | undefined {
+  if (root.scheduleSlotKey === undefined) return undefined;
+  for (const stored of database.rootQueue.values()) {
+    if (stored.scheduleSlotKey !== root.scheduleSlotKey) continue;
+    return slotTakenBy(stored, stored.erased === true || isTreeErased(database, stored), root);
+  }
+  return undefined;
+}
+
 /** A root saved `Queued`, or the outcome that says why not: its tree erased, the root or its business key already there. */
 export function enqueuedIn(
   database: InMemoryDatabase,
@@ -60,6 +74,8 @@ export function enqueuedIn(
     return same.erased === true ? { kind: "erased" } : { kind: "replayed", row: same };
   const found = keyedIn(database, now, root);
   if (found !== undefined) return found;
+  const taken = slotTakenIn(database, root);
+  if (taken !== undefined) return taken;
   const row: QueuedRootExecution = {
     ...root,
     status: ExecutionRecordStatus.Queued,
@@ -72,40 +88,12 @@ export function enqueuedIn(
   return { kind: "enqueued", row };
 }
 
-/** Removes a queued row — or, with a business key, keeps it `Cancelled` with no payload; the row as it was. */
-function withdrawnRow(
-  database: InMemoryDatabase,
-  now: Date,
-  root: QueuedRootExecution,
-): QueuedRootExecution {
-  const key = treeKeyOf(root.tenantId, root.executionId);
-  if (root.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
-  else
-    database.rootQueue.set(key, {
-      ...root,
-      status: ExecutionRecordStatus.Cancelled,
-      payload: null,
-      endedAt: now,
-    });
-  return root;
-}
-
 /** Whether a row is one of those `roots` names: its tenant, thread and workflow, and its owner unless any owner's are. */
 const isOneOf = (roots: QueuedRootsOfThread, row: QueuedRootExecution): boolean =>
   row.tenantId === roots.tenantId &&
   row.threadId === roots.threadId &&
   row.workflow === roots.workflow &&
   (roots.anyOwner === true || row.ownerId === roots.ownerId);
-
-/** The queued roots of a thread, withdrawn. */
-export const withdrawnOfThreadIn = (
-  database: InMemoryDatabase,
-  now: Date,
-  roots: QueuedRootsOfThread,
-): readonly QueuedRootExecution[] =>
-  [...database.rootQueue.values()]
-    .filter((root) => root.status === ExecutionRecordStatus.Queued && isOneOf(roots, root))
-    .map((root) => withdrawnRow(database, now, root));
 
 /** The roots of a thread that are not over: `Queued` and `Running`. */
 export const openOfThreadIn = (
@@ -130,15 +118,36 @@ export function releasedKeyIn(
     database.rootQueue.set(key, withoutKey(stored));
 }
 
-/** One queued root, withdrawn; `true` when this call did. */
+/** The queued roots of an experiment let go of its pinned build, a shadow run's removed; how many there were. */
+export function releasedPinsIn(database: InMemoryDatabase, experimentId: string): number {
+  let count = 0;
+  for (const [key, root] of [...database.rootQueue]) {
+    if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
+      continue;
+    count += 1;
+    if (root.isShadowDryRun === true) database.rootQueue.delete(key);
+    else database.rootQueue.set(key, { ...root, targetBuildId: undefined });
+  }
+  return count;
+}
+
+/** One queued root removed — or, with a business key, kept `Cancelled` with no payload; `true` when this call did. */
 export function withdrawnRootIn(
   database: InMemoryDatabase,
   now: Date,
   root: { readonly tenantId: string; readonly executionId: string },
 ): boolean {
-  const stored = database.rootQueue.get(treeKeyOf(root.tenantId, root.executionId));
+  const key = treeKeyOf(root.tenantId, root.executionId);
+  const stored = database.rootQueue.get(key);
   if (stored?.status !== ExecutionRecordStatus.Queued) return false;
-  withdrawnRow(database, now, stored);
+  if (stored.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
+  else
+    database.rootQueue.set(key, {
+      ...stored,
+      status: ExecutionRecordStatus.Cancelled,
+      payload: null,
+      endedAt: now,
+    });
   return true;
 }
 
