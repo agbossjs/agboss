@@ -1472,6 +1472,12 @@ expect(shortlists.length).toBeGreaterThan(0);
   `minItems` and `maxItems`, nested DTOs, the codes, dates, phones and keys of the scalar
   decorators; every value passes the DTO's `validate()` and its `@Validate` checks, and a DTO none
   passes after `maxValidateAttempts` is `DtoFuzzError` (`[fuzz.dto-unsatisfiable]`).
+- **Files.** A `FileDto` in the input of an agent with `files` is one that agent takes: of its `allowedMediaTypes`, within its
+  `maxFileSize`, no more than `maxFiles` at once (agents that read the same DTO: what all of them take), its bytes
+  what the type says. The built-in redactor and transcriber answer with no model. A file the agent refuses is a case of its own: the
+  first path that gave an agent a file is taken again with a file of a type it does not take and with one over its size, after the others and within
+  `maxPathsPerWorkflow`. Such a path has `refusedFile`, and `step.model-file-limit` is what it expects; an agent whose model is called with that
+  file is `fuzz.refused-file-read`. A file only code reads is any `FileDto`: name the types with `dtoExamples`.
 - **Real code.** `realComponents` runs those classes' own code (an action's `execute`, a code
   router's `route`) on the generated values — `services` replaces what they reach; with any, every
   path the limit allows runs and edge coverage is not required (`requireFullEdgeCoverage`).

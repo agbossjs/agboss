@@ -8,8 +8,10 @@ import { TestEnvironment } from "../environment.js";
 import { TestSetupError } from "../errors.js";
 import type { FuzzDtoOptions } from "./dto-generator.js";
 import { GraphFuzzError } from "./fuzz-errors.js";
-import { fuzzOnePath, type WorkflowFuzzSetup } from "./fuzz-one-path.js";
+import { fileReadersOf, type FileReader } from "./file-values.js";
+import { fuzzOnePath, type FuzzedPath, type WorkflowFuzzSetup } from "./fuzz-one-path.js";
 import { recordFuzzSummary } from "./fuzz-summary.js";
+import { isReadBy, REFUSED_FILES, type TakenPath } from "./refused-files.js";
 import { fuzzSeedOf } from "./fuzz-rng.js";
 import type {
   ExploredFuzzPath,
@@ -24,7 +26,8 @@ import type {
  * generated `@Dto` values and steered to an edge no path took yet (routes, `oneOf` branches,
  * `.onError` side paths, a join's errors, a `forEachItem` past `maxItems`) — until every edge is
  * covered or `maxPathsPerWorkflow` paths ran. Each path's undos are checked newest first, each
- * `Compensated`, none left open. A violation throws `GraphFuzzError` naming the seed and the path.
+ * `Compensated`, none left open. A generated file is one the agents that read it take; one they refuse is a case of its
+ * own (`refused-files.ts`), after the others and within the same limit. A violation throws `GraphFuzzError` naming the seed and the path.
  *
  * Not steered yet (#1736) — their edges count only when the generated values happen to reach them,
  * else they are `fuzz.uncovered-edges`: a quorum's arbiters (`joinQuorum` / `joinQuorumGroups`), a
@@ -91,27 +94,50 @@ function graphsOf(
   });
 }
 
+/** The path `taken` once more for each limit of the agents' files, as many as `maxPaths` leaves after `run` of them. */
+async function refusalPaths(
+  setup: WorkflowFuzzSetup,
+  taken: TakenPath | undefined,
+  run: number,
+  maxPaths: number,
+): Promise<readonly FuzzedPath[]> {
+  if (taken === undefined) return [];
+  const fuzzed: FuzzedPath[] = [];
+  for (const [at, refused] of REFUSED_FILES.slice(0, maxPaths - run).entries())
+    fuzzed.push(await fuzzOnePath(setup, run + at, taken.covered, { taken, refused }));
+  return fuzzed;
+}
+
 /** One workflow's paths until every edge is covered or the limit is reached. */
 async function fuzzWorkflow(
   setup: WorkflowFuzzSetup,
   maxPaths: number,
   isCoverageRequired: boolean,
   isExhaustive: boolean,
+  readers: readonly FileReader[],
 ): Promise<{ readonly report: WorkflowFuzzReport; readonly violations: GraphFuzzViolation[] }> {
   const edges = setup.graph.analysis.graph.edges.map(edgeKey);
   const covered = new Set<string>();
   const paths: ExploredFuzzPath[] = [];
   const violations: GraphFuzzViolation[] = [];
+  const keep = (fuzzed: FuzzedPath): void => {
+    paths.push(fuzzed.path);
+    violations.push(...fuzzed.violations);
+  };
+  // the first path that gave an agent a file
+  let read: TakenPath | undefined;
   // real code is fed every path's values: it runs every path the limit allows, not only to coverage
   // `Array(n).keys()` is the n indexes with no counter to mutate: the loop ends at the limit whatever else changes
   for (const index of Array<never>(maxPaths).keys()) {
     // coverage reached: only real code, fed every path's values, runs on
     if (!isExhaustive && covered.size >= edges.length) break;
+    const before = new Set(covered);
     const fuzzed = await fuzzOnePath(setup, index, covered);
-    paths.push(fuzzed.path);
-    violations.push(...fuzzed.violations);
+    keep(fuzzed);
+    if (isReadBy(readers, fuzzed.path.visitedNodes)) read ??= { pathIndex: index, covered: before };
     for (const key of fuzzed.path.traversedEdges) covered.add(key);
   }
+  for (const fuzzed of await refusalPaths(setup, read, paths.length, maxPaths)) keep(fuzzed);
   const uncovered = edges.filter((key) => !covered.has(key));
   if (uncovered.length > 0 && isCoverageRequired)
     violations.push({
@@ -146,6 +172,8 @@ export async function fuzzWorkflowPaths<TApplication extends Class>(
   const real = new Set(options.realComponents ?? []);
   const isCoverageRequired = options.requireFullEdgeCoverage ?? real.size === 0;
   const assembled = (await TestEnvironment.of(application, { profile: options.profile })).assembled;
+  const readersOf = (graph: RuntimeGraph): readonly FileReader[] =>
+    fileReadersOf(assembled.workflows.filter((workflow) => workflow.graph === graph));
   const graphs = graphsOf(
     assembled.workflows.map((workflow) => workflow.graph),
     options.workflows,
@@ -162,7 +190,13 @@ export async function fuzzWorkflowPaths<TApplication extends Class>(
       real,
       dto: options,
     };
-    const fuzzed = await fuzzWorkflow(setup, maxPaths, isCoverageRequired, real.size > 0);
+    const fuzzed = await fuzzWorkflow(
+      setup,
+      maxPaths,
+      isCoverageRequired,
+      real.size > 0,
+      readersOf(graph),
+    );
     workflows.push(fuzzed.report);
     violations.push(...fuzzed.violations);
   }

@@ -7,6 +7,8 @@ import type { ExploredFuzzPath, GraphFuzzViolation } from "./fuzz-types.js";
 import { traversedEdgesOf, undoViolations, type PathPlace } from "./path-checks.js";
 import { PathDirector } from "./path-director.js";
 import { runPath, type PathRunOutcome, type PathRunSetup } from "./path-run.js";
+import type { RefusedFile } from "./file-values.js";
+import { isFileRefusal, readRefusalOf, type TakenPath } from "./refused-files.js";
 import { defined } from "../defined.js";
 
 /** One path of a workflow (#1623): run, its edges read, its invariants checked. */
@@ -33,46 +35,81 @@ export interface FuzzedPath {
 const codeOf = (error: unknown): string => String((error as { readonly code?: unknown }).code);
 const messageOf = (error: unknown): string => (error as Error).message;
 
-/** Runs path `pathIndex` of the workflow, steering towards edges `covered` does not hold yet. */
+/** A path already taken, to be taken again with a file its agents refuse. */
+interface RefusalCase {
+  readonly taken: TakenPath;
+  readonly refused: RefusedFile;
+}
+
+/** The generator's options of a path: its cursor, and for a refused file the nominal values, which hold every file. */
+function valuesOf({ dto }: WorkflowFuzzSetup, pathIndex: number, again: RefusalCase | undefined) {
+  if (again === undefined) return { ...dto, cursor: pathIndex };
+  // an example of the test's holds a file of its own
+  return { ...dto, dtoExamples: new Map(), cursor: 0 };
+}
+
+/** Runs path `pathIndex` of the workflow, steering towards edges `covered` does not hold yet, or as `again` was. */
 export async function fuzzOnePath(
   setup: WorkflowFuzzSetup,
   pathIndex: number,
   covered: ReadonlySet<string>,
+  again?: RefusalCase,
 ): Promise<FuzzedPath> {
   const { graph, seed } = setup;
+  const steered = again?.taken ?? { pathIndex, covered };
   // a workflow has a start
-  const start = defined(graph.starts[pathIndex % graph.starts.length]);
-  const rng = new FuzzRng(seed).fork(`${graph.workflow}:${String(pathIndex)}`);
-  const director = new PathDirector(graph, covered, rng, setup.maxLoopVisits);
+  const start = defined(graph.starts[steered.pathIndex % graph.starts.length]);
+  const rng = new FuzzRng(seed).fork(`${graph.workflow}:${String(steered.pathIndex)}`);
+  const director = new PathDirector(graph, steered.covered, rng, setup.maxLoopVisits);
   const outcome = await runPath({
     ...setup,
     start,
     rng,
-    dto: { ...setup.dto, cursor: pathIndex },
+    dto: valuesOf(setup, pathIndex, again),
+    refusedFile: again?.refused,
     orderFor: (nodeId) => director.orderFor(nodeId),
   });
   // a variable with no value: nothing ran, and no other path would — a missing setting, not a finding
   if (outcome.error instanceof ConfigError.Environment) throw outcome.error;
   const place: PathPlace = { workflow: graph.workflow, pathIndex, seed };
-  const { output, error } = outcome;
-  const path =
+  const { output } = outcome;
+  const run =
     output === undefined
       ? failedPathOf(place, start, director, outcome)
       : endedPathOf(place, start, director, outcome, output);
-  const failure: GraphFuzzViolation[] =
-    output === undefined
-      ? [
-          {
-            ...place,
-            code: "fuzz.unexpected-runtime-error",
-            message: `[${codeOf(error)}] ${messageOf(error)}`,
-          },
-        ]
-      : [];
+  const path = again === undefined ? run : { ...run, refusedFile: again.refused };
   return {
     path,
-    violations: [...failure, ...undoViolations(outcome.ledger, path.status, place)],
+    violations: [
+      ...failuresOf(place, outcome, again?.refused),
+      ...undoViolations(outcome.ledger, path.status, place),
+    ],
   };
+}
+
+/** What is wrong with how the run ended: an error no path should end with, a refused file that was read. */
+function failuresOf(
+  place: PathPlace,
+  outcome: PathRunOutcome,
+  refused: RefusedFile | undefined,
+): readonly GraphFuzzViolation[] {
+  const { output, error } = outcome;
+  const read = readRefusalOf(outcome, refused);
+  const isExpected = refused !== undefined && isFileRefusal(error);
+  return [
+    ...(read === undefined
+      ? []
+      : [{ ...place, code: "fuzz.refused-file-read" as const, message: read }]),
+    ...(output !== undefined || isExpected
+      ? []
+      : [
+          {
+            ...place,
+            code: "fuzz.unexpected-runtime-error" as const,
+            message: `[${codeOf(error)}] ${messageOf(error)}`,
+          },
+        ]),
+  ];
 }
 
 /** What every explored path reports: where, its seed and its undos. */

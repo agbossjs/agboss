@@ -69,7 +69,7 @@ describe("the proofs of examples/flow-patterns", () => {
     const held = proved.fuzz
       .filter((run) => run.violations.length === 0)
       .map((run) => run.workflow);
-    // the others meet limits of the generated answers: quorums, external tasks, an agent's file types
+    // the others meet limits of the generated answers: quorums, external tasks
     expect(held).toEqual(
       expect.arrayContaining([
         "offer-workflow",
@@ -80,6 +80,10 @@ describe("the proofs of examples/flow-patterns", () => {
         "offsite-booking-workflow",
         "desk-workflow",
         "helpline-workflow",
+        // their agents take a PDF and a CSV, a photo, a voice note: a generated file is one of those
+        "invoice-workflow",
+        "kyc-workflow",
+        "audio-note-workflow",
       ]),
     );
     expect(databases()).toEqual(before);
