@@ -1,4 +1,5 @@
 import { PiiError } from "../core/error-families/limit-errors.js";
+import { errorRecordOf } from "../core/error-record.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
 import { reportToFrame } from "../finops/report-to-frame.js";
@@ -227,10 +228,10 @@ export async function withFiles<TCall extends EndedAnswer>(
     const { refused, ...read } = taken;
     const usage = deps.budgets.tally([...given.usage, ...read.usage]);
     // a refused call's files never reach the model: it reads the refusal as the tool's result (#899 §5, §8)
-    const closed =
+    const closed: EndedAnswer["closed"] =
       refused === undefined
         ? { ...given, usage }
-        : { ...given, usage, content: refused.content, refusal: refused.error };
+        : { ...given, usage, content: refused.content, refusal: errorRecordOf(refused.error) };
     return { ...guarded, closed, ...read };
   } catch (error) {
     if (!(error instanceof AnswerUnreadError)) {
