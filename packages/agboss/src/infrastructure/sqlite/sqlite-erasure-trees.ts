@@ -242,12 +242,12 @@ export function treeGoneIn(
     .prepare(
       `SELECT f.erased_at IS NOT NULL AS is_erased, f.root_execution_id IS NOT NULL AS is_fenced,
          r.fence_collected IS NOT NULL AS is_marked
-       FROM (SELECT ?1 AS tenant_id, COALESCE((SELECT root_execution_id FROM execution_ids
-         WHERE execution_id = ?2 AND tenant_id = ?1), ?2) AS root) t
+       FROM (SELECT ? AS tenant_id, COALESCE((SELECT root_execution_id FROM execution_ids
+         WHERE execution_id = ? AND tenant_id = ?), ?) AS root) t
        LEFT JOIN execution_ids r ON r.execution_id = t.root AND r.tenant_id = t.tenant_id
        LEFT JOIN agboss_tree_fences f ON f.tenant_id = t.tenant_id AND f.root_execution_id = t.root`,
     )
-    .get(tenantId, executionId);
+    .get(tenantId, executionId, tenantId, executionId);
   const found = readStoredRow({ what: "tree marks", row, schema: GoneRow });
   if (found.is_erased === 1) return TreeGone.Erased;
   if (found.is_marked === 0) return undefined;
