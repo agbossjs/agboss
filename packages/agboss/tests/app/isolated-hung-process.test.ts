@@ -18,6 +18,8 @@ import { SILENT_LOG } from "../../src/infrastructure/logger.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedChild } from "../../src/testing/contracts/queued-child.js";
 import { minutes, seconds, type Milliseconds } from "../../src/units/index.js";
+import { StepSlots } from "../../src/app/step-slots.js";
+import { until } from "../helpers/until.js";
 import { settle } from "./fixtures/fence-takeover.js";
 
 /** A process that ignores SIGTERM unless told otherwise, and ends when it is killed. */
@@ -84,6 +86,7 @@ beforeEach(() => {
 async function supervised(
   check: (fork: HungFork) => Promise<void>,
   startTimeout?: Milliseconds,
+  slots?: StepSlots,
 ): Promise<void> {
   const deadline = new AbortController();
   const supervisor = startIsolatedSupervisor({
@@ -98,6 +101,7 @@ async function supervised(
     },
     deadline: deadline.signal,
     startTimeout,
+    slots,
     shutdownTimeout: seconds(25),
   });
   await queue.saveIfAbsent(queuedChild("c-1", { placement: ChildPlacement.IsolatedWorker }));
@@ -152,6 +156,41 @@ describe("a process that lost its child's lease and does not close", () => {
       expect(fork.signals).toEqual(["SIGTERM", "SIGKILL"]);
       expect(forks).toHaveLength(2);
     });
+  });
+
+  it("while it waits for its step slot: it leaves the queue, and no slot stays taken for it", async () => {
+    const slots = new StepSlots(1, clock);
+    await supervised(
+      async (fork) => {
+        const row = await claim(fork);
+        fork.tells.onWaiting(true, 1);
+        const other = await slots.take(
+          { depth: 3, closesBranch: false },
+          new AbortController().signal,
+        );
+        fork.tells.onWaiting(false, 1);
+        await settle();
+        expect([slots.busySlots(), slots.waitingSteps()]).toEqual([1, 1]);
+
+        await requeue(row);
+        await pass(seconds(10));
+        expect(fork.signals).toEqual(["SIGTERM", "SIGKILL"]);
+        expect([slots.busySlots(), slots.waitingSteps()]).toEqual([1, 0]);
+
+        // the slot goes to the child's new process, not to the one that is gone
+        other?.release();
+        await until(async () => {
+          await pass(seconds(1));
+          return forks.length === 2;
+        }, "the child's new process");
+        expect(slots.busySlots()).toBe(1);
+        forks[1]?.exit();
+        await settle();
+        expect(slots.busySlots()).toBe(0);
+      },
+      undefined,
+      slots,
+    );
   });
 
   it("one that ends on SIGTERM is not killed", async () => {

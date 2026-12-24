@@ -1,5 +1,5 @@
 import type { Clock } from "../../infrastructure/clock.js";
-import type { QueueClaim, QueueWatch, SlotHold } from "../../flow/runtime/launch/slot-queue.js";
+import type { QueueWatch } from "../../flow/runtime/launch/slot-queue.js";
 import { StepSlots } from "../step-slots.js";
 
 /**
@@ -56,7 +56,10 @@ const abortOf = (signals: AbortSignal[]): Promise<void> =>
       );
   });
 
-/** The step slots inside the process of an isolated child: a step starts once the process itself has its slot. */
+/**
+ * The step slots inside the process of an isolated child. A step takes one of them, enters its lease, and works once the process itself has
+ * its slot (`granted`): entering is what ends the process's wait and asks for that slot, and nothing gives it away while a step is entered.
+ */
 export class ForkStepSlots extends StepSlots {
   constructor(
     maxConcurrentSteps: number,
@@ -66,13 +69,12 @@ export class ForkStepSlots extends StepSlots {
     super(maxConcurrentSteps, clock);
   }
 
-  override async take(
-    claim: QueueClaim,
-    signal: AbortSignal,
-    watch?: QueueWatch,
-    holder?: string,
-  ): Promise<SlotHold | undefined> {
-    if (!(await this.permit.granted(signal))) return undefined;
-    return super.take(claim, signal, watch, holder);
-  }
+  override readonly granted = async (signal: AbortSignal, watch?: QueueWatch): Promise<boolean> => {
+    watch?.enter();
+    try {
+      return await this.permit.granted(signal);
+    } finally {
+      watch?.leave();
+    }
+  };
 }

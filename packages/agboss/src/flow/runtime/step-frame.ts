@@ -245,6 +245,10 @@ export async function inTreeSlot<TResult>(
   const body = async (): Promise<TResult> => {
     const leave = await site.execution.lease?.enterStep();
     try {
+      // after the lease is entered (#332): only a step at work asks for its process's slot, and keeps it
+      const { signal } = site.execution;
+      if ((await site.slots?.instance?.granted?.(signal, site.watch)) === false)
+        throw cancelledWaiting("a step slot of the instance");
       return await inStepEntry(site.slots?.steps, site, work);
     } finally {
       leave?.();
