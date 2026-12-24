@@ -29,7 +29,7 @@ import { ExecutionStatus } from "../../src/app/types.js";
 
 const approve = { approved: true };
 const THREAD = "t-939";
-const test = testWith(LeaseApplication, { instances: 2 });
+const test = testWith(LeaseApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetLease);
 

@@ -4,9 +4,17 @@
  * passes as it is.
  */
 import { describe, expect, it } from "vitest";
-import { ErasureInProgressError, ExecutionError, PauseError, ValidationError } from "@agboss/core";
-import { CliError } from "../../src/cli/errors.js";
+import {
+  ErasureInProgressError,
+  ExecutionError,
+  OutboundCallError,
+  PauseError,
+  ValidationError,
+} from "@agboss/core";
+import { CliError, cliErrorOf } from "../../src/cli/errors.js";
 import { AGBossError } from "@agboss/core";
+import { duringChange } from "../../../agboss/src/core/made-change.js";
+import { mapRunError } from "../../src/cli/run-context.js";
 import { operatorErrorOf } from "../../src/operator/refusals.js";
 
 const message = "it went wrong";
@@ -41,7 +49,6 @@ describe("operatorErrorOf", () => {
     [made(PauseError.UpdateContended), "conflict", "pause.update-contended"],
     [made(PauseError.NotPaused), "conflict", "pause.not-paused"],
     [made(ExecutionError.AlreadyTerminal), "conflict", "thread.already-terminal"],
-    [made(ExecutionError.CompensationFailed), "conflict", "thread.cancel-failed"],
   ] as const)("%# is %s %s", (error, kind, code) => {
     const mapped = operatorErrorOf(error);
 
@@ -77,6 +84,98 @@ describe("operatorErrorOf", () => {
     expect(operatorErrorOf(cli)).toBe(cli);
     expect(operatorErrorOf(plain)).toBe(plain);
     expect(operatorErrorOf("text")).toBe("text");
+  });
+});
+
+describe("the refusals of an outbound call's settlement (#1843)", () => {
+  const REFUSED = [
+    [made(OutboundCallError.NotFound), "usage", "outbound-call.unknown"],
+    [made(OutboundCallError.NotPending), "conflict", "outbound-call.not-pending"],
+    [made(OutboundCallError.InFlight), "conflict", "outbound-call.in-flight"],
+    [made(OutboundCallError.PayloadTooLarge), "usage", "usage.option-value"],
+  ] as const;
+
+  it.each(REFUSED)("%# is %s %s for settle-outbound", (error, kind, code) => {
+    expect(operatorErrorOf(error, "settle")).toBeInstanceOf(CliError);
+    expect(operatorErrorOf(error, "settle")).toMatchObject({ kind, code });
+  });
+
+  it("a call that has ended may have been ended by the same operator: the hint says where that is seen", () => {
+    expect(operatorErrorOf(made(OutboundCallError.NotPending), "settle")).toMatchObject({
+      advice: {
+        hint: "if you sent this before, the settlement may be your own: agboss executions audit <executionId> shows when the call was settled and as what, agboss executions outbound <executionId> how it ended",
+      },
+    });
+  });
+
+  it("that the settlement may be one's own is said in the message: a terminal shows no hint", () => {
+    const error = operatorErrorOf(made(OutboundCallError.NotPending), "settle") as CliError;
+    expect(error.message).toBe(
+      `${message} — if you sent this before, the settlement may be your own`,
+    );
+  });
+
+  it.each(REFUSED)("%# passes as it is from any other command: a step threw it", (error) => {
+    expect(operatorErrorOf(error)).toBe(error);
+  });
+
+  it("every other error of a settlement is any operator command's", () => {
+    expect(operatorErrorOf(made(ValidationError.TenantRequired), "settle")).toMatchObject({
+      code: "run.tenant-required",
+    });
+    const plain = new Error(message);
+    expect(operatorErrorOf(plain, "settle")).toBe(plain);
+  });
+});
+
+describe("an error that came after the change it is part of had begun", () => {
+  const late = (variant: unknown): Error => duringChange(made(variant));
+
+  it.each([ValidationError.DtoInvalid, PauseError.Closed, ExecutionError.Held])(
+    "%# is no refusal: it passes as it is",
+    (variant) => {
+      const error = late(variant);
+      expect(operatorErrorOf(error)).toBe(error);
+      expect(operatorErrorOf(error, "stop")).toBe(error);
+      expect(operatorErrorOf(error, "settle")).toBe(error);
+      expect(mapRunError(error, true)).toBe(error);
+    },
+  );
+
+  it("a late error of a settlement's own code is none either", () => {
+    const error = late(OutboundCallError.NotPending);
+    expect(operatorErrorOf(error, "settle")).toBe(error);
+  });
+
+  it("an undo that failed is thread.cancel-failed for a cancel alone, however late it comes", () => {
+    for (const error of [
+      made(ExecutionError.CompensationFailed),
+      late(ExecutionError.CompensationFailed),
+    ]) {
+      expect(operatorErrorOf(error, "cancel")).toMatchObject({
+        kind: "conflict",
+        code: "thread.cancel-failed",
+      });
+      expect(operatorErrorOf(error)).toBe(error);
+      expect(operatorErrorOf(error, "stop")).toBe(error);
+    }
+    const other = late(ExecutionError.AlreadyTerminal);
+    expect(operatorErrorOf(other, "cancel")).toBe(other);
+  });
+
+  it("the CLI tells that the change may have been made and how to look; a refusal says no such thing", () => {
+    const told = cliErrorOf(late(ExecutionError.CompensationFailed));
+    expect(told).toMatchObject({
+      kind: "internal",
+      message: `${message} — the change you asked for may have been made`,
+    });
+    expect(told.advice.hint).toBe(
+      "read the state before you ask again: agboss threads history <threadId>, agboss pauses list",
+    );
+    expect(cliErrorOf(duringChange(new Error("plain"))).message).toBe(
+      "plain — the change you asked for may have been made",
+    );
+    expect(cliErrorOf(made(PauseError.Closed))).toMatchObject({ message, advice: {} });
   });
 });
 

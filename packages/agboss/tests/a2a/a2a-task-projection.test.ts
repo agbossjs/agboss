@@ -31,8 +31,8 @@ import {
 } from "../infrastructure/fixtures/recovery.workflow.js";
 import { InternalOrdersApplication, OrdersApplication } from "./fixtures/task.application.js";
 
-const exposed = testWith(OrdersApplication, { instances: 2 });
-const internal = testWith(InternalOrdersApplication);
+const exposed = testWith(OrdersApplication, { storage: "listed", instances: 2 });
+const internal = testWith(InternalOrdersApplication, { storage: "listed" });
 
 const TASK = "task-1";
 const KEY = { tenantId: "default", taskId: TASK };

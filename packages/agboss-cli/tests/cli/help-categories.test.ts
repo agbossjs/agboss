@@ -55,7 +55,7 @@ describe("agboss help is grouped", () => {
     const text = helpFor("gate run") ?? "";
 
     expect(text).toContain(
-      "Layer: project-gate · Cost: llm · Network: optional · Mutates: read-only · Mode: headless",
+      "Layer: project-gate · Cost: llm · Network: optional · Mutates: writes-external · Mode: headless",
     );
     expect(text).toContain("\nExamples:\n  agboss gate run pull-request --json");
     expect(text).toContain("\nExit codes:\n  0  ok");

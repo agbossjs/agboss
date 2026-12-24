@@ -102,7 +102,7 @@ describe.skipIf(!hasOpenSsh)("#1031: eval approve --rename", () => {
         to: NEW,
         kind: "suite",
         files: [{ file: `eval-suites/baselines/${NEW}.baseline.json`, changes: 2 }],
-        nextCommand: `agboss eval approve --key <your key> --rename ${SUITE}=${NEW} --reason "<why>"`,
+        nextCommand: `agboss eval approve --key <your key> --rename '${SUITE}=${NEW}' --reason "<why>"`,
       },
     ]);
     const moved = JSON.parse(readFileSync(join(dir, `${NEW}.baseline.json`), "utf8")) as {

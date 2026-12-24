@@ -1,4 +1,4 @@
-import { type AnyTenantApp, type Class, type ExecutionOutput } from "@agboss/core";
+import { type AnyTenantApp, type Class } from "@agboss/core";
 import {
   builtApplicationOf,
   executeWithoutInputCheck,
@@ -6,22 +6,16 @@ import {
 } from "@agboss/core/internal";
 import { createInterface } from "node:readline";
 import { styleText } from "node:util";
-import {
-  memoryLine,
-  outputText,
-  summaryLine,
-  threadLine,
-  untilDone,
-  type Ask,
-} from "./cli/approve.js";
+import { untilDone, type Ask } from "./cli/approve.js";
 import { askWith } from "./cli/ask.js";
 import { loadChosenStart } from "./cli/cli-application.js";
 import { cliStateOf, type CliState } from "./cli/cli-sqlite.js";
 import { textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
-import { costSummary, costTotal, costTrace } from "./cli/finops.js";
 import { onInterruptKey } from "./cli/keys.js";
 import { askMessage } from "./cli/multiline.js";
+import { printable } from "./cli/printable.js";
 import { runContextOf, type RunExecutionContextOptions } from "./cli/run-context.js";
+import { turnLinesOf } from "./cli/run-report.js";
 import { withSpinner, type SpinnerOutput } from "./cli/spinner.js";
 import { textStartOrFail } from "./cli/text-start.js";
 import { assertChatTty } from "./cli/tty-guard.js";
@@ -56,20 +50,6 @@ function busyOf(session: Session) {
   };
 }
 
-function showResult(session: Session, result: ExecutionOutput): void {
-  const { say } = session;
-  say(`${styleText("cyan", "agent ›")} ${outputText(result)}`);
-  say(styleText("dim", `  ${threadLine(result)}`));
-  say(styleText("dim", `  ${summaryLine(result)}`));
-  const memory = memoryLine(result);
-  if (memory !== undefined) say(styleText("dim", `  ${memory}`));
-  say(styleText("dim", `  ${costSummary(result.spend)}`));
-  costTrace(result.spend).forEach((line) => {
-    say(styleText("dim", `    ${line}`));
-  });
-  say(styleText("bold", `  ${costTotal(result.spend)}`));
-}
-
 async function turn(session: Session, line: string): Promise<void> {
   const busy = busyOf(session);
   try {
@@ -92,12 +72,15 @@ async function turn(session: Session, line: string): Promise<void> {
     );
     const result = await untilDone(first, session.app, session.ask, busy, undefined, ownerId);
     session.thread = result.threadId;
-    showResult(session, result);
+    turnLinesOf(result).forEach(session.say);
   } catch (error) {
     if (session.interrupted) session.say(styleText("yellow", "interrupted"));
     else
       session.say(
-        styleText("red", `error › ${error instanceof Error ? error.message : String(error)}`),
+        styleText(
+          "red",
+          `error › ${printable(error instanceof Error ? error.message : String(error))}`,
+        ),
       );
   }
 }
@@ -130,7 +113,12 @@ async function appOf(
       profile: textOption(context.values, "profile"),
       processEnv: context.io.env,
     },
-    state === undefined ? {} : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare },
+    {
+      registersBuild: true,
+      ...(state === undefined
+        ? {}
+        : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare }),
+    },
   );
   state?.verify();
   return built.app;

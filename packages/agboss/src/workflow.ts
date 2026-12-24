@@ -169,6 +169,11 @@ export interface AssembledWorkflow<TName extends string = string> {
   readonly pauseTargets?: (services: WorkflowServices) => ReadonlyMap<string, PauseTarget>;
   /** A component by its class, from the workflow's container (created with its `deps` on first use). */
   readonly resolve: (services: WorkflowServices) => (token: Class) => unknown;
+  /**
+   * Every class the container creates for the workflow: its steps, tools and knowledge bases, its judges, guardrails,
+   * interceptors and channels, and the classes it provides (#1625: what a proof replaces is told by what they reach).
+   */
+  readonly components?: readonly Class[];
   /** Its PII policies (#120): per agent and router, for observability, and their model detections. */
   readonly pii?: AssembledPii;
   /** Its guardrails (#120): per agent and model router by side, their texts and models resolved. */

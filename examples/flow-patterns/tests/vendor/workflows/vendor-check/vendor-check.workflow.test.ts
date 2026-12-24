@@ -8,7 +8,7 @@ import { checker } from "../support/vendor-checker.js";
 
 /** The child of vendor-screening-workflow (#263), run on its own. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 describe("a child workflow per vendor", () => {
   test("the child runs alone with the same result", async ({ app, mockModel }) => {

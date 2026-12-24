@@ -152,7 +152,8 @@ async function stalledClaim(
 for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: a cancel of a claimed root (${storage})`, () => {
     // one application, and on SQLite one file, per case
-    const test = () => testWith(sealedJobSearchApplication(storage), { instances: INSTANCES });
+    const test = () =>
+      testWith(sealedJobSearchApplication(storage), { storage: "listed", instances: INSTANCES });
 
     test()(
       "gap 1: a claimed root with no record is asked to end: the cancel says so, and no step of it ever runs",
@@ -186,7 +187,10 @@ for (const storage of ["memory", "sqlite"] as const)
 
     for (const failing of ["appendIfRunAbsent", "completeIfStatus"] as const)
       // no worker: the root waits
-      testWith(sealedJobSearchApplication(storage), { instances: [INSTANCES[0]] })(
+      testWith(sealedJobSearchApplication(storage), {
+        storage: "listed",
+        instances: [INSTANCES[0]],
+      })(
         `a cancel of a waiting root with no record that fails at ${failing} is asked again and ends it: the root never vanishes`,
         async ({ apps }) => {
           const [ingress] = apps;

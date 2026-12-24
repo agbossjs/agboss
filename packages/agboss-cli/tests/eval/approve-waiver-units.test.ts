@@ -231,7 +231,7 @@ describe("eval approve --baseline", () => {
     const [, trust, command, next] = mocks.requireHuman.mock.calls[0] as unknown[];
     expect([trust, command]).toEqual([ledger, "eval approve"]);
     expect(next).toBe(
-      'agboss eval approve --baseline desk --until 2027-02-01T00:00:00.000Z --reason "model got dearer" --key <your hardware key>',
+      "agboss eval approve --baseline desk --until 2027-02-01T00:00:00.000Z --reason 'model got dearer' --key <your hardware key>",
     );
   });
 

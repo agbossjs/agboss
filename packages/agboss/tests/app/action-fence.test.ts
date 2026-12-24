@@ -32,7 +32,7 @@ import {
   SideUndoWorkflowStart,
 } from "./fixtures/action-fence.application.js";
 
-const test = testWith(ActionFenceApplication, { instances: 2 });
+const test = testWith(ActionFenceApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetYield();

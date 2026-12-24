@@ -15,6 +15,7 @@ import type { ApplicationDeploymentOptions } from "./deployment.js";
 import type { HoldPolicy } from "./hold-policy.js";
 import type { ApplicationQueueFairnessOptions } from "./queue-fairness.js";
 import type { RetentionOptions } from "./retention.js";
+import type { Placements } from "../flow/analyse/child-placements.js";
 import { withStorageProviders, type ApplicationStorage } from "../storage/storage-assembly.js";
 
 /**
@@ -251,7 +252,21 @@ export interface ApplicationDeclaration {
   /** The options as written, before the shelves, storage and services became providers (#1318: profiles replace them). */
   readonly written: ApplicationOptions;
   readonly source?: string;
+  /** What an amended application (`amendedApplicationOf`) makes of the options once the profiles are applied. */
+  readonly amend?: OptionsAmendment;
 }
+
+/** What the selected profiles say of what an amendment changes. */
+export interface AmendedProfiles {
+  /** The placements they give the child workflows. */
+  readonly placements: Placements | undefined;
+}
+
+/** Options made of others: the last word on them, over the profiles'. */
+export type OptionsAmendment = (
+  options: ApplicationOptions,
+  profiles: AmendedProfiles,
+) => ApplicationOptions;
 
 const applications = new WeakMap<Class, ApplicationDeclaration>();
 
@@ -321,6 +336,21 @@ export function requireApplication(cls: Class, where: string): ApplicationDeclar
       ? `${name} is a @Workflow — list it in an @Application({ name, version, workflows: [${name}] }) and pass the application`
       : `decorate ${name} with @Application({ name, version, workflows })`;
   throw new ConfigError.Component({ message: `${where} takes an @Application class: ${fix}` });
+}
+
+/**
+ * The same application under a class of its own, its options changed by `amend` after its profiles (#1625: a proof runs
+ * without the declared stores). The declared one is not touched, and no workflow is listed in the amended one.
+ */
+export function amendedApplicationOf(application: Class, amend: OptionsAmendment): Class {
+  const declaration = requireApplication(application, "amendedApplicationOf");
+  const amended = {
+    [application.name]: class {
+      readonly declared = application;
+    },
+  }[application.name] as Class;
+  applications.set(amended, { ...declaration, amend });
+  return amended;
 }
 
 /** The applications loaded so far that list `workflow` (the CLI's commands on one workflow, eval). */

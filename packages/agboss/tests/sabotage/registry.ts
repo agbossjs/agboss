@@ -44,6 +44,7 @@ const GUARD_TESTS = [
   "tests/app/effect-guard.test.ts",
   "tests/app/effect-guard-app.test.ts",
   "tests/app/effect-guard-pins.test.ts",
+  "tests/app/effect-guard-boundaries.test.ts",
 ];
 const EFFECT_TESTS = [
   "tests/components/effect-rules.test.ts",
@@ -249,6 +250,14 @@ export const SABOTAGES: readonly Sabotage[] = [
     file: GUARD,
     from: "return scope.externalWrites > 1;",
     to: "return scope.externalWrites > 2;",
+    witnesses: GUARD_TESTS,
+  },
+  {
+    id: "run-once-callback-leaves-the-component",
+    attacks: "S9",
+    file: "src/app/idempotency.ts",
+    from: "asThisComponent(scoped)",
+    to: "scoped",
     witnesses: GUARD_TESTS,
   },
   // the scope runtime

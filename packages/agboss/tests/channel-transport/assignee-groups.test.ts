@@ -44,7 +44,7 @@ const errorOf = (run: Promise<unknown>): Promise<unknown> =>
   );
 
 describe.each(STORES)("a pause for a group on the $store store", ({ application }) => {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   test("takes the answer of a person its channel verified in the group, by either call", async ({
     app,
@@ -166,7 +166,7 @@ describe.each(STORES)("a pause for a group on the $store store", ({ application 
 });
 
 describe.each(STORES)("a pause of one organisation on the $store store", ({ application }) => {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
   const of = (orgId: string | undefined): PauseActor =>
     orgId === undefined ? ANN : { ...ANN, orgId };
 

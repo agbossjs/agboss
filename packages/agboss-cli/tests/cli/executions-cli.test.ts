@@ -3,13 +3,13 @@
  * unless `--full`, `get --output` writing a large trace to a file, the audit log, the outbound calls and the feedback
  * as `App` gives them, `records.not-kept` and `records.not-found` as exit 3, and `export` and `stats` as they were.
  */
-import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ComponentKind, ExecutionHistoryStatus, type ExecutionHistoryRecord } from "@agboss/core";
-import { openExecutionHistory } from "@agboss/core/internal";
+import { openExecutionHistory, openStoragesForReading } from "@agboss/core/internal";
 import { SqliteHistoryApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.js";
 import { CostReport } from "../../../agboss/src/finops/usage.js";
 import { agboss, envelope } from "./agboss.js";
@@ -114,6 +114,36 @@ const run = async (argv: readonly string[], base: readonly string[] = BASE) => {
   return { code: call.code, call, body: envelope(call) as Json };
 };
 
+/** Every kept record as its row, and the schema's stamp. */
+function rowsKept(): unknown {
+  const database = new DatabaseSync(ENV.AGBOSS_SQLITE_TEST_PATH, { readOnly: true });
+  try {
+    return [
+      database.prepare("SELECT * FROM execution_history ORDER BY 1, 2").all(),
+      database.prepare("SELECT * FROM agboss_schema").all(),
+    ];
+  } finally {
+    database.close();
+  }
+}
+
+it("a read-only server reads the kept records and changes none (#1849)", async () => {
+  const before = rowsKept();
+  const release = openStoragesForReading();
+  try {
+    const listed = await run(["executions", "list", "--tenant", "acme"]);
+    const got = await run(["executions", "get", "e1", "--tenant", "acme"]);
+
+    expect(listed.code, listed.call.stderr).toBe(0);
+    expect(listed.body.result?.items?.map((item) => item.executionId)).toEqual(["e1", "e2"]);
+    expect(got.code, got.call.stderr).toBe(0);
+    expect(got.body.result).toMatchObject({ executionId: "e1", status: "finished" });
+  } finally {
+    release();
+  }
+  expect(rowsKept()).toEqual(before);
+});
+
 describe("AC3: executions list", () => {
   it("AC3: is compact by default: the header and the figures, never a step, an input or an output", async () => {
     const { code, body, call } = await run(["executions", "list", "--tenant", "acme"]);
@@ -195,30 +225,22 @@ describe("AC3: executions list", () => {
     expect(limit.body.error).toMatchObject({ code: "usage.option-value" });
   });
 
-  it("AC3: feedback on an application that keeps no records is records.not-kept, exit 3", async () => {
-    const call = await agboss(
-      [
-        "executions",
-        "feedback",
-        "e1",
-        "--score",
-        "1",
-        "--kind",
-        "thumbs",
-        "--application",
-        NOT_KEPT,
-        "--json",
-      ],
-      CWD,
-      ENV,
-    );
+  it.each([[["feedback", "e1", "--score", "1", "--kind", "thumbs"]], [["list"]], [["get", "e1"]]])(
+    "AC3, #1626 T6: %j on an application that keeps no records is records.not-kept, exit 3",
+    async (argv) => {
+      const call = await agboss(
+        ["executions", ...argv, "--application", NOT_KEPT, "--json"],
+        CWD,
+        ENV,
+      );
 
-    expect(call.code).toBe(3);
-    expect(envelope(call)).toMatchObject({
-      ok: false,
-      error: { code: "records.not-kept", exitCode: 3 },
-    });
-  });
+      expect(call.code).toBe(3);
+      expect(envelope(call)).toMatchObject({
+        ok: false,
+        error: { code: "records.not-kept", exitCode: 3 },
+      });
+    },
+  );
 });
 
 describe("AC3: executions get", () => {

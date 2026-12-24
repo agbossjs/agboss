@@ -73,7 +73,7 @@ async function waiting({ app, mockModel }: Pick<WorkflowFixtures, "app" | "mockM
 }
 
 describe("an answer that reaches no step", () => {
-  const test = testWith(UnmatchedApplication);
+  const test = testWith(UnmatchedApplication, { storage: "listed" });
 
   test("holds the tree after one pass: no look repeats it, and nothing that acts ran again", async ({
     app,

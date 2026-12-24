@@ -2,7 +2,7 @@ import { heldStoreState, type HeldStoreState } from "../holds/held-call.js";
 import { HoldPhase, HoldPoints } from "../holds/hold-points.js";
 import { StoreHoldPoint } from "../holds/store-points.js";
 import { StoreOutage } from "../holds/store-outage.js";
-import type { DiscoveredSeam, SeamFaultPhase } from "./chaos-types.js";
+import type { DiscoveredSeam, SeamFaultPhase } from "./chaos-report.js";
 
 /**
  * Where one scenario holds the primary (#1623, internal): a `runOnce` after its effect committed

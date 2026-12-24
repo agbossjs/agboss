@@ -35,7 +35,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const WORKERS = { instances: [{ role: ExecutionRole.Worker }, { role: ExecutionRole.Worker }] };
+const WORKERS = {
+  storage: "listed" as const,
+  instances: [{ role: ExecutionRole.Worker }, { role: ExecutionRole.Worker }],
+};
 const APPLICATION = "scheduled-application";
 const slot = (time: string): string => `2026-01-05T${time}:00.000Z`;
 

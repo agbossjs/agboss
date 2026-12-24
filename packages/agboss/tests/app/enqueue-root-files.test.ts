@@ -36,6 +36,7 @@ afterEach(() => {
 
 const built = enqueueApplication(SealedMemoryStorage);
 const test = testWith(built.Application, {
+  storage: "listed",
   instances: [{ role: ExecutionRole.Ingress }, { role: ExecutionRole.Worker }],
 });
 

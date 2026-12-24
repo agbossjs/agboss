@@ -52,7 +52,7 @@ for (const [store, application] of [
   ["in memory", OwnTreeApplication],
   ["on SQLite", SqliteOwnTreeApplication],
 ] as const) {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   describe(`#1857: a step calls the application about its own tree, ${store}`, () => {
     test("an unpause of a tree nobody paused is refused, and the tree goes on", async ({ app }) => {

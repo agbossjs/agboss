@@ -32,6 +32,10 @@ import type { ComponentOptions } from "../components/component-options.js";
 import { checkMemories, checkPauseTargets } from "./profile-checks.js";
 import { withIsolatedStorage } from "./isolated-storage.js";
 
+/** The options the assembly replaces: the ones it gives a value. */
+const replacementsOf = ({ replacements }: ApplicationAssembly) =>
+  Object.fromEntries(Object.entries(replacements ?? {}).filter(([, value]) => value !== undefined));
+
 /**
  * The application's options as the selected profiles leave them: the classes a profile replaces
  * (`storage`, `modelProvider`, `channels`, `observers`, `healthChecks`) in place of the declared ones.
@@ -39,21 +43,18 @@ import { withIsolatedStorage } from "./isolated-storage.js";
  * under two profiles never see each other.
  */
 async function effectiveOptionsOf(
-  declaration: Pick<ApplicationDeclaration, "options" | "written">,
+  declaration: Pick<ApplicationDeclaration, "options" | "written" | "amend">,
   folded: FoldedConfig,
   assembly: ApplicationAssembly,
 ): Promise<ApplicationOptions> {
-  const own = Object.fromEntries(
-    Object.entries(assembly.replacements ?? {}).filter(([, value]) => value !== undefined),
-  );
+  const own = replacementsOf(assembly);
   // a profile that replaces `storage` is the application's own choice: no temporary file then — nor does an
   // eval attempt need one: its virtual worker runs an isolated child in place (#884)
+  const placements = placementOverridesOf(folded, declaration.written.workflows);
+  const amendments = [declaration.amend, assembly.amend].filter((one) => one !== undefined);
   const written =
     folded.replacements.storage === undefined && assembly.hasVirtualWorker !== true
-      ? await withIsolatedStorage(
-          declaration.written,
-          placementOverridesOf(folded, declaration.written.workflows),
-        )
+      ? await withIsolatedStorage(declaration.written, placements, assembly.amend === undefined)
       : declaration.written;
   // `queueFairness` is folded field by field over the declared one (#1616): a profile sets one field, the rest stays
   const fairness =
@@ -64,6 +65,7 @@ async function effectiveOptionsOf(
   // the database storage and the mesh the profiles' shelves change: a derived class, the declared one untouched
   const changed = componentOptionsOf(replaced, folded);
   if (
+    amendments.length === 0 &&
     written === declaration.written &&
     Object.keys(folded.replacements).length === 0 &&
     Object.keys(own).length === 0 &&
@@ -73,7 +75,11 @@ async function effectiveOptionsOf(
     return declaration.options;
   // the replaced lists go through the same step as the declared ones: a replaced `storage` replaces
   // its stores in `providers`, a replaced `channels` its channels
-  return declaredOptionsOf({ ...replaced, ...changed });
+  const effective: ApplicationOptions = { ...replaced, ...changed };
+  const profiles = { placements };
+  return declaredOptionsOf(
+    amendments.reduce((options, amend) => amend(options, profiles), effective),
+  );
 }
 
 /** The providers the application's workflows can reach, by their `name`. */

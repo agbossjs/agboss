@@ -16,7 +16,7 @@ import { BearerAuthenticator } from "./fixtures/bearer-authenticator.js";
 import { ExpiryServedApplication, OwnerA2AExpose } from "./fixtures/expiry-served.application.js";
 import { data, errorInfoOf, errorOf, rpc, userMessage, type RpcAnswer } from "./server/rpc.js";
 
-const test = testWith(ExpiryServedApplication);
+const test = testWith(ExpiryServedApplication, { storage: "listed" });
 const listener = { endpoint: OwnerA2AExpose, authenticator: BearerAuthenticator };
 
 beforeEach(resetExpiry);

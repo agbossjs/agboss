@@ -12,7 +12,13 @@ import {
   textField,
   type NamedTenant,
 } from "./mutation-input.js";
-import { pathValue, type Change, type ChangeRoute, type RouteContext } from "./route-types.js";
+import {
+  pathValue,
+  type Change,
+  type ChangeRoute,
+  type ChangeTarget,
+  type RouteContext,
+} from "./route-types.js";
 
 /** The routes that act on a pause (#1626): answer, reassign, change its deadline. The actor is the principal's. */
 
@@ -30,10 +36,13 @@ const ofPause = (
   pauseId: string,
   tenant: NamedTenant,
   run: Change["run"],
-  isDryRun = false,
+  {
+    isDryRun = false,
+    about = {},
+  }: { readonly isDryRun?: boolean; readonly about?: ChangeTarget } = {},
 ): Change => ({
   ...tenant,
-  target: { pauseKey: pauseKeyOf(tenant.tenantId ?? DEFAULT_TENANT_ID, pauseId) },
+  target: { pauseKey: pauseKeyOf(tenant.tenantId ?? DEFAULT_TENANT_ID, pauseId), ...about },
   isDryRun,
   run,
 });
@@ -58,16 +67,34 @@ const deadlineOf = (
   name: string,
 ): number | Timeout | undefined => (body[name] === "none" ? Timeout.None : numberField(body, name));
 
-/** A body field read as a list of text, or absent. */
-function textsField(
+/** An assignee as a reassignment names it: a person's text, or a declared group. */
+type NamedAssignee = string | { readonly group: string };
+
+/** `{ "group": "<id>" }` and nothing beside it: an organisation would be an override of the pause's own. */
+const isGroup = (one: unknown): one is { readonly group: string } =>
+  typeof one === "object" &&
+  one !== null &&
+  Object.keys(one).join() === "group" &&
+  typeof Reflect.get(one, "group") === "string";
+
+/** The assignees of a reassignment, or absent. */
+function assigneesField(
   body: Readonly<Record<string, unknown>>,
-  name: string,
-): readonly string[] | undefined {
-  const value = body[name];
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || !value.every((one): one is string => typeof one === "string"))
-    throw invalidBody(`${name} is a list of text`);
-  return value;
+): readonly NamedAssignee[] | undefined {
+  const { assignees } = body;
+  if (assignees === undefined) return undefined;
+  const isNamed = (one: unknown): one is NamedAssignee => typeof one === "string" || isGroup(one);
+  if (!Array.isArray(assignees) || !assignees.every(isNamed))
+    throw invalidBody('assignees is a list of text and { "group": text }');
+  return assignees;
+}
+
+/** The groups a reassignment names, for its audit entries; a person is never named there. */
+function groupsOf(assignees: readonly NamedAssignee[] = []): ChangeTarget {
+  const assigneeGroups = assignees.flatMap((one) => (typeof one === "string" ? [] : [one.group]));
+  return assigneeGroups.length === 0
+    ? {}
+    : { assigneeGroups, assigneeGroupCount: assigneeGroups.length };
 }
 
 async function reassign(context: RouteContext): Promise<Change> {
@@ -75,17 +102,24 @@ async function reassign(context: RouteContext): Promise<Change> {
   const { body, tenant } = await changeOf(context, keys);
   const { app } = context;
   const pauseId = pathValue(context, "pauseId");
+  const assignees = assigneesField(body);
+  const about = groupsOf(assignees);
   const asked = given({
-    assignees: textsField(body, "assignees"),
+    assignees,
     timeout: numberField(body, "timeout") as Milliseconds | undefined,
     target: textField(body, "target"),
     channel: textField(body, "channel"),
     reason: textField(body, "reason"),
   });
   if (flagField(body, "dryRun") === true)
-    return ofPause(pauseId, tenant, () => pauseDryRun(app, pauseId, tenant, asked), true);
+    return ofPause(pauseId, tenant, () => pauseDryRun(app, pauseId, tenant, asked), {
+      isDryRun: true,
+      about,
+    });
   const caller = callerOf(context, tenant);
-  return ofPause(pauseId, tenant, () => app.reassignPause({ pauseId, ...asked }, caller));
+  return ofPause(pauseId, tenant, () => app.reassignPause({ pauseId, ...asked }, caller), {
+    about,
+  });
 }
 
 async function timeout(context: RouteContext): Promise<Change> {
@@ -100,7 +134,9 @@ async function timeout(context: RouteContext): Promise<Change> {
     ...given({ reason: textField(body, "reason") }),
   };
   if (flagField(body, "dryRun") === true)
-    return ofPause(pauseId, tenant, () => pauseDryRun(app, pauseId, tenant, asked), true);
+    return ofPause(pauseId, tenant, () => pauseDryRun(app, pauseId, tenant, asked), {
+      isDryRun: true,
+    });
   const caller = callerOf(context, tenant);
   return ofPause(pauseId, tenant, () => app.setPauseTimeout({ pauseId, ...asked }, caller));
 }

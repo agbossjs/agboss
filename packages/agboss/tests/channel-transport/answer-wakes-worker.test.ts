@@ -44,7 +44,7 @@ const statusOf = async (app: TestApp, pauseId: string) =>
 
 describe.each(STORES)("a recorded answer on the $store store", ({ application }) => {
   describe.each([ExecutionRole.All, ExecutionRole.Worker])("recorded by a %s instance", (role) => {
-    const test = testWith(application, { instances: [{ role }] });
+    const test = testWith(application, { storage: "listed", instances: [{ role }] });
 
     test("is continued at once by the same instance, before any sweep", async ({ app, clock }) => {
       const pauseId = await askedOn(app);
@@ -134,7 +134,7 @@ describe("a store that tells the workers of an answer (in memory)", () => {
 });
 
 describe("a store with no such signal (SQLite)", () => {
-  const test = testWith(ReviewSqliteApplication, { instances: SPLIT });
+  const test = testWith(ReviewSqliteApplication, { storage: "listed", instances: SPLIT });
 
   test("an answer an Ingress instance recorded waits for the sweep of a worker, which ships it once", async ({
     apps,

@@ -5,7 +5,6 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { JudgeVerdict, type RagCallRecord } from "../../src/index.js";
-import { PlainTextDto } from "../../src/dto/index.js";
 import { callTool, replyWith, testUnit, testWith } from "../../src/testing/index.js";
 import { ragCallsOf, RagCallMode, retrievalsOfTree } from "../../src/flow/runtime/rag-calls.js";
 import { execute } from "../helpers/flow.js";
@@ -92,14 +91,12 @@ describe("a judge's retrievals and history", () => {
 
     const run = await runJudge({
       output: { text: "ok" },
-      variant: PlainTextDto,
       task: "t",
       attempt: 0,
     });
     const given: readonly RagCallRecord[] = [];
     await runJudge({
       output: { text: "ok" },
-      variant: PlainTextDto,
       task: "t",
       attempt: 0,
       retrievals: given,

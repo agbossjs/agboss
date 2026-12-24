@@ -18,7 +18,7 @@ import {
   seen,
 } from "./fixtures/lease.workflow.js";
 
-const test = testWith(LeaseApplication, { instances: 2 });
+const test = testWith(LeaseApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetLease);
 

@@ -16,7 +16,7 @@ import {
   resetMinting,
 } from "./fixtures/minted-ids.application.js";
 
-const test = testWith(PlannedIdsApplication);
+const test = testWith(PlannedIdsApplication, { storage: "listed" });
 
 beforeEach(resetMinting);
 

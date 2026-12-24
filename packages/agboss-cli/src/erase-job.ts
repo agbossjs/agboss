@@ -1,8 +1,9 @@
 import { type EraseReport } from "@agboss/core";
-import { createAppWith } from "@agboss/core/internal";
-import { loadCliApplication } from "./cli/cli-application.js";
-import { flagOption, textOption, type CommandContext, type CommandOutcome } from "./cli/context.js";
+import { commandLineOf } from "./cli/command-line.js";
+import { flagOption, type CommandContext, type CommandOutcome } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { openControlApp, type ControlApp } from "./operator/control-app.js";
+import { placePartsOf } from "./operator/remote-options.js";
 
 /** `agboss erase status|cancel <jobId>` (#1471, #1453 decision 116): an erasure request by its id, after it was made. */
 
@@ -11,7 +12,7 @@ const COMMAND = "erase";
 /** Calls the request off; one past phase 1 is `erase.cannot-cancel` (exit 4). */
 async function cancelled(
   context: CommandContext,
-  app: Awaited<ReturnType<typeof createAppWith>>,
+  app: ControlApp,
   known: EraseReport,
 ): Promise<CommandOutcome> {
   try {
@@ -46,18 +47,24 @@ export async function handleJob(
       COMMAND,
       "usage.confirmation-required",
       `agboss erase cancel releases the block of request ${jobId}: add --dry-run to see it, or --yes`,
-      { nextCommand: `agboss erase cancel ${jobId} --dry-run` },
+      {
+        nextCommand: commandLineOf("erase cancel", [
+          jobId,
+          ...placePartsOf(context),
+          ["dry-run", true],
+        ]),
+      },
     );
-  const { application } = await loadCliApplication(context);
-  const app = await createAppWith(application, {
-    profile: textOption(context.values, "profile"),
-    processEnv: context.io.env,
+  const isRead = subcommand === "status" || dryRun;
+  const app = await openControlApp(context, {
+    // the status and a dry run only read: a build would sweep, claim queued executions and resume erasures, this one too
+    registersBuild: !isRead,
   });
   try {
     const known = await app.erasureStatus(jobId);
     if (known === undefined)
       throw new CliError("language", "erase.unknown-job", "no erasure request has this id");
-    if (subcommand === "status" || dryRun) {
+    if (isRead) {
       context.say(`request ${jobId}: ${known.status}`);
       return { result: known };
     }

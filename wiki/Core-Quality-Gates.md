@@ -9,12 +9,10 @@ container creates it with its `deps`. One that injects `JudgeChatModel` (`deps: 
 category `review`); one that does not is decided by code, at `$0`. A judge sees the agent's
 answer **as its DTO** (#262 S115): `output` names what it judges, in every shape an agent's `output`
 has — a DTO class, `oneOf(A, B)` (the output is `A | B`), `listOf(XDto)` (a `readonly XDto[]`) or
-`PlainTextDto` for a text agent (`{ text }`) — and `judge({ variant, output, task, attempt })` gets
-the validated answer object, never a serialized string, and `variant`, the class it validated as
-(#262 S125): the class of the answer tool the agent used, never guessed from the answer's shape. For
-a `oneOf(A, B)` judge `JudgeInput<A | B>` is a discriminated union on `variant`, and
-`input.output instanceof A` narrows `output` to `A`; a single DTO, `listOf(XDto)` or `PlainTextDto` judge
-has `variant` as that one class; a `listOf(A, B)` judge reads
+`PlainTextDto` for a text agent (`{ text }`) — and `judge({ output, task, attempt })` gets
+the validated answer object, never a serialized string: an instance of the class it validated as, the
+class of the answer tool the agent used, never guessed from the answer's shape. For a `oneOf(A, B)`
+judge `input.output instanceof A` narrows `output` to `A`; a `listOf(A, B)` judge reads
 `output: readonly (A | B)[]` — each item an instance of its class (`item instanceof A`). An agent whose `output` its judge does not judge
 fails assembly with `[judge.wrong-output]`: a text agent with a DTO judge, a DTO agent with another
 class, a `oneOf` variant the judge does not cover, a list agent with a judge of one value or the
@@ -37,7 +35,7 @@ every model of OpenRouter's Decisions API:
 `cloudflare/clef(-flash|-omni)`, `upstage/solar-decide`, `inception/mercury-decide`
 (`DECISION_MODELS`; a provider with a `DecisionsDriver` serves them).
 Questions come from `Decision.boolean` (yes/no → `probability` = P(yes)), `Decision.choice` (→ `choice`,
-`probabilities`, `confidence`) and `Decision.score` (levels lowest first → `score` = the level's index);
+`probabilities`, `confidence`) and `Decision.score` (levels lowest first → `level` = the level's index, `score` = the provider's fractional level);
 the answers are typed by them. `state` is a text, a JSON object, or text and media parts: `Decision.image(dataUrl)`,
 `Decision.audio(dataUrl)` (sent as `input_audio`, raw base64 and the media type's format),
 `Decision.video(dataUrl)` (`video_url`) and `Decision.file(dataUrl, filename)` (`file`) — base64 data
@@ -127,9 +125,9 @@ export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
         quality: Decision.score("Overall usefulness", ["useless", "partial", "complete"]),
       },
     });
-    // a.grounded.probability: number; a.tone.choice: "neutral" | "pushy"; a.quality.score: number
+    // a.grounded.probability: number; a.tone.choice: "neutral" | "pushy"; a.quality.level: number (0, 1 or 2)
     return a.grounded.probability > 0.7 && a.tone.choice === "neutral"
-      ? JudgeVerdict.passed({ metrics: { quality: a.quality.score } })
+      ? JudgeVerdict.passed({ metrics: { quality: a.quality.level } })
       : JudgeVerdict.failed("Only report jobs from the search results, neutrally.");
   }
 }
@@ -138,9 +136,8 @@ export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
 In tests, script a chat judge like an agent — `mockModel(Judge).thenReturn(replyWith("PASS"))` — and a
 decision judge with its answers by question id (an option, P(yes), a level's index or text):
 `mockModel(AnswerGroundedJudge).thenReturn(decideWith({ grounded: 0.9, tone: "neutral", quality: 2 }, { cost: usd(0.0002) }))`;
-on its own, `testUnit(AnswerGroundedJudge, …)({ variant, output, task, attempt })` takes `output` as a
-plain object of its DTO, typed by the judge — another shape, or a `variant` with another class's
-value, does not compile.
+on its own, `testUnit(AnswerGroundedJudge, …)({ output, task, attempt })` takes `output` as a
+plain object of its DTO, typed by the judge — another shape does not compile.
 
 <!-- snippet-context
 import { Integer, Text } from "@agboss/core/dto";
@@ -162,7 +159,7 @@ import { oneOf } from "@agboss/core";
 export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
   judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
     if (input.output instanceof OfferDto) {
-      // input.variant is OfferDto, the class of the answer tool; input.output is an OfferDto
+      // the agent answered through OfferDto's answer tool: input.output is an OfferDto
       return Promise.resolve(
         input.output.salary > 0
           ? JudgeVerdict.passed()

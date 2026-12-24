@@ -1,49 +1,20 @@
-import { DAY2_HANDLERS } from "./day2-handlers.js";
-import { inspect } from "node:util";
-import { AGBossError, BacktraceMode } from "@agboss/core";
 import { COMMANDS, commandName, type CommandSpec } from "./commands.js";
-import type { CliIo, CommandContext, CommandHandler, CommandOutcome } from "./context.js";
-import { envelopeOf, envelopeText, failedEnvelope, oneLine } from "./envelope.js";
+import type { CliIo, CommandContext, CommandOutcome, WarnPlace } from "./context.js";
+import {
+  AUDIT_DEGRADED,
+  envelopeOf,
+  envelopeText,
+  failedEnvelope,
+  type CallNotices,
+} from "./envelope.js";
 import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
+import { HANDLERS } from "./handlers.js";
+import { debugTextOf, errorTextOf, lineTextOf, warnTextOf } from "./text-output.js";
 import { closestName } from "./did-you-mean.js";
+import { assertRemoteSafe } from "../operator/remote-options.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
 import { printVersion, versionsAt } from "./version.js";
-
-/** Commands → their handlers, loaded only when called (help stays fast). */
-const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
-  chat: async () => (await import("../chat.js")).handle,
-  run: async () => (await import("../cli.js")).handle,
-  describe: async () => (await import("../describe.js")).handle,
-  check: async () => (await import("../check.js")).handle,
-  gate: async () => (await import("../gate.js")).handle,
-  build: async () => (await import("../build.js")).handle,
-  explain: async () => (await import("../explain.js")).handle,
-  skills: async () => (await import("../skills/cli.js")).handle,
-  rag: async () => (await import("../rag-index.js")).handle,
-  executions: async () => (await import("../executions.js")).handle,
-  hub: async () => (await import("../hub/hub-cli.js")).handle,
-  holds: async () => (await import("../holds.js")).handle,
-  pauses: async () => (await import("../pauses.js")).handle,
-  features: async () => (await import("../features.js")).handle,
-  health: async () => (await import("../health.js")).handle,
-  doctor: async () => (await import("../doctor.js")).handle,
-  db: async () => (await import("../db.js")).handle,
-  threads: async () => (await import("../threads.js")).handle,
-  observability: async () => (await import("../observability.js")).handle,
-  steer: async () => (await import("../steer.js")).handle,
-  snapshots: async () => (await import("../snapshots.js")).handle,
-  erase: async () => (await import("../erase.js")).handle,
-  signers: async () => (await import("../eval/signers-handle.js")).handle,
-  holdout: async () => (await import("../eval/holdout-handle.js")).handle,
-  dev: async () => (await import("../dev.js")).handle,
-  studio: async () => (await import("../studio.js")).handle,
-  eval: async () => (await import("../eval/cli.js")).handle,
-  create: async () => (await import("./create.js")).handle,
-  generate: async () => (await import("./generate.js")).handle,
-  migrate: async () => (await import("./migrate.js")).handle,
-  ...DAY2_HANDLERS,
-};
 
 interface Call {
   readonly command: string;
@@ -52,6 +23,7 @@ interface Call {
   /** `--quiet`: no progress or diagnostic line on stderr; the result and an error stay. */
   readonly quiet: boolean;
   readonly io: CliIo;
+  readonly notices: CallNotices;
 }
 
 const unknownCommand = (given: string): CliError => {
@@ -132,19 +104,23 @@ async function dispatchSubcommand(
   if (sub === undefined) throw unknownCommand(call.command);
   if (asksForHelp(after)) return help(call, call.command, given);
   const { values, positionals } = parseCommand(`${call.command} ${given}`, sub, after);
-  return run(call, values, [given, ...positionals]);
+  return run(call, sub, values, [given, ...positionals]);
 }
 
 /** Loads the command's handler and runs it. */
 async function run(
   call: Call,
+  spec: CommandSpec,
   values: CommandContext["values"],
   positionals: readonly string[],
 ): Promise<number> {
   const load = HANDLERS[call.command];
   if (load === undefined) throw unknownCommand(call.command);
+  const context = contextOf(call, values, positionals);
+  // before the command says, asks or suggests anything: what it was given may hold a secret
+  if (spec.options.some(({ name }) => name === "remote")) assertRemoteSafe(context);
   const handler = await load();
-  return finish(call, await handler(contextOf(call, values, positionals)));
+  return finish(call, await handler(context));
 }
 
 function contextOf(
@@ -161,33 +137,33 @@ function contextOf(
     io: call.io,
     // under --json the human lines are on stderr: --quiet drops them, the envelope has everything
     say: (line: string) => {
-      if (!(call.quiet && call.json)) human.write(`${line}\n`);
+      if (!(call.quiet && call.json)) human.write(`${lineTextOf(call.command, line)}\n`);
     },
-    warn: (line: string) => {
-      if (!call.quiet) call.io.stderr.write(`${line}\n`);
+    warn: (line: string, place?: WarnPlace) => {
+      if (!call.quiet) call.io.stderr.write(warnTextOf(call.command, line, place));
+    },
+    // said once, and under --quiet too: it is no progress line but what became of the change
+    auditDegraded: () => {
+      if (!call.notices.auditDegraded) call.io.stderr.write(`warning: ${AUDIT_DEGRADED}\n`);
+      call.notices.auditDegraded = true;
     },
   };
 }
 
 function finish(call: Call, outcome: CommandOutcome): number {
-  if (call.json) call.io.stdout.write(envelopeText(envelopeOf(call.command, outcome)));
+  if (call.json)
+    call.io.stdout.write(envelopeText(envelopeOf(call.command, outcome, call.notices)));
   if (outcome.failure === undefined) return 0;
-  call.io.stderr.write(`agboss ${call.command}: ${oneLine(outcome.failure.message)}\n`);
+  call.io.stderr.write(errorTextOf(call.command, outcome.failure.message));
   return EXIT_CODES[outcome.failure.kind];
-}
-
-/** `--debug`: a framework error as its report with every frame (#1325c), anything else as `util.inspect` shows it. */
-function debugText(thrown: unknown): string {
-  return thrown instanceof AGBossError
-    ? thrown.format({ backtrace: BacktraceMode.Full })
-    : inspect(thrown);
 }
 
 function fail(call: Call, thrown: unknown): number {
   const error = cliErrorOf(thrown);
-  if (call.json) call.io.stdout.write(envelopeText(failedEnvelope(call.command, error)));
-  call.io.stderr.write(`agboss ${call.command}: ${oneLine(error.message)}\n`);
-  if (call.debug) call.io.stderr.write(`${debugText(thrown)}\n`);
+  if (call.json)
+    call.io.stdout.write(envelopeText(failedEnvelope(call.command, error, call.notices)));
+  call.io.stderr.write(errorTextOf(call.command, error.message));
+  if (call.debug) call.io.stderr.write(debugTextOf(thrown));
   return EXIT_CODES[error.kind];
 }
 
@@ -202,7 +178,7 @@ async function dispatch(call: Call, rest: readonly string[]): Promise<number> {
   if (spec.subcommands !== undefined) return dispatchSubcommand(call, spec, rest);
   if (asksForHelp(rest)) return help(call, call.command);
   const { values, positionals } = parseCommand(call.command, spec, rest);
-  return run(call, values, positionals);
+  return run(call, spec, values, positionals);
 }
 
 /**
@@ -221,6 +197,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     debug: argv.includes("--debug"),
     quiet: argv.includes("--quiet"),
     io: { ...io, trustedEnv: io.trustedEnv ?? { ...io.env } },
+    notices: { auditDegraded: false },
   };
   try {
     return await dispatch(call, isHelp ? argv.slice(1) : rest);

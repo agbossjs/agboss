@@ -10,6 +10,7 @@ unit runner. Real-model checks are recorded cassettes (VCR) and evals.
 | a race between parallel branches                                                                              | `testWith(App, { concurrency: TestConcurrency.inOrder([step(A), step(B)]) })`                                                     |
 | time: timeouts, retries, retention, leases                                                                    | the `clock` fixture: `await clock.advance(seconds(31))`                                                                           |
 | a restart, a second instance                                                                                  | `recoverApp()`, `testWith(App, { instances: 2 })` → `apps`                                                                        |
+| the database itself (the default is fresh stores in memory)                                                   | `testWith(App, { storage: "listed" })`                                                                                            |
 | one tool, action, router, arbiter, knowledge base, judge, guardrail, PII policy, tool interceptor, compaction | its unit runner: `testUnit`                                                                                                       |
 | one `@Agent`, no workflow: its prompt, tools, guardrails, PII, memory and judges                              | `testAgent(Agent)` → `agent(input)`, `agent.run`, `agent.stream`, `agent.renderPrompt`                                            |
 | real model answers, replayed in CI                                                                            | `testWith(App, { vcr: { cassetteName } })`                                                                                        |
@@ -689,6 +690,11 @@ partialOrCheck)` (the trajectory, below), `toHavePausedAt(Agent)`, `toStopWith(r
 - **Time**: the `clock` fixture is the application's `Clock` in every test, fixed at
   `2026-01-05T09:00:00Z`; `await clock.advance(seconds(31))` wakes every due wait (a tool's timeout,
   retries, `Retry-After`, the recovery sweep, pause retention) without real waiting.
+- **Stores**: every test runs on fresh stores in memory, whatever the application lists; no two tests share a row.
+  `storage: "listed"`, or a selected profile that names a `storage`, runs on the real ones. A component that injects a store or
+  `SqliteConnection` by its own class is refused by name: give a stand-in in `services`, or ask for the listed ones.
+- **Raw sockets**: `allowNetwork` guards `fetch` and `node:http(s)` only; `seal: true` refuses the sockets, processes and
+  worker threads the code opens itself.
 - **Restarts and instances**: `await recoverApp()` closes the app and returns a new one over the same
   stores, clock and ids — a paused execution survives it; `testWith(App, { instances: 2 })` gives
   `apps` (each its own container, one set of stores) for leases and cross-instance resumes —
@@ -1394,7 +1400,6 @@ it("testUnit: the output as a plain object of its DTO", async () => {
   const runJudge = testUnit(ReasonedVerdictJudge, { model: decideWith({ reasoned: 0.2 }) });
 
   const { output } = await runJudge({
-    variant: VerdictDto,
     output: { decision: "hire", reason: "n/a" },
     task: "Decide",
     attempt: 0,
@@ -1408,7 +1413,6 @@ it("testUnit of a code judge: no model script, no spend", async () => {
   const runJudge = testUnit(ShortReasonJudge); // a `model` here is a TestSetupError
 
   const { output, spend } = await runJudge({
-    variant: VerdictDto,
     output: { decision: "reject", reason: "" },
     task: "Decide",
     attempt: 0,

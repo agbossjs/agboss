@@ -108,7 +108,7 @@ export async function steerThread(
     transition: { ...thread, actor: call.actor.id, reason: `steer ${steerId}` },
   });
   // the tree may have ended as the directive landed: then it is cleared and the call refused (#1529)
-  await assertSteeredLive(parts.deps, state);
+  await assertSteeredLive(parts.deps, state, steerId);
   // the directive is recorded: whatever fails from here on, it stays
   return withinChange(() =>
     toldAndUnpaused(parts, { state, tree, thread, call, steerId, options }, recorded),

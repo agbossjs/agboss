@@ -53,6 +53,7 @@ const gaugesOf = (app: TestApp, clock: DemandStores["clock"]) => {
 
 describe.each(["memory", "sqlite"] as const)("#1615: a pool at zero (%s)", (on) => {
   testWith(scheduledApplication(on, [scheduleWith()]), {
+    storage: "listed",
     instances: [
       { role: ExecutionRole.Ingress },
       { role: ExecutionRole.Worker },
@@ -95,6 +96,7 @@ describe.each(["memory", "sqlite"] as const)("#1615: a pool at zero (%s)", (on) 
 
 describe("#1865: a slot's root wakes the workers of its own process", () => {
   testWith(scheduledApplication("sqlite", [scheduleWith()]), {
+    storage: "listed",
     instances: [{ role: ExecutionRole.Worker }],
   })(
     "begins with the look that queued it, also when the save landed and its answer was lost",

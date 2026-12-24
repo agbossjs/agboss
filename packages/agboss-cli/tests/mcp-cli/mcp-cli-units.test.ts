@@ -8,10 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterAll, describe, expect, it } from "vitest";
+import { COMMANDS } from "../../src/cli/commands.js";
 import type { CommandSpec, LeafCommandSpec } from "../../src/cli/command-spec.js";
 import { EXIT } from "../../src/cli/command-spec.js";
 import type { CliIo } from "../../src/cli/context.js";
-import { confinedCwd, escapes, realRoot } from "../../src/mcp-cli/confine.js";
+import { confinedCwd, escapes, namesPath, realRoot } from "../../src/mcp-cli/confine.js";
 import { isInside } from "../../src/refactor/inside.js";
 import { PROTOCOL_VERSIONS } from "../../src/mcp-cli/server.js";
 import {
@@ -27,8 +28,10 @@ import {
 import {
   argvOf,
   problemsOf,
+  REMOTE_OPTION_NAMES,
   toolEntriesOf,
   toolSchemasOf,
+  type ToolEntry,
 } from "../../src/mcp-cli/tool-schemas.js";
 import { request, talk } from "./talk.js";
 
@@ -176,7 +179,7 @@ describe("AC6: JSON-RPC framing", () => {
     ]);
   });
 
-  it("AC6: the handler is told the method, the params and whether it is a notification; a notification is never answered", async () => {
+  it("AC6: the handler is told the method, the params and what cancels it; a notification is never answered", async () => {
     const seen: unknown[] = [];
     const replies = await lines(
       [
@@ -184,18 +187,85 @@ describe("AC6: JSON-RPC framing", () => {
         '{"jsonrpc":"2.0","method":"r","params":[1],"id":1}',
         '{"jsonrpc":"2.0","method":"boom"}',
       ],
-      (method, params, isNotification) => {
-        seen.push([method, params, isNotification]);
+      (method, params, signal) => {
+        seen.push([method, params, signal.aborted]);
         return method === "boom" ? Promise.reject(new Error("x")) : Promise.resolve(undefined);
       },
     );
 
     expect(seen).toEqual([
-      ["n", { x: 1 }, true],
+      ["n", { x: 1 }, false],
       ["r", [1], false],
-      ["boom", undefined, true],
+      ["boom", undefined, false],
     ]);
     expect(replies).toEqual([{ jsonrpc: "2.0", id: 1 }]);
+  });
+
+  it("AC6: a cancelled request is told so and not answered, whether it ends or fails; every other goes on", async () => {
+    const told: string[] = [];
+    const cancel = (requestId: unknown) =>
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId } });
+    const replies = await lines(
+      [
+        '{"jsonrpc":"2.0","method":"ends","id":1}',
+        '{"jsonrpc":"2.0","method":"fails","id":"two"}',
+        '{"jsonrpc":"2.0","method":"other","id":3}',
+        cancel(1),
+        cancel("two"),
+        cancel(99),
+        '{"jsonrpc":"2.0","method":"notifications/cancelled"}',
+      ],
+      (method, _params, signal) =>
+        method === "other" || method.startsWith("notifications/")
+          ? Promise.resolve("done")
+          : new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => {
+                told.push(method);
+                if (method === "ends") resolve("late");
+                else reject(signal.reason as Error);
+              });
+            }),
+    );
+
+    expect(told).toEqual(["ends", "fails"]);
+    expect(replies).toEqual([{ jsonrpc: "2.0", id: 3, result: "done" }]);
+  });
+
+  it("AC6: an id that is still running is refused for a second request, and free again once it is answered", async () => {
+    let finishSlow = (): void => undefined;
+    const handle: JsonRpcHandler = (method) => {
+      if (method === "slow")
+        return new Promise((resolve) => {
+          finishSlow = () => {
+            resolve("slow");
+          };
+        });
+      finishSlow();
+      return Promise.resolve(undefined);
+    };
+    const replies = await lines(
+      [
+        '{"jsonrpc":"2.0","method":"slow","id":1}',
+        '{"jsonrpc":"2.0","method":"quick","id":1}',
+        '{"jsonrpc":"2.0","method":"quick","id":2}',
+      ],
+      handle,
+    );
+
+    expect(replies).toHaveLength(3);
+    expect(replies).toEqual(
+      expect.arrayContaining([
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          error: {
+            code: INVALID_REQUEST,
+            message: "invalid request: a request with this id is running",
+          },
+        },
+        { jsonrpc: "2.0", id: 1, result: "slow" },
+      ]),
+    );
   });
 
   it("AC6: a handler that throws is an error response: its own code and data, or -32603 with the message", async () => {
@@ -445,6 +515,8 @@ describe("AC6: the tools read from a command", () => {
           options: [
             { name: "vcr", type: "string", value: "<m>", help: "m", choices: ["replay", "record"] },
             { name: "vcr-node", type: "string", value: "<n>", help: "n" },
+            { name: "fuzz", type: "boolean", help: "f" },
+            { name: "chaos", type: "boolean", help: "c" },
             { name: "other", type: "string", value: "<o>", help: "o", choices: ["c", "d"] },
           ],
         }),
@@ -467,11 +539,139 @@ describe("AC6: the tools read from a command", () => {
       "vcr-node: records, and the server is --read-only",
       "vcr: only replay is allowed, the server is --read-only",
     ]);
+    expect(test === undefined ? [] : problemsOf(test, { fuzz: true, chaos: false })).toEqual([
+      "fuzz: runs the application's own code, and the server is --read-only",
+      "chaos: runs the application's own code, and the server is --read-only",
+    ]);
     expect(test === undefined ? [] : problemsOf(test, { vcr: "replay" })).toEqual([]);
   });
 });
 
+describe("AC6: a file a command would write", () => {
+  const output = {
+    name: "output",
+    type: "string",
+    value: "<file>",
+    help: "o",
+    writes: true,
+  } as const;
+  const describeOf = (readOnly: boolean): ToolEntry | undefined =>
+    toolEntriesOf({ describe: leaf({ mutates: "read-only", options: [output] }) }, { readOnly })[0];
+
+  it("is no option of a tool of a read-only server: it would write over the project's source", () => {
+    const entry = describeOf(true);
+
+    expect(entry?.tool.inputSchema.properties).not.toHaveProperty("output");
+    expect(entry && problemsOf(entry, { output: "keep.ts" })).toEqual([
+      "output: writes a file, and the server is --read-only",
+    ]);
+  });
+
+  it("every option of a read-only command whose help says it writes a file is marked so", () => {
+    const writing = toolEntriesOf(COMMANDS, { readOnly: true }).flatMap(({ tool, spec, refused }) =>
+      spec.options
+        .filter((option) => option.help.startsWith("write "))
+        .map((option) => `${tool.name} ${option.name} ${String(refused.has(option.name))}`),
+    );
+
+    expect(writing).toEqual(["agboss_describe output true", "agboss_executions_get output true"]);
+  });
+
+  it("the path options a read-only server has, every one read by its command: a new one is looked at here", () => {
+    const names = toolEntriesOf(COMMANDS, { readOnly: true }).flatMap(({ spec, refused }) =>
+      spec.options
+        .filter((option) => namesPath(option) && !refused.has(option.name))
+        // where a command goes is the server's to say, never a tool's argument
+        .filter((option) => !REMOTE_OPTION_NAMES.has(option.name))
+        .map((option) => `${option.name} ${String(option.value)}`),
+    );
+
+    expect([...new Set(names)].sort()).toMatchInlineSnapshot(`
+      [
+        "application <path>",
+        "base-snapshot <file>",
+        "baseline-dir <dir>",
+        "candidate-snapshot <file>",
+        "dir <dir>",
+        "fixtures <path>",
+        "from-file <manifest.jsonl>",
+        "holdout-store <dir>",
+        "labels <file-or-dir>",
+        "ledger <file>",
+        "pr <dir>",
+        "project <dir>",
+        "report <run.json>",
+        "signers <file>",
+        "stats <path>",
+        "traces <jsonl>",
+      ]
+    `);
+  });
+
+  it("is one of any other server", () => {
+    const entry = describeOf(false);
+
+    expect(entry?.tool.inputSchema.properties).toHaveProperty("output");
+    expect(entry && problemsOf(entry, { output: "keep.json" })).toEqual([]);
+  });
+});
+
+describe("AC6: what a read-only server leaves out", () => {
+  const tools = new Map(
+    toolEntriesOf(COMMANDS, { readOnly: true }).map((one) => [one.tool.name, one] as const),
+  );
+
+  it("the gate and the matrix: they run the policy's commands and the application's own actions", () => {
+    expect([...tools.keys()]).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^agboss_(?:gate_run|eval_matrix)$/)]),
+    );
+    expect(tools.has("agboss_gate_check")).toBe(true);
+    for (const { tool } of toolEntriesOf(COMMANDS))
+      if (/^agboss_(?:gate_run|eval_matrix)$/.test(tool.name))
+        expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+  });
+
+  it("what spends money: a client approves a read-only tool by itself", () => {
+    const calibrate = tools.get("agboss_eval_calibrate");
+
+    expect(tools.has("agboss_eval_shadow_replay")).toBe(false);
+    expect(calibrate && problemsOf(calibrate, { live: true })).toEqual([
+      "live: calls a model for money, and the server is --read-only",
+    ]);
+    expect(calibrate && problemsOf(calibrate, { report: "run.json" })).toEqual([]);
+    expect(
+      [...tools.values()].filter((one) => one.spec.cost === "llm").map((one) => one.tool.name),
+    ).toEqual(["agboss_eval_calibrate", "agboss_test"]);
+  });
+});
+
 describe("AC6: the folder a call is confined to", () => {
+  it("every option that names a file is confined, whatever its placeholder reads", () => {
+    const root = realRoot(tmp());
+    const refused = (tool: string, args: Record<string, unknown>): number => {
+      const entry = toolEntriesOf(COMMANDS).find((one) => one.tool.name === tool);
+      return entry === undefined ? -1 : escapes(root, root, entry, args).length;
+    };
+
+    expect(refused("agboss_eval_run", { report: "/etc/run.json" })).toBe(1);
+    expect(refused("agboss_eval_calibrate", { traces: "../t.jsonl" })).toBe(1);
+    expect(refused("agboss_eval_shadow_replay", { records: "/etc/x.jsonl" })).toBe(1);
+    expect(refused("agboss_eval_migrate_cases", { transform: "../x.ts" })).toBe(1);
+    expect(refused("agboss_eval_coverage", { reports: "/etc/*.json" })).toBe(1);
+    expect(refused("agboss_create", { rag: "/etc" })).toBe(1);
+    expect(refused("agboss_run", { "mock-tool": ["a=@/etc/passwd"] })).toBe(1);
+    expect(refused("agboss_run", { "mock-tool": ["a=@mocks/a.json", 'b={"to":"/etc"}'] })).toBe(0);
+    expect(refused("agboss_run", { input: '{"path":"/etc"}', owner: "/x" })).toBe(0);
+  });
+
+  it("a placeholder nobody has looked at is taken for a path", () => {
+    const unknown = { name: "x", type: "string", value: "<thing>", help: "x" } as const;
+
+    expect(namesPath(unknown)).toBe(true);
+    expect(namesPath({ ...unknown, choices: ["a"] })).toBe(false);
+    expect(namesPath({ ...unknown, type: "boolean" })).toBe(false);
+  });
+
   it("AC6: isInside resolves symlinks and a path that does not exist yet by its nearest folder", () => {
     const root = realRoot(tmp());
     const outside = realRoot(tmp());
@@ -708,7 +908,17 @@ describe("AC6: what comes back for each way a command ends", () => {
       supplyChain: {} as never,
     };
     const done = serveMcp(
-      { commands: COMMANDS, io, readOnly: false, cwd: root, version: "9.9.9", run },
+      {
+        commands: COMMANDS,
+        io,
+        readOnly: false,
+        cwd: root,
+        version: "9.9.9",
+        run,
+        runFresh: run,
+        secretVariables: [],
+        inputGraceMs: 60_000,
+      },
       input,
     );
     input.write(
@@ -770,7 +980,17 @@ describe("AC6: what the server was not given is not passed on", () => {
       return Promise.resolve(0);
     };
     const done = serveMcp(
-      { commands: COMMANDS, io, readOnly: false, cwd: root, version: "1", run },
+      {
+        commands: COMMANDS,
+        io,
+        readOnly: false,
+        cwd: root,
+        version: "1",
+        run,
+        runFresh: run,
+        secretVariables: [],
+        inputGraceMs: 60_000,
+      },
       input,
     );
     input.write(

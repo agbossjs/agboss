@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { userInfo } from "node:os";
+import { commandLineOf } from "../cli/command-line.js";
 import {
   requiredText,
   textOption,
@@ -40,7 +41,7 @@ function folderOf(context: CommandContext): string {
   throw new CliError(
     "usage",
     "eval.no-runs",
-    `no folder ${given}: write run artifacts there with agboss eval run --report ${given}/<name>.json, or name another with --dir`,
+    `no folder ${given}: write run artifacts there with ${commandLineOf("eval run", [["report", `${given}/<name>.json`]])}, or name another with --dir`,
   );
 }
 
@@ -71,7 +72,7 @@ async function served(
 
 export async function evalUiCommand(context: CommandContext): Promise<CommandOutcome> {
   const port = uiPortOf(context);
-  assertServerTty(context, COMMAND, ["--dir", requiredText(context.values, "dir")]);
+  assertServerTty(context, COMMAND, [["dir", requiredText(context.values, "dir")]]);
   const folder = folderOf(context);
   const labelsGiven = requiredText(context.values, "labels-dir");
   const taxonomyGiven = requiredText(context.values, "taxonomy");

@@ -1,6 +1,7 @@
 /** `agboss erase actor` (#1471, #1453 decisions 46, 118 and 122) and the provenance manifest option of the others. */
 import type { LeafCommandSpec } from "./command-spec.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
+import { REMOTE_OPTIONS } from "./operator-option-specs.js";
 import { LEAF, TENANT } from "./erase-shared.js";
 
 /** What a request that erases executions can write for `agboss eval find-provenance`. */
@@ -39,6 +40,7 @@ const ACTOR_OPTIONS: readonly OptionSpec[] = [
   ),
   APPLICATION,
   ...PROFILE_OPTIONS,
+  ...REMOTE_OPTIONS,
 ];
 
 export const ACTOR_SUBCOMMAND: LeafCommandSpec = {

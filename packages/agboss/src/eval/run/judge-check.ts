@@ -10,6 +10,7 @@ import {
 } from "../../components/judge-decorators.js";
 import type { PromptLoader } from "../../components/prompt-render.js";
 import { checkedJudgeOf, loadedCriterionOf } from "../../components/judge-parts.js";
+import { hydratedIfDto } from "../../dto/hydrate.js";
 import type { DtoClass } from "../../dto/types.js";
 import { totalCost, totalTokens, type UsageRecord } from "../../finops/usage.js";
 import { plainOutputClassOf } from "../../flow/finish-output.js";
@@ -172,8 +173,8 @@ export async function judgeVerdictOn(
   const handler = deps.container.get(judge) as RunnableJudge;
   const declared = await loadedCriterionOf(meta, loader);
   const input: AnyJudgeInput = {
-    variant: output,
-    output: turn.output,
+    // an instance of the finish's class, also of a value read back from a run artifact (#1290)
+    output: hydratedIfDto(output, turn.output),
     task: turn.task,
     attempt: 0,
     toolCalls: turn.toolCalls,

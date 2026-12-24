@@ -23,7 +23,7 @@ import {
 import { askFor, orderOf, until } from "./fixtures/pause-scripts.js";
 import { pauseStore, RefundTool, resetPauses, seen } from "./fixtures/pauses.workflow.js";
 
-const test = testWith(ChildPausesApplication);
+const test = testWith(ChildPausesApplication, { storage: "listed" });
 
 beforeEach(resetPauses);
 

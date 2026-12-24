@@ -67,4 +67,5 @@
 - [Memory Management](Memory-Management)
 - [Cancellation and idempotency](Saga-And-Cancellation)
 - [Changelog](Changelog)
+- [Upgrading to 0.1.4](Upgrading-to-0.1.4)
 - [Known issues of 0.1.3](Known-issues-0.1.3)

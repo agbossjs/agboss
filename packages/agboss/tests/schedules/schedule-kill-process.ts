@@ -19,7 +19,10 @@ function passes(when: string): void {
   if (left === 0) process.kill(process.pid, "SIGKILL");
 }
 
-const app = await createAppWith(KilledApplication, { processEnv: process.env });
+const app = await createAppWith(KilledApplication, {
+  registersBuild: true,
+  processEnv: process.env,
+});
 
 type AnyCall = (...args: unknown[]) => Promise<unknown>;
 

@@ -81,7 +81,8 @@ const byId = ({ api }: Opened, rootExecutionId: string) =>
 
 for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609: a withdrawn root leaves a trace (${storage})`, () => {
-    const test = () => testWith(sealedJobSearchApplication(storage), { instances: INSTANCES });
+    const test = () =>
+      testWith(sealedJobSearchApplication(storage), { storage: "listed", instances: INSTANCES });
 
     for (const [by, cancel] of [
       ["its thread", (at: Opened) => byThread(at)],

@@ -37,7 +37,7 @@ import {
 } from "./fixtures/writes-window-pauses.application.js";
 
 sqliteFilePerTest();
-const sqlite = testWith(PausesWindowSqliteApplication, { instances: 2 });
+const sqlite = testWith(PausesWindowSqliteApplication, { storage: "listed", instances: 2 });
 
 /** Lets a write held by a dead instance go at the end, so the apps close. */
 const held: { release: () => void } = { release: () => undefined };

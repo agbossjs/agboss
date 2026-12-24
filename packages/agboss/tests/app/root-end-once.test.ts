@@ -30,7 +30,7 @@ import {
   RootEndWindowApplication,
 } from "./fixtures/root-end-window.workflow.js";
 
-const test = testWith(RootEndWindowApplication, { instances: 2 });
+const test = testWith(RootEndWindowApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetYield();

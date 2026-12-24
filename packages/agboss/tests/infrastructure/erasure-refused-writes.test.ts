@@ -40,7 +40,7 @@ const storesOf = (app: TestApp): ErasureStores => ({
 
 const applications = [
   ["in memory", testWith(CheckoutApplication)],
-  ["on SQLite", testWith(SqliteCheckoutApplication)],
+  ["on SQLite", testWith(SqliteCheckoutApplication, { storage: "listed" })],
 ] as const;
 
 describe.each(applications)("#1471: the late writes of an erased tree (%s)", (_name, test) => {

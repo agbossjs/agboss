@@ -38,6 +38,7 @@ const STORES = [
     stores: "the in-memory stores",
     application: "spend-in-flight-instances-application",
     two: testWith(SpendInFlightInstancesApplication, {
+      storage: "listed",
       instances: 2,
       concurrency: TestConcurrency.Real,
     }),
@@ -46,6 +47,7 @@ const STORES = [
     stores: "one SQLite file",
     application: "sqlite-spend-in-flight-application",
     two: testWith(SqliteSpendInFlightApplication, {
+      storage: "listed",
       instances: 2,
       concurrency: TestConcurrency.Real,
     }),

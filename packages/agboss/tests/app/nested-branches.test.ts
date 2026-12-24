@@ -68,7 +68,7 @@ describe.each([
 ])(
   "#333: two branches of a child %s, answered at the same moment on two instances",
   (_, application) => {
-    const test = testWith(application, { instances: 2 });
+    const test = testWith(application, { storage: "listed", instances: 2 });
 
     test("the branch that waits again takes its next answer, and the run ends", async ({
       apps,
@@ -121,7 +121,7 @@ describe.each([
   ["on any instance", BranchesFarApplication],
   ["in its parent's process", BranchesNearApplication],
 ])("a branch of a child %s, cut short beside a branch that waits", (_, application) => {
-  const test = testWith(application, { instances: 2 });
+  const test = testWith(application, { storage: "listed", instances: 2 });
 
   test("goes on at the next instance, without the other branch's answer", async ({
     apps,

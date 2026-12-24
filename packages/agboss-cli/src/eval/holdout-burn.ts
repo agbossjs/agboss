@@ -8,6 +8,7 @@ import {
   readHoldoutState,
   withoutCase,
 } from "@agboss/core/internal";
+import { commandLineOf } from "../cli/command-line.js";
 import { requiredText, type CommandContext, type CommandOutcome } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
 import { accessOf, storeOf } from "./holdout-access.js";
@@ -38,7 +39,12 @@ export async function holdoutBurnCommand(context: CommandContext): Promise<Comma
   requireTerminal(
     context,
     COMMAND,
-    `agboss holdout burn --suite ${suite} --case ${id} --visible-out ${out} --key ${key}`,
+    commandLineOf("holdout burn", [
+      ["suite", suite],
+      ["case", id],
+      ["visible-out", out],
+      ["key", key],
+    ]),
   );
   const access = accessOf(context, context.io.cwd, storeOf(context));
   const signer = custodianOf(context, access, key);

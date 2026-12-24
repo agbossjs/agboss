@@ -36,11 +36,16 @@ describe("AC6: agboss mcp-cli protocol", () => {
       '[{"jsonrpc":"2.0"}]',
     ]);
 
-    expect(replies.map((one) => [one.id, one.error?.code])).toEqual([
-      [1, -32601],
-      [null, -32700],
-      [null, -32600],
-    ]);
+    // an answer comes when it is ready: the client tells them apart by id
+    const codes = replies.map((one) => [one.id, one.error?.code]);
+    expect(codes).toHaveLength(3);
+    expect(codes).toEqual(
+      expect.arrayContaining([
+        [1, -32601],
+        [null, -32700],
+        [null, -32600],
+      ]),
+    );
   });
 
   interface Listed {
@@ -108,7 +113,9 @@ describe("AC6: agboss mcp-cli protocol", () => {
         ([name, leaf]) =>
           leaf.interactive !== "tty-required" &&
           leaf.humanOnly !== true &&
-          !["dev", "studio", "mcp-cli", "eval ui", "hub ui", "chat"].includes(name),
+          !["dev", "studio", "mcp-cli", "eval ui", "hub ui", "chat", "executions watch"].includes(
+            name,
+          ),
       )
       .map(([name]) => `agboss_${name.replaceAll(" ", "_").replaceAll("-", "_")}`);
 
@@ -260,7 +267,7 @@ describe("AC6: agboss mcp-cli tools/call", () => {
         { run },
       );
 
-      expect(replies.map((one) => one.id)).toEqual([1, 2]);
+      expect(replies.map((one) => one.id).sort()).toEqual([1, 2]);
       expect(stdout.split("\n").filter((line) => line !== "")).toHaveLength(2);
       expect(stdout).not.toContain("noise");
       expect(stderrWrites.join("")).toContain("noise from console.log");
@@ -284,8 +291,12 @@ describe("AC6: agboss mcp-cli tools/call", () => {
       { run: silent },
     );
 
-    const [first, second] = replies.map(
-      (one) => one.result as { isError: boolean; structuredContent: { error: { code: string } } },
+    const [first, second] = [1, 2].map(
+      (id) =>
+        replies.find((one) => one.id === id)?.result as {
+          isError: boolean;
+          structuredContent: { error: { code: string } };
+        },
     );
     expect(first?.isError).toBe(true);
     expect(first?.structuredContent.error.code).toBe("mcp-cli.no-envelope");
@@ -294,12 +305,12 @@ describe("AC6: agboss mcp-cli tools/call", () => {
 });
 
 describe("AC6: agboss mcp-cli the command", () => {
-  it("AC6: --remote is refused until the control plane exists; --json changes nothing (stdout is protocol)", async () => {
+  it("AC6: --remote needs a token (#1626); --json changes nothing (stdout is protocol)", async () => {
     const remote = await agboss(["mcp-cli", "--remote", "https://example.test"]);
     const json = await agboss(["mcp-cli", "--json"]);
 
     expect(remote.code).toBe(2);
-    expect(remote.stderr).toContain("--remote");
+    expect(remote.stderr).toContain("no token");
     expect(JSON.parse(json.stdout)).toMatchObject({
       ok: false,
       error: { code: "mcp-cli.no-stdin" },

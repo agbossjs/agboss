@@ -1,3 +1,4 @@
+import { commandLineOf } from "../cli/command-line.js";
 import type { CommandHandler, CommandOutcome } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 import { argumentsOf, dryRunOf } from "./confirm.js";
@@ -146,7 +147,10 @@ function outcomeOf(dryRun: boolean, newName: string, made: Planned): CommandOutc
         : [`${String(stale.length)} signed approvals name what changed: ${REVIEW}`]),
       ...cassettes.stale.map(
         (file) =>
-          `${file} records ${target.name} in a reply: agboss test --vcr record-stale --vcr-node ${newName}`,
+          `${file} records ${target.name} in a reply: ${commandLineOf("test", [
+            ["vcr", "record-stale"],
+            ["vcr-node", newName],
+          ])}`,
       ),
     ],
     created: changes.created,

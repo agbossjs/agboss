@@ -33,7 +33,7 @@ const pauseIn = (app: TestApp, pauseId: string) =>
   app.resolve(PausedExecutionRepository).findByTenantIdAndPauseId("default", pauseId);
 
 describe.each(STORES)("a pause assigned to Ann on the $store store", ({ application }) => {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   test("Bob cannot name himself and then approve", async ({ app }) => {
     const pauseId = await reviewedBy(app, ["U-ANN"]);

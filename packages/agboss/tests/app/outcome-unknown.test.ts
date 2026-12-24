@@ -170,7 +170,7 @@ describe("#1609: a store call that changed nothing and can be tried again", () =
   });
 });
 
-const two = testWith(StoreBoundApplication, { instances: 2 });
+const two = testWith(StoreBoundApplication, { storage: "listed", instances: 2 });
 const operations: string[] = [];
 let stop: () => void = () => undefined;
 

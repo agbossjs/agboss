@@ -66,6 +66,7 @@ export function sqliteTestStorage(options: SqliteTestStorageOptions = {}): Class
     backend: base.backend,
     describes: base.describes,
     settings: base.settings,
+    inspectSchema: base.inspectSchema,
     providers: [...replaced, ...extra],
     coordinationStores: base.coordinationStores?.map(replacementOf),
     leaseStore: base.leaseStore === undefined ? undefined : replacementOf(base.leaseStore),

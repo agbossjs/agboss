@@ -29,7 +29,7 @@ import {
 } from "./fixtures/fenced-effect.workflow.js";
 import { StoreBoundApplication } from "./fixtures/store-bound.application.js";
 
-const test = testWith(StoreBoundApplication);
+const test = testWith(StoreBoundApplication, { storage: "listed" });
 
 /** The names of the functions on `cls`'s prototype chain, below `Object`. */
 function methodsOf(cls: Class): string[] {

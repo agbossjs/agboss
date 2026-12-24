@@ -19,6 +19,7 @@ export { ProfileError, ProfileErrorReason } from "./config/profile-error.js";
 export { profileProblemsOf, type ProfileProblem } from "./config/check-profiles.js";
 export { configJsonSchemaOf } from "./config/config-json-schema.js";
 export type { AGBossErrorOptions, ErrorDetails, MessageErrorOptions } from "./core/errors.js";
+export { leftByChange } from "./core/made-change.js";
 export { backtraceModeOf } from "./core/diagnostics/backtrace.js";
 export {
   renderDiagnostic,
@@ -184,14 +185,9 @@ export { startInputIssuesOf } from "./flow/runtime/start-input-issues.js";
 // public in `@agboss/core/testing` too (#818); the CLI's `agboss studio` takes it from here
 export { studioOf, studioOfWith, type StudioGraphs, type StudioOptions } from "./studio.js";
 export type { KnowledgeRetrieval, KnowledgeRetrieve, KnowledgeSource } from "./rag/types.js";
-export {
-  cassetteFilesUnder,
-  checkCassettes,
-  type CassetteCheck,
-  type StaleCassette,
-} from "./testing/vcr-check.js";
 export * from "./internal-a2a.js";
 export * from "./internal-run.js";
+export * from "./internal-proofs.js";
 export * from "./internal-routers.js";
 export * from "./internal-surface.js";
 // assembly internals (#834): an app's and a workflow's dependencies, the observers' manager

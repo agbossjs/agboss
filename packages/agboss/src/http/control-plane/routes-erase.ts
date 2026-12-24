@@ -1,6 +1,7 @@
 import type { EraseOptions, EraseReport, EraseSelection } from "../../app/erase-types.js";
 import { ms } from "../../units/index.js";
 import { bodyOf } from "./body.js";
+import { lastLineFactsOf, namedFailure } from "./erase-failure.js";
 import { ControlPlaneRefusal } from "./refusal.js";
 import {
   flagField,
@@ -117,8 +118,12 @@ async function erase(context: RouteContext): Promise<Change> {
   const { app, res, clock } = context;
   let report: EraseReport | undefined;
   const erased = async (more: EraseOptions = {}): Promise<EraseReport> => {
-    report = await app.eraseData(selection, { ...options, ...more });
-    return report;
+    try {
+      report = await app.eraseData(selection, { ...options, ...more });
+      return report;
+    } catch (error) {
+      throw namedFailure(context.principal, selection.tenantId, error);
+    }
   };
   const streamed = (): Promise<undefined> =>
     streamOf(
@@ -129,7 +134,7 @@ async function erase(context: RouteContext): Promise<Change> {
           write({ kind: "provenance", entryKind: kind, tenantId, id });
         await write({ kind: "report", report: await erased({ provenanceManifest }) });
       },
-      options.dryRun === true ? {} : { mayHaveRun: true },
+      (error) => lastLineFactsOf(error, options.dryRun === true),
     );
   const isStreamed = flagField(body, "streamProvenance") === true;
   return {

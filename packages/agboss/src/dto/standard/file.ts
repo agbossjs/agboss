@@ -172,7 +172,9 @@ export interface FileField {
   readonly isOptional: boolean;
 }
 
-const isFileDto = (dto: DtoClass): boolean => dto === FileDto || dto.prototype instanceof FileDto;
+/** Whether `dto` is a file: `FileDto` or a class that extends it. */
+export const isFileDto = (dto: DtoClass): boolean =>
+  dto === FileDto || dto.prototype instanceof FileDto;
 
 /** The DTO class a start takes as its input; `undefined` for a list or a map of fields, which hold no file field of their own. */
 export const inputClassOf = (input: WorkflowStartInput): DtoClass | undefined =>

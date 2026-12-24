@@ -59,7 +59,7 @@ const failureOf = (work: Promise<unknown>): Promise<unknown> =>
 const BAD_ROW = `CREATE TRIGGER bad BEFORE UPDATE OF erased_at ON agboss_tree_fences
   WHEN NEW.root_execution_id = 'b' BEGIN SELECT RAISE(ABORT, 'bad row'); END`;
 
-const sqlite = testWith(SqliteCheckoutApplication);
+const sqlite = testWith(SqliteCheckoutApplication, { storage: "listed" });
 const APPS = [
   ["in memory", testWith(CheckoutApplication)],
   ["on SQLite", sqlite],

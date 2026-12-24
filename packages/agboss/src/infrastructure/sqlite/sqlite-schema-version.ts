@@ -89,7 +89,7 @@ export function minReaderOf(database: DatabaseSync): number {
  * Whether the file needs no stamp: it is this build's version, or a newer one this build reads as it is (its
  * `min_reader_version` at most this build's). A newer one it does not read is refused, with the versions.
  */
-function isCurrent(database: DatabaseSync, applied: number): boolean {
+export function isCurrent(database: DatabaseSync, applied: number): boolean {
   if (applied < SQLITE_SCHEMA_VERSION) return false;
   if (minReaderOf(database) > SQLITE_SCHEMA_VERSION)
     throw schemaTooNew(applied, SQLITE_SCHEMA_VERSION);

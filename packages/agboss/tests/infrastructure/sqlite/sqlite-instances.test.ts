@@ -34,8 +34,8 @@ import {
 import { SqliteRecoveryApplication, sqliteFilePerTest } from "./fixtures/sqlite.workflow.js";
 
 sqliteFilePerTest();
-const test = testWith(SqliteRecoveryApplication, { instances: 2 });
-const single = testWith(SqliteRecoveryApplication);
+const test = testWith(SqliteRecoveryApplication, { storage: "listed", instances: 2 });
+const single = testWith(SqliteRecoveryApplication, { storage: "listed" });
 const approve = { approved: true };
 
 beforeEach(resetRecovery);

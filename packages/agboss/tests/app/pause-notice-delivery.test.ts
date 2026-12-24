@@ -26,7 +26,7 @@ import {
 } from "../channels/fixtures/pauses.workflow.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 
-const retained = testWith(RetainedPausesApplication);
+const retained = testWith(RetainedPausesApplication, { storage: "listed" });
 const ACME = { tenant: { tenantId: "acme" }, threadId: "refund-thread" };
 const REFUND = { text: "refund order 7" };
 

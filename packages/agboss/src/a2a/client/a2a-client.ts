@@ -53,7 +53,7 @@ import type { A2ADownloadOptions, FileDto } from "./a2a-download.js";
  * interface on the client's origins, the skill, the skill's schemas); the message is accepted with
  * `returnImmediately` through `OutboundCalls` inside an execution (an ambiguous send reconciled,
  * never resent blindly to a foreign agent), then the task is waited for by stream or poll, up to
- * the deadline.
+ * the deadline. Refused inside `Idempotency.runOnce` (`IdempotencyError.ExternalCallInTransaction`).
  */
 export class A2AClient<TIn extends object = object, TOut extends object = object> {
   readonly #declared: A2AClientContract | undefined;

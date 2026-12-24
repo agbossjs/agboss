@@ -4,8 +4,9 @@
  * taken or renewed meanwhile refuses it at once. `agboss db migrate` is the same step by hand; `--online-only` refuses it, `--allow-live-leases` goes on.
  * A file of a build that reads what this one stamps is not asked.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtApplicationOf } from "../../../src/application/create-app.js";
 import { StoreError } from "../../../src/core/error-families/store-errors.js";
@@ -201,7 +202,10 @@ describe("the first open of a 0.1.3 file", () => {
 
 describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
   /** The wait on a virtual clock that starts at 0; `isOver` tells whether it ended. */
-  function startOn(path: string, settings: { readonly isTemporary?: boolean } = {}) {
+  function startOn(
+    path: string,
+    settings: { readonly isTemporary?: boolean; readonly isReadOnly?: boolean } = {},
+  ) {
     const clock = new VirtualClock(new Date(0));
     const state = { isOver: false };
     const wait = sqliteLeasesLapsed(
@@ -378,6 +382,33 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
     expect(existsSync(missing)).toBe(false);
   });
 
+  it("a process that only reads takes no write lock on a file with old leases and changes nothing in it (#1849)", async () => {
+    const warned = warnings();
+    const path = fileOf(RELEASED_013, { endsAt: 20_000 });
+    // a write connection would switch the file to a write-ahead log, which needs the lock too
+    changed(path, "PRAGMA journal_mode = DELETE");
+    const before = readFileSync(path);
+    const older = new DatabaseSync(path);
+    // the old process holds the write lock from here to the end
+    older.exec("BEGIN IMMEDIATE");
+
+    const { state, wait } = startOn(path, { isReadOnly: true });
+    await wait;
+
+    expect(state.isOver).toBe(true);
+    expect(() => new SqliteConnection({ kind: "sqlite", path, isReadOnly: true })).toThrow(
+      StoreError.SchemaMissing,
+    );
+    expect(warned).not.toHaveBeenCalled();
+    expect(readFileSync(path)).toEqual(before);
+    expect(readdirSync(dirname(path)).filter((name) => /-(wal|shm|journal)$/u.test(name))).toEqual(
+      [],
+    );
+    older.exec("COMMIT");
+    older.close();
+    expect(readFileSync(path)).toEqual(before);
+  });
+
   it("an application starts so: it waits, then migrates the file", async () => {
     const warned = warnings();
     const path = fileOf(RELEASED_013, { endsAt: 20_000 });
@@ -385,7 +416,12 @@ describe("a start over a 0.1.3 file waits for the old leases to lapse", () => {
     const starting = builtApplicationOf(
       applicationOver(path),
       { handleSignals: false },
-      { clock, storeClock: new StoreClock(StoreTimeSource.Test, clock), quiet: true },
+      {
+        registersBuild: true,
+        clock,
+        storeClock: new StoreClock(StoreTimeSource.Test, clock),
+        quiet: true,
+      },
     );
 
     // the assembly comes before the wait: advance only once the start sleeps

@@ -37,7 +37,7 @@ import {
 } from "./fixtures/missing-input-ask.fixture.js";
 
 const file = sqliteFilePerTest();
-const test = testWith(AskE2eApplication);
+const test = testWith(AskE2eApplication, { storage: "listed" });
 
 beforeEach(resetAsked);
 

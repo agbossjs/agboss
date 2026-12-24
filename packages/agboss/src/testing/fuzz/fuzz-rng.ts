@@ -8,6 +8,9 @@
 /** The name of the variable `agboss test --seed <n>` sets and the fuzzers read (#1623). */
 export const FUZZ_SEED_ENV_VARIABLE = "AGBOSS_FUZZ_SEED";
 
+/** The variable `agboss test --fuzz` sets (#1625): the fuzz suites of a project run when it is `1`. */
+export const FUZZ_ENV_VARIABLE = "AGBOSS_FUZZ";
+
 /** The seed a fuzzer uses when it is given none and the environment has none. */
 export const DEFAULT_FUZZ_SEED = 0xa6b055;
 

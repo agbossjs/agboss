@@ -30,7 +30,7 @@ import {
   resetRemoteRecoverySeen,
 } from "./fixtures/remote-recovery.workflow.js";
 
-const test = testWith(RemoteRecoveryApplication, { instances: 2 });
+const test = testWith(RemoteRecoveryApplication, { storage: "listed", instances: 2 });
 const who = { tenant: { tenantId: "acme", plan: "pro" }, execution: { userId: "u1" } };
 
 const nameIn = (request: ModelRequest): string => {

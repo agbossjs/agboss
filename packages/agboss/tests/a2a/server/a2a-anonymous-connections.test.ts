@@ -18,7 +18,7 @@ import {
 import { OrdersA2AExpose, OrdersApplication } from "../fixtures/task.application.js";
 import { rpcBody, text, userMessage } from "./rpc.js";
 
-const test = testWith(OrdersApplication);
+const test = testWith(OrdersApplication, { storage: "listed" });
 const done = replyWith(ReceiptDto, { text: "Done." });
 
 /** One caller: its own keep-alive agent with one socket, so every call rides the same connection. */

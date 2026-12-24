@@ -13,7 +13,10 @@ import { logged, resetLogged } from "../helpers/log.js";
 import { ClaimRoomItemWorkflowStart, roomLog } from "./fixtures/claim-room.workflow.js";
 import { hung, HungStoreApplication, resetHung } from "./fixtures/hung-store.application.js";
 
-const test = testWith(HungStoreApplication, { concurrency: TestConcurrency.Real });
+const test = testWith(HungStoreApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 
 beforeEach(() => {
   resetHung();

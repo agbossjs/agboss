@@ -98,6 +98,18 @@ describe("#1626 F6: a change whose answer was lost", () => {
     expect(asked).toEqual(["POST /control/v1/threads/t1/cancel"]);
   });
 
+  it("settle-outbound without --yes sends nothing and names where to look the call up", async () => {
+    const { error } = await run([
+      ...["executions", "settle-outbound", "c1", "--outcome", "executed", "--reason", "r"],
+      ...["--tenant", "acme"],
+    ]);
+    expect(error?.code).toBe("usage.confirmation-required");
+    expect(error?.nextCommand).toBe(
+      `agboss executions pending-outbound --tenant acme --remote ${origin} --json`,
+    );
+    expect(asked).toEqual([]);
+  });
+
   it("a timeout is the same, asked once", async () => {
     let times = 0;
     const { exit, error } = await run(CANCEL, () => {

@@ -10,6 +10,8 @@ import {
 } from "@agboss/core";
 import type { ToolCallApprovalDecisionDto } from "@agboss/core/dto";
 import type { ExecutionStreamEvent } from "@agboss/core/internal";
+import { conversationText } from "./conversation-text.js";
+import { printable, revealingJson } from "./printable.js";
 
 /** Asks the human a question; undefined when input ended (Ctrl+D). */
 export type Ask = (question: string) => Promise<string | undefined>;
@@ -70,12 +72,13 @@ async function terminalAnswer(
 ): Promise<TerminalAnswer> {
   if (pause.kind === PauseKind.ExternalTask) {
     const reply = await ask(
-      `${retry}${pause.step} asks ${JSON.stringify(pause.input)} — your answer (${ANSWER_MODES}): `,
+      `${printable(retry)}${pause.step} asks ${conversationText(JSON.stringify(pause.input))} — your answer (${ANSWER_MODES}): `,
     );
     return questionAnswerOf((reply ?? "").trim());
   }
   const reply = await ask(
-    `${pause.step} wants to call ${pause.toolCall.tool} ${JSON.stringify(pause.input)} — approve? [y/N] `,
+    // approved is what the call does with it, so here a character nobody sees is shown too
+    `${pause.step} wants to call ${printable(pause.toolCall.tool)} ${revealingJson(pause.input)} — approve? [y/N] `,
   );
   return { kind: "decision", decision: terminalDecision(/^y(es)?$/i.test((reply ?? "").trim())) };
 }

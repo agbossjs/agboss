@@ -80,7 +80,11 @@ export const THREADS_COMMAND: CommandSpec = {
         EXIT.ok,
         EXIT.usage,
         EXIT.language,
-        conflict("thread.cancel-failed (an undo failed)", "erasure.in-progress"),
+        {
+          code: 4,
+          meaning:
+            "conflict: erasure.in-progress (nothing changed), or thread.cancel-failed (an undo failed: the other undos ran, the execution is not cancelled)",
+        },
         EXIT.outcomeUnknown,
       ],
       seeAlso: ["agboss threads stop", "agboss threads history"],

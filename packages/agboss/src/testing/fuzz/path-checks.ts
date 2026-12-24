@@ -14,7 +14,7 @@ import { defined } from "../defined.js";
  */
 
 /** The kinds of node whose way out the fuzzer decides. */
-const DRIVEN: ReadonlySet<string> = new Set([
+export const DRIVEN: ReadonlySet<string> = new Set([
   ComponentKind.Agent,
   ComponentKind.Action,
   ComponentKind.Router,
@@ -29,26 +29,34 @@ function ranAfter(path: readonly string[], from: string, to: string): boolean {
   return at !== -1 && path.includes(to, at + 1);
 }
 
-/** Whether `edge` of an undriven node (a start, a child workflow) was taken: its target ran after it. */
-function isPassive(graph: RuntimeGraph, edge: FlowEdge, path: readonly string[]): boolean {
+/** The ways out of a node that something failed in: a path is told of one only by who made it fail. */
+const FAILURES: ReadonlySet<EdgeKind> = new Set([EdgeKind.Error, EdgeKind.JoinError]);
+
+/**
+ * Whether `edge` can be read from the path alone: its target ran after it. A launch's always can. Of an undriven node (a
+ * start, a child workflow) its error paths cannot, since the way through may reach the same step later; nor can any way out
+ * of a start whose join was made to fail (`decided`).
+ */
+function isPassive(graph: RuntimeGraph, edge: FlowEdge, decided: ReadonlySet<string>): boolean {
+  if (edge.kind === EdgeKind.Launch) return true;
   // an edge leaves a node of its graph
   const { kind } = defined(graph.nodes.get(edge.from)).declaration;
-  return !DRIVEN.has(kind) && ranAfter(path, edge.from, edge.to);
+  return !DRIVEN.has(kind) && !FAILURES.has(edge.kind) && !decided.has(edge.from);
 }
 
-/** The edges a path took. */
+/** The edges a path took, `chosen` being the ones the director drove (`PathDirector.taken`). */
 export function traversedEdgesOf(
   graph: RuntimeGraph,
   reported: readonly string[],
   chosen: readonly { readonly edge: FlowEdge }[],
 ): readonly string[] {
   const path = reported.map(nodeOf);
-  const taken = new Set<string>();
-  for (const { edge } of chosen) if (ranAfter(path, edge.from, edge.to)) taken.add(edgeKey(edge));
-  for (const edge of graph.analysis.graph.edges) {
-    const isLaunch = edge.kind === EdgeKind.Launch && ranAfter(path, edge.from, edge.to);
-    if (isLaunch || isPassive(graph, edge, path)) taken.add(edgeKey(edge));
-  }
+  const driven = chosen.map(({ edge }) => edge);
+  const decided = new Set(driven.map((edge) => edge.from));
+  const read = graph.analysis.graph.edges.filter((edge) => isPassive(graph, edge, decided));
+  const taken = new Set(
+    [...driven, ...read].filter((edge) => ranAfter(path, edge.from, edge.to)).map(edgeKey),
+  );
   return [...taken].sort();
 }
 

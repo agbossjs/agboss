@@ -76,7 +76,7 @@ function instanceOf(apps: readonly TestApp[], index: number): TestApp {
 }
 
 describe.each(STORES)("an answer refused on the $store store", ({ application }) => {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
 
   test("each reason is told apart, and the pause waits on until the one that fits", async ({
     app,
@@ -183,9 +183,7 @@ async function startedAsNamed(apps: readonly TestApp[]): Promise<void> {
 describe.each(STORES)(
   "one answer, delivered many times, on the $store store",
   ({ store, application }) => {
-    const test = testWith(application, {
-      instances: SPLIT,
-    });
+    const test = testWith(application, { storage: "listed", instances: SPLIT });
 
     test("two fronts get it at once: one records it, two workers continue it once", async ({
       apps,

@@ -15,7 +15,7 @@ import { PanelWorkflowStart } from "../../../../src/panel/workflows/panel/panel.
 
 /** A quorum (#279): two counted scores of three are enough; the arbiters say which count. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const ANNA = { profile: "Anna, backend engineer" };
 const score = (value: number, reason: string) => replyWith(ScoreDto, { score: value, reason });

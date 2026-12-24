@@ -26,23 +26,32 @@ afterAll(() => {
 
 const plain = enqueueApplication();
 describe("#1614 app.enqueue: the built-in in-memory stores", () => {
-  enqueueCases(testWith(plain.Application, { instances: [{ role: ExecutionRole.Api }] }), {
-    Start: plain.Start,
-  });
+  enqueueCases(
+    testWith(plain.Application, { storage: "listed", instances: [{ role: ExecutionRole.Api }] }),
+    {
+      Start: plain.Start,
+    },
+  );
 });
 
 const memory = enqueueApplication(SealedMemoryStorage);
 describe("#1614 app.enqueue: in-memory stores with piiSecret", () => {
-  enqueueCases(testWith(memory.Application, { instances: [{ role: ExecutionRole.Api }] }), {
-    Start: memory.Start,
-    sealKey: SEAL_KEY,
-  });
+  enqueueCases(
+    testWith(memory.Application, { storage: "listed", instances: [{ role: ExecutionRole.Api }] }),
+    {
+      Start: memory.Start,
+      sealKey: SEAL_KEY,
+    },
+  );
 });
 
 const sqlite = enqueueApplication(SealedSqliteStorage);
 describe("#1614 app.enqueue: SQLite stores with piiSecret", () => {
-  enqueueCases(testWith(sqlite.Application, { instances: [{ role: ExecutionRole.Api }] }), {
-    Start: sqlite.Start,
-    sealKey: SEAL_KEY,
-  });
+  enqueueCases(
+    testWith(sqlite.Application, { storage: "listed", instances: [{ role: ExecutionRole.Api }] }),
+    {
+      Start: sqlite.Start,
+      sealKey: SEAL_KEY,
+    },
+  );
 });

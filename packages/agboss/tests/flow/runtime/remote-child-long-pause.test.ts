@@ -63,7 +63,7 @@ describe.each([
 ] as const)(
   "#1689: a remote child's approval answered after the horizon, %s",
   (_name, app, store) => {
-    const test = testWith(app, { instances: 2 });
+    const test = testWith(app, { storage: "listed", instances: 2 });
 
     test("the child is taken again after 40 days and its tree finishes; an ended tree beside it was swept", async ({
       apps,

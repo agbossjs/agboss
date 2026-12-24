@@ -67,7 +67,7 @@ describe("#526 AC8: OutboundCalls on SQLite without SqliteConnection listed", ()
     expect(assembled.providers).not.toContain(SqliteConnection);
   });
 
-  testWith(ConnectionlessOutboundApplication)(
+  testWith(ConnectionlessOutboundApplication, { storage: "listed" })(
     "a charge is recorded on the file and sent once",
     async ({ app }) => {
       await execute(app, ChargeWorkflowStart, { text: "order-7 alice@example.com" });
@@ -80,7 +80,7 @@ describe("#526 AC8: OutboundCalls on SQLite without SqliteConnection listed", ()
     },
   );
 
-  testWith(ConnectionlessOutboundApplication)(
+  testWith(ConnectionlessOutboundApplication, { storage: "listed" })(
     "the instance's stores share one connection, created once and ready",
     async ({ app }) => {
       await expect(app.checkReadiness()).resolves.toMatchObject({ status: "healthy" });
@@ -95,7 +95,7 @@ describe("#526 AC8: a component that injects a store's own class", () => {
     ).resolves.toBeDefined();
   });
 
-  testWith(ConnectionlessEffectApplication)(
+  testWith(ConnectionlessEffectApplication, { storage: "listed" })(
     "its effect runs once, its row on the file",
     async ({ app }) => {
       await execute(app, SqliteChargeWorkflowStart, { text: "order-1" });

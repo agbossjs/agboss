@@ -1,6 +1,7 @@
 /** `agboss steer` (#1529): an operator's directive to a thread's paused or running execution. */
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
+import { REMOTE_OPTIONS } from "./operator-option-specs.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text } from "./options.js";
 
 export const STEER_COMMAND: CommandSpec = {
@@ -16,7 +17,7 @@ export const STEER_COMMAND: CommandSpec = {
     text(
       "actor",
       "<id>",
-      "who steers (required): kept in the status and execution history, never shown to a model",
+      "who steers (required, but with --remote, where it is the token's): kept in the status and execution history, never shown to a model",
     ),
     text("org", "<orgId>", "the actor's organisation"),
     text(
@@ -29,6 +30,7 @@ export const STEER_COMMAND: CommandSpec = {
     flag("unpause", "lift the thread's operator pause once the directive is recorded"),
     APPLICATION,
     ...PROFILE_OPTIONS,
+    ...REMOTE_OPTIONS,
   ],
   examples: [
     {
@@ -53,6 +55,7 @@ export const STEER_COMMAND: CommandSpec = {
       meaning:
         "conflict: the thread takes no directive — it ended, is being cancelled or stopped, is held or erased, an erasure blocks it, or it is another owner's",
     },
+    EXIT.outcomeUnknown,
   ],
   seeAlso: ["agboss holds list", "agboss executions export"],
 };

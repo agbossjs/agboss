@@ -3,6 +3,12 @@
  * a job of another tenant is unknown, and neither the log nor an answer names the actor an erasure forgets.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ErasureAbandonNotKeptError } from "../../../src/app/erase-options.js";
+import {
+  ErasureBlockedByPausesError,
+  ErasureStep,
+  ErasureTreesFailedError,
+} from "../../../src/app/erase-scope.js";
 import { secret } from "../../../src/environments/secret.js";
 import {
   fakeApp,
@@ -27,6 +33,145 @@ afterEach(async () => {
 const only = (method: string) => fake.calls.filter((call) => call.method === method);
 const audits = () => fake.lines.filter((line) => line.code === "control.audit");
 const outcomes = () => audits().filter((line) => line.attributes?.phase === "outcome");
+
+describe("#1626 T4: an erasure that open pauses are in the way of", () => {
+  it.each([
+    ["admin", TOKENS.admin, { pauseIds: ["p-1", "p-2"] }],
+    ["eraser, who may not answer a pause", TOKENS.eraser, {}],
+  ])("names their ids only to who may hold them: %s", async (_who, token, named) => {
+    fake.outcomes.set("eraseData", new ErasureBlockedByPausesError(["p-1", "p-2"]));
+    const answer = await post(served, "/control/v1/erase", token, {
+      selection: { tenantId: "acme", actorId: "u-42" },
+    });
+
+    expect(answer.status).toBe(409);
+    expect(answer.body.error).toEqual({
+      code: "erasure.blocked-by-open-pauses",
+      message: "the application refused the request",
+      ...named,
+    });
+    await vi.waitFor(() => {
+      expect(outcomes()).toHaveLength(1);
+    });
+    expect(JSON.stringify(audits())).not.toContain("p-1");
+  });
+});
+
+describe("#1626: an erasure that stays open", () => {
+  const FAILED = Array.from({ length: 120 }, (_, at) => `run-${String(at)}`);
+  const treesFailed = () =>
+    new ErasureTreesFailedError(
+      new Map(FAILED.map((id) => [id, new Error("owner u-42 in thread th-9: disk full")])),
+      { jobId: "job-1", step: ErasureStep.Mark },
+    );
+  const erase = (token: string, tenantId = "acme") =>
+    post(served, "/control/v1/erase", token, { selection: { tenantId, ownerId: "u-42" } });
+  const TREES = {
+    code: "erasure.trees-failed",
+    message: "the change failed after it was asked: it may have been made, in whole or in part",
+    mayHaveRun: true,
+  };
+
+  it("names its request, the first 100 executions it failed at and their number to who may erase in the tenant, and nothing else of the error", async () => {
+    fake.outcomes.set("eraseData", treesFailed());
+    const answer = await erase(TOKENS.acmeEraser);
+
+    expect(answer.status).toBe(500);
+    expect(answer.body.error).toEqual({
+      ...TREES,
+      jobId: "job-1",
+      executionIds: FAILED.slice(0, 100),
+      total: 120,
+    });
+    await vi.waitFor(() => {
+      expect(outcomes()).toHaveLength(1);
+    });
+    expect(outcomes()[0]?.attributes).toMatchObject({
+      outcome: "failed",
+      errorCode: "erasure.trees-failed",
+      mayHaveRun: true,
+    });
+  });
+
+  const streamedLast = async (error: Error): Promise<unknown> => {
+    Object.assign(fake.app, {
+      eraseData: async (
+        _selection: unknown,
+        options: { provenanceManifest: (entry: object) => unknown },
+      ) => {
+        await options.provenanceManifest({ kind: "execution", tenantId: "acme", id: "e1" });
+        throw error;
+      },
+    });
+    const response = await fetch(`${served.origin}/control/v1/erase`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKENS.acmeEraser}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        selection: { tenantId: "acme", ownerId: "u-42" },
+        streamProvenance: true,
+      }),
+    });
+    const lines = (await response.text()).trimEnd().split("\n");
+    expect([response.status, lines.length]).toEqual([200, 2]);
+    return JSON.parse(lines[1] ?? "");
+  };
+
+  it.each([
+    [
+      "that failed at some executions",
+      treesFailed,
+      {
+        code: "erasure.trees-failed",
+        mayHaveRun: true,
+        jobId: "job-1",
+        executionIds: FAILED.slice(0, 100),
+        total: 120,
+      },
+    ],
+    [
+      "that could not take an abandoned undo, which changed nothing",
+      () => new ErasureAbandonNotKeptError("job-1"),
+      { code: "erasure.abandon-not-kept", jobId: "job-1" },
+    ],
+    [
+      "that failed at something else",
+      () => new Error("owner u-42: disk full"),
+      { code: "control.stream-failed", mayHaveRun: true },
+    ],
+  ])("a stream of its manifest ends with the request %s", async (_what, failure, last) => {
+    expect(await streamedLast(failure())).toEqual({ kind: "error", ...last });
+  });
+
+  it("names the request that could not take an abandoned undo: nothing was changed", async () => {
+    fake.outcomes.set("eraseData", new ErasureAbandonNotKeptError("job-1"));
+    const answer = await erase(TOKENS.acmeEraser);
+
+    expect(answer.status).toBe(409);
+    expect(answer.body.error).toEqual({
+      code: "erasure.abandon-not-kept",
+      message: "the application refused the request",
+      jobId: "job-1",
+    });
+  });
+
+  it.each([
+    ["a caller without the capability", TOKENS.acme, "acme", "control.capability-forbidden"],
+    ["an eraser of another tenant", TOKENS.acmeEraser, "beta", "control.tenant-forbidden"],
+  ])(
+    "%s gets the same refusal as when there is no such request",
+    async (_who, token, tenantId, code) => {
+      const none = await erase(token, tenantId);
+      for (const failure of [treesFailed(), new ErasureAbandonNotKeptError("job-1")]) {
+        fake.outcomes.set("eraseData", failure);
+        const answer = await erase(token, tenantId);
+        expect(answer.status).toBe(403);
+        expect(answer.body).toEqual(none.body);
+        expect(answer.body.error).toMatchObject({ code });
+      }
+      expect(only("eraseData")).toEqual([]);
+    },
+  );
+});
 
 describe("#1626: POST /erase", () => {
   it("erases a selection of the caller's tenant with the options it names", async () => {

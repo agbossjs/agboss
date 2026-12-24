@@ -11,6 +11,7 @@ import {
   type HoldoutBundle,
   type SuiteState,
 } from "@agboss/core/internal";
+import { commandLineOf } from "../cli/command-line.js";
 import {
   flagOption,
   requiredText,
@@ -65,7 +66,11 @@ export async function holdoutRotateCommand(context: CommandContext): Promise<Com
   requireTerminal(
     context,
     COMMAND,
-    `agboss holdout rotate --suite ${suite} --cases ${file} --key ${key}`,
+    commandLineOf("holdout rotate", [
+      ["suite", suite],
+      ["cases", file],
+      ["key", key],
+    ]),
   );
   const access = accessOf(context, context.io.cwd, storeOf(context));
   const signer = custodianOf(context, access, key);

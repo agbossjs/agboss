@@ -1,21 +1,20 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { isRegionName } from "./bedrock-region.js";
 import type { ProviderConnection } from "../handler.js";
-import { AwsCredentialSource, type ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
+import {
+  AwsCredentialSource,
+  type DriverCredentialSourceOptions,
+  type ResolvedAwsAuth,
+} from "../../cloud/aws-credentials.js";
 import type { AwsAuth } from "../../cloud/auth-descriptors.js";
 import type { BedrockProtocol } from "./bedrock-handler.js";
 
 /** The auth a connection was made with, read: its secrets and settings are in the connection. */
-export function resolvedAwsAuthOf(
-  auth: AwsAuth,
-  connection: ProviderConnection,
-  defaulted = false,
-): ResolvedAwsAuth {
+export function resolvedAwsAuthOf(auth: AwsAuth, connection: ProviderConnection): ResolvedAwsAuth {
   const { parameters = {}, secrets = {} } = connection;
   if (auth.kind === "iam")
     return {
       kind: "iam",
-      ...(defaulted ? { defaulted: true } : {}),
       roleArn: parameters.roleArn,
       externalId: parameters.externalId,
       roleSessionName: parameters.roleSessionName,
@@ -45,13 +44,15 @@ export function credentialSourceOf(
   protocol: Pick<BedrockProtocol, "auth" | "authDefaulted">,
   connection: ProviderConnection,
 ): AwsCredentialSource {
-  return new AwsCredentialSource({
-    auth: resolvedAwsAuthOf(protocol.auth, connection, protocol.authDefaulted === true),
+  const options: DriverCredentialSourceOptions = {
+    auth: resolvedAwsAuthOf(protocol.auth, connection),
+    isAuthDefaulted: protocol.authDefaulted,
     log: connection.log,
     region: regionOf(connection),
     environment: connection.environment ?? {},
     // the raw transport: credential requests have their own timeouts, never the model's retries or breaker
     fetch: connection.send,
     clock: connection.clock,
-  });
+  };
+  return new AwsCredentialSource(options);
 }

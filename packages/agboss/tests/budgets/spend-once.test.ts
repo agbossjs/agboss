@@ -30,7 +30,7 @@ import {
 } from "./fixtures/spend-tree.workflow.js";
 
 const seed = seededProperties("spend-once.test.ts");
-const test = testWith(SpendTreeApplication);
+const test = testWith(SpendTreeApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetSpendTree({ cents: 0, local: [], remote: [], afterCents: 0, closeCents: 0 }, 1_000_000);

@@ -548,8 +548,9 @@ and on PostgreSQL in agbossjs/postgres
 
 ## Upgrading across a schema change
 
-An upgrade that changes a store schema (PostgreSQL, MongoDB, SQLite) is **stop → migrate → deploy**
-([ADR-0034](ADR-0034-Schema-upgrades-stop-the-old-version-first)), not a rolling update. A Helm
+Each step of a store's schema is `online-safe` or `stop-required` ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)).
+An upgrade with only `online-safe` steps is a rolling update. One with a `stop-required` step (PostgreSQL, MySQL, MongoDB, SQLite;
+[0.1.3 to 0.1.4](Upgrading-to-0.1.4) is one in every store) is **stop → migrate → deploy**, not a rolling update. A Helm
 `pre-upgrade` hook and an Argo CD `PreSync` Job run the migration while the old Deployment's pods are
 still serving, and the rolling update then runs old and new pods together; an old pod writes in the old
 shape (a pause without its channel, a lease under a renamed column, no notice for a pause it closes, a

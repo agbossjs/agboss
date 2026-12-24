@@ -1,7 +1,6 @@
 import { EraseStatus, type EraseReport } from "@agboss/core";
-import { createAppWith } from "@agboss/core/internal";
 import { ms } from "@agboss/core/units";
-import { loadCliApplication } from "./cli/cli-application.js";
+import { blank, commandLineOf, optionOf, type CommandPart } from "./cli/command-line.js";
 import {
   flagOption,
   textOption,
@@ -12,7 +11,8 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { erasureFailure, manifestOf } from "./erase-edges.js";
 import { handleJob } from "./erase-job.js";
-import { refuseRemote } from "./operator/remote-options.js";
+import { openControlApp, type ControlApp } from "./operator/control-app.js";
+import { placePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss erase tenant | owner | thread | actor` (#1471): the application started as `agboss run` starts it, its
@@ -72,16 +72,22 @@ function assertConfirmed(context: CommandContext, selection: Selection): void {
   throw usageError(
     COMMAND,
     "usage.confirmation-required",
-    `agboss erase ${selection.subcommand} erases data for good: add --dry-run to see what it reaches, or --confirm ${shownSelector(selection)}${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
+    `agboss erase ${selection.subcommand} erases data for good: add --dry-run to see what it reaches, or ${optionOf("confirm", shownSelector(selection))}${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --confirm once the selector is the one meant",
-      nextCommand: `agboss erase ${selection.subcommand} ${selectionFlags(selection)} --dry-run`,
+      nextCommand: commandLineOf(`erase ${selection.subcommand}`, [
+        ...selectionParts(selection),
+        ...placePartsOf(context),
+        ["dry-run", true],
+      ]),
     },
   );
 }
 
-const selectionFlags = (selection: Selection): string =>
-  `--tenant ${selection.tenantId}${selection.key === undefined ? "" : ` --${selection.subcommand} ${selection.subcommand === "actor" ? "<actor-id>" : selection.key}`}`;
+const selectionParts = (selection: Selection): readonly CommandPart[] => [
+  ["tenant", selection.tenantId],
+  [selection.subcommand, selection.subcommand === "actor" ? blank("<actor-id>") : selection.key],
+];
 
 /** `--undo-drain-timeout <seconds>`: a positive whole number. */
 function drainOf(context: CommandContext): number {
@@ -117,7 +123,6 @@ const lines = (context: CommandContext, report: EraseReport): void => {
 };
 
 export const handle: CommandHandler = async (context) => {
-  refuseRemote(context);
   const [subcommand] = context.positionals;
   if (subcommand === "status" || subcommand === "cancel") return handleJob(context, subcommand);
   if (
@@ -133,10 +138,9 @@ export const handle: CommandHandler = async (context) => {
     );
   const selection = selectionOf(context, subcommand);
   assertConfirmed(context, selection);
-  const { application } = await loadCliApplication(context);
-  const app = await createAppWith(application, {
-    profile: textOption(context.values, "profile"),
-    processEnv: context.io.env,
+  const app = await openControlApp(context, {
+    // a dry run only reads: a build would sweep, claim queued executions and resume erasures
+    registersBuild: !flagOption(context.values, "dry-run"),
   });
   try {
     return await run(context, app, selection);
@@ -147,7 +151,7 @@ export const handle: CommandHandler = async (context) => {
 
 async function run(
   context: CommandContext,
-  app: Awaited<ReturnType<typeof createAppWith>>,
+  app: ControlApp,
   selection: Selection,
 ): Promise<CommandOutcome> {
   const { tenantId, key } = selection;
@@ -171,7 +175,7 @@ async function run(
         },
       )
       .catch((error: unknown) => {
-        throw erasureFailure(error, selectionFlags(selection));
+        throw erasureFailure(error, selectionParts(selection), placePartsOf(context));
       });
     return finished(context, report);
   } finally {
@@ -180,9 +184,10 @@ async function run(
 }
 
 function finished(context: CommandContext, report: EraseReport): CommandOutcome {
+  const statusCommand = commandLineOf("erase status", [report.jobId, ...placePartsOf(context)]);
   // another instance runs it: not a success, and nothing is said as done
   if (report.status === EraseStatus.Running)
-    context.say(`running (job ${report.jobId}) — check with agboss erase status ${report.jobId}`);
+    context.say(`running (job ${report.jobId}) — check with ${statusCommand}`);
   else lines(context, report);
   if (report.status === EraseStatus.BlockedByUndo)
     return {
@@ -199,8 +204,8 @@ function finished(context: CommandContext, report: EraseReport): CommandOutcome 
       failure: new CliError(
         "conflict",
         "erase.running",
-        `running (job ${report.jobId}) — another instance runs this request: check with agboss erase status ${report.jobId}`,
-        { nextCommand: `agboss erase status ${report.jobId}` },
+        `running (job ${report.jobId}) — another instance runs this request: check with ${statusCommand}`,
+        { nextCommand: statusCommand },
       ),
     };
   if (report.status === EraseStatus.CompletedWithResidue)
@@ -212,7 +217,7 @@ function finished(context: CommandContext, report: EraseReport): CommandOutcome 
         `completed with residue: the write-ahead log of ${(report.residue ?? []).join(", ")} could not be truncated (another connection holds it)`,
         {
           hint: "close the other connections and run PRAGMA wal_checkpoint(TRUNCATE) on the file",
-          nextCommand: `agboss erase status ${report.jobId}`,
+          nextCommand: statusCommand,
         },
       ),
     };

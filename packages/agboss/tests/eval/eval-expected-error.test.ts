@@ -69,7 +69,7 @@ afterEach(async () => {
 
 describe("#886: expectedError", () => {
   it("passes on the expected code, fails with execution.error-mismatch on anything else", async () => {
-    const env = await TestEnvironment.of(ExpiryApplication);
+    const env = await TestEnvironment.of(ExpiryApplication, { storage: "listed" });
     environment = env;
     const built = await env.newApp();
     expiry.ownerBehavior = () => PauseExpiration.fail();

@@ -37,7 +37,10 @@ interface Report {
 
 /** Two trees on the file, of two owners, each with a key of its tree. */
 async function seeded(): Promise<void> {
-  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+  const app = await createAppWith(SqliteCheckoutApplication, {
+    registersBuild: true,
+    processEnv: ENV,
+  });
   try {
     const leases = app.resolve(ExecutionLeaseRepository);
     const trees = app.resolve(ExecutionTreeRepository);
@@ -55,7 +58,10 @@ async function seeded(): Promise<void> {
 
 /** The tree keys left on the file, by root. */
 async function left(): Promise<readonly string[]> {
-  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+  const app = await createAppWith(SqliteCheckoutApplication, {
+    registersBuild: true,
+    processEnv: ENV,
+  });
   try {
     const trees = app.resolve(ExecutionTreeRepository);
     const found = await Promise.all(
@@ -153,7 +159,10 @@ describe("#1471: agboss erase", () => {
     expect(refused.code).toBe(4);
     expect(envelope(refused)).toMatchObject({ error: { code: "erase.cannot-cancel" } });
 
-    const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+    const app = await createAppWith(SqliteCheckoutApplication, {
+      registersBuild: true,
+      processEnv: ENV,
+    });
     try {
       const leases = app.resolve(ExecutionLeaseRepository);
       await leases.openErasure({
@@ -196,7 +205,10 @@ describe("#1471: agboss erase actor", () => {
 
   /** Pauses of the tenant, each assigned to the given ids. */
   async function pausesAssigned(...assigned: readonly (readonly string[])[]): Promise<void> {
-    const app = await createAppWith(SqliteActorApplication, { processEnv: ACTOR_ENV });
+    const app = await createAppWith(SqliteActorApplication, {
+      registersBuild: true,
+      processEnv: ACTOR_ENV,
+    });
     try {
       const pauses = app.resolve(PausedExecutionRepository);
       for (const [at, assignees] of assigned.entries())
@@ -210,7 +222,10 @@ describe("#1471: agboss erase actor", () => {
   }
 
   async function assigneesOf(pauseId: string): Promise<readonly string[] | undefined> {
-    const app = await createAppWith(SqliteActorApplication, { processEnv: ACTOR_ENV });
+    const app = await createAppWith(SqliteActorApplication, {
+      registersBuild: true,
+      processEnv: ACTOR_ENV,
+    });
     try {
       return (
         await app.resolve(PausedExecutionRepository).findByTenantIdAndPauseId("default", pauseId)
@@ -320,7 +335,10 @@ describe("#1471: agboss erase actor", () => {
 
   it("M5: a request another instance runs is not a success: it says running with its job id and exits 4", async () => {
     const keyring = new ActorKeyring({ key: ACTOR_ENV.AGBOSS_SQLITE_TEST_ANONYMISATION });
-    const app = await createAppWith(SqliteActorApplication, { processEnv: ACTOR_ENV });
+    const app = await createAppWith(SqliteActorApplication, {
+      registersBuild: true,
+      processEnv: ACTOR_ENV,
+    });
     try {
       const leases = app.resolve(ExecutionLeaseRepository);
       const rewrites = keyring.rewritesOf("default", "emp-5", {
@@ -352,7 +370,7 @@ describe("#1471: agboss erase actor", () => {
       ok: false,
       error: {
         code: "erase.running",
-        nextCommand: "agboss erase status held-actor-job",
+        nextCommand: `agboss erase status held-actor-job ${KEYED.join(" ")}`,
       },
     });
     expect((envelope(call) as { error: { message: string } }).error.message).toContain(

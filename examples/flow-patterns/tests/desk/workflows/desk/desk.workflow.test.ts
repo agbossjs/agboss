@@ -15,7 +15,7 @@ import { FlowPatternsApplication } from "../../../../src/flow-patterns.applicati
  * the workflow's custom compaction — scripted, so the transport provider is never called here.
  */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const ask = (question: string) => ({ customerId: "c-1", question });
 

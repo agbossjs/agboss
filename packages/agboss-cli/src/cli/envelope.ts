@@ -1,3 +1,4 @@
+import { jsonText } from "./printable.js";
 import type { CommandOutcome } from "./context.js";
 import { isExplainable } from "./explainable.js";
 import { EXIT_CODES, type CliError } from "./errors.js";
@@ -11,8 +12,24 @@ export interface Envelope {
   readonly created?: readonly string[];
   readonly modified?: readonly string[];
   readonly warnings: readonly string[];
+  /** `true` when a control plane ran the change while its audit entry could not be written (#1626); absent otherwise. */
+  readonly auditDegraded?: true;
   readonly error?: EnvelopeError;
 }
+
+/** What a call met on its way that its envelope says whether it ended well or not. */
+export interface CallNotices {
+  auditDegraded: boolean;
+}
+
+/** What a person and an agent read of a change that ran unaudited. */
+export const AUDIT_DEGRADED =
+  "the control plane ran this change without its audit entry: its log took none (x-agboss-audit-degraded) — see to the instance's Logger, and record who did this and why";
+
+const noticesOf = (notices: CallNotices | undefined, warnings: readonly string[]) =>
+  notices?.auditDegraded === true
+    ? { warnings: [...warnings, AUDIT_DEGRADED], auditDegraded: true as const }
+    : { warnings };
 
 /**
  * The failure of a command as an agent reads it (#1494, `schema` stays 1): the code, the exit code the
@@ -31,7 +48,11 @@ export interface EnvelopeError {
 }
 
 /** The envelope of a command that ran (ok unless it reported a failure itself). */
-export function envelopeOf(command: string, outcome: CommandOutcome): Envelope {
+export function envelopeOf(
+  command: string,
+  outcome: CommandOutcome,
+  notices?: CallNotices,
+): Envelope {
   return {
     schema: 1,
     ok: outcome.failure === undefined,
@@ -39,17 +60,21 @@ export function envelopeOf(command: string, outcome: CommandOutcome): Envelope {
     ...(outcome.result === undefined ? {} : { result: outcome.result }),
     ...(outcome.created === undefined ? {} : { created: outcome.created }),
     ...(outcome.modified === undefined ? {} : { modified: outcome.modified }),
-    warnings: outcome.warnings ?? [],
+    ...noticesOf(notices, outcome.warnings ?? []),
     ...(outcome.failure === undefined ? {} : { error: errorOf(outcome.failure) }),
   };
 }
 
 /** The envelope of a command that failed before or while running. */
-export const failedEnvelope = (command: string, error: CliError): Envelope => ({
+export const failedEnvelope = (
+  command: string,
+  error: CliError,
+  notices?: CallNotices,
+): Envelope => ({
   schema: 1,
   ok: false,
   command,
-  warnings: [],
+  ...noticesOf(notices, []),
   error: errorOf(error),
 });
 
@@ -72,5 +97,4 @@ export const oneLine = (message: string): string =>
     .filter((line) => line !== "")
     .join(" ");
 
-export const envelopeText = (envelope: Envelope): string =>
-  `${JSON.stringify(envelope, null, 2)}\n`;
+export const envelopeText = (envelope: Envelope): string => `${jsonText(envelope, 2)}\n`;

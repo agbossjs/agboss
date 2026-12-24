@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+
+import { FileView, ModelFiles, type ModelFilesOptions } from "../../../src/files/model-files.js";
+import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
+import { fuzzWorkflowPaths } from "../../../src/testing/fuzz/fuzz-workflow-paths.js";
+
+import { defined } from "../../../src/testing/defined.js";
+import { kilobytes } from "../../../src/units/index.js";
+import {
+  optionalFiles,
+  RecordAction,
+  returnedFiles,
+} from "../chaos/fixtures/chaos-files.application.js";
+import { readerApplication } from "../../files/reader.factory.js";
+import {
+  ChainedApplication,
+  CrossedApplication,
+  RoutedApplication,
+  TypeRouter,
+} from "./fixtures/routed-files.application.js";
+
+/** #1625: a generated file is one its agent takes; one it refuses is a case of its own, and the refusal is what it expects. */
+
+const fuzzed = async (options: ModelFilesOptions, seed = 1) => {
+  const { Application } = readerApplication({ files: ModelFiles.of(options) });
+  const report = await fuzzWorkflowPaths(Application, { seed, throwOnViolation: false });
+  return { report, paths: defined(report.workflows[0]).paths };
+};
+
+describe("the files a path is given", () => {
+  it.each([
+    ["a PDF and a CSV as they are", [FileView.Original], ["application/pdf", "text/csv"]],
+    ["an image, its redacted copy", [FileView.Redacted], ["image/png"]],
+    ["an image, transcribed", [FileView.Transcription], ["image/jpeg"]],
+  ])("are of the types the agent takes: %s", async (_, views, allowedMediaTypes) => {
+    for (const seed of [1, 2, 3]) {
+      const { report, paths } = await fuzzed({ views, allowedMediaTypes }, seed);
+
+      expect(report.violations).toEqual([]);
+      expect(paths.filter((path) => path.refusedFile === undefined)).not.toEqual([]);
+      for (const path of paths)
+        expect(path.errorCode).toBe(
+          path.refusedFile === undefined ? undefined : "step.model-file-limit",
+        );
+    }
+  });
+
+  it.each([
+    ...["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain"],
+    ...["application/json", "audio/mpeg", "audio/wav", "audio/ogg", "audio/flac", "audio/aac"],
+    ...["audio/mp4", "video/mp4", "video/quicktime", "video/webm", "video/x-matroska"],
+    "image/x-of-the-project",
+  ])("hold what their type says: %s", async (mediaType) => {
+    const { report } = await fuzzed({
+      views: [FileView.Transcription],
+      allowedMediaTypes: [mediaType],
+    });
+
+    expect(report.violations).toEqual([]);
+  });
+
+  it("are no more than the agent takes at once, though the DTO allows more", async () => {
+    const { report } = await fuzzed({
+      views: [FileView.Original],
+      allowedMediaTypes: ["text/csv"],
+      maxFiles: 1,
+    });
+
+    expect(report.violations).toEqual([]);
+  });
+
+  it("one of a type the agent refuses and one over its size are cases of their own, told as such", async () => {
+    const { paths } = await fuzzed({
+      views: [FileView.Original],
+      allowedMediaTypes: ["text/csv"],
+      maxFileSize: kilobytes(1),
+    });
+
+    expect(paths.map((path) => [path.refusedFile, path.status])).toEqual([
+      [undefined, "finished"],
+      ["media-type", "failed"],
+      ["max-file-size", "failed"],
+    ]);
+    expect(paths.map((path) => path.pathIndex)).toEqual([0, 1, 2]);
+  });
+
+  it("a workflow whose agents take no file has no such case", async () => {
+    const { Application } = readerApplication({});
+    const { workflows } = await fuzzWorkflowPaths(Application, {
+      seed: 1,
+      throwOnViolation: false,
+    });
+
+    expect(defined(workflows[0]).paths.every((path) => path.refusedFile === undefined)).toBe(true);
+  });
+
+  it("the cases of a refusal stay within maxPathsPerWorkflow", async () => {
+    const { Application } = readerApplication({
+      files: ModelFiles.of({ views: [FileView.Original], allowedMediaTypes: ["text/csv"] }),
+    });
+    const run = (maxPathsPerWorkflow: number) =>
+      fuzzWorkflowPaths(Application, { seed: 1, maxPathsPerWorkflow });
+
+    expect((await run(1)).totalPathsRun).toBe(1);
+    expect((await run(2)).totalPathsRun).toBe(2);
+  });
+
+  it("a route takes files of the type its own agent reads, though the DTO is the other route's too", async () => {
+    const { violations, workflows } = await fuzzWorkflowPaths(RoutedApplication, {
+      seed: 1,
+      throwOnViolation: false,
+    });
+    const paths = defined(workflows[0]).paths.filter((path) => path.refusedFile === undefined);
+
+    expect(violations).toEqual([]);
+    expect(paths.map((path) => path.status)).toEqual(["finished", "finished"]);
+    expect(paths.map((path) => path.pathIndex)).toEqual([0, 1]);
+    expect(paths.map((path) => path.visitedNodes[2]).sort()).toEqual([
+      "routed-csv-agent",
+      "routed-pdf-agent",
+    ]);
+  });
+
+  it("an agent of two DTOs gets both of its type, also when each DTO has another reader", async () => {
+    const { violations, workflows } = await fuzzWorkflowPaths(CrossedApplication, {
+      seed: 1,
+      throwOnViolation: false,
+    });
+
+    expect(violations).toEqual([]);
+    expect(defined(workflows[0]).uncoveredEdges).toEqual([]);
+  });
+
+  it.each([
+    ["the file it was shown", returnedFiles],
+    ["that file or none, when it was shown none", optionalFiles],
+  ])("an agent that answers with a file gives %s (#1873)", async (_, { application }) => {
+    for (const seed of [1, 2, 3]) {
+      const report = await fuzzWorkflowPaths(application, {
+        seed,
+        // more paths than the values of the start have, whether or not coverage needs them
+        maxPathsPerWorkflow: 12,
+        realComponents: [RecordAction],
+        throwOnViolation: false,
+      });
+
+      expect(report.violations).toEqual([]);
+      expect(defined(report.workflows[0]).pathsRun).toBe(12);
+    }
+  });
+
+  it("a path through two agents no file suits both of is a violation", async () => {
+    const { violations } = await fuzzWorkflowPaths(ChainedApplication, {
+      seed: 1,
+      maxPathsPerWorkflow: 1,
+      requireFullEdgeCoverage: false,
+      throwOnViolation: false,
+    });
+
+    expect(violations).toMatchObject([{ code: "fuzz.unexpected-runtime-error", pathIndex: 0 }]);
+    expect(violations[0]?.message).toContain("step.model-file-limit");
+  });
+
+  it("with real components the last two paths of the limit are the cases of a refusal", async () => {
+    const run = async (maxPathsPerWorkflow: number) => {
+      const { workflows } = await fuzzWorkflowPaths(RoutedApplication, {
+        seed: 1,
+        maxPathsPerWorkflow,
+        realComponents: [TypeRouter],
+      });
+      return defined(workflows[0]).paths.map((path) => path.refusedFile);
+    };
+
+    expect(await run(5)).toEqual([undefined, undefined, undefined, "media-type", "max-file-size"]);
+    expect(await run(1)).toEqual([undefined]);
+  });
+
+  it("an edge that has to be covered comes before the cases of a refusal", async () => {
+    const { workflows } = await fuzzWorkflowPaths(RoutedApplication, {
+      seed: 1,
+      maxPathsPerWorkflow: 2,
+      realComponents: [InMemoryFileRepository],
+      requireFullEdgeCoverage: true,
+    });
+    const { paths, uncoveredEdges } = defined(workflows[0]);
+
+    expect(uncoveredEdges).toEqual([]);
+    expect(paths.map((path) => path.refusedFile)).toEqual([undefined, undefined]);
+  });
+});

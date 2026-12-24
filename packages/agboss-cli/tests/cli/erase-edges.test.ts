@@ -12,7 +12,10 @@ describe("#1471: the executions an erasure failed at", () => {
         jobId: "job-1",
         step,
       }),
-      "--tenant acme --owner u-1",
+      [
+        ["tenant", "acme"],
+        ["owner", "u-1"],
+      ],
     ) as CliError;
 
   it.each(["cancel", "mark"])(
@@ -50,7 +53,7 @@ describe("#1471: the executions an erasure failed at", () => {
       code: "erasure.abandon-not-kept",
       jobId: "job-1",
     });
-    const failure = erasureFailure(engine, "") as CliError;
+    const failure = erasureFailure(engine, []) as CliError;
     expect(failure).toMatchObject({
       code: "erase.running",
       kind: "conflict",
@@ -59,8 +62,18 @@ describe("#1471: the executions an erasure failed at", () => {
     expect(failure.message).toContain("the option was not kept");
   });
 
+  it("an answer that names no request: none is made up", () => {
+    const engine = Object.assign(new Error("open"), { code: "erasure.abandon-not-kept" });
+    const failure = erasureFailure(engine, []) as CliError;
+    expect(failure).toMatchObject({ code: "erase.running", kind: "conflict" });
+    expect(failure.message).toContain("another instance runs this request, which is open");
+    expect(JSON.stringify([failure.message, failure.advice])).not.toMatch(
+      /undefined|erase status/u,
+    );
+  });
+
   it("any other failure is the engine's own", () => {
     const other = new Error("down");
-    expect(erasureFailure(other, "")).toBe(other);
+    expect(erasureFailure(other, [])).toBe(other);
   });
 });

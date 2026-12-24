@@ -1,0 +1,37 @@
+import type { CommandHandler } from "./context.js";
+import { DAY2_HANDLERS } from "./day2-handlers.js";
+
+/** Commands → their handlers, loaded only when called (help stays fast). */
+export const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
+  chat: async () => (await import("../chat.js")).handle,
+  run: async () => (await import("../cli.js")).handle,
+  describe: async () => (await import("../describe.js")).handle,
+  check: async () => (await import("../check.js")).handle,
+  gate: async () => (await import("../gate.js")).handle,
+  build: async () => (await import("../build.js")).handle,
+  explain: async () => (await import("../explain.js")).handle,
+  skills: async () => (await import("../skills/cli.js")).handle,
+  rag: async () => (await import("../rag-index.js")).handle,
+  executions: async () => (await import("../executions.js")).handle,
+  hub: async () => (await import("../hub/hub-cli.js")).handle,
+  holds: async () => (await import("../holds.js")).handle,
+  pauses: async () => (await import("../pauses.js")).handle,
+  features: async () => (await import("../features.js")).handle,
+  health: async () => (await import("../health.js")).handle,
+  doctor: async () => (await import("../doctor.js")).handle,
+  db: async () => (await import("../db.js")).handle,
+  threads: async () => (await import("../threads.js")).handle,
+  observability: async () => (await import("../observability.js")).handle,
+  steer: async () => (await import("../steer.js")).handle,
+  snapshots: async () => (await import("../snapshots.js")).handle,
+  erase: async () => (await import("../erase.js")).handle,
+  signers: async () => (await import("../eval/signers-handle.js")).handle,
+  holdout: async () => (await import("../eval/holdout-handle.js")).handle,
+  dev: async () => (await import("../dev.js")).handle,
+  studio: async () => (await import("../studio.js")).handle,
+  eval: async () => (await import("../eval/cli.js")).handle,
+  create: async () => (await import("./create.js")).handle,
+  generate: async () => (await import("./generate.js")).handle,
+  migrate: async () => (await import("./migrate.js")).handle,
+  ...DAY2_HANDLERS,
+};

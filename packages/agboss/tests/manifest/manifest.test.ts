@@ -334,7 +334,7 @@ const startedApp = async (directory: string, processEnv: NodeJS.ProcessEnv) =>
     await builtApplicationOf(
       HelpApplication,
       { handleSignals: false, processEnv },
-      { entry: path.join(directory, "dist", "main.js") },
+      { registersBuild: true, entry: path.join(directory, "dist", "main.js") },
     )
   ).app;
 

@@ -1,3 +1,4 @@
+import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { liveSeam } from "../app/dry-run-registry.js";
 import type { ExecutionContext } from "../flow/context/execution-context.js";
@@ -120,8 +121,11 @@ export abstract class RagSource<TFilter = never> {
    * Searches this knowledge base through the framework's pipeline: inside a tool call or a step.
    * `options.topK` is this call's count (default `@Rag({ topK })`), `options.filter` goes to
    * `retrieve` as it is. The spend and tokens of the retrieval (and the reranker's) join the call's.
+   * Refused inside `Idempotency.runOnce` (`IdempotencyError.ExternalCallInTransaction`), whatever the
+   * source, a local index too: search before it.
    */
   async search(query: string, options?: RagSearchOptions<TFilter>): Promise<RagSearchResultsDto> {
+    assertOutsideRunOnce(`${this.constructor.name}.search`);
     const runtime = runtimes.get(this);
     if (runtime === undefined)
       throw new ConfigError.Component({

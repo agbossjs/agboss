@@ -79,7 +79,7 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       text(
         "auth",
         "<kind>",
-        "openapi: how the client authenticates: auto (from the document, the default), none, bearer, basic, api-key, oauth2-client-credentials or oidc-port",
+        "openapi: how the client authenticates: auto (from the document, the default), none, bearer, basic, api-key, oauth2-client-credentials, oidc-port or aws-sigv4 (AWS Signature Version 4, signed with @agboss/core/cloud)",
         {
           choices: [
             "auto",
@@ -89,6 +89,7 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
             "api-key",
             "oauth2-client-credentials",
             "oidc-port",
+            "aws-sigv4",
           ],
         },
       ),

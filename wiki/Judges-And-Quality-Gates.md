@@ -18,15 +18,15 @@ A judge that injects neither is decided by code alone
 A judge sees the agent's answer **as its DTO** (#262 S115). `output` declares what it judges, in
 every shape an agent's `output` has:
 
-| `output`         | The agent it judges                    | `input.output` is                                               | `input.variant` is                    |
-| ---------------- | -------------------------------------- | --------------------------------------------------------------- | ------------------------------------- |
-| `JobReportDto`   | `output: JobReportDto`                 | the validated `JobReportDto`                                    | `JobReportDto`                        |
-| `oneOf(A, B)`    | `output: oneOf(A, B)` (or `A`, or `B`) | the variant's value, `A` or `B`                                 | `A` or `B` — the class it answered as |
-| `listOf(JobDto)` | `output: listOf(JobDto)`               | the items, `readonly JobDto[]`                                  | `JobDto`                              |
-| `listOf(A, B)`   | `output: listOf(A, B)`                 | the items, `readonly (A \| B)[]`, each an instance of its class | — (tell items apart by `instanceof`)  |
-| `PlainTextDto`   | a text agent (no `output`)             | `{ text }` — its reply                                          | `PlainTextDto`                        |
+| `output`         | The agent it judges                    | `input.output` is                                               |
+| ---------------- | -------------------------------------- | --------------------------------------------------------------- |
+| `JobReportDto`   | `output: JobReportDto`                 | the validated `JobReportDto`                                    |
+| `oneOf(A, B)`    | `output: oneOf(A, B)` (or `A`, or `B`) | an instance of `A` or of `B`, the class it answered as          |
+| `listOf(JobDto)` | `output: listOf(JobDto)`               | the items, `readonly JobDto[]`                                  |
+| `listOf(A, B)`   | `output: listOf(A, B)`                 | the items, `readonly (A \| B)[]`, each an instance of its class |
+| `PlainTextDto`   | a text agent (no `output`)             | `{ text }` — its reply                                          |
 
-`judge(input)` gets what it judges as data (`JudgeInput<Self>`: `variant`, `output`, `task` — the
+`judge(input)` gets what it judges as data (`JudgeInput<Self>`: `output`, `task` — the
 agent's input message, `attempt` — retries so far) and nothing else (#280: no `JudgeContext`); each judge
 gets its own copy of the answer, so none changes what the step gives. Its model comes through the
 constructor — `deps: [JudgeChatModel]` (`invoke`) or `deps: [JudgeDecisionModel]` (`decide`), each call going to the model of the judge whose `judge()` runs
@@ -76,7 +76,7 @@ export class CorrectnessJudge implements JudgeHandler<PlainTextDto> {
 
 On a **decision model** the judge asks typed questions instead — `judgeModel.decide({ state, questions })`
 with `Decision.boolean` (yes/no → P(yes)), `Decision.choice` (an option, probabilities, confidence) and
-`Decision.score` (levels, lowest first → the level's index); the answers are typed by the questions:
+`Decision.score` (levels, lowest first → `level`, the level's index, and `score`, the provider's fractional level); the answers are typed by the questions:
 
 ```ts file=judges/grounded.judge.ts
 import { Decision, Judge, JudgeDecisionModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
@@ -247,15 +247,13 @@ export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
 }
 ```
 
-### The variant of a `oneOf` output
+### Which class a `oneOf` output is
 
-`input.variant` is the class the answer validated as (#262 S125): the class of the answer tool the
-agent used — never guessed from the answer's shape, never compared by name. For a
-`oneOf(OfferDto, RefusalDto)` judge `JudgeInput<OfferDto | RefusalDto>` is a discriminated union —
-`{ variant: typeof OfferDto; output: OfferDto; … } | { variant: typeof RefusalDto; output: RefusalDto; … }` —
-and `input.output instanceof OfferDto` narrows `output` to `OfferDto` (the other branch to `RefusalDto`).
-`input.variant === OfferDto` is true at run time too, but TypeScript narrows an object only on a
-literal discriminant, never on a class, so `instanceof` is the way to narrow:
+`input.output` is an instance of the class the answer validated as: the class of the answer tool the
+agent used — never guessed from the answer's shape, never compared by name. So `instanceof` tells the
+classes of a `oneOf(OfferDto, RefusalDto)` judge apart and narrows `output` to `OfferDto` (the other
+branch to `RefusalDto`). The input has no second field that names the class (`variant` left it in 0.1.4,
+#1290):
 
 <!-- snippet-context
 import { Integer, Text } from "@agboss/core/dto";
@@ -284,7 +282,7 @@ export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
           : JudgeVerdict.failed("an offer pays something"),
       );
     }
-    // input.variant is RefusalDto, input.output a RefusalDto
+    // input.output is a RefusalDto
     return Promise.resolve(
       input.output.why.trim() === ""
         ? JudgeVerdict.failed("a refusal says why")
@@ -294,10 +292,8 @@ export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
 }
 ```
 
-A judge of one class has `variant` as that class (a subclass the agent answered with, when its
-`output` extends the judge's `output`), a text judge `PlainTextDto`, a `listOf(XDto)` judge the
-list's one class. A `listOf(A, B)` judge has no `variant` of its own: its `output` is
-`readonly (A | B)[]` — each item an instance of the class it validated as — narrowed by `item instanceof A`:
+A judge of one class reads an instance of that class (of a subclass, when the agent's `output` extends
+the judge's `output`). A `listOf(A, B)` judge's `output` is `readonly (A | B)[]` — each item an instance of the class it validated as — narrowed by `item instanceof A`:
 
 <!-- snippet-context
 import { Integer, Text } from "@agboss/core/dto";
@@ -338,7 +334,7 @@ export class DecisionsJudge implements JudgeHandler<Decisions> {
 }
 ```
 
-A list agent's judge declares the list and gets its items (`variant` is `JobDto`):
+A list agent's judge declares the list and gets its items, each a `JobDto`:
 
 ```ts
 import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
@@ -411,7 +407,7 @@ export class LookedUpJudge implements JudgeHandler<PlainTextDto> {
 }
 ```
 
-`testUnit(LookedUpJudge)({ variant: PlainTextDto, output, task, attempt })` runs it with no calls
+`testUnit(LookedUpJudge)({ output, task, attempt })` runs it with no calls
 (`toolCalls` defaults to `[]`); pass `toolCalls: [record]` to judge a trajectory. Each verdict is in
 the agent step's `result.record.steps[i].judgeVerdicts` (`judge`, `attempt`, `passed`, `reason?`,
 `metrics?`).
@@ -562,6 +558,5 @@ masked.
 In tests, script a chat judge like an agent — `mockModel(CorrectnessJudge).thenReturn(replyWith("PASS"))`
 — and a decision judge with its answers by question id:
 `mockModel(GroundedJudge).thenReturn(decideWith({ grounded: 0.9, quality: 2 }))`. On its own,
-`testUnit(AnswerGroundedJudge, …)({ variant: JobReportDto, output, task, attempt })` takes `output` as
-a plain object of the judge's DTO, typed by the judge — a `variant` with another class's value
-(`{ variant: OfferDto, output: { why } }`) does not compile ([Testing](Testing#unit-runners--one-component-on-its-own)).
+`testUnit(AnswerGroundedJudge, …)({ output, task, attempt })` takes `output` as
+a plain object of the judge's DTO, typed by the judge — another shape does not compile ([Testing](Testing#unit-runners--one-component-on-its-own)).

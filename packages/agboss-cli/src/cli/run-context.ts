@@ -1,4 +1,5 @@
 import { AGBossError, keyTextRuleOf, type PauseActor, type TenantValues } from "@agboss/core";
+import { leftByChange } from "@agboss/core/internal";
 import { textOption, type CommandContext } from "./context.js";
 import { CliError, usageError } from "./errors.js";
 
@@ -195,7 +196,8 @@ const RUN_REFUSALS: ReadonlyMap<unknown, RunRefusal> = new Map<unknown, RunRefus
 
 /** Maps caller-level runtime refusals of `app.execute` / `app.resume` to deterministic CLI codes. */
 export function mapRunError(error: unknown, isPauseResume: boolean): unknown {
-  if (!(error instanceof AGBossError)) return error;
+  // a step that a recorded answer woke threw it: it refuses no answer
+  if (!(error instanceof AGBossError) || leftByChange(error)) return error;
   const code: unknown = Reflect.get(error.constructor, "code");
   const refusal = RUN_REFUSALS.get(code);
   return refusal === undefined ? error : refusal(error.message, isPauseResume);

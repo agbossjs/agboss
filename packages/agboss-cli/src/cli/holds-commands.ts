@@ -2,7 +2,7 @@
 import type { CommandSpec, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { HoldReason } from "@agboss/core";
-import { ACTOR, ORG } from "./operator-options.js";
+import { ACTOR, ORG, REMOTE_OPTIONS } from "./operator-options.js";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
 
 /** Every hold reason, from the enum: a new reason is a choice here without a list to edit. */
@@ -36,6 +36,7 @@ const CHANGE: readonly OptionSpec[] = [
   ORG,
   APPLICATION,
   ...PROFILE_OPTIONS,
+  ...REMOTE_OPTIONS,
 ];
 
 /** What a bulk change ends with: a change that failed on some executions leaves their holds standing. */
@@ -46,6 +47,7 @@ const CHANGE_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
     meaning: "usage, or a change with neither --dry-run nor --yes (usage.confirmation-required)",
   },
   { code: 4, meaning: "conflict: some executions could not be changed, their holds stand" },
+  EXIT.outcomeUnknown,
 ];
 
 export const HOLDS_COMMAND: CommandSpec = {
@@ -70,6 +72,7 @@ export const HOLDS_COMMAND: CommandSpec = {
         text("cursor", "<c>", "where to continue: the next cursor of the page before"),
         APPLICATION,
         ...PROFILE_OPTIONS,
+        ...REMOTE_OPTIONS,
       ],
       description:
         "Lists the held executions of the tenant (or of every tenant) a page at a time, newest first, grouped by reason and the build that held them: per group the count, the age of the oldest, what to do about that reason and the command to run; then each execution: id, thread, reason, the build that held it, when, and whether a lift began. With --json the result carries items, groups (reason, heldByBuildId, count, oldestHeldAt, oldestAgeMs, recommendedAction, recommendedCommand), truncated and nextCursor; pass nextCursor back as --cursor.",

@@ -11,6 +11,8 @@ export const TOKEN = "test-token";
 
 /** The credential headers the client sends for `auth`, as a test expects them (lower-case names). */
 export function authHeaders(auth: readonly AuthModel[]): [string, string][] {
+  // a signed call's `authorization` is the signature: another scheme's would be overwritten by it
+  const signed = auth.some((a) => a.kind === "sigv4");
   const pairs = auth.flatMap((a): [string, string][] => {
     if (a.kind === "bearer") return [["authorization", `Bearer ${SECRET}`]];
     if (a.kind === "oauth2" || a.kind === "oidc") return [["authorization", `Bearer ${TOKEN}`]];
@@ -18,6 +20,7 @@ export function authHeaders(auth: readonly AuthModel[]): [string, string][] {
       return [["authorization", `Basic ${Buffer.from(SECRET).toString("base64")}`]];
     return a.kind === "header" ? [[(a.parameter ?? "").toLowerCase(), SECRET]] : [];
   });
+  if (signed) return [...new Map(pairs.filter(([name]) => name !== "authorization")).entries()];
   // two schemes that write the same header: the client's last one wins, and an object literal says each key once
   return [...new Map(pairs).entries()];
 }
@@ -27,3 +30,13 @@ export const usedBy = (op: OperationModel, auth: readonly AuthModel[]): readonly
   op.security === undefined
     ? auth
     : auth.filter((one) => op.security?.includes(one.scheme) === true);
+
+/** The expectation of a SigV4-signed call: the date, and an `authorization` whose scope names the key id, the region and the service. */
+export const signatureExpectations = (auth: readonly AuthModel[]): string[] =>
+  auth.flatMap((a) =>
+    a.aws === undefined
+      ? []
+      : [
+          `/^AWS4-HMAC-SHA256 Credential=${SECRET}\\/\\d{8}\\/${a.aws.regionDefault}\\/execute-api\\/aws4_request, SignedHeaders=[a-z0-9;-]+, Signature=[0-9a-f]{64}$/u`,
+        ],
+  );

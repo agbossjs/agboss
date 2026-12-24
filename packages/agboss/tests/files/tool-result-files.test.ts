@@ -27,7 +27,7 @@ describe("a tool result's files are refused before they are read", () => {
     files: ModelFiles.of({ sources: SOURCES, maxFiles: 1 }),
     providers: [CountingFileRepository],
   });
-  testWith(counted.Application)(
+  testWith(counted.Application, { storage: "listed" })(
     "over maxFiles, a stored file of a tool result is never read",
     async ({ app, mockModel }) => {
       CountingFileRepository.reads = 0;
@@ -51,7 +51,7 @@ describe("a tool result's files are refused before they are read", () => {
 
 describe("a tool result's files obey the visit's limits before any read", () => {
   const limited = readerApplication({ files: ModelFiles.of({ sources: SOURCES, maxFiles: 1 }) });
-  testWith(limited.Application)(
+  testWith(limited.Application, { storage: "listed" })(
     "a second file from a tool over maxFiles is refused before it is read; no second model call",
     async ({ app, mockModel }) => {
       FETCHABLE.set("one", inline(PDF_BYTES, "application/pdf", "one.pdf"));
@@ -70,7 +70,7 @@ describe("a tool result's files obey the visit's limits before any read", () => 
 
 describe("a tool result's files in the stored call and the trace", () => {
   const reader = readerApplication({ files: ModelFiles.of({ sources: SOURCES }) });
-  testWith(reader.Application)(
+  testWith(reader.Application, { storage: "listed" })(
     "the call stores digests, not bytes; the model receives the file",
     async ({ app, mockModel }) => {
       const bytes = Buffer.from("%PDF-1.4 SECRET-TOOL-BYTES");

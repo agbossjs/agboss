@@ -108,7 +108,7 @@ describe.each([
   ["on any instance", SideBySideFarApplication],
   ["in their parent's process", SideBySideNearApplication],
 ])("#333: two answers at the same moment on two instances, the children %s", (_, application) => {
-  const test = testWith(application, { instances: 2 });
+  const test = testWith(application, { storage: "listed", instances: 2 });
 
   for (const round of ROUNDS) {
     test(`of a child that waits twice and a question beside it, round ${String(round)}`, async ({

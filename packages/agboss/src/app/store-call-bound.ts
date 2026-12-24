@@ -1,5 +1,6 @@
 import { LIFECYCLE_HOOKS } from "../components/container/lifecycle-hooks.js";
 import type { Class } from "../components/injection.js";
+import { STORE_CONTRACTS } from "../infrastructure/contracts.js";
 import { isStoreWithoutVerdict } from "../infrastructure/store-call-timeout.js";
 import {
   errorOf,
@@ -10,6 +11,7 @@ import {
   type StoreCallParts,
 } from "./store-call-outcome.js";
 import { limitOf, StoreCallKind } from "./store-call-kind.js";
+import { outsideComponent } from "./component-scope.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 
 export type { StoreCallCounter, StoreCallGuard, StoreCallParts } from "./store-call-outcome.js";
@@ -39,6 +41,54 @@ const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
   typeof value === "object" &&
   value !== null &&
   typeof Reflect.get(value, Symbol.asyncIterator) === "function";
+
+/** `source` with each of its steps outside the component that reads it: a store may write on any of them. */
+const eachOutside = (source: AsyncIterable<unknown>): AsyncIterable<unknown> => ({
+  [Symbol.asyncIterator]: () => {
+    const iterator = outsideComponent(() => source[Symbol.asyncIterator]());
+    const close = iterator.return?.bind(iterator);
+    return {
+      next: () => outsideComponent(() => iterator.next()),
+      ...(close === undefined ? {} : { return: () => outsideComponent(() => close()) }),
+    };
+  },
+});
+
+/** Whether a call on a store of `contract` is the framework's work; a file transcriber or redactor is the project's code. */
+const isFrameworkWork = (contract: Class): boolean => STORE_CONTRACTS.includes(contract);
+
+/**
+ * A store's work for a component is the framework's: the component's rule does not judge it (#1759, ADR-0041). It leaves
+ * the rule here, at the store's handle, whoever calls: a model call of a judge as `Idempotency` of an action.
+ */
+function calledOutside(call: () => unknown): unknown {
+  const result = outsideComponent(call);
+  return isAsyncIterable(result) ? eachOutside(result) : result;
+}
+
+const outsides = new WeakMap<object, object>();
+
+/**
+ * `store`, an instance of a class of `contract`, with its calls outside the component and without bounds: what a unit
+ * runner hands out, whose clock does not move by itself. A method stays the store's own to a test that spies on it.
+ */
+export function storeOutsideComponent<T extends object>(contract: Class, store: T): T {
+  if (!isFrameworkWork(contract)) return store;
+  const known = outsides.get(store);
+  if (known !== undefined) return known as T;
+  const proxy = new Proxy(store, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      if (typeof value !== "function" || property === "constructor") return value;
+      return new Proxy(value, {
+        apply: (method, _self, args: unknown[]) =>
+          calledOutside((): unknown => Reflect.apply(method, target, args)),
+      });
+    },
+  });
+  outsides.set(store, proxy);
+  return proxy;
+}
 
 /** `pending` raced against the call's bound and, for a leased call, against its lease's loss. */
 function bounded<T>(parts: StoreCallParts, facts: CallFacts, pending: PromiseLike<T>): Promise<T> {
@@ -171,6 +221,7 @@ export function boundedStoreOf<T extends object>(
   parts: StoreCallParts,
 ): T {
   if (targets.has(store)) return store;
+  const isOutside = isFrameworkWork(contract);
   const proxy = new Proxy(store, {
     get(production, property) {
       // a dry run (#1620, ADR-0046) of this very application is answered by its own overlay of the store
@@ -191,7 +242,8 @@ export function boundedStoreOf<T extends object>(
         const call = (): unknown => Reflect.apply(value, target, args);
         // inside the bound: a call that is given up on is still looked after when it lands (#1689)
         const guarded = target === production ? parts.guardOf?.(contract, property) : undefined;
-        return boundedCall(parts, facts, () => guarded?.(target, args, call) ?? call());
+        const whole = (): unknown => guarded?.(target, args, call) ?? call();
+        return boundedCall(parts, facts, () => (isOutside ? calledOutside(whole) : whole()));
       };
     },
   });

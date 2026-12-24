@@ -30,7 +30,7 @@ import {
   seen,
 } from "./fixtures/pauses.workflow.js";
 
-const test = testWith(PausesApplication);
+const test = testWith(PausesApplication, { storage: "listed" });
 
 beforeEach(resetPauses);
 
@@ -61,6 +61,7 @@ describe("#267 AC11: AutoApproveChannel decides at once", () => {
 });
 
 const slack = testWith(SlackRefundsApplication, {
+  storage: "listed",
   services: [AutoApproveChannel.for(RefundDeskToolApproval)],
 });
 

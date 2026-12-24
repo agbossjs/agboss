@@ -19,7 +19,7 @@ import { FlowPatternsApplication } from "../../../../src/flow-patterns.applicati
  * side path finishes; both booked — the finish commits them, nothing is undone.
  */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const REQUEST = { destination: "Lisbon", nights: 3 };
 

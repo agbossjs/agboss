@@ -33,7 +33,7 @@ import { PostgresDriver } from "@agboss/postgres";
 // storages/desk.database-storage.ts — one storage component; the driver creates every store below
 @DatabaseStorage({
   name: "desk-database-storage",
-  driver: PostgresDriver({ url: secret("DATABASE_URL") }),
+  driver: PostgresDriver({ url: secret("POSTGRES_URL") }),
   auditLogTtl: hours(24 * 30),
   ledgerEntriesTtl: hours(24 * 30),
   piiSecret: secret("PII_PSEUDONYM_KEY"),
@@ -66,7 +66,7 @@ recovered on any pod), `PostgresPausedExecutionRepository` (a pause answered on 
 of them in `providers` beside `storage` is `[storage.providers-conflict]`.
 
 - **The settings.** The connection's settings — the URL, the pool size, the schema setup — are the
-  options of the driver (`PostgresDriver({ url: secret("DATABASE_URL"), … })`), references read from the
+  options of the driver (`PostgresDriver({ url: secret("POSTGRES_URL"), … })`), references read from the
   process when the application starts, so a missing variable fails the start naming it
   (`[environment.missing-variable]`, `config.environment`); a value of the wrong kind (a plain string
   for the URL, a pool size of 0) fails the start with `PostgresSettingsError`, naming the option,
@@ -112,11 +112,11 @@ The schema is versioned SQL files shipped in the package (`migrations/NNNN_<name
 LangGraph's checkpoint tables (`PostgresSaver.setup()`), never created implicitly:
 
 - **A command**, after the old version is stopped and before the new one starts — a Kubernetes Job
-  or a pipeline step. **An upgrade that changes the schema is stop → migrate → deploy**, never a
-  rolling one ([ADR-0034](ADR-0034-Schema-upgrades-stop-the-old-version-first)): scale the old
+  or a pipeline step. **An upgrade with a `stop-required` step is stop → migrate → deploy**, never a
+  rolling one ([ADR-0044](ADR-0044-Expand-contract-online-store-migrations)): scale the old
   Deployment to zero, run the Job, deploy the new version. A Helm `pre-upgrade` hook or an Argo CD
-  `PreSync` Job runs while the old pods still serve, so it fits only an upgrade that changes no schema
-  (`migrate` prints `nothing to apply`); see [Deploying on Kubernetes](Deploying-on-Kubernetes#upgrading-across-a-schema-change).
+  `PreSync` Job runs while the old pods still serve, so it fits only an upgrade whose steps are all
+  `online-safe` (`agboss db check --online-only` exits 0); see [Deploying on Kubernetes](Deploying-on-Kubernetes#upgrading-across-a-schema-change).
   An old pod that is still running after the migration writes in the old shape (a pause without its
   channel, no notice, a lease under a renamed column), and an idle one holds no lease, so no check can
   see it: stopping it is yours. When migrations are pending and an execution lease is live, `migrate`
@@ -124,7 +124,7 @@ LangGraph's checkpoint tables (`PostgresSaver.setup()`), never created implicitl
   five holder ids); `--allow-live-leases` (in code `allowLiveLeases: true`) migrates anyway.
 
   ```sh
-  npx agboss-postgres migrate --url "$DATABASE_URL"   # or DATABASE_URL alone
+  npx agboss-postgres migrate   # the database: POSTGRES_URL; --url overrides it, but shows the password in the process list
   ```
 
   **From the application** (#1624): `agboss db status` reads the schema without changing it (the version applied and
@@ -409,7 +409,7 @@ import { days } from "@agboss/core/units";
 import { PostgresDriver } from "@agboss/postgres";
 
 @DatabaseStorage({
-  driver: PostgresDriver({ url: secret("DATABASE_URL") }),
+  driver: PostgresDriver({ url: secret("POSTGRES_URL") }),
   auditLogTtl: days(30),
   ledgerEntriesTtl: days(1),
   piiSecret: secret("PII_PSEUDONYM_KEY"),

@@ -9,6 +9,7 @@ import {
   type TriageResult,
   type TriageSorted,
 } from "@agboss/core/internal";
+import { blank, commandLineOf } from "../cli/command-line.js";
 import { usageError } from "../cli/errors.js";
 import { decisionsOf, type ClusterDecision } from "./triage-answers.js";
 import { candidatesOf, draftOf, itemOf, type ExistingIntent } from "./triage-drafts.js";
@@ -49,13 +50,19 @@ export interface TriageApplied {
 
 const sortedIds = (ids: readonly string[]): string[] => [...ids].sort();
 
+const YOUR_KEY = ["key", blank("<your key>")] as const;
+
 /** The commands that sign what the answers drafted, for a person: the intent change first, then the cases under it. */
 function commandsOf(drafts: readonly TriageIntentDraft[]): readonly string[] {
   return drafts
     .filter((one) => one.written)
     .flatMap((one) => [
-      `agboss eval approve --key <your key> --item ${one.itemId}`,
-      `agboss eval approve --key <your key> --item ${one.caseIds.join(",")} --intent ${one.workflow}/${one.id}`,
+      commandLineOf("eval approve", [YOUR_KEY, ["item", one.itemId]]),
+      commandLineOf("eval approve", [
+        YOUR_KEY,
+        ["item", one.caseIds.join(",")],
+        ["intent", `${one.workflow}/${one.id}`],
+      ]),
     ]);
 }
 

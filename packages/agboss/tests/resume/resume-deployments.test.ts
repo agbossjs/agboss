@@ -42,6 +42,7 @@ async function deploy(options: OfferOptions = {}) {
     offer.app,
     { processEnv: {}, gateway: createScriptedGateway(book) },
     {
+      registersBuild: true,
       database,
       quiet: true,
       instanceId: `pod-${String(pods)}`,

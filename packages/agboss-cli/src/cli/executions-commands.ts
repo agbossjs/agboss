@@ -1,8 +1,8 @@
 /** `agboss executions list | get | audit | outbound | pending-outbound | settle-outbound | feedback | export | stats` (#1624): the kept executions, one command of subcommands. */
 import { ExecutionHistoryStatus } from "@agboss/core";
 import type { CommandSpec, LeafCommandSpec } from "./command-spec.js";
-import { flag, text } from "./options.js";
-import { ALL_TENANTS, OPERATOR_BASE, OPERATOR_REMOTE, TENANT } from "./operator-options.js";
+import { APPLICATION, flag, PROFILE, text } from "./options.js";
+import { ALL_TENANTS, OPERATOR_REMOTE, REMOTE_OPTIONS, TENANT } from "./operator-options.js";
 import { EXECUTIONS_WRITE_COMMANDS, READ_EXITS } from "./executions-write-commands.js";
 
 const STATUSES: readonly string[] = Object.values(ExecutionHistoryStatus);
@@ -83,7 +83,9 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
         "agboss executions get <executionId> [--output <file>] [--tenant <id>] [--profile <list>] [--application <path>]",
       positionals: "<executionId>",
       options: [
-        text("output", "<file>", "write the record here (JSON) and print only { output, bytes }"),
+        text("output", "<file>", "write the record here (JSON) and print only { output, bytes }", {
+          writes: true,
+        }),
         TENANT,
         ...OPERATOR_REMOTE,
       ],
@@ -133,7 +135,9 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
           "yield the events after this sequence (default 0: the whole buffer)",
         ),
         flag("no-follow", "print what is buffered and return, without waiting for the end"),
-        ...OPERATOR_BASE,
+        APPLICATION,
+        PROFILE,
+        ...REMOTE_OPTIONS,
       ],
       description:
         "Tails the stream of one execution (#1613) from the application's execution stream store — running, paused or ended, on whatever instance runs it. Text mode shows the timeline and the streamed text (a retraction is marked; terminal controls a model or a tool said are shown escaped, never written); under --json one event per line (NDJSON) and the command's envelope as the last line. Ends when the execution ends, or after the buffered events with --no-follow. It needs an application that records its streams (@Application({ retention: { executionStream } })): execution.unknown-execution and execution.erased are its refusals.",

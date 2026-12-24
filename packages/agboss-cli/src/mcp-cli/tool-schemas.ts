@@ -1,6 +1,8 @@
 import type { CommandSpec, LeafCommandSpec } from "../cli/command-spec.js";
 import type { OptionSpec } from "../cli/options.js";
 import { REMOTE_OPTIONS } from "../cli/operator-option-specs.js";
+import { isStrings, optionProblem, positionalsProblem } from "./argument-values.js";
+import { isPaid, refusedOptionsOf } from "./refused-options.js";
 
 /**
  * The MCP tools of `agboss mcp-cli`, synthesized from `COMMANDS` (#1625): one tool per leaf command or subcommand,
@@ -17,17 +19,21 @@ const LONG_LIVED: ReadonlySet<string> = new Set([
   "mcp-cli",
   "eval ui",
   "hub ui",
+  "executions watch",
 ]);
 
 /**
  * Commands that stay in a `--read-only` server although they can write: `test` records cassettes (a model call,
  * money) only with `--vcr` other than replay, or `--vcr-node`. There they are offered with `replay` only and a
- * call asking for more is refused; everywhere else their labels say what the command can do.
+ * call asking for more, or for `--fuzz` / `--chaos`, is refused; everywhere else their labels say what the command can do.
  */
 const READ_ONLY_RESTRICTED: ReadonlySet<string> = new Set(["agboss_test"]);
 
-/** The options that make a restricted command record, whatever their value. */
-const RECORDING_OPTIONS: ReadonlySet<string> = new Set(["vcr-node"]);
+/**
+ * The commands that read nothing of the project, so they run in the server's own process, at once. Every other one, one a
+ * track adds too, runs in a fresh process: a module loaded once stays what it was, whatever the file says by then.
+ */
+const IN_SERVER: ReadonlySet<string> = new Set(["explain", "help"]);
 
 /**
  * The options that say where a command goes and who it says it is (#1626): never a tool's argument. A call that could name `--remote` and
@@ -59,6 +65,10 @@ export interface ToolEntry {
   readonly spec: LeafCommandSpec;
   /** In a `--read-only` server, a command that may only replay (see `READ_ONLY_RESTRICTED`). */
   readonly restricted: boolean;
+  /** The options it does not have in a `--read-only` server, and why; none in any other. */
+  readonly refused: ReadonlyMap<string, string>;
+  /** Whether it runs in the server's process: see `IN_SERVER`. */
+  readonly inServer: boolean;
 }
 
 function toolNameOf(words: readonly string[]): string {
@@ -83,7 +93,7 @@ function propertyOf(option: OptionSpec, restricted: boolean): Record<string, unk
 /** The input schema of a command: its options, `cwd`, and `args` when it takes positionals. */
 function inputSchemaOf(
   spec: LeafCommandSpec,
-  restricted: boolean,
+  { restricted, refused }: Pick<ToolEntry, "restricted" | "refused">,
 ): Pick<ToolEntry["tool"], "inputSchema"> & { readonly names: ReadonlyMap<string, OptionSpec> } {
   const names = new Map(
     spec.options
@@ -97,8 +107,7 @@ function inputSchemaOf(
     },
   };
   for (const option of names.values())
-    if (!(restricted && RECORDING_OPTIONS.has(option.name)))
-      properties[option.name] = propertyOf(option, restricted);
+    if (!refused.has(option.name)) properties[option.name] = propertyOf(option, restricted);
   if (spec.positionals !== undefined)
     properties.args = {
       type: "array",
@@ -123,18 +132,22 @@ function entryOf(
   readOnlyServer: boolean,
 ): ToolEntry {
   const restricted = readOnlyServer && READ_ONLY_RESTRICTED.has(toolNameOf(words));
-  const title = `agboss ${words.join(" ")}`;
+  const refused = readOnlyServer
+    ? refusedOptionsOf(toolNameOf(words), spec, restricted)
+    : new Map<string, string>();
   const readOnly = spec.mutates === "read-only";
   return {
     words,
     spec,
     restricted,
+    refused,
+    inServer: IN_SERVER.has(words.join(" ")),
     tool: {
       name: toolNameOf(words),
       description: `${spec.summary}. ${spec.description}`,
-      inputSchema: inputSchemaOf(spec, restricted).inputSchema,
+      inputSchema: inputSchemaOf(spec, { restricted, refused }).inputSchema,
       annotations: {
-        title,
+        title: `agboss ${words.join(" ")}`,
         readOnlyHint: readOnly,
         destructiveHint: !readOnly,
         openWorldHint: spec.network !== "offline" || spec.cost === "llm",
@@ -150,7 +163,7 @@ function isTool(name: string, spec: LeafCommandSpec): boolean {
 
 /**
  * Every tool of the commands: leaves by name (`agboss_check`), subcommands by group and name
- * (`agboss_executions_pending_outbound`); with `readOnly`, only the commands that change nothing.
+ * (`agboss_executions_pending_outbound`); with `readOnly`, only the commands that change nothing and spend nothing.
  */
 export function toolEntriesOf(
   commands: Readonly<Record<string, CommandSpec>>,
@@ -168,7 +181,10 @@ export function toolEntriesOf(
           .map(([sub, leaf]) => entryFor([name, sub], leaf)),
   );
   return readOnly
-    ? entries.filter((one) => one.tool.annotations.readOnlyHint || one.restricted)
+    ? entries.filter(
+        ({ tool, spec, restricted }) =>
+          restricted || (tool.annotations.readOnlyHint && !isPaid(tool.name, spec)),
+      )
     : entries;
 }
 
@@ -178,28 +194,6 @@ export function toolSchemasOf(
   options: { readonly readOnly?: boolean } = {},
 ): readonly McpTool[] {
   return toolEntriesOf(commands, options).map((one) => one.tool);
-}
-
-function isStrings(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((one) => typeof one === "string");
-}
-
-/** What is wrong with the value of an option, against its spec; nothing when it fits. */
-function optionProblem(key: string, option: OptionSpec, value: unknown): string | undefined {
-  if (option.type === "boolean")
-    return typeof value === "boolean" ? undefined : `${key} is a boolean`;
-  if (option.multiple === true)
-    return isStrings(value) ? undefined : `${key} is an array of strings`;
-  return typeof value === "string" ? undefined : `${key} is a string`;
-}
-
-/** What is wrong with `args`, the positionals; nothing when they fit. */
-function positionalsProblem(entry: ToolEntry, value: unknown): string | undefined {
-  if (entry.spec.positionals === undefined) return "args: the command takes none";
-  if (!isStrings(value)) return "args is an array of strings";
-  return value.some((one) => one.startsWith("-"))
-    ? "args: an argument starting with - is no positional; use the option"
-    : undefined;
 }
 
 /** What is wrong with one argument of a call; nothing when it fits. */
@@ -218,27 +212,26 @@ function argumentProblem(
   return option === undefined ? `${key}: no such option` : optionProblem(key, option, value);
 }
 
-/** What a restricted tool (`--read-only`) refuses besides its schema: the options that record. */
-function restrictedProblems(entry: ToolEntry, args: Readonly<Record<string, unknown>>): string[] {
-  if (!entry.restricted) return [];
-  const recording = [...RECORDING_OPTIONS]
-    .filter((name) => args[name] !== undefined)
-    .map((name) => `${name}: records, and the server is --read-only`);
-  return args.vcr !== undefined && args.vcr !== READ_ONLY_VCR
-    ? [...recording, "vcr: only replay is allowed, the server is --read-only"]
-    : recording;
+/** What a tool of a `--read-only` server refuses besides its schema: `refused`, and for a restricted one any cassette mode but replay. */
+function refusedProblems(entry: ToolEntry, args: Readonly<Record<string, unknown>>): string[] {
+  const refused = [...entry.refused]
+    .filter(([name]) => args[name] !== undefined)
+    .map(([name, why]) => `${name}: ${why}, and the server is --read-only`);
+  return entry.restricted && args.vcr !== undefined && args.vcr !== READ_ONLY_VCR
+    ? [...refused, "vcr: only replay is allowed, the server is --read-only"]
+    : refused;
 }
 
 /** The arguments of a call that do not fit the tool's schema: what is wrong, one line each. */
 export function problemsOf(entry: ToolEntry, args: Readonly<Record<string, unknown>>): string[] {
-  const { names } = inputSchemaOf(entry.spec, entry.restricted);
+  const { names } = inputSchemaOf(entry.spec, entry);
   const wrong = Object.entries(args).flatMap(
     ([key, value]) => argumentProblem(entry, names, key, value) ?? [],
   );
   const missing = entry.spec.options
     .filter((option) => option.required === true && args[option.name] === undefined)
     .map((option) => `${option.name} is required`);
-  return [...wrong, ...restrictedProblems(entry, args), ...missing];
+  return [...wrong, ...refusedProblems(entry, args), ...missing];
 }
 
 /** An option as the command line writes it: a boolean bare when true, a list repeated, a value as `--name=value`. */

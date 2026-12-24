@@ -21,6 +21,7 @@ import {
 const NAME = "agboss.instance.store_calls.timed_out";
 const meter = instanceMeter();
 const metered = testWith(StoreBoundLeasedApplication, {
+  storage: "listed",
   instances: [{ meterProvider: meter.provider }],
 });
 

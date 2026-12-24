@@ -25,8 +25,11 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-const instances = testWith(KeyedApplication, { instances: 2 });
-const ownKeys = testWith(KeyedApplication, withInstancePiiKeys({ instances: 2 }));
+const instances = testWith(KeyedApplication, { storage: "listed", instances: 2 });
+const ownKeys = testWith(
+  KeyedApplication,
+  withInstancePiiKeys({ storage: "listed", instances: 2 }),
+);
 
 describe("#120: the application's secret", () => {
   instances(

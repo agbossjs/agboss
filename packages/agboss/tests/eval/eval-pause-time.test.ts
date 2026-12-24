@@ -107,7 +107,7 @@ afterEach(async () => {
 
 describe("#886: pause scenarios beyond an answer", () => {
   it("a deadline passes with no real waiting: the run follows the path the workflow declares", async () => {
-    const env = await TestEnvironment.of(ExpiryApplication);
+    const env = await TestEnvironment.of(ExpiryApplication, { storage: "listed" });
     environment = env;
     const built = await env.newApp();
     // the third case's handler decides the order goes on
@@ -136,7 +136,7 @@ describe("#886: pause scenarios beyond an answer", () => {
   }, 20_000); // the deadlines pass on a business clock: a run that really waited would time out here
 
   it("a pause is reassigned, then answered; or reassigned with a deadline that passes", async () => {
-    const env = await TestEnvironment.of(MovableApplication);
+    const env = await TestEnvironment.of(MovableApplication, { storage: "listed" });
     environment = env;
     const built = await env.newApp();
 

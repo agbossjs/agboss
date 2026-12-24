@@ -30,6 +30,7 @@ export const EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
     meaning:
       "an actor request on an application with no anonymisation key (erase.no-anonymisation-key): name anonymisationSecret or piiSecret in its @DatabaseStorage",
   },
+  EXIT.outcomeUnknown,
 ];
 
 export const LEAF = {

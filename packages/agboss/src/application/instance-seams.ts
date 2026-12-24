@@ -8,6 +8,16 @@ import type { ExecutionLeaseGate } from "./lease-gate.js";
 import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
 
 /**
+ * What whoever starts an instance on the internal path says, with no default (#1625): one that registers a build works — it
+ * sweeps, resumes erasures, deletes what is out of its time and claims queued executions — so a command that only reads
+ * must not be one by oversight.
+ */
+export interface InstanceDuty {
+  /** `true`: a build that works. `false`: an operator's read or a single write; it takes no rank and continues nothing (#1465). */
+  readonly registersBuild: boolean;
+}
+
+/**
  * What a test gives an application instance beyond `createApp`'s options (never in production):
  * the instances an earlier app of the test created (its stores: a paused execution survives
  * `recoverApp()`), this instance's id, the in-memory rows its instances share, its ids (#313: unless

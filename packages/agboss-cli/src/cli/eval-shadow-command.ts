@@ -50,6 +50,7 @@ export const EVAL_SHADOW_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
         "report",
         "<file.json>",
         "write the report (agboss.shadow-replay: the breakdown, the shifts and every replay as structure) to this file",
+        { writes: true },
       ),
       flag(
         "judges",

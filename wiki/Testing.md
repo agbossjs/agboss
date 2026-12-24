@@ -202,7 +202,7 @@ test("saving waits for approval; after it the agent's answer ends the turn", asy
 
 Components are referenced **by class** everywhere; strings only for data.
 
-## `testWith(Application, { real?, allowNetwork?, instances?, concurrency?, overrides?, profile? })`
+## `testWith(Application, { real?, allowNetwork?, seal?, storage?, instances?, concurrency?, overrides?, profile? })`
 
 A Vitest `test` whose fixtures are:
 
@@ -212,7 +212,7 @@ A Vitest `test` whose fixtures are:
 | `mockModel` | the script of an agent or a router: `mockModel(Scout).thenReturn(…)`                            |
 | `mockService`  | a typed mock injected instead of a component (a budget too: `mockService(TenantDailyBudget).maxSpend`) |
 | `mockMcp`   | the stub of an MCP server                                                                  |
-| `apps`    | with `testWith(App, { instances: 2 })`: every instance of the application (`apps[0]` is `app`), each its own container and instance id, over one set of stores and one clock — listed SQLite stores only through a file, not `:memory:` ([Several instances](Several-instances#testing-several-instances)) |
+| `apps`    | with `testWith(App, { instances: 2 })`: every instance of the application (`apps[0]` is `app`), each its own container and instance id, over one set of stores and one clock (on [`storage: "listed"`](#stores-in-a-test) SQLite only through a file, not `:memory:`) ([Several instances](Several-instances#testing-several-instances)) |
 | `clock`   | the test's [`VirtualClock`](#the-clock) — the application's `Clock`, shared by its instances: `await clock.advance(seconds(31))` |
 | `leases`  | a frozen process (#471): `leases.freeze(apps[0])` holds that instance's lease store calls and lease timers while its steps run on, `leases.thaw(apps[0])` lets them go ([Several instances](Several-instances#testing-several-instances)) |
 | `recoverApp` | `await recoverApp()` closes the current app (its `onStop` hooks run, as on a real stop) and returns a new one over the same test state (the infrastructure the first app created — checkpoints, records, ledger, paused executions — the clock, the ids); the closed app fails every call with `test.app-closed` |
@@ -221,9 +221,35 @@ The whole application is assembled when the test starts: a broken workflow fails
 the file before it runs, the message naming it.
 
 **Isolation.** Each test gets a new container, new instances of every provider and new
-infrastructure: the implementations the application lists (`@Application({ providers })`), else
-the built-in in-memory defaults — nothing is substituted, and nothing one test leaves is seen by
-the next.
+infrastructure: the application's own clock, ids and logger when it lists them, and
+[stores in memory](#stores-in-a-test) whatever it lists. Nothing one test leaves is seen by the next.
+
+### Stores in a test
+
+A test runs on **fresh stores in memory** (#1625). Before anything is constructed, every store the application lists is taken out:
+its `storage` (database, cluster and objects) and each store in `providers`. The TTLs, keys and compression of its
+`@DatabaseStorage` still apply. No connection string is read and no database is opened. What the listed
+drivers themselves must hold is checked by `agboss check`, not by such a test.
+
+**A green `testWith` run therefore says nothing about your database**, also when the application lists PostgreSQL: its queries, its
+transactions and its migrations are tested only with `storage: "listed"`.
+
+| The test needs | Write |
+| --- | --- |
+| its own rows, shared with no other test | nothing: that is the default, for two tests of one file too |
+| to close the application and open it again on the same rows (recovery) | `await recoverApp()`: it returns a new app over the test's stores, clock and ids |
+| two instances on the same rows | `testWith(App, { instances: 2 })` |
+| the database itself | `testWith(App, { storage: "listed" })` |
+| one store of its own (a fake, a spy) | `testWith(App, { services: [SpyLedgerRepository] })` |
+
+- **A profile opens no store.** `testWith(App, { profile: "prod" })` runs on the models, the limits and the TTLs of `prod`, in memory, also when `prod.config.ts`
+  names a `storage`. To test on a database of a profile, write both: `testWith(App, { profile: "test-database", storage: "listed" })` opens the storage
+  `test-database.config.ts` names, in the place of the one `@Application` lists.
+- **What cannot be replaced is refused by name** (`test.setup`), before any connection: a component that injects a store by its own class
+  instead of its contract, a repository on the connection of the listed storage (`SqliteConnection`), and a child with
+  `ChildPlacement.IsolatedWorker`, whose process opens the listed database itself.
+- `createApp` in a test is not `testWith`: it opens what the application lists. `testModule` runs on the stores its test lists.
+- On `storage: "listed"` the rows stay after the test and the ids start again in each one, so give every test a database of its own.
 
 ### Everything external is replaced
 
@@ -241,6 +267,13 @@ the next.
   test is unknown — two `test.concurrent` bodies at once, a timer a finished test left — is blocked
   unless a loopback server the test started opened its host.
 
+- **Raw sockets, processes and threads** → open, unless the test is sealed. The guard above sees `fetch` and `node:http(s)`. A
+  client that opens a socket itself (a database driver, Redis, Kafka, SMTP, gRPC), a child process, a worker thread and `module.register` get
+  through, so replace such a client with `mockService` or `services`. `testWith(App, { seal: true })` refuses them (#1625): a TCP,
+  TLS or local socket to a host outside `allowNetwork`, a datagram, `child_process`, `Worker` and `module.register`. A refused socket ends with its
+  `error` event, the others throw, and the test fails even when the code swallows it. Files and name lookups stay open, and so
+  does what a process started before the test does. While two sealed tests run at once, an attempt whose test is unknown is refused.
+
 A blocked call fails with **`test.live-call-blocked`** and a message naming the class, the server
 tool or the host — even when the run swallowed it (a tool error the agent read): the call that ran
 it (`app.execute`, `app.resume`, a slice) throws it.
@@ -251,7 +284,9 @@ it (`app.execute`, `app.resume`, a slice) throws it.
 workflows too, on the profiles of `src/config/` next to the application file
 (`scout-low-thinking.config.ts|yaml`, over `base.config.*`; several: `"a,b"`, `"a+b"` or `["a", "b"]`,
 layered left to right), as `createApp(App, { profile })` does, with the models still scripted and no
-keys (#895, #1318). Without a `profile` a test runs on `test` — never on dev's values — and no
+keys (#895, #1318). Without a `profile` a test runs on the one `agboss test --profile <list>` names (`AGBOSS_TEST_PROFILE`; a test with
+`storage: "listed"` is refused there until it names its own: a run does not choose the database a test opens),
+else on `test` — never on dev's values — and no
 `test.config.*` is no layer. The read-only `app.settings` (by workflow name) is what the profiles
 applied: `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toEqual({ budgetTokens: 2000 })`; its
 `version` is the profile's. An unknown profile is a `ProfileError` listing the profiles that exist,
@@ -1065,7 +1100,7 @@ Every thread id and execution id the framework mints comes from the application'
 children, in the order they are made — counted from 1 in every test and shared by its instances
 (`instances: 2`, `recoverApp()`), so a test names them. A caller's own `threadId` is used as given.
 An application that lists an `IdGenerator` keeps it in its tests too. The ids start again in every
-test, so two tests on one kept database (a SQLite file shared by tests) mint `execution-1` twice:
+test, so two tests on one kept database (`storage: "listed"` on a SQLite file they share) mint `execution-1` twice:
 the second is `ExecutionError.DuplicateExecutionId` (#591) — give each test a store of its own. A `pauseId` never comes from
 it: it stays a random 128-bit token (32 hex characters) — read it from `result.pending`.
 
@@ -1174,7 +1209,7 @@ failure rejects as the component threw it.
 | `testUnit(Router, options)`           | `run(input, { timeout })`                                  | the target(s) it chose (`Route<R>`)         |
 | `testUnit(Arbiter, options)`         | `run(Agent, answer, { timeout })`                          | whether the answer counts                   |
 | `testUnit(Rag, options)`                 | `run(query, { topK, timeout })`                            | its search results (`costUsd` → `spend`)    |
-| `testUnit(Judge, options)`             | `run({ variant, reply, task, attempt, toolCalls? }, { timeout })` — typed by the judge; `toolCalls` `[]` when not given | its `JudgeVerdict`              |
+| `testUnit(Judge, options)`             | `run({ output, task, attempt, toolCalls? }, { timeout })` — typed by the judge; `toolCalls` `[]` when not given         | its `JudgeVerdict`              |
 | `testUnit(Guardrail, options)`     | `run(text, { element, timeout })`                          | `{ isBlocked, probability, refusal? }`      |
 | `testUnit(Role, options)`   | `run({ ask, reply }, { timeout })` — typed by the role (#644) | `{ isUnderstood: true, answer }` or `{ isUnderstood: false, reason }`, as `app.resume({ reply })` reads it |
 | `testUnit([Policies], options)`          | `.mask(text)`, `.reveal(text)`                             | the masked text; the revealed one           |
@@ -1232,12 +1267,10 @@ it("looks the order up in the book it is given", async () => {
   BM25 of `SqliteFtsRagSource`; `retrieve` is not called): the call's scope (`Shared`, `Tenant`,
   `Owner`, `Custom`) picks the documents of its `tenantId` / `scopeId`, and the reranker and the
   spend stay the pipeline's (#996).
-- **`testUnit`**: `reply` is a plain object of the judge's `reply` (`JudgeHandler<TReply>`: a
-  `JobReportDto`, `OfferDto | RefusalDto`, `{ text }` for `PlainTextDto`), and `variant` the class it
-  stands for (#262 S125: `JobReportDto`, `OfferDto` or `RefusalDto`, `PlainTextDto`; for a
-  `listOf(A, B)` judge no `variant`, each item `{ variant, value }`), passed to it as given —
-  another shape, or a `variant` with another class's value (`{ variant: OfferDto, reply: { why } }`),
-  does not compile (#262 S115, S125); the injected `JudgeChatModel` is the judge's own model
+- **`testUnit`**: `output` is a plain object of the judge's `output` (`JudgeHandler<TOutput>`: a
+  `JobReportDto`, `OfferDto | RefusalDto`, `{ text }` for `PlainTextDto`; the items of a `listOf(A, B)`),
+  passed to it as an instance of its class, which a `oneOf` or a list of several classes finds by their
+  strict schemas — another shape does not compile (#262 S115, #1290); the injected `JudgeChatModel` is the judge's own model
   answering from `model` — `decideWith(…)` on a decision model, `replyWith(…)` on a chat model; the
   wrong call for its kind is `ConfigError.ModelKind`, as at run time. The output is the verdict,
   `JudgeVerdict.passed(…)` / `JudgeVerdict.failed(reason)`. A code judge (`decidedBy:
@@ -1308,7 +1341,6 @@ it("a grounded reply passes, at the decision's cost", async () => {
 
   const reply = { text: "Acme hires TS engineers [acme.example]" }; // a PlainTextDto, as an object
   const { output, spend } = await runJudge({
-    variant: PlainTextDto, // the class of a text agent's reply
     output: reply,
     task: "Find TS jobs",
     attempt: 0,
@@ -1473,17 +1505,33 @@ expect(shortlists.length).toBeGreaterThan(0);
   `minItems` and `maxItems`, nested DTOs, the codes, dates, phones and keys of the scalar
   decorators; every value passes the DTO's `validate()` and its `@Validate` checks, and a DTO none
   passes after `maxValidateAttempts` is `DtoFuzzError` (`[fuzz.dto-unsatisfiable]`).
+- **Files.** A `FileDto` in the input of an agent with `files` is one that agent takes: of its `allowedMediaTypes`, within its
+  `maxFileSize`, no more than `maxFiles` at once (agents that read the same DTO: what all of them take), its bytes
+  what the type says. The built-in redactor and transcriber answer with no model. A file the agent refuses is a case of its own: the
+  first path that gave an agent a file is taken again with a file of a type it does not take and with one over its size, after the others and within
+  `maxPathsPerWorkflow`. Such a path has `refusedFile`, and `step.model-file-limit` is what it expects; an agent whose model is called with that
+  file is `fuzz.refused-file-read`. A file only code reads is any `FileDto`: name the types with `dtoExamples`.
 - **Real code.** `realComponents` runs those classes' own code (an action's `execute`, a code
   router's `route`) on the generated values — `services` replaces what they reach; with any, every
   path the limit allows runs and edge coverage is not required (`requireFullEdgeCoverage`).
 - **Loops.** A path visits a node of a loop at most `maxLoopVisits` times (default 1) before it is
   steered to a way out.
-- **Not steered yet (#1736).** Four kinds of edge are covered only when the generated values
-  happen to reach them, else they are reported as `fuzz.uncovered-edges`: a quorum's arbiters
-  (`joinQuorum` / `joinQuorumGroups`), a child workflow's finish and failure (the parent's
-  `.onFinish(F, …)` and its `.onError(…)` after `.toWorkflow(W)`), pauses (external tasks, tool
-  approvals) and a model router in `toRouter(R).chooseMany([…])`. Scope such a run with `workflows`
-  or `requireFullEdgeCoverage: false`; the report lists every uncovered edge either way.
+- **Not steered yet (#1736).** A correct workflow with one of these does not hold, unless the generated values happen to reach every edge (an `.onError(…)` in this table is never counted by chance):
+
+  | The workflow has | What it ends with |
+  | --- | --- |
+  | an arbiter with a `model` | `fuzz.unexpected-runtime-error`: `test.live-call-blocked`, "arbiter:… has no script" |
+  | an arbiter in code that rejects what is generated | `fuzz.uncovered-edges` |
+  | `.joinQuorumGroups(…)` whose groups are complete at once: the first by `priority` always wins | `fuzz.uncovered-edges` |
+  | an external task or a tool approval: nobody answers, so the run stops there | `fuzz.uncovered-edges` |
+  | `.onFinish(F, …)` or `.onError(…)` after `.toWorkflow(W)` | `fuzz.uncovered-edges` |
+  | `.join().onError(…)` over branches that are all child workflows, or `skip()` that error: none is made to fail | `fuzz.uncovered-edges` |
+  | `.joinQuorum({ min })` below the number of branches, or `.joinQuorumGroups(…)`, with an `.onError(…)`: one failure is not enough | `fuzz.uncovered-edges` |
+  | a model router in `toRouter(R).chooseMany([…])` | `fuzz.uncovered-edges` |
+
+  Give such a workflow a test of its own: script the arbiter with `mockModel(TheArbiter)`, answer the pause, make one group late. In a fuzz suite
+  scope the run with `workflows`, or set `requireFullEdgeCoverage: false` for the uncovered edges; the report lists them either way. `agboss test
+  <workflow> --fuzz` with no test has no such setting: exit 7 there is no finding about the workflow.
 - **Failures read as a summary.** `GraphFuzzError.message` opens with the count by code and the seed
   to rerun with, then one line per violation: its code, workflow, path index and what was found
   (an uncovered edge as `from|to|kind|error|writes|case`).
@@ -1538,7 +1586,61 @@ component or workflow (`agboss test billing-agent`) resolved, from the source, t
 is exit 7 (`test.missing`), an unknown name exit 2. `--vcr replay|record|auto|record-stale|update-missing` sets
 `AGBOSS_VCR_MODE` for the run and `--vcr-node <name>` sets `AGBOSS_VCR_TARGETS` (#1622); each failure carries the file, the test, the
 message and, for a cassette that no longer matches, the lines of its `cassetteDiff`. Exit 0 when everything passes, 7
-(`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` and `--chaos` come with #1623.
+(`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` sets `AGBOSS_FUZZ=1`, `--chaos` sets `AGBOSS_CHAOS=1` and `--seed <n>` sets `AGBOSS_FUZZ_SEED` (a whole number from 0), for the suites
+that call `fuzzWorkflowPaths` and `verifyCrashRecovery`. Each of those calls appends a summary (the workflows by name, the seed, paths and edges, the violations with
+their codes) to the file `AGBOSS_TEST_SUMMARY_FILE` names, and the envelope carries them as `result.fuzz.runs` and `result.chaos.runs`; a violation
+is exit 7 even when the suite's own test passed. The same seed gives the same paths. Exit 0 under a flag means that proof was made
+and held **for every workflow asked for** that has something to prove (`--chaos` on one with no `Idempotency` seam has not, see below): the named ones, or every workflow of the application when no target was given (its
+application must be set, else exit 3 before a test runs). A suite answers for the workflows it ran and for no other; the rest are
+proved directly, beside the tests. When the target is a file and its tests make no such proof, the run is exit 7 (`test.unproven`).
+
+### A workflow with no test: `--fuzz` and `--chaos`
+
+`agboss test billing-workflow --fuzz --chaos --json` needs no test file. When no test covers the workflow, or no suite that ran
+proved it, the application is loaded in a process of its own and the workflow is proved directly, on the same envelope and exit codes;
+`test.missing` stays for every other component, and for a workflow without the flags.
+
+- On the `test` profile, or the one `--profile <list>` names (`test,strict` layers both), with the models scripted; `result.profile` says which. A
+  suite may choose its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
+  directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is the profile of the tests that name none ([A profile in a test](#a-profile-in-a-test)). **Every store the application lists is replaced by the in-memory one before anything
+  is constructed**: its `storage`, and each provider that implements an infrastructure contract. ([`testWith`](#stores-in-a-test) replaces the stores too,
+  but a test can ask for the listed ones; a proof cannot.)
+- A repository of your own on the framework's `SqliteConnection` works: a workflow that reaches one runs on a SQLite database in memory,
+  a new one for each run, which the instances of a recovery share; the application's file is never opened. It has the tables a component
+  makes when it is constructed (`connection.ensureSchema(…)`, `connection.startupWork(…)`), as at every start. A migration run outside the
+  application (a script, a CLI) does not run there: the error `no such table` says so, and the workflow needs a test of its own.
+- Refused before the start, by name: a workflow that reaches a component on the connection of a store package (`PostgresConnection`,
+  `MongoConnection`, `RedisConnection`, one of your own that reads the storage's settings) or one that injects a store by its own class
+  or behind a token of your own,
+  and a child with `ChildPlacement.IsolatedWorker`. The application's other workflows are proved, and never construct that component.
+- `--fuzz` is `fuzzWorkflowPaths` on that one workflow.
+- `--chaos` is `verifyCrashRecovery` on each of its starts: a generated input, generated answers of its agents and model routers, and
+  **the actions' and code routers' own code**, which holds the `Idempotency` seams. An action that needs what a test would mock (a
+  provider's client) fails the run, and that is a failure in `result.failures` named `billing-workflow --chaos`: write the test.
+- A `FileDto` it generates is one the agents on the way take, as under `--fuzz`; the built-in redactor and transcriber answer with no model.
+- One path per start, out of every loop and never down an error path; `--seed` picks another. A workflow no component of which
+  injects `Idempotency` has **nothing to verify**: its run has `nothingToVerify: true`, a warning names it, and it is neither held nor a
+  failure, so a run of such workflows alone is exit 0. One that has a seam the run did not reach is `chaos.no-idempotency-seams`, exit 7:
+  take another path with `--seed`, or write the test. A seam inside a tool is not reached, since the agent's turn is generated.
+
+**The process is sealed**, since `--chaos` runs your actions' own code, unmocked; the command says so before it starts and in `warnings`.
+
+| What the code does | What happens |
+| --- | --- |
+| Calls `fetch` or `node:http` | refused as in a test, and a failure `test.live-call-blocked` that names the host, even when the code swallows the error |
+| Opens a connection (TCP, TLS, HTTP/2, UDP, a local socket), looks up a name, listens on a port | the same, as `proof.sealed` |
+| Starts a process or a worker thread, signals another process, gives the module loader's thread code (`module.register`), writes a trace file (`node:trace_events`) | the same, as `proof.sealed`; of a command only the program is named |
+| Opens a `node:sqlite` file, in the temporary folder too | the same, as `proof.sealed`; only `:memory:` opens |
+| Writes a file | allowed in the temporary folder of the run, which is removed; elsewhere the call fails with Node's `ERR_ACCESS_DENIED`, and is a failure `proof.sealed` that names the file, even when the code swallows the error |
+| Reads a file | allowed, everywhere |
+| Reads an environment variable | it sees `PATH`, the language, the time zone and a few more harmless ones; never a credential of your shell, nor the project's `.env`, unless the project's code loads it (`dotenv/config`, `process.loadEnvFile`): an error of yours that quotes such a value is then in the output. `HOME` is an empty folder. A variable the application requires is set with `configureEnv` in the `test` profile |
+| Loads a native addon | refused by Node (`ERR_DLOPEN_DISABLED`), and a failure `proof.sealed`; while the application's module loads there is no proof at all, exit 7. Write a test of such a workflow |
+
+What was refused is named first. A violation of the same run may be its consequence (an action that gives up when it cannot write
+never reaches its seam): deal with the refusal, not with the workflow.
+
+The seal keeps ordinary code in. It is no sandbox for code that means to get out: such code can read your files and reach Node's
+internals, so run the proofs only on a project whose code you would run anyway.
 
 ## VCR — recorded runs
 

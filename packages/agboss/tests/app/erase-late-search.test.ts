@@ -67,7 +67,7 @@ const onFile = (): string =>
 
 describe.each([
   ["in memory", testWith(KeptCheckoutApplication), inMemory, 60],
-  ["on SQLite", testWith(KeptSqliteCheckoutApplication), onFile, 60],
+  ["on SQLite", testWith(KeptSqliteCheckoutApplication, { storage: "listed" }), onFile, 60],
 ] as const)("#1471: erasures under a random schedule (%s)", (_name, test, heldBy, seeds) => {
   test(
     "no store holds a value of an erased tree after completed; the others' values are kept",

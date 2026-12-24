@@ -26,8 +26,8 @@ import { UnwindRecoveryApplication } from "../flow/runtime/fixtures/unwind-recov
  * the tree with the recorded reason. A child re-entered mid-undo finishes its own before any step.
  */
 
-const pair = testWith(UnwindRecoveryApplication, { instances: 2 });
-const single = testWith(UnwindRecoveryApplication);
+const pair = testWith(UnwindRecoveryApplication, { storage: "listed", instances: 2 });
+const single = testWith(UnwindRecoveryApplication, { storage: "listed" });
 
 const GUEST = { guest: "ada" };
 const THREAD = { threadId: "t-1" };

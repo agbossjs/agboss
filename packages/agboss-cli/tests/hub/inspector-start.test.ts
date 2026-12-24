@@ -14,6 +14,8 @@ import { portOf, startedInspector } from "../../src/live/inspector-start.js";
 
 const opens: unknown[][] = [];
 const surfaces: { options: unknown; listed: unknown[] }[] = [];
+/** What the records store of the next inspector fails with. */
+let recordsFail: Error | undefined;
 
 vi.mock("@agboss/core/internal", async (original) => {
   const module = await original<typeof import("@agboss/core/internal")>();
@@ -40,6 +42,7 @@ vi.mock("../../src/operator/local-surface.js", async (original) => {
         ...surface,
         listExecutions: (query: Parameters<typeof surface.listExecutions>[0]) => {
           seen.listed.push(query);
+          if (recordsFail !== undefined) return Promise.reject(recordsFail);
           return surface.listExecutions(query);
         },
       };
@@ -167,6 +170,25 @@ describe("the inspector a command starts (#1613)", () => {
       await inspector.close();
     }
     await expect(fetch(inspector.url)).rejects.toThrow();
+  });
+
+  it.each([
+    ["a store that fails", new Error("disk I/O error")],
+    ["another refusal", new CliError("language", "records.not-found", "none")],
+  ])("%s is an error, never an empty list", async (_what, error) => {
+    recordsFail = error;
+    const { context } = contextOf({ application: RECORDING });
+    const inspector = await startedInspector(context, "hub ui", 0);
+    try {
+      const listed = await fetch(
+        `http://127.0.0.1:${String(inspector.port)}/api/executions?token=${inspector.token}`,
+      );
+      expect(listed.status).toBe(500);
+      expect(await listed.json()).not.toHaveProperty("items");
+    } finally {
+      recordsFail = undefined;
+      await inspector.close();
+    }
   });
 
   it("an explicit port beats --port, and --port is read when there is none", async () => {

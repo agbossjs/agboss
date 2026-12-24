@@ -1,5 +1,6 @@
 import { describedDataOf } from "@agboss/core/internal";
 import { relative } from "node:path";
+import { jsonText } from "../cli/printable.js";
 import { coverageOf } from "../analysis/test-coverage.js";
 import { testFilesOf } from "../analysis/test-files.js";
 import { applicationPathOf } from "../cli/application-path.js";
@@ -46,6 +47,6 @@ export const handle: CommandHandler = async (context) => {
       `${typed ?? ""} is in the source but the application does not use it`,
       { hint: "agboss describe --json lists what the application has" },
     );
-  if (!context.json) context.say(JSON.stringify(slice, null, 2));
+  if (!context.json) context.say(jsonText(slice, 2));
   return { result: slice };
 };

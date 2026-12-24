@@ -379,7 +379,7 @@ describe("drivers", () => {
 });
 
 describe("an application on a SQLite storage", () => {
-  const test = testWith(StorageFileApplication);
+  const test = testWith(StorageFileApplication, { storage: "listed" });
 
   test("runs on the file the driver names, with no environment field", async ({
     app,

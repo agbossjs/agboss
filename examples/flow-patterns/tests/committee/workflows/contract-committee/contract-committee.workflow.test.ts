@@ -7,7 +7,7 @@ import { ContractCommitteeWorkflowStart } from "../../../../src/committee/workfl
 
 /** A committee of external tasks (#1306): three parties asked at once, two approvals are the quorum. */
 
-const test = testWith(FlowPatternsApplication);
+const test = testWith(FlowPatternsApplication, { storage: "listed" });
 
 const CONTRACT = { title: "Supply agreement" };
 const OWNER = { ownerId: "alice" };

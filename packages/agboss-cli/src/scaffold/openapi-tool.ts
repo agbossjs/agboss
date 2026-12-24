@@ -2,7 +2,7 @@ import { dtoFileStem } from "./openapi-dto.js";
 import { classHeader, comment, entry, importLine, propertyKey, text } from "./openapi-format.js";
 import { portOf, effectOf, type ApiNames, type OperationEffect } from "./openapi-effect.js";
 import { ANSWERS, inputTypeOf, outputTypeOf, requestLines } from "./openapi-request.js";
-import { listEntry } from "./openapi-service.js";
+import { listEntry } from "./openapi-class.js";
 import type { OperationModel } from "./openapi-spec.js";
 import { render } from "./plan.js";
 

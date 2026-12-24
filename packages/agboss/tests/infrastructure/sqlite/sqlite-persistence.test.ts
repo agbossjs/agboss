@@ -26,7 +26,7 @@ import {
 } from "./fixtures/sqlite.workflow.js";
 
 const file = sqliteFilePerTest();
-const test = testWith(SqliteNoteApplication);
+const test = testWith(SqliteNoteApplication, { storage: "listed" });
 
 beforeEach(resetRecovery);
 

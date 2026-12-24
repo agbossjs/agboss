@@ -61,6 +61,55 @@ describe("terminal approval (agboss run and agboss chat)", () => {
     expect(summaryLine(done)).toBe(`${done.path.join(" → ")} · finish reply-workflow-finish`);
   });
 
+  test("#1626: the call to approve is shown to the last character: a control or a hidden one is written out", async ({
+    app,
+    mockModel,
+    mockMcp,
+  }) => {
+    mockModel(MainRouter).thenReturn(routeTo(Support));
+    mockModel(Support).thenReturn(
+      callTool(SaveNote, { title: "n\u009b2J\u200b1", text: "a\u202eb" }),
+      replyWith("Saved."),
+    );
+    mockMcp(NotesServer).thenReturn({ write_file: () => Promise.resolve({ content: "ok" }) });
+    const ask = vi.fn(() => Promise.resolve("y"));
+
+    const paused = await executeWithoutInputCheck(app, ChatStart, { text: "note" });
+    await untilDone(paused, app, ask);
+
+    expect(ask).toHaveBeenCalledWith(
+      'support-agent wants to call save-note-tool {"title":"n\\u009b2J\\u200b1","text":"a\\u202eb"} — approve? [y/N] ',
+    );
+  });
+
+  test.for([
+    ["a Hangul filler", "\u3164", "\\u3164"],
+    ["a Hangul choseong filler", "\u115f", "\\u115f"],
+    ["a grapheme joiner", "\u034f", "\\u034f"],
+    ["a variation selector", "\ufe0f", "\\ufe0f"],
+    ["a supplementary variation selector", "\u{e0150}", "\\udb40\\udd50"],
+    ["a tag letter", "\u{e0041}", "\\udb40\\udc41"],
+    ["a joiner", "\u200d", "\\u200d"],
+    ["a blank braille cell", "\u2800", "\\u2800"],
+  ] as const)(
+    "#1626 S3: %s in the call to approve is written out",
+    async ([, hidden, shown], { app, mockModel, mockMcp }) => {
+      mockModel(MainRouter).thenReturn(routeTo(Support));
+      mockModel(Support).thenReturn(
+        callTool(SaveNote, { title: "n1", text: `pay${hidden}` }),
+        replyWith("Saved."),
+      );
+      mockMcp(NotesServer).thenReturn({ write_file: () => Promise.resolve({ content: "ok" }) });
+      const ask = vi.fn(() => Promise.resolve("y"));
+
+      await untilDone(await executeWithoutInputCheck(app, ChatStart, { text: "note" }), app, ask);
+
+      expect(ask).toHaveBeenCalledWith(
+        `support-agent wants to call save-note-tool {"title":"n1","text":"pay${shown}"} — approve? [y/N] `,
+      );
+    },
+  );
+
   test("#1123 AC1: the resumed run streams to the listener untilDone is given", async ({
     app,
     mockModel,
@@ -126,6 +175,21 @@ describe("#659: a question pause in the terminal", () => {
     expect(ask.mock.calls[1]?.[0]).toMatch(/limitUsd[\s\S]*your answer \(.*\): $/);
     expect(done).toFinishWith(LimitWorkflowFinish, { approved: true, limitUsd: 900 });
   });
+
+  asking(
+    "#1626: a question keeps its emoji whole and nothing in it acts on the terminal",
+    async ({ app }) => {
+      const item = "\u202ea\u009b1m \u{1f469}\u200d\u{1f4bb}";
+      const paused = await executeWithoutInputCheck(app, LimitWorkflowStart, { item });
+      const ask = vi.fn(() => Promise.resolve('{ "approved": true, "limitUsd": 900 }'));
+
+      await untilDone(paused, app, ask);
+
+      expect(ask).toHaveBeenCalledWith(
+        expect.stringContaining('asks {"item":"a \u{1f469}\u200d\u{1f4bb}"} — your answer'),
+      );
+    },
+  );
 
   asking(
     "free text is a reply: without an interpreter it is refused, nothing asked again",

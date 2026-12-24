@@ -21,7 +21,7 @@ import { openGate, resetYield } from "./fixtures/remote-child-yield.workflow.js"
 import { atUndo, resetUndoOnce, undoOnceSeen, UndoPoint } from "./fixtures/undo-once.actions.js";
 import { OnceRootWorkflowStart, UndoOnceApplication } from "./fixtures/undo-once.workflow.js";
 
-const test = testWith(UndoOnceApplication, { instances: 2 });
+const test = testWith(UndoOnceApplication, { storage: "listed", instances: 2 });
 const THREAD = "thread-o";
 
 beforeAll(async () => {

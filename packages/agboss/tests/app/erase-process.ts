@@ -18,7 +18,10 @@ const [dir = "", mode = ""] = process.argv.slice(2);
 process.env.AGBOSS_SQLITE_TEST_PATH = join(dir, "app.sqlite");
 process.env.AGBOSS_SQLITE_TEST_IDEMPOTENCY = "erase-kill-idempotency-secret-0123456789";
 
-const app = await createAppWith(SqliteCheckoutApplication, { processEnv: process.env });
+const app = await createAppWith(SqliteCheckoutApplication, {
+  registersBuild: true,
+  processEnv: process.env,
+});
 
 if (mode === "seed") {
   const leases = app.resolve(ExecutionLeaseRepository);

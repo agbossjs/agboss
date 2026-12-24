@@ -40,6 +40,8 @@ export default defineConfig({
       "tests/core/observers/circuit-state-hook.test.ts",
       "tests/eval/shadow/shadow-world.test.ts",
       "tests/llm/timeouts.test.ts",
+      // #1317: inside a runOnce the call is refused before anything is sent
+      "tests/app/run-once-external-calls.test.ts",
     ],
     // a live provider's stream is no unit test
     exclude: ["tests/models/streaming/live-*.test.ts"],

@@ -15,6 +15,6 @@ describe("review 0.1.4 B1, A4: in-memory stores", () => {
 
 describe("review 0.1.4 B1, A4: SQLite stores", () => {
   enqueueCommitPointCases(() =>
-    testWith(jobSearchSqliteApplication(), { instances: CANCEL_INSTANCES }),
+    testWith(jobSearchSqliteApplication(), { storage: "listed", instances: CANCEL_INSTANCES }),
   );
 });

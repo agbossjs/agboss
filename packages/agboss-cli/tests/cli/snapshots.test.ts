@@ -60,7 +60,10 @@ describe("#1465 AC7: agboss snapshots export", () => {
   });
 
   it("a store with a build exports its snapshot and the build by rank, and registers nothing", async () => {
-    const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+    const app = await createAppWith(SqliteCheckoutApplication, {
+      registersBuild: true,
+      processEnv: ENV,
+    });
     await app.close();
 
     const call = await agboss(["snapshots", "export", ...BASE, "--json"], CWD, ENV);
@@ -99,7 +102,7 @@ describe("#1465 AC9: agboss snapshots activate", () => {
       ok: false,
       error: {
         code: "usage.confirmation-required",
-        nextCommand: "agboss snapshots activate --build x --dry-run",
+        nextCommand: `agboss snapshots activate --build x ${BASE.join(" ")} --dry-run`,
       },
     });
   });

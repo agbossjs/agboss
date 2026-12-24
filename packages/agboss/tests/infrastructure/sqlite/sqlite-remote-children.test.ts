@@ -50,6 +50,7 @@ import { sqliteFilePerTest } from "./fixtures/sqlite.workflow.js";
 sqliteFilePerTest();
 // the branches as in production: the six children are queued at once
 const test = testWith(RemoteSqliteApplication, {
+  storage: "listed",
   instances: 2,
   concurrency: TestConcurrency.Real,
 });

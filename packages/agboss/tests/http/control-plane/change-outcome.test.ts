@@ -13,7 +13,20 @@ import { ErasureInProgressError } from "../../../src/core/erasure-errors.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { ErasureAbandonNotKeptError } from "../../../src/app/erase-options.js";
 import { ErasureError, ErasureNoKeyError } from "../../../src/app/erase-scope.js";
+import {
+  inFlightError,
+  notFoundError,
+  notPendingError,
+  payloadTooLargeError,
+} from "../../../src/app/outbound-call-errors.js";
+import { kilobytes } from "../../../src/units/index.js";
 import { fakeApp, post, serve, TOKENS, type FakeApp, type Served } from "./listener-fixture.js";
+
+const CALL = { call: "charge", target: "bank", operation: "transfer" };
+const TOO_LARGE = payloadTooLargeError({
+  ...{ call: "charge", part: "result" as const },
+  ...{ size: kilobytes(65), maxPayloadSize: kilobytes(64) },
+});
 
 let fake: FakeApp;
 let served: Served;
@@ -121,6 +134,10 @@ describe("#1626 G2: a failure that is not known to come before a write", () => {
     [409, new ErasureAbandonNotKeptError("j1")],
     [409, new ErasureInProgressError()],
     [409, new ExecutionError.Erased({ tenantId: "t", rootExecutionId: "r" })],
+    [409, inFlightError(CALL)],
+    [404, notFoundError("k-1")],
+    [409, notPendingError({ ...CALL, idempotencyKey: "k-1", status: "completed" })],
+    [409, TOO_LARGE],
   ])(
     "%i: an error raised before any write is a refusal in the answer and the audit",
     async (status, error) => {

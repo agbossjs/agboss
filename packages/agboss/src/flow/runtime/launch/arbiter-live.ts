@@ -1,3 +1,4 @@
+import { callRefusedInRunOnce } from "../../../app/idempotency-scope.js";
 import { ConfigError } from "../../../core/error-families/config-errors.js";
 import { ModelCallBound } from "../../../components/model-call-bound.js";
 import { StepLocal } from "../../../core/step-local.js";
@@ -42,11 +43,18 @@ export class LiveArbiterModel implements ArbiterChatModel, ArbiterDecisionModel 
   }
 
   invoke(input: string | readonly ModelMessage[]): Promise<string> {
-    return this.current("invoke").invoke(input);
+    const model = this.current("invoke");
+    return callRefusedInRunOnce(this.callName("invoke"), () => model.invoke(input));
   }
 
   decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>> {
-    return this.current("decide").decide(request);
+    const model = this.current("decide");
+    return callRefusedInRunOnce(this.callName("decide"), () => model.decide(request));
+  }
+
+  /** The call as its refusal inside a `runOnce` names it (#1317). */
+  private callName(member: string): string {
+    return `the ${member} of ${this.consumer}'s model`;
   }
 
   private current(member: string): ArbiterModelCalls {

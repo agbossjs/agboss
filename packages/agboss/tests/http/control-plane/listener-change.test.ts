@@ -308,6 +308,50 @@ describe("#1626: pauses", () => {
   });
 });
 
+describe("#1626, #1520: a pause for a group", () => {
+  const reassign = (body: object) =>
+    post(served, "/control/v1/pauses/p1/reassign", TOKENS.operator, body);
+
+  it("is reassigned to persons and declared groups, as the application takes them", async () => {
+    expect((await reassign({ assignees: ["ann", { group: "C-1" }] })).status).toBe(200);
+    expect(only("reassignPause")[0]?.args).toEqual([
+      { pauseId: "p1", assignees: ["ann", { group: "C-1" }] },
+      { actor: { id: "sre-olga" } },
+    ]);
+  });
+
+  it.each([
+    ["an organisation", { id: "ann", orgId: "acme" }],
+    ["a group's organisation", { group: "C-1", orgId: "acme" }],
+    ["a person as an object", { id: "ann" }],
+    ["a group that is no text", { group: 1 }],
+    ["nothing", {}],
+    ["null", null],
+    ["a list", ["ann"]],
+  ])("an assignee that names %s is refused, and nothing is asked", async (_what, assignee) => {
+    const answer = await reassign({ assignees: [assignee] });
+    expect([answer.status, answer.body.error?.code]).toEqual([400, "control.body-invalid"]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("a dry run shows its groups and its organisation, and the groups it would be for", async () => {
+    const pause = {
+      pauseKey: "k1",
+      tenantId: "default",
+      target: "t",
+      assigneeGroups: ["C-1"],
+      assigneeOrgId: "acme",
+    };
+    fake.outcomes.set("listPauses", { items: [pause] });
+    const dry = await reassign({ assignees: [{ group: "C-2" }], dryRun: true });
+    expect(dry.body.data).toEqual({
+      ...pause,
+      dryRun: true,
+      wouldChange: { assignees: [{ group: "C-2" }] },
+    });
+  });
+});
+
 describe("#1626: threads, holds, feedback, builds", () => {
   it("stops, pauses, unpauses and steers as the principal", async () => {
     await post(served, "/control/v1/threads/t1/stop", TOKENS.operator, {

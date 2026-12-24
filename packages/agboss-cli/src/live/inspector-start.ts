@@ -1,7 +1,7 @@
 import { openExecutionStream } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import { textOption, type CommandContext } from "../cli/context.js";
-import { usageError } from "../cli/errors.js";
+import { CliError, usageError } from "../cli/errors.js";
 import { openLocalOperatorSurface } from "../operator/local-surface.js";
 import { startInspector, type Inspector } from "./inspector.js";
 
@@ -40,7 +40,12 @@ export async function startedInspector(
   const surface = await openLocalOperatorSurface(context, { registersBuild: false });
   const inspector = await startInspector(opened, {
     port,
-    list: (query) => surface.listExecutions(query),
+    list: (query) =>
+      surface.listExecutions(query).catch((error: unknown) => {
+        // an application may record its streams and keep no records: the picker is empty, a stream is still opened by its id
+        if (error instanceof CliError && error.code === "records.not-kept") return { items: [] };
+        throw error;
+      }),
   });
   context.io.stderr.write(
     `inspector: ${inspector.url}   (the token is in the URL; Ctrl+C to stop)\n`,

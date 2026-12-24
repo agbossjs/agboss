@@ -33,7 +33,7 @@ for (const store of ["memory", "sqlite"] as const) {
   const { application, starts } = undoApplicationOf(`failing-${store}`, "none", store === "sqlite");
 
   describe(`an undo that throws; ${store}`, () => {
-    const test = testWith(application, { concurrency: TestConcurrency.Real });
+    const test = testWith(application, { storage: "listed", concurrency: TestConcurrency.Real });
 
     for (const part of PARTS)
       for (const end of ["failure", "cancel"] as const)

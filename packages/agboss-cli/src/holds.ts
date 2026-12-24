@@ -1,6 +1,5 @@
-import { HeldChangeOutcome, HoldReason } from "@agboss/core";
-import { createAppWith } from "@agboss/core/internal";
-import { loadCliApplication } from "./cli/cli-application.js";
+import { HeldChangeOutcome, HoldReason, type HeldSelection } from "@agboss/core";
+import { commandLineOf, type CommandPart } from "./cli/command-line.js";
 import {
   flagOption,
   textOption,
@@ -11,7 +10,9 @@ import {
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { actorOf } from "./cli/operator-options.js";
 import { changeLines, groupHeld, groupLines, heldLine } from "./holds-groups.js";
-import { refuseRemote } from "./operator/remote-options.js";
+import type { TenantScope } from "./operator/operator-surface.js";
+import { openControlApp, type ControlApp } from "./operator/control-app.js";
+import { placePartsOf } from "./operator/remote-options.js";
 
 /**
  * `agboss holds list | lift | cancel` (#1458): the application started as `agboss run` starts it, its
@@ -52,8 +53,8 @@ function reasonOf(context: CommandContext): HoldReason | undefined {
   return reason;
 }
 
-/** The selection the options say: tenant or all tenants, execution, thread, reason, build. */
-function selectionOf(context: CommandContext) {
+/** The scope the options say: a tenant, or every tenant; a thread is one tenant's. */
+function scopeOf(context: CommandContext) {
   const tenant = tenantOptionOf(COMMAND, textOption(context.values, "tenant"));
   const isAll = flagOption(context.values, "all-tenants");
   if (tenant !== undefined && isAll)
@@ -68,22 +69,23 @@ function selectionOf(context: CommandContext) {
       "usage.option-value",
       "name --thread within one tenant (--tenant <id>), not with --all-tenants",
     );
+  return isAll ? { allTenants: true as const } : tenant === undefined ? {} : { tenantId: tenant };
+}
+
+/** The selection the options say: tenant or all tenants, execution, thread, reason, build. */
+function selectionOf(context: CommandContext) {
+  const scope = scopeOf(context);
   const reason = reasonOf(context);
-  const text = (name: string): Readonly<Record<string, string>> => {
-    const value = textOption(context.values, name);
-    return value === undefined ? {} : { [name]: value };
-  };
+  const executionId = textOption(context.values, "execution");
+  const threadId = textOption(context.values, "thread");
+  const heldByBuildId = textOption(context.values, "build");
   return {
-    ...(isAll ? { allTenants: true as const } : tenant === undefined ? {} : { tenantId: tenant }),
-    ...(textOption(context.values, "execution") === undefined
-      ? {}
-      : { executionId: textOption(context.values, "execution") }),
-    ...text("thread"),
+    ...scope,
+    ...(executionId === undefined ? {} : { executionId }),
+    ...(threadId === undefined ? {} : { threadId }),
     ...(reason === undefined ? {} : { reason }),
-    ...(textOption(context.values, "build") === undefined
-      ? {}
-      : { heldByBuildId: textOption(context.values, "build") }),
-  };
+    ...(heldByBuildId === undefined ? {} : { heldByBuildId }),
+  } satisfies HeldSelection & TenantScope;
 }
 
 /** A change is a dry run, or confirmed (`--yes`); never an unconfirmed one where nobody can answer. */
@@ -95,31 +97,30 @@ function assertConfirmed(context: CommandContext, subcommand: string): void {
     `agboss holds ${subcommand} changes executions: add --dry-run to see which, or --yes to change them${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --yes once the selection is the one meant",
-      nextCommand: `agboss holds ${subcommand} ${selectionText(context)}--dry-run`,
+      nextCommand: commandLineOf(`holds ${subcommand}`, [
+        ...selectionPartsOf(context),
+        ["dry-run", true],
+      ]),
     },
   );
 }
 
-/** The selection options as given, to repeat them in the command that follows (`--build 7f3a --all-tenants `). */
-function selectionText(context: CommandContext): string {
-  const given = ["execution", "thread", "reason", "build", "tenant"].flatMap((name) => {
-    const value = textOption(context.values, name);
-    return value === undefined ? [] : [`--${name} ${value} `];
-  });
-  return [...given, ...(flagOption(context.values, "all-tenants") ? ["--all-tenants "] : [])].join(
-    "",
-  );
-}
+/** The selection options as given, to repeat them in the command that follows (`--build 7f3a --all-tenants`). */
+const selectionPartsOf = (context: CommandContext): readonly CommandPart[] => [
+  ...["execution", "thread", "reason", "build"].map(
+    (name) => [name, textOption(context.values, name)] as const,
+  ),
+  ...tenantPartsOf(context),
+];
 
-/** The tenant options of the list, repeated in the commands its groups recommend. */
-function tenantSelectionOf(context: CommandContext): string {
-  if (flagOption(context.values, "all-tenants")) return " --all-tenants";
-  const tenant = textOption(context.values, "tenant");
-  return tenant === undefined ? "" : ` --tenant ${tenant}`;
-}
+/** The tenant of the list and the application it asked, repeated in the commands its groups recommend. */
+const tenantPartsOf = (context: CommandContext): readonly CommandPart[] => [
+  ["tenant", textOption(context.values, "tenant")],
+  ["all-tenants", flagOption(context.values, "all-tenants")],
+  ...placePartsOf(context),
+];
 
 export const handle: CommandHandler = async (context) => {
-  refuseRemote(context);
   const [subcommand] = context.positionals;
   if (subcommand !== "list" && subcommand !== "lift" && subcommand !== "cancel")
     throw usageError(
@@ -130,10 +131,9 @@ export const handle: CommandHandler = async (context) => {
   if (subcommand !== "list") assertConfirmed(context, subcommand);
   const selection = selectionOf(context);
   const limit = limitOf(context);
-  const { application } = await loadCliApplication(context);
-  const app = await createAppWith(application, {
-    profile: textOption(context.values, "profile"),
-    processEnv: context.io.env,
+  const app = await openControlApp(context, {
+    // a list and a dry run only read: a build would sweep, claim queued executions and resume erasures
+    registersBuild: subcommand !== "list" && !flagOption(context.values, "dry-run"),
   });
   try {
     return await run(context, app, { subcommand, selection, limit });
@@ -145,7 +145,7 @@ export const handle: CommandHandler = async (context) => {
 /** `holds list`: one page of the held executions; `truncated` and `nextCursor` say where it goes on (#1494). */
 async function listPage(
   context: CommandContext,
-  app: Awaited<ReturnType<typeof createAppWith>>,
+  app: ControlApp,
   selection: ReturnType<typeof selectionOf>,
   limit: number,
 ): Promise<CommandOutcome> {
@@ -155,7 +155,7 @@ async function listPage(
     limit,
     ...(cursor === undefined ? {} : { cursor }),
   });
-  const groups = groupHeld(page.items, new Date(), tenantSelectionOf(context));
+  const groups = groupHeld(page.items, new Date(), tenantPartsOf(context));
   context.say(`held: ${String(page.items.length)}`);
   for (const group of groups) {
     context.say("");
@@ -177,7 +177,7 @@ async function listPage(
 
 async function run(
   context: CommandContext,
-  app: Awaited<ReturnType<typeof createAppWith>>,
+  app: ControlApp,
   call: {
     readonly subcommand: "list" | "lift" | "cancel";
     readonly selection: ReturnType<typeof selectionOf>;

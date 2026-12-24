@@ -18,7 +18,7 @@ import { instance } from "../app/fixtures/fence-takeover.js";
 import { resetSpendTree, spendTree, SpendTreeLedger } from "./fixtures/spend-tree.actions.js";
 import { SpendTreeApplication, SpendTreeWorkflowStart } from "./fixtures/spend-tree.workflow.js";
 
-const test = testWith(SpendTreeApplication, { instances: 2 });
+const test = testWith(SpendTreeApplication, { storage: "listed", instances: 2 });
 
 let release: () => void = () => undefined;
 

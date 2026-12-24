@@ -68,7 +68,7 @@ class DeskInterpreterWatch {
 })
 class WatchedTreasuryApplication {}
 
-const test = testWith(WatchedTreasuryApplication);
+const test = testWith(WatchedTreasuryApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetReplyDesk();

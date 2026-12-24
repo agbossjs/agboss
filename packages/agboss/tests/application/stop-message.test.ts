@@ -18,7 +18,7 @@ import {
   resetRecovery,
 } from "../infrastructure/fixtures/recovery.workflow.js";
 
-const lone = testWith(RecoveryApplication);
+const lone = testWith(RecoveryApplication, { storage: "listed" });
 
 beforeEach(resetRecovery);
 

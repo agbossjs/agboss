@@ -8,10 +8,12 @@ import { JobSearchApplication, resetSeen } from "./fixtures/run-input.workflow.j
 beforeEach(resetSeen);
 
 describe("#1614 cancel of a queued root: in-memory stores", () => {
-  const test = testWith(JobSearchApplication, { instances: CANCEL_INSTANCES });
+  const test = testWith(JobSearchApplication, { storage: "listed", instances: CANCEL_INSTANCES });
   enqueueCancelCases(() => test);
 });
 
 describe("#1614 cancel of a queued root: SQLite stores", () => {
-  enqueueCancelCases(() => testWith(jobSearchSqliteApplication(), { instances: CANCEL_INSTANCES }));
+  enqueueCancelCases(() =>
+    testWith(jobSearchSqliteApplication(), { storage: "listed", instances: CANCEL_INSTANCES }),
+  );
 });

@@ -1,8 +1,8 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import type { Class } from "../components/injection.js";
 import { currentFrame } from "../flow/context/frame.js";
 import type { StepRecord } from "../flow/context/execution-context.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
+import { dryRuns } from "./component-scope.js";
 import { SimulationError } from "../core/error-families/simulation-errors.js";
 import type {
   DryRunMocks,
@@ -184,13 +184,11 @@ async function maskedEntry(entry: PendingEffect): Promise<SimulatedEffectEntry> 
   };
 }
 
-const runs = new AsyncLocalStorage<DryRunScope | undefined>();
-
 /** The dry run the code is in, if any. */
-export const currentDryRunScope = (): DryRunScope | undefined => runs.getStore();
+export const currentDryRunScope = (): DryRunScope | undefined => dryRuns.getStore();
 
 /** `work` inside `scope`. */
-export const inDryRun = <T>(scope: DryRunScope, work: () => T): T => runs.run(scope, work);
+export const inDryRun = <T>(scope: DryRunScope, work: () => T): T => dryRuns.run(scope, work);
 
 const MOCK_TABLES: Readonly<Partial<Record<SimulatedEffectKind, string>>> = {
   tool: "tools",

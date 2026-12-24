@@ -54,6 +54,16 @@ describe("#1626 F5a: what an entry says was changed", () => {
       { tenantId: "acme", pauseKey: pauseKeyOf("acme", "p-secret") },
     ],
     [
+      "/pauses/p-secret/reassign",
+      { assignees: ["ann", { group: "C-1" }, { group: "a\nb" }] },
+      "pauses.reassign",
+      {
+        pauseKey: pauseKeyOf("default", "p-secret"),
+        assigneeGroups: '["C-1","(not a key)"]',
+        assigneeGroupCount: 2,
+      },
+    ],
+    [
       "/holds/cancel",
       { executionId: "e1", reason: "no-compatible-build", dryRun: true },
       "holds.cancel",
@@ -190,6 +200,26 @@ describe("#1626 F5b: attempted, then the outcome", () => {
       aborted: true,
     });
     served = await serve(fake);
+  });
+});
+
+describe("#1626: the groups of a reassignment in its entries", () => {
+  it("are the first ten and their number: a request does not decide how long an entry is", async () => {
+    const assignees = Array.from({ length: 30 }, (_, at) => ({ group: `C-${String(at)}` }));
+    await asAdmin("/pauses/p1/reassign", { assignees });
+    const [attempted] = await entries(2);
+    expect(JSON.parse(String(attempted?.assigneeGroups))).toEqual(
+      assignees.slice(0, 10).map(({ group }) => group),
+    );
+    expect(attempted?.assigneeGroupCount).toBe(30);
+  });
+
+  it("a reassignment to persons names none of them", async () => {
+    await asAdmin("/pauses/p1/reassign", { assignees: ["ann"] });
+    for (const entry of await entries(2)) {
+      expect(entry).not.toHaveProperty("assigneeGroups");
+      expect(JSON.stringify(entry)).not.toContain("ann");
+    }
   });
 });
 

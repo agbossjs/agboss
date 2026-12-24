@@ -15,6 +15,10 @@ export async function createTestAppWith(
   options: BuildApplicationOptions = {},
 ): Promise<AnyTenantApp> {
   const withTestKeys = { withoutIdempotencyKeys: true as const, ...options };
-  const seams = { idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS, piiTestKey: TEST_PSEUDONYM_KEY };
+  const seams = {
+    registersBuild: true,
+    idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS,
+    piiTestKey: TEST_PSEUDONYM_KEY,
+  };
   return (await builtApplicationOf(application, withTestKeys, seams)).app;
 }

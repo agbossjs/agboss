@@ -13,6 +13,9 @@ import type { StartExpectationStats } from "@agboss/core";
 import { loadCliApplication } from "./cli/cli-application.js";
 import { textOption, type CommandContext, type CommandOutcome } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { remoteClientOf } from "./operator/open-surface.js";
+import { isRemote } from "./operator/remote-options.js";
+import { statsOf, type InstanceStats } from "./operator/remote-records.js";
 
 /**
  * `agboss executions stats (--tenant <id> | --all-tenants) [--window 7d] [--max-samples 1000]
@@ -82,11 +85,66 @@ async function computedOf(
   );
 }
 
+/** Whose figures they are when they are not the application's: one instance's, over the time it has seen. */
+interface OfInstance {
+  readonly scope: "instance";
+  readonly instance: Omit<InstanceStats, "stats">;
+}
+
+/** The snapshot as the result, or in the file `--output` names; `of` goes with the figures into both. */
+function written(
+  context: CommandContext,
+  figures: ReturnType<typeof expectationSnapshotOf>,
+  of?: OfInstance,
+): CommandOutcome {
+  const output = textOption(context.values, "output");
+  const snapshot = { ...figures, ...of };
+  if (output === undefined) return { result: snapshot };
+  const file = resolve(context.io.cwd, output);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(snapshot, null, 2)}\n`);
+  const starts = snapshot.stats.length;
+  context.say(`stats: ${String(starts)} starts → ${output}`);
+  return { result: { starts, file: output, ...of }, created: [output] };
+}
+
+/**
+ * The stats of `--remote` (#1626): what the answering instance has in its window of ended executions. It is one instance
+ * and not the cluster, which the text, the result and the file say; the snapshot names the host where a local one names the
+ * application.
+ */
+async function remoteStats(
+  context: CommandContext,
+  tenantId: string | undefined,
+): Promise<CommandOutcome> {
+  const window = windowOf(textOption(context.values, "window"));
+  const maxSamples = maxSamplesOf(textOption(context.values, "max-samples"));
+  const client = await remoteClientOf(context);
+  const { stats, ...instance } = await statsOf(client, {
+    ...(tenantId === undefined ? { allTenants: true } : { tenantId }),
+    window: window === undefined ? undefined : textOption(context.values, "window"),
+    maxSamples,
+    build: textOption(context.values, "build"),
+  });
+  const snapshot = expectationSnapshotOf({
+    application: new URL(client.target.base).host,
+    generatedAt: new Date(),
+    source: "execution-history",
+    stats,
+  });
+  const { from, to } = instance.window;
+  context.say(
+    `one instance only, not the whole cluster: ${instance.instanceId} (running since ${instance.startedAt}), executions that ended on it from ${from} to ${to}`,
+  );
+  return written(context, snapshot, { scope: "instance", instance });
+}
+
 /** The command: opens the history, computes, and writes the file or gives the stats. */
 export async function executionStats(
   context: CommandContext,
   tenantId: string | undefined,
 ): Promise<CommandOutcome> {
+  if (isRemote(context)) return remoteStats(context, tenantId);
   const { application } = await loadCliApplication(context);
   const opened = await openExecutionHistory(application, {
     profile: textOption(context.values, "profile"),
@@ -108,13 +166,7 @@ export async function executionStats(
       snapshotHash: opened.snapshotHash,
       stats,
     });
-    const output = textOption(context.values, "output");
-    if (output === undefined) return { result: snapshot };
-    const file = resolve(context.io.cwd, output);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(snapshot, null, 2)}\n`);
-    context.say(`stats: ${String(stats.length)} starts → ${output}`);
-    return { result: { starts: stats.length, file: output }, created: [output] };
+    return written(context, snapshot);
   } finally {
     await opened.close();
   }

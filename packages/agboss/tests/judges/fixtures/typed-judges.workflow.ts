@@ -11,7 +11,7 @@ import {
   inline,
   Ttl,
 } from "../../../src/index.js";
-import { Integer, List, PlainTextDto, Text, type DtoClass } from "../../../src/dto/index.js";
+import { Integer, List, PlainTextDto, Text } from "../../../src/dto/index.js";
 import { listOf, oneOf } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import { onStart, toFinish, toAgent } from "../../helpers/flow.js";
@@ -43,11 +43,11 @@ export class JobSearch {
   }
 }
 
-/** The classes judges were given as `variant` (S125) — replaced by `mockService` in tests. */
+/** The classes of the values the judges read (#1290) — replaced by `mockService` in tests. */
 @Injectable()
 export class VariantLog {
-  seen(variant: DtoClass): DtoClass {
-    return variant;
+  seen(judged: object): object {
+    return judged;
   }
 }
 
@@ -66,8 +66,8 @@ export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
     private readonly variantLog: VariantLog,
   ) {}
 
-  async judge({ variant, output }: JudgeInput<JobReportDto>): Promise<JudgeVerdict> {
-    this.variantLog.seen(variant);
+  async judge({ output }: JudgeInput<JobReportDto>): Promise<JudgeVerdict> {
+    this.variantLog.seen(output.constructor);
     const [first] = output.jobs;
     if (first === undefined) return JudgeVerdict.failed("the report has no jobs");
     const found: boolean = await this.jobSearch.exists(first.url);
@@ -130,8 +130,8 @@ export class RefusalDto {
 }
 
 /**
- * Judges both variants (S125): `variant` is the class the answer validated as; `output instanceof
- * OfferDto` narrows `output` to `OfferDto`, the other branch to `RefusalDto`.
+ * Judges both variants (S125): `output` is an instance of the class the answer validated as; `output
+ * instanceof OfferDto` narrows it to `OfferDto`, the other branch to `RefusalDto`.
  */
 @Judge({
   maxModelCalls: 4,
@@ -144,7 +144,7 @@ export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
   constructor(private readonly variantLog: VariantLog) {}
 
   judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
-    this.variantLog.seen(input.variant);
+    this.variantLog.seen(input.output.constructor);
     if (input.output instanceof OfferDto) {
       const { salary } = input.output;
       return Promise.resolve(
@@ -334,7 +334,7 @@ export class WrongListReplyWorkflow {}
 })
 export class WrongReplyApplication {}
 
-/** Judges a list of jobs: the reply is `readonly JobDto[]`, its `variant` the list's one class. */
+/** Judges a list of jobs: the reply is `readonly JobDto[]`, each item an instance of the list's one class. */
 @Judge({
   maxModelCalls: 4,
   name: "jobs-judge",
@@ -348,8 +348,8 @@ export class JobsJudge implements JudgeHandler<readonly JobDto[]> {
     private readonly variantLog: VariantLog,
   ) {}
 
-  async judge({ variant, output }: JudgeInput<readonly JobDto[]>): Promise<JudgeVerdict> {
-    this.variantLog.seen(variant);
+  async judge({ output }: JudgeInput<readonly JobDto[]>): Promise<JudgeVerdict> {
+    for (const job of output) this.variantLog.seen(job.constructor);
     const found: readonly boolean[] = await Promise.all(
       output.map((job) => this.jobSearch.exists(job.url)),
     );

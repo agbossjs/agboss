@@ -127,7 +127,10 @@ for (const storage of ["memory", "sqlite"] as const)
   describe(`#1609, L5: a slow store before a queued root starts (${storage})`, () => {
     // one application, and on SQLite one file, per case
     const test = () =>
-      testWith(sealedJobSearchApplication(storage), { instances: ROOT_WORKER_INSTANCES });
+      testWith(sealedJobSearchApplication(storage), {
+        storage: "listed",
+        instances: ROOT_WORKER_INSTANCES,
+      });
 
     for (const [what, late] of Object.entries(LATE))
       test()(

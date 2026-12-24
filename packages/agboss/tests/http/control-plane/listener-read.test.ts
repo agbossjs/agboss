@@ -317,6 +317,25 @@ describe("#1626: threads, holds and executions", () => {
     ).toBe(403);
   });
 
+  it("expectations are one instance's: the answer says which, since when it runs and what period was read", async () => {
+    fake.outcomes.set("executionExpectations", [{ workflow: "w" }]);
+    const now = fake.clock.now().getTime();
+    const answer = await get(served, "/control/v1/executions/stats?window=2d", TOKENS.viewer);
+    expect(answer.body.data).toEqual({
+      instanceId: "i-1",
+      startedAt: new Date(now - 60_000).toISOString(),
+      window: { from: new Date(now - 172_800_000).toISOString(), to: new Date(now).toISOString() },
+      stats: [{ workflow: "w" }],
+    });
+    for (const [query, from] of [
+      ["", now - 7 * 86_400_000],
+      ["?window=999999999d", 0],
+    ] as const)
+      expect(
+        (await get(served, `/control/v1/executions/stats${query}`, TOKENS.viewer)).body.data,
+      ).toMatchObject({ window: { from: new Date(Math.max(0, from)).toISOString() } });
+  });
+
   it("reads the pending outbound calls of one tenant", async () => {
     await get(
       served,

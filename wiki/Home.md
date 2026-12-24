@@ -28,6 +28,8 @@ exported by a public entry, and — once reference 11 declares its catalog compl
 
 The defects of the released version, and what to do about each of them: [Known issues of 0.1.3](Known-issues-0.1.3).
 
+How to go from 0.1.3 to 0.1.4, in which order, and what changes in your code: [Upgrading to 0.1.4](Upgrading-to-0.1.4).
+
 ---
 
 ## Quick start

@@ -82,7 +82,7 @@ async function scriptedApp(application: typeof PrefixedIdsApplication): Promise<
 }
 
 describe("#313 AC2: under testWith the ids are deterministic", () => {
-  const test = testWith(BuiltInIdsApplication);
+  const test = testWith(BuiltInIdsApplication, { storage: "listed" });
 
   test("thread-1 / execution-1 for the root, execution-2 for its child; the pauseId stays random", async ({
     app,
@@ -139,7 +139,7 @@ describe("#313 AC2: under testWith the ids are deterministic", () => {
 });
 
 describe("#313 AC2: a listed generator replaces the default", () => {
-  const test = testWith(PrefixedIdsApplication);
+  const test = testWith(PrefixedIdsApplication, { storage: "listed" });
 
   test("in testWith: the application's PrefixedIdGenerator, not the sequential one", async ({
     app,

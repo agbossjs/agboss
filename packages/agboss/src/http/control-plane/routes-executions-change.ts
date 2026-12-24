@@ -14,7 +14,7 @@ import {
 } from "./mutation-input.js";
 import { streamOf } from "./ndjson.js";
 import { pathValue, type Change, type ChangeRoute, type RouteContext } from "./route-types.js";
-import { requireAllTenants, requireCapability } from "./scope.js";
+import { requireAllTenants, requireCapability, requireKeptRecords } from "./scope.js";
 
 /** The remaining changes (#1626): an execution's feedback, an operator's word on an outbound call (#1843), the export of kept executions, the activation of a build. */
 
@@ -74,6 +74,7 @@ async function exportRecords(context: RouteContext): Promise<Change> {
     includeRunning: flagField(body, "includeRunning") === true,
     ...given({ workflow: textField(body, "workflow") }),
   };
+  requireKeptRecords(context);
   const history = context.app.resolve(ExecutionHistoryRepository);
   return {
     ...("allTenants" in scope ? { target: scope } : { ...scope, target: {} }),

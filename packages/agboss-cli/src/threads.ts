@@ -5,6 +5,7 @@ import {
   type StopOptions,
   type UnpauseExecutionOptions,
 } from "@agboss/core";
+import { jsonText } from "./cli/printable.js";
 import {
   flagOption,
   textOption,
@@ -99,7 +100,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
           ...options,
           ...(dryRun ? { dryRun } : {}),
         });
-        context.say(`${dryRun ? "would cancel" : "cancel"}: ${JSON.stringify(result)}`);
+        context.say(`${dryRun ? "would cancel" : "cancel"}: ${jsonText(result)}`);
         return { result };
       },
     };
@@ -116,7 +117,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
           ...options,
           ...(dryRun ? { dryRun } : {}),
         });
-        context.say(`${dryRun ? "would stop" : "stop"}: ${JSON.stringify(result)}`);
+        context.say(`${dryRun ? "would stop" : "stop"}: ${jsonText(result)}`);
         return { result };
       },
     };
@@ -188,7 +189,7 @@ export const handle: CommandHandler = async (context) => {
   try {
     return await plan.run(surface, threadId);
   } catch (error) {
-    throw operatorErrorOf(error, name === "stop" ? "stop" : undefined);
+    throw operatorErrorOf(error, name === "stop" || name === "cancel" ? name : undefined);
   } finally {
     await surface.close();
   }

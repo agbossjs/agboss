@@ -6,7 +6,7 @@ import { link, mkdir, readdir, readFile, rm, stat, unlink, writeFile } from "nod
 import { join } from "node:path";
 import { Injectable } from "../components/decorators.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
-import { OBJECT_SETTINGS, type ResolvedSettings } from "../storage/settings.js";
+import { areStoragesRead, OBJECT_SETTINGS, type ResolvedSettings } from "../storage/settings.js";
 import {
   FileRepository,
   isSameFile,
@@ -72,7 +72,8 @@ export class LocalDiskFileRepository extends FileRepository {
   }
 
   async ping(): Promise<void> {
-    await mkdir(this.folder, { recursive: true });
+    // a process that only reads makes no folder (#1849): one that is not there is told as such
+    if (!areStoragesRead()) await mkdir(this.folder, { recursive: true });
     await stat(this.folder);
   }
 

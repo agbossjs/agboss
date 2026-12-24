@@ -154,8 +154,9 @@ interface Internal {
 
 /**
  * A Vitest `test` for an application, like Spring's test context — the only form (#261): each test
- * gets the whole application assembled, with its real container, components, graph rules and the
- * infrastructure it lists (else the in-memory defaults), new per test, as `app`; models scripted
+ * gets the whole application assembled, with its real container, components and graph rules, new per test, as `app`. Its
+ * stores are fresh ones in memory, also when the application lists PostgreSQL or SQLite: a test of the database itself
+ * says `storage: "listed"` (#1625). Its other infrastructure is the one the application lists; models scripted
  * (`mockModel`), MCP servers stubbed (`mockMcp`), the network blocked (`allowNetwork` to open hosts),
  * deterministic ids and a controllable clock. One workflow is tested through its start with
  * `app.execute`. `onStop` of real components runs after the test, also when it failed.

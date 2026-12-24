@@ -35,8 +35,8 @@ import {
 } from "./fixtures/writes-window-pauses.application.js";
 
 sqliteFilePerTest();
-const memory = testWith(PausesWindowMemoryApplication, { instances: 2 });
-const sqlite = testWith(PausesWindowSqliteApplication, { instances: 2 });
+const memory = testWith(PausesWindowMemoryApplication, { storage: "listed", instances: 2 });
+const sqlite = testWith(PausesWindowSqliteApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetPausesWindow();

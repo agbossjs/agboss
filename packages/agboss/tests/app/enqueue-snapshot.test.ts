@@ -47,7 +47,10 @@ async function ingressOf({ apps, clock }: Pick<WorkflowFixtures, "apps" | "clock
 for (const storage of ["memory", "sqlite"] as const)
   describe(`the snapshot an enqueued root names (${storage})`, () => {
     const test = () =>
-      testWith(sealedJobSearchApplication(storage), { instances: ERASURE_INSTANCES });
+      testWith(sealedJobSearchApplication(storage), {
+        storage: "listed",
+        instances: ERASURE_INSTANCES,
+      });
 
     test()(
       "is stored again by the call that queues the root, and kept from then on",

@@ -32,8 +32,8 @@ import {
 import { PausesWindowSqliteApplication } from "../infrastructure/sqlite/fixtures/writes-window-pauses-sqlite.application.js";
 
 sqliteFilePerTest();
-const memory = testWith(PausesWindowMemoryApplication, { instances: 2 });
-const sqlite = testWith(PausesWindowSqliteApplication, { instances: 2 });
+const memory = testWith(PausesWindowMemoryApplication, { storage: "listed", instances: 2 });
+const sqlite = testWith(PausesWindowSqliteApplication, { storage: "listed", instances: 2 });
 
 beforeEach(() => {
   resetPausesWindow();

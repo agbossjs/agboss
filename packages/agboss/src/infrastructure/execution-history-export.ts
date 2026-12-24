@@ -35,6 +35,16 @@ const ENDED_OR_RESTING: readonly ExecutionHistoryStatus[] = Object.values(
   ExecutionHistoryStatus,
 ).filter((status) => status !== ExecutionHistoryStatus.Running);
 
+const keepingNone = new WeakSet<object>();
+
+/** Marks the instance of this application context as one that keeps no execution records (`retention.executionRecords` unset). */
+export function markKeepsNoRecords(application: object): void {
+  keepingNone.add(application);
+}
+
+/** Whether it keeps none: what its history answers is then no fact about what ran. */
+export const keepsNoRecords = (application: object): boolean => keepingNone.has(application);
+
 /** How many records one page reads. */
 const PAGE_SIZE = 500;
 

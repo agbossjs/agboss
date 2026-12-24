@@ -578,6 +578,7 @@ export interface ExploredFuzzPath {
     readonly errorCode?: string;
     readonly finish?: string;
     readonly pathIndex: number;
+    readonly refusedFile?: ModelFileLimit.MediaType | ModelFileLimit.MaxFileSize;
     readonly seed: number;
     readonly start: string;
     readonly status: ExecutionStatus | "failed";
@@ -717,6 +718,9 @@ type FieldPartial<TField> = TField extends undefined ? undefined : TField extend
 export const FULL_GATEWAY_CAPABILITIES: FakeGatewayCapabilities;
 
 // @public
+export const FUZZ_ENV_VARIABLE = "AGBOSS_FUZZ";
+
+// @public
 export const FUZZ_SEED_ENV_VARIABLE = "AGBOSS_FUZZ_SEED";
 
 // @public
@@ -744,6 +748,7 @@ export interface FuzzWorkflowPathsOptions extends FuzzDtoOptions {
     readonly execution?: Readonly<Record<string, unknown>>;
     readonly maxLoopVisits?: number;
     readonly maxPathsPerWorkflow?: number;
+    readonly profile?: ProfileSelection | undefined;
     readonly realComponents?: readonly Class[];
     readonly requireFullEdgeCoverage?: boolean;
     readonly services?: readonly ServiceEntry[];
@@ -841,7 +846,7 @@ export interface GraphFuzzViolation {
 }
 
 // @public
-export type GraphFuzzViolationCode = "fuzz.compensation-order-violated" | "fuzz.dangling-compensation" | "fuzz.unexpected-runtime-error" | "fuzz.uncovered-edges";
+export type GraphFuzzViolationCode = "fuzz.compensation-order-violated" | "fuzz.dangling-compensation" | "fuzz.unexpected-runtime-error" | "fuzz.refused-file-read" | "fuzz.uncovered-edges";
 
 // @public
 export interface GuardrailCallOptions extends UnitCallOptions {
@@ -957,12 +962,12 @@ export interface JudgeRunner<TOutput> extends UnitClock {
 }
 
 // @public
-export type JudgeRunnerInput<TOutput> = JudgedOutput<TOutput> extends infer TInput ? TInput extends unknown ? Omit<TInput, "toolCalls" | "retrievals" | "history" | "files"> & {
+export type JudgeRunnerInput<TOutput> = Omit<JudgedOutput<TOutput>, "toolCalls" | "retrievals" | "history" | "files"> & {
     readonly toolCalls?: readonly ToolCallRecord[];
     readonly retrievals?: readonly RagCallRecord[];
     readonly history?: readonly HistoryTurn[];
     readonly files?: readonly FileContent[];
-} : never : never;
+};
 
 // @public
 export class LiveCallBlockedError extends TestFailure {
@@ -1757,7 +1762,7 @@ export function testModule(options: TestModuleOptions): Promise<TestModule>;
 export type TestModuleApplicationOptions = Partial<Omit<ApplicationOptions, "name" | "version" | "workflows" | "providers" | "services">>;
 
 // @public
-export interface TestModuleOptions extends TestWithOptions, TestModuleApplicationOptions {
+export interface TestModuleOptions extends Omit<TestWithOptions, "storage">, TestModuleApplicationOptions {
     readonly components: readonly Class[];
 }
 
@@ -1812,8 +1817,10 @@ export interface TestWithOptions extends TestWithSeams {
     readonly only?: readonly Class[];
     readonly profile?: ProfileSelection | undefined;
     readonly real?: readonly Class[];
+    readonly seal?: boolean;
     readonly services?: readonly ServiceEntry[];
     readonly simulateChannels?: boolean | readonly Class[];
+    readonly storage?: "listed" | undefined;
     readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
     readonly vcr?: VcrConfig;
 }
@@ -2035,7 +2042,7 @@ export enum VcrMode {
 }
 
 // @public
-export function verifyCrashRecovery<TApplication extends Class>(application: ApplicationClass<TApplication>, options: VerifyCrashRecoveryOptions): Promise<CrashRecoveryReport>;
+export const verifyCrashRecovery: <TApplication extends Class>(application: ApplicationClass<TApplication>, options: VerifyCrashRecoveryOptions) => Promise<CrashRecoveryReport>;
 
 // @public
 export interface VerifyCrashRecoveryOptions {

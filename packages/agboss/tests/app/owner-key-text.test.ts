@@ -43,9 +43,9 @@ import {
 import { REFUSED_KEYS } from "./fixtures/key-texts.js";
 
 sqliteFilePerTest();
-const sqlite = testWith(SqliteNoteApplication);
-const echo = testWith(KeyEchoApplication);
-const pauses = testWith(PausesApplication);
+const sqlite = testWith(SqliteNoteApplication, { storage: "listed" });
+const echo = testWith(KeyEchoApplication, { storage: "listed" });
+const pauses = testWith(PausesApplication, { storage: "listed" });
 
 beforeEach(() => {
   resetEchoSeen();

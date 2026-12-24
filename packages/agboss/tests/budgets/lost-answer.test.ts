@@ -20,7 +20,10 @@ import {
   resetLostAnswer,
 } from "./fixtures/lost-answer.workflow.js";
 
-const test = testWith(LostAnswerApplication, { concurrency: TestConcurrency.Real });
+const test = testWith(LostAnswerApplication, {
+  storage: "listed",
+  concurrency: TestConcurrency.Real,
+});
 
 describe("#770: a ledger write whose answer was lost, beside a sibling that works on", () => {
   for (const isLosing of [false, true])

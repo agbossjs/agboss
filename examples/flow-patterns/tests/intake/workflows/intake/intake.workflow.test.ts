@@ -27,9 +27,11 @@ const LEGAL = { isCleared: true, findings: "permit and references in order" };
 const SCREEN = { verdict: "a fit for the backend role" };
 
 const legalFirst = testWith(FlowPatternsApplication, {
+  storage: "listed",
   concurrency: TestConcurrency.inOrder([step(LegalCheckAgent), step(FastScreenAgent)]),
 });
 const screenFirst = testWith(FlowPatternsApplication, {
+  storage: "listed",
   concurrency: TestConcurrency.inOrder([step(FastScreenAgent), step(LegalCheckAgent)]),
 });
 

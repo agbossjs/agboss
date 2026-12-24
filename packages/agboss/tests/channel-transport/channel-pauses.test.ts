@@ -37,7 +37,7 @@ async function reviewed(
 }
 
 describe.each(STORES)("findChannelPauses on the $store store", ({ application }) => {
-  const test = testWith(application);
+  const test = testWith(application, { storage: "listed" });
   const channel = "review-channel";
 
   test.for([SLACK_REF, TELEGRAM_REF])(

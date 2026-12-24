@@ -21,7 +21,7 @@ const APP_KEY_VARIABLE = "PII_APP_KEY";
 const MESSAGE = { text: "EMP-0042 at ann@acme.io, from zoe-7" };
 const EXECUTION = { execution: { userId: "zoe-7" } };
 
-const test = testWith(KeyedApplication);
+const test = testWith(KeyedApplication, { storage: "listed" });
 
 describe("#778: the application's key under testWith, its variable not set", () => {
   beforeAll(() => {

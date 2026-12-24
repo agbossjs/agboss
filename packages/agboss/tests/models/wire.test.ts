@@ -1,6 +1,5 @@
 import { Window1Memory } from "../helpers/window-memory.js";
 import { describe, expect, it } from "vitest";
-import { file } from "../../src/components/file.js";
 
 import { tool } from "../../src/langchain-adapter/testing.js";
 import {

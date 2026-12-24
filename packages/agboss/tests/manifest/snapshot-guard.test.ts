@@ -72,7 +72,7 @@ const runOn = async (model: () => BaseChatModel, build: StartedBuild) => {
   const built = await builtApplicationOf(
     HelpApplication,
     { handleSignals: false, gateway: fakeGateway(model) },
-    { build },
+    { registersBuild: true, build },
   );
   try {
     const result = await execute(built.app, HelpStart, { text: "hi" });

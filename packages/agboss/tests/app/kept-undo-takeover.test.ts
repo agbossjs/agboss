@@ -23,7 +23,7 @@ import {
   THREAD,
 } from "./fixtures/kept-undo.js";
 
-const pair = testWith(KeptUndoApplication, { instances: 2 });
+const pair = testWith(KeptUndoApplication, { storage: "listed", instances: 2 });
 
 beforeEach(resetKeptUndo);
 

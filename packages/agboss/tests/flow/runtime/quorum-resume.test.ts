@@ -41,7 +41,7 @@ import { passLive } from "../../helpers/live-time.js";
  */
 
 /** These tests are about the runtime's own concurrency (#262: tests default to one branch at a time). */
-const REAL = { concurrency: TestConcurrency.Real };
+const REAL = { storage: "listed" as const, concurrency: TestConcurrency.Real };
 const checked = testWith(CheckedPanelApplication, REAL);
 
 const score = (value: number) => replyWith(ScoreDto, { score: value });

@@ -48,7 +48,7 @@ describe("#891 AC2: provide(EXECUTION_ID_STORE, <a durable lease store>)", () =>
   });
 });
 
-const withDurableIds = testWith(ExecutionIdStoreApplication);
+const withDurableIds = testWith(ExecutionIdStoreApplication, { storage: "listed" });
 
 withDurableIds(
   "#891 AC2: at start the token's store is created by the container and keeps the ids",
