@@ -171,7 +171,11 @@ const counters = new WeakMap<InMemoryDatabase, Map<string, number>>();
 export class LeakyRoots extends InMemoryRootExecutionQueueRepository {
   readonly #running: Map<string, number>;
 
-  constructor(clock: Pick<StoreClock, "now">, application: ApplicationContext, database: InMemoryDatabase) {
+  constructor(
+    clock: Pick<StoreClock, "now">,
+    application: ApplicationContext,
+    database: InMemoryDatabase,
+  ) {
     super(clock, application, database);
     this.#running = counters.get(database) ?? new Map<string, number>();
     counters.set(database, this.#running);

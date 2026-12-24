@@ -33,7 +33,11 @@ function inMemoryRoots(): OpenedRoots {
   const database = new InMemoryDatabase();
   const application = applicationOn("rebase", "i-1");
   return {
-    roots: new InMemoryRootExecutionQueueRepository(storeClockOf(new VirtualClock()), application, database),
+    roots: new InMemoryRootExecutionQueueRepository(
+      storeClockOf(new VirtualClock()),
+      application,
+      database,
+    ),
     write: ({ systemTime, tenants }) => {
       const updatedAt = new Date(START);
       const states = Object.entries(tenants).map(
@@ -51,7 +55,11 @@ function sqliteRoots(): OpenedRoots {
   const { database } = connection;
   const clock = new VirtualClock();
   return {
-    roots: new SqliteRootExecutionQueueRepository(connection, storeClockOf(clock), applicationOn(path, "i-1")),
+    roots: new SqliteRootExecutionQueueRepository(
+      connection,
+      storeClockOf(clock),
+      applicationOn(path, "i-1"),
+    ),
     write: ({ systemTime, tenants }) => {
       database
         .prepare(
