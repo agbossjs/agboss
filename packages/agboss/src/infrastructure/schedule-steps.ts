@@ -3,7 +3,7 @@ import type {
   CommitEvaluationOutcome,
   DroppedSlot,
   PauseScheduleOutcome,
-  ReservedFire,
+  FireToReserve,
   ReserveFireOutcome,
   ResumeScheduleOutcome,
   ScheduleBuild,
@@ -150,7 +150,7 @@ export const claimStep = (
 export function reserveStep(
   tables: ScheduleTables,
   claim: ScheduleClaim,
-  fire: ReservedFire,
+  fire: FireToReserve,
 ): ReserveFireOutcome {
   assertInstants(claim.schedule, { "fire.slotAt": fire.slotAt });
   const row = heldBy(tables, claim);

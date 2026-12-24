@@ -56,6 +56,31 @@ describe.each(STORE_KINDS)("#1615: a deployment meets a fire (%s)", (kind) => {
     },
   );
 
+  it.each([
+    ["another cadence that has the slot", { every: minutes(10) }, 1],
+    ["another cadence that has it not", { every: minutes(7) }, 0],
+    ["no schedule", "none", 0],
+    ["the schedule disabled", { enabled: false }, 0],
+  ] as const)(
+    "the slots an outage missed are told when the instance that reserved the latest dies: the next build has %s",
+    async (_name, next, started) => {
+      const { world, former, latter } = await deployment(kind, {}, next);
+      await world.clock.advance(minutes(25));
+      former.holds("before enqueue");
+      await former.looks();
+      expect((await world.row()).reserved?.skipped).toEqual({ misfire: 5 });
+
+      await latter.declares();
+      await world.clock.advance(CLAIM_OVER);
+      await latter.looks();
+      await world.worksOff();
+
+      expect(world.started).toHaveLength(started);
+      const lost = started === 1 ? { misfire: 5 } : { misfire: 5, dropped: 1 };
+      expect(world.skipped()).toEqual(lost);
+    },
+  );
+
   it.each(STOPS)(
     "R2: it %s before the enqueue — the execution is cancelled and the slot told",
     async (_name, next) => {

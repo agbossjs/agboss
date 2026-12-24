@@ -63,7 +63,9 @@ export async function firedSlot(
   const root = await openedFor(parts, evaluation, roots, slot);
   const { executionId } = root;
   const opened = { roots, root, slotAt };
-  const outcome = await parts.store.reserveFire(claim, { slotAt, executionId });
+  // a buffered slot fires beside what else is due: the row still names that, and the next look counts it
+  const skipped = slot.isBufferedCatchUp ? undefined : plan.skipped;
+  const outcome = await parts.store.reserveFire(claim, { slotAt, executionId, skipped });
   if (outcome.kind === "reserved") {
     await queued(parts, evaluation, plan, opened);
     return;

@@ -5,7 +5,7 @@
  * given up never runs, and once the faults end the schedule is alive.
  *
  * A failure names its seed. `FIRING_SEARCH_SEED=<seed>` runs that one alone; `FIRING_SEARCH_FROM` and `FIRING_SEARCH_TRIALS`
- * search another range (per store).
+ * search another range (per store). Its story is kept in `.artifacts/schedule-search/`, a file a failure.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testWith } from "../../src/testing/index.js";
@@ -14,6 +14,7 @@ import { RecordingLogger, resetLogged } from "../helpers/log.js";
 import { resetRuns, scheduledApplication, scheduleWith } from "./fixtures/firing.application.js";
 import { firingProblemsOf } from "./support/firing-search-problems.js";
 import { FAULTS, reached } from "./support/firing-search-stores.js";
+import { toldStory } from "./support/search-story.js";
 import { firingTrialOf, policiesOf, workersOf } from "./support/firing-search-trial.js";
 
 beforeEach(() => {
@@ -33,24 +34,32 @@ function seeds(): readonly number[] {
 }
 
 for (const storage of ["memory", "sqlite"] as const)
-  describe(`#1615: random crashes and interleavings of a schedule's fires (${storage})`, () => {
-    for (const seed of seeds()) {
-      const draws = drawsOf(seed);
-      const policies = policiesOf(draws);
-      testWith(scheduledApplication(storage, [scheduleWith(policies)], [RecordingLogger]), {
-        instances: workersOf(draws),
-      })(`seed ${String(seed)}`, async ({ apps, clock }) => {
-        const trial = await firingTrialOf(draws, { apps, clock });
-        const [app] = apps;
-        if (app === undefined) throw new Error("a trial runs three instances");
+  // a seed is hours of virtual time in thousands of turns: how long that takes says how busy the machine is, nothing of the schedule
+  describe(
+    `#1615: random crashes and interleavings of a schedule's fires (${storage})`,
+    { timeout: 300_000 },
+    () => {
+      for (const seed of seeds()) {
+        const draws = drawsOf(seed);
+        const policies = policiesOf(draws);
+        testWith(scheduledApplication(storage, [scheduleWith(policies)], [RecordingLogger]), {
+          instances: workersOf(draws),
+        })(`seed ${String(seed)}`, async ({ apps, clock }) => {
+          const name = `FIRING_SEARCH_SEED=${String(seed)} (${storage}) ${JSON.stringify(policies)}`;
+          const trial = await firingTrialOf(draws, { apps, clock }).catch((error: unknown) => {
+            throw new Error(toldStory(name, [String(error)], []));
+          });
+          const [app] = apps;
+          if (app === undefined) throw new Error("a trial runs three instances");
 
-        const problems = await firingProblemsOf(app, trial, policies);
+          const problems = await firingProblemsOf(app, trial, policies);
 
-        const story = `\nFIRING_SEARCH_SEED=${String(seed)} (${storage}) ${JSON.stringify(policies)}\n${trial.stores.story.join("\n")}`;
-        expect(problems, problems.length === 0 ? "" : story).toEqual([]);
-      });
-    }
-  });
+          const story = problems.length === 0 ? "" : toldStory(name, problems, trial.stores.story);
+          expect(problems, story).toEqual([]);
+        });
+      }
+    },
+  );
 
 describe("#1615: what the random search reached", () => {
   it.skipIf(FIRING_SEARCH_SEED !== undefined)(

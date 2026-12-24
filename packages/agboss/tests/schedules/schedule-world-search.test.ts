@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { drawsOf } from "../app/support/root-queue-search-stores.js";
 import { WorldTrial, type TrialKind } from "./support/firing-world-search.js";
 import { STORE_KINDS } from "./support/firing-world-stores.js";
+import { toldStory } from "./support/search-story.js";
 
 const { WORLD_SEARCH_SEED, WORLD_SEARCH_FROM, WORLD_SEARCH_TRIALS } = process.env;
 
@@ -26,7 +27,10 @@ for (const store of STORE_KINDS)
       const trial = new WorldTrial(drawsOf(seed), kind, store);
       await trial.runs();
 
-      const story = `\nWORLD_SEARCH_SEED=${String(seed)} (${store}, ${kind})\n${trial.story.join("\n")}`;
-      expect(trial.problems, trial.problems.length === 0 ? "" : story).toEqual([]);
+      const { problems } = trial;
+      const name = `WORLD_SEARCH_SEED=${String(seed)} (${store}, ${kind})`;
+      expect(problems, problems.length === 0 ? "" : toldStory(name, problems, trial.story)).toEqual(
+        [],
+      );
     });
   });

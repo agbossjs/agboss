@@ -3,7 +3,11 @@
  * through random lives against an oracle.
  */
 import { describe, expect, it } from "vitest";
-import type { ScheduleRecord } from "../../src/infrastructure/schedule.repository.js";
+import type {
+  OpenReservation,
+  ScheduleRecord,
+} from "../../src/infrastructure/schedule.repository.js";
+import type { NextDueOptions } from "../../src/schedules/schedule-calendar.js";
 import { everySlots } from "../../src/schedules/interval-slots.js";
 import type { RawSlots } from "../../src/schedules/raw-slots.js";
 import { CalendarProbes } from "../../src/schedules/calendar-probes.js";
@@ -183,17 +187,58 @@ describe("#1615: the plan when no slot is to come", () => {
   });
 });
 
-describe("#1615: the plan past a reserved slot", () => {
-  const past = (record: Partial<ScheduleRecord>, slotAt: number): Promise<SchedulePlan> =>
-    planPastReserved(recordOf(record), EVERY_MINUTE, slotAt * MINUTE, 30 * MINUTE);
+const OPEN = { isHeld: false, isGivenUp: false } as const;
 
-  it("goes on from the reserved slot, the ones before it counted", async () => {
-    expect(await past({ ...dueAt(10), lastSlotAt: at(9) }, 14)).toEqual({
+interface PastOptions {
+  readonly skipped?: OpenReservation["skipped"];
+  readonly options?: NextDueOptions;
+}
+
+describe("#1615: the plan past a reserved slot", () => {
+  const past = (
+    record: Partial<ScheduleRecord>,
+    slotAt: number,
+    { skipped = {}, options = EVERY_MINUTE }: PastOptions = {},
+  ): Promise<SchedulePlan> =>
+    planPastReserved(
+      recordOf(record),
+      { slotAt: at(slotAt), executionId: "e-1", tenantId: "default", skipped, ...OPEN },
+      options,
+      30 * MINUTE,
+    );
+
+  it("goes on from the reserved slot, and tells what the reservation says was skipped before it", async () => {
+    const skipped = { misfire: 4, overlap: 1 };
+    expect(await past({ ...dueAt(10), lastSlotAt: at(9) }, 14, { skipped })).toEqual({
       nextFireAt: 15 * MINUTE,
       nextSlotAt: 15 * MINUTE,
       lastSlotAt: 14 * MINUTE,
-      skipped: { misfire: 4 },
+      skipped,
     });
+  });
+
+  it("tells them once: not again as the closed slots on the way to the next, nor for a cadence that changed or stopped", async () => {
+    const skipped = { misfire: 4, "non-working": 2 };
+    const closedUntil = 17 * MINUTE;
+    const probe = {
+      nextWorkingAt: (instant: number) =>
+        Promise.resolve(instant > 14 * MINUTE ? Math.max(instant, closedUntil) : instant),
+    };
+    const closing = { ...EVERY_MINUTE, calendar: new CalendarProbes(probe) };
+    const goesOn = await past({ ...dueAt(10), lastSlotAt: at(9) }, 14, {
+      skipped,
+      options: closing,
+    });
+    expect([goesOn.nextSlotAt, goesOn.skipped]).toEqual([17 * MINUTE, skipped]);
+
+    const retimed = { ...dueAt(20), passedSlotAt: at(10), bufferedSlotAt: at(12) };
+    expect((await past(retimed, 14, { skipped })).skipped).toEqual(skipped);
+    expect((await past({}, 14, { skipped })).skipped).toEqual(skipped);
+  });
+
+  it("a reason another build gave and this one does not know is told as dropped, never left out", async () => {
+    const skipped = { misfire: 1, dropped: 2, "solar-flare": 3 };
+    expect((await past(dueAt(20), 14, { skipped })).skipped).toEqual({ misfire: 1, dropped: 5 });
   });
 
   it("a kept slot that was reserved leaves the next one as it stood", async () => {
@@ -216,24 +261,6 @@ describe("#1615: the plan past a reserved slot", () => {
     const older = { ...dueAt(20), bufferedSlotAt: at(11), passedSlotAt: at(12) };
     const plan = await past(older, 12);
     expect([plan.bufferedSlotAt, plan.passedSlotAt]).toEqual([undefined, undefined]);
-  });
-
-  it("a slot that was kept before the reserved one is told, as the look that reserved it would have", async () => {
-    const row = { ...dueAt(14), lastSlotAt: at(13), bufferedSlotAt: at(13) };
-    expect((await past(row, 14)).skipped).toEqual({ overlap: 1 });
-    const goneOn = { ...row, ...dueAt(20) };
-    expect((await past(goneOn, 14)).skipped).toEqual({ overlap: 1 });
-    const resumed = { at: at(15), catchesUp: false };
-    expect((await past({ ...row, resumed }, 14)).skipped).toEqual({ paused: 1 });
-  });
-
-  it("a slot a changed definition passed over before the reserved one is told, with those after it", async () => {
-    const row = { ...dueAt(13), lastSlotAt: at(9) };
-    expect((await past({ ...row, passedSlotAt: at(10) }, 14)).skipped).toEqual({ misfire: 4 });
-    const other = { ...row, passedSlotAt: at(10.5) };
-    expect((await past(other, 14)).skipped).toEqual({ misfire: 2 });
-    const goneOn = { ...dueAt(20), passedSlotAt: at(10) };
-    expect((await past(goneOn, 14)).skipped).toEqual({ misfire: 1 });
   });
 
   it("a cadence with no next slot stays over, and a search keeps its place", async () => {

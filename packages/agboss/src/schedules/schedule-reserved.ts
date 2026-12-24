@@ -59,7 +59,7 @@ export async function settledReservation(
   const { slotAt, executionId } = reserved;
   const at = slotAt.getTime();
   const options = record.isEnabled ? evaluation?.plan.options : undefined;
-  const plan = await planPastReserved(record, options, at, claimedAt.getTime());
+  const plan = await planPastReserved(record, reserved, options, claimedAt.getTime());
   if (reserved.isGivenUp) {
     // decided by a claimer that did not get to the end of it: whatever the schedule is now, its execution never fires
     await givenUp(parts, claimed, evaluation, plan, { reserved, late: ScheduleSkipReason.Dropped });

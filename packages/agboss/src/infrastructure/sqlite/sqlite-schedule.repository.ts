@@ -22,7 +22,7 @@ import {
   type GiveUpReservationOutcome,
   type HoldReservationOutcome,
   type PauseScheduleOutcome,
-  type ReservedFire,
+  type FireToReserve,
   type ReservedRoot,
   type ReserveFireOutcome,
   type ResumeScheduleOutcome,
@@ -106,7 +106,7 @@ export class SqliteScheduleRepository extends ScheduleRepository {
     });
   }
 
-  reserveFire(claim: ScheduleClaim, fire: ReservedFire): Promise<ReserveFireOutcome> {
+  reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome> {
     return this.#step((tables) => reserveStep(tables, claim, fire));
   }
 

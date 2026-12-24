@@ -5,6 +5,7 @@ import type {
   GiveUpReservationOutcome,
   HoldReservationOutcome,
   PauseScheduleOutcome,
+  FireToReserve,
   ReservedFire,
   ReservedRoot,
   ReserveFireOutcome,
@@ -76,8 +77,11 @@ export abstract class ScheduleRepository {
     options: ScheduleClaimOptions,
   ): Promise<readonly ClaimedSchedule[]>;
 
-  /** Writes the slot about to fire, before its execution is enqueued; refused as `ReserveFireOutcome` says. */
-  abstract reserveFire(claim: ScheduleClaim, fire: ReservedFire): Promise<ReserveFireOutcome>;
+  /**
+   * Writes the slot about to fire, before its execution is enqueued, with the slots skipped on the way to it (`skipped`, kept as
+   * given until the reservation is settled); refused as `ReserveFireOutcome` says. A fire that is reserved already stays as it is.
+   */
+  abstract reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
 
   /**
    * Writes what the claimer decided, adds the fire to the ledger (a slot already there stays as it is) and releases the claim.

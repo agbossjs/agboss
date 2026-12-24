@@ -148,7 +148,7 @@ function standing({ record, options }: SchedulePlanInput): Come {
 }
 
 /** What is told of the way to the next slot: the closed ones, or that there is none. */
-export const aheadOf = (
+const aheadOf = (
   skipped: SkippedSlots,
   next: NextSlot | undefined,
 ): Pick<SchedulePlan, "skipped" | "dormant"> => {

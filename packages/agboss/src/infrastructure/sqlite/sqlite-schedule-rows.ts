@@ -1,9 +1,9 @@
 import type { SQLInputValue } from "node:sqlite";
 import { z } from "zod";
-import { readStoredRow } from "../../core/stored-json.js";
+import { parsedStoredJson, readStoredRow } from "../../core/stored-json.js";
 import { ScheduleOverlapPolicy } from "../../schedules/schedule-policies.js";
 import type { ScheduleRow } from "../schedule-row.js";
-import type { ScheduleBuild, ScheduleRecord } from "../schedule-store-types.js";
+import type { ScheduleBuild, ScheduleRecord, SkippedSlotCounts } from "../schedule-store-types.js";
 
 /**
  * The schedules and their fires on the application's SQLite file (#1615). Pure additions to the file a 0.1.3 build opens:
@@ -16,6 +16,7 @@ export const SCHEDULES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_schedules (
   next_fire_at INTEGER, next_slot_at INTEGER, search_slot_at INTEGER, search_until INTEGER, passed_slot_at INTEGER,
   last_slot_at INTEGER, dropped_slot_at INTEGER, last_fired_at INTEGER, active_execution_id TEXT, buffered_slot_at INTEGER,
   reserved_slot_at INTEGER, reserved_execution_id TEXT, reserved_tenant_id TEXT, reserved_is_held INTEGER, reserved_is_given_up INTEGER,
+  reserved_skipped TEXT,
   build_id TEXT, build_sequence INTEGER,
   takeover_build_id TEXT, takeover_build_sequence INTEGER, takeover_at INTEGER,
   resumed_at INTEGER, resumed_catches_up INTEGER,
@@ -68,6 +69,7 @@ const StoredSchedule = z.object({
   reserved_tenant_id: text,
   reserved_is_held: z.number().nullable(),
   reserved_is_given_up: z.number().nullable(),
+  reserved_skipped: text,
   build_id: text,
   build_sequence: z.number().nullable(),
   takeover_build_id: text,
@@ -102,6 +104,15 @@ function notesOf(
   };
 }
 
+/** The slots the reservation counts; none for a column that is empty. */
+const skippedOf = (row: z.output<typeof StoredSchedule>): SkippedSlotCounts =>
+  parsedStoredJson({
+    what: "schedule",
+    text: row.reserved_skipped ?? "{}",
+    schema: z.record(z.string(), z.number()),
+    ids: { schedule: row.schedule_name },
+  });
+
 /** Where the row goes on, and the fire it reserved. */
 function openOf(
   row: z.output<typeof StoredSchedule>,
@@ -119,6 +130,7 @@ function openOf(
             ...{ slotAt, executionId, isHeld: row.reserved_is_held === 1 },
             isGivenUp: row.reserved_is_given_up === 1,
             tenantId: row.reserved_tenant_id ?? row.tenant_id,
+            skipped: skippedOf(row),
           },
   };
 }
@@ -194,6 +206,7 @@ export const scheduleColumnsOf = ({
   reserved_tenant_id: record.reserved?.tenantId,
   reserved_is_held: record.reserved && bit(record.reserved.isHeld),
   reserved_is_given_up: record.reserved && bit(record.reserved.isGivenUp),
+  reserved_skipped: record.reserved && JSON.stringify(record.reserved.skipped),
   build_id: record.build?.buildId,
   build_sequence: record.build?.buildSequence,
   takeover_build_id: record.takeover?.from.buildId,

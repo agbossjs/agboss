@@ -17,6 +17,7 @@ import {
   KEY,
   NEW_BUILD,
   recordIn,
+  RESERVED,
   reservedIn,
 } from "./schedule-data.js";
 
@@ -173,7 +174,7 @@ const RETIME_CASES: readonly ContractCase<ScheduleRepository>[] = [
       await clockTo(clock, 2);
 
       expect((await first.declare(APPLICATION, [])).dropped).toEqual([]);
-      expect((await recordIn(first)).reserved).toMatchObject(FIRE);
+      expect((await recordIn(first)).reserved).toEqual(RESERVED);
     },
   },
   {

@@ -23,7 +23,7 @@ export const SCHEDULE_DATA_MAP: DataMap = {
       {
         [Payload]: "pause_reason",
         [None]:
-          "application_name, schedule_name, tenant_id, workflow, start_name, cadence_spec, time_zone, calendar_spec, overlap_policy, is_enabled, is_paused, next_fire_at, next_slot_at, search_slot_at, search_until, passed_slot_at, last_slot_at, dropped_slot_at, last_fired_at, active_execution_id, buffered_slot_at, reserved_slot_at, reserved_execution_id, reserved_tenant_id, reserved_is_held, reserved_is_given_up, build_id, build_sequence, takeover_build_id, takeover_build_sequence, takeover_at, resumed_at, resumed_catches_up, claim_instance_id, claim_token, claim_until, erased_at",
+          "application_name, schedule_name, tenant_id, workflow, start_name, cadence_spec, time_zone, calendar_spec, overlap_policy, is_enabled, is_paused, next_fire_at, next_slot_at, search_slot_at, search_until, passed_slot_at, last_slot_at, dropped_slot_at, last_fired_at, active_execution_id, buffered_slot_at, reserved_slot_at, reserved_execution_id, reserved_tenant_id, reserved_is_held, reserved_is_given_up, reserved_skipped, build_id, build_sequence, takeover_build_id, takeover_build_sequence, takeover_at, resumed_at, resumed_catches_up, claim_instance_id, claim_token, claim_until, erased_at",
       },
     ),
     agboss_schedule_fires: collection(
