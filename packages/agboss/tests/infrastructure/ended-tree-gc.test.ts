@@ -670,7 +670,12 @@ describe.each([
     await world.clock.advance(days(1));
     const source: Pick<RetentionSources, "clock" | "endedTrees" | "sweepBudgetPerTick"> = {
       clock: world.clock,
-      endedTrees: { leases: world.leases, isEnded: everyEnded, horizon: MIN_TREE_METADATA_HORIZON },
+      endedTrees: {
+        leases: world.leases,
+        isEnded: everyEnded,
+        isOwn: everyEnded,
+        horizon: MIN_TREE_METADATA_HORIZON,
+      },
       sweepBudgetPerTick: seconds(10),
     };
 
@@ -726,6 +731,7 @@ describe("#1661 AC4: the horizon", () => {
           },
         },
         isEnded: everyEnded,
+        isOwn: everyEnded,
         horizon: MIN_TREE_METADATA_HORIZON,
       },
     });
@@ -751,6 +757,7 @@ describe("#1661 AC4: the budget of a look", () => {
           },
         },
         isEnded: everyEnded,
+        isOwn: everyEnded,
         horizon: MIN_TREE_METADATA_HORIZON,
       },
     });
@@ -782,6 +789,7 @@ describe("#1661 AC4: the budget of a look", () => {
         },
       },
       isEnded: everyEnded,
+      isOwn: everyEnded,
       horizon: MIN_TREE_METADATA_HORIZON,
     },
   });
@@ -967,6 +975,7 @@ const stubsOf = (clock: VirtualClock): RetentionSources => ({
   endedTrees: {
     leases: { deleteEndedTreeMetadataBefore: () => Promise.resolve([]) },
     isEnded: everyEnded,
+    isOwn: everyEnded,
     horizon: MIN_TREE_METADATA_HORIZON,
   },
 });

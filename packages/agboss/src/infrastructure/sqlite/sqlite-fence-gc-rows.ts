@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { ProbedTree } from "../tree-data-probe.js";
+import { CLOSED_UNUSED } from "../tree-gone.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { randomInt } from "node:crypto";
 import { isMarkedBy, markFenceCollected, unmarkFenceCollected } from "./sqlite-erasure-trees.js";
@@ -90,7 +91,16 @@ function questionOf(
     .prepare("SELECT execution_id FROM execution_ids WHERE tenant_id = ? AND root_execution_id = ?")
     .all(row.tenant_id, row.root_execution_id)
     .map((found) => String(found.execution_id));
-  const base = { tenantId: row.tenant_id, rootExecutionId: row.root_execution_id, executionIds };
+  const isUnused =
+    database
+      .prepare(
+        "SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ? AND ended_token = ?",
+      )
+      .get(row.root_execution_id, row.tenant_id, CLOSED_UNUSED) !== undefined;
+  const base = {
+    ...{ tenantId: row.tenant_id, rootExecutionId: row.root_execution_id, executionIds },
+    ...(isUnused ? { isUnused } : {}),
+  };
   // a row without an owner locates no thread for one (an owner's erasure reads the threads of its own rows only)
   const thread = row.owner_id === null ? null : row.thread_id;
   if (thread === null) return { tree: base, reliesOnSibling: false };

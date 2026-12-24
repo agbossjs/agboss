@@ -64,7 +64,13 @@ function expiryAsking(
     },
   };
   const expiry = fenceRowsExpiry({
-    endedTrees: { leases, isEnded: () => Promise.resolve(true), horizon, stores: { store } },
+    endedTrees: {
+      leases,
+      isEnded: () => Promise.resolve(true),
+      isOwn: () => Promise.resolve(true),
+      horizon,
+      stores: { store },
+    },
   });
   return { expiry, probed, answers };
 }
@@ -134,14 +140,26 @@ describe("#1689: the fence rows' expiry", () => {
     };
     const stores = { custom: new Map(), other: new Set() };
     const silent = fenceRowsExpiry({
-      endedTrees: { leases, isEnded: () => Promise.resolve(true), horizon: ms(0), stores },
+      endedTrees: {
+        leases,
+        isEnded: () => Promise.resolve(true),
+        isOwn: () => Promise.resolve(true),
+        horizon: ms(0),
+        stores,
+      },
     });
 
     expect(await silent.remove?.(at(0))).toBe(0);
     expect(asked).toBe(0);
     const warnings: string[] = [];
     const told = fenceRowsExpiry({
-      endedTrees: { leases, isEnded: () => Promise.resolve(true), horizon: ms(0), stores },
+      endedTrees: {
+        leases,
+        isEnded: () => Promise.resolve(true),
+        isOwn: () => Promise.resolve(true),
+        horizon: ms(0),
+        stores,
+      },
       log: {
         info: () => undefined,
         error: () => undefined,

@@ -149,7 +149,13 @@ describe("#1689: a store without a probe stops the whole GC, said once", () => {
     const stores = { records: probing, custom: new CustomStore() };
     expect(fenceGcBlockersOf(stores)).toEqual(["custom (CustomStore)"]);
     const expiry = fenceRowsExpiry({
-      endedTrees: { leases, isEnded: () => Promise.resolve(true), horizon: 0 as never, stores },
+      endedTrees: {
+        leases,
+        isEnded: () => Promise.resolve(true),
+        isOwn: () => Promise.resolve(true),
+        horizon: 0 as never,
+        stores,
+      },
       log,
     });
 
@@ -359,7 +365,13 @@ describe("#1689 review: the probes' cost is bounded per tick", () => {
       },
     };
     const expiry = fenceRowsExpiry({
-      endedTrees: { leases, isEnded: () => Promise.resolve(true), horizon, stores: { store } },
+      endedTrees: {
+        leases,
+        isEnded: () => Promise.resolve(true),
+        isOwn: () => Promise.resolve(true),
+        horizon,
+        stores: { store },
+      },
     });
     const start = new Date(TEST_START).getTime();
 

@@ -8,6 +8,7 @@ import {
 } from "./in-memory-database.js";
 import type { HoldsDataOfEach, ProbedTree } from "./tree-data-probe.js";
 import { randomInt } from "node:crypto";
+import { CLOSED_UNUSED } from "./tree-gone.js";
 import {
   inMemoryTreeOfLease,
   isInMemoryMarkedBy,
@@ -89,7 +90,8 @@ function questionOf(
   const executionIds = [...database.executionIds].flatMap(([id, root]) =>
     root === rootExecutionId ? [id] : [],
   );
-  const base = { tenantId, rootExecutionId, executionIds };
+  const isUnused = database.treeEnds.get(key)?.endedToken === CLOSED_UNUSED;
+  const base = { tenantId, rootExecutionId, executionIds, ...(isUnused ? { isUnused } : {}) };
   // a row of no owner locates no thread for one (an owner's erasure reads the threads of its own rows only)
   const thread = fence.ownerId === undefined ? undefined : fence.threadId;
   const reliesOnSibling = thread !== undefined && hasSibling(database, key, fence, earlier);
@@ -224,8 +226,9 @@ export async function deleteInMemoryCollectableFences(
   const { cursor, holdsData } = look;
   const cutoff = look.cutoff.getTime();
   const gone: ExecutionTree[] = [];
+  // every page is a full one: a store that lists a folder is asked as seldom as it can be
+  const size = Math.min(look.limit, CANDIDATES_PER_READ);
   do {
-    const size = Math.min(look.limit - gone.length, CANDIDATES_PER_READ);
     const after = cursor.position;
     const page = markedPage(database, cutoff, after, size);
     cursor.position = page.at(-1)?.position;
@@ -238,6 +241,6 @@ export async function deleteInMemoryCollectableFences(
     if (answers.length < size) return gone;
     // a page the stores hold whole: the rows are asked about a page a look, never all of them at every one
     if (went.length === 0) return gone;
-  } while (gone.length < look.limit && look.isOver?.() === false);
+  } while (gone.length + size <= look.limit && look.isOver?.() === false);
   return gone;
 }

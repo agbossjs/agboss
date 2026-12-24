@@ -48,7 +48,13 @@ async function candidates({ world, clock }: Case, count: number): Promise<string
 
 const expiryOver = (leases: ExecutionLeaseRepository, stores: Record<string, object>) =>
   fenceRowsExpiry({
-    endedTrees: { leases, isEnded: () => Promise.resolve(true), horizon: hours(24), stores },
+    endedTrees: {
+      leases,
+      isEnded: () => Promise.resolve(true),
+      isOwn: () => Promise.resolve(true),
+      horizon: hours(24),
+      stores,
+    },
   });
 
 describe("#1689 R1: the stores are asked about a page of trees", () => {
@@ -195,6 +201,7 @@ describe.each([inMemoryProbeTarget(), sqliteErasureTarget()])(
           endedTrees: {
             leases,
             horizon: hours(24),
+            isOwn: () => Promise.resolve(true),
             isEnded: ({ rootExecutionId }) => {
               asked.push(rootExecutionId);
               return Promise.resolve(false);

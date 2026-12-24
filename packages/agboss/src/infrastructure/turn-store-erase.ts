@@ -103,10 +103,13 @@ export function reachedRuns(
   );
 }
 
-/** The collections beside the two that keep a swept thread's tombstone. */
+/**
+ * The collections beside the two that keep a swept thread's tombstone, and the build identity: ids and hashes only, the proof
+ * that the tree was this application's, so it goes after the fence row, never before it.
+ */
 const RECORDS = Object.fromEntries(
   Object.entries(EXECUTION_RECORD_DATA_MAP.collections).filter(
-    ([name]) => name !== "threads" && name !== "thread_owners",
+    ([name]) => !["threads", "thread_owners", "agboss_execution_builds"].includes(name),
   ),
 );
 
