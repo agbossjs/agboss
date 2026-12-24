@@ -3,6 +3,7 @@ import type { Clock } from "../infrastructure/clock.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
 import type { HeldTree } from "../infrastructure/execution-hold.js";
+import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { type HeldExecution, type HeldSelection, type ListHeldQuery } from "./hold-types.js";
 import type { Page } from "./page.js";
@@ -13,7 +14,7 @@ import type { Page } from "./page.js";
  * a running tree: a lift clears the hold slot only, and the tree's own holder — the recovery sweep, the
  * answered-pause wake — continues it from the step it was held at, once. Crash-safe: a lift first latches
  * `lift_at` on the tree's hold row (a retry reuses it), shifts every open pause's deadlines once per hold epoch,
- * and only then clears the hold — a lift that died anywhere is finished by calling it again.
+ * marks the pauses that had closed unanswered when an operator lifts, and only then clears the hold — a lift that died anywhere is finished by calling it again.
  */
 
 /** The build that lifts: its rank, and the rank of the build that took an execution last (#1465). */
@@ -34,6 +35,8 @@ export interface HoldSurface {
     PausedExecutionRepository,
     "findAllByTenantIdAndRootExecutionId" | "shiftForHoldByTenantIdAndPauseId"
   >;
+  /** The tree's keys: where an operator's lift marks the pauses that had closed unanswered (#1571). */
+  readonly trees: Pick<ExecutionTreeRepository, "saveIfAbsentInTree">;
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId" | "lastTurns">;
   readonly clock: Pick<Clock, "now">;
 }

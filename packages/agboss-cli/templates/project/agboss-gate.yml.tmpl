@@ -19,6 +19,11 @@
 #      with "Require review from Code Owners" (a change of .github/** is a change of the signed project policy too).
 # The `protected` and `release` workflows run only on protected branches and tags, with protected environments for
 # the attester's and the holdout's secrets. Do not switch this file to `pull_request_target`.
+#
+# The verdict: both `agboss gate run` steps append a Markdown summary to $GITHUB_STEP_SUMMARY on their own (the stages,
+# what failed and why by name and code, the command that settles it; never a case's text, a judge's reason or a hidden
+# case). Step 1's folds when it passes, so step 2's is the one open. The job needs no more than `contents: read`: nothing
+# is posted to the pull request from a job that runs its code, and `--no-summary` turns the summary off.
 name: agboss gate
 on: pull_request
 permissions:

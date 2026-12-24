@@ -39,6 +39,7 @@ export enum A2ACallOperation {
 // @public
 export interface A2ACallRecord {
     readonly agent: string;
+    readonly contextId?: string;
     // (undocumented)
     readonly endedAt: string;
     // (undocumented)
@@ -737,6 +738,7 @@ export interface ApplicationOptions {
     readonly piiPolicies?: readonly Class[];
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
+    readonly queueFairness?: ApplicationQueueFairnessOptions;
     readonly retention?: RetentionOptions;
     readonly services?: readonly ServiceEntry[];
     readonly storage?: ApplicationStorage;
@@ -744,6 +746,13 @@ export interface ApplicationOptions {
     readonly toolInterceptors?: readonly Class[];
     readonly version: string;
     readonly workflows: readonly Class[];
+}
+
+// @public
+export interface ApplicationQueueFairnessOptions {
+    readonly balancing?: QueueBalancingStrategy;
+    readonly maxConcurrentPerTenant?: number;
+    readonly maxConcurrentPerTenantOnInstance?: number;
 }
 
 // @public
@@ -902,6 +911,15 @@ export interface AuditEventStep {
     readonly nodeId: string;
     // (undocumented)
     readonly visitNumber: number;
+}
+
+// @public
+export interface AuthenticatedControlPlaneResult {
+    readonly [controlPlaneAuthResult]: true;
+    // (undocumented)
+    readonly kind: ControlPlaneAuthKind.Authenticated;
+    // (undocumented)
+    readonly principal: ControlPlanePrincipal;
 }
 
 // @public
@@ -2190,6 +2208,12 @@ export interface CompensationEntry {
     readonly heldBy?: string;
     readonly input: ScopeRecords;
     readonly key: string;
+    readonly launchedBy?: readonly {
+        readonly executionId: string;
+        readonly nodeId: string;
+        readonly visitNumber: number;
+        readonly itemIndex?: number;
+    }[];
     readonly launchId?: string;
     readonly sequence: number;
     // (undocumented)
@@ -2499,6 +2523,7 @@ export interface ConfigSpec {
     readonly modelProvider?: Class;
     readonly modelProviders?: Readonly<Record<string, ModelProviderOverlay>>;
     readonly piiPolicies?: Readonly<Record<string, ComponentModelConfig>>;
+    readonly queueFairness?: QueueFairnessOverlay;
     readonly ragRerankers?: Readonly<Record<string, ComponentModelConfig>>;
     readonly storage?: ApplicationOptions["storage"];
     readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
@@ -2522,6 +2547,50 @@ export type ContextUnavailableVariant = ErrorVariant<ExecutionErrorKind.ContextU
 
 // @public
 export type ContextValues<T> = T extends ExecutionContext ? Readonly<Pick<T, Exclude<DataKeysOf<T>, keyof ExecutionContext>>> : T extends TenantContext ? Readonly<Pick<T, Exclude<DataKeysOf<T>, keyof TenantContext>>> & TenantValues : never;
+
+// @public
+export interface ControlPlaneAuthenticatorHandler {
+    // (undocumented)
+    authenticate(request: HttpAuthRequest): ControlPlaneAuthResult | Promise<ControlPlaneAuthResult>;
+}
+
+// @public
+export enum ControlPlaneAuthKind {
+    Authenticated = "authenticated",
+    Forbidden = "forbidden",
+    Unauthenticated = "unauthenticated"
+}
+
+// @public
+export type ControlPlaneAuthResult = AuthenticatedControlPlaneResult | RejectedControlPlaneResult;
+
+// @public
+export const ControlPlaneAuthResult: {
+    readonly authenticated: (principal: ControlPlanePrincipal) => AuthenticatedControlPlaneResult;
+    readonly unauthenticated: (reason: string, options?: {
+        readonly challenge?: string;
+    }) => RejectedControlPlaneResult;
+    readonly forbidden: (reason: string) => RejectedControlPlaneResult;
+};
+
+// @public
+export type ControlPlaneCapability = "read" | "pause:capability" | "operate" | "erase" | "admin";
+
+// @public
+export interface ControlPlanePrincipal {
+    readonly actor: PauseActor;
+    // (undocumented)
+    readonly allowedTenants: ControlPlaneTenants;
+    readonly rateLimitKey?: string | undefined;
+    // (undocumented)
+    readonly roles: ReadonlySet<ControlPlaneRole>;
+}
+
+// @public
+export type ControlPlaneRole = "viewer" | "operator" | "eraser" | "admin";
+
+// @public
+export type ControlPlaneTenants = "all" | ReadonlySet<string>;
 
 // @public
 export enum CostCategory {
@@ -3021,6 +3090,9 @@ export class EffectErasedError extends AGBossError {
     // (undocumented)
     name: string;
 }
+
+// @public
+export function effectiveCapabilitiesOf(roles: ReadonlySet<ControlPlaneRole>): ReadonlySet<ControlPlaneCapability>;
 
 // @public
 export interface EmbeddedBatch {
@@ -4235,7 +4307,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
 // @public
 export abstract class ExecutionRecordRepository {
     abstract addSummary(summary: NewSummary): Promise<Summary>;
-    abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+    abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
     abstract appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
         readonly turn: Turn;
         readonly isNew: boolean;
@@ -4627,6 +4699,12 @@ export interface ExpectationQuery {
 export type ExpectationSource = "execution-history" | "eval";
 
 // @public
+export interface ExpectedThread {
+    // (undocumented)
+    readonly ownerId: string | undefined;
+}
+
+// @public
 export interface ExpiredContext<TTarget> {
     readonly askedAt: Date;
     // (undocumented)
@@ -4697,7 +4775,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "limits.max-concurrent-per-tenant-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5896,6 +5974,7 @@ export class HoldMissingInputTask {
 
 // @public
 export interface HoldPolicy {
+    readonly [HoldReason.AnswerNotTaken]?: HoldReasonPolicy;
     readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
     readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
     readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
@@ -5906,6 +5985,7 @@ export interface HoldPolicy {
 
 // @public
 export enum HoldReason {
+    AnswerNotTaken = "answer-not-taken",
     CheckpointUnreadable = "checkpoint-unreadable",
     ModelSnapshotMismatch = "model-snapshot-mismatch",
     NoCompatibleBuild = "no-compatible-build",
@@ -7607,6 +7687,7 @@ export interface ModelFilesOptions {
     readonly maxFileSize?: Bytes;
     readonly maxTotalFileSize?: Bytes;
     readonly sources?: readonly FileSource[];
+    readonly verifyRedaction?: boolean;
     readonly views?: readonly FileView[];
 }
 
@@ -7895,6 +7976,37 @@ export interface ObserverOptions<TDeps extends readonly Token[] = readonly Token
 }
 
 // @public
+export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticatorHandler {
+    constructor(options: OidcJwtControlPlaneOptions);
+    // (undocumented)
+    authenticate(request: HttpAuthRequest): Promise<ControlPlaneAuthResult>;
+}
+
+// @public
+export interface OidcJwtControlPlaneOptions {
+    readonly actorIdClaim?: string;
+    // (undocumented)
+    readonly audience: string | EnvRef<string>;
+    readonly authorizedParty?: string;
+    readonly clock?: Clock;
+    readonly clockTolerance?: Milliseconds;
+    readonly defaultAllowedTenants?: "all" | readonly string[];
+    readonly env?: NodeJS.ProcessEnv;
+    readonly fetch?: typeof fetch;
+    // (undocumented)
+    readonly issuer: string | EnvRef<string>;
+    readonly jwksCacheTtl?: Milliseconds;
+    // (undocumented)
+    readonly jwksUri: string | EnvRef<string>;
+    readonly orgIdClaim?: string;
+    readonly roleMap?: Readonly<Record<string, ControlPlaneRole | readonly ControlPlaneRole[]>>;
+    readonly rolesClaim?: string;
+    readonly tenantsClaim?: string;
+    readonly tokenType?: string;
+    readonly trustRawRoleNames?: boolean;
+}
+
+// @public
 export function onAction<const TClass extends Class>(source: TClass & KindCheck<TClass, ComponentKind.Action, KindLabel<ComponentKind.Action>>): AfterStep<InstanceType<TClass>, SourceHead>;
 
 // @public
@@ -8134,7 +8246,7 @@ export namespace OutboundCallError {
         readonly operation: string;
     } & {
         readonly idempotencyKey: string;
-        readonly reason: "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed";
+        readonly reason: "reconcile.unknown" | "reconcile.threw" | "reconcile.no-verdict" | "key-retention.passed" | "earlier-attempt.unknown";
         readonly detail: string;
     };
 }
@@ -9506,6 +9618,9 @@ export interface QueuedRootExecution {
     readonly workflow: string;
 }
 
+// @public
+export type QueueFairnessOverlay = ApplicationQueueFairnessOptions;
+
 // @public (undocumented)
 export type Quorum = CountQuorum | GroupsQuorum;
 
@@ -9595,6 +9710,7 @@ export interface RagCallRecord {
     readonly rag: string;
     readonly results: readonly RagSearchResultDto[];
     readonly retrievalMode?: "lexical" | "dense" | "hybrid";
+    readonly search?: RagSearchIdentity;
     readonly turnIndex: number;
 }
 
@@ -9646,6 +9762,14 @@ export interface RagRetrievalSetting {
     } | undefined;
     // (undocumented)
     mode: "lexical" | "dense" | "hybrid";
+}
+
+// @public
+export interface RagSearchIdentity {
+    readonly filter?: string;
+    readonly scope: RagScope;
+    readonly scopeId?: string;
+    readonly topK: number;
 }
 
 // @public
@@ -9828,6 +9952,16 @@ export interface RegisteredBuild extends BuildRef {
 }
 
 // @public
+export interface RejectedControlPlaneResult {
+    readonly [controlPlaneAuthResult]: true;
+    // (undocumented)
+    readonly challenge?: string;
+    // (undocumented)
+    readonly kind: ControlPlaneAuthKind.Unauthenticated | ControlPlaneAuthKind.Forbidden;
+    readonly reason: string;
+}
+
+// @public
 export interface RejectedHttpAuthResult {
     readonly [httpAuthResult]: true;
     readonly challenge?: string;
@@ -9938,6 +10072,7 @@ export interface ResolvedModelFiles {
     transcriptionMaxTokens?: number | undefined;
     // (undocumented)
     transcriptionModel: string;
+    verifyRedaction: boolean;
     // (undocumented)
     views: FileView[];
 }
@@ -10793,7 +10928,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     addSummary(summary: NewSummary): Promise<Summary>;
     readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
     // (undocumented)
-    append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+    append(...call: Parameters<ExecutionRecordRepository["append"]>): Promise<Turn>;
     // (undocumented)
     appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
         readonly turn: Turn;
@@ -11184,6 +11319,32 @@ interface StartSource {
 type StartTenantOf<TInstance> = WorkflowStartEntry<TInstance> extends {
     readonly tenant: infer TTenant;
 } ? TTenant : never;
+
+// @public
+export class StaticBearerControlPlaneAuthenticator implements ControlPlaneAuthenticatorHandler {
+    constructor(options: StaticBearerOptions);
+    // (undocumented)
+    authenticate(request: HttpAuthRequest): ControlPlaneAuthResult;
+}
+
+// @public
+export interface StaticBearerOptions {
+    readonly env?: NodeJS.ProcessEnv;
+    // (undocumented)
+    readonly tokens: readonly StaticBearerToken[];
+}
+
+// @public
+export interface StaticBearerToken {
+    // (undocumented)
+    readonly actor: PauseActor;
+    // (undocumented)
+    readonly allowedTenants: "all" | readonly string[];
+    // (undocumented)
+    readonly roles: readonly ControlPlaneRole[];
+    // (undocumented)
+    readonly token: SecretRef;
+}
 
 // @public
 export type StatusContext = Partial<Pick<NewStatusTransition, "toStatus" | "trigger" | "reason" | "actor" | "leaseToken">>;
@@ -14055,6 +14216,23 @@ export interface ZlibCodecOptions {
 // src/health/health-check.ts - (ae-undocumented) Missing documentation for "status".
 // src/health/health-check.ts - (ae-undocumented) Missing documentation for "reason".
 // src/health/health-check.ts - (ae-undocumented) Missing documentation for "description".
+// src/http/control-plane/auth-result.ts - (ae-undocumented) Missing documentation for "kind".
+// src/http/control-plane/auth-result.ts - (ae-undocumented) Missing documentation for "principal".
+// src/http/control-plane/auth-result.ts - (ae-undocumented) Missing documentation for "kind".
+// src/http/control-plane/auth-result.ts - (ae-undocumented) Missing documentation for "challenge".
+// src/http/control-plane/auth-result.ts - (ae-undocumented) Missing documentation for "authenticate".
+// src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "token".
+// src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "actor".
+// src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "roles".
+// src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "allowedTenants".
+// src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "tokens".
+// src/http/control-plane/bearer-auth.ts - (ae-undocumented) Missing documentation for "authenticate".
+// src/http/control-plane/oidc-jwt.ts - (ae-undocumented) Missing documentation for "issuer".
+// src/http/control-plane/oidc-jwt.ts - (ae-undocumented) Missing documentation for "audience".
+// src/http/control-plane/oidc-jwt.ts - (ae-undocumented) Missing documentation for "jwksUri".
+// src/http/control-plane/oidc-jwt.ts - (ae-undocumented) Missing documentation for "authenticate".
+// src/http/control-plane/types.ts - (ae-undocumented) Missing documentation for "roles".
+// src/http/control-plane/types.ts - (ae-undocumented) Missing documentation for "allowedTenants".
 // src/http/execution-sse.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/http/execution-sse.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/http/http-auth.ts - (ae-undocumented) Missing documentation for "kind".
@@ -14745,6 +14923,7 @@ export interface ZlibCodecOptions {
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "modelVersion".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "configHash".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "NewTurn".
+// src/turns/types.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "id".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "workflow".

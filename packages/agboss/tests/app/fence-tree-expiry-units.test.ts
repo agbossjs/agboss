@@ -288,7 +288,7 @@ describe("#1366: the expiry look's move", () => {
     hooks.endedAtTake.mockResolvedValue(new Error("cancelled") as never);
     const onTaken = vi.fn();
 
-    await expiredMove(parts, hooks as never, interrupted, {}, onTaken);
+    await expiredMove(parts, hooks as never, interrupted, {}, { onTaken });
 
     expect(byIds).not.toHaveBeenCalled();
     expect(onTaken).not.toHaveBeenCalled();
@@ -300,7 +300,7 @@ describe("#1366: the expiry look's move", () => {
     const hooks = hooksOf();
     const onTaken = vi.fn();
 
-    await expiredMove(parts, hooks as never, interrupted, {}, onTaken);
+    await expiredMove(parts, hooks as never, interrupted, {}, { onTaken });
 
     expect(onTaken).not.toHaveBeenCalled();
     expect(mocks.forgetTree).not.toHaveBeenCalled();
@@ -318,7 +318,7 @@ describe("#1366: the expiry look's move", () => {
     const onTaken = vi.fn();
     due();
 
-    await expiredMove(parts, hooks as never, interrupted, {}, onTaken);
+    await expiredMove(parts, hooks as never, interrupted, {}, { onTaken });
 
     expect((lease as { release: () => void }).release).toHaveBeenCalledOnce();
     expect(byIds).not.toHaveBeenCalled();
@@ -334,7 +334,7 @@ describe("#1366: the expiry look's move", () => {
     const hooks = hooksOf();
     const onTaken = vi.fn();
 
-    await expiredMove(parts, hooks as never, interrupted, {}, onTaken);
+    await expiredMove(parts, hooks as never, interrupted, {}, { onTaken });
 
     expect(onTaken).not.toHaveBeenCalled();
     expect((lease as { release: () => void }).release).toHaveBeenCalledOnce();
@@ -351,7 +351,7 @@ describe("#1366: the expiry look's move", () => {
       const hooks = hooksOf();
       const onTaken = vi.fn();
 
-      await expiredMove(parts, hooks as never, interrupted, {}, onTaken);
+      await expiredMove(parts, hooks as never, interrupted, {}, { onTaken });
 
       expect(mocks.forgetTree).toHaveBeenCalledOnce();
       expect(mocks.forgetTree).toHaveBeenCalledWith(
@@ -389,7 +389,7 @@ describe("#1366: the expiry look's move", () => {
     const hooks = hooksOf();
     const onTaken = vi.fn();
 
-    await expiredMove(parts, hooks as never, interrupted, {}, onTaken);
+    await expiredMove(parts, hooks as never, interrupted, {}, { onTaken });
 
     expect(onTaken).toHaveBeenCalledOnce();
     expect(hooks.announce).not.toHaveBeenCalled();
@@ -408,7 +408,7 @@ describe("#1366: the expiry look's move", () => {
     });
     mocks.answeredPassOf.mockResolvedValue({ pass: "answered", resume: { values: { k: 1 } } });
 
-    await expiredMove(parts, hooks as never, interrupted, {}, onTaken);
+    await expiredMove(parts, hooks as never, interrupted, {}, { onTaken });
 
     expect(order).toEqual(["taken", "due"]);
     expect(hooks.announce).toHaveBeenCalledWith({ values: { k: 1 } }, STATE);

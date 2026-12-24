@@ -300,6 +300,7 @@ describe("AC3: the exact values reach a redactor only where allowed", () => {
         },
         cache: {},
         beforeModelCall: () => undefined,
+        tallySpend: (records: readonly unknown[]) => records,
         mask: {
           policyHash: "h",
           redaction: { kinds, values, blocked: [], isModelChecked: true },

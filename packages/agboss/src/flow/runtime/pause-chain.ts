@@ -55,6 +55,24 @@ export async function livePauseAfter(
 }
 
 /**
+ * Whether two ids name one pause (#946): the same, or two of one chain of reassignments — an interrupt keeps the id its pause
+ * had when the step stopped, an answer may name the pause by a later one. A pause that ended before it is another chain's.
+ */
+export async function isSamePause(
+  pauses: PausedExecutionRepository,
+  tenantId: string,
+  ids: readonly [string, string],
+): Promise<boolean> {
+  const [one, other] = await Promise.all(
+    ids.map(async (id) => {
+      const found = await pauses.findByTenantIdAndPauseId(tenantId, id);
+      return found === undefined ? undefined : (await livePauseAfter(pauses, found)).pauseId;
+    }),
+  );
+  return one !== undefined && one === other;
+}
+
+/**
  * The step key found a pause whose question is not the step's (#946): a step key names no question
  * by itself — a tool call id a model chose may look like a replacement's `~r<n>` — so a record found
  * by it is reused only for the question it was made for. Refused, never answered: its answer would

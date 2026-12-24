@@ -26,6 +26,8 @@ the names of their matrix (`packages/agboss/tests/skills/coverage.ts`) are in th
 exported by a public entry, and — once reference 11 declares its catalog complete — it lists every
 `RuleCode`.
 
+The defects of the released version, and what to do about each of them: [Known issues of 0.1.3](Known-issues-0.1.3).
+
 ---
 
 ## Quick start

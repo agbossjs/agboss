@@ -17,6 +17,9 @@ import type { Class } from "../../src/components/injection.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { retentionSourcesOf } from "../../src/application/retention-sources.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
+import { idleThreadsExpiry } from "../../src/infrastructure/retention-idle-threads.js";
+import { MIN_TREE_METADATA_HORIZON } from "../../src/infrastructure/ended-tree-gc.js";
+import { createSqliteTurnStore } from "../../src/turns/index.js";
 import { hours, days, type Milliseconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
@@ -124,7 +127,7 @@ describe("#1030: retention.idleThreadTtl is the fallback of the workflows with n
 });
 
 describe("#1661: @Workflow({ runTtl }) is what the sweep removes the threads of a workflow with no memory by", () => {
-  it("lists a duration as it is, Ttl.None as 0 (gone at the next look), and never Ttl.Forever; its own wins over the application's", async () => {
+  it("lists a duration as it is, Ttl.None as 0 (gone once no run of it can still be starting, C3), and never Ttl.Forever; its own wins over the application's", async () => {
     const sources = await ttlsOf(
       [
         workflowOf("week", undefined, days(7)),
@@ -139,9 +142,30 @@ describe("#1661: @Workflow({ runTtl }) is what the sweep removes the threads of 
     expect(sources.threadTtls).toEqual(
       new Map([
         ["week-workflow", days(7)],
-        ["none-workflow", 0],
+        ["none-workflow", MIN_TREE_METADATA_HORIZON],
         ["own-workflow", hours(2)],
       ]),
     );
+  });
+});
+
+describe("C3: a Ttl.None look never removes the thread of a run that is starting", () => {
+  it("a thread created a moment before the look (its running record not written yet) survives it, then goes once the horizon is over", async () => {
+    let now = new Date("2026-01-01T00:00:00.000Z");
+    const store = createSqliteTurnStore(":memory:", () => now);
+    const workflow = workflowOf("none", undefined, Ttl.None);
+    const sources = await ttlsOf([workflow], store);
+    const threadId = await store.createThread({ workflow: "none-workflow", tenantId: "default" });
+
+    // the look runs between `openThread` and the `running` record of the run
+    now = new Date(now.getTime() + 1);
+    await idleThreadsExpiry(sources).remove?.(now);
+    const survived = await store.hasThread("none-workflow", "default", threadId);
+
+    now = new Date(now.getTime() + MIN_TREE_METADATA_HORIZON + 1);
+    await idleThreadsExpiry(sources).remove?.(now);
+
+    expect(survived).toBe(true);
+    expect(await store.hasThread("none-workflow", "default", threadId)).toBe(false);
   });
 });

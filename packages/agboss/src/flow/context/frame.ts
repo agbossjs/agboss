@@ -24,7 +24,7 @@ import type { ExecutionDeadline } from "../../budgets/execution-deadline.js";
 import type { ObservabilityMask } from "../../pii/observability-mask.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
 import type { FrameLease } from "./frame-lease.js";
-import type { FrameTrace } from "./frame-trace.js";
+import { otelSeam, type FrameTrace } from "./frame-trace.js";
 import type { SpanEmitter } from "../../tracing/internal-spans.js";
 
 export type { FrameLease, FrameTrace };
@@ -198,6 +198,8 @@ export interface FrameSpec {
 export interface Frame extends FrameSpec {
   readonly services: FrameServices;
   readonly isClosed: () => boolean;
+  /** The OpenTelemetry span active when the frame opened (#1609): another one active later was opened inside it. */
+  readonly activeAtOpen?: FrameTrace | undefined;
   /** `executionContext.onInterrupted` (#1341b): cleanups run only if this frame's step is interrupted. */
   readonly interrupts: InterruptCleanups;
 }
@@ -221,7 +223,8 @@ export async function runInFrame<TResult>(
   let closed = false;
   const interrupts = interruptCleanups();
   const services = spec.services ?? {};
-  const frame: Frame = { ...spec, services, isClosed: () => closed, interrupts };
+  const activeAtOpen = otelSeam.activeTrace?.();
+  const frame: Frame = { ...spec, services, isClosed: () => closed, interrupts, activeAtOpen };
   const { signal } = spec.execution;
   const interrupted = interruptedOf(interrupts, services, signal);
   return storage.run(frame, async () => {

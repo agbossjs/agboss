@@ -15,7 +15,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { acceptedOf } from "../../../src/a2a/client/a2a-message.js";
 import { reconciliationOf } from "../../../src/a2a/client/a2a-reconcile.js";
 import { replayed } from "../../../src/app/outbound-call-endings.js";
-import { resumeMapOf } from "../../../src/flow/runtime/child-own-thread.js";
+import { resumeMapOf } from "../../../src/flow/runtime/answered-interrupts.js";
 import { decodedRun } from "../../../src/flow/runtime/remote/remote-child-run.js";
 import { remoteFailureOf } from "../../../src/flow/runtime/remote/remote-failure.js";
 import { LocalDiskFileRepository } from "../../../src/infrastructure/local-disk-file.repository.js";

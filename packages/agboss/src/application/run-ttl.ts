@@ -65,16 +65,21 @@ export function runTtlViolations(
     const problem = own === undefined ? undefined : runTtlProblem(own);
     if (problem !== undefined)
       return [violation("limits.run-ttl-invalid", `${name} has ${problem} — ${HINT}`, [name])];
-    if (isStateful(workflow))
-      return own === Ttl.None
-        ? [
-            violation(
-              "limits.run-ttl-conflicts-with-memory",
-              `${name} has a @Memory, which keeps its thread for its own ttl, and runTtl: Ttl.None, which keeps no run — drop runTtl, or drop the memory`,
-              [name],
-            ),
-          ]
-        : [];
+    if (isStateful(workflow)) {
+      // `Ttl.None` the workflow wrote, or one it inherits from the application: a memory of its agents alone sets no
+      // `threadTtl`, so the application's `Ttl.None` would empty its threads at every look (review 0.1.4, C2)
+      const inherited = own === undefined && effectiveRunTtlOf(workflow, defaults) === Ttl.None;
+      if (own !== Ttl.None && !inherited) return [];
+      return [
+        violation(
+          "limits.run-ttl-conflicts-with-memory",
+          inherited
+            ? `${name} has a @Memory, which keeps its thread for its own ttl, and inherits retention.runTtl: Ttl.None, which keeps no run — set its own @Workflow({ runTtl }) or a memory ttl, or give the application a duration`
+            : `${name} has a @Memory, which keeps its thread for its own ttl, and runTtl: Ttl.None, which keeps no run — drop runTtl, or drop the memory`,
+          [name],
+        ),
+      ];
+    }
     if (effectiveRunTtlOf(workflow, defaults) !== undefined) return [];
     return [
       violation(

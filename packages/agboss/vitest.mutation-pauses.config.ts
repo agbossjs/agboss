@@ -22,6 +22,8 @@ export default defineConfig({
       "tests/app/poll-actor-units.test.ts",
       // #1458: a hold's lift shifts the open pauses' deadlines once per epoch
       "tests/app/lift-hold.test.ts",
+      // #1571: which pause closed unanswered, and the key a lift marks it under
+      "tests/flow/runtime/missing-input-{epoch,epoch-lift}.test.ts",
       // #1307, Q-D: where the limits are first written
       "tests/sweep-1366h/flow/pause-record-made-1366h.test.ts",
       "tests/flow/pause-record-deadlines.test.ts",

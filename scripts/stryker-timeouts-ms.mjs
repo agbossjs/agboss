@@ -37,6 +37,7 @@ export const TIMEOUTS_MS = {
   // 240 s: a mutant of the page cursor makes every paging test loop until vitest ends it (20 s each, 8 covering tests, #1366)
   pauses: 240_000,
   "pauses-sqlite": 120_000,
+  "queue-fairness": 120_000,
   "pause-notices": 180_000,
   "pause-poll": 120_000,
   "rate-limits": 120_000,
@@ -56,6 +57,7 @@ export const TIMEOUTS_MS = {
   manifest: 120_000,
   anthropic: 120_000,
   "cloud-auth": 120_000,
+  "control-plane": 120_000,
   "models-bedrock": 120_000,
   "models-azure": 120_000,
   "model-calls": 120_000,
@@ -99,6 +101,7 @@ export const TIMEOUTS_MS = {
   erasure: 120_000,
   holdout: 120_000,
   "storage-compression": 120_000,
+  "storage-migrations": 120_000,
   replay: 120_000,
   expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
