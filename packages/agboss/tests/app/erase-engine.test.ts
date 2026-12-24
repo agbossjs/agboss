@@ -268,6 +268,9 @@ const steppedClock = () => {
   const sleeps: number[] = [];
   return {
     sleeps,
+    step: (by: Milliseconds) => {
+      at += by;
+    },
     clock: {
       now: () => new Date(at),
       sleep: (delay: Milliseconds) => {
@@ -316,7 +319,8 @@ function failingCancel({ leases }: ActorBackend, root: string) {
 function failingMark({ leases }: ActorBackend, root: string) {
   const { asked, tell } = failingAtTree(root);
   const real = leases.markErased.bind(leases);
-  const spy = vi.spyOn(leases, "markErased").mockImplementation(async (tree) => {
+  // it throws at once, as the SQLite store does: a promise's `catch` alone would let it end the loop
+  const spy = vi.spyOn(leases, "markErased").mockImplementation((tree) => {
     tell(tree);
     return real(tree);
   });
@@ -452,10 +456,13 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         expect(refused).toBeInstanceOf(ErasureTreesFailedError);
         expect(refused).toMatchObject({
           code: "erasure.trees-failed",
+          jobId: "one-bad",
           executionIds: ["b"],
           cause: new Error("bad row"),
         });
-        expect(asked).toStrictEqual(["a", "b", "c"]);
+        expect(asked.slice(0, 3)).toStrictEqual(["a", "b", "c"]);
+        // only the failed tree is tried again
+        expect(asked.slice(3).filter((root) => root !== "b")).toStrictEqual([]);
         // nothing is reported as erased, and nothing was: the store erases by owner, the failed tree's rows with the others
         expect(store.calls).toBe(0);
         const [job] = await backend.leases.unfinishedErasures(5);
@@ -482,17 +489,17 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const surface = backend.surface({ control, clock, stores: { store } });
 
       await expect(eraseDataIn(surface, { ownerId: "u-1" })).rejects.toThrow(
-        "1 execution(s) of this request failed (b): it is not finished and its block stays — bad row",
+        /^1 execution\(s\) of request job-\d+ failed \(b\): it is not finished and its block stays — bad row$/,
       );
-      // nobody waits for the undo of a tree that was never told to stop
-      expect(sleeps).toStrictEqual([]);
+      // told to stop again every second, to the end of the default drain
+      expect(sleeps).toHaveLength(30);
       const [job] = await backend.leases.unfinishedErasures(5);
       expect(await erasureStatusIn(surface, job?.jobId ?? "")).toMatchObject({
         status: EraseStatus.BlockedByUndo,
         unfinishedUndo: ["b"],
       });
 
-      await backend.clock.advance(minutes(2));
+      // the runner lease was given back: the operator's next command runs at once
       const report = await eraseDataIn(surface, { ownerId: "u-1" }, { abandonUndo: true });
       expect(report).toMatchObject({ status: EraseStatus.Completed, unfinishedUndo: ["b"] });
       expect(store.calls).toBe(1);
@@ -1109,22 +1116,26 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(await backend.leases.unfinishedErasures(50)).toStrictEqual([]);
     });
 
-    it("finishes with the options the job was opened with: its abandoned undo, and no wait", async () => {
+    it("finishes with the options the job was opened with: its undo abandoned once its time has passed, and no wait in a look", async () => {
       const backend = make();
       await seedTrees(backend, { a: "u-1" });
       const control = new Control();
-      const { clock, sleeps } = steppedClock();
+      const { clock, sleeps, step } = steppedClock();
       await backend.leases.openErasure({
         jobId: "job-abandon",
         selector: { kind: ErasureKind.Tenant, tenantId: "default" },
         options: '{"abandonUndo":true,"undoDrainTimeout":60000}',
       });
       const store = new Counting(1);
-      const taken = await resumedErasures(backend.surface({ control, clock, stores: { store } }), {
-        failed: new Map(),
-        onFailure: () => undefined,
-      });
-      expect(taken).toBe(1);
+      const surface = backend.surface({ control, clock, stores: { store } });
+      expect(await swept(surface)).toBe(1);
+      expect((await erasureStatusIn(surface, "job-abandon"))?.status).toBe(
+        EraseStatus.BlockedByUndo,
+      );
+      expect(store.calls).toBe(0);
+      await backend.clock.advance(seconds(61));
+      step(seconds(61));
+      expect(await swept(surface)).toBe(1);
       expect(sleeps).toStrictEqual([]);
       const report = await erasureStatusIn(backend.surface(), "job-abandon");
       expect(report?.status).toBe(EraseStatus.Completed);

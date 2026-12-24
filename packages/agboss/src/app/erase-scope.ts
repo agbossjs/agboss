@@ -44,26 +44,45 @@ export class ErasureBlockedByPausesError extends ErasureError {
   }
 }
 
+/** Where an erasure failed at a tree, which decides what an operator can do about it. */
+export enum ErasureStep {
+  /** Phase 1: a cancel or a read of its state failed until the drain's end. `abandonUndo` goes on without its undo. */
+  Cancel = "cancel",
+  /** Phase 2: its `erased_at` could not be set. Nothing goes past it: no store erases before every tree is marked. */
+  Mark = "mark",
+}
+
 /**
- * Trees of the selector that could not be cancelled, read or marked: the request is not finished and its block stays, while
- * every other tree had its turn. `executionIds` names all of them, the message the first ones; `cause` is what the first
- * failed on. Asked again it tries them again; `abandonUndo` erases them with their undo unknown.
+ * Trees of the selector that could not be cancelled, read or marked: the request (`jobId`) is not finished and its block
+ * stays, while every other tree had its turn. `executionIds` names all of them, the message the first ones; `cause` is what
+ * the first failed on. Asked again, at once or by the recovery sweep, it tries them again; `step` says whether
+ * `abandonUndo` goes past them.
  */
 export class ErasureTreesFailedError extends ErasureError {
   static override readonly code: string = "erasure.trees-failed";
   readonly executionIds: readonly string[];
+  readonly jobId: string;
+  readonly step: ErasureStep;
 
-  constructor(failed: ReadonlyMap<string, unknown>) {
+  constructor(
+    failed: ReadonlyMap<string, unknown>,
+    at: { readonly jobId: string; readonly step: ErasureStep },
+  ) {
     const executionIds = [...failed.keys()];
     const [cause] = failed.values();
     const shown = executionIds.slice(0, SHOWN).join(", ");
     super(
-      `${String(failed.size)} execution(s) of this request failed (${shown}${failed.size > SHOWN ? ", …" : ""}): it is not finished and its block stays — ${cause instanceof Error ? cause.message : String(cause)}`,
+      `${String(failed.size)} execution(s) of request ${at.jobId} failed (${shown}${failed.size > SHOWN ? ", …" : ""}): it is not finished and its block stays — ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause },
     );
     this.executionIds = executionIds;
+    this.jobId = at.jobId;
+    this.step = at.step;
   }
 }
+
+/** What failed at a tree, by its root: one tree never keeps the others from their turn, and none is left unsaid. */
+export type TreeFailures = Map<string, unknown>;
 
 /** How many ids a message names. */
 const SHOWN = 10;

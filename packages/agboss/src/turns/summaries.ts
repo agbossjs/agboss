@@ -5,7 +5,7 @@ import { z } from "zod";
 import { idsOfColumns, readStoredRow } from "../core/stored-json.js";
 import { storedTextOf, textOf, toTurn } from "./schema.js";
 import type { ErasedWriteGuard, MemoryStore, NewSummary, Summary, Turn } from "./types.js";
-import { inWriteTransaction } from "./writes.js";
+import { inWriteTransaction } from "./write-transaction.js";
 
 const SummaryRow = z.object({
   id: z.string(),

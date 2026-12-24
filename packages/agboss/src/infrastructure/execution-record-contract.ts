@@ -12,7 +12,7 @@ import type {
   TurnOutcome,
 } from "../turns/index.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
-import type { PinnedRun } from "../turns/index.js";
+import type { ExpectedThread, PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
 
@@ -59,12 +59,15 @@ export abstract class ExecutionRecordRepository {
   /**
    * Appends a record. The thread's status change it makes (#1341d) is written to
    * `thread_status_transitions` in the very transaction of the write; `context` names the command
-   * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one. It throws `ExecutionError.Erased`
-   * (`erasedWriteOf`) and writes nothing once the tree `(turn.tenantId, turn.runId)` has `erased_at` (#1471), checked first in
-   * the transaction as `appendIfRunAbsent` says; a record with no `runId` checks no tree. `complete`, `completeIfStatus` and
-   * `completeUnlessInterrupted` only change the row that is there: with none they write nothing, no history row either.
+   * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one. With `expected` the thread's workflow and owner
+   * are compared in that same transaction: another owner's thread is `ExecutionError.ThreadOwnerMismatch`, a thread that is
+   * gone, swept or of another workflow `ExecutionError.UnknownThread`, and nothing is written (review 0.1.4, C3).
+   * It throws `ExecutionError.Erased` (`erasedWriteOf`) and writes nothing once the tree `(turn.tenantId, turn.runId)` has
+   * `erased_at` (#1471), checked first in the transaction as `appendIfRunAbsent` says; a record with no `runId` checks no tree.
+   * `complete`, `completeIfStatus` and `completeUnlessInterrupted` only change the row that is there: with none they write
+   * nothing, no history row either.
    */
-  abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+  abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
   /**
    * `append` only while the record's run — `turn.runId` in its tenant — has no record yet, as one atomic step (#1614,
    * ADR-0045): the ingress that queued a root and the worker that claimed it both ensure the run's `queued` record, and the

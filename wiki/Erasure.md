@@ -30,10 +30,19 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    every new start, resume, A2A and MCP request for its keys. Every live tree of the scope gets the cancel mark and
    its undo drains within `undoDrainTimeout` (default 30 s). An undo that does not drain fails the request closed
    (`erase.blocked-by-undo`, exit 4: the block stays, nothing was erased); `--abandon-undo` goes on and reports
-   the trees whose undo was left. A tree that cannot be cancelled or read keeps no other from its turn: the rest are
-   cancelled and drained, then the request fails by name (`erasure.trees-failed` with the `executionIds`;
-   `erase.trees-failed`, exit 4). Nothing of the selector is erased then, for a store erases by the selector and not by
-   tree; the block stays, the recovery sweep tries again, and `--abandon-undo` erases those trees with their undo unknown.
+   the trees whose undo was left. A tree that cannot be cancelled or read keeps no other from its turn, and is tried again
+   every second until `undoDrainTimeout`; only then the request fails by name (`erasure.trees-failed` with its `jobId` and the
+   `executionIds`; `erase.trees-failed`, exit 4). Nothing of the selector is erased then, for a store erases by the selector
+   and not by tree; the block stays, the same request can be made again at once (the recovery sweep does so too), and
+   `--abandon-undo` erases those trees with their undo unknown.
+   The instance that runs the request renews its hold on it all the while, and stops when it was taken over or called off.
+   The recovery sweep never waits: it looks again and again, and goes past an undo with `abandonUndo` only once the request's
+   own `undoDrainTimeout` has passed over its looks. That time starts anew
+   when a live tree could be told to stop only by a later look, after an instance died in this phase, or when nobody looked
+   for ten minutes.
+   `--abandon-undo` given to a request that is open already is kept with it, whichever instance runs it next, also when the
+   call is made on an `Ingress` instance; while another instance runs the request the call fails instead
+   (`erasure.abandon-not-kept`, `erase.running`). A later call without it does not take it back.
    A start that was refused (an exhausted budget) or lost before it had a thread left a claimed id and nothing else: it
    is erased like any other tree, and `trees.cancelled` does not count it: that number is the trees that had begun and
    were not erased before, whether they still ran or were over.
@@ -42,7 +51,8 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    in one transaction with it: a slow start, or an instance that stalled and goes on after the report, leaves no thread,
    record, summary, checkpoint, pause, paused run or A2A message behind, also when a new request opened the thread again.
    A tree that cannot be marked fails the request
-   (`erasure.trees-failed`) once the others are marked, before any store erases. On a cluster lease store (#1601) the cluster is erased
+   (`erasure.trees-failed`) once the others are marked, before any store erases; `--abandon-undo` does not go past it, and
+   `agboss erase status <jobId>` names it in `unfinishedUndo`. On a cluster lease store (#1601) the cluster is erased
    next, whatever the database answered: it drops the pause reason it cached and keeps it out for good, and a cluster
    that fails fails the phase, which runs again. Then every store executes its data map: rows
    deleted by their indexed key; fenced effects and outbound calls keep their key and mark and lose their payload, so
@@ -55,7 +65,8 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    in that write it clears the pause's reason, the pending directive and the framework's hold (its reason, build and
    instants; its epoch and the fence stay, they only rise), so an erased tree is held by nobody — `app.listHeld`, the
    held gauge and the readiness report's `held-executions` no longer count it, and a cluster drops the hold it cached.
-   An erasure whose phase 1 finds a tree another erasure marked erased since its page was read skips it and goes on.
+   An erasure whose phase 1 finds a tree another erasure marked erased since its page was read, at either write of its cancel,
+   skips it and goes on.
 
 A **file** is kept by its tenant and execution, in a store of its own, so its save looks after itself (#1689): once it
 landed, the framework reads whether its tree was erased or collected meanwhile, removes the file again and throws

@@ -126,7 +126,9 @@ npx agboss erase status <jobId> --json
   refuses with `[erase.cannot-cancel]`.)
 - **`[erase.trees-failed]` (exit `4`)** — The executions in `details.executionIds` could not be
   cancelled, read or marked; the others had their turn and the block stays. Cure what they fail on and
-  run the same command again; `--abandon-undo` (operator sign-off) erases them with their undo unknown.
+  run the same command again; `details.jobId` is the request for `erase status` and `erase cancel`.
+  `--abandon-undo` (operator sign-off) erases those that could not be cancelled or read with their undo
+  unknown; it does not go past one that could not be marked, and a request that far cannot be cancelled.
 - **`[erase.blocked-by-open-pauses]` (exit `4`)** — Actor is the sole assignee of open pauses; pass
   `--reassign-open-pauses-to <assignee>` or reassign them first.
 - **`[erase.completed-with-residue]` (exit `4`)** — SQLite WAL could not be truncated due to an

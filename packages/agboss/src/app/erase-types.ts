@@ -55,7 +55,7 @@ export interface EraseOptions {
   /** Reports what the scope reaches and changes nothing (no job, no block). */
   readonly dryRun?: boolean | undefined;
   /**
-   * Go on when an undo has not drained within `undoDrainTimeout`, or a tree could not be cancelled or read: those trees are
+   * Go on when an undo has not drained within `undoDrainTimeout`, or a tree could not be cancelled or read by then: those trees are
    * erased with their undo unfinished, and the report lists them. Default: fail closed, the stuck trees returned (a failed
    * one named by `erasure.trees-failed`) and nothing erased.
    */
@@ -146,7 +146,10 @@ export interface EraseReport {
   readonly kept: readonly KeptReport[];
   /** Status `completed-with-residue`: the files whose write-ahead log still may hold erased bytes. */
   readonly residue?: readonly string[] | undefined;
-  /** Roots whose undo was abandoned (`abandonUndo`), or — status `blocked-by-undo` — that have not drained. */
+  /**
+   * Roots whose undo was abandoned (`abandonUndo`), or — a request not finished — that keep it from going on: their undo
+   * has not drained, or they could not be cancelled, read or marked erased.
+   */
   readonly unfinishedUndo: readonly string[];
   /** Said when an owner is erased: an actor's traces in other owners' executions are another selector's. */
   readonly notices: readonly string[];

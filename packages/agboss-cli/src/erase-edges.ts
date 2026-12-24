@@ -37,15 +37,20 @@ export function erasureFailure(error: unknown, flags: string): unknown {
       },
     );
   if (code === "erasure.trees-failed")
+    return treesFailed(error as { executionIds?: unknown; jobId?: unknown; step?: unknown });
+  if (code === "erasure.abandon-not-kept") {
+    const jobId = String((error as { jobId?: unknown }).jobId);
     return new CliError(
       "conflict",
-      "erase.trees-failed",
-      "some executions of the selector could not be cancelled, read or marked: the request is not finished and its block stays",
+      "erase.running",
+      `another instance runs this request (job ${jobId}), which is open without --abandon-undo: the option was not kept`,
       {
-        hint: "cure what they fail on and run the same command again; --abandon-undo erases them with their undo unknown",
-        details: { executionIds: (error as { executionIds?: unknown }).executionIds },
+        hint: "run the same command again in a moment",
+        nextCommand: `agboss erase status ${jobId}`,
+        details: { jobId },
       },
     );
+  }
   if (code === "erasure.no-anonymisation-key")
     return new CliError(
       "language",
@@ -54,4 +59,26 @@ export function erasureFailure(error: unknown, flags: string): unknown {
       { hint: "name anonymisationSecret (or piiSecret) in its @DatabaseStorage" },
     );
   return error;
+}
+
+/** What an operator can do about the trees a request failed at: a mark that fails is never gone past, with or without an undo. */
+function treesFailed(engine: {
+  readonly executionIds?: unknown;
+  readonly jobId?: unknown;
+  readonly step?: unknown;
+}): CliError {
+  const jobId = String(engine.jobId);
+  const isMark = engine.step === "mark";
+  return new CliError(
+    "conflict",
+    "erase.trees-failed",
+    `some executions of the selector could not be ${isMark ? "marked erased" : "cancelled or read"}: the request (job ${jobId}) is not finished and its block stays`,
+    {
+      hint: isMark
+        ? "cure what the lease store fails on and run the same command again: no store erases before every execution is marked, --abandon-undo included"
+        : `cure what they fail on and run the same command again; --abandon-undo erases them with their undo unknown; agboss erase cancel ${jobId} calls the request off`,
+      nextCommand: `agboss erase status ${jobId}`,
+      details: { jobId, executionIds: engine.executionIds },
+    },
+  );
 }
