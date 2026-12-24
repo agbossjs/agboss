@@ -86,6 +86,7 @@ describe("the parents of a pause's frame", () => {
     ["the waiting step's alone", ["leaf-1:ask:1"]],
     ["not from the root on", ["middle-1:leaf-node:1", "leaf-1:ask:1"]],
     ["one that is no key", ["shop", "leaf-1:ask:1"]],
+    ["unreadable in the middle", ["shop:7:middle-node:1", "gone", "leaf-1:ask:1"]],
   ])("a record whose launching steps are %s: right under its root", (_what, branchKeys) => {
     expect(lineOf({ ...LEAF, branchKeys }).map((one) => [one.executionId, one.workflow])).toEqual([
       ["shop:7", "root-workflow"],
@@ -96,8 +97,11 @@ describe("the parents of a pause's frame", () => {
   it("a workflow a deploy no longer launches: the executions stay in their line", () => {
     const branchKeys = ["shop:7:gone-node:1", "middle-1:leaf-node:1", "leaf-1:ask:1"];
 
-    expect(lineOf({ ...LEAF, branchKeys }).map((one) => one.executionId)).toEqual([
-      ...["shop:7", "middle-1", "leaf-1"],
+    expect(lineOf({ ...LEAF, branchKeys }).map((one) => [one.executionId, one.workflow])).toEqual([
+      ["shop:7", "root-workflow"],
+      // its own workflow is not known any more
+      ["middle-1", "leaf-workflow"],
+      ["leaf-1", "leaf-workflow"],
     ]);
   });
 });

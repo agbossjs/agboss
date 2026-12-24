@@ -83,18 +83,24 @@ function launchesOf(pause: PauseRecord): readonly EntryLaunch[] {
   const { rootExecutionId, executionId, branchKeys = [] } = pause;
   if (executionId === rootExecutionId) return [];
   // the last key is the waiting step's own
-  const launches = branchKeys.slice(0, -1).flatMap((key): readonly EntryLaunch[] => {
+  const keys = branchKeys.slice(0, -1);
+  const launches = keys.flatMap((key): readonly EntryLaunch[] => {
     const [, launcher, nodeId, visit, item] = LAUNCH_KEY.exec(key) ?? [];
     if (launcher === undefined || nodeId === undefined) return [];
     const launch = { executionId: launcher, nodeId, visitNumber: Number(visit) };
     return [item === undefined ? launch : { ...launch, itemIndex: Number(item) }];
   });
-  if (launches[0]?.executionId === rootExecutionId) return launches;
+  // one that cannot be read would hang the executions after it under the wrong step
+  const isWhole = launches.length === keys.length && launches[0]?.executionId === rootExecutionId;
+  if (isWhole) return launches;
   // a record without them: right under the root, the tree is the right one
   return [{ executionId: rootExecutionId, nodeId: "", visitNumber: 1 }];
 }
 
-/** The execution of a pause under its parents up to `root`, each in the workflow its launching step names. */
+/**
+ * The execution of a pause under its parents up to `root`, each in the workflow its launching step names. A parent whose
+ * launching step a deploy removed keeps its id and its place, and is shown with the paused execution's workflow.
+ */
 function executionOf(
   deps: GraphDeps<string>,
   pause: PauseRecord,
