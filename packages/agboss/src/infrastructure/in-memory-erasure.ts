@@ -1,6 +1,6 @@
 import { erasedFencedOf } from "../app/cancel-fenced.js";
 import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
-import { ErasureInProgressError } from "../core/erasure-errors.js";
+import { ActorKeyMismatchError, ErasureInProgressError } from "../core/erasure-errors.js";
 import {
   ErasureKind,
   ErasureStatus,
@@ -17,11 +17,7 @@ import {
 import type { ExecutionIdentity } from "./execution-lease-contract.js";
 import { compareText } from "./in-memory-erase.js";
 import { treeKeyOf, treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
-import {
-  abandonedInMemoryActorJobsOf,
-  refusedIfUnreadable,
-  unkeyedTrees,
-} from "./in-memory-erasure-reach.js";
+import { abandonedInMemoryActorJobsOf, unkeyedTrees } from "./in-memory-erasure-reach.js";
 
 /**
  * The erasure state of the in-memory lease store (#1471, ADR-0037): jobs and their blocks (a block
@@ -96,6 +92,15 @@ export function claimedInMemoryWithKeys(
   if (!database.rootTenants.has(root)) database.rootTenants.set(root, tenantId);
   recordedKeys(database, identity, root);
   return isNew;
+}
+
+/** A tenant that has a rewrite this instance's keys cannot read refuses a new actor request (fail closed). */
+function refusedIfUnreadable(database: InMemoryDatabase, request: ErasureOpen): void {
+  if (
+    request.actor !== undefined &&
+    database.actors.hasUnreadable(request.selector.tenantId, request.actor.rewrites[0].keyChecks)
+  )
+    throw new ActorKeyMismatchError();
 }
 
 export function openedInMemoryErasure(

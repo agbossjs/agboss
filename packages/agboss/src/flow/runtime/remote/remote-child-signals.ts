@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { treeKeyOf } from "../../../infrastructure/in-memory-database.js";
 import type { QueuedChildExecution } from "../../../infrastructure/child-execution-queue.repository.js";
 
 /**
@@ -27,6 +28,7 @@ class ChildSignals {
   readonly #reclaimers = new Set<(row: QueuedChildExecution) => void>();
   readonly #claiming = new Set<string>();
   readonly #waiting = new Map<string, Set<AbortController>>();
+  readonly #waitingParents = new Map<string, object>();
 
   onQueued(claim: () => void): () => void {
     this.#claimers.add(claim);
@@ -70,6 +72,15 @@ class ChildSignals {
 
   isClaiming(key: string): boolean {
     return this.#claiming.has(key);
+  }
+
+  parentWaits(key: string, holder: object, isWaiting: boolean): void {
+    if (isWaiting) this.#waitingParents.set(key, holder);
+    else if (this.#waitingParents.get(key) === holder) this.#waitingParents.delete(key);
+  }
+
+  isParentWaiting(key: string): boolean {
+    return this.#waitingParents.has(key);
   }
 
   watchEnd(key: string): ChildEndWatch {
@@ -143,6 +154,34 @@ export const remoteChildSignals = {
   /** Whether a claimer in this process is acquiring `key`'s initial lease right now. */
   isClaiming(key: string): boolean {
     return current().isClaiming(key);
+  },
+
+  /**
+   * The run of `key` (a root's or a child's lease) only waits for its remote children, or goes on (#1616), as `holder` — the holder of
+   * its lease — says: one that lost the lease ends no wait of the next.
+   */
+  parentWaits(key: string, holder: object, isWaiting: boolean): void {
+    current().parentWaits(key, holder, isWaiting);
+  },
+
+  /** What `holder`, the holder of a tree's lease, says of its wait (`parentWaits`): over by itself once the lease is `lost`. */
+  waitOf(
+    holder: { readonly tenantId: string; readonly rootExecutionId: string },
+    lost: AbortSignal,
+  ): (isWaiting: boolean) => void {
+    const waits = (isWaiting: boolean): void => {
+      const key = treeKeyOf(holder.tenantId, holder.rootExecutionId);
+      current().parentWaits(key, holder, isWaiting);
+    };
+    lost.addEventListener("abort", () => {
+      waits(false);
+    });
+    return waits;
+  },
+
+  /** Whether the run of `key` only waits for its remote children, in this process (#1616): it is not at work. */
+  isParentWaiting(key: string): boolean {
+    return current().isParentWaiting(key);
   },
 
   watchEnd(key: string): ChildEndWatch {

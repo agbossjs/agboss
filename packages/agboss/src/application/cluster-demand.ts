@@ -57,8 +57,8 @@ async function deadInCluster(
  * `stores` with the count of the schedules of `application` (#1615): every one that waits, whichever build declared it. The next
  * worker settles them all, those included that no build declares any more.
  */
-export const withSchedules = <TStores extends DemandStores & Pick<Infrastructure, "schedules">>(
-  stores: TStores,
+export const withSchedules = (
+  stores: DemandStores & Pick<Infrastructure, "schedules">,
   application: string | undefined,
 ): DemandStores =>
   application === undefined

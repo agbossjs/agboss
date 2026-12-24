@@ -1,6 +1,7 @@
 import { ComponentKind } from "./records.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
-import { errorRecordOf, type ErrorRecord } from "../../core/error-record.js";
+import type { ErrorRecord } from "../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../pii/known-records.js";
 import {
   CarriedOrder,
   carriedRecordsOf,
@@ -136,7 +137,7 @@ export function failedVisitOf(
       a2aCalls: [...carried.a2aCalls],
       stepRecords: [],
     };
-  const end = { outcome: carried, usage, error: errorRecordOf(error) };
+  const end = { outcome: carried, usage, error: quotedErrorRecordOf(error) };
   return {
     toolCalls: [...carried.toolCalls],
     retrievals: [...carried.retrievals],

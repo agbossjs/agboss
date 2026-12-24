@@ -129,6 +129,21 @@ export function makeToolNode(
   };
 }
 
+/** The call itself, and what the tool is given, its tokens read back: its log entries may quote it (#1763). */
+function heldCallOf(
+  deps: AgentLoopDeps,
+  tool: AnyTool,
+  task: ToolTask,
+  context: ToolInvocationContext,
+) {
+  let given: unknown = task.args;
+  const run = (args: unknown): Promise<ToolOutput<unknown>> => {
+    given = args;
+    return readingAgent(deps, task, () => offloadedOutput(deps, callOf(tool, task, context, args)));
+  };
+  return { held: () => given, run };
+}
+
 /** One tool call's task, in the frame it is given; `soFar` is what it did, for a failure to read. */
 function runTask(
   deps: AgentLoopDeps,
@@ -164,21 +179,18 @@ function runTask(
     agentStreamOf(config)?.toolCall(task.tool, task.turn ?? 1);
     const startedAt = runCtx.clock.now();
     const mesh = toolMeshCallOf(tool, deps.budgets, startedAt); // its remote calls' (#398)
+    const { held, run } = heldCallOf(deps, tool, task, context);
     const guarded = await inToolCallFrame(
       task.callId,
-      { reportUsage, reportRetrieval: found.report, meshCall: mesh.services },
-      () =>
-        guardedCall(deps, tool, task, (args) =>
-          readingAgent(deps, task, () => offloadedOutput(deps, callOf(tool, task, context, args))),
-        ),
+      { reportUsage, reportRetrieval: found.report, meshCall: mesh.services, held },
+      () => guardedCall(deps, tool, task, run),
       call.signal,
     ).finally(call.release);
     soFar.record = () =>
       recordOf(tool, task, guarded, { startedAt, endedAt: runCtx.clock.now() }, mesh);
     const ended = await withFiles(deps, tool, task, guarded);
-    const { closed } = ended;
     const record = recordOf(tool, task, ended, { startedAt, endedAt: runCtx.clock.now() }, mesh);
-    await reportCallEnd(deps, { tool, task, event }, closed);
+    await reportCallEnd(deps, { tool, task, event }, ended.closed);
     return endedTaskOf(tool, task, ended, { record, usage, searches: found.searches });
   };
 }

@@ -13,6 +13,8 @@ const NOTHING_COMPACTED: CompactionOutcome = { usage: [], compacted: [] };
 export interface MemoryBeforeRun {
   readonly tenantId: string;
   readonly threadId: string;
+  /** The execution that compacts it: a summary of an erased one is never kept (`NewSummary.rootExecutionId`). */
+  readonly rootExecutionId: string;
   /** A thread this execution just created: nothing to compact, nothing to read. */
   readonly isNewThread: boolean;
   /** What the execution may spend in all, `Infinity` without a cost limit: what compacting may use. */

@@ -11,7 +11,7 @@ import { openExecutionBudgets } from "../run/run-budgets.js";
 import { ttlProblemOf } from "../storage/ttl-problem.js";
 import { hours, Ttl } from "../units/index.js";
 import type { CheckedEnqueue } from "./enqueue-checks.js";
-import { claimedRootId } from "./enqueue-id.js";
+import { claimedRootId, type RootId } from "./enqueue-id.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { EnqueueOptions } from "./enqueue-types.js";
 import { storedQueuePayload } from "./root-queue-payload.js";
@@ -130,8 +130,20 @@ async function queuedRowOf(
 }
 
 /**
+ * The id claimed for a root that was not queued is closed (#1689): nothing runs under it, so its fence row goes with the next sweep
+ * past the horizon instead of staying for good. Never after a save that failed, however it failed: a store may report a lost answer as a plain error, and that
+ * root may be there. Best effort — a row that stays is harmless.
+ */
+export const closedUnused = (
+  parts: EnqueueParts,
+  call: EnqueueOptions,
+  { tenantId, executionId }: Pick<OpenedRoot, "tenantId" | "executionId">,
+): Promise<void> => parts.closeUnused(call, { tenantId, executionId }).catch(() => undefined);
+
+/**
  * The root's id claimed, its budgets checked, its inline files offloaded under the id, and its row built — nothing of it
- * queued yet. A refusal before the offload leaves no blob; the checks that come after it are none.
+ * queued yet. A refusal before the offload leaves no blob; the checks that come after it are none. Any refusal closes the id,
+ * but one a transport reserved: another call may be queueing that root.
  */
 export async function openedRoot(
   parts: EnqueueParts,
@@ -139,10 +151,30 @@ export async function openedRoot(
   checked: CheckedEnqueue,
   requested: ExecutionRequest,
 ): Promise<OpenedRoot> {
+  const { tenantId } = checked.access;
+  const threadId = await threadOfNewRoot(parts, call, tenantId);
+  const id = await claimedRootId(parts, call, tenantId, threadId);
+  try {
+    return await openedAs(parts, call, { ...id, checked, requested, threadId });
+  } catch (error) {
+    await closedUnused(parts, call, { tenantId, executionId: id.executionId });
+    throw error;
+  }
+}
+
+/** The root under the id claimed for it: its budgets, its blobs, its row. */
+async function openedAs(
+  parts: EnqueueParts,
+  call: EnqueueOptions,
+  root: RootId & {
+    readonly checked: CheckedEnqueue;
+    readonly requested: ExecutionRequest;
+    readonly threadId: string;
+  },
+): Promise<OpenedRoot> {
+  const { checked, requested, executionId, isReserved, threadId } = root;
   const { tenantId, ownerId } = checked.access;
   const { deps } = parts;
-  const threadId = await threadOfNewRoot(parts, call, tenantId);
-  const { executionId, isReserved } = await claimedRootId(parts, call, tenantId, threadId);
   // before anything is written: each budget's `maxSpend()` once, an exhausted one rejects the root
   await parts.admit({ ...requested, tenantId }, () =>
     openExecutionBudgets(deps, {

@@ -13,7 +13,7 @@ import {
   savedRow,
   threadAfterRow,
 } from "./enqueue-recorded.js";
-import { openedRoot, type OpenedRoot } from "./enqueue-row.js";
+import { closedUnused, openedRoot, type OpenedRoot } from "./enqueue-row.js";
 import type { EnqueueOptions } from "./enqueue-types.js";
 import { queuedTurnOf } from "./queued-record.js";
 import { withReservedExecutionId } from "./tree-control.js";
@@ -59,7 +59,7 @@ export interface ScheduledRoots {
   open(request: ScheduledRequest): Promise<OpenedRoot>;
   /** Queued under its slot; asked again with the same root it answers the same. */
   enqueue(root: OpenedRoot): Promise<ScheduledOutcome>;
-  /** The files of a root that will not be queued, deleted (best effort). */
+  /** The files of a root that will not be queued, deleted, and its id closed (best effort). */
   drop(root: OpenedRoot): Promise<void>;
   /**
    * A reserved root nobody queued, given up: its tree is cancelled first, durably, so that an enqueue that comes late starts
@@ -126,6 +126,16 @@ async function openedScheduled(
 const neverRuns = (parts: ScheduledRootParts, root: NamedRoot): Promise<void> =>
   droppedBlobs(parts, { ...root, isReserved: false });
 
+/** The id of a root nothing runs under is closed: its fence row goes with a later sweep (#1689). */
+const closed = (parts: ScheduledRootParts, root: NamedRoot): Promise<void> =>
+  closedUnused(parts, {} as EnqueueOptions, root);
+
+/** Opened, and its slot not reserved: an id of its own was never known to anybody, one a reservation names is others' as well. */
+async function dropped(parts: ScheduledRootParts, root: OpenedRoot): Promise<void> {
+  await droppedBlobs(parts, root);
+  if (!root.isReserved) await closed(parts, root);
+}
+
 async function enqueuedScheduled(
   parts: ScheduledRootParts,
   root: OpenedRoot,
@@ -170,6 +180,7 @@ async function givenUp(parts: ScheduledRootParts, root: NamedRoot): Promise<"giv
   const row = await parts.rootQueue.findByTenantIdAndExecutionId(tenantId, executionId);
   if (row === undefined) {
     await neverRuns(parts, root);
+    await closed(parts, root);
     return "given-up";
   }
   // it was queued between the caller's look and the mark: withdrawn, or left to the worker that claimed it and reads the mark
@@ -179,6 +190,6 @@ async function givenUp(parts: ScheduledRootParts, root: NamedRoot): Promise<"giv
 export const scheduledRootsOf = (parts: ScheduledRootParts): ScheduledRoots => ({
   open: (request) => openedScheduled(parts, request),
   enqueue: (root) => enqueuedScheduled(parts, root),
-  drop: (root) => droppedBlobs(parts, root),
+  drop: (root) => dropped(parts, root),
   giveUp: (root) => givenUp(parts, root),
 });

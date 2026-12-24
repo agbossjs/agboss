@@ -67,7 +67,7 @@ const BASELINE_DDL: readonly string[] = [
   EXECUTION_STREAM_SCHEMA,
   // #1615: under the same stamp: no released build knows these tables
   SCHEDULES_SCHEMA,
-  // #786: a table no older build reads or writes, stamp 114 (online-safe)
+  // #786: a table no older build reads or writes, stamp 112 (online-safe)
   WAKE_REFUSALS_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,
@@ -112,6 +112,9 @@ function addedColumns(database: DatabaseSync): void {
   // the GC of fence rows reads its candidates in the order of their lease's end (#1689): after the column exists
   database.exec(`CREATE INDEX IF NOT EXISTS agboss_tree_fences_lease_ended
     ON agboss_tree_fences (lease_ended_at, tenant_id, root_execution_id) WHERE lease_ended_at IS NOT NULL`);
+  // the marks a sweep of them has set and not settled yet: a handful, whatever the number of ids
+  database.exec(`CREATE INDEX IF NOT EXISTS execution_ids_fence_marks
+    ON execution_ids (fence_collected) WHERE fence_collected > 0`);
 }
 
 /**
@@ -144,6 +147,7 @@ export const BASELINE_TABLES: readonly string[] = [
   "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
+  "agboss_schedule_erased_tenants",
   "agboss_schedule_fires",
   "agboss_schedules",
   "agboss_tree_fences",

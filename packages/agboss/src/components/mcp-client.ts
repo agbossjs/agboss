@@ -2,6 +2,7 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import type { DtoClass } from "../dto/types.js";
 import {
   MAY_HAVE_RUN,
+  McpArgumentsRefused,
   McpCallRefused,
   ToolTimeoutError,
   withCallIdentity,
@@ -229,7 +230,10 @@ export abstract class McpServerClient<TTools extends ServerTools> {
     if (cause === undefined) return new McpError.Contract();
     return cause instanceof McpCallRefused
       ? new McpError.Unavailable({
-          message: "the call did not run: the MCP server was not reached, or could not read it",
+          message:
+            cause instanceof McpArgumentsRefused
+              ? `the call was not sent: its arguments do not match the inputSchema of ${cause.tool}`
+              : "the call did not run: the MCP server was not reached, or could not read it",
           isNotExecuted: true,
         })
       : new McpError.Unavailable({ message: MAY_HAVE_RUN });

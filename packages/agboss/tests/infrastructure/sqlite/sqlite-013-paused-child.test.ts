@@ -52,6 +52,7 @@ async function fileOf013(clock: VirtualClock): Promise<string> {
   const old = openSqliteDatabase(path);
   old.exec("DROP INDEX agboss_tree_fences_lease_ended");
   old.exec("DROP INDEX execution_leases_ended");
+  old.exec("DROP INDEX execution_ids_fence_marks");
   old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN lease_ended_at");
   old.exec("ALTER TABLE execution_ids DROP COLUMN ended_token");
   old.exec("ALTER TABLE execution_ids DROP COLUMN fence_collected");
@@ -75,7 +76,9 @@ const endedTreesOver = (leases: SqliteExecutionLeaseRepository, clock: VirtualCl
       },
       executionLeases: leases,
       clock,
-      ...{ checkpointer: {}, rootQueue: {}, a2aFiles: {}, a2aTasks: {} },
+      // no root of these trees waits in the queue
+      rootQueue: { findByTenantIdAndExecutionId: () => Promise.resolve(undefined) },
+      ...{ checkpointer: {}, a2aFiles: {}, a2aTasks: {} },
     }),
     asFixture<AssembledApplication>({
       ...{ workflows: [], endpoints: [], componentOptions: new Map() },

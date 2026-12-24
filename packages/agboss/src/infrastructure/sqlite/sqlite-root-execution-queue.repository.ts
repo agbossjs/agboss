@@ -191,8 +191,10 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
       scrub: this.scrubStorage,
     });
     // after an await the gate no longer covers this call: the removal is served again
-    const swept = () => sweptRoots(this.connection.database, cutoff.getTime(), kept);
-    return finished + (await this.connection.serve(swept));
+    const removed = await this.connection.serve(() =>
+      sweptRoots(this.connection.database, cutoff.getTime(), kept),
+    );
+    return finished + removed;
   }
 
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */

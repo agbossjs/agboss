@@ -10,6 +10,7 @@ export function limitFieldsOf(options: ApplicationOptions): {
   readonly shutdownTimeout: Milliseconds;
   readonly compensationTimeout: Milliseconds;
   readonly maxConcurrentSteps?: number;
+  readonly maxAnswerTakes?: number;
 } {
   const limits = options.executionLimits;
   return {
@@ -18,5 +19,6 @@ export function limitFieldsOf(options: ApplicationOptions): {
     ...(limits?.maxConcurrentSteps === undefined
       ? {}
       : { maxConcurrentSteps: limits.maxConcurrentSteps }),
+    ...(limits?.maxAnswerTakes === undefined ? {} : { maxAnswerTakes: limits.maxAnswerTakes }),
   };
 }

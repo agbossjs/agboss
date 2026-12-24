@@ -4,13 +4,32 @@
  */
 import { afterEach, beforeEach, describe, expect, vi, type TestAPI } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
+import { Application, SqliteDriver } from "../../src/index.js";
+import { DatabaseStorage } from "../../src/storage/index.js";
+import { hours } from "../../src/units/index.js";
+import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
+import { execute } from "../helpers/flow.js";
+import {
+  ClaimRoomBatchWorkflow,
+  ClaimRoomBatchWorkflowStart,
+  ClaimRoomItemWorkflow,
+  releaseItem,
+  resetRoomLog,
+  roomItemsOf,
+  roomLog,
+} from "./fixtures/claim-room.workflow.js";
 import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import type { VirtualClock } from "../../src/testing/clock.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { replyWith, testWith, type WorkflowFixtures } from "../../src/testing/index.js";
+import {
+  replyWith,
+  TestConcurrency,
+  testWith,
+  type WorkflowFixtures,
+} from "../../src/testing/index.js";
 import {
   SEALED_ROOT_IDEMPOTENCY_VARIABLE,
   SEALED_ROOT_PII_VARIABLE,
@@ -33,6 +52,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
+
+@DatabaseStorage({
+  driver: SqliteDriver.inMemory(),
+  auditLogTtl: hours(1),
+  ledgerEntriesTtl: hours(1),
+})
+class OwnWakeStorage {}
 
 const INPUT = { text: "find", limit: 3 } as never;
 const poll = <T>(read: () => T) => expect.poll(read, { timeout: 8000, interval: 10 });
@@ -121,6 +147,37 @@ describe("#1865 own wake-up: SQLite stores", () => {
 
 describe("#1865 own wake-up: a store that tells nobody", () => {
   ownWakeCases(() => testWith(sealedJobSearchApplication("memory")), watchSilenced);
+});
+
+@Application({
+  name: "own-wake-children-application",
+  version: "1.0.0",
+  workflows: [ClaimRoomBatchWorkflow, ClaimRoomItemWorkflow],
+  budgets: TEST_BUDGETS,
+  storage: OwnWakeStorage,
+})
+class OwnWakeChildrenApplication {}
+
+describe("#1865 AC3: a queued child does not wait for the sweep either", () => {
+  beforeEach(resetRoomLog);
+  afterEach(resetRoomLog);
+
+  testWith(OwnWakeChildrenApplication, { concurrency: TestConcurrency.Real })(
+    "on SQLite its own process begins it at once, the clock standing still",
+    async ({ app, clock }) => {
+      await app.ready();
+      const from = clock.now();
+
+      const call = execute(app, ClaimRoomBatchWorkflowStart, roomItemsOf(2));
+
+      await vi.waitFor(() => {
+        expect(roomLog.atWork.size).toBe(2);
+      });
+      expect(clock.now()).toEqual(from);
+      for (const item of [...roomLog.gates.keys()]) releaseItem(item);
+      await call;
+    },
+  );
 });
 
 describe("#1865 AC5: an instance that takes no roots", () => {

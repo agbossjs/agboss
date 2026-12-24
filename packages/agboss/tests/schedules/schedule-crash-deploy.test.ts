@@ -7,6 +7,7 @@ import {
   ScheduleMisfirePolicy,
   ScheduleOverlapPolicy,
 } from "../../src/schedules/schedule-policies.js";
+import { countOfRest } from "../../src/schedules/slot-rest.js";
 import type { ScheduleMeta } from "../../src/schedules/schedule.decorator.js";
 import { days, minutes, seconds } from "../../src/units/index.js";
 import { APPLICATION, settled, V1, V2 } from "./support/firing-world-instance.js";
@@ -122,32 +123,27 @@ describe.each(STORE_KINDS)("#1615: a deployment meets a fire (%s)", (kind) => {
 
   it.each([
     ["another cadence", { every: minutes(7) }, { misfire: 4 }, []],
-    ["no schedule", "none", {}, [" and the 3 after it, up to 2026-01-05T09:27:00.000Z,"]],
-    [
-      "it disabled",
-      { enabled: false },
-      {},
-      [" and the 3 after it, up to 2026-01-05T09:27:00.000Z,"],
-    ],
+    ["no schedule", "none", {}, [[slot("09:10"), 3]]],
+    ["it disabled", { enabled: false }, {}, [[slot("09:10"), 3]]],
   ] as const)(
     "the slots that came after a reserved one are told by the cadence they came under: the next build has %s",
-    async (_name, next, skipped, dropped) => {
+    async (_name, next, skipped, left) => {
       const { world, former, latter } = await deployment(kind, {}, next);
       former.holds("after enqueue");
       await former.looks();
       await world.clock.advance(minutes(22));
 
-      await latter.declares();
+      // the declaration answers them, and the sync logs what it answers (schedule-sync.test.ts)
+      const { dropped } = await latter.declares();
       await latter.looks();
       await latter.looks();
       await world.worksOff();
 
       expect(world.started.map(({ slotAt }) => slotAt)).toEqual([slot("09:05")]);
       expect(world.skipped()).toEqual(skipped);
-      const told = world.entries.filter(({ code }) => code === "schedule.slot-dropped");
-      expect(told).toHaveLength(dropped.length);
-      for (const words of dropped)
-        expect(told[0]?.message).toContain(`its slot of 2026-01-05T09:10:00.000Z${words}`);
+      expect(
+        dropped.map(({ slotAt, rest }) => [slotAt.getTime(), countOfRest(slotAt, rest)]),
+      ).toEqual(left);
     },
   );
 
@@ -300,7 +296,8 @@ describe.each(STORE_KINDS)("#1615: a deployment meets a fire (%s)", (kind) => {
     await latter.looks();
     await latter.looks();
     await world.worksOff();
-    expect(world.started).toEqual([]);
-    expect(world.skipped()).toEqual({ misfire: 1 });
+    // 577 slots of the old cadence came, 09:05 to 09:05 two days later; 09:00 is the latest of them the new one has, the others are told
+    expect(world.started.map(({ slotAt }) => slotAt)).toEqual([slot("09:00") + days(2)]);
+    expect(world.skipped()).toEqual({ misfire: 576 });
   });
 });

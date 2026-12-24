@@ -101,9 +101,12 @@ export const inMemoryStores = (): StoreSet => ({
   fencedEffect: inMemoryTarget(inMemoryFencedEffects(false)),
   meshRequest: inMemoryTarget(({ database }) => new InMemoryMeshRequestRepository(database)),
   outboundCall: inMemoryTarget(inMemoryOutboundCalls),
-  pausedExecution: inMemoryTarget((seam) =>
-    sharedInMemory(seam, "paused", () => new InMemoryPausedExecutionRepository()),
-  ),
+  pausedExecution: {
+    ...inMemoryTarget((seam) =>
+      sharedInMemory(seam, "paused", () => new InMemoryPausedExecutionRepository()),
+    ),
+    capabilities: [StoreCapability.WatchAnswered],
+  },
   rateLimit: inMemoryTarget(
     ({ clock, application, database }) =>
       new InMemoryRateLimitRepository(clock, application, database),

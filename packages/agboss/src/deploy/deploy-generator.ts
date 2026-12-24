@@ -6,6 +6,7 @@ import {
   type DeployProblem,
   type DeployRole,
 } from "./deploy-model.js";
+import { kedaProblemsOf, kedaWarningsOf, restingReplicasOf, writeKeda } from "./generate-keda.js";
 import { cloudRunProblemOf, isOverCloudRun } from "./deploy-stop.js";
 import { writeCloudRun } from "./generate-cloud-run.js";
 import { writeEcs } from "./generate-ecs.js";
@@ -43,7 +44,7 @@ const workloadOf = (
   role,
   name: `${kubernetesNameOf(facts.applicationName)}-${role}`,
   args: argsOf(role),
-  minReplicas: request.minReplicas,
+  minReplicas: restingReplicasOf(request, role),
 });
 
 /**
@@ -87,7 +88,8 @@ function sqliteProblemsOf(facts: DeployFacts, target: DeployTarget): readonly De
 }
 
 /** What the reader of the manifests has to know or to do before they are applied. */
-function warningsOf(facts: DeployFacts, { target }: DeployRequest): readonly string[] {
+function warningsOf(facts: DeployFacts, request: DeployRequest): readonly string[] {
+  const { target } = request;
   const claim = `the SQLite database is kept on the PersistentVolumeClaim ${databaseClaimNameOf(facts)} (${DATABASE_CLAIM_SIZE}, the cluster's default storage class): size it, back it up, and expect a pause at each update, which stops the one pod before it starts the next. The volume is mounted over the folder of the file, and what the image holds there is hidden: the file needs a folder of its own, not the one of the code`;
   const settings =
     "the manifests hold no setting of the database and no key: give the containers their environment (a Secret) before you apply them";
@@ -98,6 +100,7 @@ function warningsOf(facts: DeployFacts, { target }: DeployRequest): readonly str
         ]
       : []),
     ...(isSqlite(facts) ? [claim] : [settings]),
+    ...kedaWarningsOf(facts, request, kubernetesNameOf(facts.applicationName)),
   ];
 }
 
@@ -109,6 +112,7 @@ export function generateDeployment(
   const problems = [
     ...nameProblems(facts, request.target),
     ...sqliteProblemsOf(facts, request.target),
+    ...kedaProblemsOf(facts, request),
   ];
   if (problems.length > 0) return { files: [], warnings: [], problems };
   const write = WRITERS[request.target];
@@ -121,7 +125,12 @@ export function generateDeployment(
     ...workload,
     ...write(facts, request, workload),
   }));
-  const files: GeneratedFile[] = manifests.map(({ path, content }) => ({ path, content }));
+  const application = kubernetesNameOf(facts.applicationName);
+  const scalers = workloads.flatMap((one) => writeKeda(facts, request, one, application));
+  const files: GeneratedFile[] = [
+    ...manifests.map(({ path, content }) => ({ path, content })),
+    ...scalers,
+  ];
   const migration = manifests.find(({ role }) => role === "migrate");
   if (migration !== undefined)
     files.push(
@@ -133,6 +142,7 @@ export function generateDeployment(
             : migration.name,
         release: migrationNameOf(facts, request, migration.name),
         workloads: manifests.filter((one) => one !== migration),
+        scalers: scalers.map(({ path }) => path),
       }),
     );
   const hasClaim = isSqlite(facts) && request.target === DeployTarget.Kubernetes;

@@ -52,7 +52,7 @@ const TREE_ENDS: MigrationStepInfo = {
 
 /** What the wake demand reads (#786): the table of the refused work and `agboss_tree_fences.hold_action_at`; an older build uses neither. */
 const WAKE_DEMAND: MigrationStepInfo = {
-  version: 114,
+  version: 112,
   name: "wake-refusals",
   safety: MigrationSafety.OnlineSafe,
   minReaderVersion: SQLITE_MIN_READER_VERSION,

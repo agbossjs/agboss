@@ -125,7 +125,10 @@ async function memoryOf<TName extends string>(
   options: AgentExecutionOptions,
   pass: {
     readonly site: ExecutionStart;
-    readonly thread: Pick<MemoryBeforeRun, "tenantId" | "threadId" | "isNewThread">;
+    readonly thread: Pick<
+      MemoryBeforeRun,
+      "tenantId" | "threadId" | "rootExecutionId" | "isNewThread"
+    >;
     readonly meter: PassBudgets["meter"];
     readonly spent: readonly UsageRecord[];
     readonly record: MemoryBeforeRun["record"];
@@ -164,14 +167,15 @@ async function runOnce<TName extends string>(
   // before the first step: an exhausted budget rejects the execution — no thread, record or call
   const site = { executionId: runId, threadId: requested, start, contexts };
   const budgets = opened ?? (await openExecutionBudgets(deps, { ...options, ...site }));
-  const { threadId } = known ?? (await openThread(deps, tenantId, undefined));
+  const { threadId } = known ?? (await openThread(deps, tenantId, undefined, runId));
   const spent: UsageRecord[] = [...earlierSpendOf(options)];
   const base = turnBaseOf(
     deps,
     { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
     fork === undefined ? options : { ...options, replayOf: fork.sourceExecutionId },
   );
-  const writer: RunWriter = { ...options, runId, isNewThread: known === undefined };
+  const isNewThread = known === undefined;
+  const writer: RunWriter = { ...options, runId, isNewThread };
   let turnId = options.queuedTurn?.id;
   let config: ReturnType<typeof streamConfig> | undefined;
   try {
@@ -179,7 +183,7 @@ async function runOnce<TName extends string>(
     const record = recorder(budgets.meter, spent);
     const { meter } = budgets;
     const budgetUsd = meter.budgetUsd();
-    const thread = { tenantId, threadId, isNewThread: known === undefined };
+    const thread = { tenantId, threadId, rootExecutionId: runId, isNewThread };
     const { callbacks } = config;
     const read = await memoryOf(deps, options, { site, thread, meter, spent, record, callbacks });
     // the record is `running` while the tree moves: what recovery continues (#265 S30)

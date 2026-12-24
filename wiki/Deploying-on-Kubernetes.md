@@ -205,6 +205,7 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.keda-threshold-mismatch` (warning) | R7: a trigger's threshold is not `maxConcurrentSteps`, the steps one instance runs |
 | `deploy.connection-budget-exceeded` | R6, with `--max-db-connections`: the replicas' pools at their most, with the migration's or those of the pods an update adds (`maxSurge`), reach `max_connections`; the extra instances of a Cloud Run or ECS rollout are not in a manifest: leave them a margin, and one for what a store opens beside its pool (the listener of PostgreSQL, one connection more for MySQL) |
 | `deploy.manifest-unreadable`, `deploy.field-unreadable` | a file that is no valid YAML 1.2 or JSON (a key given twice too); a value that proves nothing (`replicas: "5"`, a placeholder) |
+| `deploy.wake-query-missing` | `generate --keda` alone: the driver gives no wake query, or the target is not Kubernetes |
 | `deploy.no-workload` | nothing that serves in the manifests: a migration Job alone is no deployment |
 | `deploy.sqlite-path-relative` | R2: the SQLite path is relative and the manifest says no `workingDir` |
 
@@ -218,7 +219,7 @@ the only one with a probe. A value it cannot interpret is an error, and what it 
 | `deploy.grace-not-verified`, `deploy.pre-stop-not-timed` | no `stopTimeout` off Fargate; a `preStop` that is not one sleep |
 | `deploy.sqlite-path-unknown` | the variable that names the file has no value in the manifest, or a `subPathExpr` chooses the folder |
 | `deploy.probe-not-checked` | a probe that is no `httpGet`, or asks another host or a port the container does not name |
-| `deploy.wake-query-not-verified` | a worker may be at zero with any other trigger (its database, `prometheus`, `external`): whether it sees all the work that waits is not checked, until #786 gives the query. A minimum of 1 settles it |
+| `deploy.wake-query-not-verified` | a worker may be at zero with any other trigger (its database, `prometheus`, `external`): whether it sees all the work that waits is not checked, unless one asks the wake query of the application's driver with no activation value above 0, which `generate --keda` writes. A minimum of 1 settles it too |
 | `deploy.workload-not-recognised` | several workloads, and nothing says which are the application's: none was checked. Label them, or `--workload <name>`. Also a name in `--workload` that no workload has |
 | `deploy.workload-left-out` | a `Deployment`, `StatefulSet`, Cloud Run service or ECS definition beside the application's that nothing says is another's — a worker of another image looks the same as a Redis. `agboss.dev/role: none` on it, once (the line to add is printed), or the application's own list in `--workload` |
 | `deploy.scale-target-not-verified`, `deploy.workload-repeated` | an autoscaler and the workload of its name, of which one alone names a namespace; one name twice in no namespace that tells the two apart. `metadata.namespace`, or that of the kustomization that lists the file |
@@ -258,8 +259,16 @@ built and refuse to start on one its build needs migrated (unless set to migrate
 Cloud Run's grace is fixed, so no manifest can give the defaults (10 s of drain, 25 s of `shutdownTimeout`) time to run: `generate` writes the manifests
 with a warning, and `check` fails until the application's own are lowered (a profile can lower `shutdownTimeout`) —
 `agboss deploy check deploy/ --profile cloud-run --drain-timeout 3`.
-Not yet: the KEDA `ScaledObject` and its store-read wake query (a follow-up of #786). Until then `generate` refuses a worker at zero, and `check` sees
-that a trigger asks the application's database, not what it asks.
+`generate --keda` (Kubernetes) also writes the autoscaler of the workload that runs the background duties: a `ScaledObject` whose trigger asks the
+application's own database, with the wake query of its driver ([below](#scaling-a-worker-pool-to-zero)), and a `TriggerAuthentication` that takes the connection
+string from the Secret `<application>-database`, key `connection-string`. You make that Secret, for a user that may only read. The scaled `Deployment` names no
+`replicas`: KEDA sets them. With `deployment.scaleToZero`, `--min-replicas 0` lets the pool rest at zero; an ingress and an api keep one replica. `check` knows the
+driver's query, for this build or for none: any other one is `unverified`. Generated where the image's attested build manifest is, the query names that
+build, so it does not count queued work pinned to another build, nor what this build refused: generate it again with every release and apply it with the
+workloads. Run `check` in the same place. Anywhere else, and for an application with no attested build, the query names no build, with a warning: it wakes the pool for
+the queued work of every build, and work this build refuses keeps the pool above zero. The query of a canary's build (`kedaWakeQueryOf(driver, { buildId })`) is not generated: write that `ScaledObject` yourself.
+A `Deployment` that was applied with `replicas` before loses them at the first release with `--keda`: `kubectl apply` sets the field that is gone to its default, one pod, until KEDA scales
+it again. Take the line out first, once: `kubectl apply edit-last-applied deployment/<name>`.
 
 ## Recommended production settings
 
@@ -476,7 +485,8 @@ spec:
 - **A held execution is lifted by the build that can continue it** only while that build runs. A new build deployed at zero
   replicas starts for nobody's hold: start one worker after such a deployment.
 - **One ScaledObject per pool.** Give the primary pool's query its build,
-  `kedaWakeQueryOf(driver, { primaryBuildId })`: it counts the queued roots pinned to that build or to none. The pool of a
+  `kedaWakeQueryOf(driver, { primaryBuildId, application })`: it counts the queued roots pinned to that build or to none, and the
+  due schedules of the application of that name; without the name, those of every application on the database. The pool of a
   canary asks with `{ buildId }` and sees only its own. With neither, every queued root counts, and a pool may start for one it
   cannot take.
 - **A queued root pinned to a build with no worker wakes no other build's pool.** `agboss.cluster.roots.unclaimable` counts such

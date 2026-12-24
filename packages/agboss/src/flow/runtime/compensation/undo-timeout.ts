@@ -1,3 +1,8 @@
+import { handedOverReason } from "../../../app/handed-over.js";
+import { timeoutOn } from "../../../infrastructure/clock.js";
+import type { CompensationEntry } from "../../compensation.js";
+import { outcomeUnknown } from "../runners/action.js";
+import type { UndoSite } from "./undo.js";
 import type { Milliseconds } from "../../../units/index.js";
 import type { ActionDeclaration } from "../../decorators/declaration.js";
 
@@ -29,4 +34,30 @@ export function racedWith<T>(work: Promise<T>, expired: AbortSignal): Promise<T>
     else expired.addEventListener("abort", fail);
   });
   return Promise.race([work, late]);
+}
+
+/** The clean-up signal: the bound, a lost lease, the app's stop — never the execution's cancel. */
+export function cleanUpSignalOf(
+  site: UndoSite,
+  entry: CompensationEntry,
+  declaration: ActionDeclaration,
+): { readonly signal: AbortSignal; readonly expired: AbortSignal; release: () => void } {
+  const bound = undoTimeoutOf(site.timeout, declaration);
+  const timeout = timeoutOn(site.clock, bound, () => outcomeUnknown(entry.compensator, bound));
+  const handedOver = new AbortController();
+  const run = site.execution.signal;
+  const watch = (): void => {
+    const reason = handedOverReason(run);
+    if (reason !== undefined) handedOver.abort(reason);
+  };
+  if (run.aborted) watch();
+  else run.addEventListener("abort", watch);
+  return {
+    signal: AbortSignal.any([timeout.signal, handedOver.signal]),
+    expired: timeout.signal,
+    release: (): void => {
+      timeout.release();
+      run.removeEventListener("abort", watch);
+    },
+  };
 }

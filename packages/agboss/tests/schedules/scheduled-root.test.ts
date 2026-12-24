@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { Budget, BudgetPeriod, BudgetScope } from "../../src/budgets/budget.js";
+import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { ScheduleRepository } from "../../src/infrastructure/schedule.repository.js";
@@ -47,6 +48,13 @@ const WORKER = { instances: [{ role: ExecutionRole.Worker }] };
 const queuedBy = (app: TestApp) =>
   vi.spyOn(app.resolve(RootExecutionQueueRepository), "enqueue").mock;
 
+/** The ids closed from here on: nothing runs under them (#1689). */
+const closingOf = (app: TestApp) =>
+  vi.spyOn(
+    app.resolve(ExecutionLeaseRepository) as Required<ExecutionLeaseRepository>,
+    "closeUnusedExecutionId",
+  );
+
 describe("#1615: a schedule's root in the queue", () => {
   testWith(scheduledApplication("memory", [scheduleWith()], [RecordingLogger]), WORKER)(
     "is app.enqueue's row with the slot's key added, and the end of the claim until which it may be queued",
@@ -87,16 +95,37 @@ describe("#1615: the files of a slot's root", () => {
       await app.ready();
       const queue = vi.spyOn(app.resolve(RootExecutionQueueRepository), "enqueue");
       const dropped = vi.spyOn(app.resolve(FileRepository), "deleteByOwner");
+      const closed = closingOf(app);
       const refusal = new Error("the store refused the row");
       queue.mockRejectedValue(refusal);
 
       await pass(clock, minutes(5));
       const executionId = queue.mock.calls[0]?.[0].executionId;
       expect(dropped).not.toHaveBeenCalled();
+      expect(closed).not.toHaveBeenCalled();
       await pass(clock, minutes(5));
 
       expect(logged.map(({ code }) => code)).toContain("schedule.reservation-given-up");
       expect(dropped.mock.calls).toContainEqual([{ tenantId: "default", ownerId: executionId }]);
+      // its id is closed, so that its fence row goes with a later sweep (#1689)
+      expect(closed.mock.calls).toEqual([[{ tenantId: "default", executionId }]]);
+    },
+  );
+
+  kept(
+    "go with their id when the store reserves nothing for it: nobody else ever knew it",
+    async ({ app, clock }) => {
+      await app.ready();
+      const reserve = vi.spyOn(app.resolve(ScheduleRepository), "reserveFire");
+      const dropped = vi.spyOn(app.resolve(FileRepository), "deleteByOwner");
+      const closed = closingOf(app);
+      reserve.mockResolvedValueOnce({ kind: "claim-lost" });
+
+      await pass(clock, minutes(5));
+
+      const executionId = reserve.mock.calls[0]?.[1].executionId;
+      expect(dropped.mock.calls).toEqual([[{ tenantId: "default", ownerId: executionId }]]);
+      expect(closed.mock.calls).toEqual([[{ tenantId: "default", executionId }]]);
     },
   );
 

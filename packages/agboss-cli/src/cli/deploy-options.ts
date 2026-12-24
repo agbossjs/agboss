@@ -82,5 +82,6 @@ export function deployRequestOf(context: CommandContext, facts: DeployFacts): De
     minReplicas,
     maxReplicas,
     image: textOption(context.values, "image") ?? defaultImageOf(facts),
+    keda: flagOption(context.values, "keda"),
   };
 }

@@ -5,7 +5,7 @@ import type { AppDeps, WorkflowDepsParts } from "./app-deps.js";
 import { enqueueOf } from "./enqueue.js";
 import type { ResumeParts } from "./resume.js";
 import { enqueueResumeOf, resumeOf } from "./resume-calls.js";
-import { runIdOf, type TreeControl } from "./tree-control.js";
+import { reservedExecutionIdOf, runIdOf, type TreeControl } from "./tree-control.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { QueuedInterruptParts } from "./cancel-queued.js";
 import type { ScheduledRoots } from "./scheduled-root.js";
@@ -42,6 +42,11 @@ export function enqueuePartsOf(intake: Omit<IntakeParts, "resuming">): EnqueuePa
     ownBuild: parts.ownBuild,
     newRunId: (call, tenantId, threadId) =>
       runIdOf({ ...call, threadId }, tenantId, deps.executionIds, byId.reservedIds),
+    treeGoneOf: (execution) => infrastructure.executionLeases.treeGoneOf(execution),
+    closeUnused: async (call, execution) => {
+      if (reservedExecutionIdOf(call) === undefined)
+        await deps.executionIds?.closeUnused?.(execution);
+    },
   };
 }
 
@@ -52,11 +57,10 @@ export function enqueuePartsOf(intake: Omit<IntakeParts, "resuming">): EnqueuePa
 export function intakeCallsOf(
   intake: IntakeParts,
 ): Pick<WorkflowApp, "enqueue" | "enqueueResume" | "resume"> {
-  const { parts, resuming } = intake;
-  const { infrastructure } = parts;
+  const { resuming } = intake;
   return {
     enqueue: enqueueOf(enqueuePartsOf(intake)),
-    enqueueResume: enqueueResumeOf(resuming, infrastructure.rootQueue),
+    enqueueResume: enqueueResumeOf(resuming),
     resume: resumeOf(resuming),
   };
 }

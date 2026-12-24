@@ -9,7 +9,7 @@ export function fencingShard() {
   return {
     configFile: "vitest.mutation.config.ts",
     mutate: [
-      "src/infrastructure/{execution-lease.repository,live-lease,clock}.ts",
+      "src/infrastructure/{execution-lease.repository,live-lease,clock,reserved-execution-ids}.ts",
       // #1117, #1336: the cancel mark and the stop on the in-memory tree-fence row, written by no lease operation
       "src/infrastructure/in-memory-tree-fence.ts",
       // #1341b: the stop mark and its fence on the SQLite tree-fence row
@@ -173,6 +173,10 @@ export function recoveryShard() {
       "src/app/left-answers.ts",
       // #1614: an answered tree continued at once by the instance that recorded the answer
       "src/infrastructure/root-wakes.ts",
+      "src/infrastructure/wake-queue.ts",
+      "src/infrastructure/recoveries-at-work.ts",
+      // #1614: and by the workers the store tells of it
+      "src/application/answered-watch.ts",
       "src/app/ended-tree.ts",
       "src/app/tree-ends.ts",
       "src/app/{tree-moves,recovery-take,tree-drain,lost-attempt,unstarted-run}.ts",
@@ -217,6 +221,9 @@ export function unwindShard() {
       "src/flow/runtime/launch/branch-skip.ts",
       "src/flow/runtime/launch/items-limit.ts",
       "src/app/compensation/root-unwind.ts",
+      "src/app/compensation/left-undone.ts",
+      // #1763: an undo that cannot go on holds its tree, and the entries only this instance knows are kept for the one after
+      "src/app/{held-undo,compensation/kept-entries}.ts",
       // #1860: every undo of the tree that failed, whoever ran it, told once
       "src/app/compensation/tree-failures.ts",
       "src/app/compensation/tree-undo-sites.ts",

@@ -15,7 +15,7 @@ Work a worker looked at and did not do does not keep a pool awake: what its buil
 start, a listener or a key it does not know) counts for the pools of the other builds, and of other applications on the store,
 only; what failed is tried again after a growing wait, 1 minute (an erasure 5) to 1 hour. Nothing is dropped: a claim, a sweep and a listing still meet it, the log says
 `wake.work-refused` once and the gauge `agboss.cluster.work.refused` (`kind`, `reason`) counts it.
-`kedaWakeQueryOf(driver, { primaryBuildId? | buildId? })` returns the query a KEDA scaler asks
+`kedaWakeQueryOf(driver, { primaryBuildId? | buildId?, application? })` returns the query a KEDA scaler asks
 at zero pods; it is the store package's (`StorageDriver.kedaWakeQuery`), and a driver without one is refused.
 For a store of your own: new optional methods `ExecutionRecordRepository.countUnleasedRunningRoots`,
 `PausedExecutionRepository.countDueActions`, `RootExecutionQueueRepository.countDemand`,
@@ -24,5 +24,5 @@ For a store of your own: new optional methods `ExecutionRecordRepository.countUn
 `ClusterLeaseCoordinator.filterLiveLeases`, and for the refused work `wakeVersionOf`, `refuseWake`, `findWaitingRows`,
 `countRefusedWork` and `sweepWakeRefusals` of `ExecutionLeaseRepository` (a table of its own), proved by `wakeDemandContract` of `@agboss/core/testing/contracts`. Until a store
 has them the read is refused (`store.deployment-unsupported`) and the gauges stay empty, never `0`. The built-in SQLite store
-adds a partial index on its running records and the table `agboss_wake_refusals` when it opens (stamp `114`, online-safe, min reader `109`).
+adds a partial index on its running records and the table `agboss_wake_refusals` when it opens (stamp `112`, online-safe, min reader `111`).
 The answer of a branch withdrawn meanwhile, which no step can take, is now closed as not taken by the recovery sweep.
