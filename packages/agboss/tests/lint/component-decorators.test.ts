@@ -139,6 +139,7 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
   ),
   ChannelListener: statefulClass("@ChannelListener()", "onPauseOpened(): void"),
   HttpAuthenticator: statefulClass("@HttpAuthenticator()", "authenticate(): void"),
+  ControlPlaneAuthenticator: statefulClass("@ControlPlaneAuthenticator()", "authenticate(): void"),
   Observer: statefulClass('@Observer({ name: "desk-observer" })', "onExecutionEnd(): void"),
   WorkingCalendar: statefulClass(
     '@WorkingCalendar({ name: "office-working-calendar" })',

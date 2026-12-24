@@ -3,6 +3,7 @@
  * `findOpenByThread`. A store that ignores a part of the filter, or that filters what it already withdrew, fails.
  */
 import { describe, expect, it } from "vitest";
+import { StoreClock, StoreTimeSource } from "../../../src/infrastructure/clock.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryRootExecutionQueueRepository } from "../../../src/infrastructure/in-memory-root-execution-queue.repository.js";
@@ -52,9 +53,10 @@ async function failedBy(Store: Queue): Promise<readonly string[]> {
   const failed: string[] = [];
   for (const one of rootQueueThreadCases()) {
     const clock = new VirtualClock();
+    const storeClock = new StoreClock(StoreTimeSource.Test, clock);
     const database = new InMemoryDatabase();
     const storeOf = (instanceId: string) =>
-      new Store(clock, instanceContextOf(clock, instanceId).application, database);
+      new Store(storeClock, instanceContextOf(clock, instanceId).application, database);
     await one
       .run({ clock, first: storeOf("instance-1"), second: storeOf("instance-2") })
       .catch(() => failed.push(one.name));

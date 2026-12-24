@@ -143,9 +143,9 @@ export interface SlotRest {
 /** A schedule as the store holds it. */
 export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "schedule"> {
   /**
-   * Since when the row has these slots, by the store's clock: written by a declaration that takes the next slot of an enabled
-   * schedule anew. Up to it the slots are those of the cadence before, whatever the clock of the declaring instance said.
-   * Absent = since the row is there.
+   * Since when the row has these slots, by the store's clock: written by the first declaration of an enabled schedule and by
+   * each that takes its next slot anew. Up to it the slots are those of the cadence before, whatever the clock of the declaring instance said.
+   * Absent = it was never enabled.
    */
   readonly cadenceSince?: Date | undefined;
   readonly isPaused: boolean;

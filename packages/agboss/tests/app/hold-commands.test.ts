@@ -156,6 +156,15 @@ describe("#1458: what a held execution shows and how the list selects", () => {
       "acme/run-c",
       "default/run-a",
     ]);
+    // #1626 F10: every field given narrows the selection, next to an id too: a hold raised anew for another reason is not it
+    const other = { reason: HoldReason.CheckpointUnreadable } as const;
+    expect(await ids({ executionId: "run-b", ...other })).toEqual([]);
+    expect(await ids({ executionId: "run-b", heldByBuildId: "b1" })).toEqual([]);
+    expect(await ids({ executionId: "run-b", heldByBuildId: "b2" })).toEqual(["default/run-b"]);
+    expect(await ids({ threadId: "t", ...other })).toEqual(["default/run-a"]);
+    expect(await ids({ threadId: "t", heldByBuildId: "b2" })).toEqual([]);
+    expect(await ids({ threadId: "t", executionId: "run-a" })).toEqual(["default/run-a"]);
+    expect(await ids({ threadId: "t", executionId: "run-b" })).toEqual([]);
     // an execution named with all tenants filters the listing of every tenant; a thread needs one tenant
     await expect(listHeldIn(surface, { threadId: "t", allTenants: true })).rejects.toThrow(
       "within one tenant",

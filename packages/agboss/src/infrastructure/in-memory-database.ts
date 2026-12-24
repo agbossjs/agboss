@@ -9,7 +9,7 @@ import { InterruptMode } from "../app/interrupt-types.js";
 import type { EffectKey } from "./effect-key.js";
 import { cancelTreeOf } from "./issued-keys.js";
 import { OutboundMasking } from "../app/outbound-masking.js";
-import type { StoredKeyFacts } from "./fenced-effect-key.js";
+import type { FencedEffectMarkRow, FencedEffectResultRow } from "./in-memory-fenced-effect-rows.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
 import type { HoldReason } from "./execution-hold.js";
@@ -58,6 +58,14 @@ export class InMemoryDatabase {
   readonly executionIds = new Map<string, string>();
   /** The tenant of each tree whose root an id was claimed for (#1471): what a tenant erasure reads where a tree has no fence row. */
   readonly rootTenants = new Map<string, string>();
+  /**
+   * What the GC of ended trees left of a lease key (#1689 review), by `tenantId` + its execution id, never removed: the last
+   * token of the lease the sweep removed (the key is never taken again) and whether the tree's fence row went too.
+   */
+  readonly treeEnds = new Map<
+    string,
+    { readonly endedToken?: number; readonly collectedBy?: number }
+  >();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */
@@ -228,31 +236,6 @@ export function prunedCallsAt(database: InMemoryDatabase, now: number): number {
   return removed;
 }
 
-/** A scope's high-water mark: the highest token written under it, when (the `Clock`'s ms), and until when. */
-export interface FencedEffectMarkRow {
-  readonly highestToken: number;
-  readonly storedAt: number;
-  /** The latest expiry of every key written under the scope (ms), `null` = never. */
-  readonly expiresAt: number | null;
-}
-
-/** A stored fenced-effect result: its JSON, the token it was written under, when, and until when. */
-export interface FencedEffectResultRow extends StoredKeyFacts {
-  readonly scopeKey: string;
-  readonly token: number;
-  readonly storedAt: number;
-  /** When it may be removed (ms), `null` = never. */
-  readonly expiresAt: number | null;
-  /** `null` once the row was erased (#1471): the key stays, the payload goes. */
-  readonly result: string | null;
-  /** Where an erasure finds the row (#1471). */
-  readonly tenantId: string;
-  readonly rootExecutionId: string;
-  readonly ownerId?: string | undefined;
-  readonly threadId?: string | undefined;
-  readonly isErased?: true;
-}
-
 /** An amount counted under a window's key, at a moment (the framework clock's milliseconds). */
 export interface WindowEntry {
   readonly at: number;
@@ -316,6 +299,8 @@ export interface TreeFenceRow {
   readonly holdEpoch?: number;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
   readonly pendingSteer?: PendingSteer;
+  /** When the tree's lease ended (#1689, ms), stamped as the sweep removed its lease row: the GC of fence rows counts from it. */
+  readonly leaseEndedAt?: number;
 }
 
 /** The row key of a tree: its tenant and its root execution (`\u0000` never occurs in an id). */

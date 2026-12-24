@@ -10,7 +10,9 @@ import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
+import * as schedules from "../../scripts/stryker-ranges-schedules.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
+import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -116,19 +118,7 @@ export const SHARDS = {
       "src/mesh/inbound-trace.ts",
     ],
   },
-  // #1615: the slots of a @Schedule — the cron grammar, its DST-safe slots (a gap fires once at the transition, an overlap once on its first pass) and the working calendar's Skip / NextWorkingInstant filter
-  schedules: {
-    configFile: "vitest.mutation-schedules.config.ts",
-    mutate: [
-      "src/schedules/{cron-parser,cron-slots,calendar-probes,schedule-calendar,interval-slots,schedule-policies,schedule.decorator,schedule-overlay,schedule-cadence,schedule-rules,schedule-option-rules,schedule-input-rules,schedule-tick.dto,schedule-sync,slot-rest,former-slots,due-slots,schedule-next,schedule-plan,schedule-past-reserved,schedule-report,schedule-timeout,declared-schedule,schedule-evaluation,schedule-fire,schedule-reserved,schedule-firing,scheduler}.ts",
-      "src/app/scheduled-root.ts",
-      "src/application/{schedule-worker,schedule-worker-start}.ts",
-      "src/application/schedule-warnings.ts",
-      "src/infrastructure/{schedule-row,schedule-declared-row,schedule-open-slots,schedule-ownership,schedule-steps,schedule-reservation-steps,schedule.repository,in-memory-schedule.repository}.ts",
-      "src/infrastructure/sqlite/{sqlite-schedule.repository,sqlite-schedule-schema,sqlite-schedule-rows,sqlite-schedule-tables}.ts",
-      "src/describe/schedules.ts",
-    ],
-  },
+  schedules: schedules.schedulesShard(),
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
   "execution-stream": {
     configFile: "vitest.mutation-execution-stream.config.ts",
@@ -176,6 +166,8 @@ export const SHARDS = {
   erasure: ranges.erasureShard(),
   // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
   "storage-compression": compression.storageCompressionShard(),
+  // #1617: the schema stamp of a SQLite file with its min reader, and the report of it
+  "storage-migrations": migrations.storageMigrationsShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
@@ -186,6 +178,8 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens), and the native Bedrock and Azure OpenAI drivers over it
   "cloud-auth": models.cloudAuthShard(),
+  // #1626: the remote control plane's authentication and RBAC: the lattice, the principal's admission, the OIDC verifier, the static bearer
+  "control-plane": models.controlPlaneAuthShard(),
   "models-bedrock": models.bedrockShard(),
   "models-azure": models.azureShard(),
   // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
@@ -218,6 +212,8 @@ export const SHARDS = {
       "src/metrics/guarded-metric.ts",
       "src/models/calls/call-outcome.ts",
       "src/models/calls/metered-call.ts",
+      "src/models/calls/metered-chat.ts",
+      "src/models/late-model.ts",
       "src/models/calls/operation-scope.ts",
       "src/metrics/delivery-timing.ts",
       "src/rag/metered-retrieval.ts",

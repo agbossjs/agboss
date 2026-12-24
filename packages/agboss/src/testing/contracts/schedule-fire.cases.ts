@@ -26,7 +26,7 @@ const FIRED = { ...FIRE, firedAt: at(0) };
 const FIRE_CASES: readonly ContractCase<ScheduleRepository>[] = [
   {
     name: "a commit writes the decision whole, to the millisecond, and the schedule is due at its next slot",
-    run: async ({ clock, first, second }) => {
+    run: async ({ first, second }) => {
       const claim = await reservedIn(first);
       const nextFireAt = new Date(at(1).getTime() + 501);
       const search = {

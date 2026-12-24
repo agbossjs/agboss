@@ -38,7 +38,7 @@ import {
   type ScheduleResumption,
 } from "../schedule.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import { erasedByMap } from "./sqlite-erase-by-map.js";
+import { erasedByMap, probingOn } from "./sqlite-erase-by-map.js";
 import { scheduleRowOf } from "./sqlite-schedule-rows.js";
 import { savedErasedTenant, savedSchedule, scheduleTablesOn } from "./sqlite-schedule-tables.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
@@ -174,6 +174,9 @@ export class SqliteScheduleRepository extends ScheduleRepository {
       ),
     );
   }
+
+  /** Whether a slot that fired still names the tree (#1689): its fence row stays while one does. */
+  readonly holdsDataOf = probingOn(() => this.connection, SCHEDULE_DATA_MAP);
 
   /** The data map's erasure and, for a tenant, the end of its schedules: one transaction (#1471, ADR-0037). */
   eraseData({ scope }: ErasureTarget): Promise<StoreErasure> {

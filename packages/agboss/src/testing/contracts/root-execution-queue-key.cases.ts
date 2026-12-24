@@ -151,7 +151,7 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
   },
 ];
 
-/** The key cases, a root saved again under its own id (#1609), and the slot of a schedule (#1615). */
+/** The keys a root is queued once under: its caller's business key and the slot of its schedule; and a root saved again under its own id (#1609). */
 export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
   ...ROOT_QUEUE_KEY_CASES,
   ...rootQueueKeyFreedCases(),

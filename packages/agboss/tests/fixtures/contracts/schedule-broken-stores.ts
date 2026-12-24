@@ -199,6 +199,18 @@ const countsAnew: Breakage = (store, database) => {
 const restless: Miswriting = ({ record: { passedRest } }) =>
   passedRest === undefined ? undefined : { record: { passedRest: undefined } };
 
+/** The slots without a number are not kept. */
+const uncountedLost: Miswriting = ({ record: { reserved } }) =>
+  reserved === undefined
+    ? undefined
+    : { record: { reserved: { ...reserved, uncounted: undefined } } };
+
+/** The span of a slot that waited over a change begins at the slot. */
+const sinceForgotten: Miswriting = ({ record: { passedRest } }) =>
+  passedRest === undefined
+    ? undefined
+    : { record: { passedRest: { ...passedRest, since: undefined } } };
+
 /** A column a reason: one that has none is lost. */
 const knownReasons: Miswriting = ({ record: { reserved } }) => {
   if (reserved === undefined) return undefined;
@@ -359,5 +371,17 @@ export const BROKEN: Readonly<Record<string, Breakage>> = {
   "a reservation forgets the slots it skipped": after("reserveFire", unskipped),
   "a redeclaration forgets the slots a reservation skipped": after("declare", unskipped),
   "a reservation made again takes the new count": countsAnew,
+  "a reservation forgets the slots without a number": after("reserveFire", uncountedLost),
+  "a redeclaration forgets the slots without a number": after("declare", uncountedLost),
+  "the time of a change of the slots stays the first one's": after("declare", (_now, was) => ({
+    record: { cadenceSince: was.record.cadenceSince },
+  })),
+  "any declaration moves the time of the change": after("declare", ({ record }) => ({
+    record: { cadenceSince: record.nextFireAt },
+  })),
+  "a commit forgets the time of the change": after("commitEvaluation", () => ({
+    record: { cadenceSince: undefined },
+  })),
+  "a slot that waited over a change says nothing of it": after("declare", sinceForgotten),
   "a commit keeps the reservation": keeps("commitEvaluation", "reserved"),
 };

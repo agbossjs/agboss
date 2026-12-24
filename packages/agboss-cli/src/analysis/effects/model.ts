@@ -88,6 +88,7 @@ export const READ_ONLY_KINDS: ReadonlySet<string> = new Set([
   "ChannelSelector",
   "WorkingCalendar",
   "HttpAuthenticator",
+  "ControlPlaneAuthenticator",
   "Budget",
   "HealthCheck",
   "Schedule",

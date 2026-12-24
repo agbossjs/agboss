@@ -1,4 +1,3 @@
-import type { SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import { parsedStoredJson, readStoredRow } from "../../core/stored-json.js";
 import { ScheduleOverlapPolicy } from "../../schedules/schedule-policies.js";
@@ -10,7 +9,7 @@ import type {
   UncountedSlots,
 } from "../schedule-store-types.js";
 
-/** The rows of `agboss_schedules` as the row the transitions move (#1615), and back. */
+/** The rows of `agboss_schedules` as the row the transitions move (#1615); the way back is in `sqlite-schedule-columns.ts`. */
 
 const instant = z
   .number()
@@ -179,62 +178,3 @@ export function scheduleRowOf(stored: unknown): ScheduleRow {
     },
   };
 }
-
-const ms = (at: Date | undefined): number | undefined => at?.getTime();
-const bit = (value: boolean): number => (value ? 1 : 0);
-
-const uncountedText = (slots: UncountedSlots | undefined): string | undefined =>
-  slots && JSON.stringify({ from: ms(slots.from), until: ms(slots.until), cadence: slots.cadence });
-
-/** The columns of a row, by name; `undefined` is stored as `NULL`. */
-export const scheduleColumnsOf = ({
-  record,
-  token,
-  claimedBy,
-  claimedUntil,
-}: ScheduleRow): Readonly<Record<string, SQLInputValue | undefined>> => ({
-  application_name: record.application,
-  schedule_name: record.schedule,
-  tenant_id: record.tenantId,
-  workflow: record.workflow,
-  start_name: record.start,
-  cadence_spec: record.cadence,
-  cadence_since: ms(record.cadenceSince),
-  time_zone: record.timeZone,
-  calendar_spec: record.calendar,
-  overlap_policy: record.overlapPolicy,
-  is_enabled: bit(record.isEnabled),
-  is_paused: bit(record.isPaused),
-  pause_reason: record.pauseReason,
-  next_fire_at: ms(record.nextFireAt),
-  next_slot_at: ms(record.nextSlotAt),
-  search_slot_at: ms(record.search?.slotAt),
-  search_until: ms(record.search?.until),
-  passed_slot_at: ms(record.passedSlotAt),
-  passed_until: ms(record.passedRest?.until),
-  passed_cadence: record.passedRest?.cadence,
-  passed_since: ms(record.passedRest?.since),
-  last_slot_at: ms(record.lastSlotAt),
-  dropped_slot_at: ms(record.droppedSlotAt),
-  last_fired_at: ms(record.lastFiredAt),
-  active_execution_id: record.activeExecutionId,
-  buffered_slot_at: ms(record.bufferedSlotAt),
-  reserved_slot_at: ms(record.reserved?.slotAt),
-  reserved_execution_id: record.reserved?.executionId,
-  reserved_tenant_id: record.reserved?.tenantId,
-  reserved_is_held: record.reserved && bit(record.reserved.isHeld),
-  reserved_is_given_up: record.reserved && bit(record.reserved.isGivenUp),
-  reserved_skipped: record.reserved && JSON.stringify(record.reserved.skipped),
-  reserved_uncounted: uncountedText(record.reserved?.uncounted),
-  build_id: record.build?.buildId,
-  build_sequence: record.build?.buildSequence,
-  takeover_build_id: record.takeover?.from.buildId,
-  takeover_build_sequence: record.takeover?.from.buildSequence,
-  takeover_at: ms(record.takeover?.at),
-  resumed_at: ms(record.resumed?.at),
-  resumed_catches_up: record.resumed === undefined ? undefined : bit(record.resumed.catchesUp),
-  claim_instance_id: claimedBy,
-  claim_token: token,
-  claim_until: ms(claimedUntil),
-  erased_at: ms(record.erasedAt),
-});

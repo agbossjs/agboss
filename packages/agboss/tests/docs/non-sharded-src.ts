@@ -469,7 +469,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/application/pause-reminder-look.ts",
       "src/application/pause-resend-look.ts",
       "src/application/pause-timers.ts",
-      "src/application/retention-sources.ts",
       "src/application/stop-signals.ts",
       "src/application/types.ts",
       "src/application/workflow-application.ts",
@@ -967,6 +966,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/core/error-families/history-errors.ts",
     ],
   ),
+  ...reviewed(
+    "the arguments of the lease store's `requestCancel` (#1552): type declarations, no runtime code; the stores that read them are in the cancel shards",
+    ["src/infrastructure/cancel-request.ts"],
+  ),
   ...reviewed("the exports", ["src/index.ts"]),
   ...reviewed(
     "the in-memory stores of history, audit and files, and their helpers: no spend, lease or cancel state",
@@ -1066,15 +1069,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the S3 file store: a store of no spend, lease or cancel state", [
     "src/infrastructure/s3/**",
   ]),
-  ...reviewed(
-    "the SQLite stores of history, ids and the queue, and the schema version: no spend, lease or cancel state",
-    [
-      "src/infrastructure/sqlite/sqlite-execution-history.repository.ts",
-      "src/infrastructure/sqlite/sqlite-history-columns.ts",
-      "src/infrastructure/sqlite/sqlite-history-compaction.ts",
-      "src/infrastructure/sqlite/sqlite-schema-version.ts",
-    ],
-  ),
+  ...reviewed("the SQLite stores of history, ids and the queue: no spend, lease or cancel state", [
+    "src/infrastructure/sqlite/sqlite-execution-history.repository.ts",
+    "src/infrastructure/sqlite/sqlite-history-columns.ts",
+    "src/infrastructure/sqlite/sqlite-history-compaction.ts",
+  ]),
   ...reviewed("SQLite storage of the audit log rows; save, read and delete by time", [
     "src/infrastructure/sqlite/sqlite-execution-audit-log.repository.ts",
   ]),
@@ -1309,6 +1308,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/app.ts",
     "src/public/schedules.ts",
     "src/public/build-store-types.ts",
+    "src/public/ended-trees.ts",
     "src/public/execution-roles.ts",
     "src/public/root-queue.ts",
     "src/public/calendar.ts",
@@ -1575,7 +1575,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",
     [
-      "src/turns/{idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,writes}.ts",
+      "src/turns/{idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,write-transaction,writes}.ts",
     ].flatMap((glob) => expandBraces(glob)),
   ),
   ...reviewed(
@@ -2194,6 +2194,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the types of the schedules' store (#1615): what its rows, claims, reservations and commits look like; the store, its transitions and its rows are mutated by the shard `schedules`; covered by the schedule contract of tests/infrastructure/store-conformance.sqlite.test.ts",
     ["src/infrastructure/schedule-store-types.ts"],
+  ),
+  ...reviewed(
+    "the rows of the in-memory fenced effects (#500), interfaces alone, moved out of in-memory-database.ts for its line limit: no code to mutate; the repository that writes and reads them is mutated by the shard `fencing`; covered by tests/infrastructure/store-conformance.in-memory.test.ts",
+    ["src/infrastructure/in-memory-fenced-effect-rows.ts"],
   ),
   ...reviewed(
     "the opening of an application's execution streams for reading (#1613): it assembles the application and creates its stores as `openExecutionHistory` does and hands the CLI the reader `watchExecutionOf` (mutated by the shard `execution-stream`) over them; nothing runs, no step, spend, lease or deadline; covered by tests/execution-stream/open-execution-stream.test.ts and, through the CLI, the executions-watch test of its package",

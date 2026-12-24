@@ -1,22 +1,32 @@
 import { ms, Ttl, type Milliseconds } from "../units/index.js";
 import { effectiveRunTtlOf } from "./run-ttl.js";
-import { treeMetadataHorizonOf, type EndedTreeSources } from "../infrastructure/ended-tree-gc.js";
+import {
+  MIN_TREE_METADATA_HORIZON,
+  treeMetadataHorizonOf,
+  type EndedTreeSources,
+} from "../infrastructure/ended-tree-gc.js";
 import { endedTreeOf } from "../infrastructure/ended-tree.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { RetentionSources } from "../infrastructure/retention-sweep.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { FileOwner } from "../infrastructure/file.repository.js";
 import { fileExpiryOf } from "./file-expiry.js";
 import { a2aExpiriesOf } from "./a2a-expiries.js";
 import { claimHoldOf } from "../schedules/schedule-policies.js";
 import type { AssembledApplication } from "./assemble.js";
+import { erasureStoresOf } from "./erasure-stores.js";
 
 /**
  * What every look of the recovery sweep removes once its retention is over, and where a closed
  * pause's answer is logged before its record goes (#939): the application's stores and retentions.
  */
-/** `runTtl: Ttl.None`: a thread is idle as soon as no run of it is live. */
-const NO_KEEPING: Milliseconds = ms(0);
+/**
+ * `runTtl: Ttl.None`: a thread is idle once no run of it is live. A run that is starting has a thread but no `running`
+ * record yet (budgets and memory load in between), so a zero cutoff would remove the thread under it (review 0.1.4, C3): the
+ * thread stays as long as an ended tree's metadata does, never under 2 leases.
+ */
+const NO_KEEPING: Milliseconds = MIN_TREE_METADATA_HORIZON;
 
 /** The workflows' idle-thread ttls (#1303): each workflow whose memory keeps a thread for a duration. */
 const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Milliseconds> =>
@@ -25,10 +35,24 @@ const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Mill
       // the workflow's own `@Memory({ ttl })` wins, `Ttl.Forever` included; then its `runTtl`, then the application's (#1030, #1661)
       const ttl = effectiveRunTtlOf(workflow, assembled);
       if (ttl === undefined || ttl === Ttl.Forever) return [];
-      // `Ttl.None` keeps no run: its thread goes at the next look, once no run of it is live
+      // `Ttl.None` keeps no run: its thread goes once no run of it is live and none can be starting
       return [[workflow.config.name, ttl === Ttl.None ? NO_KEEPING : ttl]];
     }),
   );
+
+/** Whether the root waits in the durable queue or was claimed; a look that fails is no proof that it does not. */
+const isRootLive = async (
+  { rootQueue }: Pick<Infrastructure, "rootQueue">,
+  { tenantId, rootExecutionId }: ExecutionTree,
+): Promise<boolean> => {
+  try {
+    const row = await rootQueue.findByTenantIdAndExecutionId(tenantId, rootExecutionId);
+    const { Queued, Running } = ExecutionRecordStatus;
+    return row?.status === Queued || row?.status === Running;
+  } catch {
+    return true;
+  }
+};
 
 /**
  * The ended trees' metadata (#1661): swept past the longest finite run TTL (a `Ttl.None` one is 0), execution record, audit
@@ -47,14 +71,18 @@ const endedTreesOf = (
   return {
     leases: infrastructure.executionLeases,
     builds: infrastructure.records.builds,
-    // a record that is gone ended with its run's TTL: its metadata may go; a live, paused or forever-kept one stays
+    // a record that is gone ended with its run's TTL: its metadata may go; a live, paused or forever-kept one stays, and so does an
+    // accepted root that waits for its worker without a record (#1614): the end is for good, no worker could take it afterwards
     isEnded: async (tree) => {
       const record = await infrastructure.records.findByTenantIdAndRunId(
         tree.tenantId,
         tree.rootExecutionId,
       );
-      return record === undefined ? true : !forever.has(record.workflow) && (await ended(tree));
+      if (record === undefined) return !(await isRootLive(infrastructure, tree));
+      return !forever.has(record.workflow) && (await ended(tree));
     },
+    // #1689: every store an erasure reaches is asked before a tree's fence row goes
+    stores: erasureStoresOf(infrastructure),
     horizon: treeMetadataHorizonOf([
       ...ttls.map(({ ttl }) => (ttl === Ttl.None ? 0 : typeof ttl === "number" ? ttl : undefined)),
       assembled.executionRecordRetention,
@@ -74,8 +102,7 @@ const fileOwnerIsLive =
     try {
       if ((await records.findByTenantIdAndRunId(tenantId, ownerId)) !== undefined) return true;
       if ((await a2aTasks.findById({ tenantId, taskId: ownerId })) !== undefined) return true;
-      const status = (await rootQueue.findByTenantIdAndExecutionId(tenantId, ownerId))?.status;
-      return status === ExecutionRecordStatus.Queued || status === ExecutionRecordStatus.Running;
+      return await isRootLive({ rootQueue }, { tenantId, rootExecutionId: ownerId });
     } catch {
       return true;
     }

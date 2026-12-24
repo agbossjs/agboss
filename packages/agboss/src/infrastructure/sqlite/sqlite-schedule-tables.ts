@@ -3,7 +3,8 @@ import type { ScheduleRow } from "../schedule-row.js";
 import type { FiredSlot, ScheduleTables } from "../schedule-steps.js";
 import type { ScheduleEvaluation, ScheduleKey } from "../schedule-store-types.js";
 import { isErased } from "./sqlite-root-queue-save.js";
-import { scheduleColumnsOf, scheduleRowOf } from "./sqlite-schedule-rows.js";
+import { scheduleColumnsOf } from "./sqlite-schedule-columns.js";
+import { scheduleRowOf } from "./sqlite-schedule-rows.js";
 
 /** The statements on the schedules, their fires and the erased tenants of a SQLite file (#1615). */
 

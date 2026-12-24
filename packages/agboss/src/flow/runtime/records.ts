@@ -81,6 +81,8 @@ export enum ComponentKind {
   Mesh = "mesh",
   /** `@HttpAuthenticator`. */
   HttpAuthenticator = "http-authenticator",
+  /** `@ControlPlaneAuthenticator`. */
+  ControlPlaneAuthenticator = "control-plane-authenticator",
   /** `@Observer`. */
   Observer = "observer",
   /** `@HealthCheck`. */

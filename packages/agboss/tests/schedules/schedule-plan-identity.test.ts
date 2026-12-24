@@ -144,9 +144,69 @@ describe("#1615: a slot that had come under another definition", () => {
     const plan = await look(83, { ...five, passedRest: unread }, every(10));
     expect([plan.fire, plan.skipped]).toEqual([undefined, { misfire: 1 }]);
     expect(plan.uncounted).toEqual({
-      ...{ from: 60 * MINUTE, until: 82 * MINUTE, cadence: "every new moon" },
+      ...{ from: at(60), until: at(82), cadence: "every new moon" },
     });
     expect((await look(83, { ...five, passedRest }, every(10))).uncounted).toBeUndefined();
+  });
+
+  /** Every seven minutes, closed from minute 65 to 100: of 60, 65, 70, 75, 80 it has 70 too, and that one waits. */
+  const waiting = (): NextDueOptions => ({
+    ...{ slots: everySlots(7 * MINUTE), policy: ScheduleCalendarPolicy.NextWorkingInstant },
+    calendar: calendarOf((minute) => (minute >= 65 && minute < 100 ? 100 : minute)),
+  });
+  /** The row once the look at minute 83 is committed. */
+  const deferred = { ...dueAt(70, 100), cadenceSince: at(82) };
+
+  it("one the calendar defers waits, and no slot of the new cadence from before the change fires in its place", async () => {
+    const row = { ...five, ...dueAt(84), passedRest, cadenceSince: at(82) };
+    const first = await look(83, row, waiting());
+    expect([first.fire, first.skipped]).toEqual([undefined, { misfire: 4 }]);
+    expect(storedNext(first)).toMatchObject(dueAt(70, 100));
+    expect(first.lastSlotAt).toBeUndefined();
+
+    // 77 never was a slot of the schedule: the new cadence begins at minute 82, with 84
+    const early = await look(83, { ...deferred, nextFireAt: at(83) }, waiting());
+    expect([early.fire, early.skipped, early.nextSlotAt]).toEqual([undefined, {}, 70 * MINUTE]);
+    const open = { ...waiting(), calendar: undefined };
+    const fires = await look(83, { ...deferred, nextFireAt: at(83) }, open);
+    expect([fires.fire?.slotAt, fires.skipped]).toEqual([70 * MINUTE, {}]);
+    expect([fires.lastSlotAt, fires.nextSlotAt]).toEqual([70 * MINUTE, 84 * MINUTE]);
+
+    // at the opening the latest that waited fires: 70, 84, 91 and 98, and never a 77
+    const late = await look(100, deferred, waiting());
+    expect([late.fire?.slotAt, late.skipped]).toEqual([98 * MINUTE, { misfire: 3 }]);
+  });
+
+  it("one that waits when the cadence changes again is counted once, with the slots since the first change", async () => {
+    const rest = { until: at(92), cadence: `every ${String(7 * MINUTE)} ms`, since: at(82) };
+    const row = { ...dueAt(120), passedSlotAt: at(70), passedRest: rest, cadenceSince: at(92) };
+    const plan = await look(93, row, hourly);
+    expect([plan.fire, plan.skipped]).toEqual([undefined, { misfire: 3 }]);
+    expect([plan.lastSlotAt, plan.nextSlotAt]).toEqual([91 * MINUTE, 120 * MINUTE]);
+  });
+
+  it("the slots of its own begin at the store's time of the change, though the declaring clock was ahead and named a later one", async () => {
+    const row = { ...dueAt(100), cadenceSince: at(89) };
+    const plan = await look(100, row, every(10));
+    expect([plan.fire?.slotAt, plan.skipped]).toEqual([100 * MINUTE, { misfire: 1 }]);
+    const before = await look(95, row, every(10));
+    expect([before.fire, before.skipped, before.nextSlotAt]).toEqual([undefined, {}, 100 * MINUTE]);
+    // what was looked at since is not looked at again
+    const again = await look(110, { ...row, ...dueAt(110), lastSlotAt: at(100) }, every(10));
+    expect([again.fire?.slotAt, again.skipped]).toEqual([110 * MINUTE, {}]);
+  });
+
+  it("one its calendar closed is why the row names a later slot: nothing was missed", async () => {
+    const closed = calendarOf((minute) => (minute >= 85 && minute < 95 ? 95 : minute));
+    const plan = await look(
+      100,
+      { ...dueAt(100), cadenceSince: at(89) },
+      {
+        ...every(10),
+        calendar: closed,
+      },
+    );
+    expect([plan.fire?.slotAt, plan.skipped]).toEqual([100 * MINUTE, {}]);
   });
 
   it("one that was looked at already is nothing", async () => {

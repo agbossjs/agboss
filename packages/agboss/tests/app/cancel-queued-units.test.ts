@@ -121,12 +121,16 @@ function rig(
       );
     }),
   };
+  // `rows` wait at the first look and are withdrawn by it: a later look finds what `queue` holds
+  const first = [...(over.rows ?? [])];
   const rootQueue = {
-    withdrawQueuedByThread: vi.fn((..._roots: unknown[]) => Promise.resolve(over.rows ?? [])),
     findOpenByThread: vi.fn((..._roots: unknown[]) =>
-      Promise.resolve(
-        Object.values(over.queue ?? {}).filter((row) => row !== undefined && OPEN.has(row.status)),
-      ),
+      Promise.resolve([
+        ...first.splice(0),
+        ...Object.values(over.queue ?? {}).filter(
+          (row) => row !== undefined && OPEN.has(row.status),
+        ),
+      ]),
     ),
     withdrawQueuedByExecutionId: vi.fn(() => Promise.resolve(over.withdraws ?? true)),
     findByTenantIdAndExecutionId: vi.fn((_tenant: string, executionId: string) =>
@@ -174,11 +178,15 @@ describe("#1614 AC4: one queued root withdrawn (an erasure's first phase)", () =
   });
 
   it("AC4: a row a worker claimed first is not the caller's: false, its record untouched", async () => {
-    const made = rig({ queue: { "r-1": rowOf("r-1") }, withdraws: false });
+    const made = rig({
+      queue: { "r-1": rowOf("r-1") },
+      records: [recordOf("r-1", "queued")],
+      withdraws: false,
+    });
 
     expect(await withdrawnRoot(made.parts, tree, {})).toBe(false);
 
-    expect(made.turns.findByTenantIdAndRunId).not.toHaveBeenCalled();
+    expect(made.turns.createThread).not.toHaveBeenCalled();
     expect(made.turns.completeIfStatus).not.toHaveBeenCalled();
   });
 
@@ -320,7 +328,11 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
     const settled = await interruptedQueued(made.parts, thread, {});
 
     expect(settled).toEqual({ withdrawn: 2, requested: 0 });
-    expect(made.turns.createThread).toHaveBeenCalledTimes(1);
+    // refused before the withdrawal and again after it, for the erased root alone
+    expect(made.turns.createThread.mock.calls.map(([one]) => one.rootExecutionId)).toEqual([
+      "r-1",
+      "r-1",
+    ]);
     expect(made.turns.completeIfStatus.mock.calls.map(([id]) => id)).toEqual(["turn-r-2"]);
   });
 
@@ -521,10 +533,6 @@ describe("#1609: what a cancel says of a root a worker holds", () => {
     const operator = { ...thread, anyOwner: true as const };
     await interruptedQueued(readable.parts, operator, {});
     const mine = { ...thread, workflow: "wf" };
-    expect(readable.rootQueue.withdrawQueuedByThread.mock.calls).toEqual([
-      [mine],
-      [{ ...mine, anyOwner: true }],
-    ]);
     expect(readable.rootQueue.findOpenByThread.mock.calls).toEqual([
       [mine],
       [mine],

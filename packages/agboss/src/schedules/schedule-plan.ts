@@ -137,7 +137,10 @@ async function lookOf(
  * Where the row stands. The slots that had come when a declaration changed the slots are looked at first: the latest the new
  * definition has too with the usual rules, the others are told, and the schedule goes on with the declaration's next.
  */
-function standing({ record }: Pick<SchedulePlanInput, "record">, { former, begins }: SlotsToLookAt): Come {
+function standing(
+  { record }: Pick<SchedulePlanInput, "record">,
+  { former, begins }: SlotsToLookAt,
+): Come {
   const own = nextOfRow(record);
   const row: Come = {
     at: { ...own, nextSlotAt: begins ?? own.nextSlotAt },

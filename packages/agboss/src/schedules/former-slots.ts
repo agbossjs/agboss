@@ -68,19 +68,20 @@ export function ownSlotsOf(
  * the instance that declared it was ahead of the store's, and the slot between the two is of no other cadence.
  */
 async function firstOwnSlot(
-  { cadenceSince, nextSlotAt, nextFireAt, lastSlotAt }: ScheduleRecord,
+  { cadenceSince, nextSlotAt, search, nextFireAt, lastSlotAt }: ScheduleRecord,
   options: NextDueOptions,
   now: number,
 ): Promise<number | undefined> {
-  if (cadenceSince === undefined || nextSlotAt === undefined) return undefined;
+  const named = nextSlotAt ?? search?.slotAt;
+  if (cadenceSince === undefined || named === undefined) return undefined;
   if (nextFireAt === undefined || nextFireAt.getTime() > now) return undefined;
   const since = cadenceSince.getTime();
   const raw = options.slots.next(since);
-  const isBefore = raw !== undefined && nextSlotAt > cadenceSince && raw < nextSlotAt.getTime();
+  const isBefore = raw !== undefined && named > cadenceSince && raw < named.getTime();
   if (!isBefore || (lastSlotAt !== undefined && lastSlotAt > cadenceSince)) return undefined;
   // the slots its calendar closed are why it lies further on, as a rule
   const first = await nextDueSlot(options, since);
-  return isDueSlot(first) && first.slotAt < nextSlotAt.getTime() ? first.slotAt : undefined;
+  return isDueSlot(first) && first.slotAt < named.getTime() ? first.slotAt : undefined;
 }
 
 /** Where the new cadence begins behind the former slots: at its next slot, or at the change when it names none past it. */

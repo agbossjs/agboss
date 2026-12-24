@@ -51,20 +51,23 @@ const nextIn = (definition: ScheduleDefinition): WholeScheduleNext =>
       }
     : NOWHERE;
 
-const freshRow = (
-  { application, build }: Declarer,
-  definition: ScheduleDefinition,
-  token: number,
-): ScheduleRow => ({
-  record: { application, ...definition, ...nextIn(definition), isPaused: false, build },
-  token,
-});
-
 /** The slots of an enabled schedule are taken anew: they are its own from the store's now on. */
 const sinceNow = (
   { isEnabled }: ScheduleDefinition,
   now: Date,
 ): Pick<ScheduleRecord, "cadenceSince"> => (isEnabled ? { cadenceSince: now } : {});
+
+const freshRow = (
+  { application, build, now }: Declarer,
+  definition: ScheduleDefinition,
+  token: number,
+): ScheduleRow => ({
+  record: {
+    ...{ application, ...definition, ...nextIn(definition), ...sinceNow(definition, now) },
+    ...{ isPaused: false, build },
+  },
+  token,
+});
 
 /** The slots of the row are no longer the declaration's: its next one is counted anew. */
 const isRetimed = (record: ScheduleRecord, next: ScheduleDefinition): boolean =>
@@ -137,17 +140,16 @@ function begunAnew(
 ): DeclaredRow {
   const { record } = stored;
   const fresh = freshRow(declarer, definition, stored.token + 1);
-  const { droppedSlotAt } = record;
+  const { lastSlotAt, droppedSlotAt } = record;
   const reserved = unheld(record);
-  const from = { lastSlotAt: record.lastSlotAt, ...sinceNow(definition, declarer.now) };
   if (record.erasedAt !== undefined)
     return {
-      row: { ...fresh, record: { ...fresh.record, ...from, droppedSlotAt, reserved } },
+      row: { ...fresh, record: { ...fresh.record, lastSlotAt, droppedSlotAt, reserved } },
       dropped: [],
     };
   const dropped = leftBehind(record, declarer.now);
   const { isPaused, pauseReason } = record;
-  const kept = { isPaused, pauseReason, reserved, ...from };
+  const kept = { isPaused, pauseReason, reserved, lastSlotAt };
   return {
     row: {
       ...fresh,

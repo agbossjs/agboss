@@ -5,6 +5,7 @@ import {
   type KeptRoot,
   type RootExecutionQueueCounts,
   type RunningRootPage,
+  type SlotTaken,
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
@@ -14,6 +15,7 @@ export type {
   RootClaimEligibility,
   RootExecutionQueueCounts,
   RunningRootPage,
+  SlotTaken,
 };
 export type { CodecBlocked, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
 

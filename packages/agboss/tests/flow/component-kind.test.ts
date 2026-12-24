@@ -45,6 +45,7 @@ const KINDS: Readonly<Record<keyof typeof ComponentKind, string>> = {
   ObjectStorage: "object-storage",
   Mesh: "mesh",
   HttpAuthenticator: "http-authenticator",
+  ControlPlaneAuthenticator: "control-plane-authenticator",
   Observer: "observer",
   HealthCheck: "health-check",
   McpServer: "mcp-server",

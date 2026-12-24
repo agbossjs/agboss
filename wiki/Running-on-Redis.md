@@ -55,6 +55,11 @@ and lives on that store's tree-fence row, so it survives a flushed Redis. Both m
 with Redis leases has no fenced write of its own to refuse; its holder sees a cancel at its next
 renewal, as before.
 
+**Nothing of an ended tree is swept with Redis leases** (#1689). The retention sweep removes an ended tree's lease row, and later
+its fence row, only from a lease store that keeps the leases itself. `RedisExecutionLeaseRepository` keeps them in Redis, so the
+durable store's lease mirror, fence rows and execution ids stay for good (it declares that: `keepsFenceRows`): plan for one small
+row of each per execution tree. An erasure works as everywhere.
+
 The layouts that hold:
 
 - **The Redis queue and rate limits, everything else on PostgreSQL or MongoDB** — leases included.

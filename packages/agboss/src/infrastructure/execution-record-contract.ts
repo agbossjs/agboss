@@ -12,7 +12,7 @@ import type {
   TurnOutcome,
 } from "../turns/index.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
-import type { PinnedRun } from "../turns/index.js";
+import type { ExpectedThread, PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
 
@@ -42,6 +42,8 @@ export abstract class ExecutionRecordRepository {
    * `markErased` waits for the write or the write sees its mark. A lock that finds no row locks nothing: never skip the seed,
    * never put `erased_at` in the `WHERE` of the locking read. The transaction is READ COMMITTED: under a snapshot taken before
    * the seed (REPEATABLE READ) the locking read may not see the row; one that returns no row is an error, never "not erased".
+   * A tree that was collected has no fence row any more (#1689): before the seed read `fence_collected` on the tree's id row in the
+   * same transaction, locked, and refuse a tree that has it as an erased one — a seed would make the collected row again.
    * MongoDB: an upsert that changes a field of the fence document every time (`$inc: { fenceChecks: 1 }`) — `$setOnInsert` alone
    * changes nothing on a document that is there, so nothing conflicts and nothing is locked —, the transaction run again on a
    * `WriteConflict` (the ingress and the worker of one tree conflict too, not only an erasure). The fence row is always the
@@ -59,9 +61,11 @@ export abstract class ExecutionRecordRepository {
   /**
    * Appends a record. The thread's status change it makes (#1341d) is written to
    * `thread_status_transitions` in the very transaction of the write; `context` names the command
-   * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one.
+   * behind it (`trigger`, `reason`, `actor`, `leaseToken`) when there is one. With `expected` the thread's workflow and owner
+   * are compared in that same transaction: another owner's thread is `ExecutionError.ThreadOwnerMismatch`, a thread that is
+   * gone, swept or of another workflow `ExecutionError.UnknownThread`, and nothing is written (review 0.1.4, C3).
    */
-  abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+  abstract append(turn: NewTurn, context?: StatusContext, expected?: ExpectedThread): Promise<Turn>;
   /**
    * `append` only while the record's run — `turn.runId` in its tenant — has no record yet, as one atomic step (#1614,
    * ADR-0045): the ingress that queued a root and the worker that claimed it both ensure the run's `queued` record, and the
