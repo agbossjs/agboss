@@ -103,7 +103,9 @@ tests, an in-memory pair).
 `isNotExecuted` is `true` only when the call certainly did not run:
 
 - it never left: a `getHeaders()` that throws, a server not connected, or no connection to it (DNS, a
-  refused connection, a failed TLS handshake) as long as no request of the call was ever written;
+  refused connection, a failed TLS handshake) as long as no request of the call was ever written. MCP
+  over HTTP uses the global `fetch`: an application that replaces it must not send a call through something
+  else first (a relay, then directly), for its last try would speak for both;
 - its arguments break the `inputSchema` that the server listed for the tool (#1843): they are checked before
   the call is sent. The model that wrote them reads which field breaks which rule, never the value;
 - the server could not read it: a JSON-RPC error `-32700` or `-32600` under a **null** `id`, as plain
