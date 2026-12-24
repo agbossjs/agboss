@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Application, type ApplicationOptions } from "../../src/application/application.js";
-import { InjectionToken, provide, type Class } from "../../src/components/injection.js";
+import { InjectionToken, provide, type Class, type Token } from "../../src/components/injection.js";
 import {
   Action,
   DatabaseStorage,
@@ -12,6 +12,7 @@ import {
   Idempotency,
   Injectable,
   ObjectStorage,
+  Port,
   secret,
   Ttl,
   Workflow,
@@ -19,6 +20,8 @@ import {
   WorkflowStart,
 } from "../../src/index.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
+import { Clock, SystemClock } from "../../src/infrastructure/clock.js";
+import { Logger, SilentLogger } from "../../src/infrastructure/logger.js";
 import { InlineFileRepository } from "../../src/infrastructure/file.repository.js";
 import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { DATABASE_SETTINGS } from "../../src/storage/settings.js";
@@ -190,11 +193,14 @@ function quietWorkflow(name: string, deps: readonly Class[]): Class {
   return workflowOf(name, QuietAction, deps);
 }
 
-/** A workflow of one action, `deps` of which are constructed for it. */
-function workflowWith(
+/** A workflow of one action, `deps` of which are constructed for it; `providers` are the workflow's own. */
+function workflowWith<TDep extends Token>(
   name: string,
-  deps: readonly Class[],
+  deps: readonly TDep[],
   run: (...given: never[]) => unknown,
+  providers: readonly Class[] = deps.filter(
+    (dep): dep is TDep & Class => typeof dep === "function",
+  ),
 ): Class {
   @Action({
     name: `${name}-action`,
@@ -225,7 +231,7 @@ function workflowWith(
       return input.order;
     }
   }
-  return workflowOf(name, OwnAction, deps);
+  return workflowOf(name, OwnAction, providers);
 }
 
 function workflowOf(name: string, action: Class, deps: readonly Class[]): Class {
@@ -339,6 +345,73 @@ describe("a component on the connection of a store package (R10)", () => {
       );
     await expectHeld(application);
     expect(made).toEqual([]);
+  });
+});
+
+describe("infrastructure that is reached in another way than by its class (R13)", () => {
+  @Port({ effect: "reads" })
+  abstract class AskPort {
+    abstract ask(): string;
+  }
+  @Injectable({ injectAs: AskPort, effect: "reads" })
+  class SharedConnection extends AskPort {
+    constructor() {
+      super();
+      made.push("connection");
+    }
+    ask(): string {
+      return "answered";
+    }
+  }
+  @Injectable({ deps: [SharedConnection] })
+  class ConnectedLedger extends InMemoryCostLedgerRepository {}
+
+  it("a connection a component injects by its port stays, though a listed store uses it too; with no such component it goes", async () => {
+    const asked: string[] = [];
+    const asks = workflowWith("asks", [AskPort], (port: AskPort) => asked.push(port.ask()), []);
+    const application = applicationOf({
+      workflows: [OrderWorkflow, asks],
+      providers: [SharedConnection, ConnectedLedger],
+    });
+
+    await expectHeld(application);
+    expect(made).toEqual([]);
+    const recovered = await proofs.verifyWorkflowRecovery(application, asks, 3);
+
+    expect(recovered).toMatchObject([{ seams: 1, violations: [] }]);
+    expect(asked).toContain("answered");
+  });
+
+  it("a log and a clock behind a token of the project's own are no store: they stay", async () => {
+    const LOG = new InjectionToken<Logger>("OWN_LOG", { effect: "reads" });
+    const ZONE = new InjectionToken<Clock>("OWN_CLOCK", { effect: "reads" });
+    const [log, clock] = [new SilentLogger(), new SystemClock()];
+    const given: unknown[] = [];
+    const workflow = workflowWith("timed", [LOG, ZONE], (...own: never[]) => given.push(...own));
+    const application = applicationOf(
+      { services: [provide(LOG, log), provide(ZONE, clock)] },
+      workflow,
+    );
+
+    const recovered = await proofs.verifyWorkflowRecovery(application, workflow, 3);
+
+    expect(recovered).toMatchObject([{ seams: 1, violations: [] }]);
+    expect(given.slice(0, 2)).toEqual([log, clock]);
+  });
+
+  it("a store behind a token is refused by name where a component reads it, and nowhere else", async () => {
+    const REPORT = new InjectionToken<ConnectedLedger>("REPORT_LEDGER", { effect: "reads" });
+    const reports = workflowWith("reports", [REPORT], () => undefined);
+    const application = applicationOf({
+      workflows: [OrderWorkflow, reports],
+      providers: [provide(REPORT, ConnectedLedger)],
+    });
+
+    for (const run of [proofs.fuzzWorkflow, proofs.verifyWorkflowRecovery])
+      await expect(run(application, reports, 1)).rejects.toThrow(
+        /OwnAction .*REPORT_LEDGER.*CostLedgerRepository/su,
+      );
+    await expectHeld(application);
   });
 });
 

@@ -3,11 +3,12 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Application, type ApplicationOptions } from "../../src/application/application.js";
 import type { ExecutionOutput } from "../../src/app/types.js";
-import type { Class } from "../../src/components/injection.js";
+import { InjectionToken, provide, type Class, type Token } from "../../src/components/injection.js";
 import {
   Action,
   ChildPlacement,
   Injectable,
+  Port,
   Ttl,
   Workflow,
   WorkflowFinish,
@@ -177,7 +178,7 @@ async function built(application: Class, options: TestWithOptions = {}) {
 }
 
 /** A workflow whose step injects `dep`, with a start of its own. */
-function workflowInjecting(dep: Class): Class {
+function workflowInjecting(dep: Token): Class {
   @Action({
     name: "archive-order-action",
     description: "Archives",
@@ -248,6 +249,60 @@ describe("a store listed in providers", () => {
     await expect(
       TestEnvironment.of(application, { services: [FakeLedger] }),
     ).resolves.toBeDefined();
+  });
+
+  it("one behind a token of the project's own is refused by name where a component reads it, and nowhere else", async () => {
+    const REPORT = new InjectionToken<OwnLedger>("REPORT_LEDGER", { effect: "reads" });
+    const reading = workflowInjecting(REPORT);
+    const application = applicationOf({
+      workflows: [StampWorkflow, reading],
+      providers: [provide(REPORT, OwnLedger)],
+    });
+
+    await expect(TestEnvironment.of(application)).rejects.toThrow(
+      /ArchiveOrderAction injects REPORT_LEDGER.*CostLedgerRepository.*storage: "listed"/su,
+    );
+    await expect(TestEnvironment.of(application, { only: [StampWorkflow] })).resolves.toBeDefined();
+    await expect(TestEnvironment.of(application, { storage: "listed" })).resolves.toBeDefined();
+    expect(made).toEqual([]);
+  });
+
+  it("a connection behind a port, shared with a listed store, is refused by name; a stand-in for the port is the way", async () => {
+    @Port({ effect: "reads" })
+    abstract class AskPort {
+      abstract ask(): string;
+    }
+    @Injectable({ injectAs: AskPort, effect: "reads" })
+    class SharedConnection extends AskPort {
+      constructor() {
+        super();
+        made.push("shared");
+      }
+      ask(): string {
+        return "production";
+      }
+    }
+    @Injectable({ deps: [SharedConnection] })
+    class SharedLedger extends InMemoryCostLedgerRepository {}
+    @Injectable({ injectAs: AskPort, effect: "reads" })
+    class FakeConnection extends AskPort {
+      ask(): string {
+        return "fake";
+      }
+    }
+    const application = applicationOf({
+      workflows: [StampWorkflow, workflowInjecting(AskPort)],
+      providers: [SharedConnection, SharedLedger],
+    });
+
+    await expect(TestEnvironment.of(application)).rejects.toThrow(
+      /ArchiveOrderAction injects AskPort.*SharedConnection.*services: \[Fake\].*storage: "listed"/su,
+    );
+    await expect(TestEnvironment.of(application, { only: [StampWorkflow] })).resolves.toBeDefined();
+    await expect(
+      TestEnvironment.of(application, { services: [FakeConnection] }),
+    ).resolves.toBeDefined();
+    expect(made).toEqual([]);
   });
 
   it("a repository on the connection of the listed storage is refused by name as well; a profile's storage has one", async () => {

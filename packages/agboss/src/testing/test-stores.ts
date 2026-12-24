@@ -3,11 +3,16 @@ import type { AssembledApplication } from "../application/assemble.js";
 import type { ApplicationAssembly } from "../application/assembly-options.js";
 import { isolatedChildrenOf } from "../application/isolated-worker-rules.js";
 import { depsOf } from "../components/container/container.js";
-import type { Class, ServiceEntry } from "../components/injection.js";
+import { tokenName, type Class, type ServiceEntry, type Token } from "../components/injection.js";
 import { infrastructureContractOf } from "../infrastructure/contracts.js";
 import { STORAGE_SETTINGS_TOKENS } from "../storage/settings.js";
 import { TestSetupError } from "./errors.js";
-import { isListedStore, reachedBy, withInMemoryStores } from "./in-memory-stores.js";
+import {
+  isListedStore,
+  reachedBy,
+  withInMemoryStores,
+  type ReplacedStores,
+} from "./in-memory-stores.js";
 import { onlyWorkflows } from "./only-workflows.js";
 import { bindingsOf } from "./services.js";
 import { usedComponentsOf } from "./workflow-parts.js";
@@ -44,14 +49,26 @@ function ownStoreOf(
   return undefined;
 }
 
+const isReplaced = (replaced: ReadonlyMap<Class, Class>, dep: Token): boolean =>
+  typeof dep === "function" && replaced.has(dep);
+
 /** Refuses an application one of whose components injects, by its own class, a store that is not there in a test. */
-export function assertReplaceable(
+function assertReplaceable(
   assembled: AssembledApplication,
-  gone: ReadonlySet<Class>,
+  { gone, behind }: Omit<ReplacedStores, "options">,
   replaced: ReadonlyMap<Class, Class>,
   ways: string,
 ): void {
-  const found = ownStoreOf(usedComponentsOf(assembled), gone, replaced);
+  const used = usedComponentsOf(assembled);
+  for (const by of new Set([...used, ...reachedBy([...used], replaced)]))
+    for (const dep of replaced.has(by) ? [] : depsOf(by)) {
+      const served = isReplaced(replaced, dep) ? undefined : behind.get(dep);
+      if (served !== undefined)
+        throw new TestSetupError({
+          message: `${by.name} injects ${tokenName(dep)}, which the application serves with ${served.name}, of its stores: nothing in memory stands in for it — ${ways}`,
+        });
+    }
+  const found = ownStoreOf(used, gone, replaced);
   if (found === undefined) return;
   const { by, store } = found;
   const contract = infrastructureContractOf(store);
@@ -103,13 +120,13 @@ export function testStoresOf(application: Class, options: TestStoreOptions): Tes
     throw new TestSetupError({
       message: `storage: ${JSON.stringify(asked)} — a test runs on stores in memory, or on the ones the application lists: storage: "listed"`,
     });
-  let gone: ReadonlySet<Class> = new Set();
+  let taken: Omit<ReplacedStores, "options"> = { gone: new Set(), behind: new Map() };
   let isKept = false;
   const amend: ApplicationAssembly["amend"] = (written, profiles) => {
     isKept = profiles.isStorageChosen;
     const replaced = withInMemoryStores(written, isKept);
     if (replaced.options !== written) assertNoIsolatedChild(written, profiles, only);
-    ({ gone } = replaced);
+    taken = replaced;
     return replaced.options;
   };
   return {
@@ -120,7 +137,7 @@ export function testStoresOf(application: Class, options: TestStoreOptions): Tes
       if (isKept) return own;
       const { replacements } = bindingsOf(options.services);
       const ways = `give the test a stand-in, services: [Fake], ${WAYS}`;
-      assertReplaceable(own, gone, replacements, ways);
+      assertReplaceable(own, taken, replacements, ways);
       return own;
     },
   };

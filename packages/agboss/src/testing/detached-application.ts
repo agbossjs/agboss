@@ -1,6 +1,6 @@
 import { amendedApplicationOf, type ApplicationOptions } from "../application/application.js";
 import { isolatedChildrenOf } from "../application/isolated-worker-rules.js";
-import type { Class } from "../components/injection.js";
+import type { Class, Token } from "../components/injection.js";
 import { TestSetupError } from "./errors.js";
 import { contractOfProvider, withoutProviders } from "./in-memory-stores.js";
 import { withOwnStores } from "./test-stores.js";
@@ -13,12 +13,22 @@ import { withOwnStores } from "./test-stores.js";
  * contract is then its built-in in-memory default.
  */
 
+/** What was taken out of an application, for the workflow that reaches it all the same. */
+export interface Detachment {
+  /** The stores the application gives behind tokens of its own: the contract of each. */
+  readonly tokens: Map<Token, Class>;
+  /** The listed classes a listed store is constructed with that serve a port too: whether a workflow needs one is told by its graph. */
+  readonly shared: Set<Class>;
+}
+
+export const newDetachment = (): Detachment => ({ tokens: new Map(), shared: new Set() });
+
 const isInfrastructure = (provider: Parameters<typeof contractOfProvider>[0]): boolean =>
   contractOfProvider(provider) !== undefined;
 
 /** The options with no infrastructure and `storage` for the declared one; an isolated child, which a process of its own runs, is refused. */
 const detachedOptionsOf =
-  (storage: Class | undefined) =>
+  (storage: Class | undefined, { tokens, shared }: Detachment) =>
   (
     options: ApplicationOptions,
     { placements }: { readonly placements: Parameters<typeof isolatedChildrenOf>[1] },
@@ -29,15 +39,29 @@ const detachedOptionsOf =
         message: `${isolated.name} runs with ChildPlacement.IsolatedWorker, in a process of its own over a database the processes share: a proof with no test starts neither — write a test of the workflow and run the proof there`,
       });
     const { providers = [], services = [] } = options;
+    const leaving = {
+      tokens,
+      standInFor: (cls: Class): Class => {
+        shared.add(cls);
+        return cls;
+      },
+    };
     return {
       ...options,
       // not even the settings of the declared one: a proof judges the workflow, and `agboss check` the storage
       storage,
-      providers: withoutProviders(providers, isInfrastructure),
-      services: withoutProviders(services, isInfrastructure),
+      providers: withoutProviders(providers, isInfrastructure, leaving),
+      services: withoutProviders(services, isInfrastructure, leaving),
     };
   };
 
-/** The application as the proofs run it, its rows in `storage`: the built-in stores in memory when undefined. */
-export const detachedApplicationOf = (application: Class, storage?: Class): Class =>
-  withOwnStores(amendedApplicationOf(application, detachedOptionsOf(storage)));
+/**
+ * The application as the proofs run it, its rows in `storage`: the built-in stores in memory when undefined. What its
+ * assembly takes out is told in `detachment`.
+ */
+export const detachedApplicationOf = (
+  application: Class,
+  storage?: Class,
+  detachment = newDetachment(),
+): Class =>
+  withOwnStores(amendedApplicationOf(application, detachedOptionsOf(storage, detachment)));
