@@ -71,6 +71,34 @@ describe("docs/comparison.md (#1631)", () => {
     for (const url of links) expect(url).toMatch(/\/blob\/[0-9a-f]{40}\//u);
   });
 
+  it("0.1.4 accuracy: the AGBoss cells describe the intent scope, the signing order and the job summary, at one pinned commit", () => {
+    const { rows } = matrixRows();
+    const agboss = (dimension: RegExp): string =>
+      rows.find((row) => dimension.test(row[0] ?? ""))?.[1] ?? "";
+    const who = agboss(/^1\./u);
+    const audit = agboss(/^2\./u);
+    const reported = agboss(/^6\./u);
+
+    for (const word of ["`scope.nodes`", "`scope.cases`", "`[eval.intent-scope]`"])
+      expect(who, word).toContain(word);
+    expect(audit).toContain("`[eval.intent-after-record]`");
+    for (const word of ["`$GITHUB_STEP_SUMMARY`", "`permissions: contents: read`"])
+      expect(reported, word).toContain(word);
+    expect(reported).toMatch(/wiki\/CI\.md#the-job-summary\)/u);
+    // the page no longer says the three changes were open
+    expect(comparison).not.toMatch(/were open issues/u);
+    // one commit for every AGBoss link: a page pinned to two says two things about one column
+    const pins = new Set(
+      [...comparison.matchAll(/agbossjs\/agboss\/(?:blob|commit)\/([0-9a-f]{40})/gu)].map(
+        (m) => m[1],
+      ),
+    );
+    expect(pins.size).toBe(1);
+    expect(comparison).toContain(
+      `[${[...pins][0]?.slice(0, 7) ?? ""}](https://github.com/agbossjs/agboss/commit/`,
+    );
+  });
+
   it("AC2: includes a plain section on where the peers lead", () => {
     const heading = /^## Where are Promptfoo, DeepEval, and Langfuse ahead.*\?$/mu.exec(comparison);
     expect(heading).not.toBeNull();
