@@ -30,11 +30,7 @@ export function drainPlanOf(
     options.drainTimeout ?? DEFAULT_DRAIN_TIMEOUT,
     MAX_TIMEOUT,
   );
-  const preStop = checkedTimer(
-    "preStopDrainDelay",
-    options.preStopDrainDelay ?? 0,
-    MAX_TIMEOUT,
-  );
+  const preStop = checkedTimer("preStopDrainDelay", options.preStopDrainDelay ?? 0, MAX_TIMEOUT);
   if (preStop > 0 && preStop >= whole)
     throw new ConfigError.Option({
       message: `[http.drain-timeout-too-short] preStopDrainDelay is ${String(preStop)} ms and drainTimeout, which bounds it and the requests in flight together, is ${String(whole)} ms: nothing is left for the requests — set a longer drainTimeout`,
@@ -74,21 +70,13 @@ export interface DrainParts {
  * The requests in flight, then the mounts' `settled()`, until a whole pass over the hooks ends with no request begun since it
  * started: one that began meanwhile may have left background work with a mount whose hook had already answered.
  */
-export async function idle({
-  inFlight,
-  begun,
-  settled,
-  failed,
-}: DrainParts): Promise<void> {
+export async function idle({ inFlight, begun, settled, failed }: DrainParts): Promise<void> {
   let before: number;
   do {
     await Promise.all([...inFlight]);
     before = begun();
     // async: a hook that throws is one that rejects
-    const results = await Promise.allSettled(
-      settled.map(async (hook) => hook()),
-    );
-    for (const result of results)
-      if (result.status === "rejected") failed(result.reason);
+    const results = await Promise.allSettled(settled.map(async (hook) => hook()));
+    for (const result of results) if (result.status === "rejected") failed(result.reason);
   } while (inFlight.size > 0 || begun() !== before);
 }

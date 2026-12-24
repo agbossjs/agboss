@@ -93,8 +93,15 @@ function namespacesGiven(kustomizations: readonly Located[]) {
   return given;
 }
 
-/** The namespace each document ends in: that of the one kustomization that lists its file, else its own — and the files that end in several. */
-export function namespacesOf(kustomizations: readonly Located[]) {
+/** What the kustomizations say of the namespaces. */
+export interface Namespaces {
+  /** The one a document ends in: that of the one kustomization that lists its file, else its own. */
+  readonly namespaceOf: (one: Located) => string | undefined;
+  /** What is said of the units whose file ends in several. */
+  readonly severalOf: (units: readonly DeployUnit[]) => readonly DeployProblem[];
+}
+
+export function namespacesOf(kustomizations: readonly Located[]): Namespaces {
   const given = namespacesGiven(kustomizations);
   return {
     namespaceOf: ({ file, document }: Located): string | undefined => {
