@@ -2,6 +2,8 @@ import { ResumeReason } from "../core/observability.js";
 import { recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
 import { recoveryTakeOf } from "./recovery-take.js";
 import type {
+  AdmitUnderLease,
+  ExpiryTaking,
   PlannedPass,
   TreeCall,
   TreeMoveParts,
@@ -117,6 +119,7 @@ class TreeMover implements TreeMoves {
   async recovered(
     interrupted: InterruptedRun,
     call: TreeCall,
+    admit?: AdmitUnderLease,
   ): Promise<ExecutionOutput | undefined> {
     if (this.#isBusy(interrupted)) return undefined;
     const { runId, threadId, tenantId, startedVersion } = interrupted;
@@ -125,6 +128,10 @@ class TreeMover implements TreeMoves {
     const lease = await this.parts.leases.tryHold(treeOf(state), take);
     if (lease === undefined) return undefined;
     if ((await this.endedAtTake(state, lease)) !== undefined) return undefined;
+    await admit?.().catch(async (error: unknown) => {
+      await lease.release();
+      throw error;
+    });
     let held: ExecutionOutput | undefined;
     const recovery = await recoveryPassOf(this.parts, interrupted, call, {
       reason: LeaseTakeoverReason.Recovered,
@@ -189,7 +196,7 @@ class TreeMover implements TreeMoves {
     return (await takeover()).endUnwindingIfFree(this.parts, interrupted);
   }
 
-  async expired(interrupted: InterruptedRun, call: TreeCall, onTaken?: () => void): Promise<void> {
+  async expired(interrupted: InterruptedRun, call: TreeCall, taking?: ExpiryTaking): Promise<void> {
     if (this.#isBusy(interrupted)) return;
     const hooks = {
       endedAtTake: (state: TreeState, lease: HeldExecutionLease) => this.endedAtTake(state, lease),
@@ -198,7 +205,7 @@ class TreeMover implements TreeMoves {
       drained: (state: TreeState, held: HeldExecutionLease, planned: PlannedPass) =>
         this.drained(state, call, held, planned),
     };
-    await expiredMove(this.parts, hooks, interrupted, call, onTaken);
+    await expiredMove(this.parts, hooks, interrupted, call, taking);
   }
 
   /**
