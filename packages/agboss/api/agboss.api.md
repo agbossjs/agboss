@@ -7114,6 +7114,7 @@ export function kedaWakeQueryOf(driver: Pick<DatabaseDriver, "backend" | "settin
 
 // @public
 export interface KedaWakeQueryOptions {
+    readonly application?: string | undefined;
     readonly buildId?: string | undefined;
     readonly primaryBuildId?: string | undefined;
 }

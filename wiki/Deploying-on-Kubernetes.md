@@ -477,7 +477,8 @@ spec:
 - **A held execution is lifted by the build that can continue it** only while that build runs. A new build deployed at zero
   replicas starts for nobody's hold: start one worker after such a deployment.
 - **One ScaledObject per pool.** Give the primary pool's query its build,
-  `kedaWakeQueryOf(driver, { primaryBuildId })`: it counts the queued roots pinned to that build or to none. The pool of a
+  `kedaWakeQueryOf(driver, { primaryBuildId, application })`: it counts the queued roots pinned to that build or to none, and the
+  due schedules of the application of that name; without the name, those of every application on the database. The pool of a
   canary asks with `{ buildId }` and sees only its own. With neither, every queued root counts, and a pool may start for one it
   cannot take.
 - **A queued root pinned to a build with no worker wakes no other build's pool.** `agboss.cluster.roots.unclaimable` counts such
