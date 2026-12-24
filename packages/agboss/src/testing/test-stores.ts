@@ -77,6 +77,15 @@ function assertNoIsolatedChild(
   });
 }
 
+/** The applications whose stores are a test's already. */
+const ownStores = new WeakSet<Class>();
+
+/** `application`, made for a test with the stores it is to run on: none of them is replaced. */
+export function withOwnStores(application: Class): Class {
+  ownStores.add(application);
+  return application;
+}
+
 /** The stores of one test: what changes of the assembly, and the application of the test, checked before anything is constructed. */
 export interface TestStores {
   readonly assembly: Pick<ApplicationAssembly, "amend">;
@@ -84,8 +93,8 @@ export interface TestStores {
 }
 
 /** A test's stores: fresh ones in memory in the place of every listed one, unless it asks for the listed. */
-export function testStoresOf(options: TestStoreOptions): TestStores {
-  const asked: unknown = options.storage;
+export function testStoresOf(application: Class, options: TestStoreOptions): TestStores {
+  const asked: unknown = ownStores.has(application) ? "listed" : options.storage;
   const { only } = options;
   const restricted = (assembled: AssembledApplication): AssembledApplication =>
     only === undefined ? assembled : onlyWorkflows(assembled, only);

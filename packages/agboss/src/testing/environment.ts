@@ -219,7 +219,7 @@ export class TestEnvironment {
     options: TestWithOptions = {},
     hooks: EnvironmentHooks = {},
   ): Promise<TestEnvironment> {
-    const stores = testStoresOf(options);
+    const stores = testStoresOf(application, options);
     const assembly = { ...assemblyOf(options), ...stores.assembly };
     const restricted = stores.checked(await applicationOf(application, assembly, "testWith"));
     const env = vcrEnvOf(options.vcr, testEnv());

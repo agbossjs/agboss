@@ -35,6 +35,8 @@ export interface ProofRequest {
   readonly fuzz: boolean;
   readonly chaos: boolean;
   readonly seed?: number | undefined;
+  /** The profiles the proofs run on; `test` when undefined. */
+  readonly profile?: string | undefined;
   /** The workflows a suite of the project made the proof of, by name: not made again. */
   readonly proved?: ProvedNames | undefined;
 }
@@ -59,8 +61,9 @@ async function classOf(
   proofs: WorkflowProofs,
   application: Class,
   target: ProofTarget,
+  profile: string | undefined,
 ): Promise<Class> {
-  const found = await proofs.workflowClassOf(application, target);
+  const found = await proofs.workflowClassOf(application, target, profile);
   if (found !== undefined) return found;
   throw new CliError(
     "usage",
@@ -81,9 +84,9 @@ interface Chosen {
 async function chosenOf(
   proofs: WorkflowProofs,
   application: Class,
-  { application: file, targets }: ProofRequest,
+  { application: file, targets, profile }: ProofRequest,
 ): Promise<readonly Chosen[]> {
-  const running = await proofs.workflowsOf(application);
+  const running = await proofs.workflowsOf(application, profile);
   if (targets === "every")
     return running.map(({ name, type }) => ({
       target: { name, className: type.name, file },
@@ -92,7 +95,7 @@ async function chosenOf(
     }));
   const chosen: Chosen[] = [];
   for (const target of targets) {
-    const type = await classOf(proofs, application, target);
+    const type = await classOf(proofs, application, target, profile);
     const name = running.find((one) => one.type === type)?.name ?? target.name;
     chosen.push({ target, type, name });
   }
@@ -104,7 +107,7 @@ export async function prove(
   request: ProofRequest,
   { attempts = [], typescript }: ProveOptions = {},
 ): Promise<Proved> {
-  const { fuzz, chaos, seed, proved = { fuzz: [], chaos: [] } } = request;
+  const { fuzz, chaos, seed, profile, proved = { fuzz: [], chaos: [] } } = request;
   const application = await loadApplicationClass(
     request.application,
     typescript === undefined ? {} : { typescript },
@@ -126,11 +129,11 @@ export async function prove(
     };
     if (fuzz && !proved.fuzz.includes(name))
       await attempt("fuzz", async () => {
-        fuzzed.push(await proofs.fuzzWorkflow(application, type, seed));
+        fuzzed.push(await proofs.fuzzWorkflow(application, type, seed, profile));
       });
     if (chaos && !proved.chaos.includes(name))
       await attempt("chaos", async () => {
-        recovered.push(...(await proofs.verifyWorkflowRecovery(application, type, seed)));
+        recovered.push(...(await proofs.verifyWorkflowRecovery(application, type, seed, profile)));
       });
   }
   return { fuzz: fuzzed, chaos: recovered, failures };
@@ -148,6 +151,6 @@ export const linesOf = ({ fuzz, chaos, failures }: Proved): readonly string[] =>
   ),
   ...chaos.map(
     (run) =>
-      `chaos ${run.workflow} from ${run.start}: ${verdictOf(run.violations)} (seed ${String(run.seed)})`,
+      `chaos ${run.workflow} from ${run.start}: ${run.nothingToVerify === true ? "nothing to verify, no Idempotency seam" : verdictOf(run.violations)} (seed ${String(run.seed)})`,
   ),
 ];

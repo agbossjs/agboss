@@ -2,7 +2,7 @@ import type { Class } from "../../components/injection.js";
 import type { WorkflowStartDeclaration } from "../../flow/decorators/declaration.js";
 import type { RuntimeGraph, RuntimeNode } from "../../flow/runtime/graph-model.js";
 import { defined } from "../defined.js";
-import { TestEnvironment } from "../environment.js";
+import { TestEnvironment, type TestWithOptions } from "../environment.js";
 import { FuzzRng, fuzzSeedOf } from "../fuzz/fuzz-rng.js";
 import { isModelNode, scriptedTurnOf } from "../fuzz/path-drivers.js";
 import { startInputOf } from "../fuzz/shape-values.js";
@@ -57,20 +57,29 @@ function scriptModels(
         mockModel(node.component).respondWith(() => answerOf(graph, node, seed));
 }
 
+/** What of `testWith`'s options the runs take. */
+export type RecoveryTestOptions = Pick<TestWithOptions, "profile" | "services">;
+
+/** What the starts of one workflow are verified with. */
+interface Verifying {
+  readonly application: Class;
+  readonly graph: RuntimeGraph;
+  readonly graphs: readonly RuntimeGraph[];
+  readonly seed: number;
+  readonly test: RecoveryTestOptions;
+}
+
 /** Verifies one start; a violation is in its summary, anything else the run failed with is thrown as it is. */
 async function verifyStart(
-  application: Class,
-  graph: RuntimeGraph,
-  graphs: readonly RuntimeGraph[],
+  { application, graph, graphs, seed, test }: Verifying,
   startId: string,
-  seed: number,
 ): Promise<WorkflowRecoveryRun> {
   const node = defined(graph.nodes.get(startId));
   const { input } = (node.declaration as WorkflowStartDeclaration).options;
   const place = { workflow: graph.workflow, start: startId, seed };
   try {
     const report = await verifyCrashRecovery(application, {
-      testOptions: { only: [graph.type] },
+      testOptions: { ...test, only: [graph.type] },
       // a start that reaches no seam is fine while another one does: the workflow is judged below
       allowZeroSeams: true,
       setup: (context) => {
@@ -94,25 +103,32 @@ async function verifyStart(
 const isUnverified = (runs: readonly WorkflowRecoveryRun[]): boolean =>
   runs.every((run) => run.seams === 0);
 
-/** Every start of `workflow` verified, in order; a workflow none of whose starts reaches a seam fails closed. */
+/**
+ * Every start of `workflow` verified, in order. When none reaches a seam nothing was verified: a workflow that has one
+ * (`hasSeams`: a component of it injects `Idempotency`) fails closed, and one that has none has nothing to verify.
+ */
 export async function verifyWorkflowRecovery(
   application: Class,
   workflow: Class,
   givenSeed?: number,
+  test: RecoveryTestOptions = {},
+  hasSeams = true,
 ): Promise<readonly WorkflowRecoveryRun[]> {
   const seed = fuzzSeedOf(givenSeed);
-  const environment = await TestEnvironment.of(application, { only: [workflow] });
+  const environment = await TestEnvironment.of(application, { ...test, only: [workflow] });
   const graphs = environment.assembled.workflows.map((one) => one.graph);
   const graph = defined(graphs.find((one) => one.type === workflow));
   const runs: WorkflowRecoveryRun[] = [];
-  for (const start of graph.starts)
-    runs.push(await verifyStart(application, graph, graphs, start, seed));
-  if (!isUnverified(runs)) return runs;
+  const verifying = { application, graph, graphs, seed, test };
+  for (const start of graph.starts) runs.push(await verifyStart(verifying, start));
+  if (!hasSeams || !isUnverified(runs)) return runs;
   const none = new CrashRecoveryViolationError({
     code: "chaos.no-idempotency-seams",
-    detail: `no start of ${graph.workflow} reached an Idempotency seam with seed ${String(seed)}: nothing was verified — protect its effects with Idempotency.runOnce / sendOnce, or script the path that does in a test with verifyCrashRecovery`,
+    detail: `no start of ${graph.workflow} reached an Idempotency seam with seed ${String(seed)}: nothing was verified, though a component of it injects Idempotency — take another path with --seed, or script the path that does in a test with verifyCrashRecovery`,
   });
-  return runs.map((run, at) =>
-    at === 0 ? { ...run, violations: chaosViolationOf(none, run.workflows).violations } : run,
-  );
+  const { violations } = chaosViolationOf(none, [graph.workflow]);
+  return runs.map(({ start, workflows }, at) => ({
+    ...{ workflow: graph.workflow, start, seed, workflows, seams: 0, scenarios: 0 },
+    violations: at === 0 ? violations : [],
+  }));
 }

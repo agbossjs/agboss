@@ -371,7 +371,7 @@ record-stale, update-missing) and `--vcr-node` the `AGBOSS_VCR_TARGETS`. Everyth
 cassettes, so the command is labelled `writes-repo` and `llm`. `--fuzz` (`AGBOSS_FUZZ=1`), `--chaos` (`AGBOSS_CHAOS=1`) and
 `--seed <n>` (`AGBOSS_FUZZ_SEED`) run the fuzz and crash-recovery suites: their summaries are `result.fuzz` and `result.chaos`, a
 violation is exit 7. With either flag a **workflow no test covers**, or that no suite that ran proved, is proved itself, with no test
-file, in a sealed process with in-memory stores and no network; a flag nothing answered is exit 7 (`test.unproven`) ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). Exit 0 when all pass, 7 (`tests.failed`) otherwise.
+file, in a sealed process with in-memory stores and no network; `--profile <list>` names the profiles of those proofs (default `test`); a flag nothing answered is exit 7 (`test.unproven`) ([Testing](Testing#a-workflow-with-no-test---fuzz-and---chaos)). Exit 0 when all pass, 7 (`tests.failed`) otherwise.
 
 **`agboss mcp-cli [--cwd <dir>] [--read-only]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
 protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and

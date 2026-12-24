@@ -8,6 +8,8 @@ export interface ChaosSummary {
   readonly workflows: readonly string[];
   /** How many seams the clean run reached; absent when a violation ended the verification. */
   readonly seams?: number;
+  /** The run met no seam, so nothing was verified: neither held nor violated. Absent when a seam was held, or should have been. */
+  readonly nothingToVerify?: true;
   /** How many scenarios ran; absent when a violation ended the verification. */
   readonly scenarios?: number;
   readonly violations: readonly {
@@ -25,6 +27,7 @@ export const chaosSummaryOf = (
   workflows,
   seams: report.discoveredSeams.length,
   scenarios: report.scenariosRun,
+  ...(report.discoveredSeams.length === 0 ? { nothingToVerify: true as const } : {}),
   violations: [],
 });
 

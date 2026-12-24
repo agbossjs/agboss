@@ -12,6 +12,8 @@ export interface TestOptions {
   readonly chaos: boolean;
   /** `--timeout`, in milliseconds. */
   readonly timeout: number | undefined;
+  /** `--profile`: what the direct proofs run on, instead of `test`. */
+  readonly profile: string | undefined;
 }
 
 /** The `--timeout` in milliseconds; a usage error for anything but a positive whole number. */
@@ -40,6 +42,18 @@ function seedOf(text: string | undefined): number | undefined {
   return seed;
 }
 
+/** The `--profile` of the proofs: a usage error where there is none to run, since a test chooses its own. */
+function profileOf(values: OptionValues): string | undefined {
+  const profile = textOption(values, "profile");
+  if (profile === undefined || flagOption(values, "fuzz") || flagOption(values, "chaos"))
+    return profile;
+  throw usageError(
+    "test",
+    "usage.option-value",
+    "option --profile is for the proofs of --fuzz and --chaos: a test chooses its own (testWith(App, { profile }))",
+  );
+}
+
 export const testOptionsOf = (values: OptionValues): TestOptions => ({
   vcr: textOption(values, "vcr"),
   node: textOption(values, "vcr-node"),
@@ -47,6 +61,7 @@ export const testOptionsOf = (values: OptionValues): TestOptions => ({
   fuzz: flagOption(values, "fuzz"),
   chaos: flagOption(values, "chaos"),
   timeout: timeoutOf(textOption(values, "timeout")),
+  profile: profileOf(values),
 });
 
 /** The environment of the runner: the caller's, with what the options set. */

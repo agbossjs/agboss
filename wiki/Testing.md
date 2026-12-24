@@ -1571,7 +1571,7 @@ message and, for a cassette that no longer matches, the lines of its `cassetteDi
 that call `fuzzWorkflowPaths` and `verifyCrashRecovery`. Each of those calls appends a summary (the workflows by name, the seed, paths and edges, the violations with
 their codes) to the file `AGBOSS_TEST_SUMMARY_FILE` names, and the envelope carries them as `result.fuzz.runs` and `result.chaos.runs`; a violation
 is exit 7 even when the suite's own test passed. The same seed gives the same paths. Exit 0 under a flag means that proof was made
-and held **for every workflow asked for**: the named ones, or every workflow of the application when no target was given (its
+and held **for every workflow asked for** that has something to prove (`--chaos` on one with no `Idempotency` seam has not, see below): the named ones, or every workflow of the application when no target was given (its
 application must be set, else exit 3 before a test runs). A suite answers for the workflows it ran and for no other; the rest are
 proved directly, beside the tests. When the target is a file and its tests make no such proof, the run is exit 7 (`test.unproven`).
 
@@ -1581,17 +1581,26 @@ proved directly, beside the tests. When the target is a file and its tests make 
 proved it, the application is loaded in a process of its own and the workflow is proved directly, on the same envelope and exit codes;
 `test.missing` stays for every other component, and for a workflow without the flags.
 
-- On the `test` profile, with the models scripted. **Every store the application lists is replaced by the in-memory one before anything
+- On the `test` profile, or the one `--profile <list>` names (`test,strict` layers both), with the models scripted; `result.profile` says which. A
+  suite chooses its own (`testWith(App, { profile })`, `fuzzWorkflowPaths(App, { profile })`), so with `--profile` every workflow asked for is proved
+  directly, whatever the suites proved; without `--fuzz` or `--chaos` the option is a usage error. **Every store the application lists is replaced by the in-memory one before anything
   is constructed**: its `storage`, and each provider that implements an infrastructure contract. ([`testWith`](#stores-in-a-test) replaces the stores too,
-  but a test can ask for the listed ones; a proof cannot.) A component that injects a store by its own class, or a child with `ChildPlacement.IsolatedWorker`, is refused
-  before the start, by name.
+  but a test can ask for the listed ones; a proof cannot.)
+- A repository of your own on the framework's `SqliteConnection` works: a workflow that reaches one runs on a SQLite database in memory,
+  a new one for each run, which the instances of a recovery share; the application's file is never opened. It has the tables a component
+  makes when it is constructed (`connection.ensureSchema(…)`, `connection.startupWork(…)`), as at every start. A migration run outside the
+  application (a script, a CLI) does not run there: the error `no such table` says so, and the workflow needs a test of its own.
+- Refused before the start, by name: a workflow that reaches a component on the connection of a store package (`PostgresConnection`,
+  `MongoConnection`, `RedisConnection`, one of your own that reads the storage's settings) or one that injects a store by its own class,
+  and a child with `ChildPlacement.IsolatedWorker`. The application's other workflows are proved, and never construct that component.
 - `--fuzz` is `fuzzWorkflowPaths` on that one workflow.
 - `--chaos` is `verifyCrashRecovery` on each of its starts: a generated input, generated answers of its agents and model routers, and
   **the actions' and code routers' own code**, which holds the `Idempotency` seams. An action that needs what a test would mock (a
   provider's client) fails the run, and that is a failure in `result.failures` named `billing-workflow --chaos`: write the test.
-- One path per start, out of every loop and never down an error path; `--seed` picks another. A workflow none of whose starts reaches a
-  seam is `chaos.no-idempotency-seams`, exit 7: nothing was verified. A seam inside a tool is not reached, since the agent's turn is
-  generated. A workflow with no effect to protect says so in a suite of its own: `verifyCrashRecovery` with `allowZeroSeams: true`.
+- One path per start, out of every loop and never down an error path; `--seed` picks another. A workflow no component of which
+  injects `Idempotency` has **nothing to verify**: its run has `nothingToVerify: true`, a warning names it, and it is neither held nor a
+  failure, so a run of such workflows alone is exit 0. One that has a seam the run did not reach is `chaos.no-idempotency-seams`, exit 7:
+  take another path with `--seed`, or write the test. A seam inside a tool is not reached, since the agent's turn is generated.
 
 **The process is sealed**, since `--chaos` runs your actions' own code, unmocked; the command says so before it starts and in `warnings`.
 

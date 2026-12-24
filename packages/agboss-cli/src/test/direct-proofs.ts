@@ -21,7 +21,7 @@ type Named = Pick<ComponentTarget, "name" | "className" | "file">;
 
 /** What is left to prove once the tests ran and wrote `suites`: a suite answers for the workflows it names, no other. */
 export function proofJobOf(
-  { fuzz, chaos }: Asked,
+  { fuzz, chaos, profile }: Asked & Pick<ProofRequest, "profile">,
   {
     filters,
     untested,
@@ -29,7 +29,8 @@ export function proofJobOf(
   }: Pick<ResolvedTargets, "filters"> & Record<"untested" | "tested", readonly Named[]>,
   suites: Summaries,
 ): ProofJob | undefined {
-  const proved = provedNamesOf(suites);
+  // a suite chooses its own profile: its proof is none of the profile named here
+  const proved = provedNamesOf(profile === undefined ? suites : NOTHING_PROVED);
   if (!fuzz && !chaos) return undefined;
   // no target at all: the whole project was asked for, and only the application knows its workflows
   if (filters.length === 0 && untested.length === 0)
@@ -61,7 +62,7 @@ export async function runJob(
   context: CommandContext,
   { root, env, forward }: ProofPlace,
   job: ProofJob | undefined,
-  { seed, timeout }: TestOptions,
+  { seed, timeout, profile }: TestOptions,
   started: number,
 ): Promise<Proved | undefined> {
   if (job === undefined) return NOTHING_PROVED;
@@ -69,7 +70,7 @@ export async function runJob(
   const timeoutMs =
     timeout === undefined ? undefined : Math.max(1, timeout - (performance.now() - started));
   return runProofs(
-    { application: applicationPathOf(context).file, ...job, seed },
+    { application: applicationPathOf(context).file, ...job, seed, profile },
     { cwd: root, env, forward, timeoutMs },
   );
 }
