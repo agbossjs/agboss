@@ -10,6 +10,9 @@ export enum ForkErrorKind {
   CheckpointUnreadable = "checkpoint-unreadable",
   RunningHeader = "running-header",
   MissingInput = "missing-input",
+  NeedsDryRun = "needs-dry-run",
+  UnknownOverrideTarget = "unknown-override-target",
+  InvalidRecord = "invalid-record",
 }
 
 /** A fork of an execution (`app.fork`, `agboss executions fork`, #1621) refused before any model call. */
@@ -21,7 +24,10 @@ export type ForkError =
   | ForkError.PayloadCompacted
   | ForkError.CheckpointUnreadable
   | ForkError.RunningHeader
-  | ForkError.MissingInput;
+  | ForkError.MissingInput
+  | ForkError.NeedsDryRun
+  | ForkError.UnknownOverrideTarget
+  | ForkError.InvalidRecord;
 
 /** The variants of `ForkError`, each with the facts it carries: node names and counts, never a value. */
 export declare namespace ForkError {
@@ -71,6 +77,23 @@ export declare namespace ForkError {
     readonly field: string;
     readonly producers: readonly string[];
   };
+  /** What only a dry run honours, asked of a live fork: `option` names it (`dryRun`: a live fork itself). */
+  export type NeedsDryRun = ErrorVariant<ForkErrorKind.NeedsDryRun, "fork.needs-dry-run"> & {
+    readonly option: string;
+  };
+  /** An override of a component that neither the workflow nor a child of it has: it would answer nothing. */
+  export type UnknownOverrideTarget = ErrorVariant<
+    ForkErrorKind.UnknownOverrideTarget,
+    "fork.unknown-override-target"
+  > & {
+    readonly overrideKind: string;
+    readonly target: string;
+  };
+  /** The source record is not whole (`problem`: the part it lacks) or two different ones have its id (`"ambiguous"`). */
+  export type InvalidRecord = ErrorVariant<ForkErrorKind.InvalidRecord, "fork.invalid-record"> & {
+    readonly executionId: string;
+    readonly problem: string;
+  };
 }
 
 /** `ForkError`: the family's constructor and its variants'. */
@@ -85,6 +108,9 @@ export const ForkError: FamilyConstructor<
     CheckpointUnreadable: ForkError.CheckpointUnreadable;
     RunningHeader: ForkError.RunningHeader;
     MissingInput: ForkError.MissingInput;
+    NeedsDryRun: ForkError.NeedsDryRun;
+    UnknownOverrideTarget: ForkError.UnknownOverrideTarget;
+    InvalidRecord: ForkError.InvalidRecord;
   }
 > = defineFamily({
   name: "ForkError",
@@ -104,6 +130,11 @@ export const ForkError: FamilyConstructor<
     RunningHeader: ["the source execution is still running: it has no state to fork from"],
     MissingInput: [
       "the source left no value for a required input of the step: fork from the step that gives it",
+    ],
+    NeedsDryRun: ["a fork runs as a dry run only: leave dryRun out, or give its options"],
+    UnknownOverrideTarget: ["an override names a component the workflow does not have"],
+    InvalidRecord: [
+      "the source record is not whole, or two different records have its id: export it again",
     ],
   },
 });

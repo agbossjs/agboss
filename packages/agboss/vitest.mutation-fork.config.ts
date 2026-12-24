@@ -16,6 +16,8 @@ export default defineConfig({
       "tests/app/fork/fork-checkpoints.test.ts",
       "tests/app/fork/fork-app.test.ts",
       "tests/app/fork/fork-tenant.test.ts",
+      "tests/app/fork/fork-safety.test.ts",
+      "tests/app/fork/fork-surrogates.test.ts",
     ],
   },
 });

@@ -5,6 +5,7 @@
  */
 import { describe, expect } from "vitest";
 import { ForkError } from "../../../src/core/error-families/fork-errors.js";
+import { ExecutionHistoryRepository } from "../../../src/index.js";
 import { testWith, type WorkflowFixtures } from "../../../src/testing/index.js";
 import { execute } from "../../helpers/flow.js";
 import { asFixture } from "../../helpers/as-fixture.js";
@@ -21,7 +22,6 @@ import {
   ForkLoopApplication,
   KitWorkflowStart,
   ReviewKitAgent,
-  SendKitAction,
   SHORTLIST,
 } from "./fork-fixture.js";
 
@@ -61,7 +61,7 @@ describe("#1621 AC1: app.fork on the loop", () => {
       sourceThreadId: source.threadId,
       sourceStatus: "finished",
       sourceKind: "execution-history",
-      isSurrogated: true,
+      isSurrogated: false,
       forkedFromStep: { nodeId: "review-kit-agent", visitNumber: 2 },
       skippedUpstreamSteps: 5,
       rehydratedSlots: ["ShortlistDto", "OfferDraftDto"],
@@ -82,12 +82,21 @@ describe("#1621 AC1: app.fork on the loop", () => {
     mockModel,
   }) => {
     const { source, review } = await ranLoop({ app, mockModel });
-    const before = await app.getStatusHistory(source.threadId);
+    const history = app.resolve(ExecutionHistoryRepository);
+    const kept = () => history.findByTenantIdAndExecutionId("default", source.executionId);
+    const before = {
+      statuses: await app.getStatusHistory(source.threadId),
+      record: structuredClone(await kept()),
+    };
     review.thenReturn(approvedReply());
 
     await app.fork({ executionId: source.executionId, fromStep: "review-kit-agent:3" });
 
-    expect(await app.getStatusHistory(source.threadId)).toEqual(before);
+    expect(before.record).toBeDefined();
+    expect({
+      statuses: await app.getStatusHistory(source.threadId),
+      record: await kept(),
+    }).toEqual(before);
   });
 
   test("from the start: the whole run again on a thread of its own", async ({ app, mockModel }) => {
@@ -116,11 +125,13 @@ describe("#1621 AC1: app.fork on the loop", () => {
       executionId: "elsewhere-1",
       threadId: "elsewhere-thread",
       tenantId: "default",
+      application: { name: "fork-loop-application" },
       workflow: { name: "fork-loop-workflow" },
       status: ExecutionHistoryStatus.Finished,
       start: { name: "kit-workflow-start" },
       input: SHORTLIST,
       contexts: { tenant: {}, execution: {} },
+      children: [],
     };
     const exported = asFixture<ExecutionHistoryRecord>({ ...source.record, ...header });
     review.thenReturn(approvedReply());
@@ -153,76 +164,5 @@ describe("#1621 AC3: the refusals come before any model call", () => {
     await expect(
       app.fork({ executionId: "never-kept", fromStep: "review-kit-agent:1" }),
     ).rejects.toBeInstanceOf(ForkError.SourceNotFound);
-  });
-
-  test("a live fork of a masked record is refused unless it is allowed", async ({
-    app,
-    mockModel,
-  }) => {
-    const { source } = await ranLoop({ app, mockModel });
-
-    await expect(
-      app.fork({
-        executionId: source.executionId,
-        fromStep: "review-kit-agent:3",
-        dryRun: false,
-      }),
-    ).rejects.toBeInstanceOf(ForkError.SurrogateLiveRefused);
-  });
-});
-
-describe("#1621: a live fork", () => {
-  test("is kept as an execution that replays its source, and can be forked again", async ({
-    app,
-    mockModel,
-  }) => {
-    const { source, review } = await ranLoop({ app, mockModel });
-    review.thenReturn(approvedReply());
-
-    const live = await app.fork({
-      executionId: source.executionId,
-      fromStep: "review-kit-agent:2",
-      dryRun: false,
-      allowSurrogateLiveEffects: true,
-    });
-    const again = await app.fork({
-      executionId: live.executionId,
-      fromStep: "take-approval-kit-action",
-    });
-
-    expect(live.simulation).toBeUndefined();
-    expect(again.fork).toMatchObject({
-      sourceExecutionId: live.executionId,
-      forkedFromStep: { nodeId: "take-approval-kit-action", visitNumber: 1 },
-      skippedUpstreamSteps: 6,
-    });
-  });
-});
-
-describe("#1621: no side effect of the steps before the fork runs again", () => {
-  test("a live fork past the send does not send again; one before it sends once", async ({
-    app,
-    mockModel,
-    mockAction,
-  }) => {
-    const { source } = await ranLoop({ app, mockModel });
-    const sent = mockAction(SendKitAction);
-    const sentBefore = sent.inputs.length;
-
-    await app.fork({
-      executionId: source.executionId,
-      fromStep: "sent-kit-workflow-finish",
-      dryRun: false,
-      allowSurrogateLiveEffects: true,
-    });
-    expect(sent.inputs.length).toBe(sentBefore);
-
-    await app.fork({
-      executionId: source.executionId,
-      fromStep: "send-kit-action",
-      dryRun: false,
-      allowSurrogateLiveEffects: true,
-    });
-    expect(sent.inputs.length).toBe(sentBefore + 1);
   });
 });

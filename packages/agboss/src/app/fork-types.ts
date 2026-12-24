@@ -1,4 +1,5 @@
 import type { ErrorRecord } from "../core/error-record.js";
+import type { WorkflowRecord } from "../flow/context/execution-context.js";
 import type { HandledErrorRecord } from "../flow/runtime/child-records.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import type { SidePathRecord } from "../flow/runtime/limits.js";
@@ -77,14 +78,12 @@ export interface ForkExecutionRequest {
   readonly fromStep: string | ForkStepTarget;
   /** Offline exported records (`agboss executions export`); omit to read the application's own history. */
   readonly records?: readonly ExecutionHistoryRecord[];
-  /** Default `true` (#1620): no write is made. `false` runs live on a new execution and thread. */
+  /** A dry run (#1620) with these options; left out or `true`: with none. No write is made. `false` is `fork.needs-dry-run`. */
   readonly dryRun?: boolean | DryRunOptions;
   /**
-   * Required (`true`) with `dryRun: false`: the source is a masked record, so its values are never the real ones, and
-   * a live fork would write them to the systems the steps call.
+   * Boundary mocks (`tools`, `actions`, `a2a`, `mcp`, `idempotency`), validated against their DTOs: each lies over the one
+   * of its name in `dryRun.mocks`. A tool or action the workflow does not have is `fork.unknown-override-target`.
    */
-  readonly allowSurrogateLiveEffects?: boolean;
-  /** Boundary mocks of the dry run (`tools`, `actions`, `a2a`, `mcp`, `idempotency`), validated against their DTOs. */
   readonly overrides?: { readonly mocks?: DryRunMocks };
   readonly signal?: AbortSignal;
   readonly onStream?: (event: ExecutionStreamEvent) => void;
@@ -92,18 +91,34 @@ export interface ForkExecutionRequest {
   readonly includeRecord?: boolean;
 }
 
+/** The version of a workflow and the hash of its configuration. */
+export type ForkWorkflowVersion = Pick<WorkflowRecord, "version" | "configHash">;
+
 /** What a fork says of itself (#1621). */
 export interface ForkProvenance {
   readonly sourceExecutionId: string;
   readonly sourceThreadId: string;
   readonly sourceStatus: ExecutionHistoryStatus;
   readonly sourceKind: ForkSourceKind;
-  /** The source's values are masked: the real ones are never in a record. */
+  /** Whether the state the fork starts from has a value that was masked: `maskedFields` is not empty. */
   readonly isSurrogated: boolean;
+  /** The masked fields of that state, by path (`input.<field>`, `scope.<slot>.<field>`): the fork runs on a stand-in for each. */
+  readonly maskedFields: readonly string[];
+  /** Whether one of them is still a placeholder, a partial mask or a summary: nothing could stand for it. */
+  readonly hasRedactedFields: boolean;
+  /** The workflow the source ran and the one the fork runs: a changed one can make its steps mean something else. */
+  readonly workflow: {
+    readonly source: ForkWorkflowVersion;
+    readonly current: ForkWorkflowVersion;
+    readonly isChanged: boolean;
+  };
+  /** Whether the fork's agents remember the earlier turns of the source's thread: `false`, its thread is a new one. */
+  readonly hasThreadMemory: boolean;
   readonly forkedFromStep: { readonly nodeId: string; readonly visitNumber: number };
   /** The steps of the source the fork did not run again. */
   readonly skippedUpstreamSteps: number;
   readonly rehydratedSlots: readonly string[];
+  /** Every mock the fork ran with, its dry run's own too, as `<group>.<name>`. */
   readonly appliedOverrides: { readonly mocks: readonly string[] };
 }
 

@@ -4,6 +4,7 @@
  * the history's record of the same id, and the refusal names no other tenant.
  */
 import { describe, expect, it } from "vitest";
+import { applicationOf } from "../../../src/application/assemble.js";
 import type { BuiltApp } from "../../../src/app/create-app.js";
 import { forkIn } from "../../../src/app/fork.js";
 import type { ExecutionOptions, ExecutionOutput } from "../../../src/app/types.js";
@@ -17,13 +18,11 @@ import type { ExecutionHistoryRepository } from "../../../src/infrastructure/exe
 import { testWith, type WorkflowFixtures } from "../../../src/testing/index.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 import { execute } from "../../helpers/flow.js";
-import { graphOf } from "./fork-source.js";
 import {
   approvedReply,
   draftReply,
   DraftKitAgent,
   ForkLoopApplication,
-  ForkLoopWorkflow,
   KitWorkflowStart,
   ReviewKitAgent,
   SHORTLIST,
@@ -32,7 +31,6 @@ import {
 const test = testWith(ForkLoopApplication);
 const OWN = "tenant-a";
 const FOREIGN = "tenant-b";
-const LIVE = { dryRun: false, allowSurrogateLiveEffects: true } as const;
 
 /** A finished run of `OWN`: draft, review (approved), send. */
 async function ranOnce({ app, mockModel }: Pick<WorkflowFixtures, "app" | "mockModel">) {
@@ -58,20 +56,19 @@ const exportedOf = (
     executionId,
     threadId: "exported-thread",
     tenantId,
+    application: { name: "fork-loop-application" },
     workflow: { name: "fork-loop-workflow" },
     status: ExecutionHistoryStatus.Finished,
     start: { name: "kit-workflow-start" },
     input: SHORTLIST,
+    children: [],
     contexts: { tenant: named === undefined ? {} : { tenantId: named }, execution: {} },
   });
 
 const FROM = { fromStep: "review-kit-agent:1" } as const;
 
 describe("#1621 security: a handed-in record of another tenant", () => {
-  test("is no source, as a dry run and live, and the refusal does not say whose it is", async ({
-    app,
-    mockModel,
-  }) => {
+  test("is no source, and the refusal does not say whose it is", async ({ app, mockModel }) => {
     const { record } = await ranOnce({ app, mockModel });
     const request = {
       ...FROM,
@@ -80,13 +77,10 @@ describe("#1621 security: a handed-in record of another tenant", () => {
       records: [exportedOf(record, "elsewhere-1", FOREIGN, FOREIGN)],
     };
 
-    for (const mode of [{}, LIVE]) {
-      const refused: unknown = await app
-        .fork({ ...request, ...mode })
-        .catch((error: unknown) => error);
-      expect(refused).toBeInstanceOf(ForkError.SourceNotFound);
-      expect(`${String(refused)} ${JSON.stringify(refused)}`).not.toContain(FOREIGN);
-    }
+    const refused: unknown = await app.fork(request).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(ForkError.SourceNotFound);
+    expect(`${String(refused)} ${JSON.stringify(refused)}`).not.toContain(FOREIGN);
   });
 
   test("whose two tenant fields disagree is refused either way round", async ({
@@ -102,7 +96,6 @@ describe("#1621 security: a handed-in record of another tenant", () => {
       await expect(
         app.fork({
           ...FROM,
-          ...LIVE,
           tenantId: OWN,
           executionId: "elsewhere-1",
           records: [exportedOf(record, "elsewhere-1", tenantId, named)],
@@ -171,31 +164,17 @@ describe("#1621 security: a handed-in record of another tenant", () => {
 });
 
 describe("#1621 security: the caller's own execution", () => {
-  test("forks live as its tenant, from the history and from an exported record", async ({
-    app,
-    mockModel,
-  }) => {
-    const { executionId, record, review } = await ranOnce({ app, mockModel });
-    review.thenReturn(approvedReply(), approvedReply());
+  test("forks for its tenant, and for no other", async ({ app, mockModel }) => {
+    const { executionId, review } = await ranOnce({ app, mockModel });
+    review.thenReturn(approvedReply());
 
-    const kept = await app.fork({ ...FROM, ...LIVE, tenantId: OWN, executionId });
-    const exported = await app.fork({
-      ...FROM,
-      ...LIVE,
-      tenantId: OWN,
-      executionId: "elsewhere-1",
-      records: [exportedOf(record, "elsewhere-1", OWN, OWN)],
-    });
+    const forked = await app.fork({ ...FROM, tenantId: OWN, executionId });
 
-    for (const { executionId: forked } of [kept, exported]) {
-      const again = { ...FROM, executionId: forked };
-      review.thenReturn(approvedReply());
-      expect((await app.fork({ ...again, tenantId: OWN })).fork.sourceExecutionId).toBe(forked);
-      for (const tenantId of [FOREIGN, undefined])
-        await expect(app.fork({ ...again, tenantId })).rejects.toBeInstanceOf(
-          ForkError.SourceNotFound,
-        );
-    }
+    expect(forked.fork.sourceExecutionId).toBe(executionId);
+    for (const tenantId of [FOREIGN, undefined])
+      await expect(app.fork({ ...FROM, executionId, tenantId })).rejects.toBeInstanceOf(
+        ForkError.SourceNotFound,
+      );
   });
 });
 
@@ -205,6 +184,7 @@ describe("#1621 security: a record read from the history", () => {
       executionId: "kept-1",
       threadId: "kept-thread",
       tenantId: OWN,
+      application: { name: "fork-loop-application" },
       workflow: { name: "fork-loop-workflow" },
       status: ExecutionHistoryStatus.Finished,
       start: { name: "kit-workflow-start" },
@@ -213,22 +193,21 @@ describe("#1621 security: a record read from the history", () => {
       steps: [{ step: { nodeId: "kit-workflow-start", visitNumber: 1, component: {} } }],
       scope: [],
       outdatedValues: [],
+      compensations: [],
+      children: [],
       ...more,
     });
 
   /** Forks `record` from its start for `OWN`: the options the run was given. */
   async function optionsOf(record: ExecutionHistoryRecord): Promise<ExecutionOptions | undefined> {
     let given: ExecutionOptions | undefined;
+    const { workflows } = await applicationOf(ForkLoopApplication);
     await forkIn(
       {
         history: asFixture<ExecutionHistoryRepository>({
           findByTenantIdAndExecutionId: () => Promise.resolve(record),
         }),
-        workflows: [
-          asFixture<BuiltApp>({
-            deps: { config: { name: "fork-loop-workflow" }, graph: graphOf(ForkLoopWorkflow) },
-          }),
-        ],
+        workflows: workflows.map((deps) => asFixture<BuiltApp>({ deps })),
         execute: (_start, _input, options) => {
           given = options;
           return Promise.resolve(asFixture<ExecutionOutput>({}));

@@ -13,6 +13,8 @@ export class ForkRun {
     /** The execution the fork was made from: what the new run's record says it replays. */
     readonly sourceExecutionId: string,
     readonly state: ForkRehydrated,
+    /** The transcriptions the source paid for, by cache key. */
+    private readonly fileTranscripts: Readonly<Record<string, string>> = {},
   ) {}
 
   /** The channels of the initial `ExecutionState` the fork starts with: everything the earlier steps left. */
@@ -29,6 +31,7 @@ export class ForkRun {
       sidePath: state.sidePath,
       handledErrors: [...state.handledErrors],
       stepRecords: [...state.stepRecords],
+      fileTranscripts: this.fileTranscripts,
     };
   }
 }
