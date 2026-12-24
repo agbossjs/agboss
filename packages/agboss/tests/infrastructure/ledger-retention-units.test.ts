@@ -303,6 +303,7 @@ describe("#1366: the sweep removes each kind of rows past its retention", () => 
     const failingSwept = await failingLook.done;
     expect(failingLook.report).toHaveBeenCalledWith(
       "the unflagged execution payloads could not be removed: Error: down",
+      { about: ["the unflagged execution payloads: Error: down"], isKnown: false },
     );
     expect(
       failingSwept.find((one) => one.what === "the unflagged execution payloads"),
@@ -394,7 +395,10 @@ describe("#1366: a store that fails is reported and asked again at the next look
     await done;
 
     expect(report).toHaveBeenCalledOnce();
-    expect(report).toHaveBeenCalledWith(`${what} could not be removed: Error: down`);
+    expect(report).toHaveBeenCalledWith(`${what} could not be removed: Error: down`, {
+      about: [`${what}: Error: down`],
+      isKnown: false,
+    });
     // the others were still asked
     expect(made.ledgerOwn.deleteByMadeAtBefore).toHaveBeenCalled();
     expect(made.stores.outboundCalls.deleteExpired).toHaveBeenCalled();

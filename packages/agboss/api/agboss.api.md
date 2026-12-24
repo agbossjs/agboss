@@ -720,8 +720,10 @@ export interface ApplicationDeploymentOptions {
 export interface ApplicationExecutionLimits {
     readonly childClaimTimeout?: Milliseconds;
     readonly compensationTimeout?: Milliseconds;
+    readonly erasureLookTimeout?: Milliseconds;
     readonly maxAnswerTakes?: number;
     readonly maxConcurrentSteps?: number;
+    readonly maxErasureRetryPause?: Milliseconds;
     readonly shutdownTimeout?: Milliseconds;
 }
 
@@ -751,6 +753,7 @@ export interface ApplicationOptions {
     readonly queueFairness?: ApplicationQueueFairnessOptions;
     readonly retention?: RetentionOptions;
     readonly schedules?: readonly Class[];
+    readonly secrets?: SecretsOption;
     readonly services?: readonly ServiceEntry[];
     readonly storage?: ApplicationStorage;
     readonly tenantContext?: TenantContextClass;
@@ -2440,7 +2443,7 @@ export namespace ConfigError {
     export type CredentialsUnavailable = ErrorVariant<ConfigErrorKind.CredentialsUnavailable, "config.credentials-unavailable">;
     export type Dto = ErrorVariant<ConfigErrorKind.Dto, "config.dto">;
     export type Environment = ErrorVariant<ConfigErrorKind.Environment, "config.environment"> & {
-        readonly envCode?: "environment.missing-variable" | "environment.invalid-value" | undefined;
+        readonly envCode?: `environment.${"missing-variable" | "invalid-value" | "secret-fetch-failed"}` | undefined;
     };
     export type EvalCase = ErrorVariant<ConfigErrorKind.EvalCase, "config.eval-case"> & {
         readonly suite?: string | undefined;
@@ -2602,6 +2605,7 @@ export interface ConfigSpec {
     readonly queueFairness?: QueueFairnessOverlay;
     readonly ragRerankers?: Readonly<Record<string, ComponentModelConfig>>;
     readonly schedules?: Readonly<Record<string, ScheduleOverlay>>;
+    readonly secrets?: SecretsOption;
     readonly storage?: ApplicationOptions["storage"];
     readonly toolApprovals?: Readonly<Record<string, PauseTargetOverlay>>;
     readonly workflows?: Readonly<Record<string, WorkflowConfig>>;
@@ -2609,6 +2613,11 @@ export interface ConfigSpec {
 
 // @public
 export const configureEnv: <TContract extends EnvContract>(contract: TContract, values: Readonly<Partial<InferEnv<TContract>>>) => EnvOverrides<TContract>;
+
+// @public
+export function configureSecrets<TContract extends EnvContract>(contract: TContract, source: SecretDriver | SecretSourceProvider, bindings: {
+    readonly [K in keyof TContract & string as TContract[K] extends SecretRef | OptionalSecretRef ? K : never]?: SecretBindingTarget;
+}, options?: SecretsOptions): SecretOverrides<TContract>;
 
 // @public
 export class ConsoleLogger extends Logger {
@@ -4152,7 +4161,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "planHoldAction" | "countDueHoldActions" | "wakeVersionOf" | "refuseWake" | "findWaitingRows" | "countRefusedWork" | "sweepWakeRefusals" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "countUnfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased" | "treeGoneOf"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "planHoldAction" | "countDueHoldActions" | "wakeVersionOf" | "refuseWake" | "findWaitingRows" | "countRefusedWork" | "sweepWakeRefusals" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "countUnfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased" | "treeGoneOf" | "isLeaseRemoved"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -4204,6 +4213,7 @@ export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    isLeaseRemoved?(tree: ExecutionTree): Promise<boolean>;
     readonly keepsFenceRows: string | undefined;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
@@ -5189,6 +5199,7 @@ export interface FileModelOverlay {
 export interface FileOrphanSweep {
     readonly createdBefore: Date;
     readonly isLive: (owner: FileOwner) => Promise<boolean>;
+    readonly maxRetryPause?: Milliseconds;
 }
 
 // @public
@@ -5311,6 +5322,7 @@ export interface FileSummary {
 // @public
 export interface FileSweep {
     readonly cutoffsByWorkflow: ReadonlyMap<string, Date>;
+    readonly maxRetryPause?: Milliseconds;
     readonly now: Date;
 }
 
@@ -5679,6 +5691,9 @@ export interface FrameworkHoldRequest {
     // (undocumented)
     readonly reason: HoldReason;
 }
+
+// @public
+export const fromProcess: SecretSourceProvider;
 
 // @public
 export type GcpAuth = ({
@@ -10887,12 +10902,15 @@ export function S3Driver(options: S3DriverOptions): ObjectDriver;
 // @public
 export interface S3DriverOptions {
     readonly accessKeyId?: SecretRef;
+    readonly auth?: AwsAuth;
     // (undocumented)
     readonly bucket: string | EnvRef<string>;
+    readonly commandTimeout?: Milliseconds;
     readonly endpoint?: string | EnvRef<string>;
     readonly prefix?: string | EnvRef<string>;
     readonly region?: string | EnvRef<string>;
     readonly secretAccessKey?: SecretRef;
+    readonly sessionToken?: SecretRef | OptionalSecretRef;
 }
 
 // @public
@@ -11215,6 +11233,30 @@ export class Secret {
 export const secret: SecretReader;
 
 // @public
+export type SecretBindingTarget = TextSetting | SecretFieldSelector;
+
+// @public
+export interface SecretFieldSelector {
+    readonly jsonKey?: string;
+    // (undocumented)
+    readonly secretId: TextSetting;
+    readonly version?: string;
+    readonly versionId?: string;
+}
+
+// @public
+export interface SecretOverrides<TContract extends EnvContract = EnvContract> {
+    // (undocumented)
+    readonly bindings: Readonly<Record<string, SecretBindingTarget>>;
+    // (undocumented)
+    readonly contract: TContract;
+    readonly refreshInterval?: RefreshInterval | undefined;
+    // (undocumented)
+    readonly source: SecretDriver | SecretSourceProvider;
+    readonly timeout?: Milliseconds | undefined;
+}
+
+// @public
 export interface SecretReader {
     // (undocumented)
     (variable: string): Secret & SecretRef;
@@ -11228,6 +11270,15 @@ export interface SecretRef {
     readonly [secretRefBrand]: true;
     // (undocumented)
     readonly variable: string;
+}
+
+// @public
+export type SecretsOption = SecretOverrides | readonly SecretOverrides[];
+
+// @public
+export interface SecretsOptions {
+    readonly refreshInterval?: RefreshInterval;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -12613,7 +12664,7 @@ export enum StopRequestState {
 }
 
 // @public
-export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.ttl-invalid";
+export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.object-driver-needs-database" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.rotating-encryption-secret" | "storage.ttl-invalid";
 
 // @public
 export interface StorageScrub {
@@ -14740,6 +14791,10 @@ export interface ZlibCodecOptions {
 // src/environments/env-ref.ts - (ae-undocumented) Missing documentation for "variable".
 // src/environments/overrides.ts - (ae-undocumented) Missing documentation for "contract".
 // src/environments/overrides.ts - (ae-undocumented) Missing documentation for "values".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "secretId".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "contract".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "source".
+// src/environments/overrides.ts - (ae-undocumented) Missing documentation for "bindings".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "toString".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "toJSON".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "[inspect.custom]".
@@ -15835,7 +15890,7 @@ export interface ZlibCodecOptions {
 // src/storage/compression.ts - (ae-undocumented) Missing documentation for "maxDecompressedBytes".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "inMemory".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "SqliteDriver".
-// src/storage/drivers.ts - (ae-undocumented) Missing documentation for "bucket".
+// src/storage/s3-driver.ts - (ae-undocumented) Missing documentation for "bucket".
 // src/storage/storage-assembly.ts - (ae-undocumented) Missing documentation for "database".
 // src/storage/storage-decorators.ts - (ae-undocumented) Missing documentation for "description".
 // src/storage/storage-decorators.ts - (ae-undocumented) Missing documentation for "name".

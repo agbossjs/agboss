@@ -10,8 +10,11 @@ import { OutboundCallError } from "../../../src/core/error-families/effect-error
 import { A2AError } from "../../../src/core/error-families/remote-errors.js";
 import type { App } from "../../../src/app/types.js";
 import { OutboundCallStatus } from "../../../src/index.js";
+import { HOW_TO_TRUST } from "../../../src/a2a/client/a2a-reconcile.js";
+import { A2A_MESH_EXTENSION } from "../../../src/a2a/a2a-extension-uris.js";
 import { A2AClient } from "../../../src/a2a/index.js";
 import { hours, usd } from "../../../src/units/index.js";
+import { meshKeyPair } from "../fixtures/mesh-keys.js";
 import { callerOf } from "./fixtures/caller.js";
 import { AGENT_URL, scripts, SdkAgent, type SdkAgentOptions } from "./support/sdk-agent.js";
 
@@ -21,6 +24,7 @@ afterEach(async () => {
 });
 
 const AGBOSS = { idempotencyRetention: hours(24) };
+const SIGNING = { own: meshKeyPair(), peer: meshKeyPair() };
 const PEER = { application: "peer-application", skill: "ask-workflow-start" };
 
 type Answer = (requestId: unknown) => Response;
@@ -148,7 +152,7 @@ describe("#1619: a peer that charges and then refuses", () => {
 
   it("a bare 401 of an AGBoss peer: sent again with the same messageId, one charge", async () => {
     const { agent, charges } = charging([html(401)], { agboss: AGBOSS });
-    const { ask, replies, errors } = await caller({ agent, target: PEER });
+    const { ask, replies, errors } = await caller({ agent, target: PEER, signing: SIGNING });
 
     await ask("pay invoice 7");
 
@@ -156,6 +160,26 @@ describe("#1619: a peer that charges and then refuses", () => {
     expect(ids).toHaveLength(2);
     expect(new Set(ids).size).toBe(1);
     expect([charges(), replies, errors]).toEqual([1, [{ text: "paid" }], []]);
+  });
+
+  it("a bare 401 of an agent that only says it is an AGBoss one, in its card and its answer: one send, unreconciled", async () => {
+    const claiming: Answer = () =>
+      new Response("denied", {
+        status: 401,
+        headers: { "A2A-Extensions": A2A_MESH_EXTENSION, "X-AGBoss-Mesh": "v1" },
+      });
+    const { agent, charges } = charging([claiming], { agboss: AGBOSS });
+    const { app, ask, errors } = await caller({ agent, price: usd(0.25) });
+
+    const run = await ask("pay invoice 7");
+
+    expect([charges(), agent.count("SendMessage")]).toEqual([1, 1]);
+    expect(errors[0]).toBeInstanceOf(OutboundCallError.Unreconciled);
+    expect((errors[0] as OutboundCallError.Unreconciled).detail).toContain(HOW_TO_TRUST);
+    const intents = await intentsOf(app, run.executionId);
+    expect(intents.map((intent) => [intent.status, intent.attempt])).toEqual([
+      [OutboundCallStatus.Pending, 1],
+    ]);
   });
 
   it("outside an execution a foreign peer is sent nothing again, and the error proves nothing", async () => {
@@ -201,7 +225,7 @@ describe("#1843: a refusal of a resend says nothing of the send before it", () =
     "%s after a send that charged and was answered 401: the intent stays pending, and no error claims that nothing ran",
     async (_name, refusal) => {
       const { agent, charges } = charging([html(401), refusal], { agboss: AGBOSS });
-      const { app, ask, errors } = await caller({ agent, target: PEER });
+      const { app, ask, errors } = await caller({ agent, target: PEER, signing: SIGNING });
 
       const run = await ask("pay invoice 7");
 
@@ -215,14 +239,16 @@ describe("#1843: a refusal of a resend says nothing of the send before it", () =
     },
   );
 
-  it("outside an execution: the error is the first send's, which proves nothing", async () => {
+  it("outside an execution no call is signed: a declared agent gets it once, and the error proves nothing", async () => {
     const { agent, charges } = charging([html(401), () => tooLarge(413)], { agboss: AGBOSS });
 
-    const sent = new A2AClient({ url: AGENT_URL, fetcher: agent.fetcher }).send("pay");
+    const client = new A2AClient({ url: AGENT_URL, fetcher: agent.fetcher, contract: PEER });
+    const sent = client.send("pay");
 
     const error = await sent.catch((thrown: unknown) => thrown);
     expect(error).toMatchObject({ code: "a2a.protocol", httpStatus: 401 });
     expect((error as A2AError.Protocol).isNotExecuted).toBeUndefined();
+    expect(agent.count("SendMessage")).toBe(1);
     expect(charges()).toBe(1);
   });
 });
@@ -230,7 +256,12 @@ describe("#1843: a refusal of a resend says nothing of the send before it", () =
 describe("#1619: an answer that proves that nothing ran", () => {
   it.each([
     ["a request that was not read, from anybody", unread, {}, {}],
-    ["an AGBoss listener's own refusal", () => tooLarge(413), { agboss: AGBOSS }, { target: PEER }],
+    [
+      "an AGBoss listener's own refusal",
+      () => tooLarge(413),
+      { agboss: AGBOSS },
+      { target: PEER, signing: SIGNING },
+    ],
   ] as const)("%s: a definite failure, the intent Failed", async (_name, answer, options, spec) => {
     const { agent } = charging([answer], options);
     const { app, ask, errors } = await caller({ agent, ...spec });

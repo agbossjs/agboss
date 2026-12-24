@@ -96,6 +96,7 @@
     "vitest.mutation-flow-compensation.config.ts",
     "vitest.mutation-scope-runtime.config.ts",
     "vitest.mutation-dto.config.ts",
+    "vitest.mutation-environments-secrets.config.ts",
     "vitest.mutation-flow-bounds.config.ts",
     "vitest.mutation-flow-data.config.ts",
     "vitest.mutation-flow-shape.config.ts",

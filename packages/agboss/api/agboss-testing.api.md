@@ -1810,6 +1810,7 @@ export function testWith<TApplication extends Class>(application: ApplicationCla
 // @public
 export interface TestWithOptions extends TestWithSeams {
     readonly allowNetwork?: readonly string[];
+    readonly cloudSecrets?: boolean | undefined;
     readonly concurrency?: TestConcurrency;
     readonly env?: TestEnvOverrides | undefined;
     readonly execution?: Readonly<Record<string, unknown>>;

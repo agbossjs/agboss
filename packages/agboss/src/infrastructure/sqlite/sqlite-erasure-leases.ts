@@ -32,7 +32,7 @@ import {
   unfinishedJobs,
 } from "./sqlite-erasure.js";
 import type { ClaimedExecution, TreeGone } from "../tree-gone.js";
-import { markedErased, scopedTrees, treeGoneIn } from "./sqlite-erasure-trees.js";
+import { isLeaseEnded, markedErased, scopedTrees, treeGoneIn } from "./sqlite-erasure-trees.js";
 import { forgetErasureRefusals, forgetTreeRefusals } from "./sqlite-wake-refusals.js";
 import { unfinishedErasuresOf } from "./sqlite-wake-demand.js";
 
@@ -177,6 +177,10 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
         closedUnused(this.connection.database, execution, now);
       });
     });
+  }
+
+  override isLeaseRemoved(tree: ExecutionTree): Promise<boolean> {
+    return this.connection.serve(() => isLeaseEnded(this.connection.database, tree));
   }
 
   treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined> {

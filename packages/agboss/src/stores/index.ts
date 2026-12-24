@@ -275,3 +275,6 @@ export { StoreHoldPoint } from "../testing/holds/store-points.js";
 
 // the checkpoint saver contract (#1553): the classes the runtime compiles with
 export * from "./checkpoint-saver.js";
+
+// the cloud logins of a database (#1619)
+export * from "./database-auth.js";

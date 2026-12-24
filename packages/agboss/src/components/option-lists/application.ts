@@ -119,6 +119,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "channelListeners",
     "services",
     "storage",
+    "secrets",
     "budgets",
     "observers",
     "healthChecks",
@@ -148,6 +149,8 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "maxConcurrentSteps",
       "maxAnswerTakes",
       "compensationTimeout",
+      "erasureLookTimeout",
+      "maxErasureRetryPause",
     ]),
     deployment: optionKeys<ApplicationDeploymentOptions>()([
       "heartbeatInterval",

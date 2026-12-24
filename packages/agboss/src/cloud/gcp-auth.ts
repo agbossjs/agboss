@@ -50,11 +50,15 @@ export interface GcpTokenSourceOptions {
   /** The connection's raw `fetch`: token requests have their own timeouts, never the model's retries or breaker. */
   readonly fetch: typeof fetch;
   readonly clock?: Clock | undefined;
+  /** Told when the endpoint refuses what the service-account key signed (`invalid_grant`: disabled, deleted), not when it fails otherwise (#1619). */
+  readonly keyRefused?: (() => void) | undefined;
 }
 
 const METADATA = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts";
 const GRANT_TYPE = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 const MOST_SHOWN = 200;
+/** The OAuth2 errors that say the key, not the request, was refused. */
+const KEY_REFUSALS: ReadonlySet<string> = new Set(["invalid_grant", "invalid_client"]);
 const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9._@-]*$/;
 
 const refused = (what: string): ConfigError.ModelProvider =>
@@ -76,7 +80,7 @@ export class GcpTokenSource {
     const clock = options.clock ?? systemClock;
     this.#cache = new RefreshingCache(
       auth.kind === "service-account"
-        ? accountExchangeOf(auth, fetch, clock)
+        ? accountExchangeOf(auth, { ...options, clock })
         : metadataExchangeOf(auth, fetch, clock),
       clock,
     );
@@ -85,6 +89,16 @@ export class GcpTokenSource {
   /** A bearer token with more than five minutes left (renewed behind it when it nears its end). */
   token(): Promise<string> {
     return this.#cache.get();
+  }
+
+  /** How long the token in hand still holds; none when there is none. */
+  remainingMs(): number | undefined {
+    return this.#cache.remainingMs();
+  }
+
+  /** How long until the token held is worth renewing (`RefreshingCache.nextRenewalInMs`). */
+  nextRenewalInMs(): number | undefined {
+    return this.#cache.nextRenewalInMs();
   }
 
   /** The API refused `token`: it is not used again. */
@@ -99,8 +113,7 @@ export class GcpTokenSource {
  */
 function accountExchangeOf(
   auth: Extract<ResolvedGcpAuth, { kind: "service-account" }>,
-  fetch: typeof globalThis.fetch,
-  clock: Clock,
+  { fetch, clock, keyRefused }: GcpTokenSourceOptions & { readonly clock: Clock },
 ): () => Promise<Fresh<string>> {
   const account = serviceAccountOf(auth.credentials);
   const tokenUrl = tokenUrlOf(auth.tokenUrl, account.tokenUri);
@@ -122,7 +135,10 @@ function accountExchangeOf(
       }).toString(),
     });
     const body: unknown = await response.json().catch(() => undefined);
-    if (!response.ok) throw refusalOf(response.status, body);
+    if (!response.ok) {
+      if (isRecord(body) && KEY_REFUSALS.has(String(body.error))) keyRefused?.();
+      throw refusalOf(response.status, body);
+    }
     return tokenFreshOf(body, "the token endpoint");
   };
 }

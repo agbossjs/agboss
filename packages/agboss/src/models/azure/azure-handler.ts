@@ -24,7 +24,7 @@ function entraOf(
   auth: Extract<AzureAuth, { kind: "entra-id" }>,
   connection: ProviderConnection,
 ): ResolvedEntra {
-  const { parameters = {}, secrets = {} } = connection;
+  const { parameters = {} } = connection;
   return {
     metadataTimeout: auth.metadataTimeout,
     exchangeTimeout: auth.exchangeTimeout,
@@ -32,7 +32,10 @@ function entraOf(
     tenantId: parameters.tenantId,
     scope: parameters.scope,
     authorityHost: parameters.authorityHost,
-    clientSecret: secrets.clientSecret,
+    // read at each exchange: a rotated one is the next exchange's (#1619)
+    get clientSecret() {
+      return connection.secrets?.clientSecret;
+    },
   };
 }
 
@@ -62,11 +65,20 @@ export function transportOf(
           clock: connection.clock,
         })
       : undefined;
+  const keyOf = (): string | undefined =>
+    auth.kind === "api-key" ? apiKeyOf(connection) : undefined;
+  // a key that is missing or no header's is refused as the model is made
+  keyOf();
   return new AzureTransport({
     fetch: connection.fetch,
-    apiKey: auth.kind === "api-key" ? apiKeyOf(connection) : undefined,
+    // read for each request: a rotated key or header is the next one's (#1619)
+    get apiKey() {
+      return keyOf();
+    },
     entra,
-    headers: connection.headers,
+    get headers() {
+      return connection.headers;
+    },
   });
 }
 

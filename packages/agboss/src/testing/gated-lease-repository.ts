@@ -225,6 +225,9 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
   override readonly closeUnusedExecutionId = async (execution: ClaimedExecution): Promise<void> =>
     this.repository.closeUnusedExecutionId?.(execution);
 
+  override readonly isLeaseRemoved = async (tree: ExecutionTree): Promise<boolean> =>
+    (await this.repository.isLeaseRemoved?.(tree)) === true;
+
   readonly treeGoneOf: ExecutionLeaseRepository["treeGoneOf"] = (execution) =>
     this.repository.treeGoneOf(execution);
 

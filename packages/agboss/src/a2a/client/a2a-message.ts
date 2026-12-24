@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Message, Part, Role, type SendMessageRequest, type Task } from "@a2a-js/sdk";
 import type { Client } from "@a2a-js/sdk/client";
 import type { Clock } from "../../infrastructure/clock.js";
+import type { MeshSignature } from "../../mesh/outbound-http.js";
 import { A2A_SKILLS_EXTENSION } from "../a2a-extension-uris.js";
 import { A2APeerKind, type A2ARemotePeer } from "./a2a-card.js";
 import { meshRefusalOf } from "./a2a-outcome.js";
@@ -10,8 +11,8 @@ import { A2AClientOperation, A2ARemoteCallReason } from "./a2a-client-errors.js"
 import type { A2AMeshSigned } from "./a2a-mesh-seam.js";
 import { hasSafeIds, safeTaskIdOf } from "./a2a-task-errors.js";
 import { notSentOf, watchedSend } from "./a2a-wire-errors.js";
-import { z } from "zod";
-import { parsedStoredJson } from "../../infrastructure/stored-step.js";
+
+export { acceptedOf } from "./a2a-accepted.js";
 
 /**
  * One `SendMessage` of an accept (#809): the message as it is sent — its deterministic `messageId`,
@@ -26,6 +27,10 @@ export interface AcceptCall {
   /** The agent's base URL: part of what the call's intent records. */
   readonly url: string;
   readonly peer: A2ARemotePeer;
+  /** Only the caller's declaration or signature is missing for a resend (`callPeerOf`). */
+  readonly isUntrusted?: boolean;
+  /** How the call is signed, when its resends rest on it (`callPeerOf`). */
+  readonly signature?: MeshSignature;
   /** The SDK client's two calls an accept makes (the send, a foreign reply's reconcile). */
   readonly client: Pick<Client, "sendMessage" | "getTask">;
   readonly clock: Pick<Clock, "sleep" | "now">;
@@ -220,51 +225,3 @@ export async function sentOf(
   };
   return { answer, result: resultOf(call.agent, answer, bodyHash !== undefined, facts) };
 }
-
-/** The reply message a store kept as JSON text. */
-const replyOf = (text: string): Message =>
-  Message.fromJSON(
-    parsedStoredJson({ what: "a2a call reply message", text, schema: z.looseObject({}) }),
-  );
-
-/** An accepted answer from what was stored. */
-export function acceptedOf(
-  result: AcceptResult,
-  answer: Task | Message | undefined,
-  isNew: boolean,
-  messageId: string,
-): Accepted {
-  if (result.kind === "message") {
-    const message =
-      answer !== undefined && "messageId" in answer ? answer : replyOf(result.message);
-    return {
-      taskId: undefined,
-      contextId: message.contextId,
-      task: undefined,
-      message,
-      isNew,
-      messageId,
-      isMeshed: result.mesh,
-      isRefused: false,
-      ...factsOf(result),
-    };
-  }
-  const task = answer !== undefined && !("messageId" in answer) ? answer : undefined;
-  return {
-    taskId: result.taskId,
-    contextId: result.contextId,
-    task,
-    message: undefined,
-    isNew,
-    messageId,
-    isMeshed: result.mesh,
-    isRefused: result.refused === true,
-    ...factsOf(result),
-  };
-}
-
-/** The facts an accept stored (#810), as an accepted answer carries them. */
-const factsOf = (result: AcceptResult): AcceptFacts => ({
-  ...(result.bodyHash === undefined ? {} : { bodyHash: result.bodyHash }),
-  ...(result.acceptedAt === undefined ? {} : { acceptedAt: result.acceptedAt }),
-});

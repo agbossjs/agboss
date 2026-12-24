@@ -5,14 +5,15 @@ import type { App, AnyTenantApp } from "../app/types.js";
 import type { ContainerOptions } from "../components/container/container.js";
 import type { Class } from "../components/injection.js";
 import { contextsOf } from "./instance-contexts.js";
-import { withEnvOverrides } from "./env-overrides.js";
+import { overriddenProcessEnv, withEnvOverrides } from "./env-overrides.js";
+import { startedSecrets } from "./secret-rotation.js";
+import { assertBindingsUnambiguous, assertStorageKeysApart } from "./storage-secret-sharing.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { gatedInfrastructure } from "./lease-gate.js";
-import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
+import { clockOf, resolveInfrastructure } from "./application-container.js";
 import { instanceAppOf } from "./compose-app.js";
-import { dryRunHostOf } from "./dry-run-host.js";
+import { sharedOf } from "./dry-run-host.js";
 import { closeOnStopSignals } from "./stop-signals.js";
-import { oldLeasesLapsed, sourcesOf } from "./instance-sources.js";
 import { applicationOf, type AssembledApplication } from "./assemble.js";
 import { productionOptionsOf } from "./app-options.js";
 import type { InstanceDuty, InstanceSeams } from "./instance-seams.js";
@@ -28,8 +29,7 @@ import type { ApplicationClass } from "./types.js";
 import { instancePiiOf } from "./instance-pii.js";
 import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
 import type * as InstanceSteps from "./instance-steps.js";
-import { lazyLoad, type Clock } from "../infrastructure/clock.js";
-import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
@@ -101,13 +101,30 @@ export const buildApplication = async (
   assembled: AssembledApplication,
   options: BuildOptions = {},
   seams: InstanceSeams = {},
-): Promise<BuiltApplication> =>
-  // the profiles' `configureEnv` values stand in for the process's, per defineEnv key
-  builtOn(assembled, withEnvOverrides(options, assembled.envOverrides), {
-    ...seams,
-    // #1461: before anything starts — a build that is not the attested one fails closed here, with nothing to close
-    build: seams.build ?? (await buildOf(assembled, options, seams)),
-  });
+): Promise<BuiltApplication> => {
+  assertBindingsUnambiguous(assembled);
+  assertStorageKeysApart(assembled, overriddenProcessEnv(options, assembled.envOverrides));
+  // #1461: a build that is not the attested one is refused before anything is made or any secret fetched
+  const build = seams.build ?? (await buildOf(assembled, options, seams));
+  const { early, clock, rotation } = await startedSecrets(assembled, options, seams.clock);
+  try {
+    // the profiles' `configureEnv` values stand in for the process's, per defineEnv key
+    return await builtOn(
+      assembled,
+      withEnvOverrides(options, assembled.envOverrides, rotation?.secrets),
+      {
+        ...seams,
+        ...(clock === undefined ? {} : { clock }),
+        earlyCreated: early,
+        rotation,
+        build,
+      },
+    );
+  } catch (error) {
+    await rotation?.close();
+    throw error;
+  }
+};
 
 /** `rebuild`: the same assembly keeps the build it was checked as, another one is checked as it starts (#1461). */
 const rebuilderOf =
@@ -115,12 +132,22 @@ const rebuilderOf =
   async (change: BuiltApplicationChange = {}): Promise<BuiltApplication> =>
     builtOn(change.assembled ?? assembled, options, {
       ...seams,
+      // the Clock the first instance's secrets run on is that instance's to destroy
+      earlyCreated: undefined,
+      // the rebuilt instance reads the same live secrets; their refresh is the first instance's to stop
+      rotation: undefined,
       build:
         change.assembled === undefined
           ? seams.build
           : await buildOf(change.assembled, options, seams),
       ...change.seams,
     });
+
+/** What an instance is born with: the Clock its secrets run on, and those secrets, which end after all that reads them (#1619). */
+const createdBefore = ({ earlyCreated = [], rotation }: InstanceSeams): unknown[] => [
+  ...earlyCreated,
+  ...(rotation === undefined ? [] : [{ onDestroy: () => rotation.close() }]),
+];
 
 /** The container's `onCreate`: keeps each instance the container creates for the lifecycle, then tells the caller's hook. */
 const createdIn =
@@ -130,52 +157,20 @@ const createdIn =
     options.container?.onCreate?.(instance);
   };
 
-/** The application's container: one per instance, over the sources of its contexts and the seams. */
-async function sharedOf(
-  assembled: AssembledApplication,
-  options: BuildOptions,
-  seams: InstanceSeams,
-  parts: {
-    readonly clock: Clock;
-    readonly contexts: RuntimeContexts;
-    readonly processEnv: NodeJS.ProcessEnv;
-    readonly onCreate: (instance: unknown) => void;
-  },
-) {
-  const { clock, contexts, processEnv, onCreate } = parts;
-  const sources = sourcesOf(assembled, { clock, contexts, seams, processEnv });
-  const { database, reused: instances, quiet, storeClock } = seams;
-  const own = {
-    ...sources,
-    ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
-    ...{ outboundMasking: assembled.outboundMasking },
-  };
-  await oldLeasesLapsed(own);
-  const shared = applicationContainerOf(own, { ...options.container, onCreate });
-  // #1620: a dry run of this instance is answered by overlays of its stores, over the same clock and ids
-  const { bounds } = shared;
-  if (bounds === undefined) return { shared, dryRun: undefined };
-  bounds.routesDryRun = true;
-  return {
-    shared,
-    dryRun: dryRunHostOf({ ...own, instances: undefined, database: undefined }, bounds),
-  };
-}
-
 async function builtOn(
   assembled: AssembledApplication,
   options: BuildOptions,
   seams: InstanceSeams,
 ): Promise<BuiltApplication> {
   const { build } = seams;
-  const created: unknown[] = [];
+  const created = createdBefore(seams);
   const onCreate = createdIn(created, options);
   // the clock first: the contexts read their start from it
   const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
   const contexts = contextsOf(assembled, options, seams, clock);
   const processEnv = options.processEnv ?? process.env;
-  const sharedParts = { clock, contexts, processEnv, onCreate };
-  const { shared, dryRun } = await sharedOf(assembled, options, seams, sharedParts);
+  const instanceParts = { clock, contexts, processEnv, onCreate };
+  const { shared, dryRun } = await sharedOf(assembled, options, seams, instanceParts);
   const container: ContainerOptions = { ...options.container, application: shared };
   const resolved = resolveInfrastructure(shared, { ...container, onCreate });
   const gated = gatedInfrastructure(resolved, seams.leaseGate);
@@ -183,6 +178,7 @@ async function builtOn(
     ...{ shared, processEnv, seams, contexts, clock, infrastructure: gated, build },
     ...{ otel: await logSinkOf(options), container: { ...container, onCreate } },
   });
+  seams.rotation?.attach(log);
   const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts);
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
@@ -208,11 +204,10 @@ async function builtOn(
     workflows,
   );
   const surface = surfaceOf(common, { observer, log, contexts, logs, dryRun }, seams);
-  const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   const { onChannelInbound: onInbound } = observed;
   attachChannels(app, assembled, { role: options.role, seams, workflows, onInbound });
-  return { ...app, assembled, workflows, rebuild };
+  return { ...app, assembled, workflows, rebuild: rebuilderOf(assembled, options, seams) };
 }
 
 /**

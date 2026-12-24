@@ -54,6 +54,11 @@ export interface TestWithOptions extends TestWithSeams {
    */
   readonly env?: TestEnvOverrides | undefined;
   /**
+   * Fetch the secrets `configureSecrets` binds from their cloud stores (#1619). Default false: a test reads the process, and
+   * calls no cloud.
+   */
+  readonly cloudSecrets?: boolean | undefined;
+  /**
    * The tenant the test's calls run for (`ContextValues` of the application's `TenantContext`): what
    * `app.runAgent` / `runAction` / `runRouter` / `runTool` and `app.execute` use when the call names
    * none. An application that declares a `tenantContext` refuses a call with neither
@@ -200,6 +205,7 @@ export class TestEnvironment {
     const labels = new Map([...this.#servers].map(([cls, name]) => [name, cls.name] as const));
     this.#options = {
       processEnv,
+      cloudSecrets: options.cloudSecrets === true,
       envOverrides: envOverridesOf(options.env),
       ...gatewaySeamOf(workflows, options.vcr, this, processEnv),
       ...tracingOf(options),

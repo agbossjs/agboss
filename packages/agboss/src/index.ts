@@ -89,6 +89,8 @@ export type { ProfileSelection } from "./config/profile-names.js";
 export {
   bearer,
   configureEnv,
+  configureSecrets,
+  fromProcess,
   defineEnv,
   type HeaderSecretTemplate,
   type EnvContract,
@@ -104,6 +106,11 @@ export {
   type InferEnvValue,
   type OptionalSecretRef,
   type ReservedEnvKey,
+  type SecretBindingTarget,
+  type SecretFieldSelector,
+  type SecretOverrides,
   type SecretReader,
   type SecretRef,
+  type SecretsOption,
+  type SecretsOptions,
 } from "./environments/index.js";

@@ -9,9 +9,11 @@ export type StorageRuleCode =
   | "storage.driver-invalid"
   | "storage.database-required"
   | "storage.cluster-needs-durable-lease-store"
+  | "storage.object-driver-needs-database"
   | "storage.providers-conflict"
   | "storage.retention-conflict"
   | "storage.secret-shared"
+  | "storage.rotating-encryption-secret"
   | "storage.ttl-invalid";
 
 /** Codes of an `@A2AEndpoint`: its ttl, and a start listed twice (#1320). */

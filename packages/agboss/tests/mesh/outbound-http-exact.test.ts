@@ -9,7 +9,7 @@ import type { ApplicationContext } from "../../src/flow/context/application-cont
 import { runInFrame, type FrameSpec } from "../../src/flow/context/frame.js";
 import { httpBodyHashOf } from "../../src/mesh/mesh-http.js";
 import { readJws } from "../../src/mesh/mesh-jws.js";
-import { meshHttpHeaderOf } from "../../src/mesh/outbound-http.js";
+import { meshHttpHeaderOf, signatureTo } from "../../src/mesh/outbound-http.js";
 import {
   rememberContextMeshSettings,
   rememberContextMeshSigner,
@@ -139,5 +139,31 @@ describe("#1356: the tenant a header carries from a running step", () => {
 
     expect(claimsOf(header)).not.toHaveProperty("tenantId");
     expect(claimsOf(header).audience).toBe("trusting");
+  });
+});
+
+describe("#1619: how a call is signed, as its record keeps it", () => {
+  it("names the signing application, and whether the tenant is signed: as the header says", async () => {
+    const said = await runInFrame(stepFrame(), () =>
+      Promise.resolve(["trusting", "plain", "stranger"].map(signatureTo)),
+    );
+
+    expect(said).toEqual([
+      { application: "caller", hasTenant: true },
+      { application: "caller", hasTenant: false },
+      { application: "caller", hasTenant: false },
+    ]);
+  });
+
+  it("is none without an audience, outside a step, or with no signing key", async () => {
+    const keyless = testFrame();
+    const settings = { ...MESH_DEFAULTS, ...signer(false), peers };
+    rememberContextMeshSettings(keyless.execution.tenant.application, settings as never);
+
+    expect(signatureTo("plain")).toBeUndefined();
+    expect(await runInFrame(stepFrame(), () => Promise.resolve(signatureTo(undefined)))).toBe(
+      undefined,
+    );
+    expect(await runInFrame(keyless, () => Promise.resolve(signatureTo("plain")))).toBe(undefined);
   });
 });

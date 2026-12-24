@@ -19,7 +19,6 @@ import { withPartialSpend } from "../transport/stream-partial.js";
 import { textWithin } from "../../cloud/bounded-body.js";
 import { answeredChat } from "../transport/answered-chat.js";
 import { MOST_ANSWER_BYTES } from "./bedrock-errors.js";
-import { eventsOf } from "./bedrock-frames.js";
 import { messageOfResponse, spentOfResponse } from "./bedrock-response.js";
 import { MessageAssembly } from "./bedrock-stream.js";
 import type { ToolBinding } from "./bedrock-tools.js";
@@ -104,22 +103,16 @@ export class BedrockChatModel extends BaseChatModel {
     }
   }
 
-  async #post(body: string, operation: "converse" | "converse-stream", signal?: AbortSignal) {
-    return await this.parts.transport.post({
-      model: this.parts.settings.model,
-      operation,
-      body,
-      signal,
-    });
-  }
-
   async _generate(
     messages: BaseMessage[],
     options: this["ParsedCallOptions"],
     runManager?: CallbackManagerForLLMRun,
   ): Promise<ChatResult> {
     const request = this.#bodyOf(messages, options);
-    const response = await this.#post(request, "converse", options.signal);
+    const { model } = this.parts.settings;
+    const response = await this.parts.transport.post({
+      ...{ model, operation: "converse", body: request, signal: options.signal },
+    });
     const { provider } = this.parts.connection;
     return answeredChat({
       response,
@@ -127,7 +120,7 @@ export class BedrockChatModel extends BaseChatModel {
       text: () => textWithin(response, MOST_ANSWER_BYTES, "Bedrock's Converse"),
       spentOf: (body) => spentOfResponse(body, provider),
       read: async (body) => {
-        const { message } = messageOfResponse(body, provider, this.parts.settings.model);
+        const { message } = messageOfResponse(body, provider, model);
         if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
         return { generations: [{ text: message.text, message }] };
       },
@@ -140,7 +133,7 @@ export class BedrockChatModel extends BaseChatModel {
     options: this["ParsedCallOptions"],
     runManager?: CallbackManagerForLLMRun,
   ): AsyncGenerator<ChatGenerationChunk> {
-    const { connection, settings } = this.parts;
+    const { connection, settings, transport } = this.parts;
     const body = this.#bodyOf(messages, options);
     const assembly = new MessageAssembly(
       connection.provider,
@@ -148,8 +141,8 @@ export class BedrockChatModel extends BaseChatModel {
       estimatedInputOf(body),
     );
     try {
-      const response = await this.#post(body, "converse-stream", options.signal);
-      for await (const event of eventsOf(response)) {
+      const events = transport.events({ model: settings.model, body, signal: options.signal });
+      for await (const event of events) {
         const chunk = assembly.handle(event);
         if (chunk === undefined) continue;
         if (chunk.text !== "")

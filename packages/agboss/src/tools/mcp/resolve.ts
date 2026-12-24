@@ -1,6 +1,7 @@
 import { McpTransport, type McpServerConfig } from "../../config/mcp-server-config.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { resolveReferences } from "../../environments/define-env.js";
+import { declaredHeadersOf } from "../../cloud/live-headers.js";
 import { Secret } from "../../environments/secret.js";
 
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -16,6 +17,7 @@ export type ResolvedMcpServer =
   | {
       readonly transport: McpTransport.Http;
       readonly url: string;
+      /** What the headers hold at the access: read for each request, never kept. */
       readonly headers: Readonly<Record<string, string>>;
       readonly target?: McpServerConfig["target"];
     };
@@ -27,23 +29,11 @@ const SYSTEM_ENV = ["PATH", "HOME", "LANG", "TMPDIR"] as const;
 const textOf = (value: unknown): string | undefined =>
   value instanceof Secret ? value.reveal() : typeof value === "string" ? value : undefined;
 
-/** The text of a header value: a text, a secret, or a bearer token made of one. */
-function headerOf(value: unknown): string | undefined {
-  if (typeof value === "object" && value !== null && Reflect.get(value, "kind") === "bearer") {
-    const token = textOf(Reflect.get(value, "secret"));
-    return token === undefined ? undefined : `Bearer ${token}`;
-  }
-  return textOf(value);
-}
-
-/** The entries of `record` whose value is a text after `read`; the others (unset optionals) left out. */
-function textsOf(
-  record: Readonly<Record<string, unknown>> | undefined,
-  read: (value: unknown) => string | undefined,
-): Record<string, string> {
+/** The entries of `record` whose value is a text or a secret, as texts; the others (unset optionals) left out. */
+function textsOf(record: Readonly<Record<string, unknown>> | undefined): Record<string, string> {
   return Object.fromEntries(
     Object.entries(record ?? {}).flatMap(([key, value]) => {
-      const text = read(value);
+      const text = textOf(value);
       return text === undefined ? [] : [[key, text] as const];
     }),
   );
@@ -51,8 +41,8 @@ function textsOf(
 
 /**
  * The connection of one server with every `defineEnv` reference in it read from `env` (once, at
- * start: a missing variable is named, never its value). A value that is no text is a contract
- * error of the declaration.
+ * start: a missing variable is named, never its value); a secret of a stdio server's process is revealed
+ * now, one of a header at every request. A value that is no text is a contract error of the declaration.
  */
 export function resolvedServerOf(
   name: string,
@@ -66,7 +56,7 @@ export function resolvedServerOf(
     const inherited =
       config.inheritSystemEnv === false
         ? {}
-        : textsOf(Object.fromEntries(SYSTEM_ENV.map((key) => [key, env[key]])), textOf);
+        : textsOf(Object.fromEntries(SYSTEM_ENV.map((key) => [key, env[key]])));
     const args = Array.isArray(resolved.args) ? (resolved.args as unknown[]) : [];
     return {
       transport: McpTransport.Stdio,
@@ -74,7 +64,7 @@ export function resolvedServerOf(
       args: args.flatMap((arg) => textOf(arg) ?? []),
       env: {
         ...inherited,
-        ...textsOf(resolved.env as Record<string, unknown> | undefined, textOf),
+        ...textsOf(resolved.env as Record<string, unknown> | undefined),
       },
     };
   }
@@ -83,7 +73,10 @@ export function resolvedServerOf(
   return {
     transport: McpTransport.Http,
     url,
-    headers: textsOf(resolved.headers as Record<string, unknown> | undefined, headerOf),
+    // their secrets are revealed at every access: what a cloud store rotates is the next request's (#1619)
+    get headers() {
+      return declaredHeadersOf((resolved.headers as Record<string, unknown> | undefined) ?? {});
+    },
     ...(config.target === undefined ? {} : { target: config.target }),
   };
 }

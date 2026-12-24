@@ -210,6 +210,9 @@ and on one instance — each a whole number from 1, the instance's at most `exec
 `.config.yaml`, field by field, a later profile winning per field); the declared `@Application` is never changed.
 `@Application({ executionLimits: { compensationTimeout } })` (#340, default `seconds(15)`) bounds each automatic undo
 action: its clean-up signal aborts after it ([Rollback](Rollback#a-failed-join-undoes-its-finished-branches)).
+`erasureLookTimeout` (#1400, default `seconds(10)`) is how long a look of the recovery sweep waits for the erasures it
+finishes, and `maxErasureRetryPause` (default `hours(6)`) the longest pause before an erasure, or a sweep of an S3 bucket's files, that met a record it cannot
+read is tried again ([Erasure](Erasure#the-two-phases)).
 A profile changes any of a workflow's limits (`workflows.<name>.executionLimits` in a `.config.ts` or
 `.config.yaml`, field by field, also under `"*"`) and how long its history is kept
 (`workflows.<name>.historyTtl`: milliseconds, `"forever"` or `"none"`; `@Workflow({ historyTtl })` is the
@@ -373,7 +376,9 @@ The sweep drains the rows past their retention in batches (250 ended trees, 100 
 again while a batch comes back full and yielding the event loop between asks, until it is caught up or `sweepBudgetPerTick` is
 spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the longest of its run TTLs and the execution record, audit log and ledger-entry
 retentions (never less than two leases), its lease row is removed — never while the tree is held or
-live, never an erased tree, never one that is not provably this application's own ([Several instances](Several-instances#two-applications-on-one-lease-store)). Its fence row (the owner and thread keys, the `erased_at` tombstone) is how `eraseData` by owner or
+live, never while one of its pauses is open (the recovery sweep closes it first, #1876; a tree whose pause it can never close, since its
+workflow is no longer in the application or the close fails each time, keeps its lease row and its record, which the log tells once per process, as `recovery.incompatible` or `recovery.failed`: run a build that has the
+workflow once, or repair what the log names, and the next look removes them; `eraseData` removes the tree's data in any case), never an erased tree, never one that is not provably this application's own ([Several instances](Several-instances#two-applications-on-one-lease-store)). Its fence row (the owner and thread keys, the `erased_at` tombstone) is how `eraseData` by owner or
 thread finds a tree's data, so it stays while any store holds data of the tree or, for the last row of a thread, of the thread;
 after that it goes too, and the tree's build identity after it, erased and held trees' rows aside (#1689, [Your own store](Your-own-store#ended-trees-fence-rows-holdsdataof-1689)).
 Its execution ids stay for good. With leases in a cluster (Redis) neither row is ever removed.
@@ -398,6 +403,7 @@ maximum, naming the field, and accepted at it:
 | Setting                                                                         | Largest  | Refused as                                                                           |
 | ------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------ |
 | `@Application({ executionLimits: { shutdownTimeout } })`, `compensationTimeout` | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
+| `executionLimits` `erasureLookTimeout`, `maxErasureRetryPause` (#1400)          | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
 | `@Application({ deployment: { heartbeatInterval, livenessTtl } })` (#1465)       | 24 hours | `[limits.timeout-invalid]` at assembly; a `livenessTtl` below the interval too       |
 | `Idempotency.sendOnce({ timeout })`                                             | 24 hours | the call rejects with `ConfigError.Option`, nothing recorded or sent                 |
 | `app.close({ timeout })`                                                        | 24 hours | the `close` promise rejects with `ConfigError.Unit` (`config.unit`), nothing stopped |

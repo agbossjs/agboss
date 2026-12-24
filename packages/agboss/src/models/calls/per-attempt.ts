@@ -9,7 +9,11 @@ export const abortErrorOf = (signal: AbortSignal): Error =>
 
 /** `promise`, or what `signal` aborted with, whichever comes first. */
 export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(abortErrorOf(signal));
+  if (signal.aborted) {
+    // nobody waits for it any more: its failure is no unhandled rejection, which would end the process
+    promise.catch(() => undefined);
+    return Promise.reject(abortErrorOf(signal));
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => {
       reject(abortErrorOf(signal));
@@ -63,7 +67,7 @@ export interface PerAttemptRequestInit extends RequestInit {
   readonly [ANSWER_BYTES_AT_MOST]?: number;
 }
 
-const isPerAttempt = (init: RequestInit | undefined): init is PerAttemptRequestInit =>
+export const isPerAttempt = (init: RequestInit | undefined): init is PerAttemptRequestInit =>
   init !== undefined && HEADERS_PER_ATTEMPT in init;
 
 /** The caller's bound on the answer's body, when it set one. */

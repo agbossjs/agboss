@@ -4,6 +4,8 @@
 
 ```ts
 
+import { inspect } from 'node:util';
+
 // @public
 export const amzDateOf: (date: Date) => string;
 
@@ -43,6 +45,19 @@ export interface AwsPresignRequest extends Omit<AwsSignableRequest, "body" | "co
 }
 
 // @public
+export interface AwsSecretsManagerOptions {
+    readonly auth?: AwsAuth;
+    readonly endpoint?: TextSetting;
+    readonly refreshInterval?: RefreshInterval;
+    // (undocumented)
+    readonly region: TextSetting;
+    readonly timeout?: Milliseconds;
+}
+
+// @public (undocumented)
+export function AwsSecretsManagerProvider(options: AwsSecretsManagerOptions): SecretDriver;
+
+// @public
 export interface AwsSignableRequest {
     // (undocumented)
     readonly body?: string | Uint8Array | undefined;
@@ -75,10 +90,26 @@ export interface AwsTemporaryCredentials {
 }
 
 // @public
+export interface GcpSecretManagerOptions {
+    readonly auth?: GcpAuth;
+    readonly endpoint?: TextSetting;
+    // (undocumented)
+    readonly project: TextSetting;
+    readonly refreshInterval?: RefreshInterval;
+    readonly timeout?: Milliseconds;
+}
+
+// @public (undocumented)
+export function GcpSecretManagerProvider(options: GcpSecretManagerOptions): SecretDriver;
+
+// @public
 export function presignAwsUrl(request: AwsPresignRequest, credentials: AwsTemporaryCredentials): URL;
 
 // @public
 export type QueryParameters = Readonly<Record<string, string | readonly string[]>>;
+
+// @public
+export type RefreshInterval = Milliseconds | Ttl.Forever | EnvRef<Milliseconds> | EnvRef<Milliseconds | Ttl.Forever>;
 
 // @public
 export type ResolvedAwsAuth = {
@@ -98,26 +129,168 @@ export type ResolvedAwsAuth = {
     readonly exchangeTimeout?: undefined;
 };
 
+// @public (undocumented)
+export interface SecretDriver {
+    // (undocumented)
+    create(resolved: Readonly<Record<string, string | undefined>>, context: SecretDriverContext): SecretSourceProvider;
+    readonly defaultJsonKey?: string;
+    readonly describes: string;
+    isImmutableVersion?(version: string): boolean;
+    // (undocumented)
+    readonly kind: "aws-secrets-manager" | "gcp-secret-manager" | "vault";
+    readonly parameters: Readonly<Record<string, TextSetting>>;
+    readonly place?: Readonly<Record<string, TextSetting>>;
+    readonly refreshInterval: RefreshInterval;
+    // (undocumented)
+    readonly secrets: Readonly<Record<string, SecretRef | OptionalSecretRef>>;
+    readonly supportsVersionId?: boolean;
+}
+
+// @public
+export interface SecretDriverContext {
+    // (undocumented)
+    readonly clock: Clock;
+    readonly environment: NodeJS.ProcessEnv;
+    readonly fetch: typeof fetch;
+    readonly readFile?: ((path: string, setting: string) => Promise<string>) | undefined;
+    readonly signal?: AbortSignal | undefined;
+}
+
+// @public
+export function secretInvalidate(secret: Secret, refused?: string): void;
+
+// @public
+export interface SecretSourceProvider {
+    readonly defaultJsonKey?: string | undefined;
+    readonly describes: string;
+    isImmutableVersion?(version: string): boolean;
+    // (undocumented)
+    readonly kind: string;
+    // (undocumented)
+    resolve(target: SecretTarget, context: {
+        readonly fetch: typeof fetch;
+        readonly clock: Clock;
+        readonly signal: AbortSignal;
+    }): Promise<SecretValueLease>;
+}
+
+// @public
+export class SecretStoreError extends AGBossError {
+    constructor(options: SecretStoreErrorOptions);
+    // (undocumented)
+    static readonly code: "cloud.secret-store-failed";
+    // (undocumented)
+    readonly code: typeof SecretStoreError.code;
+    // (undocumented)
+    readonly status: number | undefined;
+}
+
+// @public
+export interface SecretStoreErrorOptions {
+    // (undocumented)
+    readonly cause?: unknown;
+    readonly message: string;
+    readonly status?: number | undefined;
+}
+
+// @public
+export interface SecretTarget {
+    // (undocumented)
+    readonly secretId: string;
+    readonly version?: string | undefined;
+    readonly versionId?: string | undefined;
+}
+
+// @public
+export interface SecretValueLease {
+    // (undocumented)
+    readonly ttl?: Milliseconds | undefined;
+    // (undocumented)
+    readonly value: string;
+    // (undocumented)
+    readonly version?: string | undefined;
+}
+
 // @public
 export function signAwsRequest(request: AwsSignableRequest, credentials: AwsTemporaryCredentials): Readonly<Record<string, string>>;
 
+// @public (undocumented)
+export type VaultAuth = {
+    readonly kind: "token";
+    readonly token: SecretRef;
+} | {
+    readonly kind: "kubernetes";
+    readonly role: TextSetting;
+    readonly mount?: string;
+    readonly jwtPath?: TextSetting;
+} | {
+    readonly kind: "aws-iam";
+    readonly role: TextSetting;
+    readonly mount?: string;
+    readonly headerValue?: TextSetting;
+    readonly awsAuth?: AwsAuth;
+};
+
+// @public
+export interface VaultSecretOptions {
+    // (undocumented)
+    readonly address: TextSetting;
+    // (undocumented)
+    readonly auth: VaultAuth;
+    readonly engine?: {
+        readonly mount?: string;
+        readonly kvVersion?: 1 | 2;
+    };
+    // (undocumented)
+    readonly namespace?: TextSetting;
+    readonly refreshInterval?: RefreshInterval;
+    readonly timeout?: Milliseconds;
+}
+
+// @public (undocumented)
+export function VaultSecretProvider(options: VaultSecretOptions): SecretDriver;
+
 // Warnings were encountered during analysis:
 //
-// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "auth".
-// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "region".
-// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "clock".
 // src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "AwsCredentialSource".
+// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "auth".
+// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "clock".
+// src/cloud/aws-credentials.ts - (ae-undocumented) Missing documentation for "region".
+// src/cloud/aws-secrets-manager.ts - (ae-undocumented) Missing documentation for "AwsSecretsManagerProvider".
+// src/cloud/aws-secrets-manager.ts - (ae-undocumented) Missing documentation for "region".
 // src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "accessKeyId".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "sessionToken".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "method".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "query".
 // src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "body".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "service".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "region".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "expiresInSeconds".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "method".
 // src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "now".
 // src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "protocol".
-// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "expiresInSeconds".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "query".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "region".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "service".
+// src/cloud/aws-sigv4.ts - (ae-undocumented) Missing documentation for "sessionToken".
+// src/cloud/gcp-secret-manager.ts - (ae-undocumented) Missing documentation for "GcpSecretManagerProvider".
+// src/cloud/gcp-secret-manager.ts - (ae-undocumented) Missing documentation for "project".
+// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "SecretDriver".
+// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "clock".
+// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "create".
+// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "kind".
+// src/cloud/secret-driver.ts - (ae-undocumented) Missing documentation for "secrets".
+// src/cloud/secret-request.ts - (ae-undocumented) Missing documentation for "cause".
+// src/cloud/secret-request.ts - (ae-undocumented) Missing documentation for "code".
+// src/cloud/secret-request.ts - (ae-undocumented) Missing documentation for "code".
+// src/cloud/secret-request.ts - (ae-undocumented) Missing documentation for "status".
+// src/cloud/vault-login.ts - (ae-undocumented) Missing documentation for "VaultAuth".
+// src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "VaultSecretProvider".
+// src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "address".
+// src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "auth".
+// src/cloud/vault-secrets.ts - (ae-undocumented) Missing documentation for "namespace".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "kind".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "resolve".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "secretId".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "ttl".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "value".
+// src/environments/secret-runtime.ts - (ae-undocumented) Missing documentation for "version".
 
 // (No @packageDocumentation comment for this package)
 

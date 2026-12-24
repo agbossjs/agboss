@@ -14,7 +14,10 @@ export function awsCredentialSourceOf(options: {
   readonly clock?: Clock | undefined;
 }): AwsCredentialSource {
   return new AwsCredentialSource({
-    auth: options.auth,
+    // read at every use: a caller's getter gives the next request the keys of now (#1619)
+    get auth() {
+      return options.auth;
+    },
     region: options.region,
     clock: options.clock,
     environment: process.env,

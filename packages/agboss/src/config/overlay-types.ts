@@ -1,6 +1,7 @@
 import type { ApplicationOptions } from "../application/application.js";
 import type { ApplicationQueueFairnessOptions } from "../application/queue-fairness.js";
 import type { EnvOverrides } from "../environments/define-env.js";
+import type { SecretsOption } from "../environments/overrides.js";
 import type { EnvContract } from "../environments/env-ref.js";
 import type { Class } from "../components/injection.js";
 import type { ChildPlacement } from "../flow/child-placement.js";
@@ -171,6 +172,12 @@ export interface ModelProviderOverlay {
 export interface ConfigSpec {
   /** `configureEnv(appEnv, { region: "eu" })`, one per `defineEnv` (a later profile wins per key). */
   readonly env?: EnvOverrides<EnvContract> | readonly EnvOverrides<EnvContract>[];
+  /**
+   * `configureSecrets(appEnv, VaultSecretProvider({ … }), { apiKey: { secretId: "agboss/llm" } })`: the secrets of a
+   * `defineEnv` a cloud store holds under this profile (#1619). A later profile wins per key, and all win over
+   * `@Application({ secrets })`.
+   */
+  readonly secrets?: SecretsOption;
   /** Chat defaults of every workflow of the application. */
   readonly defaults?: OverlayPartial<AgentsConfig["defaults"]>;
   /** What a profile changes of each `@ModelProvider`, by its `name`. */

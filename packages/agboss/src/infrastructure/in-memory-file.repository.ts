@@ -1,6 +1,5 @@
 import { inMemoryProbing } from "./in-memory-tree-probe.js";
 import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
-import { scopeKeysOf } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { FILE_DATA_MAP } from "./service-data-maps.js";
 import { fileConflict } from "../files/file-errors.js";
@@ -136,21 +135,26 @@ export class InMemoryFileRepository extends FileRepository {
       })),
   );
 
-  /** Executes the data map's erasure for the scope (#1471, ADR-0037): the files of its trees, by their owner. */
+  /**
+   * Executes the data map's erasure for the scope (#1471, ADR-0037): the files of its trees, by their owner —
+   * the roots the erasure names, as every file store reads them (#1400) — and the completion marks of the erased
+   * owners, or of the whole tenant (an owner that completed with no file has a mark and no file).
+   */
   async eraseData(target: ErasureTarget): Promise<StoreErasure> {
     const { scope } = target;
-    const owners = new Set(
-      scope.kind === ErasureKind.Tenant ? [] : scopeKeysOf(this.database, scope).executions,
-    );
+    const { a2aFiles, fileCompletions } = this.database;
+    const isTenant = scope.kind === ErasureKind.Tenant;
+    const owners = new Set(isTenant ? [] : (await target.keys()).roots);
+    const isErased = (owner: FileOwner): boolean =>
+      owner.tenantId === scope.tenantId && (isTenant || owners.has(owner.ownerId));
     let count = 0;
-    for (const [row, file] of [...this.database.a2aFiles])
-      if (
-        file.tenantId === scope.tenantId &&
-        (scope.kind === ErasureKind.Tenant || owners.has(file.ownerId))
-      ) {
-        this.database.a2aFiles.delete(row);
+    for (const [row, file] of [...a2aFiles])
+      if (isErased(file)) {
+        a2aFiles.delete(row);
         count += 1;
       }
+    for (const [row, completion] of [...fileCompletions])
+      if (isErased(completion)) fileCompletions.delete(row);
     return { erased: { files: count }, tombstoned: {}, cleared: {}, notSelected: [] };
   }
 }

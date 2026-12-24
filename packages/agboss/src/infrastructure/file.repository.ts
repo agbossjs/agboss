@@ -61,6 +61,12 @@ export interface FileOrphanSweep {
   readonly createdBefore: Date;
   /** Whether the owner has an execution (running, paused or ended), an A2A task: asked of the stores. */
   readonly isLive: (owner: FileOwner) => Promise<boolean>;
+  /**
+   * The longest a store leaves alone what it could not remove since a record cannot be read (#1400: a damaged one, one the
+   * bucket refuses): 5 minutes at first, twice as long each time, up to this. The sweep fails all the same meanwhile. Left
+   * out: tried again at every sweep.
+   */
+  readonly maxRetryPause?: Milliseconds;
 }
 
 /** What one sweep of `deleteExpired` is given. */
@@ -73,6 +79,8 @@ export interface FileSweep {
    * carry a `ttl` of their own, and those at `completedAt + ttl < now`.
    */
   readonly cutoffsByWorkflow: ReadonlyMap<string, Date>;
+  /** As `FileOrphanSweep.maxRetryPause`. */
+  readonly maxRetryPause?: Milliseconds;
 }
 
 /** A file to save: its metadata and its bytes. */

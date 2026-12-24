@@ -88,6 +88,8 @@ export const recoverRootOf =
 export interface RecoveryProblem {
   readonly code: string;
   readonly text: string;
+  /** What it is about, each a kind of failure or a record of one, when its text may be another one at each look; absent = its text. */
+  readonly about?: readonly string[] | undefined;
   readonly isBroken: boolean;
   readonly executionId?: string;
   readonly tenantId?: string;

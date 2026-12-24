@@ -1,16 +1,17 @@
 import { orphanLookOf, type OrphanLook } from "./orphan-pauses.js";
 import type { WakeAnswered, WakeParked } from "../app/answered-wake.js";
 import type { CloseOrphanTree } from "../app/orphan-tree.js";
-import type { RecoverRoot, RecoveryProblem } from "../app/recover-root.js";
+import type { RecoverRoot } from "../app/recover-root.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import {
   ExecutionRecordStatus,
   type ExecutionRecordRepository,
 } from "./execution-record.repository.js";
 import type { FrameworkLog } from "./logger.js";
+import { ProblemLog, type FailedRemoval } from "./problem-log.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { StepCapacity } from "../app/step-slots.js";
-import type { ErasureResume } from "./execution-erasure.js";
+import { ErasureLooks, type ErasureResume } from "./erasure-look.js";
 import { removeAndTellExpired, type RetentionSources } from "./retention-sweep.js";
 import { RecoveriesAtWork } from "./recoveries-at-work.js";
 import { RootWakes, type AnsweredRoot } from "./root-wakes.js";
@@ -88,19 +89,24 @@ export interface RecoverySources extends RetentionSources {
   readonly random?: (() => number) | undefined;
   /** Resolves once the store's watch of answers opened or failed (#1614): the first look follows it; absent = no watch. */
   readonly watchTried?: Promise<void> | undefined;
-  /** The erasures nobody runs (#1471): each look takes and finishes the unfinished ones, as the number it took. */
-  readonly erasures?: { readonly resume: ErasureResume } | undefined;
+  /**
+   * The erasures nobody runs (#1471): each look takes and finishes the unfinished ones. It waits for them for
+   * `lookTimeout` at most (#1400): what takes longer goes on beside the looks, so no crashed run waits for it.
+   */
+  readonly erasures?:
+    { readonly resume: ErasureResume; readonly lookTimeout: Milliseconds } | undefined;
 }
 
 /** One instance's sweep: its look-ups, the recoveries it started, the problems it logged. */
 class Sweeper implements RecoverySweep {
   readonly #stopped = new AbortController();
   readonly #recoveries: RecoveriesAtWork;
-  readonly #logged = new Set<string>();
+  readonly #problems: ProblemLog;
   readonly #loop: Promise<void>;
   /** The removal of old rows in progress (#1689): beside the looks, never in their way. */
   #retaining: Promise<void> | undefined;
   #lastSweptAt: Date;
+  readonly #erasures: ErasureLooks | undefined;
   readonly #orphans: OrphanLook | undefined;
   readonly #wakes: RootWakes;
   /** Where a look cut short by the free step slots stopped: the next one goes on after it. */
@@ -108,18 +114,21 @@ class Sweeper implements RecoverySweep {
 
   constructor(private readonly sources: RecoverySources) {
     this.#lastSweptAt = sources.clock.now();
+    this.#problems = new ProblemLog(sources.log);
     const { parked } = sources;
     const looked = {
       ...sources,
       parked: parked === undefined ? undefined : { wakes: parked, list: sources.records },
     };
-    this.#orphans = orphanLookOf(looked, (text) => {
-      this.#failed(text);
+    this.#orphans = orphanLookOf(looked, (text, isIncompatible = false) => {
+      if (isIncompatible)
+        this.#problems.tell({ code: "recovery.incompatible", text, isBroken: false });
+      else this.#failed(text);
     });
     this.#recoveries = new RecoveriesAtWork({
       ...{ workflows: sources.workflows, signal: sources.signal, capacity: sources.capacity },
       log: (problem) => {
-        this.#log(problem);
+        this.#problems.tell(problem);
       },
       onEnded: () => {
         this.#wakes.look();
@@ -134,9 +143,19 @@ class Sweeper implements RecoverySweep {
       recover: (record) => this.#recoveries.joined(record),
       report: ({ tenantId, rootExecutionId: executionId }, error) => {
         const text = `the answer of execution ${executionId} is recorded, but it could not be continued at once (${String(error)}): the next sweep continues it`;
-        this.#log({ code: "recovery.failed", text, isBroken: true, executionId, tenantId });
+        const ids = { executionId, tenantId };
+        this.#problems.tell({ code: "recovery.failed", text, isBroken: true, ...ids });
       },
     });
+    const { erasures, clock } = sources;
+    this.#erasures =
+      erasures &&
+      new ErasureLooks({
+        ...{ erasures, clock },
+        failed: (text, about) => {
+          this.#failed(text, { about });
+        },
+      });
     this.#loop = this.#run();
   }
 
@@ -159,6 +178,7 @@ class Sweeper implements RecoverySweep {
   async stop(): Promise<void> {
     this.#stopped.abort();
     await this.#loop;
+    await this.#erasures?.settled();
     await this.#retaining;
     await this.#wakes.settled();
     await this.#recoveries.settled();
@@ -173,7 +193,7 @@ class Sweeper implements RecoverySweep {
       // `running` now, recovered by the next sweep
       if (await this.#sweepSafely())
         await this.#orphans?.lookParkedSafely(() => this.#stopped.signal.aborted);
-      await this.#resumeErasures();
+      await this.#erasures?.look(this.#stopped.signal);
       this.#retain();
       this.#lastSweptAt = this.sources.clock.now();
       await this.sources.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
@@ -201,18 +221,6 @@ class Sweeper implements RecoverySweep {
     }
   }
 
-  /** The unfinished erasures taken and finished (#1471); a failure is logged and asked again at the next look. */
-  async #resumeErasures(): Promise<void> {
-    if (this.sources.erasures === undefined || this.#stopped.signal.aborted) return;
-    try {
-      await this.sources.erasures.resume((text) => {
-        this.#failed(text);
-      });
-    } catch (error) {
-      this.#failed(`recovery could not finish an unfinished erasure: ${String(error)}`);
-    }
-  }
-
   /**
    * Starts the removal of the rows past their retention, not awaited (#1689): it may read a folder of files or a bucket, and
    * a crashed execution must not wait for that. One at a time: a look that finds the last one still at work starts none.
@@ -230,8 +238,8 @@ class Sweeper implements RecoverySweep {
 
   /** The rows past their retention removed, and told to the observers (`onTtlSweep`). */
   #removeExpired(): Promise<void> {
-    return removeAndTellExpired(this.sources, (text) => {
-      this.#failed(text);
+    return removeAndTellExpired(this.sources, (text, failed) => {
+      this.#failed(text, failed);
     });
   }
 
@@ -270,19 +278,9 @@ class Sweeper implements RecoverySweep {
   }
 
   /** A look of the sweep that failed: logged, and tried again at the next one. */
-  #failed(text: string): void {
-    this.#log({ code: "recovery.failed", text, isBroken: true });
-  }
-
-  /** Each problem once per instance (an incompatible root is seen again every sweep). */
-  #log(problem: RecoveryProblem): void {
-    const { code, text, executionId, tenantId } = problem;
-    if (this.#logged.has(text)) return;
-    this.#logged.add(text);
-    const { log } = this.sources;
-    const subject = { executionId, tenantId };
-    if (problem.isBroken) log.error(code, text, subject);
-    else log.warn(code, text, subject);
+  #failed(text: string, failed: Partial<FailedRemoval> = {}): void {
+    const { about, isKnown } = failed;
+    this.#problems.tell({ code: "recovery.failed", text, about, isBroken: true }, isKnown);
   }
 }
 

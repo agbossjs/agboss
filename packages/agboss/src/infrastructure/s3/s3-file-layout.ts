@@ -84,9 +84,12 @@ export function indexEntryOf(key: string): IndexEntry | undefined {
   return { tenant, owner, savedAt: Number(savedAt), file };
 }
 
+/** A tenant's folder of the index, below the prefix. */
+export const tenantOwnersOf = (tenantId: string): string => `owners/${segmentOf(tenantId)}/`;
+
 /** An owner's folder of the index, below the prefix. */
 export const ownerFolderOf = (owner: FileOwner): string =>
-  `owners/${segmentOf(owner.tenantId)}/${segmentOf(owner.ownerId)}/`;
+  `${tenantOwnersOf(owner.tenantId)}${segmentOf(owner.ownerId)}/`;
 
 /** A file's index entry below the prefix. */
 export const indexKeyOf = (file: FileMetadata): string =>
@@ -95,12 +98,47 @@ export const indexKeyOf = (file: FileMetadata): string =>
 /** A file's object below the prefix, from its ids' parts. */
 export const fileKeyOf = (tenant: string, file: string): string => `files/${tenant}/${file}`;
 
-/** What a prefix breaks, if anything: it must leave room for the longest key. */
+/** The folder of a tenant's files, below the prefix. */
+export const tenantFilesOf = (tenantId: string): string => `files/${segmentOf(tenantId)}/`;
+
+/** How the framework names a file: its owner's id, then its number or the hash of its bytes. */
+const NAMED_BY_OWNER = /^(.+)\.(?:\d+|[\da-f]{64})$/s;
+
+/**
+ * The owners a file's part of a key may name (#1400): what stands before the last dot of its id, and before each
+ * earlier one. `undefined`: the id does not tell — a digest, a copy the framework names by a hash (`history-<hash>`,
+ * `redacted-<hash>`), a name of the caller's own — and only the file's metadata does.
+ */
+export function ownersNamedBy(file: string): readonly string[] | undefined {
+  const named = NAMED_BY_OWNER.exec(textOf(file) ?? "")?.[1];
+  if (named === undefined) return undefined;
+  const parts = named.split(".");
+  return parts.map((_part, n) => parts.slice(0, n + 1).join("."));
+}
+
+/** The folder of the objects that hold nothing: each is written and deleted to ask whether a delete removes (#1400). */
+export const DELETE_PROBES_FOLDER = "agboss-delete-probe/";
+
+/** The key of one erasure's probe: when it was written, and a name no other erasure's has. */
+export const deleteProbeKeyOf = (writtenAt: Date, id: string): string =>
+  `${DELETE_PROBES_FOLDER}${writtenAt.toISOString()}/${id}`;
+
+/** Whether a URL's path carries `prefix` as it is: no `#`, `?`, `%XX`, `\\`, dot segment or line break in it. */
+const isKeptByUrl = (prefix: string): boolean =>
+  !prefix.includes("%") &&
+  decodeURIComponent(new URL(`http://bucket/${prefix}`).pathname) === `/${prefix}`;
+
+/**
+ * What a prefix breaks, if anything: it must leave room for the longest key, and a URL must carry it as it is — else
+ * the files are kept under other keys than the ones a listing asks for, and an erasure finds none.
+ */
 export function prefixProblemOf(prefix: string): string | undefined {
   const bytes = Buffer.byteLength(prefix, "utf8");
-  return bytes > MAX_PREFIX_BYTES
-    ? `the S3 prefix is ${String(bytes)} bytes: at most ${String(MAX_PREFIX_BYTES)} keep every key within S3's 1024`
-    : undefined;
+  if (bytes > MAX_PREFIX_BYTES)
+    return `the S3 prefix is ${String(bytes)} bytes: at most ${String(MAX_PREFIX_BYTES)} keep every key within S3's 1024`;
+  return isKeptByUrl(prefix)
+    ? undefined
+    : `the S3 prefix ${JSON.stringify(prefix)} is changed by a URL: use no "#", "?", "%", "\\", line break, or "." or ".." segment`;
 }
 
 /** A file's metadata as kept: JSON, its time as ISO 8601. */
@@ -114,12 +152,13 @@ export function objectBodyOf(stored: StoredMetadata, bytes: Uint8Array): Uint8Ar
 }
 
 /** What the start of a file's object holds: its metadata, if the read reached its newline. */
-export function storedMetadataOf(head: Uint8Array): StoredMetadata | undefined {
+export function storedMetadataOf(head: Uint8Array, key?: string): StoredMetadata | undefined {
   const end = head.indexOf(NEWLINE);
   if (end < 0) return undefined;
   // the fields a read needs are checked; the rest is what the store wrote
   const checked: unknown = parsedStoredJson({
     what: "a2a file metadata",
+    ids: { key },
     text: Buffer.from(head.subarray(0, end)).toString("utf8"),
     schema: StoredFileMetadata,
   });
@@ -136,34 +175,54 @@ export const entryBodyOf = (owner: FileOwner): Uint8Array =>
   Buffer.from(JSON.stringify({ tenantId: owner.tenantId, ownerId: owner.ownerId }), "utf8");
 
 /** The owner an index entry's body names. */
-export const ownerOfEntryBody = (body: Uint8Array): FileOwner => {
+export const ownerOfEntryBody = (body: Uint8Array, key?: string): FileOwner => {
   const parsed = parsedStoredJson({
     what: "a2a file index entry",
+    ids: { key },
     text: Buffer.from(body).toString("utf8"),
     schema: StoredFileOwner,
   });
   return { tenantId: parsed.tenantId, ownerId: parsed.ownerId };
 };
 
+/** The folders of the index that is sorted by time: the completed owners, and the files with a ttl of their own. */
+export const COMPLETED_FOLDER = "completed/";
+export const EXPIRES_FOLDER = "expires/";
+
 /** The folder of a workflow's completed owners of the index, below the prefix. */
-export const completedFolderOf = (workflow: string): string => `completed/${segmentOf(workflow)}/`;
+export const completedFolderOf = (workflow: string): string =>
+  `${COMPLETED_FOLDER}${segmentOf(workflow)}/`;
 
 /** A completed owner's index entry (its key sorts by the time it completed), below the prefix. */
 export const completedKeyOf = (completion: FileOwnerCompletion): string =>
   `${completedFolderOf(completion.workflow)}${completion.completedAt.toISOString()}/${segmentOf(completion.tenantId)}/${segmentOf(completion.ownerId)}`;
 
+/** The folder of a tenant's marks of completed owners, below the prefix. */
+export const completionFolderOf = (tenantId: string): string =>
+  `completion/${segmentOf(tenantId)}/`;
+
 /** The mark of a completed owner (the first moment is kept), below the prefix. */
 export const completionMarkKeyOf = (owner: FileOwner): string =>
-  `completion/${segmentOf(owner.tenantId)}/${segmentOf(owner.ownerId)}`;
+  `${completionFolderOf(owner.tenantId)}${segmentOf(owner.ownerId)}`;
 
 /** A file with a `ttl` of its own, in the index of when it is up: below the prefix. */
 export const expiresKeyOf = (expiresAt: Date, owner: FileOwner, fileId: string): string =>
-  `expires/${expiresAt.toISOString()}/${segmentOf(owner.tenantId)}/${segmentOf(owner.ownerId)}/${segmentOf(fileId)}`;
+  `${EXPIRES_FOLDER}${expiresAt.toISOString()}/${segmentOf(owner.tenantId)}/${segmentOf(owner.ownerId)}/${segmentOf(fileId)}`;
 
 const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/;
 
-/** The time a `completed/` or `expires/` key names, as the text that sorts. */
+/** The time a `completed/`, `expires/` or probe key names, as the text that sorts. */
 export const isoOfKey = (key: string): string | undefined => ISO.exec(key)?.[0];
+
+/** The tenant's part of a `completed/` or `expires/` key. */
+export function tenantOfTimedKey(key: string): string | undefined {
+  // the pieces of a long id end with a dot, the last one does not: the tenant's part ends at the first such
+  const at = isoOfKey(key);
+  if (at === undefined) return undefined;
+  const pieces = key.slice(key.indexOf(at) + at.length + 1).split("/");
+  const last = pieces.findIndex((piece) => !piece.endsWith("."));
+  return pieces.slice(0, last + 1).join("/");
+}
 
 /** What a completed owner's mark and index entry hold. */
 export const completionBodyOf = (completion: FileOwnerCompletion): Uint8Array =>
@@ -173,9 +232,10 @@ export const completionBodyOf = (completion: FileOwnerCompletion): Uint8Array =>
   );
 
 /** The completion a mark or an index entry's body names. */
-export function completionOfBody(body: Uint8Array): FileOwnerCompletion {
+export function completionOfBody(body: Uint8Array, key?: string): FileOwnerCompletion {
   const parsed = parsedStoredJson({
     what: "file completion",
+    ids: { key },
     text: Buffer.from(body).toString("utf8"),
     schema: StoredFileCompletion,
   });
@@ -191,13 +251,17 @@ export const expiryBodyOf = (completion: FileOwnerCompletion, fileId: string): U
   );
 
 /** The file and the completion an expiry entry's body names. */
-export function expiryOfBody(body: Uint8Array): {
+export function expiryOfBody(
+  body: Uint8Array,
+  key?: string,
+): {
   readonly completion: FileOwnerCompletion;
   readonly fileId: string;
 } {
-  const completion = completionOfBody(body);
+  const completion = completionOfBody(body, key);
   const { fileId } = parsedStoredJson({
     what: "file expiry",
+    ids: { key },
     text: Buffer.from(body).toString("utf8"),
     schema: StoredFileExpiry,
   });

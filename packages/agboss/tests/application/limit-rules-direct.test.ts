@@ -87,4 +87,16 @@ describe("#1366: limitViolations", () => {
     ]);
     expect(String(shutdown)).toContain("executionLimits.shutdownTimeout");
   });
+
+  it("#1400: names the wait for the erasures and the longest pause between their tries the same way", () => {
+    const limits = { erasureLookTimeout: over, maxErasureRetryPause: over };
+
+    expect(limitViolations(options({ executionLimits: limits }))).toEqual(
+      Object.keys(limits).map((field) => ({
+        code: "limits.timeout-invalid",
+        message: `its ${String(timerProblemOf(`executionLimits.${field}`, over, MAX_TIMEOUT))}`,
+        nodes: [NAME],
+      })),
+    );
+  });
 });

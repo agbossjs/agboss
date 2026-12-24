@@ -229,8 +229,8 @@ export class A2AClient<TIn extends object = object, TOut extends object = object
     const accepted = await accept({
       agent: this.#agent,
       url: this.url,
-      // #860: a direct-reply skill's messageId is deduplicated for its message retention only
-      peer: callPeerOf(wire.checked.card, wire.checked.peer, skill),
+      // deduplicated by a declared application, for a signed call only (#1619), a direct reply for its message retention (#860)
+      ...callPeerOf(wire.checked, skill, this.contract?.application),
       client: wire.client,
       clock,
       parts,

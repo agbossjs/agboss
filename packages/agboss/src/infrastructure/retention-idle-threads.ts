@@ -3,7 +3,7 @@ import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { Expiry } from "./expiry.js";
 import type { ExecutionAuditLogRepository } from "./execution-audit-log.repository.js";
 import type { ExecutionRecordRepository } from "./execution-record.repository.js";
-import { endedTreeOf } from "./ended-tree.js";
+import { finishedTreeOf } from "./ended-tree.js";
 import type { RetentionSources } from "./retention-sweep.js";
 import type { Milliseconds } from "../units/index.js";
 
@@ -19,11 +19,13 @@ const cutoffOf = (now: Date, ttl: Milliseconds): Date => new Date(now.getTime() 
  * The idle threads of the workflows' memories: each older than its `ttl` by the `Clock`; the count removed (#1303).
  * The thread's trees go with it, and so do their audit rows: a tree whose record the sweep removed
  * would read as live to the audit sweep (no record counts as live) and keep its rows for good.
+ * A tree that ended with an open pause keeps its thread until the recovery sweep closed it (#1876): its record tells how.
  */
 export const idleThreadsExpiry = ({
   threadRecords,
   threadTtls,
   auditLog,
+  pauses,
 }: RetentionSources): Expiry => ({
   what: "the idle memory threads",
   batch: IDLE_THREADS_PER_LOOK,
@@ -31,7 +33,7 @@ export const idleThreadsExpiry = ({
     threadRecords === undefined || threadTtls === undefined || threadTtls.size === 0
       ? undefined
       : async (now) => {
-          const ended = endedTreeOf(threadRecords);
+          const ended = finishedTreeOf(threadRecords, pauses);
           const asked = new Map<string, ExecutionTree>();
           const removed = await threadRecords.deleteIdleThreads(
             new Map([...threadTtls].map(([workflow, ttl]) => [workflow, cutoffOf(now, ttl)])),

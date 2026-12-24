@@ -66,6 +66,8 @@ export enum ErasureStep {
 export class ErasureTreesFailedError extends ErasureError {
   static override readonly code: string = "erasure.trees-failed";
   readonly executionIds: readonly string[];
+  /** The ones its message names. */
+  readonly shownIds: readonly string[];
   readonly jobId: string;
   readonly step: ErasureStep;
 
@@ -75,12 +77,14 @@ export class ErasureTreesFailedError extends ErasureError {
   ) {
     const executionIds = [...failed.keys()];
     const [cause] = failed.values();
-    const shown = executionIds.slice(0, SHOWN).join(", ");
+    const shownIds = executionIds.slice(0, SHOWN);
+    const shown = shownIds.join(", ");
     super(
       `${String(failed.size)} execution(s) of request ${at.jobId} failed (${shown}${failed.size > SHOWN ? ", …" : ""}): it is not finished and its block stays — ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause },
     );
     this.executionIds = executionIds;
+    this.shownIds = shownIds;
     this.jobId = at.jobId;
     this.step = at.step;
   }

@@ -25,19 +25,32 @@ function resolvedOf(auth: GcpAuth, connection: ProviderConnection): ResolvedGcpA
 
 /** An OAuth2 access token as the bearer of every request, renewed when the API refuses it. */
 function bearerAuth(auth: GcpAuth, connection: ProviderConnection): GeminiAuth {
-  const source = new GcpTokenSource({
-    auth: resolvedOf(auth, connection),
-    // the raw transport: token requests have their own timeouts, never the model's retries, rate limit or breaker
-    fetch: connection.send,
-    clock: connection.clock,
+  /** The service-account key as it is now; a workload has none. */
+  const keyOf = (): string | undefined =>
+    auth.kind === "service-account" ? connection.apiKey : undefined;
+  const sourceOf = (key: string | undefined) => ({
+    key,
+    source: new GcpTokenSource({
+      auth: resolvedOf(auth, connection),
+      // the raw transport: token requests have their own timeouts, never the model's retries, rate limit or breaker
+      fetch: connection.send,
+      clock: connection.clock,
+      keyRefused: () => {
+        if (key !== undefined) connection.credentialRefused?.(key);
+      },
+    }),
   });
+  let held = sourceOf(keyOf());
   return {
     headers: async () => {
-      const token = await source.token();
+      // a rotated key signs the next exchange (#1619): the token of the old one ends with it
+      const key = keyOf();
+      if (key !== held.key) held = sourceOf(key);
+      const token = await held.source.token();
       return { headers: { authorization: `Bearer ${token}` }, credential: token };
     },
     refused: (token) => {
-      source.rejected(token);
+      held.source.rejected(token);
     },
   };
 }

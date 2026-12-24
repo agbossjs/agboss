@@ -38,9 +38,46 @@ const cardOf = (options: {
   } as AgentCard;
 };
 
+const SIGNATURE = { application: "caller-application", hasTenant: false };
 const MESSAGE = { skills: { ask: { reply: "message" } } };
 const retentionOf = (card: AgentCard, skill?: string) =>
-  callPeerOf(card, PEER, skill).idempotencyRetention;
+  callPeerOf({ card, peer: PEER }, skill, "ask-application", SIGNATURE).peer.idempotencyRetention;
+
+describe("#1619: only the caller says who deduplicates", () => {
+  it("an agent whose card says that it does, not declared an AGBoss application: a foreign peer, the mesh as it was", () => {
+    const card = cardOf({ declared: MESSAGE, retention: "PT90S" });
+
+    expect(callPeerOf({ card, peer: PEER }, "ask", undefined)).toEqual({
+      peer: { kind: A2APeerKind.Foreign, idempotencyRetention: undefined, mesh: true },
+      isUntrusted: true,
+    });
+    const foreign: A2ARemotePeer = {
+      kind: A2APeerKind.Foreign,
+      idempotencyRetention: undefined,
+      mesh: false,
+    };
+    // a card that promises nothing: no declaration is missing
+    for (const application of [undefined, "ask-application"])
+      expect(callPeerOf({ card, peer: foreign }, "ask", application, SIGNATURE)).toEqual({
+        peer: foreign,
+        isUntrusted: false,
+      });
+    expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application", SIGNATURE).isUntrusted).toBe(
+      false,
+    );
+    // declared, and its calls not signed: the agent may know no repeat of them
+    expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application")).toEqual(
+      callPeerOf({ card, peer: PEER }, "ask", undefined, SIGNATURE),
+    );
+  });
+
+  it("a call whose resends rest on its signature says how it is signed, for a message skill and a task skill", () => {
+    for (const card of [cardOf({ declared: MESSAGE }), cardOf({})])
+      expect(callPeerOf({ card, peer: PEER }, "ask", "ask-application", SIGNATURE).signature).toBe(
+        SIGNATURE,
+      );
+  });
+});
 
 describe("#860: whether a card's skill answers with a direct message", () => {
   it("not for a card without capabilities, without the skills extension, of no params, or one that lists no skills", () => {
@@ -58,11 +95,23 @@ describe("#860: whether a card's skill answers with a direct message", () => {
     expect(retentionOf(card, "0")).toBe(hours(24));
   });
 
-  it("not for a call that names no skill of a card of two, whatever their names", () => {
-    const declared = { skills: { undefined: { reply: "message" }, ask: { reply: "message" } } };
-    const card = cardOf({ skills: ["ask", "undefined"], declared });
+  it("a call that names no skill of a card of two: the agent chooses, so the shorter retention holds if one answers so", () => {
+    const skills = ["ask", "pay"];
+    const cards = {
+      none: cardOf({
+        skills,
+        declared: { skills: { ask: { reply: "task" } } },
+        retention: "PT90S",
+      }),
+      one: cardOf({ skills, declared: MESSAGE, retention: "PT90S" }),
+      // a direct reply kept longer than a task's id: the task's holds
+      longer: cardOf({ skills, declared: MESSAGE, retention: "PT172800S" }),
+    };
 
-    expect(retentionOf(card)).toBe(hours(24));
+    expect(retentionOf(cards.none)).toBe(hours(24));
+    expect(retentionOf(cards.one)).toBe(seconds(90));
+    expect(retentionOf(cards.longer)).toBe(hours(24));
+    expect(retentionOf(cards.one, "pay")).toBe(hours(24));
   });
 });
 

@@ -1,3 +1,4 @@
+import { sqliteTestStorage } from "../sqlite/fixtures/sqlite-test-storage.js";
 import { Window1Memory } from "../../helpers/window-memory.js";
 import type { Page } from "../../../src/app/page.js";
 import { until } from "../../helpers/until.js";
@@ -363,6 +364,20 @@ export class RecoveryApplication {}
   retention: { executionRecords: hours(24) },
 })
 export class KeptRecoveryApplication {}
+
+/** The same application on SQLite. */
+@Application({
+  name: "kept-recovery-sqlite-application",
+  modelProvider: TestModelProvider,
+  version: "1.0.0",
+  workflows: [RecoveryWorkflow],
+  observers: [RecoveryLog],
+  providers,
+  budgets: TEST_BUDGETS,
+  storage: sqliteTestStorage({ keyed: false }),
+  retention: { executionRecords: hours(24) },
+})
+export class KeptRecoverySqliteApplication {}
 
 /** The same application with its own shutdown timeout. */
 @Application({

@@ -179,7 +179,10 @@ export class EmbeddingsHandler implements ProviderHandler {
     const made = new GeminiTransport({
       baseUrl: connection.baseUrl,
       fetch: connection.fetch,
-      headers: connection.headers,
+      // read for each request: a rotated header is the next one's (#1619)
+      get headers() {
+        return connection.headers;
+      },
       auth: flavour.authOf(connection),
     });
     this.#transports.set(connection, made);

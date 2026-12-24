@@ -10,9 +10,16 @@ export {
 export {
   bearer,
   configureEnv,
+  configureSecrets,
+  fromProcess,
   defineEnv,
   type HeaderSecretTemplate,
   type EnvOverrides,
+  type SecretBindingTarget,
+  type SecretFieldSelector,
+  type SecretOverrides,
+  type SecretsOption,
+  type SecretsOptions,
 } from "./define-env.js";
 export type {
   EnvContract,

@@ -1,4 +1,3 @@
-import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { Expiry } from "./expiry.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import type { PauseAnswerLog } from "./pause-answer-log.js";
@@ -7,21 +6,23 @@ import type { MeshRequestRepository } from "./mesh-request.repository.js";
 import type { FencedEffectRepository } from "./fenced-effect.repository.js";
 import type { ExecutionAuditLogRepository } from "./execution-audit-log.repository.js";
 import type { ExecutionStreamRepository } from "./execution-stream.repository.js";
-import { streamsExpiry } from "./retention-streams.js";
+import { auditLogExpiry, streamsExpiry } from "./retention-streams.js";
 import type { OutboundCallRepository } from "./outbound-call.repository.js";
 import type { ExecutionHistoryRepository } from "./execution-history.repository.js";
 import type { CostLedgerRepository } from "./cost-ledger.repository.js";
 import type { ExecutionRecordRepository } from "./execution-record.repository.js";
 import type { Clock } from "./clock.js";
 import type { FrameworkLog } from "./logger.js";
+import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import { pauseKeyOf } from "./pause-record.js";
-import { endedOrSweptTreeOf } from "./ended-tree.js";
 import { idleThreadsExpiry } from "./retention-idle-threads.js";
 import { runningHeadersExpiry } from "./running-headers.js";
 import type { Milliseconds } from "../units/index.js";
 import { observedFailureOf, type ObservedFailure } from "../flow/observers/failure.js";
 import { endedTreeExpiries, type EndedTreeSources } from "./ended-tree-gc.js";
 import { budgetOf, drained, noteLook } from "./retention-drain.js";
+import { isUntried, subjectsOf } from "./unreadable-records.js";
+import type { FailedRemoval } from "./problem-log.js";
 
 /**
  * What every look of the recovery sweep removes once its retention is over, on the `Clock`: the
@@ -131,22 +132,6 @@ const payloadCompactionExpiry = ({
   retention: fullPayloadGraceWindow,
 });
 
-/** The audit log's old rows of the trees that ended; with no records to tell it by, none (#1321b). */
-const auditLogExpiry = ({
-  auditLog,
-  treeRecords,
-  auditLogRetention,
-  clock,
-}: RetentionSources): Expiry => ({
-  what: "the audit log's old rows",
-  remove:
-    auditLog &&
-    treeRecords &&
-    ((cutoff) =>
-      auditLog.deleteExpired(cutoff, endedOrSweptTreeOf(treeRecords, auditLog, clock, cutoff))),
-  retention: auditLogRetention,
-});
-
 const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
   const { pauses, meshRequests, executionHistory, fencedEffects, outboundCalls } = sources;
   return [
@@ -217,7 +202,7 @@ export interface SweptRows {
  */
 export async function removeExpired(
   sources: RetentionSources,
-  report: (text: string) => void,
+  report: (text: string, failed: FailedRemoval) => void,
 ): Promise<readonly SweptRows[]> {
   const swept: SweptRows[] = [];
   const { clock } = sources;
@@ -233,8 +218,13 @@ export async function removeExpired(
       const notOurs = expiry.notOurs?.() ?? 0;
       swept.push({ what, removed: done.removed, ...(notOurs === 0 ? {} : { notOurs }) });
     } catch (error) {
-      report(`${what} could not be removed: ${String(error)}`);
-      swept.push({ what, removed: undefined, failure: observedFailureOf(error) });
+      const failure = observedFailureOf(error);
+      const about = subjectsOf(what, error);
+      report(`${what} could not be removed: ${String(error)}`, {
+        about,
+        isKnown: isUntried(error),
+      });
+      swept.push({ what, removed: undefined, failure });
     }
   }
   noteLook(sources, isCutShort);

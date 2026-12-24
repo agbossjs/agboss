@@ -4,6 +4,9 @@ import { defineConfig } from "vitest/config";
 const framework = new URL("../agboss/src/", import.meta.url).pathname;
 const fixtures = new URL("../agboss/tests/flow/fixtures/", import.meta.url).pathname;
 
+/** One shard of CI's run (`npm run coverage:shard`): the thresholds are the merge's (`coverage:merge`). */
+const SHARD_RUN = process.env.AGBOSS_COVERAGE_SHARD === "1";
+
 export default defineConfig({
   resolve: {
     alias: [
@@ -60,8 +63,10 @@ export default defineConfig({
         "src/eval/cli-deps.ts",
         "src/eval/compare-cli.ts",
       ],
-      reporter: ["text", "html", "json-summary"],
-      thresholds: { lines: 80, branches: 80, functions: 80, statements: 80 },
+      reporter: SHARD_RUN ? [] : ["text", "html", "json-summary"],
+      thresholds: SHARD_RUN
+        ? undefined
+        : { lines: 80, branches: 80, functions: 80, statements: 80 },
     },
   },
 });

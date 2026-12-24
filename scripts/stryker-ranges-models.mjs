@@ -18,12 +18,20 @@ export function anthropicShard() {
  * credential chain and its STS exchange, Entra ID's and Google's tokens, the single-flight renewal and the link-local
  * hosts a credential may be fetched from, the binary event-stream framing and what its frames signal to the guard. A signature that is one bit wrong is a
  * request AWS refuses, a token renewed twice or never is a bill or an outage, an address that is not refused is a leak
- * of a credential: no mutant lives.
+ * of a credential: no mutant lives. And its first user outside the models (#1400): `S3Driver`'s keys or role, what they
+ * resolve to, the signed request and its one renewal.
  */
 export function cloudAuthShard() {
   return {
     configFile: "vitest.mutation-cloud-auth.config.ts",
-    mutate: ["src/cloud/*.ts", "src/models/calls/aws-event-stream-signals.ts"],
+    mutate: [
+      "src/cloud/*.ts",
+      "src/models/calls/aws-event-stream-signals.ts",
+      "src/storage/s3-driver.ts",
+      "src/infrastructure/s3/{s3-answers,s3-auth,s3-client,s3-file-location,s3-transfer}.ts",
+      // what ends a request that hangs, and what an erasure could not read (#1400)
+      "src/infrastructure/{idle-timeout,problem-log,record-pauses,unreadable-records}.ts",
+    ],
   };
 }
 
@@ -83,5 +91,21 @@ export function controlPlaneAuthShard() {
     configFile: "vitest.mutation-control-plane.config.ts",
     // `made-change.ts`: which errors of a change it may answer as a refusal
     mutate: ["src/http/control-plane/*.ts", "src/core/made-change.ts"],
+  };
+}
+
+/** The secrets a cloud store rotates under the running application (#1619): the live cell, its verdicts, the rules of a start. */
+export function environmentsSecretsShard() {
+  return {
+    configFile: "vitest.mutation-environments-secrets.config.ts",
+    mutate: [
+      "src/environments/secret.ts",
+      "src/environments/secret-*.ts",
+      "src/application/secret-rotation.ts",
+      "src/application/secret-store-bindings.ts",
+      "src/application/storage-rotating-secrets.ts",
+      "src/application/secret-coordinates.ts",
+      "src/application/storage-secret-values.ts",
+    ],
   };
 }

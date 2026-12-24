@@ -24,6 +24,8 @@ export interface InstanceDuty {
  * the application lists an `IdGenerator`) and its `VirtualClock` — always, whatever `Clock` the
  * application lists: tests never run on real time. In production the listed ones, else built-in.
  */
+import type { SecretRotation } from "./secret-rotation.js";
+
 export interface InstanceSeams {
   /** The program's entry file the build check holds to the attested files (#1461); absent = `process.argv[1]`. */
   readonly entry?: string | undefined;
@@ -35,6 +37,10 @@ export interface InstanceSeams {
   readonly instanceId?: string;
   readonly database?: InMemoryDatabase;
   readonly clock?: Clock;
+  /** The secrets a cloud store holds, fetched before the instance is built (#1619): stopped with it. */
+  readonly rotation?: SecretRotation | undefined;
+  /** What the container made before the instance was built (the `Clock` the secrets' refresh runs on): its lifecycle is the instance's. */
+  readonly earlyCreated?: readonly unknown[] | undefined;
   /**
    * The business time (#884): pause deadlines, budgets' windows, memory TTLs, history's times, what a
    * component injecting `Clock` reads. Absent = `clock`, the runtime's — production and `testWith`.

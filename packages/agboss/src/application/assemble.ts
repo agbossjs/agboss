@@ -21,6 +21,7 @@ import { queueFairnessOf, type QueueFairness } from "./queue-fairness.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import type { ExecutionStreamRetention } from "./retention-stream.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
+import { rotatingEncryptionSecretViolations } from "./storage-rotating-secrets.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { assembledRuleViolations } from "./assembled-rules.js";
 import { keyFieldsOf } from "./assembled-keys.js";
@@ -97,6 +98,10 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */
   readonly compensationTimeout: Milliseconds;
+  /** How long a look of the recovery sweep waits for the erasures it finishes (`executionLimits.erasureLookTimeout`, #1400). */
+  readonly erasureLookTimeout: Milliseconds;
+  /** The longest pause before an erasure that met an unreadable record is tried again (`executionLimits.maxErasureRetryPause`, #1400). */
+  readonly maxErasureRetryPause: Milliseconds;
   /** Whether a call's request is stored only masked (#505): what `Idempotency.sendOnce` reads. */
   readonly outboundMasking: OutboundMasking;
   /** The profiles `createApp({ profile })` named, as given: a fork is started with the same (#1286b). */
@@ -200,6 +205,8 @@ function checkedOptions(options: ApplicationOptions): void {
 function checkAssembled(result: AssembledApplication, assembly: ApplicationAssembly): void {
   // the storage's secrets are read by nothing else (#1324b): needs the assembled workflows and options
   throwIfAny(sharedStorageSecretViolations(result), []);
+  // a key sealed under what a storage keeps, or a PII policy tokenizes, does not rotate live (#1619)
+  throwIfAny(rotatingEncryptionSecretViolations(result), []);
   // a durable database with a PII surface needs the key a checkpoint is sealed under (#1401); a test's assembly has its own
   if (assembly.withoutIdempotencyKeys !== true) throwIfAny(piiSecretRequiredViolations(result), []);
   rememberProfileEnv(result.workflows, result.envOverrides);

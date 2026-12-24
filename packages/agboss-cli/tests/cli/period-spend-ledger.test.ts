@@ -33,7 +33,7 @@ import {
   type SpendStore,
 } from "../../src/eval/period-spend-ledger.js";
 import { localDiskStore, s3Store, spendLedgerOf } from "../../src/eval/period-spend-store.js";
-import { S3Client } from "@agboss/core/internal";
+import { S3Client, SystemClock } from "@agboss/core/internal";
 import { agboss, envelope, type AgbossCall } from "./agboss.js";
 
 const APPLICATION = new URL("../fixtures/cli/gate-eval/gate-eval.application.ts", import.meta.url)
@@ -533,6 +533,16 @@ describe("the S3 store", () => {
     );
   });
 
+  it("an endpoint with a password in it is refused before a request, and is not shown (#1400)", () => {
+    const { calls, fetcher } = bucket();
+    const open = (): unknown =>
+      spendLedgerOf({ ...S3, endpoint: "https://root:HUNTER2@minio.test" }, "/", ENV, fetcher);
+
+    expect(open).toThrow(/the S3 endpoint must be an http or https URL/u);
+    expect(open).not.toThrow(/HUNTER2/u);
+    expect(calls).toEqual([]);
+  });
+
   it.each([
     ["create", (store: SpendStore) => store.create("k", "b")],
     ["list", (store: SpendStore) => store.keys("p/")],
@@ -549,8 +559,12 @@ describe("the S3 store", () => {
     const broken = (() => Promise.reject(new TypeError("offline"))) as typeof fetch;
     const store = s3Store(
       new S3Client(
-        { bucket: "b", region: "r", credentials: { accessKeyId: "i", secretAccessKey: "k" } },
-        { now: () => new Date() },
+        {
+          bucket: "b",
+          region: "r",
+          auth: { kind: "credentials", keys: { accessKeyId: "i", secretAccessKey: "k" } },
+        },
+        new SystemClock(),
         broken,
       ),
     );

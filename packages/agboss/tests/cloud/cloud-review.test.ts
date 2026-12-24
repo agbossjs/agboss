@@ -414,18 +414,13 @@ describe("#1618 review: a secret bound for a header is checked when it is read",
 });
 
 describe("#1618 review: an STS refusal never quotes a canonical request", () => {
-  it("is cut at the canonical string a refused signature goes on with, and at its first line", () => {
+  it("quotes nothing of its message, which goes on with the canonical string and its token", () => {
     const xml = `<ErrorResponse><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calculated does not match.\n\nThe Canonical String for this request should have been\n'POST\n/\n\nhost:sts.amazonaws.com\nx-amz-security-token:TOKENVALUE'</Message></Error></ErrorResponse>`;
 
     const refusal = refusalOfStsXml(403, xml);
 
-    expect(refusal.message).toBe(
-      "AWS credentials: STS answered 403 (SignatureDoesNotMatch: The request signature we calculated does not match.)",
-    );
+    expect(refusal.message).toBe("AWS credentials: STS answered 403 (SignatureDoesNotMatch)");
     expect(textsOf(refusal)).not.toContain("TOKENVALUE");
-    expect(refusalOfStsXml(400, "<Code>X</Code><Message>one\ntwo</Message>").message).toBe(
-      "AWS credentials: STS answered 400 (X: one)",
-    );
   });
 });
 

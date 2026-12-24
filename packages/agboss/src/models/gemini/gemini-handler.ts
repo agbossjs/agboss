@@ -28,6 +28,7 @@ function keyAuth(connection: ProviderConnection): GeminiAuth {
       const credential = secretOf(connection, "GeminiDriver", "API key");
       return Promise.resolve({ headers: { "x-goog-api-key": credential }, credential });
     },
+    keyRefused: (credential) => connection.credentialRefused?.(credential),
   };
 }
 
@@ -64,7 +65,10 @@ export class GeminiHandler implements ProviderHandler {
     const made = new GeminiTransport({
       baseUrl: connection.baseUrl,
       fetch: connection.fetch,
-      headers: connection.headers,
+      // read for each request: a rotated header is the next one's (#1619)
+      get headers() {
+        return connection.headers;
+      },
       auth: this.flavour.authOf(connection),
     });
     this.#transports.set(connection, made);

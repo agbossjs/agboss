@@ -5,7 +5,13 @@
 import { describe, expect, it } from "vitest";
 import { originPolicyOf } from "../../src/a2a/client/a2a-origins.js";
 import { wireFetchOf } from "../../src/a2a/client/a2a-transport.js";
-import { judgedAnswer, withAnswerWatch } from "../../src/mesh/remote-answer-watch.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
+import { signedStep } from "../helpers/signed-step.js";
+import {
+  judgedAnswer,
+  preparedApart,
+  withAnswerWatch,
+} from "../../src/mesh/remote-answer-watch.js";
 
 const REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call" });
 const refusal = (): Response =>
@@ -90,6 +96,25 @@ describe("#1619: the watch of a call's answer", () => {
     expect(await verdictOf(waiting)).toBe(false);
   });
 
+  it("headers made apart from the request: never sent when they fail, no proof while they are made or once they are there", async () => {
+    const noHeaders = () =>
+      preparedApart(() => Promise.reject(new Error("no token"))).catch(() => undefined);
+    expect(await verdictOf(noHeaders)).toBe(true);
+    expect(await verdictOf(() => preparedApart(() => Promise.resolve()))).toBe(false);
+    const waiting = async (): Promise<void> => {
+      void preparedApart(() => new Promise<void>(() => undefined));
+      await noHeaders();
+    };
+    expect(await verdictOf(waiting)).toBe(false);
+    const madeThenRefused = async (): Promise<void> => {
+      await preparedApart(() => Promise.resolve());
+      await asked(refusal);
+    };
+    expect(await verdictOf(madeThenRefused)).toBe(true);
+    // with no call watched there is nothing to tell
+    await expect(preparedApart(() => Promise.resolve(3))).resolves.toBe(3);
+  });
+
   it("calls made at once keep their own verdicts", async () => {
     const [first, second] = await Promise.all([
       verdictOf(() => asked(refusal)),
@@ -136,15 +161,19 @@ describe("#1619: the watch of a call's answer", () => {
 });
 
 describe("#1843: a listener's own refusal goes through the same decision", () => {
-  const send = (url: string, init: RequestInit) =>
-    wireFetchOf(
+  const send = (url: string, init: RequestInit) => {
+    const wire = wireFetchOf(
       () =>
         Promise.resolve(
           Response.json({ code: "a2a.body-too-large", error: "too large" }, { status: 413 }),
         ),
       () => Promise.resolve({}),
       originPolicyOf("a", "https://agent.example/a2a"),
-    )(url, init).catch(() => undefined);
+      undefined,
+      "peer-application",
+    );
+    return runInFrame(signedStep(), () => wire(url, init)).catch(() => undefined);
+  };
 
   it.each([
     ["JSON-RPC", "https://agent.example/a2a", REQUEST],

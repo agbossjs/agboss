@@ -12,6 +12,7 @@ import { workflowDeclarationOf } from "../components/module.js";
 import type { BudgetOverlays } from "../budgets/budget-overlay.js";
 import type { Class } from "../components/injection.js";
 import type { EnvOverrides } from "../environments/define-env.js";
+import { mergedSecrets, type SecretKeyBinding } from "../environments/overrides.js";
 import type { EnvContract } from "../environments/env-ref.js";
 import { isModelProviderClass, modelProviderOf } from "../models/model-provider.decorator.js";
 import type { ModelProviderType } from "../models/model-provider.decorator.js";
@@ -127,6 +128,8 @@ export interface ProfileFields {
   readonly pauseOverrides?: PauseTargetOverrides | undefined;
   readonly profiles: readonly string[];
   readonly envOverrides: readonly EnvOverrides<EnvContract>[];
+  /** The secrets a cloud store holds, one per key: `@Application({ secrets })` under the profiles' (#1619). */
+  readonly secretBindings: readonly SecretKeyBinding[];
 }
 
 /** The selected profiles folded, the options under them, and what their overlays reached so far. */
@@ -179,11 +182,16 @@ export async function appliedProfilesOf(
 }
 
 /** What an assembled application records of its profiles. */
-export const profileFieldsOf = ({ folded, componentOptions }: AppliedProfiles): ProfileFields => ({
+export const profileFieldsOf = ({
+  folded,
+  options,
+  componentOptions,
+}: AppliedProfiles): ProfileFields => ({
   componentOptions,
   pauseOverrides: pauseOverridesOf(folded),
   profiles: folded.profiles,
   envOverrides: folded.env,
+  secretBindings: mergedSecrets([options.secrets, folded.secrets]),
 });
 
 /** The model providers the application's workflows can reach: its own, its workflows' and its default. */
