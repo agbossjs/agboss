@@ -11,5 +11,5 @@ most, with the warning `AGBOSS_SQLITE_LEASE_WAIT`), so a killed process normally
 run out: with `@ClusterStorage` beside SQLite, or after the clock was set back. Then make sure that no 0.1.3 process runs, and run
 `agboss db migrate --allow-live-leases` once. A 0.1.3 process that holds no lease at that moment is not detected: stop every one first. `agboss db migrate` now works on a SQLite file, and `--online-only` refuses this step
 (exit 6). `agboss db status` no longer counts leases that ran out on SQLite. When a migration was killed half way, it reports the step
-`finish-interrupted-migration` instead of `current`; the next start finishes it, and so does `agboss db migrate`, which now also brings the Turn tables up to date. A storage driver whose `stop-required` step has a
+`finish-interrupted-migration` instead of `current`; `agboss db migrate`, which now also brings the Turn tables up to date, finishes it, and so does the next start (the Turn tables only in an application that keeps turns). A storage driver whose `stop-required` step has a
 `minReaderVersion` below its own version is refused (`ConfigError.Option`).

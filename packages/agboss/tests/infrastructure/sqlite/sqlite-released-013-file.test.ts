@@ -74,7 +74,9 @@ const rowsOf = (path: string, shape: Record<string, string[]>): Record<string, u
         .filter(([table]) => table !== "agboss_schema")
         .map(([table, columns]) => [
           table,
-          database.prepare(`SELECT ${columns.join(", ")} FROM "${table}" ORDER BY rowid`).all(),
+          database
+            .prepare(`SELECT ${columns.join(", ")} FROM "${table}" ORDER BY ${columns.join(", ")}`)
+            .all(),
         ]),
     ),
   );

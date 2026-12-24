@@ -52,7 +52,8 @@ const TREE_ENDS: MigrationStepInfo = {
 
 /**
  * What an interrupted migration left to do: the stamp is there, a table or column of it is not (a process was killed between them).
- * Online-safe: every older build refuses the stamp already. The next start does it, or `agboss db migrate`.
+ * Online-safe: every older build refuses the stamp already. `agboss db migrate` does it, and so does the next start,
+ * its Turn part only in an application that keeps turns.
  */
 const UNFINISHED: MigrationStepInfo = {
   version: SQLITE_SCHEMA_VERSION,
