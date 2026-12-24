@@ -12,6 +12,11 @@ export const ROOT_METRICS = {
     "{execution}",
     "Queued roots this instance passes over because it has no decoder for the compression codec of their payload, and the later roots of their threads that wait behind them; 0 when none (aggregate with max)",
   ),
+  rootsHeldBack: gauge(
+    "agboss.instance.roots.held_back",
+    "{execution}",
+    "Queued roots this instance claimed and holds back before the next try, since a store did not answer before they began; 0 when none (aggregate with sum)",
+  ),
   rootsOldestQueued: gauge(
     "agboss.cluster.roots.oldest_queued.age",
     "s",

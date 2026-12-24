@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
 import type { UsageRecord } from "../finops/usage.js";
+import { keepingSpend } from "../finops/report-to-frame.js";
 import type { PiiFinding } from "./masking.js";
 import type { PiiPolicySet } from "./policy-set.js";
 import { DetectionMode } from "./runtime-policy.js";
@@ -77,7 +78,12 @@ export async function maskForModel(
   if (set.isEmpty) return { messages, tokens: {}, cache: {}, blocked: [], usage: [] };
   const pass = new MaskingPass(set, known, cache);
   const masked: BaseMessage[] = [];
-  for (const message of messages) masked.push(await maskedMessage(message, pass));
+  await keepingSpend(
+    () => pass.usage,
+    async () => {
+      for (const message of messages) masked.push(await maskedMessage(message, pass));
+    },
+  );
   const { tokens, cached, blocked, usage } = pass;
   return { messages: masked, tokens, cache: cached, blocked, usage };
 }
@@ -174,7 +180,10 @@ export function modelReadingMaskOf(
     const masked: string[] = [];
     let tokens: PiiTokenMap = known;
     for (const text of texts) {
-      const one = await set.mask(text, tokens, DetectionMode.WithModel);
+      const one = await keepingSpend(
+        () => usage,
+        () => set.mask(text, tokens, DetectionMode.WithModel),
+      );
       usage.push(...one.usage);
       tokens = { ...tokens, ...one.masked.tokens };
       const refused = await set.refusalError(one.masked.blocked, usage);

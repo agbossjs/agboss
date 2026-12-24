@@ -55,6 +55,8 @@ import { Files } from "../a2a/files/files.service.js";
 import { StepLogger } from "../logging/step-logger.js";
 import { LogPipeline } from "../logging/log-pipeline.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
+import { InMemoryScheduleRepository } from "./in-memory-schedule.repository.js";
+import { ScheduleRepository } from "./schedule.repository.js";
 
 /**
  * The infrastructure an application consumes (#261, S28; the shared contracts #265): a framework
@@ -85,6 +87,7 @@ export const INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class,
   [ExecutionAuditLogRepository, InMemoryExecutionAuditLogRepository],
   [OutboundCallRepository, InMemoryOutboundCallRepository],
   [ExecutionStreamRepository, InMemoryExecutionStreamRepository],
+  [ScheduleRepository, InMemoryScheduleRepository],
   // #899: how a file is transcribed for a model — the built-in calls the agent's vision model
   [FileTranscriber, ModelFileTranscriber],
   // #899: how a file is redacted — the built-in calls the agent's vision model for an image's regions
@@ -220,6 +223,8 @@ export interface Infrastructure {
   readonly outboundCalls: OutboundCallRepository;
   /** The executions' streams (#1613): the timeline of each tree, readable from any instance. */
   readonly executionStreams: ExecutionStreamRepository;
+  /** The schedules and the slots that fired (#1615): claimed by one instance at a time, in `@DatabaseStorage`. */
+  readonly schedules: ScheduleRepository;
   /**
    * What the holders of leases take and renew them in, and their timers (the background renewal,
    * the local expiry) sleep on — a test's `leases.freeze` gate (#471); absent = `executionLeases` on
@@ -269,6 +274,7 @@ export const infrastructureOf = (
   auditLog: resolve(ExecutionAuditLogRepository) as ExecutionAuditLogRepository,
   outboundCalls: resolve(OutboundCallRepository) as OutboundCallRepository,
   executionStreams: resolve(ExecutionStreamRepository) as ExecutionStreamRepository,
+  schedules: resolve(ScheduleRepository) as ScheduleRepository,
 });
 
 export { reusableInfrastructure } from "./reusable-infrastructure.js";

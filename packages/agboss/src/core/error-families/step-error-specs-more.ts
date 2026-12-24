@@ -166,4 +166,17 @@ export const MORE_STEP_SPECS = {
     ["agent"],
     "a file could not be masked before the model",
   ),
+  transcriptionIncomplete: plainly(
+    [
+      (f: { agent?: string; reason?: string }) =>
+        `Agent "${f.agent ?? ""}": the transcription of its file is not the whole text — ${f.reason ?? ""}`,
+      undefined,
+      {
+        ...stepOf(ComponentKind.Agent, (f: { agent?: string }) => f.agent ?? ""),
+        cause: (f: { reason?: string }) => f.reason,
+      },
+    ],
+    ["agent"],
+    "a file's transcription is not its whole text",
+  ),
 };

@@ -15,7 +15,6 @@ import {
   codecBlockedIn,
   enqueuedIn,
   expiredDroppedIn,
-  withdrawnOfThreadIn,
   openOfThreadIn,
   releasedKeyIn,
   withdrawnRootIn,
@@ -147,10 +146,6 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
       this.database.rootQueue.set(key, { ...stored, status, endedAt: this.clock.now() });
       return true;
     });
-  }
-
-  withdrawQueuedByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]> {
-    return stepOf(() => withdrawnOfThreadIn(this.database, this.clock.now(), roots));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {

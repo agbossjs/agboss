@@ -188,6 +188,8 @@ export interface ErasureStores {
     readonly records?: ExecutionRecordRepository;
     // (undocumented)
     readonly rootQueue?: RootExecutionQueueRepository;
+    // (undocumented)
+    readonly schedules?: ScheduleRepository;
 }
 
 // @public
@@ -352,6 +354,9 @@ export interface SabotageRun {
 }
 
 // @public
+export function scheduleContract(target: ContractTarget<ScheduleRepository>): void;
+
+// @public
 export interface SeenLookup {
     // (undocumented)
     readonly filter: PauseFilter;
@@ -459,6 +464,8 @@ export interface StoreSet {
     // (undocumented)
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
     readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
+    // (undocumented)
+    readonly schedule?: StoreEntry<ScheduleRepository>;
 }
 
 // @public
@@ -604,6 +611,7 @@ export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<Eras
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "childQueue".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "rootQueue".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionStreams".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "schedules".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "fencedEffects".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "outboundCalls".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "collection".
@@ -628,6 +636,7 @@ export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<Eras
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionAuditLog".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionRecord".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionStream".
+// src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "schedule".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionTree".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "fencedEffect".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "meshRequest".

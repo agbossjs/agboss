@@ -43,6 +43,7 @@ export function rootWorkersOf(
         eligibility: eligible.rootEligibilityOf(parts.ownBuild),
         codec: infrastructure.payloadCodec,
         onLeft: leaveRootOf(parts.refuser),
+        heldRoots: parts.auditLog?.heldLeases?.roots,
       }),
     )
     .catch((error: unknown) => {

@@ -98,9 +98,7 @@ export class AzureHandler implements ProviderHandler {
   }
 
   capabilities(model: string): Promise<ModelCapabilities | undefined> {
-    return Promise.resolve(
-      azureCapabilitiesOf(model, this.protocol.mode, this.protocol.knownModels),
-    );
+    return Promise.resolve(azureCapabilitiesOf(model));
   }
 
   #transportOf(connection: ProviderConnection): AzureTransport {

@@ -140,7 +140,7 @@ export function ticketOf(
 }
 
 /** The call's own signal and the current execution's (`app.cancel`), as one (with neither, one that never aborts). */
-function callerSignalOf(signal: AbortSignal | null | undefined): AbortSignal {
+export function callerSignalOf(signal: AbortSignal | null | undefined): AbortSignal {
   return AbortSignal.any(
     [signal ?? undefined, currentFrame()?.execution.signal].filter(
       (each): each is AbortSignal => each !== undefined,

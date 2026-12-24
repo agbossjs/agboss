@@ -57,7 +57,8 @@ describe("AC1: workflowOf in the test's graph assembles the workflow in its appl
     const assembled = await workflowOf(AloneProbeWorkflow);
 
     expect(assembled.config.name).toBe("alone-probe-workflow");
-    expect(assembled.config.defaults.models).toEqual({ temperature: 0 });
+    // no temperature set anywhere stays unset (review 0.1.4 Q2): the provider sends its own default, or none
+    expect(assembled.config.defaults.models).toEqual({});
   });
 
   it("AC1: on the providers given nothing is looked for near the file", async () => {

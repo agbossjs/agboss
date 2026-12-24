@@ -8,6 +8,8 @@ import type { QueuedRootEnd } from "../run-queued-root.js";
 import { claimRoomOf } from "../step-slots.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
+import { RootHoldBack, type HoldBackParts } from "./root-hold-back.js";
+import { QueuedLeftovers, type LeftoverParts } from "./root-leftovers.js";
 import { skipsLogged } from "./root-skips.js";
 import { requeuedStuckRoots } from "./root-stuck.js";
 import type { RootWorkerParts } from "./root-worker-parts.js";
@@ -37,6 +39,7 @@ class Workers implements RootWorkers {
   readonly #running = new Map<string, QueuedRootExecution & { readonly done: Promise<void> }>();
   readonly #watch: ChildQueueWatch;
   readonly #pacing: LookPacing;
+  readonly #heldBack: RootHoldBack;
   readonly #warned = new Set<string>();
   readonly #loop: Promise<void>;
   #looking: Promise<void> | undefined;
@@ -45,6 +48,7 @@ class Workers implements RootWorkers {
 
   constructor(private readonly parts: RootWorkerParts) {
     this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
+    this.#heldBack = new RootHoldBack(parts, this.#stopped.signal, () => void this.#look());
     this.#watch = new ChildQueueWatch(parts.queue, () => void this.#look(), parts.log, "root");
     this.#loop = this.#sweep();
   }
@@ -54,13 +58,16 @@ class Workers implements RootWorkers {
     await this.#loop;
     await this.#watch.close();
     await Promise.allSettled([...this.#running.values()].map((root) => root.done));
+    await this.#heldBack.settled();
   }
 
   async #sweep(): Promise<void> {
+    const leftovers = new QueuedLeftovers(this.parts, (name) => this.parts.runners.has(name));
     while (!this.#stopped.signal.aborted) {
       await this.#watch.open();
       await this.#look();
-      await requeuedStuckRoots(this.parts, new Set(this.#running.keys()));
+      await requeuedStuckRoots(this.parts, this.#heldBack.and(this.#running.keys()));
+      await leftovers.look();
       await this.parts.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
     }
   }
@@ -93,7 +100,8 @@ class Workers implements RootWorkers {
 
   async #claimAll(): Promise<void> {
     // within the backoff of a refused row the loop claims no more: it would take back the row just put in the queue
-    while (!this.#stopped.signal.aborted && this.#room() > 0 && !this.#pacing.isHeldOff) {
+    while (!this.#stopped.signal.aborted && this.#room() > 0) {
+      if (this.#pacing.isHeldOff || this.#heldBack.isFull) return;
       if (await this.#childrenWait()) {
         this.#recheckSoon();
         return;
@@ -185,6 +193,7 @@ class Workers implements RootWorkers {
     if (end === undefined) return;
     switch (end.kind) {
       case "ended":
+        this.#heldBack.forget(key);
         await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
         return;
       case "locked":
@@ -192,8 +201,7 @@ class Workers implements RootWorkers {
         await this.#requeue(row);
         return;
       case "unstarted":
-        this.#refused(row, key, `a store did not answer before root ${executionId} began`);
-        await this.#requeue(row);
+        this.#heldBack.hold(row);
         return;
       case "unreadable":
         this.#refused(

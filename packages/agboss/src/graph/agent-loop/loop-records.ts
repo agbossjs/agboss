@@ -8,13 +8,15 @@ import {
 import type { AsyncNode } from "../types.js";
 import { callsOf, invalidCallsOf } from "./deps.js";
 import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
-import type { AgentLoopStateType, AgentLoopUpdate } from "./state.js";
+import { loopUsage, type AgentLoopStateType, type AgentLoopUpdate } from "./state.js";
+import { carrySpend } from "../../flow/runtime/carried-spend.js";
 
 /**
  * What a failed agent visit carries (#395 S6): its tool calls so far — collected ones, then the
  * move under way's that ended — its judges' verdicts and its input guardrails' decisions, from the
  * loop's state around the node that threw. Put before what that node carried itself (a judge's
- * verdicts of this round, a guardrail's blocking decision): those happened last.
+ * verdicts of this round, a guardrail's blocking decision): those happened last. And the spend that
+ * state holds (#899), whatever error the node threw: it is in no other state.
  */
 
 /** The loop's records as its state holds them. */
@@ -47,7 +49,10 @@ export const carryingLoopRecords =
     try {
       return await node(state, config);
     } catch (error) {
-      if (!isGraphInterrupt(error)) carryRecords(error, loopRecordsOf(state), CarriedOrder.Before);
+      if (!isGraphInterrupt(error)) {
+        carryRecords(error, loopRecordsOf(state), CarriedOrder.Before);
+        carrySpend(error, loopUsage(state));
+      }
       throw error;
     }
   };
