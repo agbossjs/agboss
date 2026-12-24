@@ -1,10 +1,11 @@
 import { ExecutionRole } from "../app/execution-role.js";
-import { foregroundOf } from "./foreground-calls.js";
+import { foregroundOf, intakeOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { operatorCallsOf } from "./operator-calls.js";
+import { routesOf, type OfThread } from "./thread-routes.js";
 import type { RagTarget } from "../app/erase-rags.js";
 import { erasureResumeOf, ragTargetsOf, type EraseStores } from "./erase-calls.js";
 import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
@@ -16,9 +17,10 @@ import { appWorkflowOf, rememberAppWorkflow } from "../app/app-workflow.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { AnyTenantApp } from "../app/types.js";
 import type { Class } from "../components/injection.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { GracefulStop } from "./graceful-stop.js";
+import type { RecoverySweep } from "../infrastructure/recovery.js";
+import type { AnsweredRoot } from "../infrastructure/root-wakes.js";
 import { listedProviderCheckOf, rememberListedProviders } from "./listed-providers.js";
 import type { ApplicationHealth } from "../health/health-sources.js";
 import { instanceHealthOf } from "./instance-health.js";
@@ -26,7 +28,7 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionAuditLogRepository } from "../infrastructure/execution-audit-log.repository.js";
 import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
-import { feedbackCallOf } from "./execution-feedback.js";
+import { keptExecutionCallsOf } from "./kept-execution-calls.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
 import type { DryRunHost } from "./dry-run-host.js";
@@ -52,28 +54,16 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
   return starts;
 }
 
-/** `enqueue` and `enqueueResume` take no lease and run no step here: every role may call them (#1614). */
-const intakeOf = (
-  starts: ReadonlyMap<Class, BuiltApp>,
-  first: BuiltApp,
-  ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
-): Pick<AnyTenantApp, "enqueue" | "enqueueResume"> => ({
-  enqueue: (start, input, ...options) =>
-    (starts.get(start) ?? first).app.enqueue(start, input, ...options),
-  enqueueResume: async (request, options) =>
-    (await ofPause(request.pauseId, options?.tenantId)).app.enqueueResume(request, options),
-});
-
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface
   extends
-    Pick<
-      Infrastructure,
-      "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
-    >,
+    Pick<Infrastructure, "pausedExecutions" | "executionHistory" | "records" | "executionLeases">,
+    Pick<Infrastructure, "clock" | "businessClock">,
     EraseStores,
     Pick<InstanceParts, "ownBuild" | "role"> {
   readonly stop: GracefulStop;
+  /** Continues an answered tree on this instance now, when it runs the background (#1614). */
+  readonly wake: RecoverySweep["wake"];
   /** The application's knowledge bases, for an erasure (#1471). */
   readonly rags: () => readonly RagTarget[];
   /** `app.checkLiveness()` / `app.checkReadiness()` (#300). */
@@ -108,45 +98,26 @@ const logsSettled =
 
 /** `cancel` and `stop`: each routed to the workflow its thread belongs to. */
 const threadCallsOf = (
-  ofThread: (thread: string, tenantId?: string) => Promise<BuiltApp>,
+  ofThread: OfThread,
   settled: ReturnType<typeof logsSettled>,
 ): Pick<AnyTenantApp, "cancel" | "stop" | "pause" | "unpause" | "steer"> => ({
   cancel: async (threadId, options) =>
     settled(async () =>
-      (await ofThread(threadId, options?.tenantId)).app.cancel(threadId, options),
+      (await ofThread(threadId, options?.tenantId, options)).app.cancel(threadId, options),
     ),
   stop: async (threadId, options) =>
-    settled(async () => (await ofThread(threadId, options?.tenantId)).app.stop(threadId, options)),
+    settled(async () =>
+      (await ofThread(threadId, options?.tenantId, options)).app.stop(threadId, options),
+    ),
   pause: async (threadId, options) =>
-    (await ofThread(threadId, options?.tenantId)).app.pause(threadId, options),
+    (await ofThread(threadId, options?.tenantId, options)).app.pause(threadId, options),
   unpause: async (threadId, options) =>
     settled(async () =>
-      (await ofThread(threadId, options?.tenantId)).app.unpause(threadId, options),
+      (await ofThread(threadId, options?.tenantId, options)).app.unpause(threadId, options),
     ),
   steer: async (threadId, options) =>
-    (await ofThread(threadId, options.tenantId)).app.steer(threadId, options),
+    (await ofThread(threadId, options.tenantId, options)).app.steer(threadId, options),
 });
-
-/** Which workflow a tenant's thread and a tenant's pause belong to: the first for what no workflow knows. */
-function routesOf(workflows: readonly BuiltApp[], first: BuiltApp) {
-  /** The workflow a tenant's thread belongs to; an unknown thread goes to the first, which rejects it. */
-  const ofThread = async (thread: string, tenantId = DEFAULT_TENANT_ID): Promise<BuiltApp> => {
-    for (const workflow of workflows) {
-      const { turns, config } = workflow.deps;
-      if (await turns.hasThread(config.name, tenantId, thread)) return workflow;
-    }
-    return first;
-  };
-  /** The workflow a tenant's pause waits in (a child's: its root's); an unknown one goes to the first. */
-  const ofPause = async (pauseId: string, tenantId = DEFAULT_TENANT_ID): Promise<BuiltApp> => {
-    const pause = await first.deps.pause?.pauses.findByTenantIdAndPauseId(tenantId, pauseId);
-    // a pause inside a child workflow (#263) is resumed by its root's workflow: the thread's
-    if (pause !== undefined && pause.executionId !== pause.rootExecutionId)
-      return ofThread(pause.threadId, tenantId);
-    return workflows.find((workflow) => workflow.deps.config.name === pause?.workflow) ?? first;
-  };
-  return { ofThread, ofPause };
-}
 
 export function composeApp(
   assembled: AssembledApplication,
@@ -160,7 +131,7 @@ export function composeApp(
   // the assembly rejects an application without workflows
   if (first === undefined) throw new Error(`${assembled.name} has no workflows`);
   const starts = startsOf(workflows);
-  const { ofThread, ofPause } = routesOf(workflows, first);
+  const { ofThread, ofPause } = routesOf(workflows, first, surface.rootQueue);
   const app: AnyTenantApp = keptAlive(assembled.hasTenantContext, {
     name: assembled.name,
     version: assembled.version,
@@ -177,14 +148,14 @@ export function composeApp(
           (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
         ),
     }),
-    ...intakeOf(starts, first, ofPause),
+    ...intakeOf(starts, first, ofPause, surface.wake),
     ...pauseCallsOf(ofPause),
     ...threadCallsOf(ofThread, settled),
     close: async (options) => stop.close(options),
     flushLogs: async () => surface.logs?.flush(),
-    ...instanceReadsOf(surface),
+    ...instanceReadsOf(surface, workflows),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
-    ...feedbackCallOf({ history: surface.executionHistory, workflows }),
+    ...keptExecutionCallsOf({ history: surface.executionHistory, workflows, settled }, () => app),
     ...operatorCallsOf(surface, ofThread, ofPause, () => app),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
@@ -225,22 +196,25 @@ export function instanceAppOf(
   parts: InstanceAppParts,
 ): Pick<BuiltApplication, "app" | "infrastructure" | "closed" | "log"> {
   const { infrastructure, log, build } = parts;
-  const { stop, sweep, timers, erasures } = stopOf(assembled, workflows, parts);
+  const { stop, erasures, refuser, ...probes } = stopOf(assembled, workflows, parts);
   const warnings = startupWarningsOf(assembled, workflows);
   if (build !== undefined) logBuild(log, build);
   if (parts.quiet !== true)
     logStart(log, parts.contexts.application, assembled.workflows, warnings);
-  const health = instanceHealthOf(assembled, workflows, { stop, sweep, timers, ...parts });
+  const health = instanceHealthOf(assembled, workflows, { stop, ...probes, ...parts });
   const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
+    wake: (root: AnsweredRoot) => {
+      probes.sweep.wake(root);
+    },
     dryRun: parts.dryRun,
     logs: parts.logs,
     role: parts.role,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
-  erasures.resume = erasureResumeOf(surface, () => app);
+  erasures.resume = erasureResumeOf(surface, () => app, refuser);
   return { app, infrastructure, closed: stop.closed, log };
 }
 

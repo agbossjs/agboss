@@ -1,3 +1,4 @@
+import { releasedWith } from "./lease-guard.js";
 import type { LeaseTaken } from "./head-checkpoint.js";
 import type { TakeoverFacts } from "../tracing/takeover-link.js";
 import { isExternallyPaused } from "./external-pause.js";
@@ -207,8 +208,7 @@ export async function expiredMove(
     await hooks.announce(planned.resume, state);
     await drainedAfterExpiry(parts, hooks, { state, lease, planned }, interrupted.turnId);
   } catch (error) {
-    await lease.release();
-    throw error;
+    return releasedWith(lease, error);
   }
 }
 

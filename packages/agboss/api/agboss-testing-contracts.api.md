@@ -22,15 +22,16 @@ export function a2aTaskContract(target: ContractTarget<A2ATaskRepository>): void
 
 // @public
 export interface ChannelTransportApp {
-    listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
     resolve<T>(token: Class<T>): T;
-    resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
 }
 
 // @public
 export interface ChannelTransportContext {
     readonly app: ChannelTransportApp;
+    readonly channel: string;
     readonly clock: VirtualClock;
+    readonly isTenantNamed: boolean;
 }
 
 // @public
@@ -46,23 +47,18 @@ export interface ChannelTransportHarness {
     handle(request: TransportWebhookRequest): Promise<number>;
     isReplaced(pauseId: string): boolean;
     natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
+    natFreeAgain(): Promise<TransportPollOutcome | undefined>;
+    redelivery(request: TransportWebhookRequest): TransportWebhookRequest | Promise<TransportWebhookRequest>;
+    told(): readonly string[];
     upstreamEdits(pauseId: string): number;
     webhookRequest(answer: TransportAnswer): TransportWebhookRequest | Promise<TransportWebhookRequest>;
 }
 
 // @public
-export type ChannelTransportScope = {
-    readonly tenantId?: string;
-    readonly allTenants?: never;
-} | {
-    readonly allTenants: true;
-    readonly tenantId?: never;
-};
-
-// @public
 export interface ChannelTransportTarget {
     harness(context: ChannelTransportContext): ChannelTransportHarness | Promise<ChannelTransportHarness>;
     readonly name: string;
+    readonly neverRedelivers?: true;
     readonly replayWindow?: Milliseconds;
     readonly secretHeader?: string;
 }
@@ -194,6 +190,8 @@ export interface ErasureStores {
     readonly records?: ExecutionRecordRepository;
     // (undocumented)
     readonly rootQueue?: RootExecutionQueueRepository;
+    // (undocumented)
+    readonly schedules?: ScheduleRepository;
 }
 
 // @public
@@ -227,15 +225,22 @@ export function executionTreeContract(target: ContractTarget<ExecutionTreeReposi
 
 // @public
 export class FakeTransportApp implements ChannelTransportApp {
-    constructor(clock?: Clock);
-    listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    constructor(clock?: Clock, options?: {
+        readonly unansweredWhy?: string;
+    });
+    addTwin(): void;
+    enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
+    failWith(error: Error): void;
+    forgetPause(): void;
     get logged(): readonly LogEntry[];
-    get queries(): readonly ((PausesQuery & ChannelTransportScope) | undefined)[];
+    get lookups(): readonly SeenLookup[];
+    moveToChannel(channel: string): void;
     get recorded(): readonly SeenResume[];
     recordExternalRef(externalRef: string): void;
+    recordThenFailWith(error: Error): void;
     refuse(actorId: string): void;
+    renameChannelFrom(former: string): void;
     resolve<T>(token: Class<T>): T;
-    resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
     get seen(): readonly SeenResume[];
 }
 
@@ -351,6 +356,17 @@ export interface SabotageRun {
 }
 
 // @public
+export function scheduleContract(target: ContractTarget<ScheduleRepository>): void;
+
+// @public
+export interface SeenLookup {
+    // (undocumented)
+    readonly filter: PauseFilter;
+    // (undocumented)
+    readonly tenantId?: string;
+}
+
+// @public
 export interface SeenResume {
     readonly isRecorded: boolean;
     readonly options: ResumeOptions | undefined;
@@ -360,6 +376,7 @@ export interface SeenResume {
 // @public
 export enum StoreCapability {
     LatestByStep = "latestByStep",
+    WatchAnswered = "watchAnswered",
     WatchQueued = "watchQueued"
 }
 
@@ -450,10 +467,15 @@ export interface StoreSet {
     // (undocumented)
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
     readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
+    // (undocumented)
+    readonly schedule?: StoreEntry<ScheduleRepository>;
 }
 
 // @public
 export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
+
+// @public
+export const TRANSPORT_CHANNEL = "transport-contract-channel";
 
 // @public
 export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";
@@ -534,6 +556,9 @@ export interface TransportWebhookRequest {
 }
 
 // @public
+export function treeDataProbeContract(target: ErasureContractTarget): void;
+
+// @public
 export class VirtualClock extends Clock {
     constructor(start?: Date, options?: VirtualClockOptions);
     advance(duration: ClockDuration | Milliseconds): Promise<void>;
@@ -548,10 +573,32 @@ export interface VirtualClockOptions {
     readonly settleTimeout?: Milliseconds;
 }
 
+// @public
+export function wakeDemandContract(target: WakeDemandContractTarget, options?: {
+    readonly seeds?: number;
+}): void;
+
+// @public
+export interface WakeDemandContractTarget extends Pick<ErasureContractTarget, "name" | "reset"> {
+    // (undocumented)
+    world(context: StoreInstanceContext): {
+        readonly stores: WakeDemandStores;
+        close?(): void | Promise<void>;
+    } | Promise<{
+        readonly stores: WakeDemandStores;
+        close?(): void | Promise<void>;
+    }>;
+}
+
+// @public
+export type WakeDemandStores = Pick<ErasureStores, "leases"> & Partial<Pick<ErasureStores, "records" | "pausedExecutions" | "childQueue" | "rootQueue">>;
+
 // Warnings were encountered during analysis:
 //
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "messages".
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "tasks".
+// src/testing/contracts/channel-transport-data.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/testing/contracts/channel-transport-data.ts - (ae-undocumented) Missing documentation for "filter".
 // src/testing/contracts/data-map.contract.ts - (ae-undocumented) Missing documentation for "schema".
 // src/testing/contracts/data-map.contract.ts - (ae-undocumented) Missing documentation for "collections".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "leases".
@@ -567,6 +614,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "childQueue".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "rootQueue".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionStreams".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "schedules".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "fencedEffects".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "outboundCalls".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "collection".
@@ -591,6 +639,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionAuditLog".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionRecord".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionStream".
+// src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "schedule".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionTree".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "fencedEffect".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "meshRequest".
@@ -598,6 +647,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "pausedExecution".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "rateLimit".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "stores".
+// src/testing/contracts/wake-demand-data.ts - (ae-undocumented) Missing documentation for "world".
 
 // (No @packageDocumentation comment for this package)
 

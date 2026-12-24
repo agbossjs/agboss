@@ -1,3 +1,4 @@
+import { verifiedActor } from "../channels/verified-actor.js";
 import type { ExecutionOutput } from "../app/types.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import type { Class } from "../components/injection.js";
@@ -8,6 +9,15 @@ import type { CardRef, CardState, SimulatedCard } from "./channel-simulator-card
 import type { SimulatorWaits } from "./channel-simulator-waits.js";
 import { TestFailure } from "./errors.js";
 import type { TestApp } from "./test-app.js";
+
+/** How a simulated answer is given: by whom, and the groups the simulated channel verified them in. */
+export interface SimulatedAnswerOptions extends EvalPauseOptions {
+  /** What a real channel would have verified (a chat, a team): a pause for `{ group }` takes the answer of its member. */
+  readonly groups?: readonly string[] | undefined;
+}
+
+const actorOf = ({ actor, groups }: SimulatedAnswerOptions): PauseActor | undefined =>
+  actor === undefined || groups === undefined ? actor : verifiedActor(actor, { groups });
 
 /**
  * What a simulator does to a card (#1622): finds the one a test named, refuses one whose buttons are
@@ -84,9 +94,9 @@ export class CardActs {
   async resume(
     card: CardState,
     answer: { readonly decision: unknown } | { readonly reply: string },
-    options: EvalPauseOptions,
+    options: SimulatedAnswerOptions,
   ): Promise<ExecutionOutput> {
-    const output = (await this.call(card, "resume", answer, options.actor)) as ExecutionOutput;
+    const output = (await this.call(card, "resume", answer, actorOf(options))) as ExecutionOutput;
     await this.waits.settle();
     return output;
   }

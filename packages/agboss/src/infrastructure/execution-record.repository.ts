@@ -1,14 +1,12 @@
-import { erasedTurns, ownedThreadsOf, reachedRuns, withErasedHistory } from "./turn-store-erase.js";
+import type { ProbedTree } from "./tree-data-probe.js";
+import * as TurnErase from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
-import {
-  type ErasureReach,
-  type ErasureScope,
-  type ErasureTarget,
-  type StoreErasure,
-} from "./execution-erasure.js";
+import type { ErasureReach, ErasureScope, StoreErasure } from "./execution-erasure.js";
+import type { ErasureTarget } from "./execution-erasure.js";
 import { ActorTurnRecords } from "./actor-turn-records.js";
 import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import type { DataMap } from "./data-map.js";
+import { inMemoryTurnStoreOf } from "./in-memory-answer-guard.js";
 import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
 import { assertPauseAnswerInstants } from "./pause-answer-instants.js";
 import { statusPageOf, type ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
@@ -18,15 +16,12 @@ import type { Page } from "../app/page.js";
 export { ExecutionRecordRepository } from "./execution-record-contract.js";
 export type { ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import {
-  createSqliteTurnStore,
   type BuildStore,
-  memoryStatusLog,
   pauseAnswerEntryOf,
   type NewSummary,
   type NewTurn,
   type NewThread,
   type StatusContext,
-  type StatusLog,
   type Summary,
   type ThreadStatusTransition,
   type Turn,
@@ -35,12 +30,14 @@ import {
   type TurnTree,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
+import { countingUnleasedRoots } from "./in-memory-demand.js";
+import type { DemandQuery, UnleasedRootCounts } from "./wake-demand.js";
 import type { PinnedRun } from "../turns/index.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
-import { Clock, IdGenerator, lazyLoad, mintedThreadIdsOf } from "./clock.js";
+import { Clock, IdGenerator, lazyLoad } from "./clock.js";
 
 export type { NewThread } from "../turns/index.js";
 
@@ -72,14 +69,19 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    return erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
+    return TurnErase.erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
+  }
+
+  /** Whether the Turn store holds data of an ended tree (#1689): its tables by the record map's keys; a store it cannot read holds. */
+  holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return TurnErase.heldInTurns(this.store, tree);
   }
 
   /** The runs the scope reaches through the thread-owner and turn tables (#1471): trees whose fence row has no keys. */
   reachOfScope(
     ...args: Parameters<ErasureReach["reachOfScope"]>
   ): ReturnType<ErasureReach["reachOfScope"]> {
-    return reachedRuns(this.store, ...args);
+    return TurnErase.reachedRuns(this.store, ...args);
   }
 
   ping(): Promise<void> {
@@ -193,26 +195,41 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
 @Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
 export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository {
   readonly #database: InMemoryDatabase;
+  readonly #unleasedRoots: (query?: DemandQuery) => Promise<UnleasedRootCounts>;
 
   constructor(
     clock: Clock,
     idGenerator: IdGenerator,
     database: InMemoryDatabase = new InMemoryDatabase(),
   ) {
-    const log: StatusLog = memoryStatusLog(database.statusTransitions, database.actors.guard);
     super(
-      createSqliteTurnStore(":memory:", () => clock.now(), mintedThreadIdsOf(idGenerator), log),
+      inMemoryTurnStoreOf(database, clock, idGenerator),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
       (scope) => scopeKeysOf(database, scope),
       database,
     );
     this.#database = database;
+    this.#unleasedRoots = countingUnleasedRoots(database, clock, this.store);
+  }
+
+  override countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts> {
+    return this.#unleasedRoots(query);
+  }
+
+  /** The turn tables, and the thread status history this instance keeps beside them (#1689). */
+  override async holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return (await super.holdsDataOf(tree)) || TurnErase.heldInStatusHistory(this.#database, tree);
   }
 
   /** The turn tables' erasure, and the thread status history of the threads it reached. */
   override async eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    const owned = ownedThreadsOf(this.store, target.scope);
-    return withErasedHistory(this.#database, target, await super.eraseData(target), owned);
+    const owned = TurnErase.ownedThreadsOf(this.store, target.scope);
+    return TurnErase.withErasedHistory(
+      this.#database,
+      target,
+      await super.eraseData(target),
+      owned,
+    );
   }
 }

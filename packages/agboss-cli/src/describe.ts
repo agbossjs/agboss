@@ -1,4 +1,8 @@
-import { describeAssembledApplication, describedDataOf } from "@agboss/core/internal";
+import {
+  describeAssembledApplication,
+  describedDataOf,
+  scheduleTimesOf,
+} from "@agboss/core/internal";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
@@ -58,6 +62,7 @@ export const handle: CommandHandler = async (context) => {
     const lines = describeAssembledApplication(assembled, {
       source: loaded.path.shown,
       profile: profile ?? "base",
+      scheduleTimes: await scheduleTimesOf(assembled),
     });
     // --stats (#1550): what ran, right under each start's worst case; without it nothing is read
     (statsPath === undefined

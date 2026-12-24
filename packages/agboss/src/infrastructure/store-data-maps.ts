@@ -9,6 +9,7 @@
 import type { DataMap } from "./data-map.js";
 import { ACTOR_COLLECTIONS } from "./actor-data-map.js";
 import { BUILD_COLLECTIONS } from "./build-data-map.js";
+import { WAKE_REFUSAL_COLLECTIONS } from "./wake-refusal-data-map.js";
 import {
   Payload,
   Identity,
@@ -158,7 +159,7 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
       {
         [Payload]: "external_pause_reason, pending_steer",
         [None]:
-          "tenant_id, root_execution_id, cancel_requested_at, stop_requested_at, stop_mode, is_externally_paused, external_pause_mode, fenced_through_token, erased_at, held_at, lift_at, hold_epoch, hold_reason, hold_build, owner_id, thread_id",
+          "tenant_id, root_execution_id, cancel_requested_at, stop_requested_at, stop_mode, is_externally_paused, external_pause_mode, fenced_through_token, erased_at, held_at, lift_at, hold_epoch, hold_reason, hold_build, owner_id, thread_id, lease_ended_at, hold_action_at",
       },
     ),
     agboss_erasure_jobs: collection(
@@ -175,10 +176,11 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
       { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "thread_id" },
       { [None]: "job_id, tenant_id, kind, owner_id, thread_id" },
     ),
+    ...WAKE_REFUSAL_COLLECTIONS,
     execution_ids: collection(
       Keep,
       { [Tenant]: "tenant_id", [Execution]: "execution_id", [Root]: "root_execution_id" },
-      { [None]: "execution_id, tenant_id, root_execution_id" },
+      { [None]: "execution_id, tenant_id, root_execution_id, ended_token, fence_collected" },
     ),
   },
 };

@@ -884,6 +884,8 @@ focused; `@agboss/cli` is its dev and CI companion. The list follows the `export
   `@A2AEndpoint`, `a2aHttpListener`)
 - `@agboss/core/eslint` — ESLint plugin (`agboss/no-component-state`, `agboss/no-direct-time`,
   `agboss/no-internal-import`, `agboss/no-process-env`)
+- `@agboss/core/channel-transport` — for channel transport packages only (`@agboss/slack`, …): the pause a message is
+  about, its reference unmasked (`agboss/no-internal-import` refuses it in a project)
 - `@agboss/core/internal` — the CLI's own entry, with no semver promise (`agboss/no-internal-import`
   refuses it in a project)
 
@@ -2207,7 +2209,8 @@ kind, promptHash, schemaHash }`, the join keys of `agboss describe --json` —, 
 `copyNumber`, `itemIndex`, `idempotencyKey`, `callId`, `toolLoopIteration`, `validationAttempts`) — the
 serialized `executionContext.step`.
 
-`onExecutionStart` fires once per execution (at `execute`); one that pauses because nothing else can
+`onExecutionStart` fires at `execute`, or when a worker begins a root of `app.enqueue` — at least once (a worker that dies before the first checkpoint
+leaves the root to another, which tells the start again, #1609): count by `executionId`. An execution that pauses because nothing else can
 move emits `onExecutionPause` (`event.pending`: every pause it waits for — again after a partial
 resume), `app.resume` and recovery emit `onExecutionResume` (`event.reason`, `event.decision`,
 `event.actor?.id`), `onExecutionEnd` fires once when it ends at a finish (`event.finish`: a

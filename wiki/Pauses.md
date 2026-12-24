@@ -87,12 +87,61 @@ console.log(result.threadId, result.executionId, result.pending.length);
   carries `threadId` and `executionId`, so a webhook that needs them gets them back.
 - **The decision is validated before it is recorded**: a `ToolCallApprovalDecisionDto` —
   `approved`, `reason?`, `overrideInput?` (only with `approved: true`, and a valid input of the
-  tool) — else `ValidationError.DtoInvalid` and the pause keeps waiting. The same check applies to a
+  tool) — else `ValidationError.DtoInvalid` and the pause keeps waiting. A key the answer does not have, at any depth,
+  is refused too, never dropped: a misspelt `overrideInput` would approve the call uncorrected. That holds for every answer
+  from outside, an external task's `output` DTO included: `app.resume` and `app.enqueueResume`, a channel's `poll()`, a reply's
+  interpreter, an expiry handler's `decide(…)` (the expiry then fails), and a
   channel's `ChannelOutcome.decided(…)` (the step fails). Approved → the tool runs once (with the
   `overrideInput`, if given); rejected → the model reads `Tool error: the call was rejected by
 <who answered>[: <reason>]`.
 - `app.cancel(threadId)` stays by thread — a conversation is cancelled, not a pause: its pauses are
   withdrawn.
+
+## Who may answer a pause that names assignees (#1520)
+
+A pause with `assignees` (its target's `assign()`, a reassignment, the hold policy's ask) is answered by one of them only,
+whichever way the answer comes: `app.resume`, `app.enqueueResume`, a channel's button or thread, a `poll`. Anybody else is
+`PauseError.PermissionDenied`, refused before the answer is read, and the pause stays pending. Reassigning it and changing its
+deadline follow the same rule, unless the target has `permitReassign` or `permitTimeoutChange`, which then decides.
+
+| An entry of `assignees`                       | Who may answer                                                                                     |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `"U04DESKLEAD"`, `{ id: "U04DESKLEAD" }`      | that person: `actor.id` is compared as it is. A text is always a person, however it looks          |
+| `{ group: "C0APPROVALS" }`                    | whoever the pause's channel **verified** as a member: of a chat, a channel, a user group, a team   |
+| `{ id, orgId: "T01" }`, `{ group, orgId }`    | the same, of that organisation only (a Slack workspace); one `orgId` holds for the whole list      |
+
+- **Nobody in particular** is no `assignees` at all: `assign()` returns `undefined`. An empty list is an error, never "everybody".
+- **A membership is proved by the channel, never claimed.** A channel package gives the actor as
+  `verifiedActor(actor, { groups })`; a `groups` field in an actor, an option or a request's body proves nothing.
+- **A group is only as closed as its chat.** For Telegram the proof of membership is that the answer came from the group's chat, so in a
+  **public group everybody who can act there can approve**, also somebody who has just found it. To limit who answers, name the
+  persons (`assignees: ["123456789"]`) in place of the group, or use a private group; that one is as closed as its invite link, for
+  whoever has the link can join. A public Slack channel is the same within its workspace: whoever joins it is a member. A Slack Connect
+  channel has members of other organisations too: name an `orgId` to keep them out.
+- **What a channel verifies is said in `verifies`** on the `@Channel` class: `{ groups: true }`, `{ orgs: true }`, or
+  `{ orgId: "T01" }` for a channel that serves one organisation — then every person who acts through it must be of it, on a
+  pause for nobody in particular too. A pause for a group or an organisation its channel does not verify fails at the ask
+  (`PauseHookError`), and a reassignment to one is `PauseError.IncompatibleTarget`: it would wait for nobody.
+- **A pause keeps its organisation** wherever it is moved: also when the new list names none, when it is released, or on
+  another channel or target. A list that names an `orgId` changes it; `anyOrg: true` drops it.
+- **A target with `permitAnswer` decides alone** (the hold policy's ask has its own `ask.permitAnswer`): it is told `assignees`,
+  `assigneeGroups` and `assigneeOrgId` and may let others answer, or fewer. A channel's own `orgId` holds all the same.
+- **Give the hooks a time limit.** `permitAnswer`, a directory and an interpreter are cut by `defaults.actions.timeout`, which has no
+  built-in value. Without it a hook that never returns lets nobody in, and holds the channel's webhook open for as long.
+- **A closed pause is closed to everybody.** Whoever has its id is told that it is closed and how (answered, expired, reassigned),
+  also a person it was not for, never by whom or with what. A call that names nobody (`actor.id` empty, `ownerId` for `actor`) is the caller's fault, not the person's:
+  `channelRefusalOf` gives `not-possible-now`, never `wrong-person`.
+- **An operator** overrides the rule with `anyAssignee: true` beside their `actor` (`--any-assignee`), on `app.resume`,
+  `app.enqueueResume`, `app.reassignPause` and `app.setPauseTimeout`. Let only an authenticated and authorised operator reach it;
+  the target's hooks are asked as ever.
+- **What is not found refuses.** Where the pause's target or channel is not in the build that takes the answer (renamed,
+  removed, the other build of a rolling deployment), who may answer is unknown: `PauseError.PermissionDenied`, the pause stays
+  open, and `pause.channel-not-found` is logged. Answer on the build that has it, or move the pause to a channel this one has:
+  `app.reassignPause({ pauseId, channel, assignees }, { actor, anyAssignee: true })`.
+- An answer that names nobody (a `poll` of a CI run) is the application's own, and is refused on a pause that is assigned.
+
+A thread owner's pause is answered by the owner. `agboss db check` lists the open pauses that name persons, so that one an older
+build opened for a chat's or a team's id does not wait in silence.
 
 ## Answering with free text: `app.resume({ pauseId, reply }, options)`
 
@@ -813,7 +862,7 @@ applied. An event carries the safe context — `pauseKey`, `tenantId`, `rootExec
 A pause asked in a **quorum** branch is bound by the quorum's deadline (`PauseExpiryBound.Quorum`, the smaller of
 it and the pause's own and the run's): at it the tree wakes by itself — no answer, no resume — and the quorum
 decides. The branch ends `BranchStatus.Expired`: it did not vote, never fails the launch, whatever its
-its `skip()`; `StepError.QuorumNotReached.expired` names the branches that expired. In a plain `.join()` an expired
+`skip()`; `StepError.QuorumNotReached.expired` names the branches that expired. In a plain `.join()` an expired
 branch follows its `.onError(E, skip())`: a skipped one is dropped, else it fails the launch with the branch's
 `StepError.PauseExpired` for `.onError(StepError.PauseExpired, …)` and withdraws the branches still waiting. The side
 path reads the answers already settled — each branch output as an `optional(XDto)` input of its first step —
@@ -823,7 +872,8 @@ so it continues or escalates without asking anyone again. Each branch that had a
 its error path is running" — neutral, the handler may still carry the work on. A channel that overrides it has a
 mailbox like for the other notices.
 
-A child workflow cannot be a quorum branch: a quorum launches agents only, so the pause that the quorum's deadline binds is always an agent's own (an approval or a question it asks in its tool loop).
+A child workflow cannot be a quorum branch. The pause that the quorum's deadline binds is an agent's own (an approval or a question it asks in its tool loop) or
+that of an external task in the launch ([Parallel](Parallel#external-tasks-in-a-launch-1306)).
 
 ## A deadline for the answer (#941)
 
@@ -1050,7 +1100,7 @@ latest instant the pause's stored `maxTotalTimeout` limit lets it wait until; ab
   `actor` none); `onExecutionResume` says `ResumeReason.Expired`. An
   approval decided `{ approved: true }` runs its tool with no person having looked — choose it
   knowing that; `{ approved: false, reason }` is read by the model as a refusal by the expiry.
-- `PauseExpiration.reassign({ target?, assignees?, timeout?, reason? })` (#1310): the pause goes on waiting, for
+- `PauseExpiration.reassign({ target?, assignees?, anyOrg?, timeout?, reason? })` (#1310): the pause goes on waiting, for
   other assignees or under another target, under a new deadline (`timeout` after now, else the target's `timeout`, never
   past the run's or a quorum's bound). The old pause closes `reassigned`, a new one (a new id, the
   old `trail` plus a `reassigned` entry, no reminder) is asked of the target's channel by the re-send
@@ -1204,15 +1254,15 @@ The approver is on leave: the request must go to a deputy, and the agent or the 
 `await app.reassignPause({ pauseId, assignees: ["deputy-3"] }, { actor })` (`target` and `channel` take the class or its
 component name, #1624) — the `ownerId` for a thread
 owner's pause: whoever may answer may reassign; `PauseCallerOptions`, as `setPauseTimeout` — moves the open pause
-to another addressee of **the same channel** and returns `PauseReassignment { pauseKey }`, the new pause's key.
-It is the same role's implementation that routes on `assignee` (a Slack user, an address, a queue): no other
-role, no other implementation, no change of the injection (`[di.ambiguous-implementation]` stays: a channel
+to other assignees, on the same channel unless `target` or `channel` names another, and returns `PauseReassignment { pauseKey }`, the new pause's key.
+The channel routes on `assignees` (a Slack user, a group, an address, a queue): no
+change of the injection (`[di.ambiguous-implementation]` stays: a channel
 and its addressee are one thing), and no new deadline — the replacement keeps the deadline, its source and
 its reminder; change its timeout separately ("A timeout change" above).
 
 What the channel hears, in no fixed order:
 
-- **`send` again** — with a **new `pauseId`**, `ChannelAsk.assignees` (the `assignee` of the call) and
+- **`send` again** — with a **new `pauseId`**, `ChannelAsk.assignees` (the `assignees` of the call) and
   `ChannelAsk.replaces: { pauseId }`, the old message's id. A first send carries neither field. A `send`
   that returns `ChannelOutcome.decided(…)` answers the replacement at once, through the normal answer path
   (the decision validated, recorded by the store's compare-and-set, the tree moved): the answer is the
@@ -1309,6 +1359,8 @@ closed one carries `reason`, `closedAt` and who answered. "What expires in the n
 of that id: a channel transport whose button or comment carries only the id (a Telegram `callback_data` is 64 bytes) learns
 the pause's tenant on a tenanted application with `app.listPauses({ allTenants: true, pauseId, includePauseIds: true })` — one
 read on an index of the id, never `ValidationError.TenantRequired` — and then calls `app.resume` with that `tenantId`.
+The listing is masked, `externalRef` included: a mask that finds a phone or an e-mail address in a message's id changes it,
+so never compare it with an id of the vendor's. A channel transport package uses `findChannelPauses` (below).
 
 The instance's meter counts them ([Metrics](Metrics)): `agboss.instance.pauses.opened`, `.closed` by
 `reason`, `.timeout_changed`, `.reassigned`, `.answers_not_taken`, the histogram `.time_to_answer` (human answers only, in
@@ -1427,11 +1479,6 @@ reach within 25 years, counting its holidays: each can cost up to a day of worki
 share of a week (a holiday on a day the grid does not work counts too, so the refusal can come earlier
 than the walk would fail). The walk itself stays bounded (25 years plus the holidays, then a `RangeError`,
 `calendar-failed` to the step): never a loop (#1148).
-
-## Expiry in a quorum
-
-> **TODO (#945, not on main yet):** a pause that expires inside a quorum or a plain join —
-> `BranchStatus.Expired`, the settled answers, `joinFailed` — here and in [Parallel](Parallel).
 
 ## Late answers (#939, #941)
 
@@ -1596,7 +1643,7 @@ export class GithubCiChannel {
   a person's free-text reply to the target's `@ChannelInterpreter`, read exactly as `app.resume({ reply })` reads one (its model
   call counted the same way, the spend carried to the step). The actor is checked before anything reads or writes it —
   `{ id, orgId? }` of key texts (a zero-width space, a control character, a text not in NFC is refused), on a pause a
-  delegate answers (an owner's pause is answered by `ownerId`, never through a poll), and the target's `permitAnswer` asked
+  delegate answers (an owner's pause is answered by `ownerId`, never through a poll), one of the pause's assignees, or the target's `permitAnswer` asked
   with it, fail closed. A refusal — the actor, `permitAnswer`, or a reply no interpreter could read
   (`PauseError.UninterpretableReply`) — leaves the pause **pending**: nothing is marked or recorded, the log says
   `pause.poll-rejected` (the error's names only, never the actor or the reply), no failure is counted, and the next poll
@@ -1642,14 +1689,15 @@ export class GithubCiChannel {
 `agbossjs/slack`; no vendor SDK) are channel transports: a `@Channel` for your target, a signed webhook listener
 (`githubWebhookListener`, `telegramWebhookListener`, `slackWebhookListener`, beside `mcpHttpListener`) and a mode with no
 inbound port (`startTelegramPolling(app, options)`, `startSlackSocketMode(app, options)`, or the channel's own `poll`). Each
-proves itself with `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` from
+proves itself with `channelTransportContract({ name, replayWindow?, neverRedelivers?, secretHeader?, harness })` from
 `@agboss/core/testing/contracts`: over its own fake of the vendor and a fake tenanted application the contract gives it
-(`ChannelTransportApp` — what a listener takes; an application of `createApp` is one), a tampered request is `401`, one older
+(`ChannelTransportApp` — what a listener takes; an application of `createApp` is one: it has `enqueueResume` and no `resume`), a tampered request is `401`, one older
 than `replayWindow` on the application's clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id),
-a valid answer resumes the pause once as the verified actor with its tenant found by `listPauses({ pauseId })`, a person the
-target refuses gets a `4xx` and nothing is recorded, an answer that arrives off the pause's card (its delivery ref is not the
+a valid answer is recorded once as the verified actor with its tenant looked up, an answer nobody can take is let go after `ANSWER_RETRY_FOR` with the person told once, an answer refused for good (another person's, one to
+a closed or unknown pause, an invalid or unreadable value, a held execution) gets a `2xx` and nothing is recorded, one the
+application could not record gets a `5xx` and its redelivery is recorded once, a listener does not start where nobody continues an answer, an answer that arrives off the pause's card (its delivery ref is not the
 pause's `externalRef`) is not resumed, the NAT-free mode does the same with no inbound port (`decided`/`replied` with the actor,
-or `app.resume`), each of `onPauseClosed`, `onPauseTimeoutChanged`, `onPauseExpiring` and `onPauseReassigned` delivered twice
+or `app.enqueueResume`), each of `onPauseClosed`, `onPauseTimeoutChanged`, `onPauseExpiring` and `onPauseReassigned` delivered twice
 with one `deliveryId` edits the vendor's message once — on a second pod too — and a send with `ask.replaces` takes the old
 message's buttons off. Their releases are in the CLI's provenance table, so `agboss gate run protected` verifies them like the
 stores.
@@ -1663,7 +1711,73 @@ stores.
   to reach the card (a chat and message id, an issue and comment id) in that ref and edit by it. A pause whose `send` returned
   no ref (or an empty one) is told with no `externalRef` key: make the notice a no-op and log it at debug — never search for
   the card by a marker or guess it.
-- **Bind every inbound answer to the card.** The pause's `externalRef` is on `app.listPauses({ pauseId })`. An answer
+- **Find the pause with `findChannelPauses`**, from `@agboss/core/channel-transport`, an entry for transport packages only
+  (`agboss/no-internal-import` refuses it in a project):
+  `findChannelPauses(app, { channel, pauseId?, externalRef?, anyStatus?, tenantId? | allTenants?, cursor?, limit? })` gives `Page<ChannelPause>` —
+  `pauseId`, `tenantId`, `status`, `kind`, `target`, `channel`, `externalRef`, `askedAt`, `expiresAt`,
+  `assigneeGroups`, `assigneeOrgId`, and nothing the person wrote or was asked. The persons it is for are left out on purpose: the
+  core checks them when the answer comes. Its `externalRef` is as your `send` returned it, where `app.listPauses` masks it by the PII policies: a Slack `ts` or
+  a chat id looks like a phone number, and a masked one never matches. By `pauseId` it gives the pause in any status, else the
+  pending ones (with `externalRef` and `anyStatus: true` the closed ones of that message too); a query that names no `channel` is `ValidationError.DtoInvalid`, so a listener never
+  answers another channel's pause, and one that names no tenant in an application with a `tenantContext` is
+  `ValidationError.TenantRequired`: a listener of every tenant says `allTenants: true`. `app` is the
+  instance `createApp` or `testWith` gave, not a wrapper of it. Never log a reference, show it to an operator or hand it to the application.
+- **Record the answer, then acknowledge** (#1614). Give every answer to `app.enqueueResume({ pauseId, decision | reply }, { tenantId,
+  actor })`: it is validated and written before the call resolves, and a worker continues the execution. Never wait for `app.resume` in
+  a webhook, nor fall back to it: a vendor gives a few seconds and delivers again. An answer is recorded once however often it is
+  delivered, on whichever pod; report `accepted` to `reportChannelInbound` once it is. An instance that also runs the background
+  continues the execution at once; an `Ingress` one leaves it to a worker, which the store wakes, or whose next sweep takes it, up to
+  30 s later ([Several instances](Several-instances#an-answer-wakes-a-worker-1614)).
+- **Tell a refusal from a failure** with `channelRefusalOf(error, { answeredAt, now, retryFor? })` (`@agboss/core/channel-transport`): `{ reason, closedAs?,
+  expected?, mayPass? }`, and for what no redelivery changes — `closed` (a second delivery of a recorded answer too: `closedAs` is `answered`),
+  `unknown-pause`, `wrong-person`, `invalid-value`, `not-understood` (tell the person `expected`), `on-hold`, `limit-reached` — answer
+  a `2xx` and tell the person why. `not-possible-now` alone may have `mayPass: true`: nobody could check the answer now — this build has not the
+  pause's channel or target or may not continue the execution, as in a rolling deployment, or `permitAnswer`, a directory or the
+  interpreter failed. Nobody refused the person: tell them "We could not check your answer yet. We keep trying for a few
+  minutes and it may still count; you need not answer again.", once however often the answer is delivered, answer a `5xx` and forget the delivery id. `undefined` is a failure that may pass (a store that is down, a
+  pod that stops): answer a `5xx` and forget the delivery id, so the redelivery is taken.
+- **A `5xx` has an end: five minutes after the answer was given** (`ANSWER_RETRY_FOR`). `answeredAt` is the vendor's own time of the
+  event, or when your transport first saw it, the same at every delivery; `now` is `app.resolve(Clock).now()`. Past it every
+  failure is `not-possible-now` without `mayPass`: acknowledge it with a `2xx`, tell the person "We could not confirm your answer. Look
+  at the card before you answer again.", and log the error. Never say that the answer was not taken: a store whose reply was lost
+  after its write recorded it. Somebody who read the first text reads this one too, so the two must differ. So a pause that can
+  never be answered costs a few failed deliveries and not the webhook. Vendors differ: Slack's Events API delivers again at once,
+  after 1 minute and after 5, and may switch off the subscription of an app that gets 1,000 events an hour or more when over 95 % of
+  its deliveries within 60 minutes fail; Telegram repeats an update and gives up after a number of attempts it does not name; GitHub never delivers again by
+  itself. Give a shorter `retryFor` where a delivery that waits holds up the others: a finite time of more than zero, given to
+  `assertTakesChannelAnswers` too, which refuses any other at the start (`[channel.retry-for-invalid]`). In a mode with no inbound port, keep such an answer beside the queue and read on.
+- **Where the vendor never delivers again, tell the person at once.** GitHub repeats a failed delivery only when somebody asks it to, and
+  Slack never repeats a click. A failure within `retryFor` of the answer is a `5xx` there too, so that the vendor lists it as failed.
+  Nobody tries again, so do not say so: for `undefined` tell the person "We do not know whether your answer was saved. Look at the
+  card before you answer again.", and for `mayPass` "We could not check your answer. Look at the card before you answer again.", each
+  once for an answer. Set `neverRedelivers: true` on the contract's target: it then demands that text, where it otherwise demands that nobody is told of a failure that may pass.
+- **An answer to a pause of a renamed channel is not lost in silence.** `findChannelPauses` by a `pauseId` or an `externalRef` rejects with
+  `PauseError.PermissionDenied` when the open pause it names was asked through a channel this build has no longer: give the error to
+  `channelRefusalOf` as one of `app.enqueueResume`. The log says `pause.channel-not-found` with the old name and the listener's. A
+  pause of another channel this build does have is still not found, and so is one of a workflow this application does not have: on a
+  store that several applications share, the listener of its own application answers for it.
+- **A second delivery is told "already answered", never "you answered this".** The redelivery of an answer that was recorded and a
+  second person's click both find the pause `closed` with `closedAs: answered`: the application does not say whose answer it was.
+  Word the message to the person so that it is true for both, and acknowledge it with a `2xx`.
+- **Tell a late answer once, and only a clear one.** A click, a command with the pause's id and a direct reply to the card itself mean
+  the closed question: say that it is closed, once for a pause and a person. Look a direct reply up again with `anyStatus: true` when no
+  open pause has that card. Plain talk in a thread under a closed card gets no word from the bot; a vendor whose thread messages do not
+  say which message they answer (Slack) tells only clicks.
+- **Require the channel's name.** Two channels of one application may give the same reference, and a pause id says nothing of
+  the channel it was asked through: take the `@Channel`'s name as a required option of the listener and pass it to
+  `findChannelPauses`. The contract gives it to your harness as `context.channel`.
+- **Say what you verify, and hand over the proof.** Declare `verifies` on the channel class, and give a person your vendor's
+  request or API shows in a group as `verifiedActor({ id, orgId }, { groups: [chatId] })` (`@agboss/core/channel-transport`), to
+  `app.enqueueResume` or in `ChannelOutcome.decided` and `replied`. Name only what you verified for this answer (Telegram's
+  `chat.id`, the membership GitHub's API answers), and no group when the vendor cannot be asked.
+- **Check the instance when the listener starts**: `assertTakesChannelAnswers(app, { isTenantNamed })` throws `ConfigError.Option`
+  (`[channel.answers-not-continued]`) where a recorded answer would never be continued — an instance that only reads its stores, an
+  `Ingress` or `Api` one whose pauses are in its own memory. It passes on `ExecutionRole.All` and on an `Ingress` with a shared
+  storage, and does not ask whether a worker is alive at this moment. `isTenantNamed` says that the listener was given a tenant, a way
+  to tell one, or `allTenants: true`. Where the application declares a `tenantContext` and it is `false`, the start is refused too
+  (`[channel.tenant-not-named]`): no answer could be recorded, and the person who answers would be the first to notice. The contract
+  has a case for it: when `context.isTenantNamed` is `false`, your harness gives its listener neither a tenant nor `allTenants`.
+- **Bind every inbound answer to the card.** The pause's `externalRef` is on `findChannelPauses(app, { pauseId })`. An answer
   (a click, a comment, a slash command) whose own message is not the one the ref names is not resumed, however well it is
   signed; a pause with no recorded ref answers nothing. The contract's `TransportDelivery.OffCard` answer proves it, by webhook
   and with no inbound port.
@@ -1677,8 +1791,9 @@ stores.
   header or carrying another value is `401` before its body is read — an unreadable body with the wrong secret is still `401`,
   never `400` — and that nothing is resumed. The request your harness's `webhookRequest` returns must carry the header.
 - **The fixtures are public.** `FakeTransportApp`, `TRANSPORT_PAUSE` and `TRANSPORT_TENANT` are exported from
-  `@agboss/core/testing/contracts` for the package's own tests: `new FakeTransportApp(clock)` is an application that lists the
-  contract's pause (`recordExternalRef(ref)` gives it the card), answers `resume` as the core does, and `resolve`s the three
+  `@agboss/core/testing/contracts` for the package's own tests: `new FakeTransportApp(clock)` is an application whose
+  pause `findChannelPauses` finds (`recordExternalRef(ref)` gives it the card), answers `enqueueResume` as the core does (`recordThenFailWith(error)` records and then fails, `failWith(error)`
+  makes the next one fail), and `resolve`s the three
   services a listener or a poller needs: `Clock`, `Logger` (its entries are `app.logged`) and `RateLimitRepository` (in memory).
 - **Which clock.** Inject `Clock` (`deps: [Clock]`, `app.resolve(Clock)`): the application's business clock, which is the
   runtime's in production and under `testWith`. `RUNTIME_CLOCK` is the stores' token (`@agboss/core/stores`), for what leases
@@ -1735,6 +1850,9 @@ cleared.
   checkpoint cannot be unsealed, or an undo step does not fit the running build) fails closed with
   `ExecutionError.HoldUndoBlocked` — its hold and checkpoint untouched, `forgetTree` never called. When a key is lost for good,
   `app.stop` overrides the hold, undoes nothing and keeps a header-only `Stopped` record flagged `checkpointUnreadable`.
+  An undo that meets a stored outbound call nothing can read holds its tree the same way, and `app.stop` ends that tree
+  also after a cancel, its record naming what is left undone
+  ([Rollback](Rollback#an-execution-that-ends-without-a-finish)).
 
 ## Steering an execution: `app.steer` (#1529)
 

@@ -138,7 +138,7 @@ interface Group {
   readonly recommendedCommand: string;
 }
 
-/** Holds of all five reasons on one file: two trees on one build for one reason, one with no build. */
+/** Holds of every reason on one file: two trees on one build for one reason, one with no build. */
 async function seededAllReasons(): Promise<void> {
   const app = await createAppWith(SqliteCheckoutApplication, { processEnv: GROUP_ENV });
   try {
@@ -150,6 +150,7 @@ async function seededAllReasons(): Promise<void> {
       ["g-4", HoldReason.RestoredValueInvalid, "build-v2"],
       ["g-5", HoldReason.CheckpointUnreadable, undefined],
       ["g-6", HoldReason.RequiredInputMissing, "build-v1"],
+      ["g-7", HoldReason.AnswerNotTaken, "build-v2"],
     ];
     for (const [rootExecutionId, reason, heldByBuildId] of rows)
       await leases.raiseFrameworkHold(
@@ -203,13 +204,14 @@ describe("#1552 AC3: agboss holds list groups", () => {
       await agboss(["holds", "list", ...BASE, "--all-tenants", "--json"], GROUP_CWD, GROUP_ENV),
     ).result as Listed & { readonly groups: readonly Group[] };
 
-    expect(result.items).toHaveLength(6);
+    expect(result.items).toHaveLength(7);
     expect(result.groups.map((one) => [one.reason, one.heldByBuildId, one.count])).toEqual([
       [HoldReason.CheckpointUnreadable, undefined, 1],
       [HoldReason.RequiredInputMissing, "build-v1", 1],
       [HoldReason.RestoredValueInvalid, "build-v2", 1],
       [HoldReason.NoCompatibleBuild, "build-v2", 2],
       [HoldReason.ModelSnapshotMismatch, "build-v3", 1],
+      [HoldReason.AnswerNotTaken, "build-v2", 1],
     ]);
     const heldAt = (reason: string): (string | undefined)[] =>
       result.items
@@ -235,7 +237,7 @@ describe("#1552 AC3: agboss holds list groups", () => {
     );
 
     expect(run.code).toBe(0);
-    expect(run.stdout).toContain("held: 6");
+    expect(run.stdout).toContain("held: 7");
     expect(run.stdout).toMatch(
       /no-compatible-build {2}build build-v2 {2}2 held {2}oldest \d+[smhd]/u,
     );

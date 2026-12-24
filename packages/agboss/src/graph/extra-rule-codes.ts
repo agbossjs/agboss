@@ -67,6 +67,24 @@ export type RunTtlRuleCode =
   | "limits.run-ttl-conflicts-with-memory"
   | "retention.unbounded-storage";
 
+/** Codes of `@Application({ schedules })` (#1615), reported at assembly; the last one is a warning. */
+export type ScheduleRuleCode =
+  | "schedule.not-a-schedule"
+  | "schedule.duplicate-name"
+  | "schedule.start-unlisted"
+  | "schedule.cron-invalid"
+  | "schedule.cron-unreachable"
+  | "schedule.timezone-required"
+  | "schedule.timezone-invalid"
+  | "schedule.interval-invalid"
+  | "schedule.input-missing"
+  | "schedule.input-conflict"
+  | "schedule.input-invalid"
+  | "schedule.misfire-grace-invalid"
+  | "schedule.calendar-search-window-invalid"
+  | "schedule.option-invalid"
+  | "schedule.misfire-grace-too-short-for-scale-to-zero";
+
 /** The rule codes that live beside their feature, not in the one list. */
 export type ExtraRuleCode =
   | A2AEndpointRuleCode
@@ -96,11 +114,15 @@ export type ExtraRuleCode =
   | "hold-policy.ttl-without-undo"
   | "hold-policy.invalid-channel"
   | "hold-policy.invalid-duration"
+  | "hold-policy.invalid-assignees"
   // the ask's warning (#1571): a level that names a channel beside `enabled: false`, reported by `start-log.ts`
   | "ask.channel-ignored"
+  // how many answered executions an instance tries to take at once (#1614), reported at the application's assembly
+  | "limits.max-answer-takes-invalid"
   | ModelProviderRuleCode
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode
   | PiiRuleCode
   | RunTtlRuleCode
+  | ScheduleRuleCode
   | StorageRuleCode;

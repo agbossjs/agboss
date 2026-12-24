@@ -9,7 +9,7 @@ import type { ComponentDecoratorName } from "@agboss/core/internal";
  * - `code`: behaviour of the project's own — a unit or integration test with assertions (tier 1);
  * - `flow`: a workflow or an agent — a test that runs it (tier 2);
  * - `conditional`: a declaration that is code only where it has a method of its own (a guardrail,
- *   a PII policy, a memory, a finish, an approval, an external task, a reranker, a model provider, an
+ *   a PII policy, a memory, a finish, an approval, an external task, a reranker, a schedule, a model provider, an
  *   MCP server, an A2A agent): tier 1 with a method, tier 3 without;
  * - `declarative`: data and nothing that runs — a policy, a storage, a mesh, an endpoint, a suite
  *   (tier 3): no test is asked for.
@@ -52,8 +52,10 @@ export const TIER_OF_KIND: Readonly<Record<ComponentKind, TestTier>> = {
   [ComponentKind.ObjectStorage]: "declarative",
   [ComponentKind.Mesh]: "declarative",
   [ComponentKind.HttpAuthenticator]: "code",
+  [ComponentKind.ControlPlaneAuthenticator]: "code",
   [ComponentKind.Observer]: "code",
   [ComponentKind.HealthCheck]: "code",
+  [ComponentKind.Schedule]: "conditional",
   [ComponentKind.McpServer]: "conditional",
   [ComponentKind.McpEndpoint]: "declarative",
   [ComponentKind.A2AAgent]: "conditional",
@@ -78,6 +80,7 @@ export const KIND_OF_DECORATOR: Readonly<Record<ComponentDecoratorName, Componen
   ChannelInterpreter: ComponentKind.ChannelInterpreter,
   ChannelListener: ComponentKind.ChannelListener,
   HttpAuthenticator: ComponentKind.HttpAuthenticator,
+  ControlPlaneAuthenticator: ComponentKind.ControlPlaneAuthenticator,
   Mesh: ComponentKind.Mesh,
   FilePolicy: ComponentKind.FilePolicy,
   InputGuardrail: ComponentKind.Guardrail,
@@ -89,6 +92,7 @@ export const KIND_OF_DECORATOR: Readonly<Record<ComponentDecoratorName, Componen
   Memory: ComponentKind.Memory,
   Budget: ComponentKind.Budget,
   HealthCheck: ComponentKind.HealthCheck,
+  Schedule: ComponentKind.Schedule,
   Observer: ComponentKind.Observer,
   WorkingCalendar: ComponentKind.WorkingCalendar,
   DatabaseStorage: ComponentKind.DatabaseStorage,

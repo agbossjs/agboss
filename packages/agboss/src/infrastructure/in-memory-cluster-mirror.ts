@@ -1,4 +1,5 @@
 import type { DataMap } from "./data-map.js";
+import { isInMemoryLeaseEnded } from "./in-memory-erasure-reach.js";
 import { EXECUTION_LEASE_DATA_MAP } from "./store-data-maps.js";
 import {
   CLUSTER_LEASE_EXPIRY,
@@ -40,6 +41,9 @@ export function syncedInMemory(
   const key = treeKeyOf(lease.tenantId, lease.rootExecutionId);
   const stored = database.executionLeases.get(key);
   if (stored?.isRetired === true) return { outcome: ClusterLeaseSyncOutcome.Retired };
+  // #1689 re-review: a tree whose lease the sweep removed is never taken again, through the cluster too
+  if (stored === undefined && isInMemoryLeaseEnded(database, lease))
+    return { outcome: ClusterLeaseSyncOutcome.Retired };
   if (stored !== undefined && isBehind(stored, lease))
     return { outcome: ClusterLeaseSyncOutcome.Behind, rowToken: stored.lease.token };
   database.executionLeases.set(key, {

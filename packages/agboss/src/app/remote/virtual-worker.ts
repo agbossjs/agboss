@@ -1,4 +1,4 @@
-import { InMemoryChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
+import { InMemoryChildExecutionQueueRepository } from "../../infrastructure/in-memory-child-execution-queue.repository.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import { targetOf } from "../store-call-bound.js";
 import { remoteChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";

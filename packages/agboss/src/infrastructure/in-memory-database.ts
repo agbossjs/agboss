@@ -9,7 +9,7 @@ import { InterruptMode } from "../app/interrupt-types.js";
 import type { EffectKey } from "./effect-key.js";
 import { cancelTreeOf } from "./issued-keys.js";
 import { OutboundMasking } from "../app/outbound-masking.js";
-import type { StoredKeyFacts } from "./fenced-effect-key.js";
+import type { FencedEffectMarkRow, FencedEffectResultRow } from "./in-memory-fenced-effect-rows.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
 import type { HoldReason } from "./execution-hold.js";
@@ -24,10 +24,15 @@ import type { QueuedChildExecution } from "./child-execution-queue.repository.js
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
 import type { InMemoryStream } from "./execution-stream.repository.js";
-import type { ErasureJob } from "./execution-erasure.js";
+import type { ErasureJobRow } from "./in-memory-erasure-leases.js";
+import type { InMemoryTreeEnd } from "./in-memory-erasure-reach.js";
+import type { InMemoryScheduleFire } from "./in-memory-schedule.repository.js";
+import type { ScheduleRow } from "./schedule-row.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
+import type { StoredRefusal } from "./in-memory-wake-refusals.js";
+import type { DemandRecords, PauseRows } from "./in-memory-demand-records.js";
 
 /**
  * The rows of the in-memory defaults of the shared contracts (#265): leases, tree keys and
@@ -56,8 +61,19 @@ export class InMemoryDatabase {
   readonly executionIds = new Map<string, string>();
   /** The tenant of each tree whose root an id was claimed for (#1471): what a tenant erasure reads where a tree has no fence row. */
   readonly rootTenants = new Map<string, string>();
+  /**
+   * What the GC of ended trees left of a lease key (#1689 review), by `tenantId` + its execution id, never removed: the last
+   * token of the lease the sweep removed (the key is never taken again) and whether the tree's fence row went too.
+   */
+  readonly treeEnds = new Map<string, InMemoryTreeEnd>();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
+  /** The root records (#786), set by the in-memory record store: what the wake demand reads beside the rows here. */
+  demandRecords?: DemandRecords;
+  /** The pauses and mailboxes (#786), set by the in-memory pause store. */
+  pauseRows?: PauseRows;
+  /** The work a worker refused (#786, `agboss_wake_refusals`). */
+  readonly wakeRefusals = new Map<string, StoredRefusal>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */
   readonly executionTrees = new Map<string, Map<string, ExecutionTreeValue>>();
   /** The slots taken under each key. */
@@ -96,6 +112,12 @@ export class InMemoryDatabase {
   readonly executionStreams = new Map<string, InMemoryStream>();
   /** Who is woken when a tree's stream moves (#1613, `watchTree`), by `tenantId` + `rootExecutionId`. */
   readonly executionStreamWatchers = new Map<string, Set<() => void>>();
+  /** The schedules (#1615) by application and name: the row and its claim. */
+  readonly schedules = new Map<string, ScheduleRow>();
+  /** The slots that fired (#1615), by application, schedule and slot. */
+  readonly scheduleFires = new Map<string, InMemoryScheduleFire>();
+  /** The tenants whose erasure ended their schedules (#1615), and when: no declaration gives them one. */
+  readonly scheduleErasedTenants = new Map<string, Date>();
   /** The audit log (#501), in the order saved. */
   readonly executionAuditLog: ExecutionAuditEventRecord[] = [];
   /** The intents of calls that leave the system (#505), by scope, idempotency key and name, in the order recorded. */
@@ -220,41 +242,10 @@ export function prunedCallsAt(database: InMemoryDatabase, now: number): number {
   return removed;
 }
 
-/** A scope's high-water mark: the highest token written under it, when (the `Clock`'s ms), and until when. */
-export interface FencedEffectMarkRow {
-  readonly highestToken: number;
-  readonly storedAt: number;
-  /** The latest expiry of every key written under the scope (ms), `null` = never. */
-  readonly expiresAt: number | null;
-}
-
-/** A stored fenced-effect result: its JSON, the token it was written under, when, and until when. */
-export interface FencedEffectResultRow extends StoredKeyFacts {
-  readonly scopeKey: string;
-  readonly token: number;
-  readonly storedAt: number;
-  /** When it may be removed (ms), `null` = never. */
-  readonly expiresAt: number | null;
-  /** `null` once the row was erased (#1471): the key stays, the payload goes. */
-  readonly result: string | null;
-  /** Where an erasure finds the row (#1471). */
-  readonly tenantId: string;
-  readonly rootExecutionId: string;
-  readonly ownerId?: string | undefined;
-  readonly threadId?: string | undefined;
-  readonly isErased?: true;
-}
-
 /** An amount counted under a window's key, at a moment (the framework clock's milliseconds). */
 export interface WindowEntry {
   readonly at: number;
   readonly amount: number;
-}
-
-/** An erasure job as stored in memory, with its runner's lease (#1471). */
-export interface ErasureJobRow {
-  readonly job: ErasureJob;
-  readonly leaseUntil: number;
 }
 
 /** A tree's lease as stored: the lease and whether its holder released it. */
@@ -306,8 +297,12 @@ export interface TreeFenceRow {
   readonly threadId?: string | undefined;
   /** The hold epoch (#1458): rises each time a hold is raised on the tree, never lowered, outlives a lift. */
   readonly holdEpoch?: number;
+  /** When the hold's policy acts next (#786): the hold's instant at first, `null` when nothing is left for it; goes with the hold. */
+  readonly holdActionAt?: number | null;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
   readonly pendingSteer?: PendingSteer;
+  /** When the tree's lease ended (#1689, ms), stamped as the sweep removed its lease row: the GC of fence rows counts from it. */
+  readonly leaseEndedAt?: number;
 }
 
 /** The row key of a tree: its tenant and its root execution (`\u0000` never occurs in an id). */

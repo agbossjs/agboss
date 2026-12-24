@@ -1,9 +1,8 @@
 /**
- * #751 — what the scale-in signal of Wiki → Metrics does not see: a root handed over by a graceful
- * stop (its record `running`, its lease released) is on no gauge of any instance until another
- * instance's recovery sweep takes it — idle reads true in that window, which is why the docs keep
- * `minReplicaCount ≥ 1` (a live instance's sweep is what continues it). Once taken, its lease and
- * its step count again, and idle reads false until it ends.
+ * #751, #786 — the window the instances' own gauges do not see: a root handed over by a graceful stop (its record
+ * `running`, its lease released) is on none of them until another instance's recovery sweep takes it. The cluster's
+ * unleased roots and wake demand see it from the hand-over on, so an autoscaler at zero pods starts a worker for it.
+ * Once taken, its lease and its step count again, it is unleased no more, and idle reads false until it ends.
  */
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { TestConcurrency, testWith } from "../../src/testing/index.js";
@@ -40,7 +39,7 @@ const pair = testWith(MetricsApplication, {
 beforeEach(resetRemoteLog);
 afterEach(release);
 
-describe("#751: a handed-over root waits for the sweep on no gauge", () => {
+describe("#751, #786: a handed-over root waits for the sweep on the cluster's gauges only", () => {
   pair(
     "idle reads true between the hand-over and the other instance's sweep, false once it takes the root",
     async ({ apps, clock }) => {
@@ -66,11 +65,16 @@ describe("#751: a handed-over root waits for the sweep on no gauge", () => {
 
       // the window: nothing queued, held or at work anywhere — and the root still to finish
       expect(idleSumOf(beforeSweep)).toBe(0);
+      // #786: seen by the cluster's gauges at once, before any sweep
+      if (beforeSweep === undefined) throw new Error("the survivor was not read");
+      expect(totalOf(beforeSweep, "agboss.cluster.roots.unleased")).toBe(1);
+      expect(totalOf(beforeSweep, "agboss.cluster.wake_demand")).toBeGreaterThanOrEqual(1);
 
       await clock.advance(seconds(31));
       await vi.waitFor(async () => {
         const [, afterSweep] = await collectAll(meters);
         expect(idleSumOf(afterSweep)).toBeGreaterThan(0);
+        expect(afterSweep && totalOf(afterSweep, "agboss.cluster.roots.unleased")).toBe(0);
       });
     },
   );

@@ -1,5 +1,5 @@
 import type { ExecutionError } from "../../core/error-families/run-errors.js";
-import type { StoreOutcomeUnknown } from "../../infrastructure/store-call-timeout.js";
+import type { StoreWithoutVerdict } from "../../infrastructure/store-call-timeout.js";
 import type { InterruptFenced } from "../../app/lease-stopped.js";
 import type { Milliseconds } from "../../units/index.js";
 import type {
@@ -18,6 +18,8 @@ export interface FrameLease {
   readonly scopeKey: string;
   /** The lease's `token`; `undefined` while it is yielded (no lease held). */
   readonly token: number | undefined;
+  /** The instance that holds it at `token` (#1689 review): what a fencing store compares beside the token; none: not named. */
+  readonly holderInstanceId?: string | undefined;
   /** Until when (wall ms, for reading) the holder trusts it (#533); `POSITIVE_INFINITY` while yielded. */
   readonly trustedUntil: number;
   /** Yielded while remote children run (#333 PR 4): nothing held, nothing to fence with. */
@@ -60,8 +62,8 @@ export interface FrameLease {
   /** Aborted when the lease is lost (#928): a call hanging under it ends then, not at its bound. */
   readonly signal?: AbortSignal;
   /**
-   * A store call under the lease did not answer, its outcome unknown (#928): the holder stops as if
+   * A store call under the lease gave no verdict (#928, #1609): the holder stops as if
    * its lease expired — no release, the lease expires in the store — and the next holder reconciles.
    */
-  abandon?(cause: StoreOutcomeUnknown): Promise<void>;
+  abandon?(cause: StoreWithoutVerdict): Promise<void>;
 }

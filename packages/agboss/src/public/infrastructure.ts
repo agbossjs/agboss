@@ -64,6 +64,7 @@ export {
   type TreeKeys,
 } from "../infrastructure/execution-erasure.js";
 export { ActorKeyring, type ActorKeyRoots } from "../infrastructure/actor-keys.js";
+export * from "./ended-trees.js";
 // the framework's hold on a tree (#1458)
 export {
   heldCursorOf,
@@ -72,6 +73,7 @@ export {
   type FrameworkHold,
   type FrameworkHoldRequest,
   type HeldTree,
+  type HoldActionPlan,
   type HeldTreePage,
   type HeldTreeQuery,
   type ReadHoldReason,
@@ -101,6 +103,7 @@ export {
   type ChildExecutionQueueWatch,
   type QueuedChildExecution,
 } from "../infrastructure/child-execution-queue.repository.js";
+export type { AnsweredRoot, OnAnswered, OnWatchLost } from "../infrastructure/answer-watch.js";
 export type { ChildClaimEligibility, ChildClaimEntry } from "../infrastructure/child-claim.js";
 export { SqliteCostLedgerRepository } from "../infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 export type { LedgerKey } from "../finops/ledger-mark.js";

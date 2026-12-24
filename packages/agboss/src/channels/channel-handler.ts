@@ -1,5 +1,5 @@
 import type { PauseInputOf } from "../flow/generated-types.js";
-import type { PauseToolCallSummary, PauseTrailEntry } from "./pause-contexts.js";
+import type { PauseAssignment, PauseToolCallSummary, PauseTrailEntry } from "./pause-contexts.js";
 import type {
   ChannelPauseAnswerNotTakenEvent,
   ChannelPauseClosedEvent,
@@ -11,7 +11,7 @@ import type {
 import type { ChannelOutcome, ChannelPollOutcome } from "./channel-outcome.js";
 
 /** What a channel is asked: the pause's id and the target's typed input. */
-export interface ChannelAsk<TTarget> {
+export interface ChannelAsk<TTarget> extends PauseAssignment {
   /**
    * The pause's id, a random 128-bit token made once per pause: the channel sends it, the reply
    * resumes it — and it is the idempotency key of the channel's own call.
@@ -24,9 +24,10 @@ export interface ChannelAsk<TTarget> {
   /** When the pause expires; absent: it waits without a deadline. */
   readonly expiresAt?: Date;
   /**
-   * Who the question is for, as the channel reads it (a Slack user, an address, the members of a
-   * queue): from the target's `assign`, or the `assignees` of `app.reassignPause` (#946); absent:
-   * nobody in particular. Never empty.
+   * The persons the question is for, as the channel names them (a Slack member id, a GitHub login): from the target's
+   * `assign`, or the `assignees` of `app.reassignPause` (#946); absent: none is named. Never empty. Only one of them, by the
+   * exact `actor.id` the channel verified, or a verified member of `assigneeGroups` may answer, unless the target's
+   * `permitAnswer` decides otherwise.
    */
   readonly assignees?: readonly string[];
   /** The pause's chain of custody so far: `opened`, then every reassignment; never empty. */
@@ -70,6 +71,22 @@ export interface ChannelPollAsk<TTarget> {
 }
 
 /**
+ * What a channel verifies of a person beside their id. A pause that names a group or an organisation is asked only through a
+ * channel that verifies it: through any other nobody could ever answer it, so its step fails at the ask instead.
+ */
+export interface ChannelVerifies {
+  /** Whether it verifies that a person belongs to a group a pause names (`{ group }`), and hands the core the proof. */
+  readonly groups?: boolean;
+  /** Whether every actor it names carries the `orgId` its system gave. */
+  readonly orgs?: boolean;
+  /**
+   * The one organisation this channel serves (a Slack workspace's id): every person who answers through it must carry this
+   * `orgId`, whether or not the pause names assignees. Implies `orgs`.
+   */
+  readonly orgId?: string;
+}
+
+/**
  * The channel contract (#267, #1307): `send`, and the optional notices (#940, #942) —
  * `onPauseClosed`, `onPauseAnswerNotTaken`, `onPauseTimeoutChanged`, `onPauseReassigned` and
  * `onPauseExpiring`, told at least once of what happened to a pause the channel sent. All types
@@ -78,6 +95,8 @@ export interface ChannelPollAsk<TTarget> {
  * no `implements`: its methods are checked against this contract through its `target`.
  */
 export interface ChannelHandler<TTarget> {
+  /** What the channel verifies of the person who answers, beside their id; absent: nothing more. */
+  readonly verifies?: ChannelVerifies;
   readonly send: (ask: ChannelAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
   /**
    * Optional, with `pollInterval` on the `@Channel` (#1492): asks the channel's own system how a pause it sent stands —

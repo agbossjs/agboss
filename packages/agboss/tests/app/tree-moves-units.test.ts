@@ -73,7 +73,7 @@ vi.mock("../../src/app/current-output.js", async (actual) => ({
   currentOutputOf: mocks.currentOutputOf,
 }));
 vi.mock("../../src/app/result.js", () => ({
-  withPauseAnswers: (result: unknown) => Promise.resolve(result),
+  answeredResultOf: (result: unknown) => Promise.resolve(result),
 }));
 vi.mock("../../src/app/execution-history.js", () => ({
   keepExecutionRecord: () => Promise.resolve(),
@@ -313,6 +313,39 @@ describe("#633: a recovery's take", () => {
       status: ExecutionStatus.Finished,
     });
     expect(warn).toHaveBeenCalledWith(
+      "execution.recovered",
+      "execution root-1 is recovered: it continues from its last checkpoint",
+      { executionId: ROOT, tenantId: "acme" },
+    );
+  });
+
+  it("#1614: an answer it takes from a tree nobody held is what was asked of it: no warning", async () => {
+    const { moves, warn } = partsOf();
+    mocks.recoveryPassOf.mockResolvedValue({
+      pass: () => Promise.resolve(),
+      resume: { pauseIds: [], decisions: [], actors: [], reasons: [] },
+    });
+
+    expect(await moves.recovered(INTERRUPTED, call)).toMatchObject({
+      status: ExecutionStatus.Finished,
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("#1614: an answer it takes from a holder whose lease ran out is a recovery: warned", async () => {
+    const { moves, warn, leases } = partsOf();
+    leases.tryHold.mockImplementation(((_tree: unknown, take: unknown) => {
+      (take as { onTaken: (at: unknown) => void }).onTaken({ token: 6, previousToken: 5 });
+      return Promise.resolve(leaseOf());
+    }) as never);
+    mocks.recoveryPassOf.mockResolvedValue({
+      pass: () => Promise.resolve(),
+      resume: { pauseIds: [], decisions: [], actors: [], reasons: [] },
+    });
+
+    await moves.recovered(INTERRUPTED, call);
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
       "execution.recovered",
       "execution root-1 is recovered: it continues from its last checkpoint",
       { executionId: ROOT, tenantId: "acme" },
@@ -561,7 +594,7 @@ const STORED = { run: { runId: ROOT, turnId: "tern-1", path: [], cost: { totalUs
 
 describe("#1614: the build is admitted under the lease just taken", () => {
   const refused = new Error("another build moved it on");
-  const admitting = (lease: { released: () => number }, how: () => Promise<void>) =>
+  const admitting = <TAdmitted>(lease: { released: () => number }, how: () => Promise<TAdmitted>) =>
     vi.fn(() => {
       expect(lease.released()).toBe(0);
       return how();
@@ -579,9 +612,21 @@ describe("#1614: the build is admitted under the lease just taken", () => {
     expect(lease.released()).toBe(1);
   });
 
+  it("a recovery runs as the origin and the owner read under its lease", async () => {
+    const { moves, lease } = partsOf();
+    const origin = { mesh: "partner" } as never;
+    const admit = admitting(lease, () => Promise.resolve({ origin, ownerId: "alice" }));
+
+    await moves.recovered(INTERRUPTED, call, admit);
+
+    const [, interrupted, as] = mocks.recoveryPassOf.mock.calls[0] as unknown[];
+    expect(interrupted).toEqual({ ...INTERRUPTED, origin });
+    expect(as).toMatchObject({ ownerId: "alice" });
+  });
+
   it("a recovery that loses the lease, or finds the tree ended at the take, asks nothing", async () => {
     const { moves, lease, leases } = partsOf();
-    const admit = admitting(lease, () => Promise.resolve());
+    const admit = admitting(lease, () => Promise.resolve({}));
     leases.tryHold.mockResolvedValueOnce(undefined as never);
 
     await moves.recovered(INTERRUPTED, call, admit);

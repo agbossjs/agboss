@@ -1,3 +1,4 @@
+import type { ChannelVerifies } from "../channels/channel-handler.js";
 import { isDeadlineDue } from "../infrastructure/instants.js";
 import type { ExecutionLeases } from "./execution-leases.js";
 import { answerValidatorOf, type AnswerChecks } from "../channels/decision.js";
@@ -12,11 +13,7 @@ import type { ResumeOptions, ResumeRequest } from "./types.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
-import {
-  logPauseAnswer,
-  PauseResolution,
-  type PauseAnswer,
-} from "../infrastructure/pause-record.js";
+import { PauseResolution, type PauseAnswer } from "../infrastructure/pause-record.js";
 import type { ReplyAnswering, ReadReply } from "./reply-answer.js";
 import type { AppDeps } from "./app-deps.js";
 import { invalidDto } from "../dto/errors.js";
@@ -26,9 +23,10 @@ import { markAnswered, refusedAnswer } from "./paused-runs.js";
 import { noticesWritten, recipientsIn, type PauseNotices } from "../pause/index.js";
 import { pauseTallyOf } from "../pause/pause-tally.js";
 import { pauseClosed } from "./pause-closed.js";
-import { recordedOnStore } from "./answer-write.js";
+import { answerLogged, recordedOnStore } from "./answer-write.js";
 import { actorOf } from "./pause-respondent.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
+import { anyAssigneeOf, assertAssigned, type ActingPerson } from "./answer-assignee.js";
 import { assertAnswerPermitted, isPersonsAnswer } from "./answer-permit.js";
 import type { InlineFiles } from "../files/inline-offload.js";
 import type { PermitAnswer } from "../channels/pause-contexts.js";
@@ -103,10 +101,14 @@ export interface AnswerParts extends AnsweredRootParts {
   readonly answers: PauseAnswerLog;
   /** Who hears of the answer (#940): its notices are written with it. */
   readonly notices?: PauseNotices | undefined;
-  /** The pause's target's `permitAnswer` (#1307c); `undefined`: it has none. */
-  readonly permits?: ((pause: PauseRecord) => PermitAnswer | undefined) | undefined;
+  /** The pause's target's `permitAnswer` (#1307c); `undefined`: it has none. Throws for a target that is not found. */
+  readonly permits: (pause: PauseRecord) => PermitAnswer | undefined;
+  /** What the channel the pause was asked through verifies of a person. Throws for a channel that is not found. */
+  readonly verifies: (pause: PauseRecord) => ChannelVerifies;
   /** The inline cap (#1316): the answer's inline files over it are offloaded, or refused with no store. */
   readonly inline?: InlineFiles | undefined;
+  /** Set by `app.enqueueResume`: the workers continue the tree, the caller does not (#1614). */
+  readonly isForWorkers?: boolean | undefined;
 }
 
 /** A recorded answer: the pause now `Resolved`, and its tree's run as it rests (if it rests). */
@@ -166,7 +168,9 @@ export async function recordAnswer(
   request: ResumeRequest,
   call: ResumeOptions,
 ): Promise<RecordedAnswer> {
-  return recordedAnswer(parts, pause, request, await actorOf(parts, pause, call));
+  const override = anyAssigneeOf("ResumeOptions", call);
+  const actor = await actorOf(parts, pause, call);
+  return recordedAnswer(parts, pause, request, { actor, ...override });
 }
 
 /** The answer a pause keeps: the decision, who gave it, a delegate channel's own mark (#1197), what it cost. */
@@ -206,7 +210,7 @@ export async function recordedAnswer(
   parts: AnswerParts,
   pause: PauseRecord,
   request: ResumeRequest,
-  actor: PauseActor | undefined,
+  by: ActingPerson,
   source: AnswerSource = PauseResolution.Replied,
   /** The token of the poll's claim: the record of a `DecidedOnPoll` answer applies only while it is the pause's. */
   claimToken?: string,
@@ -216,17 +220,23 @@ export async function recordedAnswer(
   const isDue = isDeadlineDue(pause.expiresAt, parts.clock.now());
   if (pause.status !== PauseStatus.Pending || isDue)
     throw await pauseClosed(parts.pauses, pause, parts.clock.now());
+  const { actor } = by;
+  const isPersons = isPersonsAnswer(source, actor);
+  // who may answer an assigned pause, before the answer is read: a stranger's text reaches no interpreter, and what a poll
+  // found with nobody's name is refused (#1520)
+  if (source !== PauseResolution.Decided) assertAssigned(parts, pause, by);
   const { read, run } = await decisionOf(parts, pause, answerGivenBy(request));
   // a person's answer is permitted by its target before anything is marked or recorded (#1307c) — a
   // poll's answer too when it names who gave it (#1520); a channel's own decision is the application's
-  if (isPersonsAnswer(source, actor))
-    await assertAnswerPermitted(parts, pause, actor, read.decision);
+  if (isPersons) await assertAnswerPermitted(parts, pause, actor, read.decision);
   await offloadedAnswer(parts, pause, read.decision);
   const answer = answerOf(read, actor, source);
   // the tree has work again before its answer is recorded (#850, paused-runs.ts)
   const isMarked = await markAnswered(parts, pause, run);
   const at = parts.clock.now();
-  const write = { pause, answer, at, recipients: recipientsIn(parts, pause), source, claimToken };
+  const { isForWorkers } = parts;
+  const recipients = recipientsIn(parts, pause);
+  const write = { pause, answer, at, recipients, source, claimToken, isForWorkers };
   const resolved = await recordedOnStore(parts.pauses, write);
   if (resolved === undefined) {
     throw await refusedAnswer(parts, pause, isMarked);
@@ -235,7 +245,7 @@ export async function recordedAnswer(
   noticesWritten(parts);
   // a channel's own decision was never opened; a poll's answer closes a pause that was (its time is no person's to answer)
   if (source !== PauseResolution.Decided) pauseTallyOf(parts)?.closed(resolved);
-  await logPauseAnswer(parts.answers, resolved, source);
+  await answerLogged(parts, resolved, source);
   return { pause: resolved, run };
 }
 

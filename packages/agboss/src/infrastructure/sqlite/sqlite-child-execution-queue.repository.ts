@@ -1,7 +1,7 @@
-import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
 import { childOf, dateOf, DepthRow, eligibleSql } from "./sqlite-child-queue-rows.js";
@@ -21,6 +21,8 @@ import type { ChildClaimEligibility } from "../child-claim.js";
 import { ChildPlacement } from "../../flow/child-placement.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { childDemandOf } from "./sqlite-wake-demand.js";
+import type { ChildDemandCounts, DemandQuery } from "../wake-demand.js";
 
 /**
  * `ChildExecutionQueueRepository` on the application's SQLite file (#333 PR 2): one row per queued
@@ -52,7 +54,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
     return stepOf(() =>
       this.connection.transaction((): boolean => {
-        refusedIfErased(this.connection.database, child, "saveQueuedChild");
+        refusedIfGone(this.connection.database, child, "saveQueuedChild");
         return savedChildOf(this.connection.database, child);
       }),
     );
@@ -187,6 +189,10 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     return Promise.resolve({ queued, running, oldestQueuedAt: dateOf(oldest) });
   }
 
+  override countDemand(query?: DemandQuery): Promise<ChildDemandCounts> {
+    return stepOf(() => childDemandOf(this.connection.database, this.clock.now().getTime(), query));
+  }
+
   /**
    * The wake-up of the file's other connections (#1555): `onQueued` is called, within
    * `QUEUE_WATCH_EVERY`, when another process — or another connection — committed and a child is
@@ -201,6 +207,9 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, CHILD_EXECUTION_QUEUE_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, CHILD_EXECUTION_QUEUE_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

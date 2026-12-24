@@ -9,8 +9,9 @@
  * contract a store set claims in one call and refuses a set that leaves a fencing contract out.
  *
  * `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` (#1520, #1565) is a channel transport
- * package's: forged and replayed webhooks refused, an answer resumed once as the verified actor (by webhook and with no
- * inbound port), an answer off the pause's card refused, a refused person refused, each lifecycle notice applied once per
+ * package's: forged and replayed webhooks refused, an answer recorded once as the verified actor (by webhook and with no
+ * inbound port), one refused for good acknowledged with a 2xx, one that could not be recorded a 5xx, an answer off the pause's card
+ * refused, no start where nobody continues an answer, each lifecycle notice applied once per
  * delivery and on any pod by `event.externalRef`, a replacing send. `FakeTransportApp`, `TRANSPORT_PAUSE` and
  * `TRANSPORT_TENANT` are the contract's fixtures, for the package's own tests.
  *
@@ -34,6 +35,7 @@ export {
   type DataMapTarget,
 } from "./data-map.contract.js";
 export { erasureContract } from "./erasure.contract.js";
+export { treeDataProbeContract } from "./tree-data-probe.contract.js";
 export type { ErasureStores, ErasureContractTarget, ErasureWorld, RawRow } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";
@@ -41,6 +43,8 @@ export { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 export { costLedgerContract } from "./cost-ledger.contract.js";
 export { executionHistoryContract } from "./execution-history.contract.js";
 export { executionLeaseContract } from "./execution-lease.contract.js";
+export { wakeDemandContract } from "./wake-demand.contract.js";
+export type { WakeDemandContractTarget, WakeDemandStores } from "./wake-demand-data.js";
 export { threadPruningContract } from "./execution-record-pruning.cases.js";
 export { endedTreeMetadataContract } from "./execution-lease-ended-trees.cases.js";
 export {
@@ -49,6 +53,7 @@ export {
 } from "./execution-lease-cluster.contract.js";
 export { executionAuditLogContract } from "./execution-audit-log.contract.js";
 export { executionStreamContract } from "./execution-stream.contract.js";
+export { scheduleContract } from "./schedule.contract.js";
 export { executionRecordContract } from "./execution-record.contract.js";
 export {
   fencedEffectContract,
@@ -86,6 +91,7 @@ export { ragSourceContract } from "./rag-source.contract.js";
 export { channelTransportContract } from "./channel-transport.contract.js";
 export { FakeTransportApp } from "./channel-transport-app.js";
 export {
+  TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
   TRANSPORT_TENANT,
   TransportDelivery,
@@ -93,8 +99,8 @@ export {
   type ChannelTransportApp,
   type ChannelTransportContext,
   type ChannelTransportHarness,
-  type ChannelTransportScope,
   type ChannelTransportTarget,
+  type SeenLookup,
   type SeenResume,
   type TransportAnswer,
   type TransportChannel,

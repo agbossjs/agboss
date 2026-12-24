@@ -39,6 +39,9 @@ export function fenceCheckpointShard() {
       // #1458: the framework's hold of a tree that cannot be continued, and what raises it (a step that must not run)
       "src/app/{framework-hold,restored-check,checkpoint-readable,hold-reason}.ts",
       "src/flow/runtime/{hold-errors,restored-values}.ts",
+      // #1763: the error of a sealed value no key opens, and the hold a step keeps whoever catches it
+      "src/core/unseal-error.ts",
+      "src/flow/context/{frame-hold,step-hold}.ts",
       // #1458: the lift of a hold, crash-safe (lift_at latched, each pause shifted once per epoch, then cleared), and the bulk cancel
       "src/app/{hold-commands,hold-changes}.ts",
     ],
@@ -138,7 +141,7 @@ export function holdPolicyShard() {
   return {
     configFile: "vitest.mutation-hold-policy.config.ts",
     mutate: [
-      "src/application/{hold-policy,hold-auto-lift,hold-notices,hold-policy-look,hold-policy-actions}.ts",
+      "src/application/{hold-policy,hold-action-plan,hold-auto-lift,hold-notices,hold-policy-look,hold-policy-actions}.ts",
       "src/flow/analyse/rules/hold-policy{,-ask}-rules.ts",
       // #1571: the ask for a missing required input — its pauses, its answer's shape, its fallback to a hold
       "src/flow/runtime/missing-input-{pause,answer,visit,epoch}.ts",

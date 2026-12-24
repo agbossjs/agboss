@@ -7,7 +7,11 @@ import { defineStorageDriver, StorageRole } from "../../../src/stores/index.js";
 import type { PayloadCompressor } from "../../../src/storage/compression.js";
 import { hours } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { JobSearch, RunIds } from "./run-input.workflow.js";
+import { Ttl, days } from "../../../src/units/index.js";
+import { Workflow, WorkflowStart } from "../../../src/index.js";
+import { onStart } from "../../helpers/flow.js";
+import { Window1Memory } from "../../helpers/window-memory.js";
+import { Done, JobSearch, RunIds, SearchInDto, Searcher } from "./run-input.workflow.js";
 
 /**
  * The job search application on SQLite — a new one per call, with a temporary file of its own that every instance of the test
@@ -39,7 +43,11 @@ export const SEALED_ROOT_PII_VARIABLE = "ROOT_WORKER_PII_SECRET";
 export const SEALED_ROOT_IDEMPOTENCY_VARIABLE = "ROOT_WORKER_IDEMPOTENCY_SECRET";
 
 /** The job search application with `piiSecret` named (its queued payloads are sealed), on SQLite or on the in-memory stores. */
-export function sealedJobSearchApplication(on: "sqlite" | "memory"): Class {
+export function sealedJobSearchApplication(
+  on: "sqlite" | "memory",
+  workflows: readonly Class[] = [JobSearch],
+  budgets: readonly Class[] = TEST_BUDGETS,
+): Class {
   @DatabaseStorage({
     driver:
       on === "sqlite"
@@ -62,14 +70,38 @@ export function sealedJobSearchApplication(on: "sqlite" | "memory"): Class {
     name: "job-search-sealed-application",
     modelProvider: TestModelProvider,
     version: "1.0.0",
-    workflows: [JobSearch],
+    workflows: [...workflows],
     observers: [RunIds],
-    budgets: TEST_BUDGETS,
+    budgets: [...budgets],
     storage: SealedRootStorage,
   })
   class SealedJobSearchApplication {}
   return SealedJobSearchApplication;
 }
+
+@WorkflowStart({
+  name: "other-search-workflow-start",
+  description: "Another search",
+  input: SearchInDto,
+})
+export class OtherSearchStart {}
+
+/** A second workflow of one application: its roots and threads are not the job search's. */
+@Workflow({
+  name: "other-search-workflow",
+  modelProvider: TestModelProvider,
+  version: "1.0.0",
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  defaults: { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 3 } },
+  memory: Window1Memory,
+  flow: [onStart(OtherSearchStart).toAgent(Searcher).toFinish(Done)],
+})
+export class OtherSearch {}
+
+/** `sealedJobSearchApplication` with a second workflow beside the job search. */
+export const twoSearchesApplication = (on: "sqlite" | "memory"): Class =>
+  sealedJobSearchApplication(on, [JobSearch, OtherSearch]);
 
 /** The variables the compressing job search application reads: set by the test. */
 export const COMPRESSED_ROOT_PII_VARIABLE = "ROOT_COMPRESSED_PII_SECRET";

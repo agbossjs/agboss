@@ -61,6 +61,9 @@ export function instancePiiOf(
     isInstanceKeyAllowed: seams.piiInstanceKeys === true,
   });
   const { processEnv, contexts, clock } = sources;
+  const keyed = keyedInfrastructureOf(infrastructure, assembled, { env: processEnv, piiKey });
+  // what `Idempotency` injects is the sealed store too (#1763): set before anything that may reach it is created
+  shared.instances.set(infrastructure.outboundCalls.constructor as Class, keyed.outboundCalls);
   const { key: fieldKey, previousKey: previousFieldKey } = piiKey;
   const summaryKey = summaryKeyOf(piiKey.summaryRoot);
   const piiParts = { processEnv, fieldKey, previousFieldKey, summaryKey, contexts, clock };
@@ -75,6 +78,7 @@ export function instancePiiOf(
     application: sources.contexts.application,
     build: sources.build,
     mask,
+    rulesOf: mask.rulesOf,
     contexts: sources.contexts,
     fieldKey: piiKey.key,
     otel: sources.otel,
@@ -87,9 +91,5 @@ export function instancePiiOf(
     infrastructure.logger.constructor as Class,
     maskedLoggerOf(infrastructure.logger, text, logs),
   );
-  const keyed = keyedInfrastructureOf({ ...infrastructure, logger }, assembled, {
-    env: sources.processEnv,
-    piiKey,
-  });
-  return { piiKey, mask, log, logs, infrastructure: keyed };
+  return { piiKey, mask, log, logs, infrastructure: { ...keyed, logger } };
 }

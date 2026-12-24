@@ -48,6 +48,8 @@ export interface StoredToolCall {
   readonly content: string;
   /** A tool interceptor stopped the call (#384): the collect node fails the step with it. */
   readonly stop?: ToolCallStop;
+  /** The call failed the step itself (#899, `tool-failure.ts`): the collect node throws it, the model never reads it. */
+  readonly failure?: ErrorRecord;
   /**
    * The tool met a mesh limit (#398: a loop or the hops limit of a remote call), as plain data: the
    * collect node fails the step with that limit — the model never reads it.
@@ -303,10 +305,8 @@ export interface ToolTask {
   readonly fileTally?: FileTally;
   /** The transcriptions the execution has made (#899 §7): a file seen again is not transcribed again. */
   readonly transcripts?: Readonly<Record<string, string>>;
-  readonly budget?: {
-    readonly usage: readonly UsageRecord[];
+  readonly budget?: Readonly<Record<"usage" | "loop", readonly UsageRecord[]>> & {
     readonly path: readonly string[];
-    readonly loop: readonly UsageRecord[];
   };
   /** A question call's answer (#712): its result — the call asks, it runs nothing. */
   readonly answer?: unknown;

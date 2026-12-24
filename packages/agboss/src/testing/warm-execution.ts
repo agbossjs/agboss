@@ -52,7 +52,9 @@ export async function warmExecution(): Promise<void> {
     () => lazyLoad(import("../infrastructure/sqlite/sqlite-child-queue-watch.js")),
     () => lazyLoad(import("../infrastructure/sqlite/sqlite-ended-tree-gc.js")),
     () => lazyLoad(import("../infrastructure/sqlite/sqlite-erasure-claim.js")),
+    () => lazyLoad(import("../infrastructure/sqlite/sqlite-fence-gc.js")),
     () => lazyLoad(import("../infrastructure/sqlite/sqlite-steer.js")),
+    () => lazyLoad(import("../infrastructure/sqlite/sqlite-unused-id.js")),
     () => lazyLoad(import("../manifest/start-check.js")),
     () => lazyLoad(import("../tools/mcp/connect.js")),
   ])

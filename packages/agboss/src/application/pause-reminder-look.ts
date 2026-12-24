@@ -6,6 +6,8 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { PauseScanAfter } from "../infrastructure/pause-notices.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseRecipients, PauseRecord } from "../infrastructure/pause-record.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../infrastructure/wake-refusals.js";
+import type { LeavePause } from "./left-work.js";
 import type { TimerLook } from "./pause-timers.js";
 
 /**
@@ -57,6 +59,8 @@ export interface ReminderSources {
   readonly leases?: Pick<ExecutionLeaseRepository, "pauseOf"> | undefined;
   /** Aborted by the instance's stop: the look ends between two pauses. */
   readonly signal: AbortSignal;
+  /** Keeps that a due reminder was left (#786). */
+  readonly leave?: LeavePause | undefined;
 }
 
 /** The keyset that continues after `pause` in the reminder scan's order. */
@@ -118,7 +122,7 @@ export class ReminderLook {
     const reminder = this.#remind(pause, now, () => {
       decide();
     })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         // a stop cut it: the reminder stays due for the next instance's look
         if (this.sources.signal.aborted) return;
         const text = `the reminder of a pause of execution ${pause.rootExecutionId} failed: ${String(error)}`;
@@ -126,6 +130,7 @@ export class ReminderLook {
           tenantId: pause.tenantId,
           executionId: pause.rootExecutionId,
         });
+        await this.sources.leave?.(pause, WakeRefusalKind.Reminder, WakeRefusalReason.Failed);
       })
       .finally(() => {
         this.#inFlight.delete(key);
@@ -136,19 +141,9 @@ export class ReminderLook {
   }
 
   async #remind(pause: PauseRecord, now: Date, onWriting: () => void): Promise<void> {
-    const { pauses, records, bundles, recipientsOf, delivered } = this.sources;
-    const record = await records.findByTenantIdAndRunId(pause.tenantId, pause.rootExecutionId);
-    if (record === undefined || !bundles.has(record.workflow)) return;
-    // a pause this build cannot continue is another build's to remind of: its reminder stays due (#1465)
-    const mayContinue = this.sources.canContinue?.get(record.workflow);
-    if (mayContinue !== undefined && !(await mayContinue(pause))) return;
-    // a held tree is nobody's to remind (#1458): the reminder stays due and moves with the deadline at the lift
-    const marks = await this.sources.leases?.pauseOf({
-      tenantId: pause.tenantId,
-      rootExecutionId: pause.rootExecutionId,
-    });
-    if (marks?.hold !== undefined) return;
+    if (!(await this.#mayRemind(pause))) return;
     onWriting();
+    const { pauses, recipientsOf, delivered } = this.sources;
     const done = await pauses.remindByTenantIdAndPauseId(
       pause.tenantId,
       pause.pauseId,
@@ -156,6 +151,24 @@ export class ReminderLook {
       recipientsOf(pause),
     );
     if (done) delivered();
+  }
+
+  async #mayRemind(pause: PauseRecord): Promise<boolean> {
+    const { records, bundles } = this.sources;
+    const record = await records.findByTenantIdAndRunId(pause.tenantId, pause.rootExecutionId);
+    if (record === undefined || !bundles.has(record.workflow)) return false;
+    // a pause this build cannot continue is another build's to remind of: its reminder stays due (#1465)
+    const mayContinue = this.sources.canContinue?.get(record.workflow);
+    if (mayContinue !== undefined && !(await mayContinue(pause))) {
+      await this.sources.leave?.(pause, WakeRefusalKind.Reminder, WakeRefusalReason.Incompatible);
+      return false;
+    }
+    // a held tree is nobody's to remind (#1458): the reminder stays due and moves with the deadline at the lift
+    const marks = await this.sources.leases?.pauseOf({
+      tenantId: pause.tenantId,
+      rootExecutionId: pause.rootExecutionId,
+    });
+    return marks?.hold === undefined;
   }
 }
 
@@ -166,7 +179,10 @@ export const reminderLookOf = (
     "pausedExecutions" | "records" | "clock" | "executionLeases"
   >,
   log: FrameworkLog,
-  notices: Pick<ReminderSources, "bundles" | "canContinue" | "recipientsOf" | "delivered">,
+  notices: Pick<
+    ReminderSources,
+    "bundles" | "canContinue" | "recipientsOf" | "delivered" | "leave"
+  >,
   signal: AbortSignal,
 ): TimerLook => {
   const look = new ReminderLook({

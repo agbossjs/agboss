@@ -28,6 +28,13 @@ describe("#1198: ExecutionIdStore asks for the cancel mark as well as the ids", 
         | "latchHoldLift"
         | "clearFrameworkHold"
         | "listFrameworkHolds"
+        | "planHoldAction"
+        | "countDueHoldActions"
+        | "wakeVersionOf"
+        | "refuseWake"
+        | "findWaitingRows"
+        | "countRefusedWork"
+        | "sweepWakeRefusals"
         | "recordSteer"
         | "pendingSteerOf"
         | "claimSteer"
@@ -37,12 +44,14 @@ describe("#1198: ExecutionIdStore asks for the cancel mark as well as the ids", 
         | "actorRewriteOf"
         | "erasureJobOf"
         | "unfinishedErasures"
+        | "countUnfinishedErasures"
         | "claimErasure"
         | "saveErasureState"
         | "finishErasure"
         | "cancelErasure"
         | "treesOfScope"
         | "markErased"
+        | "treeGoneOf"
       > &
         ClusterLeaseMirror
     >();

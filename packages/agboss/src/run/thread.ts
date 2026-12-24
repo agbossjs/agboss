@@ -24,7 +24,8 @@ export function isThreadId(threadId: string): boolean {
   return keyTextRuleOf(threadId) === undefined;
 }
 
-const notTheOwner = (threadId: string): ExecutionError.ThreadOwnerMismatch =>
+/** The refusal of a thread that is another owner's: it names neither owner. */
+export const notTheOwner = (threadId: string): ExecutionError.ThreadOwnerMismatch =>
   new ExecutionError.ThreadOwnerMismatch({
     message: `Thread "${threadId}" belongs to another owner`,
     details: { thread: threadId },
@@ -45,6 +46,8 @@ export interface ThreadAccess {
 /** A thread `execute` creates: the caller's own id, or none — then one is made. */
 export interface NewThreadAccess extends Omit<ThreadAccess, "threadId" | "anyOwner"> {
   readonly threadId: string | undefined;
+  /** The execution it is created for (`NewThread.rootExecutionId`): never brought back for a tree that was erased. */
+  readonly rootExecutionId?: string | undefined;
 }
 
 /**
@@ -99,6 +102,11 @@ export async function checkThreadAccess(
   if (access.anyOwner !== true && thread.owner !== access.ownerId)
     throw notTheOwner(access.threadId);
 }
+
+/** Whether `error` says that the caller may not use the thread: it is not there for this workflow, or it is another owner's. */
+export const isThreadRefusal = (error: unknown): boolean =>
+  error instanceof ExecutionError.UnknownThread ||
+  error instanceof ExecutionError.ThreadOwnerMismatch;
 
 /** A window as a count of turns: `TurnLimit.All` is every one. */
 const depthOf = (window: UncompactedTurns): number =>
@@ -241,10 +249,13 @@ export async function openThread<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   tenantId: string,
   requested: string | undefined,
+  rootExecutionId?: string,
 ): Promise<{ readonly threadId: string }> {
   const bundle = deps.config.name;
   if (requested === undefined) {
-    return { threadId: await deps.turns.createThread({ workflow: bundle, tenantId }) };
+    return {
+      threadId: await deps.turns.createThread({ workflow: bundle, tenantId, rootExecutionId }),
+    };
   }
   if (!(await deps.turns.hasThread(bundle, tenantId, requested))) {
     throw unknownThread(bundle, requested);

@@ -1,3 +1,4 @@
+import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { Expiry } from "./expiry.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import type { PauseAnswerLog } from "./pause-answer-log.js";
@@ -19,7 +20,7 @@ import { idleThreadsExpiry } from "./retention-idle-threads.js";
 import { runningHeadersExpiry } from "./running-headers.js";
 import type { Milliseconds } from "../units/index.js";
 import { observedFailureOf, type ObservedFailure } from "../flow/observers/failure.js";
-import { endedTreesExpiry, type EndedTreeSources } from "./ended-tree-gc.js";
+import { endedTreeExpiries, type EndedTreeSources } from "./ended-tree-gc.js";
 import { budgetOf, drained, noteLook } from "./retention-drain.js";
 
 /**
@@ -71,7 +72,7 @@ export interface RetentionSources {
   readonly threadTtls?: ReadonlyMap<string, Milliseconds> | undefined;
   readonly threadRecords?:
     Pick<ExecutionRecordRepository, "deleteIdleThreads" | "findByTenantIdAndRunId"> | undefined;
-  /** The metadata of trees that ended (#1661): the lease, fence and execution ids, and the build identity of each. */
+  /** The metadata of trees that ended (#1661): the lease row and the build identity of each, and (#1689) the fence row once no store holds data it locates. */
   readonly endedTrees?: EndedTreeSources | undefined;
   /** How long one look may keep draining rows past their retention (`retention.sweepBudgetPerTick`, #1661); default 2 s. */
   readonly sweepBudgetPerTick?: Milliseconds | undefined;
@@ -182,7 +183,7 @@ const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
     auditLogExpiry(sources),
     streamsExpiry(sources),
     idleThreadsExpiry(sources),
-    endedTreesExpiry(sources),
+    ...endedTreeExpiries(sources),
     {
       what: "the expired outbound calls",
       remove: outboundCalls && ((now) => outboundCalls.deleteExpired(now)),
@@ -202,6 +203,8 @@ const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
 export interface SweptRows {
   readonly what: string;
   readonly removed: number | undefined;
+  /** The due rows left because nothing says they are this application's; none: left out. */
+  readonly notOurs?: number;
   /** Why the store could not remove them (asked again at the next look). */
   readonly failure?: ObservedFailure;
 }
@@ -227,7 +230,8 @@ export async function removeExpired(
       const cutoff = new Date(clock.now().getTime() - retention);
       const done = await drained({ remove, batch: expiry.batch }, cutoff, budget);
       isCutShort ||= done.isCutShort;
-      swept.push({ what, removed: done.removed });
+      const notOurs = expiry.notOurs?.() ?? 0;
+      swept.push({ what, removed: done.removed, ...(notOurs === 0 ? {} : { notOurs }) });
     } catch (error) {
       report(`${what} could not be removed: ${String(error)}`);
       swept.push({ what, removed: undefined, failure: observedFailureOf(error) });
@@ -235,4 +239,27 @@ export async function removeExpired(
   }
   noteLook(sources, isCutShort);
   return swept;
+}
+
+/** `removeExpired`, then the observers told of what it removed or failed to remove (`onTtlSweep`), when there is any. */
+export async function removeAndTellExpired(
+  sources: RetentionSources & {
+    readonly observer?: Pick<ExecutionObserverManager, "onTtlSweep"> | undefined;
+  },
+  report: Parameters<typeof removeExpired>[1],
+): Promise<void> {
+  const { clock, observer } = sources;
+  const at = clock.now();
+  const swept = await removeExpired(sources, report);
+  if (observer === undefined || swept.length === 0) return;
+  await observer.onTtlSweep({
+    at,
+    durationMs: clock.now().getTime() - at.getTime(),
+    categories: swept.map(({ what, removed, notOurs, failure }) => ({
+      category: what,
+      removed,
+      ...(notOurs === undefined ? {} : { notOurs }),
+      ...(failure === undefined ? {} : { error: failure }),
+    })),
+  });
 }

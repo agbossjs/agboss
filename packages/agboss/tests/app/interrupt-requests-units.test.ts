@@ -332,6 +332,19 @@ describe("interruptCauseOf", () => {
     expect(nothing).not.toBeInstanceOf(ExecutionStoppedError);
     expect(nothing.message).toBe('thread "t-9" was cancelled');
   });
+
+  it("#1152: a key or a mark that cannot be read is no cancel: the store's error is thrown", async () => {
+    const failure = new Error("connection reset");
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const leases = {
+      isCancelRequested: () => Promise.resolve(false),
+      markedOf: () => Promise.reject(failure),
+    } as never;
+    await expect(interruptCauseOf({ trees, leases }, TREE, "t-9")).rejects.toBe(failure);
+    vi.spyOn(trees, "findByIdInTree").mockRejectedValue(failure);
+    const marked = { markedOf: () => Promise.resolve({ isCancelRequested: false }) } as never;
+    await expect(interruptCauseOf({ trees, leases: marked }, TREE, "t-9")).rejects.toBe(failure);
+  });
 });
 
 describe("RequestChecks", () => {
@@ -436,6 +449,7 @@ describe("the stop request", () => {
 
   it("writes the lease mark with its row, then the tree key with a stop's value", async () => {
     const requestStop = vi.fn(() => Promise.resolve());
+    const pauseOf = () => Promise.resolve({});
     const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
     const request = {
       requestedAt: "t",
@@ -443,7 +457,7 @@ describe("the stop request", () => {
       mode: InterruptMode.AfterStep,
       reason: "why",
     };
-    await writeStopRequest({ leases: { requestStop } as never, trees }, TREE, {
+    await writeStopRequest({ leases: { requestStop, pauseOf } as never, trees }, TREE, {
       ...request,
       threadId: "t-1",
     });
@@ -464,7 +478,24 @@ describe("the stop request", () => {
     });
     // no thread: the mark is written without a row
     requestStop.mockClear();
-    await writeStopRequest({ leases: { requestStop } as never, trees }, TREE, request);
+    await writeStopRequest({ leases: { requestStop, pauseOf } as never, trees }, TREE, request);
     expect(requestStop).toHaveBeenCalledWith(TREE, "after-step", undefined);
+  });
+
+  it("#1763: of a held tree, outranks the cancel asked before it; of any other, the cancel stands", async () => {
+    const request = { requestedAt: "t", ownerId: null, mode: InterruptMode.AfterStep };
+    const kindAfter = async (marks: object): Promise<string> => {
+      const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+      await trees.saveIfAbsentInTree(TREE, CANCEL_REQUEST_KEY, { requestedAt: "s", ownerId: null });
+      const leases = {
+        requestStop: () => Promise.resolve(),
+        pauseOf: () => Promise.resolve(marks),
+        isCancelRequested: () => Promise.resolve(true),
+      } as never;
+      await writeStopRequest({ leases, trees }, TREE, request);
+      return (await interruptCauseOf({ leases, trees }, TREE, "t-1")).message;
+    };
+    expect(await kindAfter({ hold: { reason: "checkpoint-unreadable" } })).toContain("was stopped");
+    expect(await kindAfter({})).toContain("was cancelled");
   });
 });

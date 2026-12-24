@@ -1,4 +1,4 @@
-import { errorRecordOf } from "../../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { Clock } from "../../../infrastructure/clock.js";
 import { SILENT_LOG } from "../../../infrastructure/logger.js";
@@ -118,7 +118,7 @@ async function lateUndo(
     if (error !== undefined)
       text = `the late undo of ${entry.action} by ${entry.compensator} failed: ${error.message}`;
   } catch (thrown) {
-    text = `the late undo of ${entry.action} did not run: ${errorRecordOf(thrown).message}`;
+    text = `the late undo of ${entry.action} did not run: ${quotedErrorRecordOf(thrown).message}`;
   }
   if (text !== undefined)
     (parts.log ?? SILENT_LOG).warn("compensation.late-undo-failed", text, subject);

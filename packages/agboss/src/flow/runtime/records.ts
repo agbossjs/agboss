@@ -81,10 +81,14 @@ export enum ComponentKind {
   Mesh = "mesh",
   /** `@HttpAuthenticator`. */
   HttpAuthenticator = "http-authenticator",
+  /** `@ControlPlaneAuthenticator`. */
+  ControlPlaneAuthenticator = "control-plane-authenticator",
   /** `@Observer`. */
   Observer = "observer",
   /** `@HealthCheck`. */
   HealthCheck = "health-check",
+  /** `@Schedule` (#1615). */
+  Schedule = "schedule",
   /** `@McpServer`. */
   McpServer = "mcp-server",
   /** `@McpEndpoint`. */

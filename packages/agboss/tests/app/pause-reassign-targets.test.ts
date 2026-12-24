@@ -282,11 +282,11 @@ describe("a pause opens under its target's hooks", () => {
     expect(told.sent[0]).toMatchObject({ assignees: ["on-duty-1"] });
   });
 
-  test("an empty list and undefined both mean nobody in particular; the declared timeout stands", async ({
+  test("undefined means nobody in particular; the declared timeout stands", async ({
     app,
     clock,
   }) => {
-    told.assignees = [];
+    told.assignees = undefined;
     const { rootId } = await opened(app);
 
     const [pause] = await pausesOf(app, rootId);
@@ -298,15 +298,18 @@ describe("a pause opens under its target's hooks", () => {
   test("a bad list from assign, or a timeout under a second, stops the opening: nothing is recorded", async ({
     app,
   }) => {
-    told.assignees = ["a", "a"];
-    const failed = await execute(
-      app,
-      TiersStart,
-      { orderId: "o-2" },
-      { threadId: "tiers-2" },
-    ).catch((error: unknown) => error);
-    expect(failed).toBeDefined();
-    expect(told.sent).toEqual([]);
+    // an empty list is no way to say everybody: it is a list that went wrong
+    for (const [index, bad] of [["a", "a"], []].entries()) {
+      told.assignees = bad;
+      const failed = await execute(
+        app,
+        TiersStart,
+        { orderId: "o-2" },
+        { threadId: `tiers-bad-${String(index)}` },
+      ).catch((error: unknown) => error);
+      expect(failed).toBeInstanceOf(Error);
+      expect(told.sent).toEqual([]);
+    }
   });
 });
 
@@ -346,7 +349,12 @@ describe("a reassignment that keeps the target and the channel changes the pause
       reason: "on leave",
     });
     // the pause still answers under its own id
-    const done = await app.resume({ pauseId, decision: { approved: true } }, operator);
+    const done = await app.resume(
+      { pauseId, decision: { approved: true } },
+      {
+        actor: { id: "deputy-2" },
+      },
+    );
     expect(done.status).toBe("finished");
   });
 
@@ -493,7 +501,7 @@ describe("a reassignment to another target is a new pause", () => {
     ).toBeInstanceOf(Error);
     const done = await app.resume(
       { pauseId: next?.pauseId ?? "", decision: { approved: true } },
-      operator,
+      { actor: { id: "tier-two-lead" } },
     );
     expect(done.status).toBe("finished");
   });
@@ -590,7 +598,7 @@ describe("a reassignment applies only to the pause the permit saw (#1307)", () =
       .catch((error: unknown) => error);
     await until(() => told.permitCalls === 1);
 
-    await app.setPauseTimeout({ pauseId, timeout: hours(30) }, operator);
+    await app.setPauseTimeout({ pauseId, timeout: hours(30) }, { actor: { id: "on-duty-1" } });
     release(true);
 
     expect(await held).toBeInstanceOf(PauseError.UpdateContended);

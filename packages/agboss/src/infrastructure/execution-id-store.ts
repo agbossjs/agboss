@@ -27,6 +27,13 @@ export type ExecutionIdStore = Pick<
   | "latchHoldLift"
   | "clearFrameworkHold"
   | "listFrameworkHolds"
+  | "planHoldAction"
+  | "countDueHoldActions"
+  | "wakeVersionOf"
+  | "refuseWake"
+  | "findWaitingRows"
+  | "countRefusedWork"
+  | "sweepWakeRefusals"
   | "recordSteer"
   | "pendingSteerOf"
   | "claimSteer"
@@ -36,12 +43,14 @@ export type ExecutionIdStore = Pick<
   | "actorRewriteOf"
   | "erasureJobOf"
   | "unfinishedErasures"
+  | "countUnfinishedErasures"
   | "claimErasure"
   | "saveErasureState"
   | "finishErasure"
   | "cancelErasure"
   | "treesOfScope"
   | "markErased"
+  | "treeGoneOf"
 > &
   ClusterLeaseMirror;
 

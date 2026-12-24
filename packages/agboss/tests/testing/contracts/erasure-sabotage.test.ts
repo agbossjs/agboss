@@ -2,6 +2,7 @@
  * #1472 AC1 / AC2: a store broken on purpose fails the erasure contract, and the failure names it. One that skips a table, one
  * that erases a neighbour's rows with its own, one that forgets to anonymise, one that never stores a field the plan planted.
  */
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import {
   erasureCases,
@@ -14,6 +15,7 @@ import type {
   RawRow,
 } from "../../../src/testing/contracts/erasure-data.js";
 import type { StoreErasure } from "../../../src/infrastructure/execution-erasure.js";
+import { erasedWriteOf } from "../../../src/infrastructure/erasure-write.js";
 import { ErasureKind, isErasable } from "../../../src/infrastructure/execution-erasure.js";
 import { sqliteErasureTarget } from "../../infrastructure/contracts/erasure-world.js";
 import type { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
@@ -71,6 +73,29 @@ const failureOf = async (target: ErasureContractTarget, fragment: string): Promi
 };
 
 describe("#1472: stores broken on purpose fail the erasure contract", () => {
+  it("a root queue that erases by the thread's id takes another owner's roots: the shared-thread case fails (#1609)", async () => {
+    const target = broken((stores) => {
+      const { rootQueue } = stores;
+      if (rootQueue === undefined || !isErasable(rootQueue)) throw new Error("no root queue");
+      const connection = Reflect.get(rootQueue, "connection") as SqliteConnection;
+      const eraseData = async (request: Parameters<typeof rootQueue.eraseData>[0]) => {
+        const { threads } = await request.keys();
+        for (const threadId of threads)
+          connection.database
+            .prepare("DELETE FROM root_execution_queue WHERE tenant_id = ? AND thread_id = ?")
+            .run(request.scope.tenantId, threadId);
+        return rootQueue.eraseData(request);
+      };
+      return { ...stores, rootQueue: overriding(rootQueue, "eraseData", eraseData) };
+    });
+    const shared = erasureCases(target, false).filter((one) =>
+      one.name.includes("on the same thread id"),
+    );
+
+    expect(shared).toHaveLength(1);
+    await expect(shared[0]?.run()).rejects.toThrow(/undefined/);
+  });
+
   it("one that skips a table: the failure names the field and the column", async () => {
     const target = broken((stores) =>
       stores.executionTrees === undefined
@@ -223,6 +248,86 @@ describe("#1604: a lease store that writes an operator's pause onto an erased tr
     );
     expect(late).toHaveLength(4);
     for (const one of late) await one.run();
+  });
+});
+
+describe("#1609: a record store that guards an erased tree's writes badly fails the erasure contract", () => {
+  type Records = NonNullable<ErasureStores["records"]>;
+  type Thread = Parameters<Records["createThread"]>[0];
+
+  /** The SQLite target with `createThread` made by `make` from the real store and the file it is on. */
+  const threadsBy = (
+    make: (records: Records, isErased: (thread: Thread) => boolean) => Records["createThread"],
+  ) =>
+    broken((stores) => {
+      const { records } = stores;
+      if (records === undefined) return stores;
+      const connection = Reflect.get(stores.leases, "connection") as SqliteConnection;
+      const isErased = ({ tenantId, rootExecutionId }: Thread): boolean =>
+        connection.database
+          .prepare(
+            `SELECT 1 FROM agboss_tree_fences
+             WHERE tenant_id = ? AND root_execution_id = ? AND erased_at IS NOT NULL`,
+          )
+          .get(tenantId, rootExecutionId ?? "") !== undefined;
+      return { ...stores, records: overriding(records, "createThread", make(records, isErased)) };
+    });
+
+  /** The error of the one case about a created thread whose name has `fragment`; `undefined` when it passes. */
+  const errorOf = async (target: ErasureContractTarget, fragment: string): Promise<unknown> => {
+    const found = erasureCases(target).filter(
+      (one) => one.name.startsWith("a thread created") && one.name.includes(fragment),
+    );
+    expect(found).toHaveLength(1);
+    return found[0]?.run().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  };
+
+  const unguarded = (records: Records, thread: Thread) =>
+    records.createThread({ ...thread, rootExecutionId: undefined });
+
+  it("a refusal that is a plain error, not ExecutionError.Erased, fails: the app reads it as a store's failure", async () => {
+    const target = threadsBy(
+      (records, isErased) => (thread) =>
+        isErased(thread) ? Promise.reject(new Error("erased")) : unguarded(records, thread),
+    );
+
+    expect(await errorOf(target, "is refused with")).toBeInstanceOf(Error);
+  });
+
+  it("a write with no guard fails both cases", async () => {
+    const target = threadsBy((records) => (thread) => unguarded(records, thread));
+
+    expect(await errorOf(target, "is refused with")).toBeInstanceOf(Error);
+    expect(String(await errorOf(target, "while its tree is marked"))).toContain(
+      "written beside the erasure and left",
+    );
+  });
+
+  it("a check and then an insert, with no lock between them, passes the late case and fails the race", async () => {
+    const target = threadsBy((records, isErased) => async (thread) => {
+      if (isErased(thread))
+        throw erasedWriteOf(
+          { tenantId: thread.tenantId, rootExecutionId: thread.rootExecutionId ?? "" },
+          "createThread",
+        );
+      // the round trip between the two statements: the erasure marks and deletes in it
+      for (let turn = 0; turn < 4; turn += 1) await setImmediate();
+      return unguarded(records, thread);
+    });
+
+    expect(await errorOf(target, "is refused with")).toBeUndefined();
+    expect(String(await errorOf(target, "while its tree is marked"))).toContain(
+      "written beside the erasure and left",
+    );
+  });
+
+  it("a set with no record store skips the cases", async () => {
+    const target = broken(({ records: _records, ...rest }) => rest);
+    expect(await errorOf(target, "is refused with")).toBeUndefined();
+    expect(await errorOf(target, "while its tree is marked")).toBeUndefined();
   });
 });
 

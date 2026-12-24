@@ -1,4 +1,5 @@
-import { type Usd } from "../units/index.js";
+import type { Milliseconds, Usd } from "../units/index.js";
+import type { Clock } from "../infrastructure/clock.js";
 import type { ExecutionIdentity } from "../infrastructure/execution-lease.repository.js";
 import type { PendingPause } from "../pause/types.js";
 import type { AnyTenantApp } from "./types.js";
@@ -15,21 +16,32 @@ import type { AnyTenantApp } from "./types.js";
 export interface ExecutionTreeOfThread {
   readonly tenantId: string;
   readonly rootExecutionId: string;
-  readonly threadId: string;
+  /**
+   * Its thread; `undefined` when the caller knows of none — a start refused or lost after its id was claimed never had one
+   * (#1471). Said, never left out, and never an empty text: that is no thread's id and is refused.
+   */
+  readonly threadId: string | undefined;
 }
 
 /** A cancel of one execution tree: who asks (`ownerId`, kept with the request). */
 export interface ExecutionCancelRequest extends ExecutionTreeOfThread {
   readonly ownerId?: string | undefined;
+  /**
+   * How long the call waits for the end of a tree at rest, its undo included (#1863); past it the call answers `Requested` and
+   * the end goes on. Absent: until the tree has ended.
+   */
+  readonly endsWithin?: Milliseconds | undefined;
+  /** Told what an end failed on that the call no longer waited for. */
+  readonly onLateFailure?: ((error: unknown) => void) | undefined;
 }
 
 /** What `cancelExecution` found and did; in every case the request is kept until the tree ends. */
 export enum ExecutionCancelOutcome {
   /** It ran on this instance: its signal aborted, it resolves cancelled (`ExecutionStatus.Cancelled`). */
   Aborted = "aborted",
-  /** It rested paused: ended here as cancelled (its pauses withdrawn, its undo run). */
+  /** It rested, paused for an answer or parked by an operator: ended here as cancelled (its pauses withdrawn, its undo run). */
   Ended = "ended",
-  /** It runs on another instance: its holder stops within one lease renewal (or recovery ends it). */
+  /** It runs on another instance: its holder stops within one lease renewal (or recovery ends it). Or its end here takes longer than `endsWithin`. */
   Requested = "requested",
   /** It has not started: the request stops it before its first step when it does. */
   AwaitingStart = "awaiting-start",
@@ -39,9 +51,9 @@ export enum ExecutionCancelOutcome {
 
 /** Where an execution tree is, as its durable records say. */
 export enum DurableExecutionStatus {
-  /** No record, no checkpoint, no paused run: it has not started (or never will). */
+  /** No record, no checkpoint, no paused run, no row in the durable queue: it has not started (or never will). */
   NotStarted = "not-started",
-  /** Its record runs (or a checkpoint shows it began): a holder moves it, or recovery will. */
+  /** Its record runs (or a checkpoint shows it began, or it waits in the durable queue): a holder moves it, or will. */
   Running = "running",
   /** It rests paused. */
   Paused = "paused",
@@ -108,3 +120,22 @@ export const rememberExecutionControl = (
 export const executionControlOf = (
   instance: Pick<AnyTenantApp, "execute"> | object,
 ): ExecutionControl | undefined => controls.get(instance);
+
+/** What `end` answers, or `Requested` once `endsWithin` has passed: the end goes on, and one that fails then is told. */
+export async function answeredWithin(
+  clock: Pick<Clock, "sleep">,
+  { endsWithin, onLateFailure }: ExecutionCancelRequest,
+  end: Promise<ExecutionCancelOutcome>,
+): Promise<ExecutionCancelOutcome> {
+  if (endsWithin === undefined) return end;
+  const released = new AbortController();
+  const passed = clock.sleep(endsWithin, released.signal).then(() => undefined);
+  try {
+    const outcome = await Promise.race([end, passed]);
+    if (outcome !== undefined) return outcome;
+  } finally {
+    released.abort();
+  }
+  end.catch((error: unknown) => onLateFailure?.(error));
+  return ExecutionCancelOutcome.Requested;
+}

@@ -72,6 +72,8 @@ export function erasureShard() {
       "src/infrastructure/turn-store-erase.ts",
       // a write of a payload-writing store refused once its tree is erased (#1471, decision 25)
       "src/infrastructure/erasure-write.ts",
+      // what a sweep tells of the rows it erased for an erasure that had left them (#1614)
+      "src/infrastructure/erasure-finished.ts",
       "src/infrastructure/sqlite/sqlite-erase*.ts",
       "src/infrastructure/sqlite/sqlite-erasure*.ts",
       "src/run/new-run-id.ts",
@@ -125,8 +127,9 @@ export function resumeShard() {
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
-      "src/turns/builds{,-executions,-forget,-rows}.ts",
+      "src/turns/builds{,-executions,-forget,-rows,-stamp}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
+      "src/infrastructure/{queued-snapshots,sqlite/sqlite-queued-snapshots}.ts",
     ],
   };
 }
@@ -186,7 +189,7 @@ export function cancelShard() {
     mutate: [
       "src/app/cancel-{marks,paused,remote,requests,resting,thread,watch}.ts",
       // #1341b: a stop is a cancel that undoes nothing — its requests, thread call and lease marks
-      "src/app/{interrupt-controls,interrupt-requests,stop-requests,stop-thread,lease-marks,request-checks,external-pause,take-end}.ts",
+      "src/app/{interrupt-controls,interrupt-requests,stop-requests,stop-thread,lease-marks,interrupt-mode,request-checks,external-pause,take-end,lease-guard}.ts",
       "src/app/{lease-lost,lease-stopped,lease-releases,lease-reporting}.ts",
       // #1325b: a write refused after its tree's cancel, and the one test of what ends a tree as cancelled
       "src/app/cancel-fenced.ts",
@@ -229,20 +232,25 @@ export function pausesShard() {
     mutate: [
       "src/infrastructure/{instants,pause-copies,pause-instants-valid,pause-key,pause-answer-instants,paused-run-instants,pause-answer-log,pause-bound,pause-closers,pause-closing,pause-log-repair,pause-mailboxes,pause-notice-plans,pause-limits-stored,pause-notices,pause-reassign-transition,pause-record,pause-replacement,pause-scans,pause-seen,pause-timeout-change,pause-transitions}.ts",
       "src/infrastructure/in-memory-pause-{book,queries,store,lookup,polls}.ts",
+      // #1614: who is told of an answer recorded for the workers, and nothing of the pause
+      "src/infrastructure/in-memory-answer-watch.ts",
       // #1458: the time a hold took is not counted: each open pause moves once per hold epoch, clamped to the run's deadline
       "src/infrastructure/pause-hold-shift.ts",
       "src/infrastructure/in-memory-step.ts",
       // #1307: a refused decision at once marks the pause sent, so its listeners and channel are told
       "src/flow/runtime/pause-asked.ts",
       // #1307c: an answer is recorded only once its target's permitAnswer said true; fails closed
-      "src/app/{answer-permit,answer-parts,answer-write,pause-expiry-reassign}.ts",
+      "src/app/{answer-assignee,answer-permit,answer-target,answer-parts,answer-verdict,answer-write,pause-expiry-reassign}.ts",
+      // #1520: whom a pause is for, what its channel verifies of a person, and an ask nobody could answer
+      "src/channels/{pause-assignment,verified-actor}.ts",
+      "src/flow/runtime/pause-answerable.ts",
       // #1307, Q-D: where the limits are first written (the opening's deadline, cap and counts), read back (the expiry's context) and fail closed (the strict stored record)
       "src/flow/runtime/pause-record-made.ts:182-270",
       "src/flow/runtime/pause-open.ts",
       "src/app/pause-expiry.ts:121-138",
       "src/infrastructure/stored-pause.ts",
       // #1307, #1310: the limits and the permission of a reassignment and a timeout change — the chain's counts and total wait, the destination, the deadline a change sets, the request's checks
-      "src/app/{timeout-request,pause-timeout,pause-limits,pause-reassign-deadline,pause-reassign-names,pause-reassign-plan,pause-reassign-support}.ts",
+      "src/app/{timeout-request,pause-timeout,pause-limits,pause-reassign-deadline,pause-reassign-assignment,pause-reassign-names,pause-reassign-plan,pause-reassign-support}.ts",
     ],
   };
 }
@@ -287,6 +295,7 @@ export function rateLimitsShard() {
 export * from "./stryker-ranges-money.mjs";
 export * from "./stryker-ranges-steer.mjs";
 export * from "./stryker-ranges-root-queue.mjs";
+export * from "./stryker-ranges-unleased-roots.mjs";
 export * from "./stryker-ranges-once.mjs";
 export * from "./stryker-ranges-fence.mjs";
 export * from "./stryker-ranges-ledger.mjs";

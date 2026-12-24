@@ -4,7 +4,8 @@ import type { ActorKeyring } from "../actor-keys.js";
 import type { ActorAnonymisation, ErasureReach } from "../execution-erasure.js";
 import { ANSWERS_ACTORS, TRANSITIONS_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
 import { anonymisedOnSqlite } from "./sqlite-actor-anonymise.js";
-import { reachedRuns } from "../turn-store-erase.js";
+import { reachedRuns, recordsHoldDataOf } from "../turn-store-erase.js";
+import type { ProbedTree } from "../tree-data-probe.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "../store-data-maps.js";
 import type { Page } from "../../app/page.js";
@@ -20,19 +21,22 @@ import {
   type Turn,
   type TurnOutcome,
 } from "../../turns/index.js";
-import type { BuildStore } from "../../turns/index.js";
-import type { PinnedRun } from "../../turns/index.js";
 import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
   TurnStoreRecordRepository,
+  type AnswerArgs,
   type ExecutionRecordStatusQuery,
 } from "../execution-record.repository.js";
 import type { EndedTree } from "../execution-audit-log.repository.js";
-import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js";
+import type { BuildStore, StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { queuedSnapshotsOn } from "./sqlite-queued-snapshots.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
+import { unleasedRootsRead } from "./sqlite-wake-demand.js";
+import type { DemandQuery, UnleasedRootCounts } from "../wake-demand.js";
 
 /**
  * `ExecutionRecordRepository` on the application's SQLite file (#265, S32): threads, records,
@@ -51,31 +55,39 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
 
-  private readonly connection: SqliteConnection;
   readonly #records: TurnStoreRecordRepository;
   /** The build store, each call an operation of the connection: it waits for another process's lock (#1465). */
   readonly #builds: BuildStore;
 
   constructor(
-    connection: SqliteConnection,
-    clock: Clock,
+    private readonly connection: SqliteConnection,
+    private readonly clock: Clock,
     applicationContext: ApplicationContext,
     idGenerator: IdGenerator,
   ) {
     super();
-    this.connection = connection;
     this.#records = new TurnStoreRecordRepository(
       // the idle-thread sweep awaits between its statements: each group is served again (#1317)
       // the migration is synchronous startup work: it waits for another process's lock (#1317)
       connection.startupWork(() =>
         sharedTurnStore(connection.database, () => clock.now(), mintedThreadIdsOf(idGenerator), {
           served: (work) => connection.serve(work),
+          queuedSnapshots: () => queuedSnapshotsOn(connection.database),
+          // the marks of this file, read first in the write's own transaction (#1614): erased, or being or was collected (#1689)
+          refuseErased: (tree, writer) => {
+            refusedIfGone(connection.database, tree, writer);
+          },
         }),
       ),
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
       sqliteInterruptedOf(connection.database),
     );
     this.#builds = servedBuildStore(this.#records.builds, connection);
+  }
+
+  /** Two reads of the roots' indexes in one synchronous step, by this process's clock, as the file's lease rows are written. */
+  override countUnleasedRunningRoots(query?: DemandQuery): Promise<UnleasedRootCounts> {
+    return unleasedRootsRead(this.connection, this.clock, query);
   }
 
   ping(): Promise<void> {
@@ -178,13 +190,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   }
 
   pruneThreadTurns(
-    tenantId: string,
-    threadId: string,
-    keepLatest: number,
-    compactions?: readonly string[],
-    isPinned?: PinnedRun,
+    ...args: Parameters<ExecutionRecordRepository["pruneThreadTurns"]>
   ): Promise<number> {
-    return this.#records.pruneThreadTurns(tenantId, threadId, keepLatest, compactions, isPinned);
+    return this.#records.pruneThreadTurns(...args);
   }
 
   summaryCount(tenantId: string, threadId: string, compaction: string): Promise<number> {
@@ -194,13 +202,30 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   savePauseAnswer(
     ...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>
   ): Promise<void> {
-    return this.#records.savePauseAnswer(...args);
+    return this.#answered(args, () => this.#records.savePauseAnswer(...args));
   }
 
   markPauseAnswerNotTaken(
     ...args: Parameters<ExecutionRecordRepository["markPauseAnswerNotTaken"]>
   ): Promise<void> {
-    return this.#records.markPauseAnswerNotTaken(...args);
+    return this.#answered(args, () => this.#records.markPauseAnswerNotTaken(...args));
+  }
+
+  /**
+   * A pause answer written in the transaction that reads its tree's marks (#1689 re-review): refused once the tree is erased
+   * or being collected. The Turn store writes before its promise is handed back, so the write is inside.
+   */
+  async #answered(
+    [tenantId, rootExecutionId]: AnswerArgs,
+    write: () => Promise<void>,
+  ): Promise<void> {
+    await this.connection.serve(() =>
+      this.connection.transaction(() => {
+        const tree = { tenantId, rootExecutionId };
+        refusedIfGone(this.connection.database, tree, "savePauseAnswer");
+        return write();
+      }),
+    );
   }
 
   findPauseAnswersByTenantIdAndRootExecutionId(
@@ -211,6 +236,10 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = (tree: ProbedTree): Promise<boolean> =>
+    this.connection.serve(() => recordsHoldDataOf(this.connection.database, tree));
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

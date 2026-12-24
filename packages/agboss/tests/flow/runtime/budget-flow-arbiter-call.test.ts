@@ -96,8 +96,8 @@ describe("#1283: a decision of the injected ArbiterDecisionModel", () => {
   });
 
   it("a decision the provider billed and the questions did not fit is billed all the same, and fails", async () => {
-    const failure = withDecisionSpend(new Error("answer does not fit"), record(0.5)) as Error;
-    const deps = decisions(() => Promise.reject(failure));
+    const failure = new Error("answer does not fit");
+    const deps = decisions(() => Promise.reject(withDecisionSpend(failure, record(0.5))));
     const call = callOf();
     const model = createArbiterModels(
       "desk-arbiter",

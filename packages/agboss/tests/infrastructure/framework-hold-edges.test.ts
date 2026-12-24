@@ -133,7 +133,7 @@ describe.each(KITS)("#1458: the hold's edges, %s", (_name, kitOf) => {
     });
     expect((await leases.pauseOf(TREE)).hold).toStrictEqual(first);
     expect((await leases.listFrameworkHolds({ limit: 5 })).items).toStrictEqual([
-      { ...TREE, hold: first },
+      { ...TREE, hold: first, nextActionAt: first.heldAt },
     ]);
     await leases.clearFrameworkHold(TREE);
     await clock.advance(seconds(1));
@@ -154,7 +154,7 @@ describe.each(KITS)("#1458: the hold's edges, %s", (_name, kitOf) => {
     ).toStrictEqual(expected);
     expect((await leases.pauseOf(TREE)).hold).toStrictEqual(expected);
     expect((await leases.listFrameworkHolds({ limit: 5 })).items).toStrictEqual([
-      { ...TREE, hold: expected },
+      { ...TREE, hold: expected, nextActionAt: expected.heldAt },
     ]);
   });
 

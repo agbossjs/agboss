@@ -5,12 +5,15 @@ import type { AppDeps, WorkflowDepsParts } from "./app-deps.js";
 import { enqueueOf } from "./enqueue.js";
 import type { ResumeParts } from "./resume.js";
 import { enqueueResumeOf, resumeOf } from "./resume-calls.js";
-import { runIdOf, type TreeControl } from "./tree-control.js";
+import { reservedExecutionIdOf, runIdOf, type TreeControl } from "./tree-control.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { WorkflowApp } from "./workflow-app.js";
 
 /** What the calls that take work in are made of: the workflow's deps and its parts of the instance. */
-export interface IntakeParts extends Pick<EnqueueParts, "admit" | "accepting" | "inline"> {
+export interface IntakeParts extends Pick<
+  EnqueueParts,
+  "admit" | "accepting" | "inline" | "cancel"
+> {
   readonly deps: AppDeps;
   /** The workflow: its graph holds the starts. */
   readonly bundle: Pick<AssembledWorkflow, "graph">;
@@ -42,8 +45,13 @@ export function intakeCallsOf(
       ownBuild: parts.ownBuild,
       newRunId: (call, tenantId, threadId) =>
         runIdOf({ ...call, threadId }, tenantId, deps.executionIds, byId.reservedIds),
+      treeGoneOf: (execution) => infrastructure.executionLeases.treeGoneOf(execution),
+      closeUnused: async (call, execution) => {
+        if (reservedExecutionIdOf(call) === undefined)
+          await deps.executionIds?.closeUnused?.(execution);
+      },
     }),
-    enqueueResume: enqueueResumeOf(resuming, infrastructure.rootQueue),
+    enqueueResume: enqueueResumeOf(resuming),
     resume: resumeOf(resuming),
   };
 }

@@ -1,6 +1,6 @@
 import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
-import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
+import { quotedErrorRecordOf } from "../../../pii/known-records.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { runInFrame } from "../../context/frame.js";
 import { failedVisitOf, visitStepsOf, visitTimerOf, type VisitSite } from "../visit-step.js";
@@ -11,7 +11,8 @@ import { recordsOf, type GraphNode, type NodeOutcome, type NodeRunner } from "..
 import type { ExecutionStateType, ExecutionStateUpdate } from "../state.js";
 import { inTreeSlot, startedVersionOf } from "../step-frame.js";
 import type { VisitDeps } from "../visit.js";
-import { unrecordedSpendOf } from "../node-runner.js";
+import { stepScopeOf } from "../carried-scope.js";
+import { markCarriedRecorded, unrecordedSpendOf } from "../carried-spend.js";
 import { recordBranchLostPasses } from "../lost-pass-records.js";
 import {
   failureOfBranch,
@@ -33,10 +34,10 @@ import {
 import type { LiveLaunch } from "./launch-registry.js";
 import { reportBranch } from "./launch-report.js";
 import { arbiterDepsFor, liveLaunchOf, type BranchQuorumDeps } from "./branch-quorum.js";
-import { leaveQuorum, type MarkedAnswer, type QuorumMark } from "./quorum-branch.js";
+import { leaveQuorum, type MarkedAnswer } from "./quorum-branch.js";
 import { answeredEntriesOf, markedAnswer } from "./branch-answer.js";
 import { BranchStatus, type BranchTicket } from "./records.js";
-import { abortLaunch, settledEnd } from "./branch-settle.js";
+import { abortLaunch, settledEnd, type BranchEnd } from "./branch-settle.js";
 import { isSkippedBranch } from "./branch-skip.js";
 import { gated, inSchedule, type ScheduledBranch } from "./branch-schedule.js";
 import { branchFrameOf, branchVisitOf } from "./branch-view.js";
@@ -92,16 +93,6 @@ interface BranchRun {
   visited?: () => VisitSite;
 }
 
-/** How a branch ended: its record and the keys it writes. */
-interface BranchEnd {
-  readonly status: BranchStatus;
-  readonly update: ExecutionStateUpdate;
-  readonly value?: NodeOutcome["value"];
-  readonly read: readonly string[];
-  readonly error?: ErrorRecord;
-  readonly mark?: QuorumMark;
-}
-
 /** How a branch whose node answered ended: finished with its verdict, or cancelled by its quorum. */
 function answeredEnd(
   run: BranchRun,
@@ -133,12 +124,11 @@ function answeredEnd(
 async function ran(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
   const { node, ticket, deps, live } = run;
   const { nodeId } = ticket;
-  const bounded = withQuorumDeadline(
+  const view = withQuorumDeadline(
     branchStateOf(run.state, run.owner.launch, ticket, live.spent),
     live.quorum === undefined ? undefined : run.owner.ticket.deadlineAt,
     live.quorum?.queued.excluded() ?? 0,
   );
-  const view = bounded;
   const { config, frame, signal, budgetStop } = branchFrameOf(run, view);
   run.visited = visitTimerOf(config, run.state.runId, { frame, node, state: view });
   run.budgetStop = budgetStop;
@@ -169,11 +159,14 @@ async function ran(run: BranchRun, runner: NodeRunner): Promise<BranchEnd> {
 /** A branch that threw: skipped, failed (aborting its siblings) or cancelled by a sibling. */
 async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
   if (isGraphInterrupt(error)) throw error;
-  passThroughStops(run.config, run.state.runId, error);
+  const site = run.visited?.();
+  const frame = site?.frame;
+  passThroughStops(run.config, run.state.runId, error, frame);
   passThroughRefused(run.live, error);
   const { live, ticket } = run;
   // the spend the error carries is the original one's (an aborted loop's calls so far)
-  const usage = [...unrecordedSpendOf(error), ...run.answered, ...run.services];
+  const scope = stepScopeOf(frame);
+  const usage = [...unrecordedSpendOf(error, scope), ...run.answered, ...run.services];
   live.spent.push(...usage);
   const failure = failureOfBranch(run.budgetStop, error);
   const status = failedStatusOf({ live, ticket, isQuorum: live.quorum !== undefined }, failure);
@@ -185,9 +178,11 @@ async function ended(run: BranchRun, error: unknown): Promise<BranchEnd> {
     await abortLaunch(run);
   }
   leaveQuorum(live, ticket);
-  const update = { ...branchVisitOf(run), usage, ...failedVisitOf(run.visited?.(), error, usage) };
+  const update = { ...branchVisitOf(run), usage, ...failedVisitOf(site, error, usage) };
+  // the join may fail with this same error: what it carried is the update's now
+  markCarriedRecorded(error, scope);
   // a cancelled branch failed at nothing of its own: its launch was aborted (#644) — no error kept
-  const own = status === BranchStatus.Cancelled ? {} : { error: errorRecordOf(failure) };
+  const own = status === BranchStatus.Cancelled ? {} : { error: quotedErrorRecordOf(failure) };
   return { status, read: [], ...own, update };
 }
 

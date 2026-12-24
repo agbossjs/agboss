@@ -1,3 +1,4 @@
+import { releasedWith } from "./lease-guard.js";
 import type {
   ExecutionTree,
   ExecutionTreeRepository,
@@ -23,7 +24,9 @@ import { recordEndedOf } from "./recovery-pass.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
 import { isFencedHolder } from "./fenced-holder.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
+import { withTreeOrigin } from "./tree-origin.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
+import { endedOrHeld } from "./held-undo.js";
 import type { CancelWatch } from "./cancel-watch.js";
 import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 
@@ -109,7 +112,8 @@ export async function writeCancelRequest(
  * Ends a tree whose cancel was requested, under its lease and without a pass (`ended-tree.ts`): its
  * open undoable actions undone (#340 PR 3, under `signal`), its record ended as cancelled after
  * the undo (S7 3); the tree's cancelled output — or `ExecutionError.CompensationFailed` when an undo failed
- * (S7 1), which the moving call rejects with.
+ * (S7 1), which the moving call rejects with. A request that cannot be read ends nothing: the tree is
+ * handed over as it is (`ExecutionLeaseLostError`), and a later look, or the next take, ends it (#1152).
  */
 export async function endCancelled(
   parts: CancelParts,
@@ -117,7 +121,11 @@ export async function endCancelled(
   lease: HeldExecutionLease,
   undo?: EndedTreeUndo,
 ): Promise<ExecutionOutput | Error> {
-  const cause = await interruptCauseOf(parts, treeOf(state), state.threadId);
+  const cause = await interruptCauseOf(parts, treeOf(state), state.threadId).catch(
+    (error: unknown) => {
+      throw new ExecutionLeaseLostError({ rootExecutionId: state.runId, cause: error });
+    },
+  );
   const end = { cause, signal: lease.signal, lease, ...(undo === undefined ? {} : { undo }) };
   const ended = await endedWithoutPass(parts, state, end);
   // a cancelled tree resolves its caller cancelled; an undo that failed rejects with its error
@@ -139,8 +147,7 @@ export async function endedAtTake(
     if (!(await isEndedAtTakeover(parts.trees, tree)) && !(await isMarkedAlive(parts, state)))
       return undefined;
   } catch (error) {
-    await lease.release();
-    throw error;
+    return releasedWith(lease, error);
   }
   try {
     return await endCancelled(parts, state, lease);
@@ -224,7 +231,9 @@ export async function endHeld(
     : await parts.leases.tryHold(tree, take);
   if (lease === undefined) return undefined;
   try {
-    return await endCancelled(parts, state, lease, undo);
+    // a sweep's look knows the tree by its record only: its origin is read now that the tree is its own to end (#1614)
+    const at = isWaiting ? state : await withTreeOrigin(parts.deps, state);
+    return await endCancelled(parts, at, lease, undo);
   } finally {
     await lease.release();
   }
@@ -247,6 +256,6 @@ export async function endIfCancelled(
       return false;
     }
   }
-  await endHeld(parts, state, state);
+  await endedOrHeld(endHeld(parts, state, state));
   return true;
 }

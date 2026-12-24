@@ -1,9 +1,10 @@
 import { awaitAllCallbacks } from "../langchain-adapter/runnables.js";
 import type { Span, TracerProvider } from "@opentelemetry/api";
+import type { HideOwn } from "../pii/known-records.js";
 import type { TraceLinkContext, TraceMask, TracingAdapter } from "./types.js";
 
 /** What an attribute shows when its mask failed: never its value. */
-export const MASK_FAILED = "<masked: the PII mask failed>";
+export { MASK_FAILED } from "../pii/detector-timeout.js";
 
 /** A span of a run that has started and not ended, with what must happen before it may end. */
 export interface OpenSpan {
@@ -12,6 +13,8 @@ export interface OpenSpan {
   ready: Promise<void>;
   /** The masks every string it carries goes through, chosen when it started. */
   readonly masks: readonly TraceMask[];
+  /** Hides the `sensitive` values its run and the runs around it were given (#1763), wherever a text quotes one. */
+  readonly known: HideOwn;
 }
 
 /** The caller's `tracerProvider` option, told apart: an adapter is the application's own to shut down. */
@@ -40,6 +43,8 @@ export class AppTrace {
   readonly provider: TracerProvider;
   /** The spans of runs in flight, by LangChain run id: a child run's parent is found here. */
   readonly open = new Map<string, OpenSpan>();
+  /** The same spans by their span id: a call that is no LangChain run finds the one around it here. */
+  readonly live = new Map<string, OpenSpan>();
   private readonly pending = new Set<Promise<void>>();
   private readonly masks = new Map<string, TraceMask | undefined>();
   private workflows = 0;

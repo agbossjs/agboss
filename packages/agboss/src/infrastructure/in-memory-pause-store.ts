@@ -1,11 +1,11 @@
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { InMemoryPauseBook } from "./in-memory-pause-book.js";
 import { stepOf } from "./in-memory-step.js";
 import { copiedPause } from "./pause-copies.js";
 import { pauseAtStepKey, stepKeysOfTree } from "./in-memory-pause-lookup.js";
 import { timeoutChange } from "./pause-timeout-change.js";
 import { holdShiftChange, takenChange, type HoldShift } from "./pause-hold-shift.js";
-import { InMemoryPausePollStore } from "./in-memory-pause-polls.js";
+import { InMemoryAnswerWatchStore } from "./in-memory-answer-watch.js";
 import {
   isInPlace,
   type PauseTimeoutChange,
@@ -38,12 +38,12 @@ import {
  * change is planned by `pause-transitions.ts` (the same conditions every core store reads), then
  * applied with its notices, nothing that can fail in between: one synchronous step.
  */
-export class InMemoryPauseStore extends InMemoryPausePollStore {
+export class InMemoryPauseStore extends InMemoryAnswerWatchStore {
   protected readonly book = new InMemoryPauseBook(this.actors);
 
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
     return stepOf(() => {
-      if (this.database !== undefined) refusedIfErasedInMemory(this.database, pause, "openPause");
+      if (this.database !== undefined) refusedIfGoneInMemory(this.database, pause, "openPause");
       const found = pauseAtStepKey(
         this.pauses(),
         pause.tenantId,
@@ -100,12 +100,15 @@ export class InMemoryPauseStore extends InMemoryPausePollStore {
     at: Date,
     recipients: PauseRecipients,
     seen?: PauseSeen,
+    isForWorkers?: boolean,
   ): Promise<PauseRecord | undefined> {
-    return stepOf(() =>
-      this.book.change(tenantId, pauseId, (pause) =>
+    return stepOf(() => {
+      const resolved = this.book.change(tenantId, pauseId, (pause) =>
         resolveChange(pause, answer, at, recipients, seen),
-      ),
-    );
+      );
+      if (resolved !== undefined && isForWorkers === true) this.tellAnswered(resolved);
+      return resolved;
+    });
   }
 
   decideByTenantIdAndPauseId(

@@ -1,3 +1,4 @@
+import { frameworkLogOf } from "../infrastructure/logger.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import { createProviderGateway, type ModelGateway } from "../llm/gateway.js";
@@ -68,12 +69,13 @@ export type GatewayOverProviders = (real: () => ModelGateway) => ModelGateway;
 
 export const providerClientsOf = (
   options: AppModelsOptions,
-  infrastructure: Pick<Infrastructure, "clock" | "rateLimits">,
+  infrastructure: Pick<Infrastructure, "clock" | "rateLimits" | "logger">,
   transports?: TransportResolver,
 ): ProviderClientOptions => ({
   ...(transports === undefined ? {} : { transports }),
   env: options.processEnv ?? process.env,
   clock: infrastructure.clock,
+  log: frameworkLogOf(infrastructure.logger, infrastructure.clock),
   calls: providerCallsOf(infrastructure.rateLimits, infrastructure.clock),
   ...sendOf(options),
 });
@@ -160,7 +162,7 @@ export interface StartingModels extends Omit<AppModels, "checkModels"> {
 export async function appModelsFor(
   bundle: AssembledWorkflow,
   options: AppModelsOptions,
-  parts: { readonly infrastructure: Pick<Infrastructure, "clock" | "rateLimits"> },
+  parts: { readonly infrastructure: Pick<Infrastructure, "clock" | "rateLimits" | "logger"> },
 ): Promise<StartingModels> {
   const transports = lateTransports();
   const { infrastructure } = parts;

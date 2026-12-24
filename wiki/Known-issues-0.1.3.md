@@ -25,11 +25,14 @@ means that there is no public page for it yet.
 | [A failed undo of a child workflow is not reported](#a-failed-undo-of-a-child-workflow-is-not-reported) | core 0.1.1 to 0.1.3 | Run in part | [#1870](https://github.com/agbossjs/agboss/pull/1870) |
 | [Pause and stop do not reach a queued child in time](#pause-and-stop-do-not-reach-a-queued-child-in-time) | core 0.1.1 to 0.1.3 | Run in part | [#1859](https://github.com/agbossjs/agboss/issues/1859), [#1861](https://github.com/agbossjs/agboss/issues/1861) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | Run | [#1853](https://github.com/agbossjs/agboss/pull/1853) |
+| [A rolling change of the idempotency secret can repeat a call](#a-rolling-change-of-the-idempotency-secret-can-repeat-a-call) | core 0.1.1 to 0.1.3 | Run | Planned |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | Read | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
+| [An instance without the workflow ends a waiting run without its undo](#an-instance-without-the-workflow-ends-a-waiting-run-without-its-undo) | core 0.1.1 to 0.1.3 | Read | Planned |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | Run | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
 | [A failed read of the store can block a run](#a-failed-read-of-the-store-can-block-a-run) | core 0.1.1 to 0.1.3 | Read | Planned |
 | [A retry in your own model provider can end the process](#a-retry-in-your-own-model-provider-can-end-the-process) | core 0.1.1 to 0.1.3 | Run | Planned |
 | [A cancel does not stop a model call that waits for its retry](#a-cancel-does-not-stop-a-model-call-that-waits-for-its-retry) | core 0.1.1 to 0.1.3 | Run | Planned |
+| [A cancelled run does not show all it paid](#a-cancelled-run-does-not-show-all-it-paid) | core 0.1.1 to 0.1.3 | Read | [#1872](https://github.com/agbossjs/agboss/issues/1872) |
 | [Commands that only read start a full instance](#commands-that-only-read-start-a-full-instance) | cli 0.1.2, 0.1.3 | Read | [#1625](https://github.com/agbossjs/agboss/issues/1625) |
 | [agboss holds ignores the thread option](#agboss-holds-ignores-the-thread-option) | cli 0.1.2, 0.1.3 | Read | [#1626](https://github.com/agbossjs/agboss/issues/1626) |
 | [A GitHub comment without an id can answer an older request](#a-github-comment-without-an-id-can-answer-an-older-request) | github 0.1.3 | Run | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
@@ -44,6 +47,7 @@ means that there is no public page for it yet.
 | [An erasure fails when a start never got a thread](#an-erasure-fails-when-a-start-never-got-a-thread) | core 0.1.2, 0.1.3 | Run | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
 | [An erasure gives up the undo of a paused run](#an-erasure-gives-up-the-undo-of-a-paused-run) | core 0.1.2, 0.1.3 | Read | [#1863](https://github.com/agbossjs/agboss/issues/1863) |
 | [An erasure by owner misses some rows](#an-erasure-by-owner-misses-some-rows) | postgres 0.1.2, 0.1.3, mysql 0.1.3 | Read | [agbossjs/postgres#163](https://github.com/agbossjs/postgres/pull/163), [agbossjs/mysql#15](https://github.com/agbossjs/mysql/pull/15) |
+| [An erasure of one person keeps the reference of a pause](#an-erasure-of-one-person-keeps-the-reference-of-a-pause) | core 0.1.2, 0.1.3 | Read | Planned |
 | [A slow instance can write after an erasure](#a-slow-instance-can-write-after-an-erasure) | core 0.1.2, 0.1.3 | Read | [#1471](https://github.com/agbossjs/agboss/issues/1471) |
 | [A duration in historyTtl is not applied](#a-duration-in-historyttl-is-not-applied) | core 0.1.1 to 0.1.3 | Read | [#1318](https://github.com/agbossjs/agboss/issues/1318) |
 | [A generated API client can put a credential into an error](#a-generated-api-client-can-put-a-credential-into-an-error) | cli 0.1.3 | Read | [#1830](https://github.com/agbossjs/agboss/pull/1830) |
@@ -179,6 +183,21 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   run that was already paused there: an unpause ends it.
 - **After the upgrade.** Nothing to do for new pauses.
 
+### A rolling change of the idempotency secret can repeat a call
+
+- **What you see.** While instances with the old and the new `idempotencySecret` run together, a payment can be sent twice, or an effect of
+  `Idempotency.runOnce` can be done twice. The two calls have different keys, so the outside system does not see the repeat.
+- **Who is affected.** Applications that use a business key (`key`) with `Idempotency.sendOnce` or `Idempotency.runOnce`, and change
+  `idempotencySecret` while some instances still know only the old one. An ordinary rolling deployment does this. We ran it with two instances on one SQLite file.
+- **Until 0.1.4.** Do not let instances with different secrets run at the same time:
+  1. Stop all instances.
+  2. Set the new secret as `idempotencySecret` and the old one as `previousIdempotencySecret`.
+  3. Start the instances again. Keep the previous secret as long as keys made with it live.
+
+  Do not use a rolling deployment in several steps instead. From the code, on PostgreSQL, MySQL and MongoDB two instances can then still send the same call at
+  the same moment.
+- **After the upgrade.** If you changed the secret in a rolling deployment, look for repeated calls from that time in the outside system.
+
 ### A refused A2A call may be sent again
 
 - **What you see.** An agent called through `@A2AAgent` answers with an HTTP status of 400 to 499 (other than 408 and 429).
@@ -189,6 +208,15 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Make sure the called agent treats a repeated `messageId` as the same request. If it cannot, do not repeat the
   step automatically, and check with the agent after such an error.
 - **After the upgrade.** Such a call will stay pending and be listed by `app.pendingOutboundCallsOf`. It will not be sent again to a foreign agent.
+
+### An instance without the workflow ends a waiting run without its undo
+
+- **What you see.** An erasure (`app.eraseData`) or an A2A `CancelTask` ends a run that waits for a person's answer, and reports it as done. The undo
+  steps of the run did not start. For example, a payment stays without its refund.
+- **Who is affected.** Deployments whose instances do not all have the same workflows, when the instance that runs the erasure or the cancel does not have the
+  workflow of the waiting run. 0.1.1 has no `app.eraseData`; there it is only the A2A `CancelTask`.
+- **Until 0.1.4.** Run erasures and A2A cancels on an instance that has every workflow with open runs.
+- **After the upgrade.** Check the runs that such an instance ended, and undo by hand what is left. The upgrade does not undo it.
 
 ### A cancel of a paused run is lost when the process dies
 
@@ -233,6 +261,16 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   `retryPolicy` short, for example with a small `maxDelay`. With the OpenAI-compatible and OpenRouter drivers a `rateLimitPolicy` does
   not stop the fallback.
 - **After the upgrade.** Nothing to do.
+
+### A cancelled run does not show all it paid
+
+- **What you see.** A run is cancelled while a step works. What this step has paid by then is missing from the run's history, from the
+  cost of its turn and from the cancelled output. Budgets and the cost ledger have it, with one exception: a model call of a
+  quorum's arbiter that the cancel interrupts is in neither.
+- **Who is affected.** Everybody who reads the cost of cancelled runs. The exception concerns only a quorum whose arbiter asks a model.
+- **Until 0.1.4.** Take the cost of a cancelled run from the cost ledger or from the provider's bill. Leave some room in a budget
+  where a quorum's arbiter asks a model.
+- **After the upgrade.** The records of runs that were cancelled earlier stay as they are.
 
 ### Commands that only read start a full instance
 
@@ -347,7 +385,8 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **What you see.** `app.eraseData` with `abandonUndo: true` erases a run that an operator had paused, and its undo steps never start. For example, a
   payment stays without its refund. The report lists the run under `unfinishedUndo`. Without `abandonUndo` nothing is
   erased: the call ends `blocked-by-undo`, also when you try again.
-- **Who is affected.** Erasures that reach a run paused with `app.pause`. Runs that wait for a person's answer are not affected.
+- **Who is affected.** Erasures that reach a run paused with `app.pause`. Runs that wait for a person's answer are ended with
+  their undo, except [on an instance without their workflow](#an-instance-without-the-workflow-ends-a-waiting-run-without-its-undo).
 - **Until 0.1.4.** Before the erasure, end such runs with `app.cancel` for their threads. This runs their undo. Then erase. Use `abandonUndo` only
   for a run whose undo was started and does not finish.
 - **After the upgrade.** Look at `unfinishedUndo` in the reports of earlier erasures with `abandonUndo`, and check these runs in the outside system. The
@@ -361,6 +400,17 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Erase the owner, and then each thread of the owner with `threadId`. An erasure of a thread or of a whole
   tenant takes these rows.
 - **After the upgrade.** Repeat the erasure for owners that you erased with an earlier version.
+
+### An erasure of one person keeps the reference of a pause
+
+- **What you see.** `app.eraseData` with `actorId` (`agboss erase actor`) reports success and replaces the person's id. The
+  `externalRef` of the pauses this person answered or was assigned to stays, also in the history. In a private Telegram chat it
+  holds the chat number, and that is the person's own number.
+- **Who is affected.** Erasures by `actorId` when a channel puts something about a person into the reference. An erasure by thread,
+  owner or tenant deletes the pauses with their references.
+- **Until 0.1.4.** Also erase the threads or the owners of these pauses. This deletes all data of the thread or the owner, not only
+  the person's part.
+- **After the upgrade.** References that an earlier erasure left are still there. Erase their threads or owners.
 
 ### A slow instance can write after an erasure
 

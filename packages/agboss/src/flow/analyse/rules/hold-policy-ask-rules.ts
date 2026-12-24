@@ -1,3 +1,4 @@
+import { assigneesProblemOf } from "../../../channels/pause-assignment.js";
 import {
   mergedAskMissingInput,
   type AskMissingInputPolicy,
@@ -14,7 +15,7 @@ import type { WorkflowOptions } from "../../decorators/workflow.js";
  * The rules of `holdPolicy["required-input-missing"].ask` (#1571), part of `hold-policy-rules.ts`:
  * `[hold-policy.invalid-channel]` for an ask that is on with no channel at any level its workflow reads, or whose channel
  * is no listed `@Channel({ target: HoldMissingInputTask })`; `[hold-policy.invalid-duration]` for a `timeout` shorter
- * than `seconds(1)`. Messages name classes and fields, never a value.
+ * than `seconds(1)`; `[hold-policy.invalid-assignees]` for an `assignees` that is empty or names no person or group. Messages name classes and fields, never a value.
  */
 
 /** A workflow the policy reaches, as the rules read it. */
@@ -41,6 +42,17 @@ export function askDurationProblems(policy: HoldPolicy): readonly string[] {
   return timeout === undefined || isDuration
     ? []
     : [`${HoldReason.RequiredInputMissing}.ask.timeout is no duration of at least seconds(1)`];
+}
+
+/** What is wrong with the ask's `assignees` of a level: an empty list would let nobody answer, never everybody. */
+export function askAssigneesProblems(policy: HoldPolicy): readonly string[] {
+  const assignees: unknown = askBagOf(policy)?.assignees;
+  const problem = assignees === undefined ? undefined : assigneesProblemOf(assignees);
+  return problem === undefined
+    ? []
+    : [
+        `${HoldReason.RequiredInputMissing}.ask.assignees: ${problem.reason} — leave it out when whoever the channel lets answer may`,
+      ];
 }
 
 /** Whether the level turns the ask on. */

@@ -340,6 +340,7 @@ export interface AgentExecutionOutput {
     // (undocumented)
     readonly budgetUsd: number;
     readonly compacted?: readonly Compacted[];
+    readonly contexts?: unknown;
     // (undocumented)
     readonly cost: CostReport;
     // (undocumented)
@@ -367,6 +368,14 @@ export interface AgentExecutionOutput {
 export function anonymisingMap(ring: ActorGuardKeys, tenantId: string, actor: {
     readonly id: string;
 } & RewriteRow): ActorMap;
+
+// @public
+export interface AnsweredRoot {
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
 
 // @public
 export interface ApplicationRecord {
@@ -502,6 +511,13 @@ export { CheckpointMetadata }
 export { CheckpointTuple }
 
 // @public
+export interface ChildDemandCounts {
+    readonly clusterLeased: readonly ExecutionTree[];
+    readonly queued: number;
+    readonly unleasedRunning: number;
+}
+
+// @public
 export interface ChildExecutionEnd {
     readonly failure?: string | undefined;
     readonly status: ExecutionRecordStatus.Answered | ExecutionRecordStatus.Paused | ExecutionRecordStatus.Failed;
@@ -520,6 +536,7 @@ export abstract class ChildExecutionQueueRepository {
     abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
+    countDemand?(query?: DemandQuery): Promise<ChildDemandCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
@@ -557,6 +574,15 @@ export interface ChildLaunchRecord {
 // @public
 export const childThreadOf: (parentThreadId: string, executionId: string) => string;
 
+// @public (undocumented)
+export interface ClaimedSchedule {
+    // (undocumented)
+    readonly claim: ScheduleClaim;
+    readonly claimedAt: Date;
+    // (undocumented)
+    readonly record: ScheduleRecord;
+}
+
 // @public
 export function claimPollChange(pause: PauseRecord, at: Date, claim: PollClaim): PauseTransition | undefined;
 
@@ -587,6 +613,7 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     static readonly dataMap: DataMap;
     // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    readonly keepsFenceRows = "its leases are kept in the cluster: no ended lease is swept, so no fence row is ever collected";
     // (undocumented)
     latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     // (undocumented)
@@ -655,6 +682,7 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
         readonly status: ErasureStatus;
         readonly state: string;
     }, duration: Milliseconds): Promise<boolean>;
+    readonly treeGoneOf: ExecutionIdStore["treeGoneOf"];
     // (undocumented)
     treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
@@ -675,6 +703,7 @@ export interface ClusterKeptRow {
 // @public
 export interface ClusterLeaseCoordinator {
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
     markErased(tree: ExecutionTree): Promise<void>;
     ping(): Promise<void>;
     publishMarks(tree: ExecutionTree, marks: TreeMarks): Promise<void>;
@@ -730,6 +759,11 @@ export interface CodecBlocked {
     // (undocumented)
     readonly rows: readonly QueuedRootExecution[];
 }
+
+// @public (undocumented)
+export type CommitEvaluationOutcome = "committed" | "claim-lost"
+/** A fire is reserved, and the evaluation neither fired its slot nor gave it up: nothing was written. */
+| "reservation-open";
 
 // @public
 export interface Compacted {
@@ -822,6 +856,7 @@ export enum ComponentKind {
     ChannelListener = "channel-listener",
     ChannelSelector = "channel-selector",
     ClusterStorage = "cluster-storage",
+    ControlPlaneAuthenticator = "control-plane-authenticator",
     DatabaseStorage = "database-storage",
     EvalSuite = "eval-suite",
     ExternalTask = "external-task",
@@ -844,6 +879,7 @@ export enum ComponentKind {
     Rag = "rag",
     RagReranker = "rag-reranker",
     Router = "router",
+    Schedule = "schedule",
     Tool = "tool",
     ToolApproval = "tool-approval",
     ToolInterceptor = "tool-interceptor",
@@ -949,6 +985,7 @@ export const CostReport: {
 // @public
 export enum CostSource {
     Api = "api",
+    Estimated = "estimated",
     PriceTable = "price-table",
     Tool = "tool",
     Unknown = "unknown",
@@ -980,6 +1017,13 @@ export const DEFAULT_WATCH_LIVENESS: Milliseconds;
 export function defineStorageDriver<TRole extends StorageRole>(spec: StorageDriverSpec<TRole>): StorageDriver<TRole>;
 
 // @public
+export interface DemandQuery {
+    readonly buildId?: string | undefined;
+    readonly primaryBuildId?: string | undefined;
+    readonly workflows?: readonly string[] | undefined;
+}
+
+// @public
 export const DIRECT_MESSAGE_CLAIM = "";
 
 // @public
@@ -998,6 +1042,17 @@ export interface DriverTimeouts {
     readonly commandTimeout?: Milliseconds;
     readonly idleInTransactionTimeout?: Milliseconds;
     readonly watchLiveness?: Milliseconds;
+}
+
+// @public
+export interface DroppedSlot {
+    readonly rest?: SlotRest | undefined;
+    // (undocumented)
+    readonly schedule: string;
+    // (undocumented)
+    readonly slotAt: Date;
+    // (undocumented)
+    readonly tenantId: string;
 }
 
 // @public
@@ -1020,6 +1075,7 @@ export interface EffectKeyFields {
     readonly businessKeyHash?: string;
     readonly expiresAt: Date | null;
     readonly fingerprint?: string;
+    readonly holderInstanceId?: string;
     readonly idempotencyKey: string;
     readonly isCompensation?: true;
     readonly leaseExecutionId: string;
@@ -1108,7 +1164,7 @@ export type EnqueueRootOutcome = {
     readonly row: QueuedRootExecution;
 } | {
     readonly kind: "conflict";
-} | {
+} | SlotTaken | {
     readonly kind: "erased";
 };
 
@@ -1244,6 +1300,7 @@ export interface ExecutionFeedbackEntry {
 export interface ExecutionFence {
     assertHeld(): void;
     fencedError(observedToken?: number): ExecutionError.Fenced;
+    readonly holderInstanceId?: string | undefined;
     readonly leaseExecutionId: string;
     renewNow(): Promise<void>;
     readonly scopeKey: string;
@@ -1271,6 +1328,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     // (undocumented)
     readonly input: unknown;
     readonly outboundCalls?: readonly OutboundCallRecord[];
+    readonly outboundCallsUnreadable?: true;
     // (undocumented)
     readonly output?: unknown;
     readonly parentExecutionId?: string;
@@ -1359,7 +1417,7 @@ export interface ExecutionLease {
 }
 
 // @public
-export abstract class ExecutionLeaseRepository {
+export abstract class ExecutionLeaseRepository extends WakeDemandLeases {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
     abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
@@ -1368,10 +1426,13 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
-    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
+    closeUnusedExecutionId?(execution: ClaimedExecution): Promise<void>;
+    deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    readonly keepsFenceRows: string | undefined;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
@@ -1395,6 +1456,7 @@ export abstract class ExecutionLeaseRepository {
     }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
+    abstract treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
     abstract treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
         readonly limit: number;
@@ -1449,6 +1511,7 @@ export abstract class ExecutionRecordRepository {
     abstract complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     abstract completeIfStatus(turnId: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
     abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
+    countUnleasedRunningRoots?(query?: DemandQuery): Promise<UnleasedRootCounts>;
     abstract createThread(thread: NewThread): Promise<string>;
     abstract deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
     abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
@@ -1567,7 +1630,9 @@ export type ExecutionTimelineEvent = {
     readonly kind: "cursor-expired";
     readonly requestedAfterSequence: number;
     readonly firstAvailableSequence: number;
-} | {
+}
+/** At least once per execution, as `onExecutionStart` is (#1609): a root begun again tells it again. */
+| {
     readonly kind: "execution-started";
     readonly start: string;
     readonly threadId: string;
@@ -1726,6 +1791,12 @@ export enum FingerprintProblem {
 }
 
 // @public
+export interface FireToReserve extends ReservedFire {
+    readonly next?: ScheduleNext | undefined;
+    readonly skipped?: SkippedSlotCounts | undefined;
+}
+
+// @public
 export interface GuardrailDecisionRecord {
     // (undocumented)
     readonly guardrail: ComponentRecord;
@@ -1799,7 +1870,10 @@ export interface HistoryPosition {
 export function historyPositionOf(cursor: string): HistoryPosition;
 
 // @public
-export function holdReasonOfWord(word: string): ReadHoldReason;
+export type HoldReservationOutcome = "held" | "claim-lost" | "nothing-to-hold";
+
+// @public
+export type HoldsDataOfEach = (trees: readonly ProbedTree[]) => Promise<readonly boolean[]>;
 
 // @public
 export interface HoldShift {
@@ -1871,6 +1945,7 @@ export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageReposito
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
     findByKey(key: A2ADirectMessageKey): Promise<A2ADirectMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -1893,6 +1968,7 @@ export class InMemoryA2ATaskRepository extends A2ATaskRepository {
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
     findByMessage(key: A2AMessageKey): Promise<A2AMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     list(query: A2ATaskQuery): Promise<A2ATaskPage>;
     // (undocumented)
@@ -1968,6 +2044,12 @@ export const isSeenAs: typeof isAsSeen;
 export const isStoreOutcomeUnknown: (error: unknown) => error is StoreOutcomeUnknown;
 
 // @public
+export const isStoreWithoutVerdict: (error: unknown) => error is StoreWithoutVerdict;
+
+// @public
+export type IsSweepOver = () => boolean;
+
+// @public
 export const isTerminalA2ATaskState: (state: A2ATaskState) => state is A2ATerminalTaskState;
 
 // @public
@@ -1997,9 +2079,6 @@ export interface JudgeVerdictRecord {
     readonly passed: boolean;
     readonly reason?: string;
 }
-
-// @public
-export const KNOWN_HOLD_WORDS: readonly string[];
 
 // @public
 export interface LatestByStepCheckpointSaver extends BaseCheckpointSaver {
@@ -2218,11 +2297,14 @@ export interface NewStatusTransition {
 }
 
 // @public (undocumented)
-export type NewSummary = Omit<Summary, "id" | "createdAt">;
+export interface NewSummary extends Omit<Summary, "id" | "createdAt"> {
+    readonly rootExecutionId?: string | undefined;
+}
 
 // @public
 export interface NewThread {
     readonly ownerId?: string | undefined;
+    readonly rootExecutionId?: string | undefined;
     readonly tenantId: string;
     readonly threadId?: string | undefined;
     readonly workflow: string;
@@ -2250,10 +2332,23 @@ export interface OnAbandon {
 }
 
 // @public
+export type OnAnswered = (root: AnsweredRoot) => void;
+
+// @public
 export function onceNotices(pause: PauseRecord, kind: PauseNoticeKind, facts: PauseNoticeFacts, at: Date, recipients: PauseRecipients): readonly PlannedNotice[];
 
 // @public
+export type OnWatchLost = (error: unknown) => void;
+
+// @public
 export function openingNotices(pause: PauseRecord, sent: PauseRecord, recipients: PauseRecipients): readonly PlannedNotice[];
+
+// @public
+export interface OpenReservation extends ReservedFire {
+    readonly isHeld: boolean;
+    readonly skipped: SkippedSlotCounts;
+    readonly tenantId: string;
+}
 
 // @public
 export const originalStepKeyOf: (pause: ReplacementKeyed) => string;
@@ -2354,6 +2449,7 @@ export interface OutboundCallKeyOptions extends BusinessKeyOptions {
 
 // @public
 export interface OutboundCallLease {
+    readonly holderInstanceId?: string | undefined;
     // (undocumented)
     readonly leaseExecutionId: string;
     // (undocumented)
@@ -2388,6 +2484,7 @@ export interface OutboundCallRecord extends OutboundCallIntent {
     // (undocumented)
     readonly tenantId: string;
     readonly token: number;
+    readonly unreadable?: true;
 }
 
 // @public
@@ -2497,10 +2594,9 @@ export interface PauseAnswer {
 }
 
 // @public
-export interface PauseAnswerRecord {
+export interface PauseAnswerRecord extends PauseAssignment {
     readonly actor: PauseActor | undefined;
     readonly askedAt: Date;
-    readonly assignees?: readonly string[];
     readonly channel?: string;
     readonly decision: unknown;
     readonly executionId: string;
@@ -2590,12 +2686,13 @@ export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract reassignByTenantIdAndPauseId(tenantId: string, pauseId: string, replacement: PauseReassignmentChange, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
     abstract remindByTenantIdAndPauseId(tenantId: string, pauseId: string, at: Date, recipients: PauseRecipients): Promise<boolean>;
     abstract renewNotice(claim: PauseNoticeClaim, at: Date, claimFor: Milliseconds): Promise<PauseNoticeClaim | undefined>;
-    abstract resolveByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen): Promise<PauseRecord | undefined>;
+    abstract resolveByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen, isForWorkers?: boolean): Promise<PauseRecord | undefined>;
     abstract retryNotice(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): Promise<boolean>;
     abstract save(paused: PausedExecution): Promise<void>;
     abstract setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     abstract setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
     abstract shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
+    watchAnswered?(onAnswered: OnAnswered, onBroken?: OnWatchLost): Promise<ChildExecutionQueueWatch>;
 }
 
 // @public
@@ -2646,10 +2743,9 @@ export interface PauseFirstClose {
 }
 
 // @public
-export interface PauseInPlaceReassignment {
+export interface PauseInPlaceReassignment extends PauseAssignment {
     // (undocumented)
     readonly actor?: PauseActor;
-    readonly assignees?: readonly string[];
     readonly countsAsExtension?: true;
     readonly due?: PauseDeadlineSet;
     readonly pauseId?: never;
@@ -2699,6 +2795,7 @@ export interface PauseMailbox {
 // @public
 export interface PauseNotice {
     readonly actor?: PauseActor;
+    readonly assigneeGroups?: readonly string[];
     readonly assignees?: readonly string[];
     readonly changeReason?: string;
     readonly closedAt?: Date;
@@ -2707,6 +2804,7 @@ export interface PauseNotice {
     // (undocumented)
     readonly kind: PauseNoticeKind;
     readonly launch?: string;
+    readonly previousAssigneeGroups?: readonly string[];
     readonly previousAssignees?: readonly string[];
     readonly previousChannel?: string;
     readonly previousExpiresAt?: Date;
@@ -2770,10 +2868,11 @@ export interface PausePollFields {
 // @public
 export abstract class PausePollRepository {
     abstract claimPoll(tenantId: string, pauseId: string, now: Date, claimUntil: Date, claimToken: string): Promise<PauseRecord | undefined>;
+    countDueActions?(now: Date, query?: DemandQuery): Promise<number>;
     abstract findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
     abstract reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
-    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor?: PauseActor): Promise<PauseRecord | undefined>;
+    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor: PauseActor | undefined, seen: PauseSeen): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -2786,10 +2885,9 @@ export interface PauseRecipients {
 }
 
 // @public
-export interface PauseRecord extends PauseSite, PausePollFields {
+export interface PauseRecord extends PauseSite, PausePollFields, PauseAssignment {
     readonly answer?: PauseAnswer;
     readonly askedAt: Date;
-    readonly assignees?: readonly string[];
     readonly boundAt?: Date;
     readonly channel?: string;
     readonly closedFirst?: PauseFirstClose;
@@ -2824,9 +2922,8 @@ export interface PauseRecord extends PauseSite, PausePollFields {
 export const pauseRecordOfJson: (value: unknown) => PauseRecord;
 
 // @public
-export interface PauseReplacement {
+export interface PauseReplacement extends PauseAssignment {
     readonly actor?: PauseActor;
-    readonly assignees?: readonly string[];
     readonly countsAsExtension?: true;
     readonly due?: PauseDeadlineSet;
     readonly pauseId: string;
@@ -2842,7 +2939,7 @@ export interface PauseReplacement {
 }
 
 // @public
-export type PauseReplacementInput = Pick<PauseReplacement, "pauseId" | "assignees" | "actor" | "reason" | "due" | "timeout" | "to" | "countsAsExtension"> & {
+export type PauseReplacementInput = Pick<PauseReplacement, "pauseId" | keyof PauseAssignment | "actor" | "reason" | "due" | "timeout" | "to" | "countsAsExtension"> & {
     readonly stepKey: string;
 };
 
@@ -2874,9 +2971,11 @@ export interface PauseScanAfter {
     readonly tenantId: string;
 }
 
+// @public (undocumented)
+export type PauseScheduleOutcome = "updated" | "unknown" | "erased";
+
 // @public
-export interface PauseSeen {
-    readonly assignees?: readonly string[];
+export interface PauseSeen extends PauseAssignment {
     readonly expiresAt?: Date;
     readonly isSent: boolean;
     readonly trailLength: number;
@@ -2923,13 +3022,11 @@ export interface PauseTimeoutChange {
 }
 
 // @public
-export interface PauseTrailEntry {
+export interface PauseTrailEntry extends PauseAssignment {
     // (undocumented)
     readonly action: "opened" | "reassigned" | "timeout-changed" | "escalated";
     // (undocumented)
     readonly actor?: PauseActor;
-    // (undocumented)
-    readonly assignees?: readonly string[];
     // (undocumented)
     readonly at: Date;
     // (undocumented)
@@ -2970,8 +3067,7 @@ export const pendingOutboundCallOf: (key: EffectKey, intent: OutboundCallIntent,
 export type PendingPause = PendingApproval | PendingQuestion;
 
 // @public
-export interface PendingPauseBase {
-    readonly assignees?: readonly string[];
+export interface PendingPauseBase extends PauseAssignment {
     readonly channel?: string;
     readonly childExecutionId: string | undefined;
     readonly expiresAt?: Date;
@@ -3002,6 +3098,7 @@ export enum PiiKeyPurpose {
     FileCache = "agboss/files/cache-key/v2",
     KeyId = "agboss/pii/key-id/v2",
     MaskCache = "agboss/pii/mask-cache/v2",
+    OutboundCallSeal = "agboss/pii/outbound-call-seal/v1",
     PolicyHash = "agboss/pii/policy-hash/v2",
     Pseudonym = "agboss/pii/pseudonym/v2",
     RagSearch = "agboss/rag/search-identity/v1",
@@ -3049,6 +3146,21 @@ export interface PreviousLeaseHolder {
     // (undocumented)
     readonly token: number;
 }
+
+// @public
+export interface ProbedTree {
+    readonly executionIds: readonly string[];
+    readonly isUnused?: boolean | undefined;
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
+    readonly threadId?: string | undefined;
+}
+
+// @public
+export const probingOn: (connection: () => {
+    readonly database: DatabaseSync;
+    serve<T>(work: () => T): Promise<Awaited<T>>;
+}, map: DataMap) => (tree: ProbedTree) => Promise<boolean>;
 
 // @public
 export interface QueuedChildExecution {
@@ -3122,6 +3234,17 @@ export interface QueuedRootExecution {
 }
 
 // @public
+export interface QueuedRootsOfThread {
+    readonly anyOwner?: true | undefined;
+    readonly ownerId: string | undefined;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+    readonly workflow: string;
+}
+
+// @public
 export interface QuorumGroupRecord {
     readonly priority?: number;
     readonly targets: readonly string[];
@@ -3185,6 +3308,24 @@ export function recordTransitionOf(thread: {
 }, turnStatus: TurnStatus, last: ThreadStatusTransition | undefined, context: StatusContext | undefined): NewStatusTransition | undefined;
 
 // @public
+export interface RefusalWait {
+    // (undocumented)
+    readonly first: Milliseconds;
+    // (undocumented)
+    readonly most: Milliseconds;
+}
+
+// @public
+export interface RefusedWork {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly kind: WakeRefusalKind;
+    // (undocumented)
+    readonly reason: WakeRefusalReason;
+}
+
+// @public
 export function releasePollChange(pause: PauseRecord, token: string): PauseTransition | undefined;
 
 // @public
@@ -3214,6 +3355,40 @@ export function replayedFromOf(key: EffectKey, stored: StoredKeyFacts): FencedEf
 export function reschedulePollChange(pause: PauseRecord, token: string, schedule: PollSchedule): PauseTransition | undefined;
 
 // @public
+export interface ReservedFire {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly slotAt: Date;
+}
+
+// @public
+export type ReserveFireOutcome = {
+    readonly kind: "reserved";
+}
+/**
+* The slot fired already: nothing was written. The execution is named when it is of the schedule's tenant, and `undefined`
+* when the schedule fired the slot for another one.
+*/
+| {
+    readonly kind: "already-fired";
+    readonly executionId: string | undefined;
+}
+/** Another fire is reserved and nothing says what came of it: it is finished or given up first. */
+| {
+    readonly kind: "reservation-open";
+    readonly reserved: OpenReservation;
+}
+/** It is paused or disabled: it was claimed for its reservation alone. */
+| {
+    readonly kind: "stopped";
+}
+/** Another instance took it, its definition changed, or its tenant was erased. */
+| {
+    readonly kind: "claim-lost";
+};
+
+// @public
 export function resolveChange(pause: PauseRecord, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen): PauseTransition | undefined;
 
 // @public
@@ -3224,7 +3399,10 @@ export interface ResolvedSettings {
 }
 
 // @public
-export function resolveOnPollChange(pause: PauseRecord, token: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, actor?: PauseActor): PauseTransition | undefined;
+export function resolveOnPollChange(pause: PauseRecord, token: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, actor: PauseActor | undefined, seen: PauseSeen): PauseTransition | undefined;
+
+// @public
+export type ResumeScheduleOutcome = "updated" | "not-paused" | "unknown" | "erased";
 
 // @public
 export interface ResumeVersions {
@@ -3290,17 +3468,19 @@ export abstract class RootExecutionQueueRepository {
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+    countDemand?(query?: DemandQuery): Promise<number>;
     abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
     abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
+    abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
     abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
     notifyWorkAvailable?(): Promise<void>;
     abstract ping(): Promise<void>;
+    abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
     abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
     abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
-    abstract withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
 }
 
 // @public
@@ -3321,6 +3501,165 @@ export const RUNTIME_CLOCK: InjectionToken<Clock>;
 
 // @public
 export const sameInstant: (a: Date | undefined, b: Date | undefined) => boolean;
+
+// @public
+export interface ScheduleBuild {
+    // (undocumented)
+    readonly buildId: string;
+    // (undocumented)
+    readonly buildSequence: number;
+}
+
+// @public
+export interface ScheduleClaim extends ScheduleKey {
+    // (undocumented)
+    readonly token: number;
+}
+
+// @public (undocumented)
+export interface ScheduleClaimOptions {
+    readonly build?: ScheduleBuild | undefined;
+    readonly except?: readonly string[] | undefined;
+    readonly holdFor: (schedule: string) => Milliseconds;
+    // (undocumented)
+    readonly instanceId: string;
+    readonly limit: number;
+}
+
+// @public (undocumented)
+export interface ScheduleDeclareOptions {
+    readonly rolledBack?: readonly ScheduleBuild[] | undefined;
+}
+
+// @public
+export interface ScheduleDeclareOutcome {
+    // (undocumented)
+    readonly dropped: readonly DroppedSlot[];
+    readonly refused: readonly string[];
+    readonly takenOver: readonly {
+        readonly schedule: string;
+        readonly from: ScheduleBuild;
+    }[];
+}
+
+// @public
+export interface ScheduleDefinition extends ScheduleNext {
+    readonly cadence: string;
+    readonly calendar: string;
+    // (undocumented)
+    readonly isEnabled: boolean;
+    // (undocumented)
+    readonly overlapPolicy: ScheduleOverlapPolicy;
+    // (undocumented)
+    readonly schedule: string;
+    // (undocumented)
+    readonly start: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly timeZone: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface ScheduleEvaluation extends ScheduleNext {
+    // (undocumented)
+    readonly activeExecutionId: string | undefined;
+    // (undocumented)
+    readonly bufferedSlotAt: Date | undefined;
+    readonly fired?: (ReservedFire & {
+        readonly firedAt: Date;
+    }) | undefined;
+    readonly givenUp?: ReservedFire | undefined;
+    readonly lastSlotAt?: Date | undefined;
+    // (undocumented)
+    readonly nextFireAt: Date | undefined;
+    readonly passedSlotAt?: Date | undefined;
+    readonly resumed?: ScheduleResumption | undefined;
+}
+
+// @public
+export interface ScheduleKey {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly schedule: string;
+}
+
+// @public
+export interface ScheduleNext {
+    readonly nextFireAt?: Date | undefined;
+    readonly nextSlotAt?: Date | undefined;
+    // (undocumented)
+    readonly search?: ScheduleSearch | undefined;
+}
+
+// @public
+export enum ScheduleOverlapPolicy {
+    AllowParallel = "allow-parallel",
+    BufferOne = "buffer-one",
+    Skip = "skip"
+}
+
+// @public
+export interface ScheduleRecord extends ScheduleKey, Omit<ScheduleDefinition, "schedule"> {
+    readonly activeExecutionId?: string | undefined;
+    readonly bufferedSlotAt?: Date | undefined;
+    // (undocumented)
+    readonly build?: ScheduleBuild | undefined;
+    readonly droppedSlotAt?: Date | undefined;
+    readonly erasedAt?: Date | undefined;
+    // (undocumented)
+    readonly isPaused: boolean;
+    // (undocumented)
+    readonly lastFiredAt?: Date | undefined;
+    readonly lastSlotAt?: Date | undefined;
+    readonly passedRest?: SlotRest | undefined;
+    readonly passedSlotAt?: Date | undefined;
+    readonly pauseReason?: string | undefined;
+    // (undocumented)
+    readonly reserved?: OpenReservation | undefined;
+    // (undocumented)
+    readonly resumed?: ScheduleResumption | undefined;
+    readonly takeover?: ScheduleTakeover | undefined;
+}
+
+// @public
+export abstract class ScheduleRepository {
+    abstract claimDue(application: string, options: ScheduleClaimOptions): Promise<readonly ClaimedSchedule[]>;
+    abstract commitEvaluation(claim: ScheduleClaim, evaluation: ScheduleEvaluation): Promise<CommitEvaluationOutcome>;
+    abstract countDue(application: string): Promise<number>;
+    abstract declare(application: string, definitions: readonly ScheduleDefinition[], build?: ScheduleBuild, options?: ScheduleDeclareOptions): Promise<ScheduleDeclareOutcome>;
+    abstract deleteFiresBefore(application: string, cutoff: Date): Promise<number>;
+    abstract eraseData(target: ErasureTarget): Promise<StoreErasure>;
+    abstract holdReservation(claim: ScheduleClaim): Promise<HoldReservationOutcome>;
+    abstract list(application: string): Promise<readonly ScheduleRecord[]>;
+    abstract pause(key: ScheduleKey, reason?: string): Promise<PauseScheduleOutcome>;
+    abstract ping(): Promise<void>;
+    abstract readmitTenant(tenantId: string): Promise<boolean>;
+    abstract reserveFire(claim: ScheduleClaim, fire: FireToReserve): Promise<ReserveFireOutcome>;
+    abstract resume(key: ScheduleKey, options: Pick<ScheduleResumption, "catchesUp">): Promise<ResumeScheduleOutcome>;
+}
+
+// @public
+export interface ScheduleResumption {
+    readonly at: Date;
+    readonly catchesUp: boolean;
+}
+
+// @public
+export interface ScheduleSearch {
+    readonly slotAt: Date;
+    readonly until: Date;
+}
+
+// @public
+export interface ScheduleTakeover {
+    // (undocumented)
+    readonly at: Date;
+    readonly from: ScheduleBuild;
+}
 
 // @public
 export type SchemaRolloutState = "current" | "uninitialized" | "online-safe" | "stop-required" | "too-new" | "incompatible" | "incomplete";
@@ -3390,6 +3729,22 @@ export interface SetAsideMailbox {
 }
 
 // @public
+export type SkippedSlotCounts = Readonly<Partial<Record<string, number>>>;
+
+// @public
+export interface SlotRest {
+    readonly cadence: string;
+    readonly until: Date;
+}
+
+// @public
+export interface SlotTaken {
+    readonly executionId: string | undefined;
+    // (undocumented)
+    readonly kind: "slot-taken";
+}
+
+// @public
 export const SQLITE_HOLD_CAP: Milliseconds;
 
 // @public
@@ -3407,6 +3762,7 @@ export class SqliteA2ADirectMessageRepository extends A2ADirectMessageRepository
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
     findByKey(key: A2ADirectMessageKey): Promise<A2ADirectMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -3430,6 +3786,7 @@ export class SqliteA2ATaskRepository extends A2ATaskRepository {
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
     findByMessage(key: A2AMessageKey): Promise<A2AMessageRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     list(query: A2ATaskQuery): Promise<A2ATaskPage>;
     // (undocumented)
@@ -3462,7 +3819,7 @@ export abstract class SqliteClusterMirror extends ExecutionLeaseRepository imple
 
 // @public
 export class SqliteConnection implements OnDestroy {
-    constructor(settings?: ResolvedSettings);
+    constructor(settings?: ResolvedSettings, storeClock?: Pick<StoreClock, "now">);
     columnsOf(table: string): readonly string[];
     get database(): DatabaseSync;
     ensureSchema(name: string, ddl: string): void;
@@ -3492,8 +3849,12 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    closeUnusedExecutionId(execution: ClaimedExecution): Promise<void>;
     // (undocumented)
-    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
+    countUnfinishedErasures(): Promise<number>;
+    deleteCollectableFencesBefore(cutoff: Date, limit: number, holdsData: HoldsDataOfEach, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
+    // (undocumented)
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree, isOver?: IsSweepOver): Promise<readonly ExecutionTree[]>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
@@ -3509,6 +3870,8 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
         readonly state: string;
     }, duration: Milliseconds): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    // (undocumented)
+    treeGoneOf(execution: ClaimedExecution): Promise<TreeGone | undefined>;
     // (undocumented)
     treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
@@ -3529,15 +3892,33 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     // (undocumented)
     protected abstract readonly clock: Pick<StoreClock, "now">;
     // (undocumented)
+    countDueHoldActions(query?: DemandQuery): Promise<number>;
+    // (undocumented)
+    countRefusedWork(): Promise<readonly RefusedWork[]>;
+    // (undocumented)
+    findWaitingRows(kind: WaitingKind, page: {
+        readonly query: DemandQuery;
+        readonly limit: number;
+        readonly after?: string | undefined;
+    }): Promise<WaitingPage>;
+    // (undocumented)
     latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     // (undocumented)
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
     pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
     // (undocumented)
+    planHoldAction(tree: ExecutionTree, plan: HoldActionPlan): Promise<void>;
+    // (undocumented)
     raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     // (undocumented)
     recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
+    // (undocumented)
+    refuseWake(refusal: WakeRefusal): Promise<boolean>;
+    // (undocumented)
+    sweepWakeRefusals(): Promise<number>;
+    // (undocumented)
+    wakeVersionOf(row: WakeRow): Promise<string | undefined>;
 }
 
 // @public
@@ -3623,6 +4004,7 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
     readonly coordinationStores?: readonly Class[] | undefined;
     readonly describes: string;
     readonly inspectSchema?: StorageInspectSchema | undefined;
+    readonly kedaWakeQuery?: StorageKedaWakeQuery | undefined;
     readonly leaseStore?: Class | undefined;
     readonly migrate?: StorageMigrate | undefined;
     readonly providers: readonly Provider[];
@@ -3636,6 +4018,9 @@ export type StorageDriverSpec<TRole extends StorageRole> = Omit<StorageDriver<TR
 
 // @public
 export type StorageInspectSchema = (settings: ResolvedSettings) => Promise<StorageSchemaReport>;
+
+// @public
+export type StorageKedaWakeQuery = (settings: DriverSettings, options: KedaWakeQueryOptions) => KedaWakeQuery;
 
 // @public
 export type StorageMigrate = (settings: ResolvedSettings, options: StorageMigrationOptions) => Promise<StorageMigration>;
@@ -3710,7 +4095,7 @@ export const storedKeyFactsOf: (key: EffectKey) => {
 };
 
 // @public
-export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec;
+export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.Unavailable | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec;
 
 // @public
 export namespace StoreError {
@@ -3758,6 +4143,7 @@ export namespace StoreError {
         readonly store?: string | undefined;
     };
     export type SettingsInvalid = ErrorVariant<StoreErrorKind.SettingsInvalid, "store.settings-invalid">;
+    export type Unavailable = ErrorVariant<StoreErrorKind.Unavailable, "store.unavailable"> & Pick<OutcomeUnknown, "store" | "operation" | "source">;
     export type UnknownCompressionCodec = ErrorVariant<StoreErrorKind.UnknownCompressionCodec, "store.unknown-compression-codec"> & {
         readonly codec: string;
     };
@@ -3774,6 +4160,7 @@ export namespace StoreError {
 export const StoreError: FamilyConstructor<StoreError, {
     OutcomeUnknown: StoreError.OutcomeUnknown;
     CallTimeout: StoreError.CallTimeout;
+    Unavailable: StoreError.Unavailable;
     UnreadableRecord: StoreError.UnreadableRecord;
     Mismatch: StoreError.Mismatch;
     LiveLeases: StoreError.LiveLeases;
@@ -3838,6 +4225,8 @@ export enum StoreErrorKind {
     SchemaTooNew = "schema-too-new",
     // (undocumented)
     SettingsInvalid = "settings-invalid",
+    // (undocumented)
+    Unavailable = "unavailable",
     // (undocumented)
     UnknownCompressionCodec = "unknown-compression-codec",
     // (undocumented)
@@ -3916,11 +4305,15 @@ export enum StoreHoldPoint {
 export enum StoreOutcomeSource {
     Command = "command",
     Framework = "framework",
+    Store = "store",
     Transport = "transport"
 }
 
 // @public
 export type StoreOutcomeUnknown = StoreError.OutcomeUnknown | StoreError.CallTimeout;
+
+// @public
+export type StoreWithoutVerdict = StoreOutcomeUnknown | StoreError.Unavailable | StoreError.LockTimeout;
 
 // @public
 export interface Summary {
@@ -4021,6 +4414,12 @@ export enum ToolCallStatus {
 // @public
 export function transitionOf(next: NewStatusTransition, last: ThreadStatusTransition | undefined, at: Date): ThreadStatusTransition | undefined;
 
+// @public
+export interface TreeDataProbe {
+    holdsDataOf(tree: ProbedTree): Promise<boolean>;
+    holdsDataOfEach?(trees: readonly ProbedTree[]): Promise<readonly boolean[]>;
+}
+
 // @public (undocumented)
 export interface Turn {
     // (undocumented)
@@ -4079,6 +4478,13 @@ export interface UnfingerprintedKeyOptions extends BusinessKeyOptions {
 }
 
 // @public
+export interface UnleasedRootCounts {
+    readonly clusterLeased: readonly ExecutionTree[];
+    readonly unfinishedMoves: number;
+    readonly unleasedRunningRoots: number;
+}
+
+// @public
 export const unrecordedEntriesOf: (entries: readonly LedgerEntry[], isNew: (ledgerId: string, madeAt: Date) => boolean) => readonly LedgerEntry[];
 
 // @public
@@ -4098,8 +4504,96 @@ export interface UsageRecord extends TokenUsage, Decided {
 }
 
 // @public
+export type WaitingKind = WakeRefusalKind.QueuedRoot | WakeRefusalKind.QueuedChild | WakeRefusalKind.Notice;
+
+// @public
+export interface WaitingPage {
+    // (undocumented)
+    readonly items: readonly WaitingRow[];
+    readonly next?: string;
+}
+
+// @public
 export type WaitingPause = PendingPause & {
     readonly pauseId: string;
+};
+
+// @public
+export interface WaitingRow extends WakeRow {
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly version: string;
+}
+
+// @public
+export abstract class WakeDemandLeases {
+    countDueHoldActions?(query?: DemandQuery): Promise<number>;
+    countRefusedWork?(): Promise<readonly RefusedWork[]>;
+    countUnfinishedErasures?(): Promise<number>;
+    filterLiveLeases?(trees: readonly ExecutionTree[]): Promise<ReadonlySet<string>>;
+    findWaitingRows?(kind: WaitingKind, page: {
+        readonly query: DemandQuery;
+        readonly limit: number;
+        readonly after?: string | undefined;
+    }): Promise<WaitingPage>;
+    planHoldAction?(tree: ExecutionTree, plan: HoldActionPlan): Promise<void>;
+    refuseWake?(refusal: WakeRefusal): Promise<boolean>;
+    sweepWakeRefusals?(): Promise<number>;
+    wakeVersionOf?(row: WakeRow): Promise<string | undefined>;
+}
+
+// @public
+export interface WakeRefusal extends WakeRow {
+    // (undocumented)
+    readonly application: string;
+    readonly build?: {
+        readonly buildId: string;
+        readonly buildSequence: number;
+    } | undefined;
+    // (undocumented)
+    readonly reason: WakeRefusalReason;
+    readonly rootExecutionId: string;
+    readonly version: string;
+    readonly versionBefore?: string | undefined;
+    // (undocumented)
+    readonly wait: RefusalWait;
+}
+
+// @public
+export enum WakeRefusalKind {
+    Ending = "ending",
+    Erasure = "erasure",
+    Expiry = "expiry",
+    Notice = "notice",
+    Poll = "poll",
+    QueuedChild = "queued-child",
+    QueuedRoot = "queued-root",
+    Reminder = "reminder",
+    Resend = "resend",
+    Root = "root"
+}
+
+// @public
+export enum WakeRefusalReason {
+    Blocked = "blocked",
+    Failed = "failed",
+    Incompatible = "incompatible",
+    Unknown = "unknown"
+}
+
+// @public
+export interface WakeRow {
+    // (undocumented)
+    readonly kind: WakeRefusalKind;
+    readonly rowId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export type WholeScheduleNext = {
+    readonly [Field in keyof Required<ScheduleNext>]: ScheduleNext[Field];
 };
 
 // @public
@@ -4144,7 +4638,6 @@ export interface WrittenTree {
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "actor".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "target".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "channel".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "expiresAt".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "externalRef".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "reason".
@@ -4170,6 +4663,7 @@ export interface WrittenTree {
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "OutcomeUnknown".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "CallTimeout".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "Unavailable".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "UnreadableRecord".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "Mismatch".
 // src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LiveLeases".
@@ -4530,8 +5024,49 @@ export interface WrittenTree {
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "experimentId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "variantId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "kind".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
+// src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/root-wakes.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "schedule".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "buildSequence".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "search".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "schedule".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "start".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "timeZone".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "overlapPolicy".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "isEnabled".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "slotAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "at".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "isPaused".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "lastFiredAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "reserved".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "build".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "resumed".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "ScheduleDeclareOptions".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "schedule".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "slotAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "dropped".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "token".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "ClaimedSchedule".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "record".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "claim".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "ScheduleClaimOptions".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "instanceId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "nextFireAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "activeExecutionId".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "bufferedSlotAt".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "CommitEvaluationOutcome".
+// src/infrastructure/schedule-store-types.ts - (ae-undocumented) Missing documentation for "PauseScheduleOutcome".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
@@ -4561,6 +5096,7 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "openErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "countUnfinishedErasures".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "claimErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "saveErasureState".
@@ -4568,11 +5104,19 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "cancelErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "treesOfScope".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "markErased".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "treeGoneOf".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clock".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "latchHoldLift".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "planHoldAction".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "countDueHoldActions".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "wakeVersionOf".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "refuseWake".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "findWaitingRows".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "countRefusedWork".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "sweepWakeRefusals".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "recordSteer".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "claimSteer".
@@ -4584,6 +5128,19 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "all".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "prepare".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "exec".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "version".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "first".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "most".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "application".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "wait".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/wake-refusals.ts - (ae-undocumented) Missing documentation for "count".
 // src/mesh/mesh-call.ts - (ae-undocumented) Missing documentation for "application".
 // src/mesh/mesh-call.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/pause/types.ts - (ae-undocumented) Missing documentation for "kind".

@@ -1,3 +1,4 @@
+import { releasedWith } from "./lease-guard.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { continueAgent } from "../run/continue-agent.js";
@@ -130,8 +131,7 @@ export async function unpausedMove(
     };
     return await hooks.drained(state, lease, pass);
   } catch (error) {
-    await lease.release();
-    throw error;
+    return releasedWith(lease, error);
   }
 }
 

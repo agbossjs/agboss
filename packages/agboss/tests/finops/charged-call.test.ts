@@ -1,12 +1,7 @@
 import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
-import {
-  chargedCall,
-  frameOrCollected,
-  reportedCall,
-  reportToFrame,
-} from "../../src/finops/charged-call.js";
+import { chargedCall, frameOrCollected, reportToFrame } from "../../src/finops/charged-call.js";
 import { CostSource } from "../../src/finops/cost-source.js";
 import type { UsageRecord } from "../../src/finops/usage.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
@@ -59,7 +54,7 @@ describe("#1399: the spend of a failed call of any component", () => {
         caller,
         inputTokens: 1,
         outputTokens: 2,
-        costSource: CostSource.PriceTable,
+        costSource: CostSource.Estimated,
       }),
     ]);
   });
@@ -219,7 +214,7 @@ describe("#1356: where the spend of a call that is no agent's goes", () => {
     const reportUsage = vi.fn();
 
     await inStepOf(reportUsage, () =>
-      reportedCall(caller, settings, "four", async (callbacks) => {
+      chargedCall({ caller, settings, sent: "four", sink: reportToFrame }, async (callbacks) => {
         await streamed(callbacks, "abcdefgh");
         throw new Error("cut");
       }).catch(() => undefined),

@@ -12,6 +12,8 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      // #1689: the GC of fence rows — the probes, a collected tree's marks and the holder of a key
+      "tests/infrastructure/tree-data-probe-contract.test.ts",
       "tests/app/enqueue*.test.ts",
       "tests/app/root-worker*.test.ts",
       "tests/app/root-queue-payload.test.ts",
@@ -23,9 +25,15 @@ export default defineConfig({
       "tests/app/resume-calls-units.test.ts",
       "tests/a2a/enqueued-task-units.test.ts",
       "tests/a2a/ingress-task-enqueue.test.ts",
+      "tests/a2a/ingress-task-resumed.test.ts",
+      "tests/app/root-start-slow-store.test.ts",
       "tests/app/ingress-controls.test.ts",
       "tests/app/cancel-tree-units.test.ts",
       "tests/app/cancel-queued-units.test.ts",
+      "tests/app/cancel-claimed-roots.test.ts",
+      "tests/app/withdrawn-root-trace.test.ts",
+      "tests/app/root-leftovers.test.ts",
+      "tests/app/cancel-thread-scope.test.ts",
       "tests/app/cancel-queued-codec.test.ts",
       "tests/app/root-worker-undecodable.test.ts",
       "tests/infrastructure/root-claim-codecs.test.ts",
@@ -34,6 +42,8 @@ export default defineConfig({
       "tests/application/sealed-infrastructure.test.ts",
       "tests/app/interrupt-thread-units.test.ts",
       "tests/infrastructure/root-queue-erasure.test.ts",
+      // #1614: the sweep erases what an erasure had left
+      "tests/infrastructure/erased-trees-finished.test.ts",
       "tests/infrastructure/store-conformance.in-memory.test.ts",
       "tests/infrastructure/store-conformance.sqlite.test.ts",
     ],

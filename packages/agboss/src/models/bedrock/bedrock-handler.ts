@@ -12,6 +12,8 @@ import { BedrockTransport } from "./bedrock-transport.js";
 export interface BedrockProtocol {
   /** How the driver authenticates: the descriptor, with its timeouts (`AwsAuth.iam({ metadataTimeout, exchangeTimeout })`). */
   readonly auth: AwsAuth;
+  /** `auth` was left out of the driver (review 0.1.4 M-5): no credentials anywhere is then a configuration error. */
+  readonly authDefaulted?: boolean | undefined;
   readonly knownModels?: readonly string[] | undefined;
 }
 

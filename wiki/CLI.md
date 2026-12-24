@@ -62,7 +62,7 @@ AGBoss code follows, the same ones the framework's own gate runs:
 | `agboss/no-component-state`            | `src/**/*.ts` but `*.test.ts`      | `this.x = …` outside the constructor of a component ([Components](Components))        |
 | `agboss/no-direct-time`                | `src/**/*.ts` but `*.test.ts`      | `Date.now()`, `new Date()`, `process.hrtime`, `setTimeout`, … — inject `Clock` (`clock.now()`)          |
 | `agboss/no-process-env`                | `src/**/*.ts` but tests            | a raw `process.env` — read it with `defineEnv`; `processEnv: process.env` in an entry point is allowed (#1324) |
-| `agboss/no-internal-import`            | every `.ts` / `.js` file           | an import of `@agboss/core/internal` — the CLI's, no semver promise; `studioOf` is in `@agboss/core/testing` (#818) |
+| `agboss/no-internal-import`            | every `.ts` / `.js` file           | an import of `@agboss/core/internal` — the CLI's, no semver promise; `studioOf` is in `@agboss/core/testing` (#818); or of `@agboss/core/channel-transport`, the channel packages' (#1520) |
 | `@stylistic/newline-per-chained-call`  | `**/*.workflow.ts`                 | two calls of a chain on one line: `onStart(A)` / `.toAgent(B)` / `.toFinish(C)`         |
 
 The `agboss/…` rules come from the public entry `@agboss/core/eslint` of the framework (#388 S2):
@@ -493,14 +493,14 @@ and `; `.) `agboss chat` sends what is typed as a text, so its start takes `Work
 | `agboss executions watch <executionId> [--tenant <id>] [--after <seq>] [--no-follow] [--json]` | tails an execution's stream (#1613) from the application's `ExecutionStreamRepository`, its stores opened, nothing run: running, paused or ended, whatever instance runs it. Text mode shows the timeline and the streamed text (a retraction is marked); `--json` writes one event per line (NDJSON) and the command's envelope as the last line. Ends with the execution, or with what is buffered under `--no-follow`; `--after` resumes after a sequence. `execution.unknown-execution`, `execution.erased` (exit 3); needs `@Application({ retention: { executionStream } })` to have anything to watch ([Observability](Observability#the-execution-stream-1613)) |
 | `agboss health [--probe <readiness\|liveness>] [--fail-on-degraded]` | the application booted as an operator's read — **no build registered** in the store — and its `checkReadiness()` (default) or `checkLiveness()`: the report of every component; exit 0 for healthy and degraded, 4 (`health.unhealthy`) for unhealthy, and for degraded with `--fail-on-degraded` ([Health checks](Health-checks)) |
 | `agboss doctor` | the preflight in one report (#1624): every `env()` and `secret()` the application reads is set and valid (`[environment.missing-variable]`, never a value), `.agboss/cli.sqlite` is a private regular file, the database schema is this build's, the stores and model providers answer; exit 0, or 4 (`doctor.unhealthy`) when a check fails |
-| `agboss db status` · `db check [--online-only]` · `db migrate [--online-only] [--allow-live-leases] [--dry-run]` | the application's database schema (#1624, #1617): read it (versions, steps with `online-safe` or `stop-required`, live leases and instances, the rollout), gate a rollout on it (exit 6: `db.migration-pending`, `db.stop-required`, `db.schema-too-new`, `db.schema-incompatible`, `db.migration-incomplete`) and apply it (exit 4: `store.live-leases`, `store.live-instances`); `agboss migrate db` forwards here with a deprecation warning, `migrate imports` is the source upgrade ([Running on PostgreSQL](Running-on-PostgreSQL#migrations)) |
+| `agboss db status` · `db check [--online-only]` · `db migrate [--online-only] [--allow-live-leases] [--dry-run]` | the application's database schema (#1624, #1617): read it (versions, steps with `online-safe` or `stop-required`, live leases and instances, the rollout), gate a rollout on it (exit 6: `db.migration-pending`, `db.stop-required`, `db.schema-too-new`, `db.schema-incompatible`, `db.migration-incomplete`; on a current schema it also lists the open pauses that name persons, `assignedPauses`, and what to do about one for a chat or a team) and apply it (exit 4: `store.live-leases`, `store.live-instances`); on SQLite, `db migrate` does what the first open of the file does (ADR-0044); `agboss migrate db` forwards here with a deprecation warning, `migrate imports` is the source upgrade ([Running on PostgreSQL](Running-on-PostgreSQL#migrations)) |
 | `agboss hub show <path…> [--html <file>]` | many applications' describe snapshots, eval runs and exported executions read from files and folders (each by its marker) into one mesh — the applications, the calls between them, each one's health from its files, the trees across applications, the radar, the declared contracts with `check --against`'s problems and their blast radius — and with `--html` one self-contained page; no project, nothing runs; `hub.input-schema`, `hub.duplicate-application`, `hub.input-not-found` (exit 3) ([Mesh Hub](Mesh-Hub)) |
 | `agboss snapshots export [--json]` | the resume snapshots the application's store holds (#1465, [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)) — each with its builds (`buildId`, rank, whether one is alive) and the number of executions resting at each `workflow › node`; with `--json` the result is the file `agboss check --against` reads before a deployment; registers no build, changes nothing |
 | `agboss snapshots activate --build <buildId> (--dry-run \| --yes)` | a rollback: gives a registered build the highest rank, so what a newer build took last and the framework held (`no-compatible-build`) can be lifted (`agboss holds lift`) and continued by it; `--dry-run` shows the rank it would take; neither flag is `usage.confirmation-required` (exit 2), a build never registered is `snapshots.unknown-build` (exit 3) |
 | `agboss pauses list [--status <s>] [--target <name>] [--channel <name>] [--assignee <id>] [--external-ref <ref>] [--expiring-before <date>] [--include-pause-ids] [--tenant <id> \| --all-tenants] [--limit N] [--cursor <c>]` | the open pauses of the application a page at a time (#1624, [App](App#apppauses)): each by its `pauseKey` (a correlation that answers nothing), kind, respondent, target, channel, assignees, deadline and thread; the `pauseId` — the right to answer — only with `--include-pause-ids`; reads the stores `agboss run` wrote (`.agboss/cli.sqlite` unless `--ephemeral`), so a pause `agboss run` left is listed at once |
-| `agboss pauses answer <pauseId> (--decision <json> \| --reply <text>) [--answered-by <actor> [--org <orgId>] \| --owner <ownerId>] [--tenant <id>]` | answers a pause and continues its execution — `agboss run --pause`'s answer with its checks, outputs and exit codes (`run.pause-closed` exit 4 for a pause already answered, cancelled or expired), no `--yes`; the result is the finished run, or the new pending pauses with their resume commands |
-| `agboss pauses reassign <pauseId> [--assignee <id>…] [--release] [--target <name>] [--channel <name>] [--timeout <duration>] [--reason <text>] (--dry-run \| --yes) [--answered-by <actor> \| --owner <ownerId>]` | `app.reassignPause` with the target and the channel **by their component names**; the duration is `30s 15m 4h 2d` or, counted by the pause's calendar, `30wm 8wh 2wd`; `--dry-run` shows the open pause and the change and writes nothing, neither flag is `usage.confirmation-required` (exit 2), a name the workflow has none of is `pause.target-incompatible` (exit 2), a pause no longer open `pause.closed` (exit 4) |
-| `agboss pauses timeout <pauseId> (--timeout <duration> \| --clear) [--reason <text>] (--dry-run \| --yes) [--answered-by <actor> \| --owner <ownerId>]` | `app.setPauseTimeout`: the deadline is now plus the duration, or none with `--clear` (`Timeout.None`); the result carries the deadline before and after; `pause.escalation-limit-exceeded` and `pause.update-contended` (exit 4, nothing changed) |
+| `agboss pauses answer <pauseId> (--decision <json> \| --reply <text>) [--answered-by <actor> [--org <orgId>] [--any-assignee] \| --owner <ownerId>] [--tenant <id>]` | answers a pause and continues its execution — `agboss run --pause`'s answer with its checks, outputs and exit codes (`run.pause-closed` exit 4 for a pause already answered, cancelled or expired), no `--yes`; `--any-assignee` answers as an operator one assigned to someone else; the result is the finished run, or the new pending pauses with their resume commands |
+| `agboss pauses reassign <pauseId> [--assignee <id>…] [--assignee-group <id>…] [--release] [--any-org] [--target <name>] [--channel <name>] [--timeout <duration>] [--reason <text>] (--dry-run \| --yes) [--answered-by <actor> [--any-assignee] \| --owner <ownerId>]` | `app.reassignPause` with the target and the channel **by their component names**; `--assignee-group` names a group its channel verifies, `--any-org` drops the organisation the pause is for, `--any-assignee` moves one assigned to someone else; the duration is `30s 15m 4h 2d` or, counted by the pause's calendar, `30wm 8wh 2wd`; `--dry-run` shows the open pause and the change and writes nothing, neither flag is `usage.confirmation-required` (exit 2), a name the workflow has none of is `pause.target-incompatible` (exit 2), a pause no longer open `pause.closed` (exit 4) |
+| `agboss pauses timeout <pauseId> (--timeout <duration> \| --clear) [--reason <text>] (--dry-run \| --yes) [--answered-by <actor> [--any-assignee] \| --owner <ownerId>]` | `app.setPauseTimeout`: the deadline is now plus the duration, or none with `--clear` (`Timeout.None`); the result carries the deadline before and after; `pause.escalation-limit-exceeded` and `pause.update-contended` (exit 4, nothing changed) |
 | `agboss threads cancel <threadId> (--dry-run \| --yes) [--owner <ownerId> \| --actor <id> [--org <orgId>] --any-owner] [--reason <text>] [--tenant <id>]` | an operator's `app.cancel` (#1624, [App](App#appcancelthreadid--tenantid-ownerid-)): the run is aborted and its undo runs, so it needs `--dry-run` (what it would reach — `wouldAffect: running \| paused \| none` — and nothing written) or `--yes`; `thread.cancel-failed` (exit 4) when an undo failed |
 | `agboss threads stop <threadId> (--dry-run \| --yes) [--mode <after-step\|immediate>] [--owner <ownerId> \| --actor <id> [--org <orgId>] --any-owner] [--reason <text>]` | `app.stop`: the thread halts where it stands, nothing is undone; `--dry-run` or `--yes`; `thread.refused` (exit 4) for a thread that ended, is held or erased |
 | `agboss threads pause <threadId> [--mode <after-step\|immediate>] [--owner <ownerId> \| --actor <id> [--org <orgId>] --any-owner] [--reason <text>]` · `threads unpause <threadId> [--owner <ownerId> \| --actor <id> [--org <orgId>] --any-owner]` | `app.pause` and `app.unpause`, reversible, so no `--yes`; `pause.not-paused` (exit 4) for an unpause of a thread nobody froze |
@@ -517,10 +517,12 @@ without one `@Application`, an assembly problem: `agboss check`) · 4 conflict (
 file) · 5 quality (`agboss eval run`: a case regressed against its baseline, `eval.regressed`, #396) ·
 6 compatibility (`agboss check --against`) · 7 project gate (`agboss gate check` and `gate run`, a warning
 the policy promoted, an invalid `gates.yaml`; `eval run --save-baseline` when the baseline would not match
-the protected surfaces, #864) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
+the protected surfaces, #864) · 10 unverified (`agboss deploy check`, `agboss check --deployment`: no rule is broken, but the
+manifests leave open something a rule needs — not a pass, #1617) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
 that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; a judge that changed since the baseline was measured: `eval.judge-changed`, #871, at $0 before the Judge Gate and any agent call; fixtures nobody approved are
-`judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer). `agboss explain <code>` names the layer of any code and the exit
+`judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer) · 9 outcome unknown (`remote.outcome-unknown`: a change sent with `--remote`
+whose answer was lost, or that failed at a point where it may have run, #1626). `agboss explain <code>` names the layer of any code and the exit
 code of a command that fails on it.
 
 `agboss chat` and `agboss run` build the application with `createApp` (the profile applied), send the
@@ -532,6 +534,46 @@ nor by any command run with a CI variable set in the process's own environment (
 under review), and never for the variables that say which CI runs, where the trust model reads from, where traffic
 goes or what time it is (`GITHUB_*`, `AGBOSS_*`, `HOME`, `PATH`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
 `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `TZ`, …): the process's own environment alone speaks for those (#863).
+
+### `--remote`: the operator commands against a running instance (#1626)
+
+`agboss health`, `pauses`, `threads` and `executions` (`list`, `get`, `audit`, `outbound`, `pending-outbound`, `feedback`) take
+`--remote <url>` (or `AGBOSS_REMOTE_URL`): they call the instance's [control plane](Context-And-Authorization) instead of booting
+the project's application, so they need no project files and no database credentials — a URL and a token — and run from any
+directory. The answers are the same envelope and the same exit codes as a local call.
+
+- **The token** is never an argument: it is read from `AGBOSS_REMOTE_TOKEN`, the variable `--token-env <VAR>` names, a file only
+  its owner can read (`--token-file <path>`, mode `0600`: else `remote.token-file-unsafe`, exit 2) or stdin (`--token-stdin`).
+- **The URL** must be `https`; plain `http` is accepted for this machine (`localhost`, `127.0.0.1`, `[::1]`: a `kubectl
+  port-forward`) and for another host only with `--allow-insecure-http` (else `remote.insecure-url`, exit 2, before anything is
+  sent). It carries no credentials, query or fragment, and redirects are not followed.
+- **No local application**: `--profile`, `--application` and `--ephemeral` are refused (`remote.local-option-unsupported`).
+- **Who acts** is the token's: `--actor` is optional (`--any-owner` needs none), and when given it is only what the user expects to
+  be — a token of someone else is refused with `control.actor-mismatch` (exit 2) before anything runs. A role or a tenant the token
+  lacks is `control.capability-forbidden` or `remote.forbidden` (exit 2); a token the instance does not accept, `remote.unauthenticated`.
+
+- **Where a remote comes from**: `--remote`, or `AGBOSS_REMOTE_URL` / the token's variable *of the environment the CLI was started with* — never
+  of a project's `.env`, which a change under review can write. `agboss mcp-cli` offers none of these options as a tool argument and refuses
+  them in a call, and its calls never see `AGBOSS_REMOTE_URL` or `AGBOSS_REMOTE_TOKEN`: where a command goes is not an agent's to choose.
+- **A pause is changed as the operator**: `--owner` is refused remotely (`remote.owner-unsupported`). An answer is read up to 8 MB and for at
+  most two minutes; a code the server sends is shown only if it is of the vocabulary's alphabet.
+
+- **A change whose answer was lost may have run.** When the connection breaks, the call times out or a gateway answers in the instance's
+  place, a changing command ends with `remote.outcome-unknown` (exit 9). So does one the instance answers with `mayHaveRun` or any server
+  error (`500`): an answer to a pause was recorded and a later step failed, an undo of a cancel failed. A code of its own (`execution.held`,
+  `pause.closed`, `remote.refused`) means the change was refused and nothing was changed. The CLI sent it once and never sends it again by itself; its
+  `nextCommand` is the read-only command that shows the state (`agboss threads history --remote … <id>`, `agboss executions get --remote …
+  <id>`, `agboss pauses list --remote …`). `remote.unreachable` (exit 1) means nothing was changed: no connection was made, or it was a
+  read or a `--dry-run`; a connection that broke while in use is of unknown outcome. What asking again would do ([ADR-0047](ADR-0047-Remote-control-plane-derives-actor-from-authenticated-identity)):
+  - the same state: `threads stop | pause | cancel | unpause`, lifting a hold, an erasure. The second call may be refused, and one sent late
+    acts on whatever the thread runs by then;
+  - recorded a second time: `steer`, `executions feedback`. Read the state first.
+- **A change that cannot be audited does not run**: `remote.audit-unavailable` (exit 1), nothing was changed. `threads stop`, `pause` and
+  `cancel` run all the same.
+
+The other operator commands (`holds`, `steer`, `erase`, `snapshots`, `doctor`, `db`, `executions export | stats | watch`) and `agboss mcp-cli` do not
+take `--remote` yet; the control plane has the routes of the first five. With `AGBOSS_REMOTE_URL` set they refuse (`remote.command-unsupported`,
+exit 2) instead of acting on the project's own application.
 
 ### The CLI an agent operates (#1494)
 
@@ -756,6 +798,29 @@ The builders are pure: `buildOtelCollectorConfig`, `buildPrometheusRules` and `b
 `ObservabilityArtifactInputs` and return the text (`@agboss/cli`'s `observability/` modules), so `agboss deploy helm`
 (#1627) reuses them for a `PrometheusRule` and a Grafana `ConfigMap`.
 
+## deploy (#1617)
+
+`agboss deploy generate --target <kubernetes|cloud-run|ecs> [--topology <unified|split>] [--with-api] [--min-replicas <n>] [--max-replicas <n>] [--max-db-connections <n>] [--image <ref>] [--drain-timeout <seconds>] [--keda] [--output <dir>] [--force] [--profile <list>] [--application <path>]`
+writes the manifests of the application (no key, no store): one per workload and, unless the database is SQLite, the migration Job
+(`agboss db migrate --online-only`) and `ROLLOUT.md`, the commands that run it to its end before the workloads are applied, and what to do when it fails. Without `--output` they are printed. A manifest that would break a rule is not written (exit 3) — SQLite on
+Cloud Run or ECS among them, which keep no file; on Kubernetes SQLite gets a `PersistentVolumeClaim`. A file that exists and differs is kept unless
+`--force` (exit 4, `[deploy.output-exists]`). On Cloud Run a drain and a `shutdownTimeout` over 8 s together are a warning. `--drain-timeout` is the
+`drainTimeout` the host gives `serveAppHttp`, when it is not the default (10 s): the source is assembled, not run, so the command cannot see it; without it `generate` and `check` say which drain they counted with (`drainTimeout` in `--json`).
+
+`agboss deploy check <path> [--workload <list>] [--max-db-connections <n>] [--drain-timeout <seconds>] [--profile <list>] [--application <path>]` — and `agboss check --deployment <path>` —
+proves the manifests of a file or folder against the application, offline. Exit 3: `[deploy.grace-period-too-short]`,
+`[deploy.fargate-grace-above-platform-cap]`, `[deploy.cloud-run-grace-exceeded]`, `[deploy.liveness-shorter-than-takeover]`,
+`[deploy.probe-path-mismatch]`, `[deploy.probe-missing]`, `[deploy.sqlite-shared-across-pods]`, `[deploy.sqlite-without-volume]`, `[deploy.sqlite-path-relative]`,
+`[deploy.sqlite-rolling-update]`, `[deploy.request-billing-on-worker]`, `[deploy.scale-to-zero-without-app-flag]`, `[deploy.scale-to-zero-missing-store-trigger]`,
+`[deploy.connection-budget-exceeded]`, `[deploy.manifest-unreadable]`, `[deploy.field-unreadable]`, `[deploy.no-workload]`. Exit 0 is only for
+manifests it understood: when no rule is broken and something a rule needs is left open the verdict is `unverified`, **exit 10** — `[deploy.role-not-verified]`,
+`[deploy.replicas-not-verified]`, `[deploy.grace-not-verified]`, `[deploy.pre-stop-not-timed]`, `[deploy.sqlite-path-unknown]`, `[deploy.probe-not-checked]`,
+`[deploy.wake-query-not-verified]`, `[deploy.overrides-not-applied]`, `[deploy.workload-not-checked]`, `[deploy.workload-not-recognised]`, `[deploy.workload-left-out]`, `[deploy.workload-repeated]`, `[deploy.scale-target-not-verified]` — so CI tells it from a pass and from a broken rule (`result.verdict` in `--json`:
+`agrees`, `unverified`, `broken`). A warning (`[deploy.container-not-checked]`, `[deploy.keda-threshold-mismatch]`, `[deploy.workload-left-out]` of a `CronJob` or of what is said to be another's, `[deploy.kind-not-known]`, `[deploy.resource-not-given]`, a worker's missing probe) keeps exit 0;
+a path that is not there is exit 2 (`[deploy.path-not-found]`). The rules are held to the application's workloads (an `agboss.dev/` label, a role of ours in `--role`, `--workload`, their image), not to others in the folder;
+they and what they protect are in
+[Deploying on Kubernetes](Deploying-on-Kubernetes#generated-manifests-and-their-check-1617). `agboss deploy helm` (#1627) joins the group.
+
 ## Watch mode and Studio (#268)
 
 ```bash
@@ -893,7 +958,7 @@ model calls over every attempt of its provider's `retryPolicy` and its `fallback
 timeout, and what the figures leave out is said once under the starts: queue, slot, 429 and claim waits
 have no declared bound, and the model calls of judges, guardrails, compaction and PII detection are not
 added yet. A start with undoable actions has a third row, `rollback seconds`: the sum of the undo
-actions' timeouts along its longest path, which `compensationTimeout` has to cover:
+actions' timeouts along its longest path. `compensationTimeout` bounds each undo of a run, not this sum:
 
 ```
 flow-patterns-application 1.0.0, profiles base+prod

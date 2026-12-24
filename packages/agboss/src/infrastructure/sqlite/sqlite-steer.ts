@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { isFenceCollected } from "./sqlite-erasure-trees.js";
 import { z } from "zod";
 import { sqliteStatusLog } from "../../turns/index.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
@@ -93,6 +94,8 @@ export function recordedSqliteSteer(
   recording: SteerRecording,
   now: number,
 ): SteerRecorded {
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+  if (isFenceCollected(database, tree)) return { superseded: undefined };
   const row = fenceOf(database, tree);
   const facts =
     row === undefined

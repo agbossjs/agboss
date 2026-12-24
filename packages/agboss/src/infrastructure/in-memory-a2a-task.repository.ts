@@ -1,3 +1,5 @@
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
+import { inMemoryProbing, a2aTaskRows } from "./in-memory-tree-probe.js";
 import { erasing, erasedA2aTasks } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { A2A_TASK_DATA_MAP } from "./service-data-maps.js";
@@ -77,10 +79,16 @@ export class InMemoryA2ATaskRepository extends A2ATaskRepository {
 
   saveMessageIfAbsent(message: A2AMessageRecord): Promise<A2AMessageRecord | undefined> {
     const row = a2aMessageRowOf(message);
-    const kept = this.database.a2aMessages.get(row);
-    if (kept !== undefined) return Promise.resolve(structuredClone(kept));
-    this.database.a2aMessages.set(row, structuredClone(message));
-    return Promise.resolve(undefined);
+    // in a promise's executor: a refused write (an erased tree) rejects, never throws at the call
+    return new Promise((resolve) => {
+      const { tenantId, taskId } = message;
+      // the task's id is its tree's root (#1471)
+      const tree = { tenantId, rootExecutionId: taskId };
+      refusedIfGoneInMemory(this.database, tree, "saveMessageIfAbsent");
+      const kept = this.database.a2aMessages.get(row);
+      if (kept === undefined) this.database.a2aMessages.set(row, structuredClone(message));
+      resolve(structuredClone(kept));
+    });
   }
 
   saveReplyIfAbsent(key: A2AMessageKey, reply: unknown): Promise<boolean> {
@@ -170,4 +178,7 @@ export class InMemoryA2ATaskRepository extends A2ATaskRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedA2aTasks);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, a2aTaskRows);
 }

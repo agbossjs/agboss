@@ -1,6 +1,11 @@
 import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
-import { FinishReason, finishReasonOf, isCutAtLimit } from "../../src/models/finish-reason.js";
+import {
+  FinishReason,
+  finishReasonOf,
+  isCutAtLimit,
+  unfinishedReasonOf,
+} from "../../src/models/finish-reason.js";
 
 const said = (finish_reason: unknown): AIMessage =>
   new AIMessage({ content: "", response_metadata: { finish_reason } });
@@ -16,6 +21,17 @@ describe("#1313e: FinishReason", () => {
     expect(finishReasonOf(said("function_call"))).toBe(FinishReason.ToolCalls);
     expect(finishReasonOf(said("content_filter"))).toBe(FinishReason.ContentFilter);
     expect(finishReasonOf(said("max_tokens"))).toBe(FinishReason.Length);
+  });
+
+  it("#1875: a server's own word for a normal end is a finished answer, one for a broken end is not", () => {
+    // Together AI's `eos`; Text Generation Inference's `eos_token` and `stop_sequence`
+    for (const word of ["eos", "eos_token", "stop_sequence"]) {
+      expect(finishReasonOf(said(word))).toBe(FinishReason.Stop);
+      expect(unfinishedReasonOf(said(word))).toBeUndefined();
+    }
+    // DeepSeek's and SGLang's: the answer is not whole
+    for (const word of ["insufficient_system_resource", "abort", "server_interrupted"])
+      expect(unfinishedReasonOf(said(word))).toBe("unknown");
   });
 
   it("a reason it does not know, or none, is undefined", () => {

@@ -1,6 +1,6 @@
 /**
  * #1187 — a drain that rested goes on with an answer recorded meanwhile: its pass 1 ends with the
- * rest (`paused`, an unconditional write), its pass 2 takes the answer. The record must say
+ * rest (`paused`, written over a record still at work, #1152), its pass 2 takes the answer. The record must say
  * `running` before pass 2, or a holder killed there leaves a `paused` root beside an answer it took —
  * no recovery (only `running` records), no resume (the pause is not pending): stuck for ever.
  * - the held-write twin of scenario 27b: the rest lands after the waiting resume's mark (as
@@ -78,8 +78,8 @@ function restHeldWhileBAnswers(a: TestApp, b: TestApp, executionId: () => string
     onAnswered = resolve;
   });
   pausesWindow.beforeRecordWrite = async (write) => {
-    const isRest = write.op === "complete" && write.status === "paused";
-    if (!isRest || write.instanceId !== idOf(a) || pausesWindow.asked.length !== 2) return;
+    if (write.op !== "rest" || write.instanceId !== idOf(a) || pausesWindow.asked.length !== 2)
+      return;
     if (state.restAt !== undefined) return;
     state.restAt = pausesWindow.records.length;
     onRest();
@@ -170,7 +170,7 @@ describe("#1187: a drain's later pass runs with its record marked running", () =
       // b's own mark again waits for the lease (#1179), so it cannot land on a rest
       expect(traceOf(a, waiting.restAt ?? 0)).toEqual([
         "b:mark:running",
-        "a:complete:paused",
+        "a:rest:paused",
         "a:mark:running",
       ]);
       const outcome = await Promise.race([
@@ -200,7 +200,7 @@ describe("#1187: a drain's later pass runs with its record marked running", () =
       expect(await moved).toBeInstanceOf(ExecutionLeaseLostError);
       // the window: a's rest, its mark, then the pass it was killed in (the answer taken there)
       const trace = traceOf(a, waiting.restAt ?? 0).filter((one) => one.startsWith("a:"));
-      expect(trace).toEqual(["a:complete:paused", "a:mark:running"]);
+      expect(trace).toEqual(["a:rest:paused", "a:mark:running"]);
       expect(pausesWindow.ran).toContain(`approved@${idOf(a)}`);
       await passLive(clock, seconds(90));
 
@@ -239,7 +239,7 @@ describe("#1187: a drain's later pass runs with its record marked running", () =
       await passLive(clock, seconds(40));
       // the window: a's rest is the last of its writes, b's answer recorded and untaken, a dead
       const trace = traceOf(a, waiting.restAt ?? 0).filter((one) => one.startsWith("a:"));
-      expect(trace).toEqual(["a:complete:paused"]);
+      expect(trace).toEqual(["a:rest:paused"]);
       // b's answer recorded and not taken when a died
       expect(secondAtKill).toBe(PauseStatus.Resolved);
       await passLive(clock, seconds(120));
