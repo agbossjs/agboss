@@ -192,4 +192,38 @@ describe("#1152: a parked tree ended by a sweep beside an operator's call", () =
       expect(await statusOf(app)).toBe("stopped");
     },
   );
+
+  one(
+    "a stop that lands before the finish is written, its mark unreadable then: nothing is undone, a later look ends it stopped",
+    async ({ app, clock }) => {
+      const records = app.resolve(ExecutionRecordRepository);
+      const leases = app.resolve(ExecutionLeaseRepository);
+      const write = records.completeUnlessInterrupted.bind(records);
+      vi.spyOn(records, "completeUnlessInterrupted").mockImplementationOnce(async (...args) => {
+        const [running] = await records.lastTurns("default", THREAD, 1);
+        await leases.requestStop(
+          { tenantId: "default", rootExecutionId: running?.runId ?? "" },
+          InterruptMode.AfterStep,
+        );
+        vi.spyOn(leases, "markedOf").mockRejectedValueOnce(new Error("connection reset"));
+        return write(...args);
+      });
+
+      const ended = await execute(
+        app,
+        FenceChargeStart,
+        { text: "order-1" },
+        { threadId: THREAD },
+      ).catch((error: unknown) => error);
+
+      expect(ended).toMatchObject({ code: "execution.lease-lost" });
+      expect(undone()).toEqual([]);
+      for (let sweep = 0; sweep < 3; sweep += 1) {
+        await clock.advance(seconds(30));
+        await settle();
+      }
+      expect(await statusOf(app)).toBe("stopped");
+      expect(undone()).toEqual([]);
+    },
+  );
 });
