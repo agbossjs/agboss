@@ -115,11 +115,9 @@ async function firedElsewhere(
 ): Promise<void> {
   const { tenantId, executionId } = root;
   const isThis = by === executionId || (await roots.giveUp({ tenantId, executionId })) === "queued";
-  if (isThis || by !== undefined) {
-    await committedFire(parts, evaluation, plan, {
-      slotAt,
-      executionId: isThis ? executionId : by,
-    });
+  const started = isThis ? executionId : by;
+  if (started !== undefined) {
+    await committedFire(parts, evaluation, plan, { slotAt, executionId: started });
     return;
   }
   await committed(parts, evaluation, withSkipped(plan, ScheduleSkipReason.Dropped), {

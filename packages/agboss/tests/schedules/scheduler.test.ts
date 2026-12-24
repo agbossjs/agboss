@@ -27,6 +27,7 @@ import {
 } from "../../src/testing/contracts/schedule-data.js";
 import { ms, seconds } from "../../src/units/index.js";
 import { recordingLog } from "../helpers/log.js";
+import { storeClockOf } from "../helpers/store-clock.js";
 
 const BUILD: ScheduleBuild = { buildId: "build-1", buildSequence: 1 };
 const nameOf = (index: number): string => `s${String(index).padStart(3, "0")}-schedule`;
@@ -34,7 +35,10 @@ const nameOf = (index: number): string => `s${String(index).padStart(3, "0")}-sc
 /** `count` schedules, the later named the longer due, and a scheduler of `instances` that takes `takes` for each. */
 async function world(count: number, more: Partial<SchedulerParts> = {}) {
   const clock = new VirtualClock(at(10));
-  const store: ScheduleRepository = new InMemoryScheduleRepository(new InMemoryDatabase(), clock);
+  const store: ScheduleRepository = new InMemoryScheduleRepository(
+    new InMemoryDatabase(),
+    storeClockOf(clock),
+  );
   await store.declare(
     APPLICATION,
     Array.from({ length: count }, (_, index) =>

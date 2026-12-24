@@ -15,6 +15,17 @@ function refusePropertyInput(cls: Class, schedule: unknown): void {
   });
 }
 
+/** The providers of the application's modules. */
+function createProviders(assembled: AssembledApplication, first: BuiltApp): void {
+  for (const module of assembled.modules) {
+    for (const provider of module.providers) {
+      if (typeof provider === "function") first.app.resolve(provider);
+      // a class for a token (#891): created now too, under its token, its hooks with the rest
+      else if (isClassProvider(provider)) first.app.resolve(provider.useClass);
+    }
+  }
+}
+
 /**
  * Every class the application and its workflows list (providers, budgets, schedules), created now — one
  * instance each, so a missing dependency fails at start and every one gets its hooks.
@@ -25,13 +36,7 @@ export function createListed(
 ): void {
   const [first] = workflows;
   if (first === undefined) return;
-  for (const module of assembled.modules) {
-    for (const provider of module.providers) {
-      if (typeof provider === "function") first.app.resolve(provider);
-      // a class for a token (#891): created now too, under its token, its hooks with the rest
-      else if (isClassProvider(provider)) first.app.resolve(provider.useClass);
-    }
-  }
+  createProviders(assembled, first);
   for (const cls of assembled.schedules) refusePropertyInput(cls, first.app.resolve(cls));
   // a workflow's own services (#1324) are created in its container, each workflow's alone
   for (const workflow of workflows) {

@@ -16,7 +16,10 @@ export const MINUTE = minutes(1);
 export const at = (minute: number): Date => new Date(Math.round(minute * MINUTE));
 
 /** The row's next slot at `at(minute)`, deferred by its calendar to `at(deferredTo)`. */
-export const dueAt = (minute: number, deferredTo = minute) => ({
+export const dueAt = (
+  minute: number,
+  deferredTo = minute,
+): { readonly nextFireAt: Date; readonly nextSlotAt: Date } => ({
   nextFireAt: at(deferredTo),
   nextSlotAt: at(minute),
 });

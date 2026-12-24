@@ -54,14 +54,13 @@ for (const storage of ["memory", "sqlite"] as const)
 
 describe("#1615: what the random search reached", () => {
   it.skipIf(FIRING_SEARCH_SEED !== undefined)(
-    "every fault of every call of a fire, a lost claim, a slot fired before, one given up, a root queued before",
+    "every fault of every call of a fire, a lost claim, a slot given up, a root queued before",
     () => {
       const faults = ["claimDue", "reserveFire", "enqueue", "commitEvaluation"].flatMap((op) =>
         FAULTS.map((fault) => `${fault} ${op}`),
       );
       const outcomes = [
         "reserveFire: claim-lost",
-        "reserveFire: already-fired",
         "commitEvaluation: claim-lost",
         "commitEvaluation: committed, given up",
         "enqueue: replayed",

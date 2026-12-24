@@ -9,7 +9,7 @@ import type { ScheduleFiringParts } from "../../../src/schedules/schedule-evalua
 import { slotKeyOf } from "../../../src/schedules/schedule-fire.js";
 import type { ScheduleReport } from "../../../src/schedules/schedule-report.js";
 import { queuedRoot } from "../../../src/testing/contracts/queued-root.js";
-import { recordingLog } from "../../helpers/log.js";
+import { recordingLog, type SeenLogEntry } from "../../helpers/log.js";
 import {
   APPLICATION,
   KEY,
@@ -47,7 +47,7 @@ export class FiringWorld {
     this.stores = storesOf(kind, this.clock);
   }
 
-  get entries() {
+  get entries(): readonly SeenLogEntry[] {
     return this.#log.entries;
   }
 
@@ -105,7 +105,7 @@ export class FiringWorld {
     const target = { scope, keys: () => keysOf({ leases }, scope) };
     for (const root of (await target.keys()).roots) this.erasedTrees.add(root);
     if (scope.kind === ErasureKind.Tenant) await schedules.eraseData(target);
-    await queue.eraseData?.(target);
+    await queue.eraseData(target);
     if (scope.kind !== ErasureKind.Tenant) await schedules.eraseData(target);
   }
 

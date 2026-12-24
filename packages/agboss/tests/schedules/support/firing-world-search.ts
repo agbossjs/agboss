@@ -169,9 +169,9 @@ export class WorldTrial {
     if (drawn < 4) return this.#deploys({ enabled: this.draws.chance(0.5) });
     if (drawn < 6) return this.#moves();
     if (drawn < 7) return this.#deploys("none");
-    if (drawn < 9) return this.#clockGoesBack();
-    if (drawn < 11) return this.#threadErased();
-    return this.#tenantErased();
+    if (drawn < 9) this.#clockGoesBack();
+    else if (drawn < 11) await this.#threadErased();
+    else await this.#tenantErased();
   }
 
   async #moves(): Promise<void> {

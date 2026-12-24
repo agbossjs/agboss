@@ -51,15 +51,28 @@ function doubles(executions: ReadonlyMap<string, Execution>): readonly string[] 
   ]);
 }
 
-/** Without `AllowParallel` no execution begins before the one before it is over. */
-function overlaps(executions: ReadonlyMap<string, Execution>): readonly string[] {
+/**
+ * Without `AllowParallel` no execution begins before the one before it is over: when its last step ended, or when the queue says
+ * that it did. A worker that was frozen past its lease works on after another one answered its execution, and writes nothing.
+ */
+async function overlaps(
+  app: TestApp,
+  executions: ReadonlyMap<string, Execution>,
+): Promise<readonly string[]> {
+  const queue = app.resolve(RootExecutionQueueRepository);
   const sorted = [...executions].sort(([, a], [, b]) => a.from - b.from);
-  return sorted.flatMap(([id, one], index) => {
+  const problems: string[] = [];
+  for (const [index, [id, one]] of sorted.entries()) {
     const before = sorted[index - 1];
-    return before !== undefined && before[1].to > one.from
-      ? [`${id} of ${timeOf(one.slot)} began before ${before[0]} was over`]
-      : [];
-  });
+    if (before === undefined || before[1].to <= one.from) continue;
+    const row = await queue.findByTenantIdAndExecutionId("default", before[0]);
+    const endedAt = row?.endedAt?.getTime() ?? Number.POSITIVE_INFINITY;
+    if (endedAt > one.from)
+      problems.push(
+        `${id} of ${timeOf(one.slot)} began ${timeOf(one.from)}, before ${before[0]} was over: ${timeOf(before[1].to)}, ${String(row?.endedAt?.toISOString())}`,
+      );
+  }
+  return problems;
 }
 
 const evaluationsIn = ({ stores }: FiringTrial): readonly ScheduleEvaluation[] =>
@@ -151,7 +164,9 @@ export async function firingProblemsOf(
   const row = (await app.resolve(ScheduleRepository).list(KEY.application))[0];
   return [
     ...doubles(executions),
-    ...(overlapPolicy === ScheduleOverlapPolicy.AllowParallel ? [] : overlaps(executions)),
+    ...(overlapPolicy === ScheduleOverlapPolicy.AllowParallel
+      ? []
+      : await overlaps(app, executions)),
     ...promises(trial, executions),
     ...paused(trial, executions),
     ...(trial.erasedAt === undefined

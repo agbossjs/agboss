@@ -30,21 +30,21 @@ export class MorningDigestSchedule {}
 
 ## The options
 
-| Option                          | Default                                | What it does                                                                                                                                                |
-| ------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                          | —                                      | kebab-case, ends with `-schedule`, unique in the application: the key its state is kept under                                                               |
-| `cron` + `timeZone`, or `every` | —                                      | the cadence, one of the two; `timeZone` is required with a cron                                                                                             |
-| `start`                         | —                                      | the `@WorkflowStart` a slot starts, of a workflow the application lists                                                                                     |
-| `input`                         | —                                      | the same input for every slot; or a `buildInput(tick)` method, never both                                                                                   |
-| `tenant`                        | the built-in tenant                    | whose runs they are; required when the application declares a `tenantContext`                                                                               |
-| `calendar`, `whenNonWorking`    | none, `Skip`                           | the working time a slot must fall in, and what happens to one outside it                                                                                    |
-| `calendarSearchWindow`          | `days(366)`                            | how far past a closed slot an open one is looked for                                                                                                        |
-| `maxCalendarProbes`             | `1_000`                                | how often one evaluation may ask the calendar; a longer search goes on at the next one                                                                      |
-| `overlapPolicy`                 | `Skip`                                 | a slot that comes due while the previous run is not over: `Skip`, `BufferOne`, `AllowParallel`                                                              |
+| Option | Default | What it does |
+| --- | --- | --- |
+| `name` | — | kebab-case, ends with `-schedule`, unique in the application: the key its state is kept under |
+| `cron` + `timeZone`, or `every` | — | the cadence, one of the two; `timeZone` is required with a cron |
+| `start` | — | the `@WorkflowStart` a slot starts, of a workflow the application lists |
+| `input` | — | the same input for every slot; or a `buildInput(tick)` method, never both |
+| `tenant` | the built-in tenant | whose runs they are; required when the application declares a `tenantContext` |
+| `calendar`, `whenNonWorking` | none, `Skip` | the working time a slot must fall in, and what happens to one outside it |
+| `calendarSearchWindow` | `days(366)` | how far past a closed slot an open one is looked for |
+| `maxCalendarProbes` | `1_000` | how often one evaluation may ask the calendar; a longer search goes on at the next one |
+| `overlapPolicy` | `Skip` | a slot that comes due while the previous run is not over: `Skip`, `BufferOne`, `AllowParallel` |
 | `misfirePolicy`, `misfireGrace` | `FireLatestWithinGrace`, `minutes(15)` | what happens to slots missed in an outage; the grace is at least `seconds(10)`: an instance looks every 5 seconds, a shorter one would drop slots at random |
-| `enabled`                       | `true`                                 | `false`: listed, never fired                                                                                                                                |
-| `timeout`                       | `seconds(15)`                          | how long the calendar and `buildInput` may take for one slot, at most 24 hours                                                                              |
-| `deps`                          | none                                   | what the class's constructor gets                                                                                                                           |
+| `enabled` | `true` | `false`: listed, never fired |
+| `timeout` | `seconds(15)` | how long the calendar and `buildInput` may take for one slot, at most 24 hours |
+| `deps` | none | what the class's constructor gets |
 
 ## The cadence
 
@@ -63,11 +63,11 @@ sees the same slots. It is from 10 seconds to 365 days.
 
 ## The input
 
-| The start takes                                   | The schedule needs                                                                |
-| ------------------------------------------------- | --------------------------------------------------------------------------------- |
-| nothing, or a class whose fields are all optional | nothing                                                                           |
-| `ScheduleTickDto`                                 | nothing: it gets the slot (`scheduleName`, `scheduledFor`, `firedAt`, `timeZone`) |
-| anything else                                     | `input`, or a `buildInput(tick)` method                                           |
+| The start takes | The schedule needs |
+| --- | --- |
+| nothing, or a class whose fields are all optional | nothing |
+| `ScheduleTickDto` | nothing: it gets the slot (`scheduleName`, `scheduledFor`, `firedAt`, `timeZone`) |
+| anything else | `input`, or a `buildInput(tick)` method |
 
 `buildInput` only reads: a dependency that writes is `[effect.read-only-kind]` in `agboss check`, and it may be called more
 than once for one slot. A schedule has no caller, so an application whose `executionContext` has required fields cannot be scheduled.
@@ -86,14 +86,14 @@ its budgets. So a slot is the time from which a run may start, not the second in
 
 **One slot starts one run**, whatever crashes in between and however many instances look:
 
-| What happens                                  | The slot                                                                                                                                                        |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the instance dies before the reservation      | the next instance fires it, as soon as the claim has run out                                                                                                    |
+| What happens | The slot |
+| --- | --- |
+| the instance dies before the reservation | the next instance fires it, as soon as the claim has run out |
 | it dies between the reservation and the queue | the same run, under the same id, is queued by the next instance; if the slot is too late by then, that run is cancelled first and the slot is counted as missed |
-| it dies after the queue                       | the run goes on, and the next instance writes it down                                                                                                           |
-| it stalls past its claim and wakes up         | the store refuses its writes; a run it still queues is the one that was reserved, or is refused                                                                 |
-| the clock of the store is set back            | a slot that was looked at is not looked at again                                                                                                                |
-| the retention or an erasure removes the run   | the slot stays fired; a run that is reserved but not written down yet keeps its row until it is                                                                 |
+| it dies after the queue | the run goes on, and the next instance writes it down |
+| it stalls past its claim and wakes up | the store refuses its writes; a run it still queues is the one that was reserved, or is refused |
+| the clock of the store is set back | a slot that was looked at is not looked at again |
+| the retention or an erasure removes the run | the slot stays fired; a run that is reserved but not written down yet keeps its row until it is |
 
 The times are the store's: an instance whose own clock is wrong fires no slot early.
 
@@ -141,11 +141,11 @@ stay fired. A schedule that the owning build does not list is disabled.
 
 A slot that had come when a deployment changed the schedule, and that no instance had looked at yet, does not disappear:
 
-| The deployment                                                           | The slot                                                                                                    |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| changed the cadence, the time zone or the calendar                       | fires if the new definition has it too, under the new policies; else it is counted as missed                |
+| The deployment | The slot |
+| --- | --- |
+| changed the cadence, the time zone or the calendar | fires if the new definition has it too, under the new policies; else it is counted as missed |
 | disabled the schedule, no longer lists it, or moved it to another tenant | does not fire: the warning `schedule.slot-dropped` names it, and the row keeps the latest (`droppedSlotAt`) |
-| changed `BufferOne` to another policy                                    | the buffered slot does not fire, with the same warning                                                      |
+| changed `BufferOne` to another policy | the buffered slot does not fire, with the same warning |
 
 A slot whose run was being started at that moment is settled first: a run that is in the queue is written down as fired, for
 the tenant it was started for, and one that is not is cancelled.
@@ -189,19 +189,19 @@ a class of the project is not asked: the line then shows the slots before the ca
 
 ## The rules
 
-| Rule                                                                                | Broken by                                                                                                           |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `[schedule.not-a-schedule]`                                                         | a listed class without `@Schedule`                                                                                  |
-| `[schedule.duplicate-name]`                                                         | two schedules of one name                                                                                           |
-| `[schedule.start-unlisted]`                                                         | a `start` no listed workflow has                                                                                    |
-| `[schedule.cron-invalid]`                                                           | a cron outside the grammar; both cadences, or neither                                                               |
-| `[schedule.cron-unreachable]`                                                       | a cron no date can ever match                                                                                       |
-| `[schedule.timezone-required]`, `[schedule.timezone-invalid]`                       | a cron without a time zone; a name that is no IANA zone                                                             |
-| `[schedule.interval-invalid]`                                                       | `every` out of its bounds, or not whole milliseconds                                                                |
-| `[schedule.input-missing]`, `[schedule.input-conflict]`, `[schedule.input-invalid]` | an input or a tenant that is missing, given twice, or refused by its class                                          |
-| `[schedule.misfire-grace-invalid]`, `[schedule.calendar-search-window-invalid]`     | a duration out of its bounds                                                                                        |
-| `[schedule.option-invalid]`                                                         | a policy that does not exist, an `enabled` that is no boolean, a `maxCalendarProbes` that is no whole number from 1 |
-| `[schedule.misfire-grace-too-short-for-scale-to-zero]` (a warning)                  | a grace under 2 minutes on an application that scales to zero                                                       |
+| Rule | Broken by |
+| --- | --- |
+| `[schedule.not-a-schedule]` | a listed class without `@Schedule` |
+| `[schedule.duplicate-name]` | two schedules of one name |
+| `[schedule.start-unlisted]` | a `start` no listed workflow has |
+| `[schedule.cron-invalid]` | a cron outside the grammar; both cadences, or neither |
+| `[schedule.cron-unreachable]` | a cron no date can ever match |
+| `[schedule.timezone-required]`, `[schedule.timezone-invalid]` | a cron without a time zone; a name that is no IANA zone |
+| `[schedule.interval-invalid]` | `every` out of its bounds, or not whole milliseconds |
+| `[schedule.input-missing]`, `[schedule.input-conflict]`, `[schedule.input-invalid]` | an input or a tenant that is missing, given twice, or refused by its class |
+| `[schedule.misfire-grace-invalid]`, `[schedule.calendar-search-window-invalid]` | a duration out of its bounds |
+| `[schedule.option-invalid]` | a policy that does not exist, an `enabled` that is no boolean, a `maxCalendarProbes` that is no whole number from 1 |
+| `[schedule.misfire-grace-too-short-for-scale-to-zero]` (a warning) | a grace under 2 minutes on an application that scales to zero |
 
 The calendar's own rules are `[working-calendar.invalid]` ([Pauses](Pauses)), and a `timeout` out of its bounds is
 `[limits.timeout-invalid]`.

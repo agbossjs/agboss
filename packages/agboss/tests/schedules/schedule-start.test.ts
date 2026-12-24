@@ -2,19 +2,27 @@
 import { describe, expect, it } from "vitest";
 import type { Class } from "../../src/components/injection.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
-import { Schedule, type ScheduleTickDto } from "../../src/index.js";
+import { Schedule, type ScheduleTick } from "../../src/index.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
-import { EVERY_FIVE, scheduledApplication, scheduleWith } from "./fixtures/firing.application.js";
+import { minutes } from "../../src/units/index.js";
+import { scheduledApplication, scheduleWith, SlotStart } from "./fixtures/firing.application.js";
 
-@Schedule({ ...EVERY_FIVE, name: "property-schedule" })
+const inputOf = (tick: ScheduleTick): never =>
+  ({
+    ...{ scheduleName: tick.scheduleName, timeZone: tick.timeZone },
+    scheduledFor: tick.scheduledFor.toISOString(),
+    firedAt: tick.firedAt.toISOString(),
+  }) as never;
+
+@Schedule({ name: "property-schedule", every: minutes(5), start: SlotStart })
 class PropertySchedule {
-  readonly buildInput = (tick: ScheduleTickDto): ScheduleTickDto => tick;
+  readonly buildInput = inputOf;
 }
 
-@Schedule({ ...EVERY_FIVE, name: "method-schedule" })
+@Schedule({ name: "method-schedule", every: minutes(5), start: SlotStart })
 class MethodSchedule {
-  buildInput(tick: ScheduleTickDto): ScheduleTickDto {
-    return tick;
+  buildInput(tick: ScheduleTick): never {
+    return inputOf(tick);
   }
 }
 

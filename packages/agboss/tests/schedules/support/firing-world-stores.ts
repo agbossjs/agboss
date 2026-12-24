@@ -35,7 +35,7 @@ export class SetBackClock extends VirtualClock {
 
 export interface WorldStores {
   readonly schedules: ScheduleRepository;
-  readonly queue: RootExecutionQueueRepository;
+  readonly queue: RootExecutionQueueRepository & Pick<ScheduleRepository, "eraseData">;
   readonly leases: ExecutionLeaseRepository;
 }
 

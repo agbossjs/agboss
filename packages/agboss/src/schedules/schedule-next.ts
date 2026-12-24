@@ -1,4 +1,5 @@
 import type { ScheduleNext } from "../infrastructure/schedule.repository.js";
+import type { WholeScheduleNext } from "../infrastructure/schedule-store-types.js";
 import {
   isDueSlot,
   isUnfinished,
@@ -38,11 +39,7 @@ export const nextOfRow = ({ nextFireAt, nextSlotAt, search }: ScheduleNext): Pla
 });
 
 /** The same for the store. */
-export const storedNext = ({
-  nextFireAt,
-  nextSlotAt,
-  search,
-}: PlannedNext): Required<ScheduleNext> => ({
+export const storedNext = ({ nextFireAt, nextSlotAt, search }: PlannedNext): WholeScheduleNext => ({
   nextFireAt: dateOf(nextFireAt),
   nextSlotAt: dateOf(nextSlotAt),
   search:

@@ -32,7 +32,7 @@ export const policiesOf = (draws: Draws): TrialPolicies => ({
   misfirePolicy: draws.chance(0.3)
     ? ScheduleMisfirePolicy.CatchUpOne
     : ScheduleMisfirePolicy.FireLatestWithinGrace,
-  misfireGrace: draws.chance(0.5) ? minutes(1) : minutes(15),
+  misfireGrace: draws.chance(0.5) ? seconds(20) : minutes(15),
 });
 
 /** How far the clock of an instance is off the stores': within it a slot may fire before the others see it due. */
@@ -136,7 +136,7 @@ async function erases(app: TestApp, clock: VirtualClock, stores: FaultyStores): 
     stores.tell(`the erasure: ${answer.status}`);
     if (answer.status === "completed") return clock.now().getTime();
   }
-  throw new Error("the tenant could not be erased");
+  throw new Error(`the tenant could not be erased:\n${stores.story.join("\n")}`);
 }
 
 export async function firingTrialOf(

@@ -1,5 +1,6 @@
 import type {
   ScheduleBuild,
+  ScheduleDeclareOutcome,
   ScheduleKey,
 } from "../../../src/infrastructure/schedule.repository.js";
 import { pauseCalendarOf } from "../../../src/calendar/calendar-source.js";
@@ -52,8 +53,24 @@ export interface InstanceWorld {
   partsFor(schedules: ScheduleFiringParts["schedules"], gate: Gate): ScheduleFiringParts;
 }
 
+/** The evaluations under way in the tests of this file, and those of them that wait for a hold. */
+const work = { running: 0, held: 0 };
+
+/** The turns after which an evaluation that neither ended nor waits for a hold is one that hangs in the schedule's own code. */
+const HANGS_AFTER = 300;
+
 /** What is under way ends, or waits for a hold. */
-export const settled = (): Promise<void> => turns(12);
+export async function settled(): Promise<void> {
+  await turns(2);
+  for (let turn = 0; work.running > work.held && turn < HANGS_AFTER; turn += 1) await turns(1);
+}
+
+const heldBy = async (hold: Promise<void> | undefined): Promise<void> => {
+  if (hold === undefined) return;
+  work.held += 1;
+  await hold;
+  work.held -= 1;
+};
 
 const metaOf = (more: Partial<ScheduleMeta>): ScheduleMeta => ({
   ...definedOf(scheduleOf(scheduleWith()), "the class has its @Schedule"),
@@ -85,9 +102,9 @@ export class WorldInstance {
   }
 
   readonly #gate: Gate = async (op, call) => {
-    await this.#holds.get(`before ${op}`);
+    await heldBy(this.#holds.get(`before ${op}`));
     const answer = await call();
-    await this.#holds.get(`after ${op}`);
+    await heldBy(this.#holds.get(`after ${op}`));
     return answer;
   };
 
@@ -102,7 +119,7 @@ export class WorldInstance {
   }
 
   /** Declares what its build declares; `rolledBack`: builds with no live worker. */
-  async declares(rolledBack: readonly ScheduleBuild[] = []) {
+  async declares(rolledBack: readonly ScheduleBuild[] = []): Promise<ScheduleDeclareOutcome> {
     const { clock, stores } = this.world;
     const definitions = await Promise.all(
       [...this.#schedules.values()].map(async (one) => {
@@ -121,7 +138,10 @@ export class WorldInstance {
       ...{ instanceId: this.name, build: this.version.build, limit: 1 },
       holdFor: () => seconds(30),
     });
-    for (const one of claimed) void this.#firing.evaluate(one);
+    for (const one of claimed) {
+      work.running += 1;
+      void this.#firing.evaluate(one).finally(() => (work.running -= 1));
+    }
     await settled();
     return claimed.length > 0;
   }

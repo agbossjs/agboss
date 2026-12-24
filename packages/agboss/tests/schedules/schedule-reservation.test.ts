@@ -6,10 +6,13 @@
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { Schedule, ScheduleOverlapPolicy, type ScheduleTick } from "../../src/index.js";
-import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { InMemoryScheduleRepository } from "../../src/infrastructure/in-memory-schedule.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { ScheduleRepository } from "../../src/infrastructure/schedule.repository.js";
+import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { SqliteScheduleRepository } from "../../src/infrastructure/sqlite/sqlite-schedule.repository.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
 import { days, minutes, seconds } from "../../src/units/index.js";
 import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
@@ -34,6 +37,15 @@ afterEach(() => {
 const WORKERS = { instances: [{ role: ExecutionRole.Worker }, { role: ExecutionRole.Worker }] };
 const APPLICATION = "scheduled-application";
 const slot = (time: string): string => `2026-01-05T${time}:00.000Z`;
+
+const leaseStoreOf = {
+  memory: InMemoryExecutionLeaseRepository,
+  sqlite: SqliteExecutionLeaseRepository,
+} as const;
+const scheduleStoreOf = {
+  memory: InMemoryScheduleRepository,
+  sqlite: SqliteScheduleRepository,
+} as const;
 
 const rowIn = async (app: TestApp | undefined) =>
   (await app?.resolve(ScheduleRepository).list(APPLICATION))?.[0];
@@ -105,19 +117,19 @@ for (const on of ["memory", "sqlite"] as const)
         await first.ready();
         const { frozen, release } = frozenEnqueue(first);
         await pass(clock, minutes(30) + seconds(5));
+        // the second looks as soon as it is ready: its stores are watched by their class
+        const marks = vi.spyOn(leaseStoreOf[on].prototype, "requestCancel");
+        const commits = vi.spyOn(scheduleStoreOf[on].prototype, "commitEvaluation");
         await second.ready();
-        const marks = vi.spyOn(second.resolve(ExecutionLeaseRepository), "requestCancel");
-        const commits = vi.spyOn(second.resolve(ScheduleRepository), "commitEvaluation");
 
         await pass(clock, minutes(1));
 
         expect(logged.filter(({ level }) => level === "error")).toEqual([]);
         const given = commits.mock.calls.findIndex(([, { givenUp }]) => givenUp !== undefined);
         expect(commits.mock.calls[given]?.[1].givenUp?.executionId).toBe(frozen.id);
-        const orderOf = (spy: typeof marks | typeof commits, call: number): number =>
-          spy.mock.invocationCallOrder[call] ?? 0;
-        expect(orderOf(marks, 0)).toBeGreaterThan(0);
-        expect(orderOf(marks, 0)).toBeLessThan(orderOf(commits, given));
+        const marked = marks.mock.invocationCallOrder[0] ?? 0;
+        expect(marked).toBeGreaterThan(0);
+        expect(marked).toBeLessThan(commits.mock.invocationCallOrder[given] ?? 0);
         expect(logged.filter(({ code }) => code === "schedule.reservation-given-up")).toHaveLength(
           1,
         );
@@ -150,13 +162,15 @@ for (const on of ["memory", "sqlite"] as const)
         const { frozen, release } = frozenEnqueue(first);
         await pass(clock, minutes(30) + seconds(5));
 
+        const commits = vi.spyOn(first.resolve(ScheduleRepository), "commitEvaluation");
         const closing = first.close();
         await pass(clock, seconds(5));
         release();
         await closing;
 
-        expect((await rowIn(second))?.reserved).toBeUndefined();
+        expect(commits.mock.calls.at(-1)?.[1].fired?.executionId).toBe(frozen.id);
         await second.ready();
+        expect((await rowIn(second))?.reserved).toBeUndefined();
         await pass(clock, minutes(1));
         expect(runs.began.map(({ executionId }) => executionId)).toEqual([frozen.id]);
       },

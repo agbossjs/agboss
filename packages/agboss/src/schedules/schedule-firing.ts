@@ -39,7 +39,7 @@ export class ScheduleFiring {
 
   /** Carries one claimed schedule out. It never rejects: a failure is logged, and the claim that runs out is the retry. */
   async evaluate(claimed: ClaimedSchedule): Promise<void> {
-    const { log, timer, stopping } = this.parts;
+    const { timer, stopping } = this.parts;
     const { record } = claimed;
     const known = this.parts.schedules.get(record.schedule);
     const declared = known?.isAsStored(record) === true ? known : undefined;
@@ -52,21 +52,24 @@ export class ScheduleFiring {
     try {
       await this.#look(claimed, declared && time && { declared, time });
     } catch (error) {
-      if (stopping.aborted || error instanceof ApplicationStoppingError) {
-        // an instance that stops gives its claim back; one with a fire reserved runs out, and that fire is finished then
-        await this.parts.store
-          .commitEvaluation(claimed.claim, unchanged(record))
-          .catch(() => undefined);
-        return;
-      }
-      log.error(
-        "schedule.evaluation-failed",
-        `${record.schedule} could not be evaluated; it is tried again once its claim is over: ${String(error)}`,
-        { tenantId: record.tenantId },
-      );
+      await this.#failed(claimed, error);
     } finally {
       time?.release();
     }
+  }
+
+  async #failed({ claim, record }: ClaimedSchedule, error: unknown): Promise<void> {
+    const { log, stopping, store } = this.parts;
+    if (stopping.aborted || error instanceof ApplicationStoppingError) {
+      // an instance that stops gives its claim back; one with a fire reserved runs out, and that fire is finished then
+      await store.commitEvaluation(claim, unchanged(record)).catch(() => undefined);
+      return;
+    }
+    log.error(
+      "schedule.evaluation-failed",
+      `${record.schedule} could not be evaluated; it is tried again once its claim is over: ${String(error)}`,
+      { tenantId: record.tenantId },
+    );
   }
 
   #warnForeign({ schedule, tenantId }: ScheduleRecord): void {

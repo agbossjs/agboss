@@ -18,6 +18,7 @@ import {
   slotTakenBy,
   withoutKey,
   type EnqueueRootOutcome,
+  type KeptRoot,
 } from "./root-queue-results.js";
 
 /** What the in-memory root queue does to its rows on enqueue and withdrawal (#1614): each a synchronous step, so each is atomic. */
@@ -188,4 +189,22 @@ export function codecBlockedIn(
 ): { readonly count: number; readonly rows: readonly QueuedRootExecution[] } {
   const { unread, waiting } = skippedForCodecs([...database.rootQueue.values()], codecs);
   return { count: unread.length + waiting.length, rows: unread.slice(0, limit) };
+}
+
+/** The rows of the roots that ended before `cutoff`, removed but for `kept` and a business key that still holds; how many went. */
+export function sweptIn(
+  database: InMemoryDatabase,
+  cutoff: Date,
+  kept: readonly KeptRoot[],
+): number {
+  const named = new Set(kept.map((root) => treeKeyOf(root.tenantId, root.executionId)));
+  let count = 0;
+  for (const [key, root] of [...database.rootQueue]) {
+    const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
+    const isKept = root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
+    if (!isEnded || isKept || named.has(key)) continue;
+    database.rootQueue.delete(key);
+    count += 1;
+  }
+  return count;
 }

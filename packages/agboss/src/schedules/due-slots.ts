@@ -60,6 +60,10 @@ interface Behind extends Pick<DueLook, "latest" | "closed"> {
   readonly goesBackAt?: number | undefined;
 }
 
+/** Whether one more closure is looked behind. The latest slot is asked about whatever the search before it has spent: open, it fires. */
+const looksOn = (looks: number, calendar: CalendarProbes): boolean =>
+  looks === 0 || (looks < CLOSURES_LOOKED_BEHIND && !calendar.isSpent);
+
 /**
  * The latest open slot in `[from, upTo]`, how many closed ones lie past it, and the first that is deferred past `now`. With
  * its probes spent, or behind the last closure it looks at, there is none: the slots left are too late.
@@ -75,12 +79,7 @@ async function latestOpen(
   let slot = upTo;
   let closed = 0;
   let pendingFrom: number | undefined;
-  // the latest slot is asked about whatever the search before it has spent: open, it fires
-  for (
-    let looks = 0;
-    looks === 0 || (looks < CLOSURES_LOOKED_BEHIND && !calendar.isSpent);
-    looks += 1
-  ) {
+  for (let looks = 0; looksOn(looks, calendar); looks += 1) {
     const opensAt = await calendar.nextWorkingAt(slot);
     if (opensAt < slot) return { latest: undefined, closed, goesBackAt: slot };
     if (opensAt === slot || (defers && opensAt <= now))
