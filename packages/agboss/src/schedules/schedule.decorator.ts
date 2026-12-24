@@ -125,10 +125,12 @@ const DEFAULTS = {
 } as const;
 
 /** The options a class was given, those set to `undefined` left out so that a default is never hidden by one. */
-const givenOf = (options: ScheduleOptions): ScheduleOptions =>
-  Object.fromEntries(
-    Object.entries(options).filter(([, value]) => value !== undefined),
-  ) as unknown as ScheduleOptions;
+function givenOf(options: ScheduleOptions): ScheduleOptions {
+  const given = { ...options };
+  for (const [key, value] of Object.entries(given))
+    if (value === undefined) Reflect.deleteProperty(given, key);
+  return given;
+}
 
 /**
  * A recurring start of a workflow: `@Schedule({ name, cron, timeZone, start })`, or `every` for an interval. Each slot
