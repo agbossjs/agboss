@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { copyOfOptional } from "../infrastructure/instants.js";
 import { assertNotHeld } from "./external-pause.js";
 import type { ExecutionLeases } from "./execution-leases.js";
@@ -127,7 +128,7 @@ function reassignedAnswer(tenantId: string, changed: PauseRecord): PauseReassign
     target: changed.target,
     ...definedFields({
       channel: changed.channel,
-      assignees: changed.assignees,
+      ...assignmentOf(changed),
       expiresAt: copyOfOptional(changed.expiresAt),
     }),
   };
@@ -154,6 +155,7 @@ async function permittedPlan(
     actor,
     anyAssignee: call.anyAssignee,
     assignees: request.assignees,
+    anyOrg: request.anyOrg,
     reason,
     toTarget: request.target,
     toChannel: request.channel,
@@ -165,6 +167,7 @@ async function permittedPlan(
     target: request.target,
     channel: request.channel,
     assignees: request.assignees,
+    anyOrg: request.anyOrg,
     timeout: request.timeout,
     reason,
     actor,

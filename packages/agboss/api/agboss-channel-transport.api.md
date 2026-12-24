@@ -11,6 +11,8 @@ export function assertTakesChannelAnswers(app: object): void;
 export interface ChannelPause {
     // (undocumented)
     readonly askedAt: Date;
+    readonly assigneeGroups?: readonly string[];
+    readonly assigneeOrgId?: string;
     readonly channel?: string;
     // (undocumented)
     readonly expiresAt?: Date;
@@ -26,7 +28,8 @@ export interface ChannelPause {
 
 // @public
 export interface ChannelPauseQuery extends PageQuery {
-    readonly channel?: string | Class;
+    readonly allTenants?: true;
+    readonly channel: string | Class;
     readonly externalRef?: string;
     readonly pauseId?: string;
     readonly tenantId?: string;
@@ -56,6 +59,11 @@ export enum ChannelRefusalReason {
 
 // @public
 export function findChannelPauses(app: object, query: ChannelPauseQuery): Promise<Page<ChannelPause>>;
+
+// @public
+export function verifiedActor(actor: PauseActor, membership: {
+    readonly groups: readonly string[];
+}): PauseActor;
 
 // Warnings were encountered during analysis:
 //

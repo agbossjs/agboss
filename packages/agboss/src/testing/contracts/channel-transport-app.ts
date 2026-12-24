@@ -19,6 +19,7 @@ import { applicationContextOf } from "../../flow/context/application-context.js"
 import type { Class } from "../../components/injection.js";
 import { TEST_START, VirtualClock } from "../clock.js";
 import {
+  TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
   TRANSPORT_TENANT,
   type ChannelTransportApp,
@@ -28,12 +29,20 @@ import {
 import { pauseOf } from "./paused-execution-data.js";
 
 /** The pause: a channel's approval, pending, in its tenant (what a transport looks up by the id or the message it carries). */
-const ASKED: PauseRecord = { ...pauseOf(TRANSPORT_PAUSE), tenantId: TRANSPORT_TENANT };
+const ASKED: PauseRecord = {
+  ...pauseOf(TRANSPORT_PAUSE),
+  tenantId: TRANSPORT_TENANT,
+  channel: TRANSPORT_CHANNEL,
+};
+
+/** Another open pause under the same message: which one an answer there means, nobody can say. */
+const TWIN_PAUSE = "00000000000000000000000000000002";
 
 /** Whether the store's filter selects the pause. */
 const isSelected = (pause: PauseRecord, filter: PauseFilter): boolean =>
   filter.statuses.includes(pause.status) &&
   (filter.pauseId ?? pause.pauseId) === pause.pauseId &&
+  (filter.channel ?? pause.channel) === pause.channel &&
   (filter.externalRef ?? pause.externalRef) === pause.externalRef;
 
 /** The application's `Logger` of the contract: every entry kept, in order. */
@@ -64,6 +73,8 @@ export class FakeTransportApp implements ChannelTransportApp {
   readonly #lookups: SeenLookup[] = [];
   readonly #failures: Error[] = [];
   #isForgotten = false;
+  #channel = TRANSPORT_CHANNEL;
+  #hasTwin = false;
   readonly #logged: LogEntry[] = [];
   readonly #clock: Clock;
   #rateLimits: RateLimitRepository | undefined;
@@ -87,10 +98,10 @@ export class FakeTransportApp implements ChannelTransportApp {
         this.#found({ tenantId, filter }),
       findPageOfAllTenants: (filter: PauseFilter) => this.#found({ filter }),
     };
-    attachChannelSeam(this, () => ({ pauses, unansweredWhy }));
+    attachChannelSeam(this, () => ({ pauses, hasTenantContext: true, unansweredWhy }));
   }
 
-  /** The pause when the lookup selects it. It waits on the channel under test, whatever that channel is named. */
+  /** The pause (and its twin) when the lookup selects it: asked through `TRANSPORT_CHANNEL`, unless it was moved. */
   #found(lookup: SeenLookup): Promise<PausePage> {
     this.#lookups.push(lookup);
     if (this.#isForgotten) return Promise.resolve({ pauses: [] });
@@ -98,16 +109,27 @@ export class FakeTransportApp implements ChannelTransportApp {
     const pause: PauseRecord = {
       ...ASKED,
       externalRef: this.#externalRef,
-      ...(filter.channel === undefined ? {} : { channel: filter.channel }),
+      channel: this.#channel,
       ...(this.recorded.length === 0 ? {} : { status: PauseStatus.Resolved }),
     };
-    const isIt = tenantId === TRANSPORT_TENANT && isSelected(pause, filter);
-    return Promise.resolve({ pauses: isIt ? [pause] : [] });
+    if (tenantId !== TRANSPORT_TENANT) return Promise.resolve({ pauses: [] });
+    const open = this.#hasTwin ? [pause, { ...pause, pauseId: TWIN_PAUSE }] : [pause];
+    return Promise.resolve({ pauses: open.filter((one) => isSelected(one, filter)) });
   }
 
   /** The pause is gone, as after the retention removed it: no lookup finds it. */
   forgetPause(): void {
     this.#isForgotten = true;
+  }
+
+  /** The pause was asked through another channel: a lookup for this one's finds nothing. */
+  moveToChannel(channel: string): void {
+    this.#channel = channel;
+  }
+
+  /** A second open pause has the same `externalRef`: a lookup by the message finds both. */
+  addTwin(): void {
+    this.#hasTwin = true;
   }
 
   /** The next `enqueueResume` fails with `error` and records nothing; one call each, in order. */

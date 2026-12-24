@@ -1,6 +1,7 @@
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { KEY_TEXT_RULE_TEXT, keyTextRuleOf } from "../core/key-text-rule.js";
 import { isPersonRefused, isReplyRefused } from "./answer-verdict.js";
+import { copiedActor } from "../channels/verified-actor.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
 import { PauseRespondent } from "../pause/respondent.js";
@@ -11,7 +12,7 @@ import { PauseRespondent } from "../pause/respondent.js";
  * `{ id, orgId? }` of key texts (#589: the same rules as a thread id, so two ids that look the same are never two
  * people and an id is never a payload), or one on a pause its thread's owner answers, refuses the answer with
  * `PauseError.PermissionDenied`, naming the pause by its key and the rule, never the text; the pause stays pending.
- * What is kept is a new `{ id, orgId? }`: no other field of what the channel returned reaches a store.
+ * What is kept is a new `{ id, orgId? }`, with the groups its channel verified beside it: no other field of what the channel returned reaches a store.
  */
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -58,8 +59,7 @@ export function polledActorOf(pause: PauseRecord, outcome: object): PauseActor |
     throw new PauseError.PermissionDenied({
       message: `pause ${key} is answered by the thread's owner (${pause.target}): a poll names no actor for it`,
     });
-  const { id, orgId } = actor as { readonly id: string; readonly orgId?: string };
-  return orgId === undefined ? { id } : { id, orgId };
+  return copiedActor(actor as PauseActor);
 }
 
 /**

@@ -206,7 +206,7 @@ describe("AC1: agboss pauses reassign", () => {
 
     expect(error.code).toBe("usage.option-value");
     expect(error.message).toBe(
-      "pass --assignee <id> or --release, not both — see agboss help pauses reassign",
+      "pass --assignee <id> or --assignee-group <id>, or --release, not both — see agboss help pauses reassign",
     );
   });
 
@@ -215,7 +215,7 @@ describe("AC1: agboss pauses reassign", () => {
 
     expect(error.code).toBe("usage.missing-option");
     expect(error.message).toBe(
-      "agboss pauses reassign needs something to change: --assignee, --release, --target, --channel or --timeout — see agboss help pauses reassign",
+      "agboss pauses reassign needs something to change: --assignee, --assignee-group, --release, --any-org, --target, --channel or --timeout — see agboss help pauses reassign",
     );
   });
 

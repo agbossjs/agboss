@@ -29,6 +29,7 @@ export interface ChannelTransportApp {
 // @public
 export interface ChannelTransportContext {
     readonly app: ChannelTransportApp;
+    readonly channel: string;
     readonly clock: VirtualClock;
 }
 
@@ -45,6 +46,8 @@ export interface ChannelTransportHarness {
     handle(request: TransportWebhookRequest): Promise<number>;
     isReplaced(pauseId: string): boolean;
     natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
+    natFreeAgain(): Promise<TransportPollOutcome | undefined>;
+    told(): readonly string[];
     upstreamEdits(pauseId: string): number;
     webhookRequest(answer: TransportAnswer): TransportWebhookRequest | Promise<TransportWebhookRequest>;
 }
@@ -220,11 +223,13 @@ export class FakeTransportApp implements ChannelTransportApp {
     constructor(clock?: Clock, options?: {
         readonly unansweredWhy?: string;
     });
+    addTwin(): void;
     enqueueResume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
     failWith(error: Error): void;
     forgetPause(): void;
     get logged(): readonly LogEntry[];
     get lookups(): readonly SeenLookup[];
+    moveToChannel(channel: string): void;
     get recorded(): readonly SeenResume[];
     recordExternalRef(externalRef: string): void;
     refuse(actorId: string): void;
@@ -455,6 +460,9 @@ export interface StoreSet {
 
 // @public
 export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
+
+// @public
+export const TRANSPORT_CHANNEL = "transport-contract-channel";
 
 // @public
 export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";

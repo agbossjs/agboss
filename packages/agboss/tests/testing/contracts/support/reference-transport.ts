@@ -1,12 +1,15 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { AGBossError } from "../../../../src/core/errors.js";
 import { ChannelOutcome } from "../../../../src/channels/channel-outcome.js";
 import {
   assertTakesChannelAnswers,
   channelRefusalOf,
   findChannelPauses,
+  type ChannelRefusal,
 } from "../../../../src/channel-transport.js";
 import type { VirtualClock } from "../../../../src/testing/clock.js";
 import {
+  TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
   TransportDelivery,
   TransportUser,
@@ -39,6 +42,20 @@ export interface Flaws {
   readonly failsOnRefusal?: boolean;
   /** Every failure is acknowledged, a store that is down too: the answer is lost. */
   readonly swallowsFailure?: boolean;
+  /** Every error the application has a type for is taken for a refusal: a pause changed meanwhile, a check that failed. */
+  readonly acknowledgesTyped?: boolean;
+  /** NAT-free: an answer read is gone, whether or not it was recorded. */
+  readonly dropsFailedRound?: boolean;
+  /** A pause its own channel does not have is looked for under another channel's name. */
+  readonly triesOtherChannels?: boolean;
+  /** The pause is found by the message it hangs under, not by its id. */
+  readonly looksUpByMessage?: boolean;
+  /** Of two pauses found the first is answered. */
+  readonly takesFirstFound?: boolean;
+  /** A refused person is told nothing. */
+  readonly tellsNothing?: boolean;
+  /** A refused person is told one text, whatever the reason. */
+  readonly tellsOneText?: boolean;
   /** A delivery whose answer could not be recorded is remembered as done: its redelivery is dropped. */
   readonly remembersFailedDelivery?: boolean;
   /** A pause no lookup finds is a 404 the vendor delivers again. */
@@ -78,6 +95,10 @@ const sign = (timestamp: string, body: string): string =>
 
 const actorOf = (user: TransportUser) => ({ id: `vendor:${user}` });
 
+/** A refusal in the vendor's words. */
+const textOf = ({ reason, expected }: ChannelRefusal): string =>
+  expected === undefined ? `Not taken: ${reason}.` : `Not taken: ${reason}. Write ${expected}`;
+
 /** The decision a refund approval takes, in the vendor's words. */
 const decisionOf = (approve: boolean) => ({ approved: approve });
 
@@ -98,12 +119,16 @@ export function referenceHarness(
   app: ChannelTransportApp,
   clock: VirtualClock,
   flaws: Flaws = {},
+  channelName: string = TRANSPORT_CHANNEL,
 ): ChannelTransportHarness {
   if (!flaws.skipsStartCheck) assertTakesChannelAnswers(app);
   // the vendor: the messages it holds and how often each was edited, shared by every pod of the channel
   const edits = new Map<string, number>();
   const deliveries = new Set<string>();
   const replaced = new Set<string>();
+  const told: string[] = [];
+  /** The answers the NAT-free round still has to record. */
+  const unread: Delivered[] = [];
   let sequence = 0;
   /** One pod's channel: its own notice ledger and the cards it sent itself. */
   const podChannel = (): TransportChannel => {
@@ -146,19 +171,46 @@ export function referenceHarness(
       );
       return 200;
     } catch (error) {
-      // a real transport tells the person why, in its vendor's words
-      if (channelRefusalOf(error) !== undefined) return flaws.failsOnRefusal ? 500 : 200;
+      const refusal = channelRefusalOf(error);
+      if (refusal !== undefined) {
+        if (!flaws.tellsNothing) told.push(flaws.tellsOneText ? "Not taken." : textOf(refusal));
+        return flaws.failsOnRefusal ? 500 : 200;
+      }
+      if (flaws.acknowledgesTyped && error instanceof AGBossError) return 200;
       return flaws.swallowsFailure ? 200 : 503;
     }
   };
+  const foundFor = async (answer: Delivered) => {
+    const by = flaws.looksUpByMessage ? { externalRef: answer.card } : { pauseId: answer.pauseId };
+    const names = flaws.triesOtherChannels ? [channelName, "another-channel"] : [channelName];
+    for (const channel of names) {
+      const { items } = await findChannelPauses(app, { ...by, channel, allTenants: true });
+      // two pauses under one message: nobody can say which the person meant
+      if (items.length === 1 || (flaws.takesFirstFound && items.length > 0)) return items[0];
+    }
+    return undefined;
+  };
+  /** The binding: the answer arrives on the card the channel recorded for the pause, and no other. */
+  const isBound = (
+    pause: { readonly externalRef?: string } | undefined,
+    answer: Delivered,
+  ): boolean => {
+    if (flaws.skipsBinding) return true;
+    return pause?.externalRef !== undefined && pause.externalRef === answer.card;
+  };
   const answered = async (answer: Delivered): Promise<number> => {
-    const found = await findChannelPauses(app, { pauseId: answer.pauseId });
-    const pause = found.items[0];
+    const pause = await foundFor(answer);
     const tenantId = flaws.skipsTenantLookup ? "default" : pause?.tenantId;
     if (tenantId === undefined) return flaws.refusesUnknownPause ? 404 : 200;
-    // the binding: the answer arrives on the card the channel recorded for the pause, and no other
-    const isBound = pause?.externalRef !== undefined && pause.externalRef === answer.card;
-    return flaws.skipsBinding || isBound ? recorded(answer, tenantId) : 404;
+    if (!isBound(pause, answer)) return 404;
+    return recorded({ ...answer, pauseId: pause?.pauseId ?? answer.pauseId }, tenantId);
+  };
+  /** One round over what the vendor holds: an answer leaves it once it is recorded or refused for good. */
+  const round = async (): Promise<void> => {
+    for (const answer of unread.splice(0)) {
+      const status = await answered(answer);
+      if (status >= 500 && !flaws.dropsFailedRound) unread.push(answer);
+    }
   };
   const deliveredOf = (answer: TransportAnswer): Delivered => ({
     ...answer,
@@ -214,9 +266,15 @@ export function referenceHarness(
           return ChannelOutcome.awaitReply();
         return ChannelOutcome.decided(decisionOf(answer.approve), { actor: actorOf(answer.user) });
       }
-      await answered(delivered);
+      unread.push(delivered);
+      await round();
       return undefined;
     },
+    natFreeAgain: async () => {
+      await round();
+      return undefined;
+    },
+    told: () => told,
     upstreamEdits: (pauseId) => edits.get(cardOf(pauseId)) ?? 0,
     isReplaced: (pauseId) => replaced.has(pauseId),
   };

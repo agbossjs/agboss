@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { z } from "zod";
 import { ExecutionStatus } from "../app/types.js";
 import { CompensationEntryStatus } from "../flow/compensation.js";
@@ -125,6 +126,8 @@ const StoredWaiting = z
     input: z.record(text, z.unknown()),
     toolCall: StoredPauseToolCall.optional(),
     assignees: z.array(text).optional(),
+    assigneeGroups: z.array(text).optional(),
+    assigneeOrgId: text.optional(),
     externalRef: text.optional(),
     // the deadline it was asked with, as `JSON.stringify` wrote it (`toISOString()`); a pause without one has none
     expiresAt: StoredInstant.optional(),
@@ -141,7 +144,7 @@ const StoredWaiting = z
       childExecutionId: stored.childExecutionId,
       itemIndex: stored.itemIndex,
       input: stored.input,
-      ...(stored.assignees === undefined ? {} : { assignees: stored.assignees }),
+      ...assignmentOf(stored),
       ...(stored.externalRef === undefined ? {} : { externalRef: stored.externalRef }),
       ...(stored.expiresAt === undefined ? {} : { expiresAt: stored.expiresAt }),
       trail: stored.trail,

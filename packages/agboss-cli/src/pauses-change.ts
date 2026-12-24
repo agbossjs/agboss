@@ -14,16 +14,26 @@ import type { Plan } from "./operator/plan.js";
 /** The reassignment the options say: what moves, and where. */
 function reassignmentOf(context: CommandContext, pauseId: string) {
   const command = "pauses reassign";
-  const assignees = listOption(context.values, "assignee");
+  const groups = listOption(context.values, "assignee-group");
+  const assignees = [
+    ...listOption(context.values, "assignee"),
+    ...groups.map((group) => ({ group })),
+  ];
   const release = flagOption(context.values, "release");
   if (release && assignees.length > 0)
-    throw usageError(command, "usage.option-value", "pass --assignee <id> or --release, not both");
+    throw usageError(
+      command,
+      "usage.option-value",
+      "pass --assignee <id> or --assignee-group <id>, or --release, not both",
+    );
   const timeout = textOption(context.values, "timeout");
   const text = (name: string): Readonly<Record<string, string>> => {
     const value = textOption(context.values, name);
     return value === undefined ? {} : { [name]: value };
   };
+  const anyOrg = flagOption(context.values, "any-org");
   const change = {
+    ...(anyOrg ? { anyOrg } : {}),
     ...text("target"),
     ...text("channel"),
     ...(release ? { assignees: [] } : assignees.length === 0 ? {} : { assignees }),
@@ -33,7 +43,7 @@ function reassignmentOf(context: CommandContext, pauseId: string) {
     throw usageError(
       command,
       "usage.missing-option",
-      "agboss pauses reassign needs something to change: --assignee, --release, --target, --channel or --timeout",
+      "agboss pauses reassign needs something to change: --assignee, --assignee-group, --release, --any-org, --target, --channel or --timeout",
     );
   return { pauseId, ...change, ...text("reason") };
 }

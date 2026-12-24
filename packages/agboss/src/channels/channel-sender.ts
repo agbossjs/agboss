@@ -1,5 +1,11 @@
 import type { PauseClosedReason } from "../infrastructure/pause-record.js";
-import type { PauseActor, PauseToolCallSummary, PauseTrailEntry } from "./pause-contexts.js";
+import type { ChannelVerifies } from "./channel-handler.js";
+import type {
+  PauseActor,
+  PauseAssignment,
+  PauseToolCallSummary,
+  PauseTrailEntry,
+} from "./pause-contexts.js";
 import type { PauseDeliveredEvent } from "../pause/notice-events.js";
 
 /**
@@ -8,6 +14,7 @@ import type { PauseDeliveredEvent } from "../pause/notice-events.js";
  * optional notices (#940).
  */
 export interface ChannelSender {
+  readonly verifies?: ChannelVerifies | undefined;
   send(ask: ChannelSenderSend): Promise<unknown>;
   poll?(ask: ChannelSenderPoll): Promise<unknown>;
   onPauseClosed?(event: ChannelSenderClosed): Promise<void>;
@@ -28,9 +35,8 @@ export interface ChannelSenderAsk {
 }
 
 /** The ask a channel is sent: the pause's id and question, its deadline, who it is for, its chain of custody — and, on a reassigned send, what it replaces (#946). */
-export interface ChannelSenderSend extends ChannelSenderAsk {
+export interface ChannelSenderSend extends ChannelSenderAsk, PauseAssignment {
   readonly expiresAt?: Date;
-  readonly assignees?: readonly string[];
   readonly trail: readonly PauseTrailEntry[];
   readonly replaces?: { readonly pauseId: string };
 }
@@ -87,12 +93,12 @@ export interface ChannelSenderExpiring extends ChannelSenderNotice {
 }
 
 /** An in-place reassignment as the framework builds it (#1307d). */
-export interface ChannelSenderReassigned extends ChannelSenderNotice {
+export interface ChannelSenderReassigned extends ChannelSenderNotice, PauseAssignment {
   readonly previousTarget: string;
   readonly previousChannel: string;
   readonly channel: string;
-  readonly assignees?: readonly string[];
   readonly previousAssignees?: readonly string[];
+  readonly previousAssigneeGroups?: readonly string[];
   readonly expiresAt?: Date;
   readonly previousExpiresAt?: Date;
   readonly reason?: string;

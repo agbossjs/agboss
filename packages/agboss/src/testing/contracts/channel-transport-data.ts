@@ -149,6 +149,11 @@ export interface ChannelTransportContext {
   readonly app: ChannelTransportApp;
   /** The application's clock: the replay window is read on it. */
   readonly clock: VirtualClock;
+  /**
+   * The name of the `@Channel` the pause is asked through: what the listener is told it listens for, and names in every
+   * `findChannelPauses(app, { channel, … })`.
+   */
+  readonly channel: string;
 }
 
 /** One case's transport over its fake vendor. */
@@ -183,6 +188,16 @@ export interface ChannelTransportHarness {
    * outcome for `ask`; one that calls `app.enqueueResume` itself returns `undefined`.
    */
   natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
+  /**
+   * The next round of the NAT-free mode with nothing new at the vendor: what it still holds, or the transport kept, is read
+   * again. An answer whose recording failed in the round before must be in it.
+   */
+  natFreeAgain(): Promise<TransportPollOutcome | undefined>;
+  /**
+   * What the transport told the person of answers refused for good, in order, as they read it at the vendor (an ephemeral
+   * message, a callback's text, a comment).
+   */
+  told(): readonly string[];
   /** How many edits of its message for `pauseId` the transport made at the vendor (button removal, a status line). */
   upstreamEdits(pauseId: string): number;
   /** Whether the transport took the message of `pauseId` down (or its buttons off) as replaced by a later send. */
@@ -217,6 +232,9 @@ export const TRANSPORT_TENANT = "tenant-7";
 
 /** The contract's pause id: 32 hex characters, as the core makes them. */
 export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";
+
+/** The `@Channel` the contract's pause is asked through. */
+export const TRANSPORT_CHANNEL = "transport-contract-channel";
 
 /** One call of `app.enqueueResume` the fake application saw. */
 export interface SeenResume {

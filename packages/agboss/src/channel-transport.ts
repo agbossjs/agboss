@@ -17,3 +17,4 @@ export {
   type ChannelPause,
   type ChannelPauseQuery,
 } from "./app/channel-pauses.js";
+export { verifiedActor } from "./channels/verified-actor.js";

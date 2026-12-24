@@ -1,5 +1,5 @@
 import type { HoldMissingInputTask } from "../channels/hold-targets.js";
-import type { AnswerPermissionContext } from "../channels/pause-contexts.js";
+import type { AnswerPermissionContext, PauseAssignee } from "../channels/pause-contexts.js";
 import type { Class } from "../components/injection.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
 import { hours, type Milliseconds } from "../units/index.js";
@@ -74,9 +74,10 @@ export interface AskMissingInputPolicy {
   readonly channel?: Class;
   /**
    * Who may answer the ask, as the channel names a person (`actor.id`: a Slack member id, a Telegram user id): anyone
-   * else is refused with `PauseError.PermissionDenied`. Left out: whoever the channel lets answer.
+   * else is refused with `PauseError.PermissionDenied`; `{ group }`: whoever the channel verified as its member. Left out:
+   * whoever the channel lets answer; an empty list is an error.
    */
-  readonly assignees?: readonly string[];
+  readonly assignees?: readonly PauseAssignee[];
   /**
    * Who may answer, decided by code — a pause target's `permitAnswer`, for the ask: only `true` lets the answer through. Named,
    * it alone decides, so `assignees` may be a team or a directory id it looks the person up in.
@@ -234,7 +235,8 @@ export interface ResolvedAskMissingInput {
   /** Whether a person is asked: enabled, and a channel to ask through. */
   readonly enabled: boolean;
   readonly channel?: Class | undefined;
-  readonly assignees: readonly string[];
+  /** Absent: nobody in particular. */
+  readonly assignees?: readonly PauseAssignee[] | undefined;
   /** Who may answer, decided by code; absent: the assignees. */
   readonly permitAnswer?: AskMissingInputPolicy["permitAnswer"];
   /** Who reads a reply that is neither the JSON object nor the plain value. */
@@ -302,7 +304,7 @@ export function resolvedAskMissingInput(
   return {
     enabled: told.channel !== undefined && told.enabled === true,
     channel: told.channel,
-    assignees: told.assignees ?? [],
+    assignees: told.assignees,
     timeout: told.timeout,
     ...(told.permitAnswer === undefined ? {} : { permitAnswer: told.permitAnswer }),
     ...(told.channelInterpreter === undefined

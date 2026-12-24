@@ -1,3 +1,5 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
+import type { PauseAssignment } from "../channels/pause-contexts.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { closedAtOf, closedReasonOf } from "../infrastructure/pause-closing.js";
@@ -66,19 +68,24 @@ async function listedOf(
 async function shownOf(
   pause: PauseRecord,
   mask: ObservabilityMask | undefined,
-): Promise<Pick<ListedPause, "input" | "toolCall" | "assignees" | "externalRef" | "trail">> {
+): Promise<
+  Pick<ListedPause, "input" | "toolCall" | keyof PauseAssignment | "externalRef" | "trail">
+> {
   const whole = {
     input: pause.input,
     toolCall: pause.toolCall,
-    assignees: pause.assignees,
+    ...assignmentOf(pause),
     externalRef: pause.externalRef,
     trail: pause.trail,
   };
-  const shown = (mask === undefined ? whole : await mask.value(whole)) as typeof whole;
+  const shown = (mask === undefined ? whole : await mask.value(whole)) as Pick<
+    PauseRecord,
+    keyof typeof whole | keyof PauseAssignment
+  >;
   return {
     input: shown.input,
     ...(shown.toolCall === undefined ? {} : { toolCall: shown.toolCall }),
-    ...(shown.assignees === undefined ? {} : { assignees: shown.assignees }),
+    ...assignmentOf(shown),
     ...(shown.externalRef === undefined ? {} : { externalRef: shown.externalRef }),
     trail: copiedTrail(shown.trail),
   };

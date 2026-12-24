@@ -4,7 +4,9 @@
  */
 import { Application } from "../../../src/application/application.js";
 import { ChannelOutcome } from "../../../src/channels/channel-outcome.js";
-import type { ChannelAsk } from "../../../src/channels/channel-handler.js";
+import type { ChannelAsk, ChannelVerifies } from "../../../src/channels/channel-handler.js";
+import type { PauseAssignee } from "../../../src/channels/pause-contexts.js";
+import type { ChannelPauseReassignedEvent } from "../../../src/pause/notice-events.js";
 import { ExternalTask } from "../../../src/channels/pause-targets.js";
 import { Channel } from "../../../src/components/decorators.js";
 import { Bool, Text } from "../../../src/dto/index.js";
@@ -12,7 +14,7 @@ import { Action } from "../../../src/flow/decorators/action.js";
 import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
-import { PiiGroup, PiiPolicy } from "../../../src/index.js";
+import { PiiGroup, PiiPolicy, TenantContext } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { days, hours, seconds, Ttl } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
@@ -24,7 +26,9 @@ export const world = {
   sent: [] as ChannelAsk<ReviewTask>[],
   shipped: [] as string[],
   externalRef: undefined as string | undefined,
-  assignees: undefined as readonly string[] | undefined,
+  assignees: undefined as readonly PauseAssignee[] | undefined,
+  verifies: undefined as ChannelVerifies | undefined,
+  reassigned: [] as ChannelPauseReassignedEvent<ReviewTask>[],
 };
 
 export function resetWorld(): void {
@@ -32,6 +36,8 @@ export function resetWorld(): void {
   world.shipped.length = 0;
   world.externalRef = undefined;
   world.assignees = undefined;
+  world.verifies = undefined;
+  world.reassigned.length = 0;
 }
 
 export class ReviewOrderDto {
@@ -65,13 +71,23 @@ export class ReviewFinish {}
   timeout: hours(24),
 })
 export class ReviewTask {
-  assign(): readonly string[] | undefined {
+  assign(): readonly PauseAssignee[] | undefined {
     return world.assignees;
   }
 }
 
 @Channel({ name: "review-channel", description: "A chat card", target: ReviewTask, ttl: days(1) })
 export class ReviewChannel {
+  /** What the test says the transport verifies. */
+  get verifies(): ChannelVerifies {
+    return world.verifies ?? {};
+  }
+
+  onPauseReassigned(event: ChannelPauseReassignedEvent<ReviewTask>): Promise<void> {
+    world.reassigned.push(event);
+    return Promise.resolve();
+  }
+
   send(ask: ChannelAsk<ReviewTask>): Promise<ChannelOutcome<ReviewTask>> {
     world.sent.push(ask);
     const { externalRef } = world;
@@ -135,6 +151,16 @@ export class ReviewMemoryApplication {}
   storage: sqliteTestStorage({ keyed: false }),
 })
 export class ReviewSqliteApplication {}
+
+export class ReviewTenantContext extends TenantContext {}
+
+/** The same application for many tenants. */
+@Application({
+  name: "review-tenanted-application",
+  ...declared,
+  tenantContext: ReviewTenantContext,
+})
+export class ReviewTenantedApplication {}
 
 /** The same application on both stores. */
 export const STORES = [

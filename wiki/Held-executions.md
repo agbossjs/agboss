@@ -162,7 +162,7 @@ export const holdPolicy: HoldPolicy = {
 };
 ```
 
-- **`ask`** — `true`, `false` or `{ enabled, channel, channelInterpreter, assignees, timeout }`, merged field by field, the more specific
+- **`ask`** — `true`, `false` or `{ enabled, channel, channelInterpreter, assignees, permitAnswer, timeout }`, merged field by field, the more specific
   level winning (a workflow over its application). `ask: false` is `{ enabled: false }` and turns an inherited ask off; a
   level that names a `channel` turns the ask on at that level (an application's `ask: false` under a workflow's
   `{ channel }` is on). A level that says both `enabled: false` and a `channel` is off — off wins — and the assembly warns
@@ -172,15 +172,17 @@ export const holdPolicy: HoldPolicy = {
   resolved ask of each workflow that has one (`hold ask: on via ops-ask-channel · assignees U04DESKLEAD · timeout 30 min`,
   or `hold ask: off …`), and `describe --json` carries it as each workflow's `holdAsk`. `channelInterpreter` is the
   `@ChannelInterpreter` that reads a reply in a person's own words (below); a class that is none is
-  `[channel-interpreter.not-an-interpreter]`. Only one of the `assignees` may answer, by the id the channel verifies
-  ([Pauses](Pauses#who-may-answer-a-pause-that-names-assignees-1520)); leave them out to let anyone on the channel answer.
+  `[channel-interpreter.not-an-interpreter]`. Only one of the `assignees` may answer: a person by the id the channel verifies, or a
+  member of `{ group }` ([Pauses](Pauses#who-may-answer-a-pause-that-names-assignees-1520)). Leave them out to let anyone on the
+  channel answer; an empty list is `[hold-policy.invalid-assignees]`. `permitAnswer(ctx)`, when given, decides alone who may.
 - **The pause** — before the step runs, so no model was called and no effect happened, **one** durable pause of
   `HoldMissingInputTask` for the visit that names every missing field, in the node's declaration order, recorded under
   the visit's ask key `<step key>:missing-input` before the channel is asked. A takeover, a resume or a lift finds the
   same pause: the channel is never asked twice in one ask. The pause tells ids only — `workflow`, `node`, `fields` (the
   missing field names) and `expected` (each field's `slot`, `dtoName` and the `producers` the analysis expected) — never
   a value of the run. For the card, each `expected` entry has a `description` (its fields and their prompts) and the ask an
-  `expectedReply`: `a plain value: <whole number>` or `a JSON object: {"order": {"orderId": <text>}}`. A card shows them
+  `expectedReply`: `a plain value: <whole number>`, `a line: note: <text>` for a field that takes any text, or
+  `a JSON object: {"order": {"orderId": <text>}}`. A card shows them
   and no Approve or Reject button: neither is an answer to this question.
   Only `workflow`, `node` and `fields` are the ask's identity: a re-entry on a build that tells the
   rest otherwise — the build that adds the missing producer edge, the obvious fix — still takes the answer. A build
@@ -198,7 +200,10 @@ export const holdPolicy: HoldPolicy = {
 - **A free-text reply** (`app.resume({ pauseId, reply })`, an answer in the card's thread, `ChannelOutcome.replied(…)`) is read
   without a model first. A JSON object keyed by the missing fields is the answer. When one input is missing and it has
   exactly one plain field, the trimmed text is that field's value: `12` for a whole number, `true` or `false`, a member of
-  an enum, any text for a `@Text()` field; nothing is guessed (`12 items` is no number, `yes` is no flag). What neither
+  an enum, a `@Text({ pattern })` it matches; nothing is guessed (`12 items` is no number, `yes` is no flag, `1.000` is neither one
+  nor a thousand). A `@Text()` that takes any words would take "wait, which order?" too, so it is answered as `note: <text>`. A JSON
+  object with a misspelt or a doubled key is not understood. An interpreter that is out of order is a failure to try again, never
+  "not understood". What neither
   reads goes to the ask's `channelInterpreter` when it names one: by code, or by a model that is given the missing fields'
   live DTOs (a list of several classes needs a code one). What nobody can read is `PauseError.UninterpretableReply`, whose
   `expected` says what to write and whose message never repeats the reply; the pause stays pending, and the channel tells

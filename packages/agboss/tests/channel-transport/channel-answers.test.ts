@@ -281,8 +281,12 @@ describe("the start of a listener", () => {
     const refusing = {};
     const taking = {};
     const pauses = {} as never;
-    attachChannelSeam(refusing, () => ({ pauses, unansweredWhy: "it only reads" }));
-    attachChannelSeam(taking, () => ({ pauses }));
+    attachChannelSeam(refusing, () => ({
+      pauses,
+      hasTenantContext: false,
+      unansweredWhy: "it only reads",
+    }));
+    attachChannelSeam(taking, () => ({ pauses, hasTenantContext: false }));
 
     expect(() => {
       assertTakesChannelAnswers(refusing);

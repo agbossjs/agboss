@@ -92,7 +92,7 @@ function askedTarget(ask: MissingInputAsk): PauseTarget {
     ...base,
     channels,
     ...(timeout === undefined ? {} : { timeout }),
-    ...(assignees.length === 0 ? {} : { assign: () => Promise.resolve(assignees) }),
+    ...(assignees === undefined ? {} : { assign: () => Promise.resolve(assignees) }),
   };
 }
 

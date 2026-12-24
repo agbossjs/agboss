@@ -11,7 +11,12 @@ import {
   type ChannelTransportCase,
   type TransportCase,
 } from "./channel-transport-case.js";
-import { TRANSPORT_PAUSE, TRANSPORT_TENANT, TransportUser } from "./channel-transport-data.js";
+import {
+  TRANSPORT_CHANNEL,
+  TRANSPORT_PAUSE,
+  TRANSPORT_TENANT,
+  TransportUser,
+} from "./channel-transport-data.js";
 
 /**
  * How a transport acknowledges an answer (#1614): a 2xx for one that is recorded or refused for good — a redelivery would
@@ -19,7 +24,7 @@ import { TRANSPORT_PAUSE, TRANSPORT_TENANT, TransportUser } from "./channel-tran
  * no start on an instance whose recorded answers nobody continues.
  */
 
-const isAcknowledged = (status: number): boolean => status >= 200 && status < 300;
+export const isAcknowledged = (status: number): boolean => status >= 200 && status < 300;
 
 function expectAcknowledged(status: number, { app }: TransportCase): void {
   expect(
@@ -43,7 +48,11 @@ const refusedForGood = (what: string, refusal: () => Error): ChannelTransportCas
 /** Whether the transport's start, or at the latest its first request, is refused with the core's own error. */
 async function startErrorOf(one: TransportCase, app: FakeTransportApp): Promise<unknown> {
   try {
-    const harness = await one.target.harness({ app, clock: one.clock });
+    const harness = await one.target.harness({
+      app,
+      clock: one.clock,
+      channel: TRANSPORT_CHANNEL,
+    });
     try {
       app.recordExternalRef(harness.externalRef);
       app.refuse(harness.actorOf(TransportUser.Unauthorized).id);
@@ -101,22 +110,6 @@ export const ANSWER_CASES: readonly ChannelTransportCase[] = [
     "an answer while an operator holds the execution",
     () => new ExecutionError.Held({ message: "the execution is held by the framework" }),
   ),
-  {
-    name: "an answer the application could not record is a 5xx, and its redelivery is recorded once",
-    run: async ({ harness, app }: TransportCase): Promise<void> => {
-      app.failWith(new Error("the store is unavailable"));
-      const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
-      const failed = await harness.handle(signed);
-      expect(failed, "the vendor would never deliver the lost answer again").toBeGreaterThanOrEqual(
-        500,
-      );
-      expect(app.recorded).toStrictEqual([]);
-      expect(isAcknowledged(await harness.handle(signed))).toBe(true);
-      expect(app.recorded).toHaveLength(1);
-      expect(isAcknowledged(await harness.handle(signed))).toBe(true);
-      expect(app.recorded).toHaveLength(1);
-    },
-  },
   {
     name: "a listener does not start on an instance whose recorded answers nobody continues (assertTakesChannelAnswers)",
     run: async (one: TransportCase): Promise<void> => {

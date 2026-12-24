@@ -151,7 +151,7 @@ describe("AC1: agboss pauses reassign and timeout", () => {
       "--channel",
       "delegate-limit-channel",
       "--answered-by",
-      "ops-1",
+      "ops-queue",
       "--yes",
     ]);
 
@@ -165,6 +165,46 @@ describe("AC1: agboss pauses reassign and timeout", () => {
     expect(itemsOf((await operator(cwd, ["pauses", "list"])).body)[0]?.assignees).toEqual([
       "deputy-1",
     ]);
+  });
+
+  it("#1520: a stranger moves an assigned pause only with --any-assignee, which names the operator", async () => {
+    const cwd = projectFolder();
+    const paused = await pausedRun(cwd, "delegate");
+    const reassign = (...options: string[]) =>
+      operator(cwd, ["pauses", "reassign", paused.pauseId, "--assignee", "deputy-1", ...options]);
+
+    const refused = await reassign("--answered-by", "stranger", "--yes");
+    const nobody = await reassign("--any-assignee", "--yes");
+    const moved = await reassign("--answered-by", "stranger", "--any-assignee", "--yes");
+
+    expect(refused.code).not.toBe(0);
+    expect(refused.body.error).toMatchObject({ code: "run.pause-permission-denied" });
+    expect(nobody.code).toBe(2);
+    expect(String(nobody.body.error?.message)).toContain("--answered-by");
+    expect(moved.code, moved.call.stderr).toBe(0);
+    expect(moved.body.result).toMatchObject({ assignees: ["deputy-1"] });
+  });
+
+  it("#1520: --assignee-group names a group: shown by the dry run, refused for a channel that verifies none", async () => {
+    const cwd = projectFolder();
+    const paused = await pausedRun(cwd, "delegate");
+    const toGroup = (...options: string[]) =>
+      operator(cwd, [
+        ...["pauses", "reassign", paused.pauseId, "--assignee-group", "C-DESK", "--any-org"],
+        ...options,
+      ]);
+
+    const dry = await toGroup("--dry-run");
+    const moved = await toGroup("--answered-by", "ops-queue", "--yes");
+    const both = await toGroup("--release", "--yes");
+
+    expect(dry.body.result).toMatchObject({
+      dryRun: true,
+      wouldChange: { assignees: [{ group: "C-DESK" }], anyOrg: true },
+    });
+    expect(moved.body.error).toMatchObject({ code: "pause.target-incompatible" });
+    expect(String(moved.body.error?.message)).toContain("does not verify");
+    expect(both.body.error).toMatchObject({ code: "usage.option-value" });
   });
 
   it("AC1: an unknown target name is pause.target-incompatible (exit 2); reassigning with nothing to change is a usage error", async () => {
@@ -219,7 +259,7 @@ describe("AC1: agboss pauses reassign and timeout", () => {
       "--timeout",
       "2h",
       "--answered-by",
-      "ops-1",
+      "ops-queue",
       "--yes",
     ]);
     const cleared = await operator(cwd, [
@@ -228,7 +268,7 @@ describe("AC1: agboss pauses reassign and timeout", () => {
       paused.pauseId,
       "--clear",
       "--answered-by",
-      "ops-1",
+      "ops-queue",
       "--yes",
     ]);
 

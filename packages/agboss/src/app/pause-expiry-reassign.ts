@@ -6,10 +6,10 @@ import { PauseStatus } from "../infrastructure/pause-record.js";
 import { reassignedPause } from "../infrastructure/pause-replacement.js";
 import { noticesWritten, recipientsIn } from "../pause/index.js";
 import { pauseTallyOf } from "../pause/pause-tally.js";
-import { targetOfPause } from "./answer-permit.js";
+import { targetOfPause } from "./answer-target.js";
 import { ownDepsOf } from "./own-deps.js";
 import { planOf } from "./pause-reassign-plan.js";
-import { assigneesOf, MAX_REASON } from "./reassign-request.js";
+import { anyOrgOf, assigneesOf, MAX_REASON } from "./reassign-request.js";
 import type { TreeMoveParts } from "./tree-move-types.js";
 
 /** What an expiry came to: a decision to record, or a reassignment to apply (#1310a). */
@@ -29,7 +29,8 @@ const isAskedValid = (asked: ReassignExpiration): boolean => {
 /** The reassignment a target asked for, checked like `app.reassignPause`'s request; `undefined`: it is not valid. */
 export function reassignmentOf(asked: ReassignExpiration): ExpiryOutcome | undefined {
   try {
-    if (asked.assignees !== undefined) assigneesOf(asked.assignees, true);
+    if (asked.assignees !== undefined) assigneesOf(asked.assignees);
+    anyOrgOf(asked);
   } catch {
     return undefined;
   }
@@ -106,6 +107,7 @@ async function expiryPlanOf(
       {
         target: asked.target,
         assignees: asked.assignees,
+        anyOrg: asked.anyOrg,
         timeout: asked.timeout,
         reason,
         isExpiry: true,

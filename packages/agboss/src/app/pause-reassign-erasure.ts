@@ -49,7 +49,8 @@ export const reassignForErasureOf =
     const from = ownTargetOf(parts.deps, pause);
     assertNotInFirstSend(pause, from);
     const plan = await planOf(parts, pause, from, {
-      assignees: [given.assignee],
+      // the erased person's place is the new one's; the groups the pause is for stay
+      assignees: [given.assignee, ...(pause.assigneeGroups ?? []).map((group) => ({ group }))],
       reason: ERASURE_REASON,
       actor: { id: SYSTEM_ERASURE_ACTOR },
       isExpiry: false,

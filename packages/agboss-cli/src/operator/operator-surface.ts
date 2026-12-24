@@ -19,6 +19,7 @@ import type {
   PausesQuery,
   PauseReassignment,
   PauseTimeoutChangeResult,
+  PauseAssignment,
   ReassignPauseRequest,
   ResumeOptions,
   ResumeRequest,
@@ -43,13 +44,12 @@ export interface TenantScope {
 }
 
 /** What `--dry-run` of a pause change reports: the open pause as it is, and what the call would change. */
-export interface PauseDryRunResult {
+export interface PauseDryRunResult extends PauseAssignment {
   readonly dryRun: true;
   readonly pauseKey: string;
   readonly tenantId: string;
   readonly target: string;
   readonly channel?: string | undefined;
-  readonly assignees?: readonly string[] | undefined;
   readonly expiresAt?: Date | undefined;
   /** The request as given (the pause's id left out): what the call would change. */
   readonly wouldChange: Readonly<Record<string, unknown>>;

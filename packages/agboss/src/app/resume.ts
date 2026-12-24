@@ -1,3 +1,4 @@
+import type { ChannelVerifies } from "../channels/channel-handler.js";
 import { isDeadlineDue } from "../infrastructure/instants.js";
 import type { ExecutionLeases } from "./execution-leases.js";
 import { answerValidatorOf, type AnswerChecks } from "../channels/decision.js";
@@ -104,8 +105,10 @@ export interface AnswerParts extends AnsweredRootParts {
   readonly answers: PauseAnswerLog;
   /** Who hears of the answer (#940): its notices are written with it. */
   readonly notices?: PauseNotices | undefined;
-  /** The pause's target's `permitAnswer` (#1307c); `undefined`: it has none. */
-  readonly permits?: ((pause: PauseRecord) => PermitAnswer | undefined) | undefined;
+  /** The pause's target's `permitAnswer` (#1307c); `undefined`: it has none. Throws for a target that is not found. */
+  readonly permits: (pause: PauseRecord) => PermitAnswer | undefined;
+  /** What the channel the pause was asked through verifies of a person. Throws for a channel that is not found. */
+  readonly verifies: (pause: PauseRecord) => ChannelVerifies;
   /** The inline cap (#1316): the answer's inline files over it are offloaded, or refused with no store. */
   readonly inline?: InlineFiles | undefined;
 }

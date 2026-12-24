@@ -2479,10 +2479,9 @@ export interface PauseAnswer {
 }
 
 // @public
-export interface PauseAnswerRecord {
+export interface PauseAnswerRecord extends PauseAssignment {
     readonly actor: PauseActor | undefined;
     readonly askedAt: Date;
-    readonly assignees?: readonly string[];
     readonly channel?: string;
     readonly decision: unknown;
     readonly executionId: string;
@@ -2628,10 +2627,9 @@ export interface PauseFirstClose {
 }
 
 // @public
-export interface PauseInPlaceReassignment {
+export interface PauseInPlaceReassignment extends PauseAssignment {
     // (undocumented)
     readonly actor?: PauseActor;
-    readonly assignees?: readonly string[];
     readonly countsAsExtension?: true;
     readonly due?: PauseDeadlineSet;
     readonly pauseId?: never;
@@ -2681,6 +2679,7 @@ export interface PauseMailbox {
 // @public
 export interface PauseNotice {
     readonly actor?: PauseActor;
+    readonly assigneeGroups?: readonly string[];
     readonly assignees?: readonly string[];
     readonly changeReason?: string;
     readonly closedAt?: Date;
@@ -2689,6 +2688,7 @@ export interface PauseNotice {
     // (undocumented)
     readonly kind: PauseNoticeKind;
     readonly launch?: string;
+    readonly previousAssigneeGroups?: readonly string[];
     readonly previousAssignees?: readonly string[];
     readonly previousChannel?: string;
     readonly previousExpiresAt?: Date;
@@ -2755,7 +2755,7 @@ export abstract class PausePollRepository {
     abstract findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
     abstract reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
-    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor?: PauseActor): Promise<PauseRecord | undefined>;
+    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor: PauseActor | undefined, seen: PauseSeen): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -2768,10 +2768,9 @@ export interface PauseRecipients {
 }
 
 // @public
-export interface PauseRecord extends PauseSite, PausePollFields {
+export interface PauseRecord extends PauseSite, PausePollFields, PauseAssignment {
     readonly answer?: PauseAnswer;
     readonly askedAt: Date;
-    readonly assignees?: readonly string[];
     readonly boundAt?: Date;
     readonly channel?: string;
     readonly closedFirst?: PauseFirstClose;
@@ -2806,9 +2805,8 @@ export interface PauseRecord extends PauseSite, PausePollFields {
 export const pauseRecordOfJson: (value: unknown) => PauseRecord;
 
 // @public
-export interface PauseReplacement {
+export interface PauseReplacement extends PauseAssignment {
     readonly actor?: PauseActor;
-    readonly assignees?: readonly string[];
     readonly countsAsExtension?: true;
     readonly due?: PauseDeadlineSet;
     readonly pauseId: string;
@@ -2824,7 +2822,7 @@ export interface PauseReplacement {
 }
 
 // @public
-export type PauseReplacementInput = Pick<PauseReplacement, "pauseId" | "assignees" | "actor" | "reason" | "due" | "timeout" | "to" | "countsAsExtension"> & {
+export type PauseReplacementInput = Pick<PauseReplacement, "pauseId" | keyof PauseAssignment | "actor" | "reason" | "due" | "timeout" | "to" | "countsAsExtension"> & {
     readonly stepKey: string;
 };
 
@@ -2857,8 +2855,7 @@ export interface PauseScanAfter {
 }
 
 // @public
-export interface PauseSeen {
-    readonly assignees?: readonly string[];
+export interface PauseSeen extends PauseAssignment {
     readonly expiresAt?: Date;
     readonly isSent: boolean;
     readonly trailLength: number;
@@ -2905,13 +2902,11 @@ export interface PauseTimeoutChange {
 }
 
 // @public
-export interface PauseTrailEntry {
+export interface PauseTrailEntry extends PauseAssignment {
     // (undocumented)
     readonly action: "opened" | "reassigned" | "timeout-changed" | "escalated";
     // (undocumented)
     readonly actor?: PauseActor;
-    // (undocumented)
-    readonly assignees?: readonly string[];
     // (undocumented)
     readonly at: Date;
     // (undocumented)
@@ -2952,8 +2947,7 @@ export const pendingOutboundCallOf: (key: EffectKey, intent: OutboundCallIntent,
 export type PendingPause = PendingApproval | PendingQuestion;
 
 // @public
-export interface PendingPauseBase {
-    readonly assignees?: readonly string[];
+export interface PendingPauseBase extends PauseAssignment {
     readonly channel?: string;
     readonly childExecutionId: string | undefined;
     readonly expiresAt?: Date;
@@ -3197,7 +3191,7 @@ export interface ResolvedSettings {
 }
 
 // @public
-export function resolveOnPollChange(pause: PauseRecord, token: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, actor?: PauseActor): PauseTransition | undefined;
+export function resolveOnPollChange(pause: PauseRecord, token: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, actor: PauseActor | undefined, seen: PauseSeen): PauseTransition | undefined;
 
 // @public
 export interface ResumeVersions {
@@ -4116,7 +4110,6 @@ export interface WrittenTree {
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "actor".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "target".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "channel".
-// src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "expiresAt".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "externalRef".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "reason".

@@ -87,6 +87,7 @@ export { ragSourceContract } from "./rag-source.contract.js";
 export { channelTransportContract } from "./channel-transport.contract.js";
 export { FakeTransportApp } from "./channel-transport-app.js";
 export {
+  TRANSPORT_CHANNEL,
   TRANSPORT_PAUSE,
   TRANSPORT_TENANT,
   TransportDelivery,

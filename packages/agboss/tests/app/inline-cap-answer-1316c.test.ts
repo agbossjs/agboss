@@ -63,6 +63,8 @@ function partsOver(store: InlineFileRepository | InMemoryFileRepository) {
     answers: { savePauseAnswer: () => Promise.resolve() },
     clock: { now: () => new Date(0) },
     questions: () => ScanAnswerDto,
+    permits: () => undefined,
+    verifies: () => ({}),
     tools: () => {
       throw new Error("no tools");
     },

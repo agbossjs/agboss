@@ -4,6 +4,7 @@ import type {
   PauseActor,
   PauseToolCallSummary,
   PauseTrailEntry,
+  PauseAssignment,
 } from "../channels/pause-contexts.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { ComponentRecord } from "../flow/runtime/records.js";
@@ -192,7 +193,7 @@ export interface PauseFirstClose {
 }
 
 /** A pause: its id, where it waits, what it asks and where it is. */
-export interface PauseRecord extends PauseSite, PausePollFields {
+export interface PauseRecord extends PauseSite, PausePollFields, PauseAssignment {
   /** A random 128-bit token (hex), made once per pause: the right to answer it (AC3). */
   readonly pauseId: string;
   /**
@@ -218,11 +219,6 @@ export interface PauseRecord extends PauseSite, PausePollFields {
   readonly input: Readonly<Record<string, unknown>>;
   /** The tool call an approval waits on; `undefined` for a question, which waits on none. */
   readonly toolCall?: PauseToolCallSummary;
-  /**
-   * Who the pause is for (a Slack user, an address, a queue's members): the 1-of-N pool a delegate
-   * answers from; `undefined`: nobody in particular. Set on a replacement (#946), never empty.
-   */
-  readonly assignees?: readonly string[];
   /** The id the channel's own system gave the pause (a ticket key), kept as the channel returned it. */
   readonly externalRef?: string;
   /** The chain of custody: `opened`, then every reassignment, newest last. Never empty. */

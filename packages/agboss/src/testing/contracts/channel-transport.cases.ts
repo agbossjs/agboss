@@ -7,6 +7,8 @@ import {
   type TransportCase,
 } from "./channel-transport-case.js";
 import { ANSWER_CASES } from "./channel-transport-answer.cases.js";
+import { LOOKUP_CASES } from "./channel-transport-lookup.cases.js";
+import { RETRY_CASES } from "./channel-transport-retry.cases.js";
 import { NOTICE_CASES } from "./channel-transport-notice.cases.js";
 import {
   TRANSPORT_PAUSE,
@@ -124,6 +126,8 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
     },
   },
   ...ANSWER_CASES,
+  ...RETRY_CASES,
+  ...LOOKUP_CASES,
   {
     name: "an answer delivered off the pause's card (its delivery ref is not the pause's externalRef) is refused and nothing is resumed",
     run: async ({ harness, app }: TransportCase): Promise<void> => {

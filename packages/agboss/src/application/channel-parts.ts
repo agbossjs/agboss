@@ -62,6 +62,11 @@ export function attachChannels(
       isInMemory(implementationsOf(assembled.providers), PausedExecutionRepository),
     continuesNothing: seams.registersBuild === false || seams.isolatedChild !== undefined,
   });
-  attachChannelSeam(app, () => ({ pauses: infrastructure.pausedExecutions, unansweredWhy }));
+  const { hasTenantContext } = assembled;
+  attachChannelSeam(app, () => ({
+    pauses: infrastructure.pausedExecutions,
+    hasTenantContext,
+    unansweredWhy,
+  }));
   if (onInbound !== undefined) attachChannelInbound(app, onInbound);
 }

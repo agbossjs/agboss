@@ -1,3 +1,4 @@
+import { assignmentFrom, assignmentLabels } from "../channels/pause-assignment.js";
 import type { ResolvedAskMissingInput } from "../application/hold-policy.js";
 import { channelInterpreterOf } from "../channels/channel-interpreter.js";
 import { nameOf } from "../components/name-of.js";
@@ -12,7 +13,7 @@ export interface DescribedHoldAsk {
   readonly enabled: boolean;
   /** The `@Channel`'s name; absent when none is named at any level. */
   readonly channel?: string;
-  /** Who the ask is for: its channel's `assignees`. */
+  /** Who the ask is for: its persons, and each group as `group <id>`. */
   readonly assignees: readonly string[];
   /** The `@ChannelInterpreter` of a free-text reply that is not the expected format; absent when none is named. */
   readonly channelInterpreter?: string;
@@ -29,7 +30,7 @@ export function describedHoldAskOf(ask: ResolvedAskMissingInput | undefined): De
   return {
     enabled: ask.enabled,
     ...(ask.channel === undefined ? {} : { channel: nameOf(ask.channel) }),
-    assignees: ask.assignees,
+    assignees: assignmentLabels(assignmentFrom(ask.assignees ?? [])),
     ...(interpreter === undefined
       ? {}
       : {

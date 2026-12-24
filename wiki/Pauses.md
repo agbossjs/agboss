@@ -97,12 +97,38 @@ console.log(result.threadId, result.executionId, result.pending.length);
 ## Who may answer a pause that names assignees (#1520)
 
 A pause with `assignees` (its target's `assign()`, a reassignment, the hold policy's ask) is answered by one of them only,
-whichever way the answer comes: `app.resume`, `app.enqueueResume`, a channel's button or thread, a `poll` that names an actor.
-`actor.id` is compared with `assignees` as it is, so assign the ids your channel verifies (a Slack user id, a GitHub login), never a
-group's name. Anybody else is `PauseError.PermissionDenied`, refused before the answer is read, and the pause stays pending. A
-target with `permitAnswer` decides alone: it is told `assignees` and may let others answer too (a group it looks up), or fewer. A
-pause with no assignee is answered by anyone the channel verified; a thread owner's pause by the owner; an answer a `poll` found with
-no actor (a CI run) is the application's own.
+whichever way the answer comes: `app.resume`, `app.enqueueResume`, a channel's button or thread, a `poll`. Anybody else is
+`PauseError.PermissionDenied`, refused before the answer is read, and the pause stays pending. Reassigning it and changing its
+deadline follow the same rule, unless the target has `permitReassign` or `permitTimeoutChange`, which then decides.
+
+| An entry of `assignees`                       | Who may answer                                                                                     |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `"U04DESKLEAD"`, `{ id: "U04DESKLEAD" }`      | that person: `actor.id` is compared as it is. A text is always a person, however it looks          |
+| `{ group: "C0APPROVALS" }`                    | whoever the pause's channel **verified** as a member: of a chat, a channel, a user group, a team   |
+| `{ id, orgId: "T01" }`, `{ group, orgId }`    | the same, of that organisation only (a Slack workspace); one `orgId` holds for the whole list      |
+
+- **Nobody in particular** is no `assignees` at all: `assign()` returns `undefined`. An empty list is an error, never "everybody".
+- **A membership is proved by the channel, never claimed.** A channel package gives the actor as
+  `verifiedActor(actor, { groups })`; a `groups` field in an actor, an option or a request's body proves nothing.
+- **What a channel verifies is said in `verifies`** on the `@Channel` class: `{ groups: true }`, `{ orgs: true }`, or
+  `{ orgId: "T01" }` for a channel that serves one organisation — then every person who acts through it must be of it, on a
+  pause for nobody in particular too. A pause for a group or an organisation its channel does not verify fails at the ask
+  (`PauseHookError`), and a reassignment to one is `PauseError.IncompatibleTarget`: it would wait for nobody.
+- **A pause keeps its organisation** wherever it is moved: also when the new list names none, when it is released, or on
+  another channel or target. A list that names an `orgId` changes it; `anyOrg: true` drops it.
+- **A target with `permitAnswer` decides alone** (the hold policy's ask has its own `ask.permitAnswer`): it is told `assignees`,
+  `assigneeGroups` and `assigneeOrgId` and may let others answer, or fewer. A channel's own `orgId` holds all the same.
+- **An operator** overrides the rule with `anyAssignee: true` beside their `actor` (`--any-assignee`), on `app.resume`,
+  `app.enqueueResume`, `app.reassignPause` and `app.setPauseTimeout`. Let only an authenticated and authorised operator reach it;
+  the target's hooks are asked as ever.
+- **What is not found refuses.** Where the pause's target or channel is not in the build that takes the answer (renamed,
+  removed, the other build of a rolling deployment), who may answer is unknown: `PauseError.PermissionDenied`, the pause stays
+  open, and `pause.channel-not-found` is logged. Answer on the build that has it, or move the pause to a channel this one has:
+  `app.reassignPause({ pauseId, channel, assignees }, { actor, anyAssignee: true })`.
+- An answer that names nobody (a `poll` of a CI run) is the application's own, and is refused on a pause that is assigned.
+
+A thread owner's pause is answered by the owner. `agboss db check` lists the open pauses that name persons, so that one an older
+build opened for a chat's or a team's id does not wait in silence.
 
 ## Answering with free text: `app.resume({ pauseId, reply }, options)`
 
@@ -1060,7 +1086,7 @@ latest instant the pause's stored `maxTotalTimeout` limit lets it wait until; ab
   `actor` none); `onExecutionResume` says `ResumeReason.Expired`. An
   approval decided `{ approved: true }` runs its tool with no person having looked — choose it
   knowing that; `{ approved: false, reason }` is read by the model as a refusal by the expiry.
-- `PauseExpiration.reassign({ target?, assignees?, timeout?, reason? })` (#1310): the pause goes on waiting, for
+- `PauseExpiration.reassign({ target?, assignees?, anyOrg?, timeout?, reason? })` (#1310): the pause goes on waiting, for
   other assignees or under another target, under a new deadline (`timeout` after now, else the target's `timeout`, never
   past the run's or a quorum's bound). The old pause closes `reassigned`, a new one (a new id, the
   old `trail` plus a `reassigned` entry, no reminder) is asked of the target's channel by the re-send
@@ -1678,11 +1704,14 @@ stores.
   the card by a marker or guess it.
 - **Find the pause with `findChannelPauses`**, from `@agboss/core/channel-transport`, an entry for transport packages only
   (`agboss/no-internal-import` refuses it in a project):
-  `findChannelPauses(app, { pauseId?, externalRef?, channel?, tenantId?, cursor?, limit? })` gives `Page<ChannelPause>` — `pauseId`,
-  `tenantId`, `status`, `kind`, `target`, `channel`, `externalRef`, `askedAt`, `expiresAt`, and nothing the person wrote or was
+  `findChannelPauses(app, { channel, pauseId?, externalRef?, tenantId? | allTenants?, cursor?, limit? })` gives `Page<ChannelPause>` —
+  `pauseId`, `tenantId`, `status`, `kind`, `target`, `channel`, `externalRef`, `askedAt`, `expiresAt`, `assignees`,
+  `assigneeGroups`, `assigneeOrgId`, and nothing the person wrote or was
   asked. Its `externalRef` is as your `send` returned it, where `app.listPauses` masks it by the PII policies: a Slack `ts` or
   a chat id looks like a phone number, and a masked one never matches. By `pauseId` it gives the pause in any status, else the
-  pending ones; a query that names no `pauseId`, `externalRef` or `channel` is `ValidationError.DtoInvalid`. `app` is the
+  pending ones; a query that names no `channel` is `ValidationError.DtoInvalid`, so a listener never
+  answers another channel's pause, and one that names no tenant in an application with a `tenantContext` is
+  `ValidationError.TenantRequired`: a listener of every tenant says `allTenants: true`. `app` is the
   instance `createApp` or `testWith` gave, not a wrapper of it. Never log a reference, show it to an operator or hand it to the application.
 - **Record the answer, then acknowledge** (#1614). Give every answer to `app.enqueueResume({ pauseId, decision | reply }, { tenantId,
   actor })`: it is validated and written before the call resolves, and a worker continues the execution. Never wait for `app.resume` in
@@ -1698,10 +1727,13 @@ stores.
 - **A second delivery is told "already answered", never "you answered this".** The redelivery of an answer that was recorded and a
   second person's click both find the pause `closed` with `closedAs: answered`: the application does not say whose answer it was.
   Word the message to the person so that it is true for both, and acknowledge it with a `2xx`.
-- **Require the channel's name where an answer carries no pause id.** A comment or a thread reply names its card, not the pause:
-  the listener finds it by the `externalRef`, and two channels of one application may give the same reference. Take the
-  `@Channel`'s name as a required option of such a listener (the GitHub listener's `channel`) and pass it to `findChannelPauses`
-  as `channel`.
+- **Require the channel's name.** Two channels of one application may give the same reference, and a pause id says nothing of
+  the channel it was asked through: take the `@Channel`'s name as a required option of the listener and pass it to
+  `findChannelPauses`. The contract gives it to your harness as `context.channel`.
+- **Say what you verify, and hand over the proof.** Declare `verifies` on the channel class, and give a person your vendor's
+  request or API shows in a group as `verifiedActor({ id, orgId }, { groups: [chatId] })` (`@agboss/core/channel-transport`), to
+  `app.enqueueResume` or in `ChannelOutcome.decided` and `replied`. Name only what you verified for this answer (Telegram's
+  `chat.id`, the membership GitHub's API answers), and no group when the vendor cannot be asked.
 - **Check the instance when the listener starts**: `assertTakesChannelAnswers(app)` throws `ConfigError.Option`
   (`[channel.answers-not-continued]`) where a recorded answer would never be continued — an instance that only reads its stores, an
   `Ingress` or `Api` one whose pauses are in its own memory. It passes on `ExecutionRole.All` and on an `Ingress` with a shared

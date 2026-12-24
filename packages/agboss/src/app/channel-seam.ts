@@ -6,6 +6,8 @@ import type { PausePages } from "./pause-page.js";
  */
 export interface ChannelSeam {
   readonly pauses: PausePages;
+  /** Whether the application declares a `tenantContext`: a lookup then names its tenant, or every one of them. */
+  readonly hasTenantContext: boolean;
   /** Why an answer recorded on the instance would never be continued; absent: a worker takes it. */
   readonly unansweredWhy?: string | undefined;
 }

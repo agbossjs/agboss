@@ -37,6 +37,7 @@ async function reviewed(
 
 describe.each(STORES)("findChannelPauses on the $store store", ({ application }) => {
   const test = testWith(application);
+  const channel = "review-channel";
 
   test.for([SLACK_REF, TELEGRAM_REF])(
     "finds the pause of the message %s under a policy that masks phones; the operator's listing stays masked",
@@ -44,8 +45,8 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
       const pauseId = await reviewed(app, "o-1", ref);
       await reviewed(app, "o-2", `${ref}9`);
 
-      const byRef = await findChannelPauses(app, { externalRef: ref });
-      const byId = await findChannelPauses(app, { pauseId });
+      const byRef = await findChannelPauses(app, { channel, externalRef: ref });
+      const byId = await findChannelPauses(app, { channel, pauseId });
 
       expect(byRef.items).toEqual([
         {
@@ -73,10 +74,10 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     const pauseId = await reviewed(app, "o-1", SLACK_REF);
     await app.resume({ pauseId, decision: { approved: true } }, { actor: { id: "U1" } });
 
-    const [closed] = (await findChannelPauses(app, { pauseId })).items;
+    const [closed] = (await findChannelPauses(app, { channel, pauseId })).items;
     expect(closed?.status).toBe(PauseStatus.Taken);
-    expect((await findChannelPauses(app, { externalRef: SLACK_REF })).items).toEqual([]);
-    expect((await findChannelPauses(app, { pauseId: "no-such-pause" })).items).toEqual([]);
+    expect((await findChannelPauses(app, { channel, externalRef: SLACK_REF })).items).toEqual([]);
+    expect((await findChannelPauses(app, { channel, pauseId: "no-such-pause" })).items).toEqual([]);
   });
 
   test("two open pauses of one message both come back: the channel answers neither", async ({
@@ -85,7 +86,9 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     await reviewed(app, "o-1", SLACK_REF);
     await reviewed(app, "o-2", SLACK_REF);
 
-    expect((await findChannelPauses(app, { externalRef: SLACK_REF })).items).toHaveLength(2);
+    expect((await findChannelPauses(app, { channel, externalRef: SLACK_REF })).items).toHaveLength(
+      2,
+    );
   });
 
   test("a channel's open pauses page by page, by the class or the name; another tenant's or channel's are left out", async ({
@@ -111,22 +114,30 @@ describe.each(STORES)("findChannelPauses on the $store store", ({ application })
     const elsewhere = [
       findChannelPauses(app, { channel: "another-channel" }),
       findChannelPauses(app, { channel: ReviewChannel, tenantId: "another-tenant" }),
-      findChannelPauses(app, { pauseId: ids[0] ?? "", tenantId: "another-tenant" }),
+      findChannelPauses(app, { channel, pauseId: ids[0] ?? "", tenantId: "another-tenant" }),
       findChannelPauses(app, { externalRef: SLACK_REF, channel: "another-channel" }),
+      findChannelPauses(app, { pauseId: ids[0] ?? "", channel: "another-channel" }),
     ];
     for (const page of await Promise.all(elsewhere)) expect(page.items).toEqual([]);
   });
 
-  test("a query that names nothing is refused, as is an object that is no application", async ({
+  test("a query that names no channel, or two answers to whose, is refused, as is an object that is no application", async ({
     app,
   }) => {
     await app.ready();
 
-    await expect(findChannelPauses(app, {})).rejects.toBeInstanceOf(ValidationError.DtoInvalid);
-    await expect(findChannelPauses(app, { tenantId: "default", limit: 5 })).rejects.toThrow(
-      /name a pauseId, an externalRef or a channel/,
-    );
-    await expect(findChannelPauses({}, { externalRef: SLACK_REF })).rejects.toThrow(
+    // a JavaScript caller: the type refuses all three
+    const unnamed = { pauseId: "p", channel: undefined } as never;
+    const blank = { pauseId: "p", channel: "" };
+    for (const query of [unnamed, blank]) {
+      const asked = findChannelPauses(app, query);
+      await expect(asked).rejects.toBeInstanceOf(ValidationError.DtoInvalid);
+      await expect(asked).rejects.toThrow(/name the channel the transport listens for/);
+    }
+    await expect(
+      findChannelPauses(app, { channel, tenantId: "default", allTenants: true }),
+    ).rejects.toThrow(/give a tenantId or allTenants, not both/);
+    await expect(findChannelPauses({}, { channel, externalRef: SLACK_REF })).rejects.toThrow(
       /not an application instance/,
     );
   });

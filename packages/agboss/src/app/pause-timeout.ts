@@ -1,3 +1,4 @@
+import { assignmentOf } from "../channels/pause-assignment.js";
 import { copyOf, isBefore, isDeadlineDue } from "../infrastructure/instants.js";
 import { assertNotHeld } from "./external-pause.js";
 import type { ExecutionLeases } from "./execution-leases.js";
@@ -18,11 +19,8 @@ import { Timeout } from "../units/index.js";
 import { definedFields } from "../core/defined-fields.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { anyAssigneeOf } from "./answer-assignee.js";
-import {
-  assertDeadlineNotGuarded,
-  assertTimeoutChangePermitted,
-  targetOfPause,
-} from "./answer-permit.js";
+import { assertDeadlineNotGuarded, assertTimeoutChangePermitted } from "./answer-permit.js";
+import { targetOfPause } from "./answer-target.js";
 import type { AppDeps } from "./app-deps.js";
 import { calendarOfTarget } from "./pause-calendar.js";
 import { toldTimeoutChanged } from "./pause-change-events.js";
@@ -154,7 +152,7 @@ async function deadlineAfter(
   timeout: SetPauseTimeoutRequest["timeout"],
 ): Promise<{ expiresAt?: Date; remindAt?: Date }> {
   const now = parts.clock.now();
-  const { add, remind } = calendarOfTarget(parts, pause, target, pause.assignees);
+  const { add, remind } = calendarOfTarget(parts, pause, target, assignmentOf(pause));
   const span = timeout === Timeout.None ? undefined : checkedTimeout(target, timeout);
   const expiresAt = span === undefined ? undefined : await instantAfter(span, now, add);
   assertWithinLimits(pause, expiresAt);

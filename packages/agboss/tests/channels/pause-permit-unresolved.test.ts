@@ -5,7 +5,8 @@
  */
 import { pauseKeyOf } from "../../src/infrastructure/pause-record.js";
 import { describe, expect, it } from "vitest";
-import { assertAnswerPermitted, permitsOf } from "../../src/app/answer-permit.js";
+import { assertAnswerPermitted } from "../../src/app/answer-permit.js";
+import { permitsOf } from "../../src/app/answer-target.js";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { PauseError } from "../../src/index.js";
@@ -19,7 +20,7 @@ const pause = {
 } as PauseRecord;
 
 const depsOf = (targetOf: unknown): AppDeps =>
-  ({ config: { name: "gone-workflow" }, targetOf }) as never;
+  ({ config: { name: "gone-workflow" }, graph: { nodes: new Map() }, targetOf }) as never;
 
 describe("#1307c: an unresolvable target refuses the answer", () => {
   it("a channel the workflow no longer has", async () => {
