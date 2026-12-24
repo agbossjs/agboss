@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 /**
  * The vitest of one sabotage (#1457): the witnesses run with ONE deliberately broken line of the source — the sabotage named by
  * `SABOTAGE_FILE`, `SABOTAGE_FROM` and `SABOTAGE_TO` is applied to the file as vite loads it (the tree is never edited), and the
- * run says it was applied by writing `SABOTAGE_MARK`. `tests/sabotage/sabotage.test.ts` starts it; a witness that does not fail
+ * run says it was applied by writing `SABOTAGE_MARK`. `tests/sabotage/run-sabotages.ts` starts it; a witness that does not fail
  * under the sabotage is a guarantee the tests do not hold.
  */
 const file = process.env.SABOTAGE_FILE;

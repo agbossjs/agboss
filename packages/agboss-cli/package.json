@@ -55,6 +55,8 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
+    "coverage:shard": "AGBOSS_COVERAGE_SHARD=1 vitest run --coverage --reporter=blob --reporter=default",
+    "coverage:merge": "vitest --merge-reports --coverage",
     "test:mutation": "stryker run"
   },
   "dependencies": {

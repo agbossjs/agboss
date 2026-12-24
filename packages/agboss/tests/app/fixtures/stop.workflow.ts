@@ -67,8 +67,7 @@ export class Gate {
       stopSeen.cleanups.push(`second:${reason}`);
       throw new Error("the cleanup failed");
     });
-    this.executionContext.onInterrupted(async (reason) => {
-      await Promise.resolve();
+    this.executionContext.onInterrupted((reason) => {
       stopSeen.cleanups.push(`third:${reason}:${this.executionContext.executionId}`);
     });
     stopSeen.started?.(threadId);
@@ -139,7 +138,8 @@ export class GateFinish {}
 @Workflow({
   name: "gate-workflow",
   version: "1.0.0",
-  runTtl: days(7), historyTtl: Ttl.Forever,
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 3 } },
   providers: [Settle],
   flow: [onStart(GateStart)

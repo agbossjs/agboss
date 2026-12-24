@@ -11,7 +11,6 @@
 //     studio` from the packed CLI serves the project's graphs on the LangGraph server, then stops;
 //   - #904: an application whose finish returns WorkflowFinishFileDto passes `agboss check`.
 // `npm run check:packed` (builds first); CI's packed-project job. Not part of `make check`.
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -20,6 +19,7 @@ import { FORBIDDEN_PACKAGES, installedForbiddenOf } from "./packed/forbidden.mjs
 import { installedCoreProblem } from "./packed/installed.mjs";
 import { studioProblem } from "./packed/studio.mjs";
 import { NpmBeforeError, rangeInstallArguments } from "./packed/npm-before.mjs";
+import { CheckFailed, run } from "./packed/run.mjs";
 import { coreFramesOf, missingMapSources, missingSourceWarnings } from "./packed/source-maps.mjs";
 import {
   CORE_FAILURE_TEST,
@@ -35,31 +35,23 @@ import {
 
 const REPO = new URL("..", import.meta.url).pathname;
 
-class CheckFailed extends Error {}
-
-/** Runs a command; its output is printed only when it fails (or when `expectFailure` is met). */
-function run(step, command, args, cwd, { expectFailure = false } = {}) {
-  console.log(`check:packed › ${step}`);
-  const result = spawnSync(command, args, {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, CI: "1" },
-  });
-  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-  if ((result.status === 0) === expectFailure) {
-    console.error(output);
-    throw new CheckFailed(`${step}: ${expectFailure ? "passed, expected to fail" : "failed"}`);
-  }
-  return output;
-}
-
 function pack(work) {
   const packs = join(work, "packs");
   mkdirSync(packs, { recursive: true });
   run(
     "pack @agboss/core and @agboss/cli",
     "npm",
-    ["pack", "-w", "@agboss/core", "-w", "@agboss/cli", "--pack-destination", packs],
+    // without its notices: they list every file of both packages
+    [
+      "pack",
+      "--loglevel=error",
+      "-w",
+      "@agboss/core",
+      "-w",
+      "@agboss/cli",
+      "--pack-destination",
+      packs,
+    ],
     REPO,
   );
   const tarball = (prefix) => {
@@ -226,6 +218,7 @@ if (
         ? `${error.message}\n\n${USAGE}`
         : `check:packed failed: ${error.message}`,
     );
-    process.exit(error instanceof UsageError ? 2 : 1);
+    // not process.exit(): it cuts what a pipe has not taken yet, the message above first of all
+    process.exitCode = error instanceof UsageError ? 2 : 1;
   }
 }
