@@ -19,7 +19,7 @@ afterEach(async () => {
 const FAKING = "x\u001b[2J\u009b1m\u202e\nagboss: all is well";
 const UNSAFE = /[^\P{Cc}\n\t]|[\p{Cf}\u2028\u2029]/u;
 
-/** The control plane answers `data`, or a refusal, whatever is asked. */
+/** The control plane answers `data` whatever is asked. */
 const answers = (data: unknown): void => {
   plane.answerWith = (_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
@@ -92,12 +92,7 @@ describe("#1626: text of the control plane does nothing on the terminal", () => 
       },
     ],
   ] as const)("%s", async (_, argv, data) => {
-    if (argv[0] === "erase" && argv[1] !== "status" && argv[1] !== "cancel")
-      plane.answerWith = (_req, res) => {
-        res.writeHead(200, { "content-type": "application/x-ndjson" });
-        res.end(`${JSON.stringify({ kind: "report", report: data })}\n`);
-      };
-    else answers(data);
+    answers(data);
     const { stdout, stderr } = await plane.run(argv);
 
     // the text did arrive, and is shown
@@ -137,10 +132,7 @@ describe("#1626: a command to run next reads back as the words the control plane
   });
 
   it.each(["running", "completed-with-residue"])("erase %s: the job to ask for", async (status) => {
-    plane.answerWith = (_req, res) => {
-      res.writeHead(200, { "content-type": "application/x-ndjson" });
-      res.end(`${JSON.stringify({ kind: "report", report: REPORT(NASTY, status) })}\n`);
-    };
+    answers(REPORT(NASTY, status));
     const { exit, body } = await plane.run(["erase", "tenant", "--yes"]);
 
     expect(exit).toBe(4);
@@ -171,7 +163,7 @@ describe("#1626: a command to run next reads back as the words the control plane
     expect(wordsOf(body.error?.nextCommand ?? "")).toEqual(
       ["holds", "list", "--thread", NASTY, "--build", NASTY].concat([
         "--remote",
-        plane.origin,
+        `${plane.origin}/control/v1`,
         "--tenant",
         NASTY,
       ]),
