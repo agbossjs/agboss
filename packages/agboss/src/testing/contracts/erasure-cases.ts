@@ -9,6 +9,7 @@ import {
 } from "./erasure-data.js";
 import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
+import { erasureOwnerlessCases } from "./erasure-ownerless-cases.js";
 import { erasurePollCases } from "./erasure-poll-cases.js";
 import { LATE_WRITERS, type LateWriter } from "./erasure-late.js";
 import { LEASE_LATE_WRITERS } from "./erasure-late-leases.js";
@@ -222,6 +223,7 @@ export const erasureCases = (
   ...SCOPES.map((scope) => scopeCase(target, scope)),
   ...SCOPES.slice(1).map((scope) => strictCase(target, scope)),
   actorCase(target),
+  ...erasureOwnerlessCases(target),
   ...erasurePollCases(target),
   ...(withFaults
     ? [
