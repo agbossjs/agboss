@@ -21,14 +21,14 @@ describe("#1464: the unified exit codes 0–10", () => {
     expect(new Set(Object.values(EXIT_CODES)).size).toBe(Object.keys(EXIT_CODES).length);
   });
 
-  it("a command's exit codes are the table's: every meaning once, no code twice, 9 kept for #1626", () => {
+  it("a command's exit codes are the table's: every meaning once, no code twice", () => {
     const listed = Object.values(EXIT).map(({ code }) => code);
     expect(new Set(listed).size).toBe(listed.length);
     expect([...listed].sort((a, b) => a - b)).toEqual(
       [0, ...Object.values(EXIT_CODES)].sort((a, b) => a - b),
     );
     expect(EXIT.unverified.code).toBe(EXIT_CODES.unverified);
-    expect(listed).not.toContain(9);
+    expect(EXIT.outcomeUnknown.code).toBe(EXIT_CODES["outcome-unknown"]);
   });
 
   it("the kinds are a closed union; `project` is the language now", () => {

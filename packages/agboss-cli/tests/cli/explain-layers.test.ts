@@ -31,6 +31,7 @@ describe("#1464 AC3: every code has one layer", () => {
           "conflict",
           "quality",
           "eval-blocked",
+          "outcome-unknown",
           "unverified",
           "internal",
         ],
@@ -79,6 +80,7 @@ describe("#1464 AC3: every code has one layer", () => {
       conflict: EXIT_CODES.conflict,
       quality: EXIT_CODES.quality,
       "eval-blocked": EXIT_CODES["eval-blocked"],
+      "outcome-unknown": EXIT_CODES["outcome-unknown"],
       unverified: EXIT_CODES.unverified,
       internal: EXIT_CODES.internal,
     });
