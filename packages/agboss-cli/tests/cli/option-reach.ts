@@ -220,6 +220,19 @@ export const EXECUTIONS: Readonly<Record<string, Reach>> = {
     },
     stays: EPHEMERAL,
   },
+  "executions settle-outbound": {
+    base: ["k-1", "--outcome", "executed", "--reason", "booked", "--actor", "ada", "--yes"],
+    reaches: {
+      outcome: text("executed", "outcome"),
+      reason: text("booked", "reason"),
+      result: { given: ['{"ref":"b-7"}'], pair: "ref=b-7" },
+      actor: text("ada", "id"),
+      org: text("ops", "orgId"),
+      ...TENANT,
+      ...PROFILE,
+    },
+    stays: { ...EPHEMERAL, ...CONSENT },
+  },
   "executions export": {
     base: EXPORT,
     reaches: {
