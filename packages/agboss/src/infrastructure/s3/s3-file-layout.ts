@@ -116,8 +116,12 @@ export function ownersNamedBy(file: string): readonly string[] | undefined {
   return parts.map((_part, n) => parts.slice(0, n + 1).join("."));
 }
 
-/** An object that holds nothing: written and deleted, it asks the bucket whether a delete removes (#1400). */
-export const DELETE_PROBE_KEY = "agboss-delete-probe";
+/** The folder of the objects that hold nothing: each is written and deleted to ask whether a delete removes (#1400). */
+export const DELETE_PROBES_FOLDER = "agboss-delete-probe/";
+
+/** The key of one erasure's probe: when it was written, and a name no other erasure's has. */
+export const deleteProbeKeyOf = (writtenAt: Date, id: string): string =>
+  `${DELETE_PROBES_FOLDER}${writtenAt.toISOString()}/${id}`;
 
 /** Whether a URL's path carries `prefix` as it is: no `#`, `?`, `%XX`, `\\`, dot segment or line break in it. */
 const isKeptByUrl = (prefix: string): boolean =>
@@ -148,12 +152,13 @@ export function objectBodyOf(stored: StoredMetadata, bytes: Uint8Array): Uint8Ar
 }
 
 /** What the start of a file's object holds: its metadata, if the read reached its newline. */
-export function storedMetadataOf(head: Uint8Array): StoredMetadata | undefined {
+export function storedMetadataOf(head: Uint8Array, key?: string): StoredMetadata | undefined {
   const end = head.indexOf(NEWLINE);
   if (end < 0) return undefined;
   // the fields a read needs are checked; the rest is what the store wrote
   const checked: unknown = parsedStoredJson({
     what: "a2a file metadata",
+    ids: { key },
     text: Buffer.from(head.subarray(0, end)).toString("utf8"),
     schema: StoredFileMetadata,
   });
@@ -170,9 +175,10 @@ export const entryBodyOf = (owner: FileOwner): Uint8Array =>
   Buffer.from(JSON.stringify({ tenantId: owner.tenantId, ownerId: owner.ownerId }), "utf8");
 
 /** The owner an index entry's body names. */
-export const ownerOfEntryBody = (body: Uint8Array): FileOwner => {
+export const ownerOfEntryBody = (body: Uint8Array, key?: string): FileOwner => {
   const parsed = parsedStoredJson({
     what: "a2a file index entry",
+    ids: { key },
     text: Buffer.from(body).toString("utf8"),
     schema: StoredFileOwner,
   });
@@ -205,7 +211,7 @@ export const expiresKeyOf = (expiresAt: Date, owner: FileOwner, fileId: string):
 
 const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/;
 
-/** The time a `completed/` or `expires/` key names, as the text that sorts. */
+/** The time a `completed/`, `expires/` or probe key names, as the text that sorts. */
 export const isoOfKey = (key: string): string | undefined => ISO.exec(key)?.[0];
 
 /** The tenant's part of a `completed/` or `expires/` key. */
@@ -226,9 +232,10 @@ export const completionBodyOf = (completion: FileOwnerCompletion): Uint8Array =>
   );
 
 /** The completion a mark or an index entry's body names. */
-export function completionOfBody(body: Uint8Array): FileOwnerCompletion {
+export function completionOfBody(body: Uint8Array, key?: string): FileOwnerCompletion {
   const parsed = parsedStoredJson({
     what: "file completion",
+    ids: { key },
     text: Buffer.from(body).toString("utf8"),
     schema: StoredFileCompletion,
   });
@@ -244,13 +251,17 @@ export const expiryBodyOf = (completion: FileOwnerCompletion, fileId: string): U
   );
 
 /** The file and the completion an expiry entry's body names. */
-export function expiryOfBody(body: Uint8Array): {
+export function expiryOfBody(
+  body: Uint8Array,
+  key?: string,
+): {
   readonly completion: FileOwnerCompletion;
   readonly fileId: string;
 } {
-  const completion = completionOfBody(body);
+  const completion = completionOfBody(body, key);
   const { fileId } = parsedStoredJson({
     what: "file expiry",
+    ids: { key },
     text: Buffer.from(body).toString("utf8"),
     schema: StoredFileExpiry,
   });

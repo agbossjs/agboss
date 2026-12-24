@@ -5,11 +5,11 @@ import { env } from "../environments/env-readers.js";
 import type { EnvRef, OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import { secret } from "../environments/secret.js";
 import { S3FileRepository } from "../infrastructure/s3/s3-file.repository.js";
-import type { DriverTimeouts } from "./settings.js";
+import type { Milliseconds } from "../units/index.js";
 import { defineStorageDriver, StorageRole, type ObjectDriver } from "./storage-driver.js";
 
 /** `S3Driver({ bucket })` options. */
-export interface S3DriverOptions extends Pick<DriverTimeouts, "commandTimeout"> {
+export interface S3DriverOptions {
   readonly bucket: string | EnvRef<string>;
   /** Default: `AWS_REGION` of the process. */
   readonly region?: string | EnvRef<string>;
@@ -32,6 +32,12 @@ export interface S3DriverOptions extends Pick<DriverTimeouts, "commandTimeout"> 
    * `\\`, a `.` or `..` segment, a line break — is refused at start.
    */
   readonly prefix?: string | EnvRef<string>;
+  /**
+   * How long one request may go with nothing sent and nothing received before it is stopped, with
+   * `StoreError.CallTimeout`; default one minute. It bounds a stall, not the transfer: a large file on a slow link goes
+   * on for as long as it moves.
+   */
+  readonly commandTimeout?: Milliseconds;
 }
 
 /** The auth the options name: `auth`, or the keys (what the process's variables give, where an option is left out). */

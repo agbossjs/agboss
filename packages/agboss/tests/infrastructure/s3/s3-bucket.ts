@@ -73,6 +73,8 @@ export class PlainBucket {
     const found = this.objects.get(key);
     if (found === undefined) return new Response("", { status: 404 });
     const last = /^bytes=0-(\d+)$/.exec(range ?? "")?.[1];
+    // as S3 answers a range of an object that has no byte
+    if (last !== undefined && found.body.byteLength === 0) return new Response("", { status: 416 });
     return last === undefined
       ? new Response(Buffer.from(found.body), { status: 200 })
       : new Response(Buffer.from(found.body.subarray(0, Number(last) + 1)), { status: 206 });

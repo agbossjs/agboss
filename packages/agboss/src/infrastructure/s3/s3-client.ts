@@ -1,10 +1,10 @@
-import { bytesUpTo } from "../../cloud/bounded-body.js";
 import type { ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { StoreError, StoreErrorKind } from "../../core/error-families/store-errors.js";
 import { untilAborted } from "../../models/calls/per-attempt.js";
-import type { Milliseconds } from "../../units/index.js";
-import { lazyLoad, timeoutOn, type Clock } from "../clock.js";
+import { minutes, type Milliseconds } from "../../units/index.js";
+import { lazyLoad, type Clock } from "../clock.js";
+import { idleTimeoutOn } from "../idle-timeout.js";
 import { StoreOutcomeSource } from "../store-call-timeout.js";
 import {
   checkedDelete,
@@ -15,6 +15,7 @@ import {
   type S3ListingPage,
 } from "./s3-answers.js";
 import type { S3Signer } from "./s3-auth.js";
+import { answerOf, uploadOf } from "./s3-transfer.js";
 
 /**
  * The few S3 calls a file store makes (#859), on plain `fetch` with Signature Version 4: `PUT` (only
@@ -32,18 +33,18 @@ export interface S3Location {
   readonly endpoint?: string | undefined;
   /** Who signs: keys held in secrets, or the role the workload runs as (#1400). */
   readonly auth: ResolvedAwsAuth;
-  /** How long one request may take, its answer's body included; none: as long as its caller waits. */
+  /** How long one request may go with nothing sent and nothing received; default one minute. */
   readonly commandTimeout?: Milliseconds | undefined;
 }
+
+/** The `commandTimeout` of a location that names none: an erasure or a save that hangs fails instead (#1400). */
+const DEFAULT_S3_COMMAND_TIMEOUT: Milliseconds = minutes(1);
 
 /** What a request carries besides its method and URL. */
 interface S3RequestParts {
   readonly headers?: Record<string, string>;
   readonly body?: Uint8Array;
 }
-
-/** How much of an answer that is no success is read: its error code. */
-const REFUSAL_BYTES = 4096;
 
 /** The credential source's failure is the store's, in the store's family: no key in the message, the original its cause. */
 function credentialsUnavailable(cause: unknown): never {
@@ -136,30 +137,39 @@ export class S3Client {
     const signed = await signer
       .sign({ method, url, headers: more.headers ?? {}, body: more.body })
       .catch(credentialsUnavailable);
-    const init: RequestInit = {
+    const init = {
       method,
       headers: { ...more.headers, ...signed.headers },
-      redirect: "manual",
-      ...(more.body === undefined ? {} : { body: Buffer.from(more.body) }),
+      redirect: "manual" as const,
+      // no credentials of a browser's: with them, `fetch` fails on a 401 to a body it cannot send again
+      credentials: "omit" as const,
     };
-    return { answer: await this.#answered(url, init, method), accessKeyId: signed.accessKeyId };
+    const answer = await this.#answered(url, init, more.body);
+    return { answer, accessKeyId: signed.accessKeyId };
   }
 
-  /** The answer to a signed request, its body read, within the driver's `commandTimeout` when it has one. */
-  async #answered(url: URL, init: RequestInit, operation: string): Promise<S3Answer> {
-    const { commandTimeout } = this.location;
-    if (commandTimeout === undefined) return await answerOf(this.fetcher(url, init));
-    const timer = timeoutOn(this.clock, commandTimeout, () =>
+  /**
+   * The answer to a signed request, its body read. A request on which nothing moves for `commandTimeout` is stopped;
+   * one that still takes the file, or whose answer still arrives, goes on however long it takes.
+   */
+  async #answered(
+    url: URL,
+    init: RequestInit & { readonly method: string },
+    body: Uint8Array | undefined,
+  ): Promise<S3Answer> {
+    const { commandTimeout = DEFAULT_S3_COMMAND_TIMEOUT } = this.location;
+    const timer = idleTimeoutOn(this.clock, commandTimeout, () =>
       StoreError.of(StoreErrorKind.CallTimeout, {
         store: "S3",
-        operation,
+        operation: init.method,
         timeout: commandTimeout,
         source: StoreOutcomeSource.Command,
       }),
     );
     try {
-      const { signal } = timer;
-      return await untilAborted(answerOf(this.fetcher(url, { ...init, signal })), signal);
+      const { signal, moved } = timer;
+      const sent = this.fetcher(url, { ...uploadOf(init, body, moved), signal });
+      return await untilAborted(answerOf(sent, moved), signal);
     } finally {
       timer.release();
     }
@@ -189,6 +199,8 @@ export class S3Client {
       firstBytes === undefined ? {} : { range: `bytes=0-${String(firstBytes - 1)}` };
     const answer = await this.#send("GET", this.#urlOf(key), { headers: range });
     if (answer.status === 404) return undefined;
+    // a range of an object with no byte in it
+    if (answer.status === 416 && firstBytes !== undefined) return new Uint8Array();
     if (!answer.ok) throw new S3RequestError({ operation: "GET", status: answer.status });
     return answer.body;
   }
@@ -227,14 +239,4 @@ export class S3Client {
   async ping(): Promise<void> {
     await this.#page("", { "max-keys": "1" });
   }
-}
-
-/** An answer with its body read: the whole of a success, of a refusal only its start. */
-async function answerOf(sent: Promise<Response>): Promise<S3Answer> {
-  const response = await sent;
-  const { status, ok, headers } = response;
-  const body = ok
-    ? new Uint8Array(await response.arrayBuffer())
-    : await bytesUpTo(response, REFUSAL_BYTES);
-  return { status, ok, headers, body };
 }

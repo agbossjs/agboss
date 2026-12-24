@@ -33,6 +33,7 @@ import {
   type ErasureTarget,
   type StoreErasure,
 } from "../../src/infrastructure/execution-erasure.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { minutes, seconds, usd, type Milliseconds } from "../../src/units/index.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
@@ -580,6 +581,68 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       const done = await erasureStatusIn(backend.surface(), job?.jobId ?? "");
       expect(done?.status).toBe(EraseStatus.Completed);
       expect(Object.keys(done?.stores ?? {})).toStrictEqual(["first", "second"]);
+    });
+
+    it("#1400: a store with a record it cannot read holds no other back: they are erased, the request fails with every record named and stays unfinished", async () => {
+      const backend = make();
+      await seedTrees(backend, { "run-1": "u-1" });
+      const spoilt = (id: string) =>
+        new StoreError.UnreadableRecord({ record: "file", ids: `key ${id}`, fields: "(the text)" });
+      const files = new Counting(1, spoilt("files/a"));
+      const rows = new Counting(2);
+      const more = new Counting(3, spoilt("files/b"));
+      const last = new Counting(4);
+      const stores = { files, rows, more, last };
+      const kb = new Recording();
+      const rags = [{ name: "kb", scope: RagScope.Tenant, source: kb }];
+      const surface = backend.surface({ stores, rags });
+
+      const failure: unknown = await eraseDataIn(surface, {}).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(StoreError.UnreadableRecord);
+      expect(String(failure)).toContain("key files/a, key files/b");
+      expect([files, rows, more, last].map(({ calls }) => calls)).toStrictEqual([1, 1, 1, 1]);
+      expect(kb.deleted).toHaveLength(1);
+      const [job] = await backend.leases.unfinishedErasures(10);
+      expect(job?.status).toBe(ErasureStatus.Erasing);
+      expect(Object.keys(progressOf(job?.state ?? "").stores)).toStrictEqual([
+        "rows",
+        "last",
+        "rag:kb",
+      ]);
+      // still there at the next look: still not completed, and nothing done is done again
+      await backend.clock.advance(minutes(2));
+      const told: string[] = [];
+      const sweep = () =>
+        resumedErasures(surface, { failed: new Map(), onFailure: (text) => told.push(text) });
+      expect(await sweep()).toBe(0);
+      expect(told.join("")).toContain("key files/a, key files/b");
+      expect([files, rows, more, last].map(({ calls }) => calls)).toStrictEqual([2, 1, 2, 1]);
+
+      // the operator removed the two objects
+      await backend.clock.advance(minutes(2));
+      const healed = backend.surface({
+        stores: { ...stores, files: new Counting(1), more: new Counting(3) },
+        rags,
+      });
+      expect(await resumedErasures(healed, { failed: new Map(), onFailure: () => undefined })).toBe(
+        1,
+      );
+      const done = await erasureStatusIn(backend.surface(), job?.jobId ?? "");
+      expect(done?.status).toBe(EraseStatus.Completed);
+      expect(kb.deleted).toHaveLength(1);
+    });
+
+    it("#1400: any other failure still stops the request at its store", async () => {
+      const backend = make();
+      const down = new Counting(1, new Error("the store is down"));
+      const after = new Counting(2);
+
+      await expect(eraseDataIn(backend.surface({ stores: { down, after } }), {})).rejects.toThrow(
+        "the store is down",
+      );
+
+      expect(after.calls).toBe(0);
     });
 
     it("a request taken over while it runs is told so, never reported as its own", async () => {

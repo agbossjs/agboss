@@ -7,15 +7,20 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 
 /**
  * The body of `response` up to `most` bytes and one more — enough to tell a body that runs past `most` — the
- * rest not read (its stream cancelled).
+ * rest not read (its stream cancelled). `onRead` is told of each piece that arrived.
  */
-export async function bytesUpTo(response: Response, most: number): Promise<Uint8Array> {
+export async function bytesUpTo(
+  response: Response,
+  most: number,
+  onRead?: () => void,
+): Promise<Uint8Array> {
   const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = response.body?.getReader();
   if (reader === undefined) return new Uint8Array(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   // the next read is the loop's step: a mutant of its body cannot hang it
   for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    onRead?.();
     const kept = read.value.subarray(0, most + 1 - size);
     chunks.push(kept);
     size += kept.byteLength;

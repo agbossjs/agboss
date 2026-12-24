@@ -72,7 +72,7 @@ export class S3FileRepository extends FileRepository {
     this.#records = new S3FileRecords(this.#client, this.#prefix);
     this.#purge = new S3OwnerPurge(this.#records);
     this.#sweeps = new S3FileSweeps(this.#records, this.#purge);
-    this.#erasure = new S3FileErasure(this.#records, this.#purge);
+    this.#erasure = new S3FileErasure(this.#records, this.#purge, clock);
   }
 
   ping(): Promise<void> {
@@ -136,7 +136,7 @@ export class S3FileRepository extends FileRepository {
    * Executes the data map's erasure for the scope (#1471, ADR-0037): a tenant's files whole, else the files of
    * the scope's trees (a file is owned by its root execution), the ones a save that died left out of the index too.
    * It fails where an answer shows that a file may stay: a delete that only hides the object, a listing that is not
-   * whole, a file whose owner cannot be read. An object an uploader still PUTs after this call is out of reach (the
+   * whole, a file whose owner cannot be read (the rest is erased first, and the failure names each). An object an uploader still PUTs after this call is out of reach (the
    * report says so).
    */
   async eraseData(target: ErasureTarget): Promise<StoreErasure> {

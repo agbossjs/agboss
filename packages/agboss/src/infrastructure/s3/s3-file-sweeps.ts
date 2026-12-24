@@ -1,6 +1,7 @@
 import type {
   FileMetadata,
   FileOrphanSweep,
+  FileOwner,
   FileOwnerCompletion,
   FileSweep,
 } from "../file.repository.js";
@@ -22,6 +23,9 @@ import {
   type IndexEntry,
 } from "./s3-file-layout.js";
 
+/** How often keys taken back are written again: each time takes one more sweep that ended the completion beside them. */
+const MOST_ROUNDS = 5;
+
 /**
  * What `S3FileRepository` does with the completion indexes (#1316): `completed/<workflow>/<time>/…`
  * and `expires/<time>/…` for the ttl sweep, the owners' index for orphans — each read only as far as
@@ -41,26 +45,40 @@ export class S3FileSweeps {
 
   async markCompleted(completion: FileOwnerCompletion): Promise<void> {
     const mark = `${this.#prefix}${completionMarkKeyOf(completion)}`;
-    const isNew = await this.#client.putIfAbsent(mark, completionBodyOf(completion), {});
     // a call again after a crash in the middle goes on from the first moment, never a later one
-    const at = (isNew ? undefined : await this.records.markOf(completion)) ?? completion;
-    const completed = `${this.#prefix}${completedKeyOf(at)}`;
-    await this.#client.putIfAbsent(completed, completionBodyOf(at), {});
-    // a file with a time of its own is up before its workflow's: indexed by when
-    const written = [completed];
-    for await (const key of this.#client.keys(`${this.#prefix}${ownerFolderOf(completion)}`)) {
-      const entry = indexEntryOf(key.slice(this.#prefix.length));
-      if (entry === undefined) continue;
-      const stored = await this.records.storedAt(fileKeyOf(entry.tenant, entry.file));
-      if (stored?.ownerId === at.ownerId) written.push(...(await this.#indexedExpiry(at, stored)));
-    }
-    await this.#takenBackIfPurged(at, written);
+    await this.#client.putIfAbsent(mark, completionBodyOf(completion), {});
+    await this.#whileMarked(completion, async (at) => {
+      const completed = `${this.#prefix}${completedKeyOf(at)}`;
+      await this.#client.putIfAbsent(completed, completionBodyOf(at), {});
+      // a file with a time of its own is up before its workflow's: indexed by when
+      const written = [completed];
+      for await (const key of this.#client.keys(`${this.#prefix}${ownerFolderOf(at)}`)) {
+        const entry = indexEntryOf(key.slice(this.#prefix.length));
+        if (entry === undefined) continue;
+        const stored = await this.records.storedAt(fileKeyOf(entry.tenant, entry.file));
+        if (stored?.ownerId === at.ownerId)
+          written.push(...(await this.#indexedExpiry(at, stored)));
+      }
+      return written;
+    });
   }
 
-  /** Keys written from a completion taken back when its mark is gone: a purge took it, and nothing would find them again. */
-  async #takenBackIfPurged(at: FileOwnerCompletion, written: readonly string[]): Promise<void> {
-    if ((await this.records.markOf(at)) === undefined)
+  /**
+   * The keys `write` makes from an owner's completion, there only while its mark is. A purge that took the mark
+   * meanwhile would never find them again: they are taken back. A sweep that ended the completion may have put the mark
+   * back before that, and counted on them: they are written again.
+   */
+  async #whileMarked(
+    owner: FileOwner,
+    write: (at: FileOwnerCompletion) => Promise<readonly string[]>,
+  ): Promise<void> {
+    for (let round = 0; round < MOST_ROUNDS; round += 1) {
+      const at = await this.records.markOf(owner);
+      if (at === undefined) return;
+      const written = await write(at);
+      if ((await this.records.markOf(owner)) !== undefined) return;
       for (const key of written) await this.#client.delete(key);
+    }
   }
 
   /** The `expires/` entry of a file with a ttl of its own, written when it is not there: its key, none without a ttl. */
@@ -81,8 +99,7 @@ export class S3FileSweeps {
    */
   async indexPostCompletionExpiry(file: FileMetadata): Promise<void> {
     if (file.ttl === undefined) return;
-    const at = await this.records.markOf(file);
-    if (at !== undefined) await this.#takenBackIfPurged(at, await this.#indexedExpiry(at, file));
+    await this.#whileMarked(file, (at) => this.#indexedExpiry(at, file));
   }
 
   async deleteExpired(sweep: FileSweep): Promise<number> {
@@ -119,11 +136,26 @@ export class S3FileSweeps {
       const expiry = await this.records.expiryAt(key.slice(this.#prefix.length));
       if (expiry === undefined) continue;
       if (await this.purge.removedFile(expiry.completion, expiry.fileId)) removed += 1;
-      await this.purge.endedIfEmpty(expiry.completion);
+      await this.#endedIfEmpty(expiry.completion);
       // last: it is what a sweep cut short finds the rest by
       await this.#client.delete(key);
     }
     return removed;
+  }
+
+  /**
+   * The owner's completion ended when it has no file left. A save that lands as its mark goes finds no completion to age
+   * its file from: so the index is looked at once more after the mark went, and the completion put back for a file that
+   * is there — by a later sweep, when this one dies before it.
+   */
+  async #endedIfEmpty(completion: FileOwnerCompletion): Promise<void> {
+    if (!(await this.purge.hasFiles(completion))) {
+      await this.purge.endCompletion(completion);
+      if (!(await this.purge.hasFiles(completion))) return;
+    } else if ((await this.records.markOf(completion)) !== undefined) return;
+    await this.markCompleted(completion);
+    // the file may have gone meanwhile, by a purge that found no mark to remove
+    if (!(await this.purge.hasFiles(completion))) await this.purge.endCompletion(completion);
   }
 
   /**
