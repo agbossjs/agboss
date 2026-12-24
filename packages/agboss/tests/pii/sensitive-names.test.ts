@@ -179,8 +179,7 @@ describe("#1763: a name in another Unicode form", () => {
 });
 
 describe("#1763: a text made to be slow", () => {
-  /** Far more than a linear read needs, far less than a quadratic one of these texts does. */
-  const BOUND_MS = 1_000;
+  // no clock is read (#523): a quadratic read of a text this long takes minutes, so the test's own timeout ends it
   const LENGTH = 500_000;
 
   it.each([
@@ -194,11 +193,8 @@ describe("#1763: a text made to be slow", () => {
     ["underscores", "_".repeat(LENGTH)],
     ["a name's first word and spaces", `card${" ".repeat(LENGTH)}`.repeat(2)],
   ])("%s: read in linear time", (_, text) => {
-    const from = performance.now();
-    hiddenByName(names, text, displayMask);
-    holdsNamed(names, text);
-
-    expect(performance.now() - from).toBeLessThan(BOUND_MS);
+    expect(hiddenByName(names, text, displayMask)).toBeTypeOf("string");
+    expect(holdsNamed(names, text)).toBeTypeOf("boolean");
   });
 
   it("a text longer than what is read is hidden whole, and an error may quote it", () => {

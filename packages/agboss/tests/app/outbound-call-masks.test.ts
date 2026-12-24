@@ -205,7 +205,7 @@ describe("#1763: an A2A call as it is kept", () => {
     const of = keptCallOf([workflowOf("desk-workflow", { peers })]);
 
     expect(partsShown(of(accept([{ text: CARD, mediaType: "text/plain" }])))).toEqual([
-      // the name is in the media type too: hidden with it, as any text that has the name in it
+      // the name is in the media type too: hidden with it, like any text that has the name in it
       { text: "<text>", mediaType: HIDDEN_TEXT },
     ]);
     expect(partsShown(kept(accept([{ text: "hello" }])))).toEqual([{ text: "hello" }]);

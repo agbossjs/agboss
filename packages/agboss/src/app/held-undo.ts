@@ -11,7 +11,7 @@ import type { PausedExecutionOutput } from "./types.js";
 
 /**
  * An undo that cannot go on (#1763): an undo action met a hold — a stored outbound call nothing can read. The tree that
- * was ending is held as any other: the hold raised and listed, its record `paused` as `Held`, its undo still under way
+ * was ending is held like any other: the hold raised and listed, its record `paused` as `Held`, its undo still under way
  * (`@agboss/unwinding`, the undos done marked). A lift, or a cancel asked again, finishes the undo; `app.stop` ends the
  * tree and names in its record what is left undone. No sweep repeats the undo while the hold stands.
  */
