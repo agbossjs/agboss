@@ -138,4 +138,24 @@ describe("a parked tree whose cancel or stop only left its request", () => {
       expect(seen.charged).toEqual([]);
     },
   );
+
+  roles(
+    "app.stop on an Ingress: the sweep of an instance that ends trees ends it stopped, nothing undone",
+    async ({ apps, clock }) => {
+      const [worker, ingress] = apps;
+      if (worker === undefined || ingress === undefined)
+        throw new Error("the test runs two instances");
+      await worker.ready();
+      await ingress.ready();
+      await parkedTree(worker);
+
+      await ingress.stop(THREAD);
+      expect(await statusOf(worker)).toBe("paused");
+      await swept(clock);
+
+      expect(await statusOf(worker)).toBe("stopped");
+      expect(seen.released).toEqual([]);
+      expect(seen.charged).toEqual([]);
+    },
+  );
 });
