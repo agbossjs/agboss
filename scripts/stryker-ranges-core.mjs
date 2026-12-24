@@ -210,6 +210,8 @@ export function unwindShard() {
       "src/flow/runtime/launch/branch-skip.ts",
       "src/flow/runtime/launch/items-limit.ts",
       "src/app/compensation/root-unwind.ts",
+      // #1763: an undo that cannot go on holds its tree, and the entries only this instance knows are kept for the one after
+      "src/app/{held-undo,compensation/kept-entries}.ts",
       "src/app/compensation/tree-undo-sites.ts",
       "src/app/tree-unwind.ts",
       "src/app/unwinding-takeover.ts",

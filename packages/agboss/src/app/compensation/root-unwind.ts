@@ -1,9 +1,13 @@
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
+import { errorRecordOf } from "../../core/error-record.js";
 import type { FrameLease } from "../../flow/context/frame.js";
 import { meterOf } from "../../budgets/execution-budgets.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import {
+  CompensationEntryStatus,
+  CompensationReason,
+  CompensationStatus,
   compensationRecordsOf,
   hasUndoableActions,
   type CompensationEntry,
@@ -16,6 +20,7 @@ import {
   markUnwinding,
   reasonOfCause,
   unwindingMarkOf,
+  unwindingOf,
   UNWINDING_KEY,
   withUndoneMarks,
   type UnwindMarks,
@@ -137,6 +142,64 @@ export async function markDeferredEnd(
   cause: unknown,
 ): Promise<void> {
   await markUnwinding(marksOf(deps, state), unwindingMarkOf(cause));
+}
+
+/** The record of an undo a stop cut off: its step may still hold its side effect, as after an undo that threw. */
+const cutOffRecordOf = (
+  entry: CompensationEntry,
+  reason: CompensationReason,
+  at: string,
+): CompensationRecord => ({
+  compensated: entry.compensated,
+  compensator: {
+    name: entry.compensator,
+    kind: ComponentKind.Action,
+    promptHash: undefined,
+    schemaHash: undefined,
+  },
+  reason,
+  status: CompensationStatus.Failed,
+  error: errorRecordOf(
+    new ExecutionError.HoldUndoBlocked({
+      message: `${entry.action} is not undone: the execution was stopped while its undo was held`,
+    }),
+  ),
+  startedAt: at,
+  endedAt: at,
+});
+
+/**
+ * What a stop leaves of an undo under way (#1763), newest first: the undos done, and each step still open as a failed one
+ * with `execution.hold-undo-blocked`. Entries that cannot be read are told and left out: they never keep a stop from ending
+ * the tree.
+ */
+export async function leftUndone(
+  deps: AppDeps,
+  state: TreeState,
+): Promise<readonly CompensationRecord[]> {
+  try {
+    const marks = marksOf(deps, state);
+    const { entries } = await checkpointOf(deps, state);
+    const known = await withUndoneMarks(marks, entries);
+    const mark = marks.trees && (await unwindingOf(marks.trees, marks.tree, UNWINDING_KEY));
+    const reason = mark?.reason ?? CompensationReason.ExecutionFailed;
+    const at = (deps.clock ?? systemClock).now().toISOString();
+    const mirrored = deps.compensation?.registry.entriesOf(marks.tree, () => true) ?? [];
+    return [...mergedEntries(known, mirrored)]
+      .sort((first, second) => second.sequence - first.sequence)
+      .flatMap((entry) =>
+        entry.status === CompensationEntryStatus.Open
+          ? cutOffRecordOf(entry, reason, at)
+          : (entry.undo ?? []),
+      );
+  } catch (error) {
+    deps.log.warn(
+      "execution.record-incomplete",
+      `execution ${state.runId} is stopped, and what its undo left cannot be named: ${errorRecordOf(error).code}`,
+      { executionId: state.runId, tenantId: state.tenantId },
+    );
+    return [];
+  }
 }
 
 /** Undoes the tree's open entries; what its end raises. */

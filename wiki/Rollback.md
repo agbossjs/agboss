@@ -379,6 +379,15 @@ re-entered mid-undo finishes its own before any step and raises its error again
 A failed undo is not marked: the next holder runs it again (its key `<step key>:compensation`
 makes that safe).
 
+**An undo that cannot go on is held (#1763).** An undo action that needs a stored `Idempotency.sendOnce` call nothing can
+read (the PII secret is lost, the row is damaged) has not failed: sending the call again could pay twice, and going on
+could leave a side effect nobody knows of. The tree is **held** as any other
+([Pauses](Pauses)): `app.listHeld` shows it, its thread is `held`, no sweep repeats the undo, and `app.cancel` rejects
+with `ExecutionError.HoldUndoBlocked`. Restore the secret or the row, then `app.liftHold` or `app.cancel` again: the
+undo goes on from where it stopped, the undos done are not repeated. When the call is lost for good, `app.stop` ends the
+tree — also after a cancel — and undoes nothing more: `compensations` of its record lists each step left undone with
+`CompensationStatus.Failed` and the error code `execution.hold-undo-blocked`, for a person to settle by hand.
+
 ```ts no-check: the send-offer example's test (examples/flow-patterns/tests/hiring/workflows/send-offer/send-offer.workflow.test.ts), shown here as the case it proves
 test("a cancel while paused: the pause is withdrawn, both undone, then cancelled", async ({ app, mockModel, mockService }) => {
   mockService(AtsClientService).registerOffer.mockResolvedValue("offer-7");

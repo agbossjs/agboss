@@ -19,6 +19,7 @@ import { announcedRest, executionEventAt } from "./run-events.js";
 import { deferredEndOf } from "./deferred-end.js";
 import { assertRestoredValuesFitOf } from "./restored-check.js";
 import { heldOutputOf, raisedHold } from "./framework-hold.js";
+import { heldUndoOutputOf, isUndoHeld } from "./held-undo.js";
 import { holdReasonOf } from "./hold-reason.js";
 import type { HoldReason } from "../infrastructure/execution-hold.js";
 
@@ -117,6 +118,8 @@ export async function passesOf(
   try {
     return await passesLoop(parts, steps, at, run);
   } catch (error) {
+    // #1763: the end at rest held the tree itself: raised, told and recorded on the lease it took
+    if (isUndoHeld(error)) return heldUndoOutputOf(parts, at.state, error);
     const reason = holdReasonOf(error);
     if (reason === undefined) throw error;
     return heldAfter(parts, at.state, run.held, reason);

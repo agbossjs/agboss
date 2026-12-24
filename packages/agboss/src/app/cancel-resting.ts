@@ -3,6 +3,7 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record.reposi
 import { isCancelMarked } from "./cancel-marks.js";
 import { endCancelled, type CancelParts, type SweptRoot } from "./cancel-requests.js";
 import { rootTakeOf } from "./execution-leases.js";
+import { endedOrHeld, isLeftToItsHold } from "./held-undo.js";
 import type { TreeState } from "./tree-move-types.js";
 import { treeOf } from "./tree-ends.js";
 
@@ -27,6 +28,8 @@ export async function endRestingCancelled(
   const { deps, leases } = parts;
   const tree = treeOf(state);
   if (!(await isCancelMarked(leases, tree))) return false;
+  // #1763: its undo raised the hold it rests in — a lift, a cancel or a stop moves it, never a look of the sweep
+  if (await isLeftToItsHold(parts, tree, state.threadId)) return false;
   const isResting = async (): Promise<boolean> =>
     (await deps.turns.byIds([state.turnId]))[0]?.status === RESTING;
   // not resting any more — a cancel finished its end since the look read the record, or a holder
@@ -39,7 +42,7 @@ export async function endRestingCancelled(
   const lease = await leases.tryHold(tree, take);
   if (lease === undefined) return false;
   try {
-    await endCancelled(parts, state, lease);
+    await endedOrHeld(endCancelled(parts, state, lease));
     return true;
   } finally {
     await lease.release();
