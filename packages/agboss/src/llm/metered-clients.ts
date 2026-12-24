@@ -1,5 +1,6 @@
 import type { CallMeters } from "../metrics/call-meters.js";
-import { measuredCall, meteredChat } from "../models/calls/metered-call.js";
+import { measuredCall } from "../models/calls/metered-call.js";
+import { meteredChat } from "../models/calls/metered-chat.js";
 import type { DecideOn } from "./decisions-failover.js";
 import type { ChatOf } from "./provider-fallback.js";
 

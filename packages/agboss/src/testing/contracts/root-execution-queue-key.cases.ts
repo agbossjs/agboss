@@ -1,32 +1,12 @@
 import { expect } from "vitest";
 import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
-import { ErasureKind, type ErasureTarget } from "../../infrastructure/execution-erasure.js";
 import { hours, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
+import { keyedRoot as keyed, queuedRoot as root, rootsOfThread, TOMORROW } from "./queued-root.js";
+import { rootQueueKeyFreedCases } from "./root-execution-queue-key-freed.cases.js";
+import { rootQueueResendCases } from "./root-execution-queue-resend.cases.js";
 import { rootQueueSlotCases } from "./root-execution-queue-slot.cases.js";
-import { queuedRoot as root } from "./queued-root.js";
-
-/** A root under business key digest `key` with fingerprint `print`, living until `until`. */
-const keyed = (id: string, key: string, print: string, until: Date | null) =>
-  root(id, {
-    idempotencyKeyDigest: key,
-    fingerprint: print,
-    idempotencyExpiresAt: until,
-  });
-
-/** Erases the whole tenant `default` through the store's own `eraseData` (#1471): what an erasure does to its rows. */
-const erased = async (queue: RootExecutionQueueRepository): Promise<void> => {
-  const eraseData: unknown = Reflect.get(queue, "eraseData");
-  if (typeof eraseData !== "function") throw new Error("the store has no eraseData");
-  const target: ErasureTarget = {
-    scope: { kind: ErasureKind.Tenant, tenantId: "default" },
-    keys: () => Promise.resolve({ roots: [], threads: [] }),
-  };
-  await (eraseData as (target: ErasureTarget) => Promise<unknown>).call(queue, target);
-};
-
-const TOMORROW = new Date("2026-01-06T09:00:00Z");
 
 /** The business key of a queued root (#825, #1614): replayed for the same input, refused for another, free once it ran out. */
 const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
@@ -125,7 +105,7 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
     run: async ({ first, second }) => {
       await first.enqueue(keyed("r-1", "key-a", "print-1", TOMORROW));
 
-      const withdrawn = await second.withdrawQueuedByThread("default", "thread-1");
+      const withdrawn = await second.withdrawQueuedByThread(rootsOfThread());
 
       expect(withdrawn.map((one) => one.executionId)).toEqual(["r-1"]);
       expect(await second.findByTenantIdAndExecutionId("default", "r-1")).toMatchObject({
@@ -169,52 +149,12 @@ const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[
       });
     },
   },
-  {
-    name: "an erased root's business key is refused, never replayed: the tombstoned row is not handed back (#1471)",
-    run: async ({ first, second }) => {
-      await first.enqueue(keyed("r-1", "key-a", "print-1", TOMORROW));
-      await first.enqueue(root("r-plain"));
-
-      await erased(second);
-
-      expect(await first.enqueue(keyed("r-2", "key-a", "print-1", TOMORROW))).toEqual({
-        kind: "erased",
-      });
-      expect(await first.enqueue(keyed("r-3", "key-a", "print-9", TOMORROW))).toEqual({
-        kind: "erased",
-      });
-      expect(await first.enqueue(keyed("r-1", "key-b", "print-1", TOMORROW))).toEqual({
-        kind: "erased",
-      });
-      expect(await first.findByTenantIdAndExecutionId("default", "r-1")).toMatchObject({
-        payload: null,
-        erased: true,
-      });
-      expect(await first.findByTenantIdAndExecutionId("default", "r-plain")).toBeUndefined();
-      expect(await second.claimNextQueued()).toBeUndefined();
-    },
-  },
-  {
-    name: "an enqueue racing an erasure of its key's root is a replay of a live row or a refusal, never the erased row",
-    run: async ({ first, second }) => {
-      await first.enqueue(keyed("r-1", "key-a", "print-1", TOMORROW));
-
-      const [outcome] = await Promise.all([
-        first.enqueue(keyed("r-2", "key-a", "print-1", TOMORROW)),
-        erased(second),
-      ]);
-
-      if (outcome.kind === "replayed") expect(outcome.row.payload).not.toBeNull();
-      else expect(outcome).toEqual({ kind: "erased" });
-      expect(await first.enqueue(keyed("r-3", "key-a", "print-1", TOMORROW))).toEqual({
-        kind: "erased",
-      });
-    },
-  },
 ];
 
-/** The keys a root is queued once under: its caller's business key and the slot of its schedule. */
+/** The keys a root is queued once under: its caller's business key and the slot of its schedule; and a root saved again under its own id (#1609). */
 export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRepository>[] => [
   ...ROOT_QUEUE_KEY_CASES,
+  ...rootQueueKeyFreedCases(),
+  ...rootQueueResendCases(),
   ...rootQueueSlotCases(),
 ];

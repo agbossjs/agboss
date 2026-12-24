@@ -12,7 +12,7 @@ import type { UnitOptions } from "./unit-types.js";
 
 /**
  * A single-purpose behavioural component on its own (#996): the runner `testUnit` gives for a
- * `@Channel`, `@ChannelSelector`, `@WorkingCalendar`, `@HttpAuthenticator`, a code `@RagReranker`, a
+ * `@Channel`, `@ChannelSelector`, `@WorkingCalendar`, `@HttpAuthenticator`, `@ControlPlaneAuthenticator`, a code `@RagReranker`, a
  * `@Budget`, a `@HealthCheck`, a `@Schedule` (its `buildInput`), a custom `@ModelProvider` and a project's `FileRedactor` /
  * `FileTranscriber`. It is a service runner: the component created by its own container (its `deps`,
  * `services` in place of the real ones, `mockService(Dependency)`), a call in the frame of a step
@@ -27,6 +27,7 @@ const RECORDED_KINDS: ReadonlySet<string> = new Set([
   "channel-selector",
   "working-calendar",
   "http-authenticator",
+  "control-plane-authenticator",
   "reranker",
   "budget",
   "health-check",

@@ -5,6 +5,7 @@ import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { inScopeOf } from "./in-memory-erase.js";
 import { stepOf } from "./in-memory-step.js";
+import { inMemoryProbing, scheduleFireRows } from "./in-memory-tree-probe.js";
 import { SCHEDULE_DATA_MAP } from "./schedule-data-map.js";
 import { erasedRow, isWaiting } from "./schedule-row.js";
 import {
@@ -163,6 +164,9 @@ export class InMemoryScheduleRepository extends ScheduleRepository {
     for (const [key] of gone) this.database.scheduleFires.delete(key);
     return gone.length;
   }
+
+  /** Whether a slot that fired still names the tree (#1689): its fence row stays while one does. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, scheduleFireRows);
 
   eraseData({ scope }: ErasureTarget): Promise<StoreErasure> {
     return stepOf((): StoreErasure => {

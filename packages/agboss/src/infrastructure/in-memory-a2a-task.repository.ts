@@ -1,3 +1,4 @@
+import { inMemoryProbing, a2aTaskRows } from "./in-memory-tree-probe.js";
 import { erasing, erasedA2aTasks } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { A2A_TASK_DATA_MAP } from "./service-data-maps.js";
@@ -170,4 +171,7 @@ export class InMemoryA2ATaskRepository extends A2ATaskRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedA2aTasks);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, a2aTaskRows);
 }

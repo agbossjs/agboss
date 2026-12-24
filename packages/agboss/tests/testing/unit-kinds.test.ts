@@ -1,4 +1,4 @@
-/** #996: every one of the 41 component kinds is classified by how it is tested atomically. */
+/** #996: every one of the 42 component kinds is classified by how it is tested atomically. */
 import { describe, expect, it } from "vitest";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { ATOMIC_TEST_OF, AtomicTest } from "../../src/testing/unit-kinds.js";
@@ -30,6 +30,7 @@ describe("#996: the atomic test of each component kind", () => {
       ComponentKind.ChannelSelector,
       ComponentKind.WorkingCalendar,
       ComponentKind.HttpAuthenticator,
+      ComponentKind.ControlPlaneAuthenticator,
       ComponentKind.FileRedactor,
       ComponentKind.FileTranscriber,
       ComponentKind.RagReranker,

@@ -1,3 +1,5 @@
+import { GcpAuth } from "../../cloud/auth-descriptors.js";
+import { gcpSettingsOf } from "../../cloud/auth-settings.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { recordOptionKeys, type OptionKeys } from "../../components/option-keys.js";
 import {
@@ -25,15 +27,17 @@ export interface GeminiDriverOptions {
   readonly headers?: DriverHeaders;
 }
 
-/** What `VertexGeminiDriver` takes: the project and region, and the service-account key. */
+/** What `VertexGeminiDriver` takes: the project and region, and how it authenticates. */
 export interface VertexGeminiDriverOptions {
   /** The Google Cloud project that is billed. */
   readonly project: TextSetting;
   /** The region (`us-central1`), or `global`. */
   readonly location: TextSetting;
-  /** The service-account key (its JSON) held in a secret; never read from the machine's own credentials. */
-  readonly credentials: SecretRef;
-  /** The OAuth2 token endpoint; default the key's own `token_uri`, else Google's. */
+  /** Default `GcpAuth.workloadIdentity()`: the identity GKE and Compute Engine give the workload. Not together with `credentials` or `tokenUrl`. */
+  readonly auth?: GcpAuth;
+  /** Shorthand for `GcpAuth.serviceAccount(credentials, { tokenUrl })`: the key (its JSON) held in a secret. */
+  readonly credentials?: SecretRef;
+  /** With `credentials`: the OAuth2 token endpoint; default the key's own `token_uri`, else Google's. */
   readonly tokenUrl?: TextSetting;
   readonly headers?: DriverHeaders;
 }
@@ -61,6 +65,35 @@ export function vertexEndpointOf(parameters: Readonly<Record<string, string>>): 
   return `https://${host}/v1/projects/${project}/locations/${location}/publishers/google`;
 }
 
+/**
+ * How a Vertex driver signs in (#1618): the `auth` it was given, or the 0.1.3 shorthand (`credentials` and `tokenUrl`,
+ * which is `GcpAuth.serviceAccount(credentials, { tokenUrl })`), or the workload's own identity when it was given
+ * neither. Two ways at once, or a `tokenUrl` with no key to exchange, is refused: none is picked silently.
+ */
+export function vertexAuthOf(
+  factory: string,
+  options: {
+    readonly auth?: GcpAuth | undefined;
+    readonly credentials?: SecretRef | undefined;
+    readonly tokenUrl?: TextSetting | undefined;
+  },
+): GcpAuth {
+  const { auth, credentials, tokenUrl } = options;
+  if (auth !== undefined) {
+    if (credentials !== undefined || tokenUrl !== undefined)
+      throw new ConfigError.ModelProvider({
+        message: `${factory}: give auth, or credentials (with tokenUrl), not both`,
+      });
+    return auth;
+  }
+  if (credentials !== undefined) return GcpAuth.serviceAccount(credentials, { tokenUrl });
+  if (tokenUrl !== undefined)
+    throw new ConfigError.ModelProvider({
+      message: `${factory}: tokenUrl needs credentials (or put it in GcpAuth.serviceAccount)`,
+    });
+  return GcpAuth.workloadIdentity();
+}
+
 function recorded<T extends object>(
   driver: T,
   factory: string,
@@ -79,15 +112,17 @@ export function GeminiDriver(options: GeminiDriverOptions): ChatModelDriver {
     dialect: "gemini",
     settings: { baseUrl, apiKey, ...(headers === undefined ? {} : { headers }) },
     requestFields: {},
-    createHandler: () => new LazyGeminiHandler("ai-studio"),
+    createHandler: () => new LazyGeminiHandler(undefined),
     describes: `gemini ${describesSetting(baseUrl)}`,
   });
   return recorded(driver, "GeminiDriver", options, GEMINI_DRIVER_KEYS);
 }
 
-/** Gemini on Vertex AI: a service-account key exchanged for an OAuth2 token, signed with `node:crypto`. */
+/** Gemini on Vertex AI: a service-account key (signed with `node:crypto`) or the workload's identity, exchanged for an OAuth2 token. */
 export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatModelDriver {
-  const { project, location, credentials, tokenUrl, headers } = options;
+  const { project, location, headers } = options;
+  const auth = vertexAuthOf("VertexGeminiDriver", options);
+  const gcp = gcpSettingsOf(auth);
   const where = `${describesSetting(project)}/${describesSetting(location)}`;
   const driver = defineModelDriver<ModelKind.Chat>({
     kind: ModelKind.Chat,
@@ -95,14 +130,15 @@ export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatMode
     // what the endpoint is made of, for what tells two drivers apart; the endpoint itself comes from the parameters
     settings: {
       baseUrl: `vertex-ai://${where}`,
-      apiKey: credentials,
+      ...(gcp.apiKey === undefined ? {} : { apiKey: gcp.apiKey }),
       ...(headers === undefined ? {} : { headers }),
-      parameters: { project, location, ...(tokenUrl === undefined ? {} : { tokenUrl }) },
+      parameters: { project, location, ...gcp.parameters },
     },
     requestFields: {},
     endpointOf: vertexEndpointOf,
-    createHandler: () => new LazyGeminiHandler("vertex"),
+    createHandler: () => new LazyGeminiHandler(auth),
     describes: `vertex-gemini ${where}`,
+    auth: gcp.label,
   });
   return recorded(driver, "VertexGeminiDriver", options, VERTEX_GEMINI_DRIVER_KEYS);
 }

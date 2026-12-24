@@ -151,13 +151,13 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
- * 1,960 at #1615's `@Schedule` (the root loads 1,949): the decorator, its tick, the cron grammar and its slots, the
- * working calendar's filter, the assembly rules and the profiles' overlay — what a listed schedule is checked with at
- * assembly, a module each under the line limits.
- * 1,970 at #1615's store (the root loads 1,955; CI counts a few more): the schedules' repository, its data map, the row's
- * transitions and the in-memory and SQLite stores, a module each under the line limits.
+ * 1,960 with #1626's control-plane authenticators (the root loads 1,945 here): the OIDC verifier, its claims, JWS and key
+ * cache, the static bearer, the answer's builder, the roles and the setting reader — ten modules and the bounded body
+ * reader they share; the rest of the headroom is CI's few more.
+ * 2,300: the ceiling for the whole of 0.1.4; no PR of 0.1.4 edits this line. Before the release candidate it goes down to
+ * the measured number plus a few.
  */
-const MODULE_BUDGET = 1_970;
+const MODULE_BUDGET = 2_300;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

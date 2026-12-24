@@ -31,12 +31,15 @@ const keyed = (database: DatabaseSync, root: QueuedRootExecution): readonly unkn
     )
     .all(root.tenantId, root.idempotencyKeyDigest ?? null, root.previousKeyDigest ?? null);
 
-/** The business key of a row that ran out, cleared: it replays nothing, and the key is free again. */
-function cleared(database: DatabaseSync, stored: QueuedRootExecution): void {
+/** The business key of a row that ran out, or of a refused root (#1609), cleared: it replays nothing, and the key is free again; an erased row keeps it. */
+export function cleared(
+  database: DatabaseSync,
+  stored: Pick<QueuedRootExecution, "tenantId" | "executionId">,
+): void {
   database
     .prepare(
       `UPDATE root_execution_queue SET idempotency_key_digest = NULL, fingerprint = NULL,
-         idempotency_expires_at = NULL WHERE tenant_id = ? AND execution_id = ?`,
+         idempotency_expires_at = NULL WHERE tenant_id = ? AND execution_id = ? AND erased = 0`,
     )
     .run(stored.tenantId, stored.executionId);
 }

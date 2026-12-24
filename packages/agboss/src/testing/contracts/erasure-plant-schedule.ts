@@ -38,10 +38,21 @@ export async function plantSchedule(
   await pausedSchedule(schedules, subject, ledger);
 }
 
+/** A schedule of the tenant whose slot fired the tree of `rootExecutionId`. */
+export async function firedFor(
+  schedules: ScheduleRepository,
+  tenantId: string,
+  rootExecutionId: string,
+): Promise<void> {
+  const commits = await reservedFor(schedules, { tenantId, rootExecutionId });
+  const outcome = await commits();
+  if (outcome !== "committed") throw new Error(`the planted slot must fire: ${outcome}`);
+}
+
 /** A schedule of the tenant whose slot was reserved for the subject's tree; resolves with the commit that is still to come. */
 export async function reservedFor(
   schedules: ScheduleRepository,
-  { tenantId, rootExecutionId: executionId }: Subject,
+  { tenantId, rootExecutionId: executionId }: Pick<Subject, "tenantId" | "rootExecutionId">,
 ): Promise<() => Promise<CommitEvaluationOutcome>> {
   const application = `${APPLICATION}-late`;
   await schedules.declare(application, [definitionOf({ tenantId })]);

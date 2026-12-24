@@ -4,10 +4,17 @@ import {
   type EnqueueRootOutcome,
   type RootExecutionQueueCounts,
   type RunningRootPage,
+  type SlotTaken,
 } from "./root-queue-results.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
-export type { EnqueueRootOutcome, RootClaimEligibility, RootExecutionQueueCounts, RunningRootPage };
+export type {
+  EnqueueRootOutcome,
+  RootClaimEligibility,
+  RootExecutionQueueCounts,
+  RunningRootPage,
+  SlotTaken,
+};
 export type { CodecBlocked, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
 
 /** One queued root execution, as the queue keeps it (#1614, ADR-0045). */
@@ -68,6 +75,21 @@ export interface QueuedRootExecution {
 }
 
 /**
+ * Whose queued roots of a thread a call reaches (#1609). A root is queued before its thread is there, so a thread id alone names
+ * nobody's roots: roots of two owners, or of two workflows, may wait on one id. A store compares every field in its statement.
+ */
+export interface QueuedRootsOfThread {
+  readonly tenantId: string;
+  readonly threadId: string;
+  /** The rows' `workflow`: a row of another workflow on the same thread id is never in the answer, and never changed. */
+  readonly workflow: string;
+  /** The rows' `ownerId`, compared as it is: `undefined` is the rows of no owner, never every owner's. */
+  readonly ownerId: string | undefined;
+  /** An audited operator's call (#1624): the owner is not compared. The tenant, the thread and the workflow are. */
+  readonly anyOwner?: true | undefined;
+}
+
+/**
  * Infrastructure (#1614, ADR-0045): the durable queue of root executions accepted by `app.enqueue`. An `Ingress` or
  * `Api` instance writes a row and answers at once; any `Worker` (or `All`) instance with a free step slot claims the
  * longest-waiting row — atomically, so of two instances exactly one gets it — and runs it under the tree's lease.
@@ -79,7 +101,12 @@ export abstract class RootExecutionQueueRepository {
   /** Whether the store answers (#300): one fast round trip, never a scan. */
   abstract ping(): Promise<void>;
   /**
-   * Saves a `Queued` root, in one atomic step: `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
+   * Saves a `Queued` root, in one atomic step. The first statement of its transaction is the ADR-0037 lock of the tree's fence
+   * row, as `ExecutionRecordRepository.createThread` says it (#1609): the row seeded when absent, locked by its key alone, its
+   * `erased_at` then tested — before any other lock. A root saved again under its own `(tenantId, executionId)`, keyed or not,
+   * is `replayed` with the row that is there, whatever its status (`erased` for an erased one): never a second row and never a
+   * unique-key error, two saves at once included — `app.enqueue` asks again this way when the answer of a save was lost. Else:
+   * `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
    * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
    * fingerprint is the same, `conflict` when the fingerprint differs, `slot-taken` when another root has its `scheduleSlotKey`
    * (named only to its own tenant, `erased` when that one is), else `enqueued`. A key that ran out is no key.
@@ -129,15 +156,26 @@ export abstract class RootExecutionQueueRepository {
     status: ExecutionRecordStatus,
   ): Promise<boolean>;
   /**
-   * Withdraws the `Queued` roots of a thread, atomically: a claim and a withdrawal of one row never both win. A row with a
-   * business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed. Those withdrawn.
+   * Withdraws the `Queued` roots `roots` names — of a thread, a workflow and an owner —, atomically: a claim and a withdrawal of
+   * one row never both win, and the filter is the statement's own: a row outside it is never touched, not even for a moment. A
+   * row with a business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed. Those withdrawn.
    */
   abstract withdrawQueuedByThread(
-    tenantId: string,
-    threadId: string,
+    roots: QueuedRootsOfThread,
   ): Promise<readonly QueuedRootExecution[]>;
   /** `withdrawQueuedByThread` for one root; `true` when this call withdrew it. */
   abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+  /**
+   * The roots `roots` names that are not over, `Queued` and `Running` rows, in one read (#1609): what a cancel asks before and
+   * after `withdrawQueuedByThread`. One read, so a row a sweep puts back or a worker claims meanwhile is in it either way.
+   */
+  abstract findOpenByThread(roots: QueuedRootsOfThread): Promise<readonly QueuedRootExecution[]>;
+  /**
+   * Takes the business key from a root, whatever its status (#1609): the row stays as it is and replays nothing any more, so the
+   * key is free for the next `enqueue` — as a key that ran out. For a root that was refused and can never run; idempotent, a
+   * root that is not kept or holds no key is a no-op, and an erased one (its tombstone refuses the key) keeps it.
+   */
+  abstract releaseKey(tenantId: string, executionId: string): Promise<void>;
   /** Releases unstarted `targetBuildId`-pinned roots back to `NULL` (and drops queued shadow forks) when `#1665` aborts an experiment. */
   abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
   /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */

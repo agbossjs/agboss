@@ -22,22 +22,8 @@ import type {
   BaseMessageLike,
 } from "../langchain-adapter/messages.js";
 import type { ModelCapabilities } from "./capabilities.js";
+import { LateModel } from "./late-model.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "./handler.js";
-
-/** A chat model made on its first call, once: a failed make is not kept, the next call makes it again. */
-export class LateModel {
-  #made: Promise<BaseChatModel> | undefined;
-
-  constructor(private readonly make: () => Promise<BaseChatModel>) {}
-
-  get(): Promise<BaseChatModel> {
-    this.#made ??= this.make().catch((error: unknown) => {
-      this.#made = undefined;
-      throw error;
-    });
-    return this.#made;
-  }
-}
 
 /**
  * A chat model whose client is not loaded yet (#956): `chat()` is synchronous and the root import
@@ -62,6 +48,12 @@ export class LazyChatModel extends BaseChatModel {
 
   override getLsParams(): LangSmithParams {
     return this.ls;
+  }
+
+  /** Every model it loads is `wrap`ped, its bound copies' too (they share the loading): its calls are the real model's. */
+  through(wrap: (chat: BaseChatModel) => BaseChatModel): this {
+    this.late.through(wrap);
+    return this;
   }
 
   override bindTools(

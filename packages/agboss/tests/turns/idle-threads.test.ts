@@ -1,4 +1,5 @@
 import { hours, usd } from "../../src/units/index.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { describe, expect, it } from "vitest";
 import { removeExpired, type RetentionSources } from "../../src/infrastructure/retention-sweep.js";
 import { TurnStoreRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
@@ -110,7 +111,8 @@ describe("#1303c: deleteIdleThreads", () => {
     advance(hours(2));
     await store.deleteIdleThreads(cutoffs(now()), ended);
 
-    // another owner, or none, asks for the id: refused, and the tombstone stays
+    // another owner, or none, asks for the id: refused like every other owner's thread (#1609: `ThreadOwnerMismatch`, which a
+    // queued root's worker ends failed, never a plain error that puts its row back for ever), and the tombstone stays
     for (const ownerId of ["mallory", undefined])
       await expect(
         store.createThread({
@@ -119,7 +121,7 @@ describe("#1303c: deleteIdleThreads", () => {
           ownerId,
           threadId: "case-7",
         }),
-      ).rejects.toThrow(/another owner/);
+      ).rejects.toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
     // nothing writes to it either: a record needs the owner to restart the thread first
     await expect(store.append(turn("case-7", "run-x"))).rejects.toThrow(/swept/);
     expect(await store.threadOwner(WORKFLOW, "default", "case-7")).toEqual({

@@ -149,6 +149,11 @@ export type ComponentMeta =
       readonly kind: "http-authenticator";
       readonly meta: import("../http/http-authenticator.js").HttpAuthenticatorMeta;
     }
+  /** `@ControlPlaneAuthenticator` (#1626): who calls the remote control plane, named by the listener's `authenticator`. */
+  | {
+      readonly kind: "control-plane-authenticator";
+      readonly meta: import("../http/control-plane/authenticator.decorator.js").ControlPlaneAuthenticatorMeta;
+    }
   /** `@FilePolicy` (#1316): what a workflow's files may be, named by `filePolicy` on `@Workflow`. */
   | {
       readonly kind: "file-policy";
@@ -222,6 +227,7 @@ const kindName: Readonly<Record<ComponentMeta["kind"], string>> = {
   channel: "Channel",
   "channel-selector": "ChannelSelector",
   "http-authenticator": "HttpAuthenticator",
+  "control-plane-authenticator": "ControlPlaneAuthenticator",
   "file-policy": "FilePolicy",
   budget: "Budget",
   "health-check": "HealthCheck",
