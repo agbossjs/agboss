@@ -7,6 +7,9 @@ Since 0.1.3 (#1552) the framework also **acts on its own** about a held tree, by
 a tree onto a build proven to continue it, tells somebody through a channel, and — only when you opt in — cancels it
 with its undo after a time. The defaults never lose money: they never cancel.
 
+A hold in one branch of a parallel launch holds the whole tree, also under a quorum that is decided already: when a branch
+that is no longer needed meets a hold, the next step waits. After the lift the branches that answered are not run again.
+
 ## The five reasons and their runbooks
 
 | Reason | Why it is held | What to do | The command |
