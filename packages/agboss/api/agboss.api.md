@@ -681,7 +681,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
 }
 
 // @public
-export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, BuildCommands, ClusterDemandRead, OperatorCommands<TApp>, EnqueueCommands<TApp> {
+export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, SettleCommands<TApp>, BuildCommands, ClusterDemandRead, OperatorCommands<TApp>, EnqueueCommands<TApp> {
 }
 
 // @public (undocumented)

@@ -2361,6 +2361,8 @@ export interface OutboundCallClaim {
     readonly attempt: number;
     // (undocumented)
     readonly attemptOwner: string;
+    readonly timeout?: number;
+    readonly ttl?: number | null;
 }
 
 // @public
