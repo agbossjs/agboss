@@ -11,6 +11,7 @@ A link in the last column goes to the public pull request with the fix, or to it
 | --- | --- | --- |
 | **Money and lost work** | | |
 | [A child workflow that waits twice fails its run](#a-child-workflow-that-waits-twice-fails-its-run) | core 0.1.1 to 0.1.3 | [#1571](https://github.com/agbossjs/agboss/issues/1571) |
+| [A cancel can miss the undo of an action on another instance](#a-cancel-can-miss-the-undo-of-an-action-on-another-instance) | core 0.1.1 to 0.1.3 | [#1850](https://github.com/agbossjs/agboss/issues/1850) |
 | [An unpause ends a run that has a child or a parallel launch](#an-unpause-ends-a-run-that-has-a-child-or-a-parallel-launch) | core 0.1.1 to 0.1.3 | [#1341](https://github.com/agbossjs/agboss/issues/1341) |
 | [A refused A2A call may be sent again](#a-refused-a2a-call-may-be-sent-again) | core 0.1.1 to 0.1.3 | [#1843](https://github.com/agbossjs/agboss/pull/1843) |
 | [A cancel of a paused run is lost when the process dies](#a-cancel-of-a-paused-run-is-lost-when-the-process-dies) | core 0.1.1 to 0.1.3 | [#1845](https://github.com/agbossjs/agboss/pull/1845) |
@@ -51,6 +52,16 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
 - **Until 0.1.4.** Give each child at most one pause, or put the questions in the root workflow. A workflow between the root
   and the child does not help.
 - **After the upgrade.** Look for failed runs with the text above. Check which of their steps were done before you start them again.
+
+### A cancel can miss the undo of an action on another instance
+
+- **What you see.** The run ends `cancelled`, but one finished action is not undone, for example a payment without its refund. Nothing is logged.
+- **Who is affected.** Runs with a child workflow placed on `AnyWorker`, `OtherWorker` or `IsolatedWorker` that has actions with
+  `compensateWith`. The run has to be cancelled while such an action is at work and still completes. Children in the parent's
+  process (`CurrentProcess`, the default) are not affected.
+- **Until 0.1.4.** Keep children with such actions on `CurrentProcess`. If you cannot, check the outside system after you cancel such a run,
+  and undo by hand what is left.
+- **After the upgrade.** Check the runs that were cancelled while such a child was at work. The upgrade does not undo their actions.
 
 ### An unpause ends a run that has a child or a parallel launch
 
