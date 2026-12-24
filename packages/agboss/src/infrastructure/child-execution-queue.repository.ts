@@ -111,7 +111,9 @@ export abstract class ChildExecutionQueueRepository {
    * not come back. `claimedAt` is the time as this store returned it, compared to the millisecond: a store that keeps finer
    * times must still match its own answer. Of two instances that put one claim back at once exactly one gets `true`.
    * A child of a tree that `saveIfAbsent` refuses (its fence row has `erased_at`, or it was collected) stays as it is too:
-   * `false`, checked in the transaction of the update, never `ExecutionError.Erased`.
+   * `false`, checked in the transaction of the update, never `ExecutionError.Erased`. A store that claims fairly gives the
+   * tenant back what the claim was charged in that same transaction, and clears the charge and the wait for children (#1616);
+   * the token of the last such mark stays, as after `saveIfAbsent`.
    */
   abstract requeueIfClaimed(
     tenantId: string,

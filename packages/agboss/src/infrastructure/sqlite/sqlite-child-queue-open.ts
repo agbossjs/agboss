@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { isGone } from "./sqlite-erasure-late.js";
+import { givenBack } from "./sqlite-tenant-queue-state.js";
 import type { OpenChild, OpenChildPage } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 
@@ -15,32 +16,30 @@ interface ClaimToRequeue {
 }
 
 /**
- * One conditional update (#1892): only the row that is still this claim, of a tree that is not gone, and never an insert. Call
- * it in a transaction.
+ * One conditional update (#1892): only the row that is still this claim, of a tree that is not gone, and never an insert. Its
+ * tenant gets back what the claim was charged (#1616); `waiting_token` stays, it refuses a former holder's late mark. Call it
+ * in a transaction.
  */
 export function requeuedClaimOf(database: DatabaseSync, claim: ClaimToRequeue): boolean {
-  const { tenantId } = claim;
+  const { tenantId, executionId } = claim;
+  const claimedAt = claim.claimedAt.getTime();
   const row = database
     .prepare(
-      "SELECT root_execution_id FROM child_execution_queue WHERE tenant_id = ? AND execution_id = ?",
+      "SELECT root_execution_id, depth FROM child_execution_queue WHERE tenant_id = ? AND execution_id = ?",
     )
-    .get(tenantId, claim.executionId);
+    .get(tenantId, executionId);
   if (row === undefined) return false;
   if (isGone(database, { tenantId, rootExecutionId: String(row.root_execution_id) })) return false;
+  const level = { queue: "child", depth: Number(row.depth) } as const;
+  givenBack(database, level, { tenantId, executionId, claimedAt });
   const { changes } = database
     .prepare(
       `UPDATE child_execution_queue
-       SET status = ?, queued_at = ?, instance_id = NULL, claimed_at = NULL
+       SET status = ?, queued_at = ?, instance_id = NULL, claimed_at = NULL,
+           is_waiting = NULL, fair_charge = NULL
        WHERE tenant_id = ? AND execution_id = ? AND status = ? AND claimed_at = ?`,
     )
-    .run(
-      Queued,
-      claim.queuedAt.getTime(),
-      claim.tenantId,
-      claim.executionId,
-      Running,
-      claim.claimedAt.getTime(),
-    );
+    .run(Queued, claim.queuedAt.getTime(), tenantId, executionId, Running, claimedAt);
   return Number(changes) === 1;
 }
 

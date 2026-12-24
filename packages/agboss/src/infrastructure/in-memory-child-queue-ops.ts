@@ -9,7 +9,7 @@ import {
 import type { ChildExecutionEnd } from "./child-queue-results.js";
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
+import { isGoneInMemory, refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { givenBackIn } from "./in-memory-queue-levels.js";
 import { anyUnderCap, fairlyClaimed, fairlyListed } from "./in-memory-tenant-queue.js";
 import type { QueuedChildExecution } from "./queued-child-execution.js";
@@ -33,6 +33,35 @@ export function savedChildIn(database: InMemoryDatabase, child: QueuedChildExecu
     failure: undefined,
     isWaiting: undefined,
     waitingToken: stored?.waitingToken,
+    fairCharge: undefined,
+  });
+  return true;
+}
+
+/**
+ * `ChildExecutionQueueRepository.requeueIfClaimed` of the child `key`: only the claim made at `claimedAt`, of a tree that is not gone.
+ * Its tenant gets back what it was charged (#1616); `waitingToken` stays, it refuses a former holder's late mark.
+ */
+export function requeuedChildIn(
+  database: InMemoryDatabase,
+  key: string,
+  { claimedAt, queuedAt }: { readonly claimedAt: Date; readonly queuedAt: Date },
+): boolean {
+  const stored = database.childQueue.get(key);
+  if (
+    stored?.status !== ExecutionRecordStatus.Running ||
+    stored.claimedAt?.getTime() !== claimedAt.getTime() ||
+    isGoneInMemory(database, stored)
+  )
+    return false;
+  givenBackIn(database, "child", stored);
+  database.childQueue.set(key, {
+    ...stored,
+    status: ExecutionRecordStatus.Queued,
+    queuedAt,
+    instanceId: undefined,
+    claimedAt: undefined,
+    isWaiting: undefined,
     fairCharge: undefined,
   });
   return true;

@@ -1,5 +1,4 @@
 import type { StoreDescriptor } from "./execution-lease.repository.js";
-import { isGoneInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
 import { childQueueProbe, erasing } from "./in-memory-erase.js";
 import { erasedChildQueue } from "./in-memory-erase-child-queue.js";
@@ -27,6 +26,7 @@ import {
   endedChildIn,
   hasChildUnderCap,
   listedIsolatedIn,
+  requeuedChildIn,
   savedChildIn,
 } from "./in-memory-child-queue-ops.js";
 import { isMarkedWaitingIn } from "./in-memory-waiting-rows.js";
@@ -131,20 +131,8 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     claimedAt: Date,
     queuedAt: Date,
   ): Promise<boolean> {
-    return stepOf(() => {
-      const key = treeKeyOf(tenantId, executionId);
-      const stored = this.database.childQueue.get(key);
-      if (
-        stored?.status !== ExecutionRecordStatus.Running ||
-        stored.claimedAt?.getTime() !== claimedAt.getTime() ||
-        isGoneInMemory(this.database, stored)
-      )
-        return false;
-      const { Queued } = ExecutionRecordStatus;
-      const unclaimed = { instanceId: undefined, claimedAt: undefined };
-      this.database.childQueue.set(key, { ...stored, status: Queued, queuedAt, ...unclaimed });
-      return true;
-    });
+    const key = treeKeyOf(tenantId, executionId);
+    return stepOf(() => requeuedChildIn(this.database, key, { claimedAt, queuedAt }));
   }
 
   findOpen(limit: number, after = ""): Promise<OpenChildPage> {
