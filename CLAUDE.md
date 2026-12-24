@@ -2703,8 +2703,8 @@ ExecutionLeaseLostError`: `scopeKey`, `tenantId`, `leaseExecutionId`, `token`, `
   digest); `previousIdempotencySecret` rotates it: compared under both keys (`EffectKey.previousFingerprint`,
   `isKeyFingerprint`, never stored), stored under the current one — a call recorded before the
   rotation and retried during it replays or is recovered, never a conflict or a second call; once
-  the previous secret is removed what was stored under it fails closed (a conflict); `testWith` and the
-  unit runners give both a test key (`tests/app/idempotency-key-rotation.test.ts`). The same key and fingerprint →
+  the previous secret is removed what was stored under it is not found: no warning, the call is sent again, so remove it
+  only when nothing stored under it is left; `testWith` and the unit runners give both a test key (`tests/app/idempotency-key-rotation.test.ts`). The same key and fingerprint →
   `Replayed` with the first result and `replayedFrom` (`FencedEffectOrigin`: the execution, node and
   visit that made it); another fingerprint (any text, `""` too, is one and none is none, #574) → `IdempotencyError.KeyConflict` (`idempotency.key-conflict`:
   `effect`, `businessKeyHash?` — a handle, HMAC-SHA256 of `business-key\0<key>` under a subkey of the execution's PII key (`HMAC(piiKey, "agboss/business-key-handle/v1")`: every other use of the PII key than its tokens derives a subkey of its own), none without one; never the key), nothing run or sent, also for a concurrent call of
