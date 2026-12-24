@@ -129,7 +129,7 @@ const threadOfAccepted = (parts: EnqueueParts, root: OpenedRoot["row"]): Promise
 /** Whether the refusal tells the caller what became of an accepted root, or that nobody knows it (`refusalOfAccepted`). */
 const saysItsEnd = (error: unknown): boolean =>
   error instanceof ExecutionError ||
-  (error instanceof StoreError.OutcomeUnknown && error.details.wasAccepted === true);
+  (error instanceof StoreError.OutcomeUnknown && error.details?.wasAccepted === true);
 
 /**
  * The thread of a root with a business key, written after its row. A failure rejects the call and the root stays queued — a retry
