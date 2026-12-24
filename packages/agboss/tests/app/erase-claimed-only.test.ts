@@ -14,7 +14,10 @@ import {
   type ScopedTree,
 } from "../../src/infrastructure/execution-erasure.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
-import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import {
+  ExecutionRecordRepository,
+  type NewThread,
+} from "../../src/infrastructure/execution-record.repository.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { usd } from "../../src/units/index.js";
@@ -114,7 +117,9 @@ describe.each(applications)("#1471: a tree with a claimed id and no thread (%s)"
       const records = app.resolve(ExecutionRecordRepository);
       const createThread = records.createThread.bind(records);
       const threads: string[] = [];
+      const asked: NewThread[] = [];
       vi.spyOn(records, "createThread").mockImplementationOnce(async (thread) => {
+        asked.push(thread);
         expect((await app.eraseData({ ownerId: "ann" })).status).toBe(EraseStatus.Completed);
         threads.push(await createThread(thread));
         return threads[0] ?? "";
@@ -125,5 +130,15 @@ describe.each(applications)("#1471: a tree with a claimed id and no thread (%s)"
       // its late write is refused in the store: no thread comes back after the report
       expect(threads).toEqual([]);
       expect(seen.payments).toHaveLength(0);
+      // and the refused start leaves nothing: no thread, no record, no tree that is not marked erased
+      expect(asked).toHaveLength(1);
+      for (const { workflow, tenantId, threadId } of asked)
+        // with no thread named the store would have made its id: the refusal above is all there is to see
+        if (threadId !== undefined)
+          expect(await records.hasThread(workflow, tenantId, threadId)).toBe(false);
+      const trees = await treesOf(app);
+      expect(trees.map(({ isErased }) => isErased)).toEqual([true]);
+      for (const { tenantId, rootExecutionId } of trees)
+        expect(await records.findByTenantIdAndRunId(tenantId, rootExecutionId)).toBeUndefined();
     });
 });
