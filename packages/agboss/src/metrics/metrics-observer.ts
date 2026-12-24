@@ -14,6 +14,7 @@ import type { CompensationEndEvent } from "../flow/observers/compensation-events
 import type {
   ExecutionLeaseTakeoverEvent,
   StepHandedOverEvent,
+  ToolAnswerWithheldEvent,
 } from "../flow/observers/audit-log.js";
 import type { CircuitStateChangeEvent } from "../flow/observers/circuit-state.js";
 import type { ModelFallbackEvent } from "../flow/observers/model-fallback.js";
@@ -42,11 +43,15 @@ export function metricsObserverOf(meter: Meter, models?: ModelMeters): Execution
   const ended = counterOf(meter, METRICS.executionsEnded);
   const compensations = counterOf(meter, METRICS.compensations);
   const held = counterOf(meter, METRICS.executionsHeld);
+  const withheld = counterOf(meter, METRICS.toolAnswersWithheld);
   return {
     ...(models === undefined ? {} : modelHooksOf(models)),
     onExecutionPause: (event: ExecutionPauseEvent) => {
       if (event.isHeld === true && event.holdReason !== undefined)
         held.add(1, { workflow: event.workflow.name, reason: event.holdReason });
+    },
+    onToolAnswerWithheld: (event: ToolAnswerWithheldEvent) => {
+      withheld.add(1, { workflow: event.workflow.name, tool: event.tool });
     },
     onExecutionLeaseTakeover: (event: ExecutionLeaseTakeoverEvent) => {
       takeovers.add(1, { reason: event.reason });

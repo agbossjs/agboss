@@ -969,7 +969,7 @@ await app.close(); // onStop → running executions awaited → onDestroy
   `output` — so keep a buffer per step key and drop it on `StreamEventKind.Discarded` (or print
   `result.output` at the end). Under a **blocking output check** (an output guardrail, a PII policy
   with a block rule) the text is held until the checks passed: a refused answer never reaches the
-  stream. With PII policies a token the model wrote (`<email:9cf08e>`) is revealed as the run's
+  stream. With PII policies a token the model wrote (`<email:9cf08e2b7a4d1c35>`) is revealed as the run's
   value; leading whitespace is not streamed and trailing whitespace waits for the text after it. A listener that
   throws never fails the run: it is logged once per run (`stream.listener-failed`).
 - **`executionId` vs `threadId`**: an execution is one pass of `app.execute` (or a resume); a thread

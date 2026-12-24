@@ -43,6 +43,7 @@ describe("#1303: budgetLeftTokens reflects token budgets", () => {
     callbacks: [],
     record: vi.fn(),
     inFrame: vi.fn(),
+    sensitive: [],
   });
 
   it.each([

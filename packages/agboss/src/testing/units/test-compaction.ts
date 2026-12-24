@@ -123,6 +123,7 @@ const unitRunOf = (spent: UsageRecord[]): CompactionRun => ({
   budgetLeftTokens: undefined,
   callbacks: [],
   tokens: {},
+  sensitive: [],
   inFrame: (work) => work(),
   record: (records) => {
     spent.push(...records);

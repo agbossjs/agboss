@@ -2,6 +2,7 @@ import { PiiActionKind, type AnyPiiAction } from "./actions.js";
 import type { PiiKind } from "./kinds.js";
 import type { PiiMatch } from "./pii-policy.decorator.js";
 import { kindPlaceholder, partReplaced } from "./replacement.js";
+import { writtenAs, type WrittenValue } from "./written-text.js";
 import { tokenOf, type PiiTokenMap } from "./tokens.js";
 
 /**
@@ -17,30 +18,12 @@ export interface PiiFinding extends PiiMatch {
   readonly key: string;
   /** The key `key` rotates from (`previousSecret`): a token a thread holds under it is kept. */
   readonly previousKey?: string | undefined;
+  /** Found in the name of an object's field: its refusal names the rule, never the key (`keyRefusalOf`). */
+  readonly isInKey?: true;
+  /** The value itself, when the text writes it with escapes: a token stands for the value, not for its spelling. */
+  readonly written?: WrittenValue | undefined;
   /** The more specific detector wins a tie (lower first). */
   readonly rank: number;
-}
-
-const lengthOf = (finding: PiiMatch): number => finding.end - finding.start;
-
-const isBefore = (first: PiiFinding, second: PiiFinding): boolean =>
-  lengthOf(first) !== lengthOf(second)
-    ? lengthOf(first) > lengthOf(second)
-    : first.rank !== second.rank
-      ? first.rank < second.rank
-      : first.start < second.start;
-
-/** Overlapping ranges: the longest wins (#120 AC3), a tie by rank; the rest in text order. */
-export function withoutOverlaps(findings: readonly PiiFinding[]): PiiFinding[] {
-  const kept: PiiFinding[] = [];
-  const ordered = [...findings]
-    .filter((finding) => finding.end > finding.start)
-    .sort((first, second) => (isBefore(first, second) ? -1 : 1));
-  for (const finding of ordered) {
-    const overlaps = kept.some((other) => finding.start < other.end && other.start < finding.end);
-    if (!overlaps) kept.push(finding);
-  }
-  return kept.sort((first, second) => first.start - second.start);
 }
 
 /** A text with its findings applied: the new tokens it made and what a block rule matched. */
@@ -66,7 +49,9 @@ function replacementOf(
       return { text: token, token };
     }
     case PiiActionKind.MaskPart:
-      return { text: partReplaced(value, finding.action.part) };
+      return {
+        text: writtenAs(partReplaced(value, finding.action.part), finding.written?.depth ?? 0),
+      };
     case PiiActionKind.Mask:
     case PiiActionKind.Block:
       return { text: kindPlaceholder(finding.label) };
@@ -86,15 +71,19 @@ export function maskedText(
   const tokens: Record<string, string> = {};
   const all: Record<string, string> = { ...known };
   const blocked = findings.filter((item) => item.action.kind === PiiActionKind.Block);
-  let masked = text;
+  // from the last to the first; joined once, so a text of many values is copied once
+  const parts: string[] = [];
+  let shownFrom = text.length;
   for (const finding of [...findings].sort((first, second) => second.start - first.start)) {
-    const value = text.slice(finding.start, finding.end);
+    const value = finding.written?.value ?? text.slice(finding.start, finding.end);
     const replacement = replacementOf(finding, value, all, isPlaceholder);
     if (replacement.token !== undefined) {
       tokens[replacement.token] = value;
       all[replacement.token] = value;
     }
-    masked = `${masked.slice(0, finding.start)}${replacement.text}${masked.slice(finding.end)}`;
+    parts.push(text.slice(finding.end, shownFrom), replacement.text);
+    shownFrom = finding.start;
   }
-  return { text: masked, tokens, blocked };
+  parts.push(text.slice(0, shownFrom));
+  return { text: parts.reverse().join(""), tokens, blocked };
 }

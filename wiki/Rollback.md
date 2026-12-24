@@ -130,6 +130,10 @@ export class OrderWorkflow {}
   execution fails.
 - The side path is a path like any other: `toAction(…)` / `toAgent(…)` continued to a finish, or
   `toFinish(F)` alone; it may have its own `.onError(…)` for a failed undo.
+- **What the failed step did before it failed stays done.** An agent whose tool made a payment and that then fails — at its next
+  model call, a limit, a check — leads to the side path with the payment made. A side path that does the same work another way
+  must not pay again: make both calls through `Idempotency` with the same `name` and business `key` (the order's id; without a `key` an
+  effect is one per step, so the two would differ — [Several instances](Several-instances)), or have the side path look first whether it is done.
 - The failure is a plain record in state (`lastError`: its codes, message, the failed node), so a
   handler holds after a resume. The visited path shows the failed step before the side path.
 - Limits are errors too: `.onError(LimitError.Visits, …)` after a node with `maxVisits`,

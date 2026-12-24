@@ -20,7 +20,7 @@ import {
   type GuardrailDecisionRecord,
   type MediaSentRecord,
 } from "../flow/runtime/step-records.js";
-import { carryRecords } from "../flow/runtime/carried-records.js";
+import { CarriedOrder, carryRecords } from "../flow/runtime/carried-records.js";
 import { modelDecisionOf } from "./model-decision.js";
 
 /**
@@ -171,20 +171,36 @@ export type GuardrailsChecked =
       readonly decisions: readonly GuardrailDecisionRecord[];
     };
 
+/** A guardrail that blocked and has no text to answer with. */
+const noRefusalOf = (guardrail: string, spent: readonly UsageRecord[]): StepError =>
+  new StepError.Guardrail({
+    guardrail,
+    usage: [...spent],
+    reason:
+      "blocked with no refusal — give blocked(refusal), the decorator { refusal } or the class a refusal(content) method",
+  });
+
 /**
  * The guardrails on one text, in order: all passed, or the first that blocks — as a value, so a caller
  * that can survive a block (a tool call whose result files were blocked, #899 §8) does. A guardrail
- * that cannot decide still throws `StepError.Guardrail`: nothing passes unchecked.
+ * that cannot decide still throws `StepError.Guardrail`: nothing passes unchecked. A caller that gives `spent` has what
+ * they cost there as soon as it is known, whatever ends the check, and bills it; else an error without spend leaves it to the step.
  */
 export async function checkGuardrails(
   guardrails: readonly RuntimeGuardrail[],
   checked: GuardedText,
   observer?: ExecutionObserverManager,
+  given?: UsageRecord[],
 ): Promise<GuardrailsChecked> {
-  const spent: UsageRecord[] = [];
+  const spent = given ?? [];
   const decisions: GuardrailDecisionRecord[] = [];
+  // what the guardrails decided until then goes with a failure, as with a block
+  const failing = (error: unknown): never => {
+    carryRecords(error, { guardrailDecisions: decisions }, CarriedOrder.Before);
+    throw error;
+  };
   for (const runtime of guardrails) {
-    const outcome = await checkGuardrail(runtime, checked, spent, observer);
+    const outcome = await checkGuardrail(runtime, checked, spent, observer).catch(failing);
     decisions.push(guardrailDecisionOf(runtime.guardrail.name, checked.side, outcome));
     if (!outcome.isBlocked) continue;
     const { guardrail } = runtime;
@@ -193,16 +209,10 @@ export async function checkGuardrails(
     const refusal =
       outcome.refusal ??
       (await keepingSpend(
-        () => spent,
+        () => (given === undefined ? spent : []),
         () => runtime.refusal(contentOf(checked)),
-      ));
-    if (refusal === undefined)
-      throw new StepError.Guardrail({
-        guardrail: name,
-        usage: [...spent],
-        reason:
-          "blocked with no refusal — give blocked(refusal), the decorator { refusal } or the class a refusal(content) method",
-      });
+      ).catch(failing));
+    if (refusal === undefined) return failing(noRefusalOf(name, spent));
     const blocked = { probability: outcome.probability, threshold };
     const error = new GuardrailError.Blocked({
       guardrail: name,

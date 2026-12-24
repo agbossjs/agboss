@@ -2,6 +2,7 @@ import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { modelReadingMaskOf, type ModelReadingMask } from "./model-boundary.js";
 import type { PiiRuntime } from "./runtime.js";
 import type { PiiTokenMap } from "./tokens.js";
+import type { KeySearch } from "./object-keys.js";
 import { PiiPolicySet, type MaskedSearch } from "./policy-set.js";
 import { PiiError } from "../core/error-families/guardrail-errors.js";
 
@@ -48,13 +49,19 @@ class UnknownRunPolicies extends PiiPolicySet {
   }
 
   override mask(): Promise<MaskedSearch> {
-    return Promise.reject(
-      new PiiError.Refused({
-        piiKind: "sensitive-context",
-        refusal:
-          "the run's sensitive context values are not known here: the call would read without them, so it is refused",
-        usage: [],
-      }),
-    );
+    return Promise.reject(unknownValues());
+  }
+
+  override findInKey(): Promise<KeySearch> {
+    return Promise.reject(unknownValues());
   }
 }
+
+/** The refusal of a call whose run's sensitive context values are unknown. */
+const unknownValues = (): PiiError.Refused =>
+  new PiiError.Refused({
+    piiKind: "sensitive-context",
+    refusal:
+      "the run's sensitive context values are not known here: the call would read without them, so it is refused",
+    usage: [],
+  });

@@ -8,6 +8,9 @@ import type { FencedEffectOrigin } from "./fenced-effect.repository.js";
 import type { OutboundCallSettledRecord } from "./outbound-call-record.js";
 import type { OutboundCallStatus } from "./outbound-call.repository.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
+import type { ToolAnswerWithheldRecord } from "./tool-answer-withheld-record.js";
+
+export * from "./tool-answer-withheld-record.js";
 
 /**
  * Infrastructure (#501): the audit log — an append-only record of what happened to the leases of an
@@ -32,6 +35,8 @@ export enum ExecutionAuditEventKind {
   OutboundCall = "outbound-call",
   /** An operator settled a call of unknown outcome (`app.settleOutboundCall`, #1843). */
   OutboundCallSettled = "outbound-call-settled",
+  /** A tool ran and its answer was withheld (#1763): something failed on it after the tool (`onToolAnswerWithheld`). */
+  ToolAnswerWithheld = "pii.tool-answer-withheld",
 }
 
 /** What happened to a call that leaves the system (#505), as the audit log keeps it. */
@@ -255,7 +260,8 @@ export type ExecutionAuditEventRecord =
   | StepHandedOverRecord
   | IdempotencyRunRecord
   | OutboundCallEventRecord
-  | OutboundCallSettledRecord;
+  | OutboundCallSettledRecord
+  | ToolAnswerWithheldRecord;
 
 /** The outcomes a row written before #825 names by their old values. */
 const RENAMED_OUTCOMES: Readonly<Record<string, OutboundCallEventOutcome>> = {

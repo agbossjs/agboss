@@ -20,6 +20,7 @@ export const loopPoliciesOf = (
   | "interceptors"
   | "fileRuntime"
   | "inlineFiles"
+  | "log"
   | "snapshotGuard"
   | "reminderTokens"
   | "steering"
@@ -29,6 +30,7 @@ export const loopPoliciesOf = (
   snapshotGuard: snapshotGuardOf(deps.build, `${deps.config.name}/agent:${agent}`),
   fileRuntime: fileRuntimeOf(deps, definition),
   inlineFiles: toolInlineFilesOf(deps),
+  log: deps.log,
   ...(deps.pii === undefined ? {} : { pii: deps.pii.policiesOf(agent) }),
   guardrails: deps.guardrails?.inputOf(agent) ?? [],
   ...(deps.toolInterceptors === undefined

@@ -21,6 +21,7 @@ import { replayManifestOf } from "../../../src/eval/replay/manifest.js";
 import type { EvalReplay, ReplayStore } from "../../../src/eval/replay/session.js";
 import { stepReplayHookOf, type StepReplayAsk } from "../../../src/eval/replay/step-replay.js";
 import { stepPayloadOf, storedStepOf } from "../../../src/eval/replay/step-payload.js";
+import { toolCallsOf } from "../../../src/testing/contracts/tool-calls-data.js";
 
 const digest = (char: string): string => char.repeat(64);
 
@@ -450,6 +451,62 @@ describe("a step through the hook", () => {
     expect(await kept([], [])).toBe(true);
     expect(await kept(["get-order-tool", "refund-tool"], ["get-order-tool"])).toBe(false);
     expect(await kept(["refund-tool"], [])).toBe(false);
+  });
+
+  /** The step's one tool call, of a read-only tool, that ended with `status` (#1923). */
+  const withCallOf = (status: ToolCallStatus) => {
+    const toolCalls = toolCallsOf("the desk is closed").filter((call) => call.status === status);
+    const tools = toolCalls.map((call) => call.step.component.name);
+    return { outcome: outcomeOf({ toolCalls }), readOnlyTools: new Set(tools) };
+  };
+
+  it("#1923: a step whose read-only tool gave `null` is kept: `null` is an output", async () => {
+    const store = new MemoryStore();
+    const { outcome, readOnlyTools } = withCallOf(ToolCallStatus.Succeeded);
+    const run = (live: () => Promise<NodeOutcome>) =>
+      stepReplayHookOf(askOf(sessionOf(store), { readOnlyTools })).run(at(), live);
+
+    await run(() => Promise.resolve(outcome));
+    const hit = await run(() => Promise.reject(new Error("not asked")));
+
+    expect(outcome.toolCalls).toHaveLength(1);
+    expect(hit.toolCalls).toEqual(outcome.toolCalls);
+  });
+
+  describe.each([
+    ["failed", ToolCallStatus.Failed],
+    ["timed out", ToolCallStatus.TimedOut],
+    ["was refused", ToolCallStatus.Refused],
+    ["was declined", ToolCallStatus.Declined],
+    ["was blocked", ToolCallStatus.Blocked],
+    ["had invalid arguments", ToolCallStatus.InvalidArguments],
+  ])("#1923: a step whose read-only tool call %s", (_name, status) => {
+    const { outcome, readOnlyTools } = withCallOf(status);
+
+    it("runs live each time and is never kept", async () => {
+      const store = new MemoryStore();
+      const session = sessionOf(store);
+      const ran = { count: 0 };
+      const hook = stepReplayHookOf(askOf(session, { readOnlyTools }));
+
+      await hook.run(at(), liveOf(outcome, ran));
+      await hook.run(at(), liveOf(outcome, ran));
+
+      expect(outcome.toolCalls).toHaveLength(1);
+      expect(ran.count).toBe(2);
+      expect(store.files.size).toBe(0);
+      expect(session.decisions.map((one) => [one.outcome, one.reason])).toEqual([
+        ["live", "not-recorded"],
+        ["live", "not-recorded"],
+      ]);
+    });
+
+    it("is not read from an entry that holds it already", () => {
+      const written = stepPayloadOf({ outcome, usd: 0, tokens: 0, latencyMs: 0, retries: 0 });
+
+      expect(written?.outcome.toolCalls).toHaveLength(1);
+      expect(storedStepOf(JSON.parse(JSON.stringify(written)))).toBeUndefined();
+    });
   });
 
   it("a suite that calls its tools live keeps no step; every other mode does", async () => {

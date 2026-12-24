@@ -34,9 +34,15 @@ export type {
 export type {
   ExecutionLeaseTakeoverEvent,
   IdempotencyRunEvent,
+  ToolAnswerWithheldEvent,
   OutboundCallEvent,
   StepHandedOverEvent,
 } from "../flow/observers/audit-log.js";
+// what a `ToolAnswerWithheldEvent` says, and its row in the audit log (#1763)
+export {
+  ToolAnswerWithheldReason,
+  type ToolAnswerWithheldRecord,
+} from "../infrastructure/execution-audit-log.repository.js";
 export {
   reportChannelInbound,
   type ChannelInboundOutcome,

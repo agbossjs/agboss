@@ -1,14 +1,24 @@
 import { PiiError } from "../core/error-families/limit-errors.js";
+import { errorRecordOf } from "../core/error-record.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
-import { keepingSpend, reportToFrame } from "../finops/report-to-frame.js";
+import { reportToFrame } from "../finops/report-to-frame.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { GuardrailDecisionRecord } from "../flow/runtime/step-records.js";
 import { GuardrailSide } from "../components/policy-decorators.js";
-import { checkGuardrails } from "../guardrails/runtime.js";
 import type { PiiTokenMap } from "../pii/tokens.js";
-import { refusedCall, type ClosedResult } from "../graph/agent-loop/tool-pii.js";
-import { fileMaskOf, type FileMask } from "./file-mask.js";
+import { refusedAnswerMessage } from "../prompts/agents.js";
+import {
+  AnswerUnreadError,
+  onAnswer,
+  withheldCall,
+  withheldResult,
+  type EndedAnswer,
+} from "../graph/agent-loop/withheld-answer.js";
+import { ToolAnswerWithheldReason } from "../infrastructure/execution-audit-log.repository.js";
+import type { StagedFiles } from "./staged-files.js";
+import { answerMaskOf, checkedAnswer, sentToGuardrail } from "./answer-spend.js";
+import type { FileMask } from "./file-mask.js";
 import type { StoredToolFiles, ToolTask } from "../graph/agent-loop/state.js";
 import { dtoOf } from "../dto/redact.js";
 import type { AgentLoopDeps } from "../graph/agent-loop/deps.js";
@@ -67,10 +77,6 @@ export interface TaskFiles {
   readonly refused?: { readonly content: string; readonly error: Error };
 }
 
-/** What a file read of a tool's result gave, or why the call is refused. */
-type ToolFilesRead =
-  { readonly built: ToolFilesBuilt | undefined } | { readonly refusal: TaskFiles };
-
 /** The read files, and whether the input guardrails check them (`guardToolResultFiles`). */
 type ToolFilesBuilt = FilePieces & {
   readonly sources: readonly SourceFile[];
@@ -79,74 +85,73 @@ type ToolFilesBuilt = FilePieces & {
 
 /**
  * The call's files read before the task ends: the visit's budgets and file limits are checked before any
- * read or transcription, the transcriptions masked by the agent's policies — a block rule in one refuses the call.
+ * read or transcription, the transcriptions masked by the agent's policies.
  */
 async function readToolFiles(
   deps: AgentLoopDeps,
   tool: AnyTool,
   task: ToolTask,
   output: ToolOutput<unknown> | undefined,
-): Promise<ToolFilesRead> {
+  spent: UsageRecord[],
+): Promise<ToolFilesBuilt | undefined> {
   const { budget, fileTally = NO_FILES } = task;
   const set = deps.pii?.withValues(task.piiValues ?? []).withFieldKey(task.piiKey);
-  const failedSpend: UsageRecord[] = [];
-  try {
-    const built = await toolFilesOf(deps, tool, output, {
-      tally: fileTally,
-      cache: task.transcripts ?? {},
-      mask: fileMaskOf(set, {}),
-      beforeModelCall: () => {
-        if (budget !== undefined) deps.budgets.check(budget.usage, budget.path, budget.loop);
-      },
-      tallySpend: (records) => deps.budgets.tally(records, budget?.path),
-      onFailedSpend: (records) => failedSpend.push(...records),
-    });
-    return { built };
-  } catch (error) {
-    if (!(error instanceof PiiError.Refused)) {
-      reportToFrame(failedSpend);
-      throw error;
-    }
-    const refused = { content: refusedCall(error.refusal), error };
-    // the loop goes on: its state keeps the refused files' spend, through a pause too
-    return { refusal: { usage: [...failedSpend, ...error.usage], refused } };
-  }
+  const run = {
+    tally: fileTally,
+    cache: task.transcripts ?? {},
+    mask: answerMaskOf(set, task.piiTokens ?? {}),
+    beforeModelCall: () => {
+      if (budget !== undefined) deps.budgets.check(budget.usage, budget.path, budget.loop);
+    },
+    tallySpend: (records: readonly UsageRecord[]) => deps.budgets.tally(records, budget?.path),
+    onFailedSpend: (records: readonly UsageRecord[]) => spent.push(...records),
+  };
+  const built = await onAnswer(ToolAnswerWithheldReason.Files, () =>
+    toolFilesOf(deps, tool, output, run),
+  );
+  if (built !== undefined) spent.push(...built.usage);
+  return built;
 }
 
 /**
  * The input guardrails on the files of a tool's result (`guardToolResultFiles`): their decisions, and a
- * refusal when one blocked; a guardrail that cannot decide fails the step.
+ * refusal when one blocked; the answer is withheld when a guardrail cannot decide (#1763).
  */
 async function guardedToolFiles(
   deps: AgentLoopDeps,
   task: ToolTask,
   built: ToolFilesBuilt,
+  spent: UsageRecord[],
 ): Promise<Pick<TaskFiles, "usage" | "decisions" | "refused">> {
   const guardrails = deps.guardrails ?? [];
   if (!built.isGuarded || guardrails.length === 0) return { usage: built.usage };
   const set = deps.pii?.withValues(task.piiValues ?? []).withFieldKey(task.piiKey);
   const { guardedFilesOf } = await lazyLoad(import("./guarded-files.js"));
-  const seen = await guardedFilesOf(built.viewed, deps.agent.maxResultSize, fileMaskOf(set, {}));
+  const known = { ...task.piiTokens, ...built.tokens };
+  const seen = await guardedFilesOf(
+    built.viewed,
+    deps.agent.maxResultSize,
+    answerMaskOf(set, known),
+    (records) => spent.push(...records),
+  );
+  spent.push(...seen.usage);
   const checked = {
     text: "",
     component: bareRecordOf(deps.agent.name, ComponentKind.Agent),
     side: GuardrailSide.Input,
     files: seen.files,
   };
-  // `built.usage` is the caller's to report
-  const guarded = await keepingSpend(
-    () => seen.usage,
-    () => checkGuardrails(guardrails, checked, deps.observer),
-  );
+  const guarded = await checkedAnswer(guardrails, checked, deps.observer, spent);
   const usage = [...built.usage, ...seen.usage, ...guarded.usage];
   if (guarded.kind === "passed") return { usage, decisions: guarded.decisions };
-  const refused = { content: refusedCall(guarded.error.refusal), error: guarded.error };
+  const refused = { content: refusedAnswerMessage(guarded.error.refusal), error: guarded.error };
   return { usage, decisions: guarded.decisions, refused };
 }
 
 /**
  * The files of a call's result, read before the task ends (budgets, limits, masked transcriptions), then
- * the input guardrails on them: a block refuses the call, a guardrail that cannot decide fails the step.
+ * the input guardrails on them: a block rule in a file's text, heading or name and a guardrail's block refuse the call; any other
+ * failure is an `AnswerUnreadError` with everything spent until then (#1763).
  * The stored call holds references and digests, never bytes — they are read again, pinned, where the
  * calls are collected.
  */
@@ -156,14 +161,29 @@ export async function taskFilesOf(
   task: ToolTask,
   output: ToolOutput<unknown> | undefined,
 ): Promise<TaskFiles> {
-  const read = await readToolFiles(deps, tool, task, output);
-  if ("refusal" in read) return read.refusal;
-  const { built } = read;
+  const spent: UsageRecord[] = [];
+  try {
+    return await checkedFilesOf(deps, tool, task, output, spent);
+  } catch (error) {
+    if (error instanceof PiiError.Refused) {
+      const refused = { content: refusedAnswerMessage(), error };
+      return { usage: [...spent, ...error.usage], refused };
+    }
+    if (!(error instanceof AnswerUnreadError)) {
+      reportToFrame(spent);
+      throw error;
+    }
+    throw new AnswerUnreadError([...spent, ...error.usage], error.cause, error.reason);
+  }
+}
+
+/** The files read, then checked; what each paid step cost is in `spent` as soon as it is known. */
+async function checkedFilesOf(
+  ...[deps, tool, task, output, spent]: [...Parameters<typeof taskFilesOf>, UsageRecord[]]
+): Promise<TaskFiles> {
+  const built = await readToolFiles(deps, tool, task, output, spent);
   if (built === undefined) return { usage: [] };
-  const guarded = await keepingSpend(
-    () => built.usage,
-    () => guardedToolFiles(deps, task, built),
-  );
+  const guarded = await guardedToolFiles(deps, task, built, spent);
   const rest = { ...guarded, transcripts: built.transcripts, tokens: built.tokens };
   return guarded.refused === undefined
     ? finishedFiles(built, task.fileTally ?? NO_FILES, rest)
@@ -185,28 +205,44 @@ function finishedFiles(
   return { ...rest, files };
 }
 
-/** A guarded call: what it closed for the model and what the tool gave. */
-interface FilableCall {
-  readonly closed: ClosedResult;
-  readonly output?: ToolOutput<unknown>;
-}
-
-/** The guarded call with the files of its result read (#899) and what they cost counted. */
-export async function withFiles<TCall extends FilableCall>(
+/**
+ * The guarded call with the files of its result read (#899) and what they cost counted; the files the call holds back (`staged`)
+ * are read from there. A file that cannot be read, shown or checked withholds the answer (#1763).
+ */
+export async function withFiles<TCall extends EndedAnswer>(
   deps: AgentLoopDeps,
   tool: AnyTool,
   task: ToolTask,
   guarded: TCall,
+  staged?: StagedFiles,
 ): Promise<TCall & Omit<TaskFiles, "refused">> {
-  const { refused, ...read } = await keepingSpend(
-    () => guarded.closed.usage,
-    () => taskFilesOf(deps, tool, task, guarded.output),
-  );
-  const usage = deps.budgets.tally([...guarded.closed.usage, ...read.usage]);
-  // a refused call's files never reach the model: it reads the refusal as the tool's result (#899 §5, §8)
-  const closed =
-    refused === undefined
-      ? { ...guarded.closed, usage }
-      : { ...guarded.closed, usage, content: refused.content, refusal: refused.error };
-  return { ...guarded, closed, ...read };
+  const { closed: given } = guarded;
+  // no file of an answer that is withheld or refused is read: the model gets neither
+  if (given.isWithheld === true || given.refusal !== undefined)
+    return { ...guarded, closed: { ...given, usage: deps.budgets.tally(given.usage) }, usage: [] };
+  const fileRuntime = staged?.runtimeOver(deps.fileRuntime) ?? deps.fileRuntime;
+  try {
+    // the tokens of the answer's text are the execution's too: a value in its files has the same one
+    const known = { ...task, piiTokens: { ...task.piiTokens, ...given.piiTokens } };
+    const taken = await taskFilesOf({ ...deps, fileRuntime }, tool, known, guarded.output);
+    const { refused, ...read } = taken;
+    const usage = deps.budgets.tally([...given.usage, ...read.usage]);
+    // a refused call's files never reach the model: it reads the refusal as the tool's result (#899 §5, §8)
+    const closed: EndedAnswer["closed"] =
+      refused === undefined
+        ? { ...given, usage }
+        : { ...given, usage, content: refused.content, refusal: errorRecordOf(refused.error) };
+    return { ...guarded, closed, ...read };
+  } catch (error) {
+    if (!(error instanceof AnswerUnreadError)) {
+      reportToFrame(given.usage);
+      throw error;
+    }
+    const set = deps.pii?.withFieldKey(task.piiKey);
+    const usage = deps.budgets.tally([...given.usage, ...error.usage]);
+    const { reason, cause } = error;
+    const closed = withheldResult(set, task.callId, { usage, reason, cause });
+    // the guardrail that could not decide had the file already: its record stays with the call (#1703)
+    return { ...withheldCall(tool, guarded, closed), usage: [], ...sentToGuardrail(cause) };
+  }
 }

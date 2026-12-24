@@ -75,7 +75,11 @@ describe("#267 PR 3: a reply read without budgets", () => {
     expect(read).toEqual({ decision: { approved: true }, usage: [] });
     expect(calls[0]?.callbacks).toEqual([handler]);
     expect(traced).toEqual([
-      { bundle: "desk-workflow", threadId: "thread-1", runId: "run-1", tenantId: "acme" },
+      {
+        ...{ bundle: "desk-workflow", threadId: "thread-1", runId: "run-1", tenantId: "acme" },
+        // the values the trace hides are read from them
+        contexts: { execution: {}, tenant: { tenantId: "acme", weight: 1 } },
+      },
     ]);
   });
 

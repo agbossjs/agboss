@@ -61,7 +61,7 @@ async function pendingOf(
   tree: ExecutionTree,
   call: CheckedSteer & { readonly steerId: string },
 ): Promise<Omit<PendingSteer, "claimKey">> {
-  const masked = await maskedOperatorReason(parts.deps, call.instruction);
+  const masked = await maskedOperatorReason(parts.deps, tree.tenantId, call.instruction);
   const site = { ...tree, steerId: call.steerId };
   return {
     steerId: call.steerId,

@@ -9,6 +9,7 @@ import {
   transcriptsOf,
   withCallsOf,
 } from "./execution-history-calls-data.js";
+import { toolCallsOf } from "./tool-calls-data.js";
 import type { ChildExecutionRecord } from "../../flow/runtime/child-records.js";
 import { nulCaseName, NUL_TEXT } from "./nul-text.js";
 
@@ -45,6 +46,20 @@ export const HISTORY_CALLS_CASES: readonly ContractCase<ExecutionHistoryReposito
       expect(await second.findByTenantIdAndExecutionId("acme", "e1")).toEqual(record);
       expect(await second.findAllByExecutionId("e1")).toEqual([record]);
       expect(await second.findAllByTenantIdAndThreadId("acme", "thread-1")).toEqual([record]);
+      expect(await allOf(second)).toEqual([record]);
+    },
+  },
+  {
+    name: "#1923: tool calls with no output (failed, timed out, invalid, refused, blocked, declined) of the root and of a child read back equal, an output that is null as null",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      const toolCalls = toolCallsOf("the desk is closed");
+      const record = recordOf("e1", { toolCalls, children: [{ ...childOf("x"), toolCalls }] });
+
+      await first.save(record);
+
+      const kept = await second.findByTenantIdAndExecutionId("acme", "e1");
+      expect(kept).toEqual(record);
+      expect(kept?.toolCalls.at(-1)?.output).toBeNull();
       expect(await allOf(second)).toEqual([record]);
     },
   },

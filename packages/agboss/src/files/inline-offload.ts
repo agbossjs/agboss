@@ -6,7 +6,8 @@ import { systemClock, type Clock } from "../infrastructure/clock.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import { Ttl } from "../units/index.js";
 import { ComponentOptions } from "../components/component-options.js";
-import { assertInlineFits, offloadedInlineFiles } from "./inline-cap.js";
+import { assertInlineFits, assertOffloadable, offloadedInlineFiles } from "./inline-cap.js";
+import type { StagedFiles } from "./staged-files.js";
 
 /**
  * The inline cap at the places a payload enters an execution (#1316): the run's input, a pause's
@@ -93,22 +94,36 @@ export const containerInlineFilesOf = (
     container.get(ComponentOptions),
   );
 
-/** A tool's output held to the caps: its files owned by the root execution the call runs in. */
+/** What holds a tool's output to the caps: its files are owned by the root execution the call runs in. */
+export interface ToolInlineFiles {
+  /** Refuses what no offload can take, before anything of the output is read; changes nothing. */
+  readonly check: (value: unknown) => void;
+  /** Offloads what is over the caps, in place, into `staged`: written once the answer is cleared (#1763). */
+  readonly offload: (value: unknown, staged: StagedFiles) => Promise<void>;
+}
+
+/** The caps for the output of a tool of the running step. */
 export function toolInlineFilesOf(deps: {
   readonly container: { readonly get: <T>(token: Class<T>) => T };
   readonly clock?: Pick<Clock, "now"> | undefined;
-}): (value: unknown) => Promise<void> {
-  return async (value) => {
-    const execution = currentFrame()?.execution;
-    if (execution === undefined) return;
-    await inlineFilesOf(
-      () => deps.container.get(FileRepository),
-      deps.clock ?? systemClock,
-      execution.workflow.type,
-      deps.container.get(ComponentOptions),
-    ).offload(value, {
-      tenantId: execution.tenant.tenantId,
-      ownerId: rootFactsOf(execution).executionId,
-    });
+}): ToolInlineFiles {
+  const store = (): FileRepository => deps.container.get(FileRepository);
+  return {
+    check: (value) => {
+      if (currentFrame() !== undefined) assertOffloadable(fileDescriptorsIn(value), store());
+    },
+    offload: async (value, staged) => {
+      const execution = currentFrame()?.execution;
+      if (execution === undefined) return;
+      await inlineFilesOf(
+        () => staged.over(store()),
+        deps.clock ?? systemClock,
+        execution.workflow.type,
+        deps.container.get(ComponentOptions),
+      ).offload(value, {
+        tenantId: execution.tenant.tenantId,
+        ownerId: rootFactsOf(execution).executionId,
+      });
+    },
   };
 }

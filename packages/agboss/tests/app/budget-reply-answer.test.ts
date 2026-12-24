@@ -198,6 +198,7 @@ describe("#1366: what the reading is given", () => {
       threadId: "thread-1",
       runId: "root-1",
       tenantId: "tenant-1",
+      contexts: { execution: {}, tenant: { tenantId: "tenant-1", weight: 1 } },
     });
     expect(reader).toHaveBeenCalledWith(
       expect.objectContaining({

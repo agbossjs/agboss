@@ -12,8 +12,9 @@ import { ProblemLog, type FailedRemoval } from "./problem-log.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import { ErasureLooks, type ErasureResume } from "./erasure-look.js";
-import { removeAndTellExpired, type RetentionSources } from "./retention-sweep.js";
+import type { RetentionSources } from "./retention-sweep.js";
 import { RecoveriesAtWork } from "./recoveries-at-work.js";
+import { RetentionLook } from "./retention-look.js";
 import { RootWakes, type AnsweredRoot } from "./root-wakes.js";
 
 export { removeExpired, type RetentionSources } from "./retention-sweep.js";
@@ -105,8 +106,7 @@ class Sweeper implements RecoverySweep {
   readonly #recoveries: RecoveriesAtWork;
   readonly #problems: ProblemLog;
   readonly #loop: Promise<void>;
-  /** The removal of old rows in progress (#1689): beside the looks, never in their way. */
-  #retaining: Promise<void> | undefined;
+  readonly #retention: RetentionLook;
   #lastSweptAt: Date;
   readonly #erasures: ErasureLooks | undefined;
   readonly #orphans: OrphanLook | undefined;
@@ -126,6 +126,9 @@ class Sweeper implements RecoverySweep {
       if (isIncompatible)
         this.#problems.tell({ code: "recovery.incompatible", text, isBroken: false });
       else this.#failed(text);
+    });
+    this.#retention = new RetentionLook(sources, (text, failed) => {
+      this.#failed(text, failed);
     });
     this.#recoveries = new RecoveriesAtWork({
       ...{ workflows: sources.workflows, signal: sources.signal, capacity: sources.capacity },
@@ -181,7 +184,7 @@ class Sweeper implements RecoverySweep {
     this.#stopped.abort();
     await this.#loop;
     await this.#erasures?.settled();
-    await this.#retaining;
+    await this.#retention.settled();
     await this.#wakes.settled();
     await this.#recoveries.settled();
   }
@@ -196,7 +199,7 @@ class Sweeper implements RecoverySweep {
       if (await this.#sweepSafely())
         await this.#orphans?.lookParkedSafely(() => this.#stopped.signal.aborted);
       await this.#erasures?.look(this.#stopped.signal);
-      this.#retain();
+      this.#retention.start();
       this.#lastSweptAt = this.sources.clock.now();
       await this.sources.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
     }
@@ -221,28 +224,6 @@ class Sweeper implements RecoverySweep {
       this.#failed(`recovery could not list the running executions: ${String(error)}`);
       return false;
     }
-  }
-
-  /**
-   * Starts the removal of the rows past their retention, not awaited (#1689): it may read a folder of files or a bucket, and
-   * a crashed execution must not wait for that. One at a time: a look that finds the last one still at work starts none.
-   * `stop()` waits for it, as for a look: an application that lives for one look only still removes its old rows.
-   */
-  #retain(): void {
-    this.#retaining ??= this.#removeExpired()
-      .catch((error: unknown) => {
-        this.#failed(`the rows past their retention could not be removed: ${String(error)}`);
-      })
-      .finally(() => {
-        this.#retaining = undefined;
-      });
-  }
-
-  /** The rows past their retention removed, and told to the observers (`onTtlSweep`). */
-  #removeExpired(): Promise<void> {
-    return removeAndTellExpired(this.sources, (text, failed) => {
-      this.#failed(text, failed);
-    });
   }
 
   /** How many recoveries this look may start: the free step slots (#332), else every one. */

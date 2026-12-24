@@ -11,6 +11,8 @@ import {
   type ExecutionAuditLogRepository,
   type IdempotencyRunRecord,
   type OutboundCallEventRecord,
+  ToolAnswerWithheldReason,
+  type ToolAnswerWithheldRecord,
 } from "../../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../../infrastructure/outbound-call.repository.js";
 import type { OutboundCallSettledRecord } from "../../infrastructure/outbound-call-record.js";
@@ -118,6 +120,17 @@ const callRow = (outcome: OutboundCallEventOutcome): OutboundCallEventRecord => 
     : {}),
 });
 
+/** A withheld tool answer (#1763): the tool, the call and why. */
+const withheldRow = (reason: ToolAnswerWithheldReason): ToolAnswerWithheldRecord => ({
+  ...base(2),
+  kind: ExecutionAuditEventKind.ToolAnswerWithheld,
+  tool: "pay-tool",
+  callHash: "5f".repeat(32),
+  reason,
+  step: STEP,
+});
+
+const WITHHELD = Object.values(ToolAnswerWithheldReason).map(withheldRow);
 const EFFECTS = Object.values(IdempotencyRunEventOutcome).map(effectRow);
 /** An operator's word on a call (#1843), with who said so and without. */
 const settledRow = (actor?: OutboundCallSettledRecord["actor"]): OutboundCallSettledRecord => ({
@@ -153,7 +166,7 @@ const KIND_CASES: readonly ContractCase<ExecutionAuditLogRepository>[] = [
   {
     name: "#526 AC6: every row kind, reason, site, outcome and status the core writes is read back as it was, in the order saved",
     run: async ({ first, second }) => {
-      const rows = [...TAKEOVERS, ...HAND_OVERS, ...EFFECTS, ...CALLS];
+      const rows = [...TAKEOVERS, ...HAND_OVERS, ...EFFECTS, ...CALLS, ...WITHHELD];
 
       expect(await roundTrip(first, second, rows)).toEqual(rows);
     },

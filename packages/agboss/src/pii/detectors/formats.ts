@@ -1,4 +1,8 @@
 import { PiiKind } from "../kinds.js";
+import { endBefore, runStart, SPACE, startAfter } from "./boundary.js";
+import { PRIVATE_KEY, privateKeyEndOf } from "./private-key.js";
+import { QUOTED_PASSWORD } from "./quoted-password.js";
+import { quotedValueEndOf } from "./quoted-string.js";
 import {
   isGeoValid,
   isIbanValid,
@@ -21,13 +25,18 @@ export interface FormatDetector {
   readonly kind: PiiKind;
   /** Global, with indices (`gd`). */
   readonly pattern: RegExp;
+  /** A match right after another, where `pattern` does not begin: sticky, with indices (`dy`). */
+  readonly glued?: RegExp;
   /** The match is that kind only when it passes (check digits, issuance rules). */
   readonly isValid?: (match: string) => boolean;
   /** Where the match ends once what is not of the kind is cut off (#729); the match's end when absent. */
   readonly endOf?: (text: string, start: number, end: number) => number;
+  /** Its value, or the name before it, has signs that a serializer may write as codes (`+` as `\u002B`, `=` as `\u003d`): looked for with them undone too. */
+  readonly hasCodedSigns?: true;
 }
 
-const BOUNDED = (source: string): RegExp => new RegExp(`(?<![\\w-])(?:${source})(?![\\w-])`, "gd");
+const BOUNDED = (source: string): RegExp =>
+  new RegExp(`${startAfter("\\w-")}(?:${source})${endBefore("\\w-")}`, "gd");
 
 /**
  * Where an e-mail address found by its broad pattern ends (#729): a file named after an address
@@ -60,12 +69,29 @@ function emailEndOf(text: string, start: number, end: number): number {
   return FILE_EXTENSIONS.has(label) && WHOLE_ADDRESS.test(head) ? start + lastDot : end;
 }
 
+/**
+ * An address from the beginning of its run of address characters: a run that holds none (a digest, base64) is read once, not once
+ * from each of its characters. One that follows another with nothing between them begins inside a run (`glued`).
+ */
+const ADDRESS = "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}";
+
+/** What a password is told by: its name before a colon or an equals sign. */
+export const PASSWORD_NAME = `${startAfter("\\w")}(?:password|passwd|pwd)${endBefore("\\w")}_{0,3}`;
+
+/**
+ * What a password is made of: up to a whitespace, or to another name with its sign (`password: password: …`, `password: (password: …`),
+ * whose value comes after it.
+ */
+const BARE_VALUE = `(?:(?!${PASSWORD_NAME}${SPACE}[:=])\\S)+`;
+
 /** In order of specificity: of two matches of one span the first kind wins (a card before a phone). */
 export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   {
     kind: PiiKind.Email,
-    pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/dg,
+    pattern: new RegExp(`${runStart("A-Za-z0-9._%+-")}${ADDRESS}`, "dg"),
+    glued: new RegExp(ADDRESS, "dy"),
     endOf: emailEndOf,
+    hasCodedSigns: true,
   },
   { kind: PiiKind.UsSsn, pattern: BOUNDED("\\d{3}-\\d{2}-\\d{4}"), isValid: isUsSsnValid },
   { kind: PiiKind.UsItin, pattern: BOUNDED("9\\d{2}-\\d{2}-\\d{4}"), isValid: isUsItinValid },
@@ -99,14 +125,17 @@ export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   { kind: PiiKind.MacAddress, pattern: BOUNDED("(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}") },
   {
     kind: PiiKind.GeoCoordinates,
-    pattern: BOUNDED("-?\\d{1,2}\\.\\d{4,},\\s*-?\\d{1,3}\\.\\d{4,}"),
+    pattern: BOUNDED(`-?\\d{1,2}\\.\\d{4,},${SPACE}-?\\d{1,3}\\.\\d{4,}`),
     isValid: isGeoValid,
   },
   {
     kind: PiiKind.Phone,
-    pattern:
-      /(?<![\w+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d{2,4}(?:[ .-]?\d{2,4}){2,3}(?!\w)/dg,
+    pattern: new RegExp(
+      `${startAfter("\\w+")}(?:\\+\\d{1,3}[ .-]?)?(?:\\(\\d{1,4}\\)[ .-]?)?\\d{2,4}(?:[ .-]?\\d{2,4}){2,3}${endBefore("\\w")}`,
+      "dg",
+    ),
     isValid: (match) => match.replace(/\D/g, "").length >= 9,
+    hasCodedSigns: true,
   },
   {
     kind: PiiKind.PostalCode,
@@ -121,10 +150,20 @@ export const FORMAT_DETECTORS: readonly FormatDetector[] = [
   { kind: PiiKind.Jwt, pattern: BOUNDED("eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+") },
   {
     kind: PiiKind.PrivateKey,
-    pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----/dg,
+    pattern: PRIVATE_KEY,
+    endOf: privateKeyEndOf,
+    // a BEGIN line with no key after it
+    isValid: (match) => match !== "",
   },
   {
     kind: PiiKind.Password,
-    pattern: /\b(?:password|passwd|pwd)\b\s*[:=]\s*(?<value>\S+)/dgi,
+    pattern: new RegExp(`${PASSWORD_NAME}${SPACE}[:=]${SPACE}(?<value>${BARE_VALUE})`, "dgi"),
+    hasCodedSigns: true,
+  },
+  {
+    kind: PiiKind.Password,
+    pattern: QUOTED_PASSWORD,
+    endOf: quotedValueEndOf,
+    isValid: (match) => match !== "",
   },
 ];

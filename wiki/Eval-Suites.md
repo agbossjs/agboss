@@ -1294,7 +1294,9 @@ paused, one with approvals or undo entries (a pause script and a rollback always
 the shape does not know) are run live and never kept. A model `@Arbiter` of a quorum is not a step of its own
 and always runs live. A step in which a tool ran whose declared `effect` is not `read-only`
 (`idempotent`, `at-least-once`, or a tool this suite does not know) is never recorded and always runs live, so a replay never
-skips an effect: the refund is made again, and a code judge that reads the ledger passes.
+skips an effect: the refund is made again, and a code judge that reads the ledger passes. A step with a tool call that gave no
+output (it failed, timed out, was refused, declined or blocked, or had invalid arguments) always runs live too: a failure may
+have been a one-off, and a replay would repeat it.
 
 The saving is measured, not claimed: `npm run test:benchmark` runs a ten-agent workflow (a diamond in the middle) on a deterministic
 model with no key and no network, 20 suites of 250 cases each, edits one prompt of the last agent and runs

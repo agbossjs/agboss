@@ -10,7 +10,12 @@ import { ExecutionHistoryRepository } from "../../src/infrastructure/execution-h
 import { callTool, testWith } from "../../src/testing/index.js";
 import { answerOf, execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
-import { HeldMailApplication, HOLD_KEY } from "./held-checkpoint.fixture.js";
+import {
+  HeldMailApplication,
+  HeldMailForCustomerApplication,
+  HOLD_KEY,
+} from "./held-checkpoint.fixture.js";
+import { CUSTOMER, told } from "./tool-answer-known-values.fixture.js";
 import { approvedRecipients, MailerAgent, MailStart, SendApprovedEmail } from "./tokens.fixture.js";
 
 const file = sqliteFilePerTest();
@@ -22,6 +27,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   approvedRecipients.length = 0;
+  told.length = 0;
 });
 
 /** Runs `sql` on the file (read-write). */
@@ -46,6 +52,12 @@ function loseTheKeyOf(rootExecutionId: string): void {
      WHERE root_id = ?`,
     rootExecutionId,
   );
+}
+
+/** The process died between the first checkpoint and the start's writes: the channels hold their defaults. */
+function keepOnlyTheFirstCheckpointOf(rootExecutionId: string): void {
+  onFile("DELETE FROM checkpoints WHERE root_id = ? AND step > -1", rootExecutionId);
+  onFile("DELETE FROM checkpoint_writes WHERE root_id = ?", rootExecutionId);
 }
 
 /** The raw JSON of the root's kept record. */
@@ -110,4 +122,52 @@ describe("#1666: a stopped root whose checkpoint is unreadable, on the SQLite hi
 
     expect(found).toMatchObject({ status: "stopped", input: null });
   });
+});
+
+describe("the end of a root whose checkpoint is unreadable, when its context holds a sensitive value", () => {
+  testWith(HeldMailForCustomerApplication, { storage: "listed" })(
+    "its record keeps the error without its texts: nobody can tell which value they quote",
+    async ({ app, mockModel, recoverApp }) => {
+      mockModel(MailerAgent).respondWith(() =>
+        callTool(SendApprovedEmail, { to: "x", body: "hi" }),
+      );
+      const given = { execution: { userId: CUSTOMER } };
+      const paused = await execute(app, MailStart, { text: "mail dana@acme.com" }, given);
+      loseTheKeyOf(paused.executionId);
+      const restarted = await recoverApp();
+      await restarted.resume(answerOf(paused, { approved: true }));
+
+      await restarted.stop(paused.threadId, { reason: `${CUSTOMER} asked for it` });
+
+      const record = rawRecordOf(paused.executionId);
+      expect(record).toMatchObject({ checkpointUnreadable: true, status: "stopped" });
+      expect(record.error).toMatchObject({ message: "<hidden: it could not be masked>" });
+      expect(JSON.stringify(record)).not.toContain(CUSTOMER);
+    },
+  );
+
+  testWith(HeldMailForCustomerApplication, { storage: "listed" })(
+    "a root whose start was never written: neither its event nor its record tells the reason of its stop",
+    async ({ app, mockModel, recoverApp }) => {
+      mockModel(MailerAgent).respondWith(() =>
+        callTool(SendApprovedEmail, { to: "x", body: "hi" }),
+      );
+      const given = { execution: { userId: CUSTOMER } };
+      const paused = await execute(app, MailStart, { text: "mail dana@acme.com" }, given);
+      keepOnlyTheFirstCheckpointOf(paused.executionId);
+      const restarted = await recoverApp();
+
+      await restarted.stop(paused.threadId, { reason: `${CUSTOMER} asked for it` });
+
+      expect(told.at(-1)).toMatchObject({
+        hook: "stop",
+        event: {
+          executionId: paused.executionId,
+          reason: "<hidden: it may hold a sensitive field>",
+        },
+      });
+      expect(JSON.stringify(told)).not.toContain(CUSTOMER);
+      expect(JSON.stringify(rawRecordOf(paused.executionId))).not.toContain(CUSTOMER);
+    },
+  );
 });

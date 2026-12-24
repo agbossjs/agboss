@@ -24,7 +24,7 @@ import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repos
 import { lazyLoad } from "../infrastructure/clock.js";
 import { rootTakeOf, type HeldExecutionLease } from "./execution-leases.js";
 import { startedOrSaid } from "./unstarted-run.js";
-import { withTreeOrigin } from "./tree-origin.js";
+import { withKnownContexts, withTreeOrigin } from "./tree-origin.js";
 import type { ExecutionOutput } from "./types.js";
 import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
 import { unpausedMove } from "./unpause-move.js";
@@ -74,14 +74,13 @@ class TreeMover implements TreeMoves {
   async resumed(answer: RecordedAnswer, given: TreeCall): Promise<ExecutionOutput> {
     const { deps, paused, leases } = this.parts;
     const { pause, run } = answer;
-    const state = await withTreeOrigin(deps, {
-      runId: pause.rootExecutionId,
-      threadId: pause.threadId,
-      tenantId: pause.tenantId,
-      startedVersion: run?.startedVersion ?? deps.config.version,
-    });
-    const leaving = this.#resuming.enter(state.runId);
+    // before anything is read: the sweep leaves the tree alone from here on (#633)
+    const leaving = this.#resuming.enter(pause.rootExecutionId);
     try {
+      const state = await withTreeOrigin(deps, {
+        ...{ runId: pause.rootExecutionId, threadId: pause.threadId, tenantId: pause.tenantId },
+        startedVersion: run?.startedVersion ?? deps.config.version,
+      });
       // answered: the tree has work again — the answer's own mark made its record `running` (#850);
       // a mark again, for a recovery that rested it meanwhile, is made under the lease, once the
       // answer is known to be there to take (`takenPassOf`): a write before the lease could land on
@@ -124,12 +123,13 @@ class TreeMover implements TreeMoves {
   ): Promise<ExecutionOutput | undefined> {
     if (this.#isBusy(interrupted)) return undefined;
     const { runId, threadId, tenantId, startedVersion } = interrupted;
-    const state = { runId, threadId, tenantId, startedVersion };
-    const { take, taken } = recoveryTakeOf(this.parts, interrupted, state);
-    const lease = await this.parts.leases.tryHold(treeOf(state), take);
+    const found = { runId, threadId, tenantId, startedVersion };
+    const { take, taken } = recoveryTakeOf(this.parts, interrupted, found);
+    const lease = await this.parts.leases.tryHold(treeOf(found), take);
     if (lease === undefined) return undefined;
-    if ((await this.endedAtTake(state, lease)) !== undefined) return undefined;
-    const own = await admittedUnder(lease, { interrupted, call }, admit);
+    if ((await this.endedAtTake(found, lease)) !== undefined) return undefined;
+    const own = await admittedUnder(lease, { interrupted, call, state: found }, admit);
+    const { state } = own;
     let held: ExecutionOutput | undefined;
     const recovery = await recoveryPassOf(this.parts, own.interrupted, own.call, {
       reason: LeaseTakeoverReason.Recovered,
@@ -150,12 +150,14 @@ class TreeMover implements TreeMoves {
   }
 
   async unpaused(
-    state: TreeState,
+    found: TreeState,
     call: TreeCall,
     command: { readonly ownerId?: string | undefined; readonly reason?: string | undefined },
   ): Promise<ExecutionOutput> {
-    const leaving = this.#resuming.enter(state.runId);
+    // before anything is read: the sweep leaves the tree alone from here on (#633)
+    const leaving = this.#resuming.enter(found.runId);
     try {
+      const state = await withKnownContexts(this.parts.deps, found);
       const hooks = {
         endedAtTake: (at: TreeState, lease: HeldExecutionLease) =>
           endedAtTakeOf(this.parts, at, lease, true),

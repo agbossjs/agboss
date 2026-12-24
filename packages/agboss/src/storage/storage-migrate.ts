@@ -67,6 +67,20 @@ export async function inspectedDatabaseOf(
   return checkedReport(await found.driver.inspectSchema(found.settings));
 }
 
+/**
+ * The refusal of an `--online-only` gate for a database whose driver migrates a schema it cannot inspect (review 0.1.4, I-5):
+ * whether a step is pending, and whether it needs the instances stopped, is not known. `undefined` when the driver
+ * inspects, or migrates nothing — then nothing can be pending.
+ */
+export function uninspectableDatabaseOf(
+  storage: AssembledStorage | undefined,
+): MigrationRefusedError | undefined {
+  const driver = driverOf(storage?.database?.meta, StorageRole.Database);
+  return driver?.migrate === undefined || driver.inspectSchema !== undefined
+    ? undefined
+    : uninspectable(driver.backend, { onlineOnly: true });
+}
+
 /** The refusal of a schema this build cannot go on with, whatever is live: newer, unknown or half migrated. */
 function unmigratable(report: StorageSchemaReport, where: string): AGBossError | undefined {
   const { rollout } = report;
@@ -157,6 +171,27 @@ export async function migratedDatabaseOf(
   return migratedOn({ ...found, migrate: found.driver.migrate, settings: found.settings }, options);
 }
 
+/** The refusal of `onlineOnly` or `dryRun` on a driver with no `inspectSchema`: it is never forwarded on trust. */
+function uninspectable(
+  backend: string,
+  options: Pick<StorageMigrationOptions, "onlineOnly">,
+): MigrationRefusedError {
+  const asked = options.onlineOnly === true ? "--online-only" : "--dry-run";
+  return new MigrationRefusedError({
+    reason: MigrationRefusal.Uninspectable,
+    message: `the ${backend} driver cannot inspect its schema (no inspectSchema), so ${asked} cannot be honoured: it cannot say what is pending or whether a step needs the instances stopped; run without it, after the instances stop, or use a driver version that inspects`,
+  });
+}
+
+/** The refusal of a run whose flags need the report its driver cannot make. */
+const refusalUninspected = (
+  backend: string,
+  options: StorageMigrationOptions,
+): MigrationRefusedError | undefined =>
+  options.onlineOnly === true || options.dryRun === true
+    ? uninspectable(backend, options)
+    : undefined;
+
 /** The gated migration of one database: its schema read and judged first, then applied (or only listed, on a dry run). */
 async function migratedOn(
   database: {
@@ -169,7 +204,10 @@ async function migratedOn(
   const { driver, migrate, settings } = database;
   const inspected = await driver.inspectSchema?.(settings);
   const report = inspected === undefined ? undefined : checkedReport(inspected);
-  const refusal = report === undefined ? undefined : refusalOfMigration(report, options);
+  const refusal =
+    report === undefined
+      ? refusalUninspected(driver.backend, options)
+      : refusalOfMigration(report, options);
   if (refusal !== undefined) throw refusal;
   const dryRun = options.dryRun === true;
   const applied = dryRun

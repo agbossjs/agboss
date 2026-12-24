@@ -20,8 +20,58 @@ export type MessageTextMask = (text: string, isIncoming: boolean) => Promise<str
 /** The blocks that carry a file's bytes: the framework's part and the four a provider's wire has. */
 const FILE_BLOCK_TYPES = new Set(["image_url", "file", "input_audio", "video_url"]);
 
-const isFileBlock = (block: ContentBlock): boolean =>
+export const isFileBlock = (block: ContentBlock): boolean =>
   partOfBlock(block) !== undefined || FILE_BLOCK_TYPES.has(block.type);
+
+/** An object of a message (a call's arguments, a block that is neither a text nor a file) with its keys as they are to be shown. */
+export type ObjectKeyMask = (value: unknown) => Promise<unknown>;
+
+const isObjectBlock = (block: ContentBlock): boolean =>
+  !isFileBlock(block) && block.type !== "text";
+
+/** The content with the keys of its object blocks through `keys`. */
+export async function contentWithKeys(
+  content: MessageContent,
+  keys: ObjectKeyMask,
+): Promise<MessageContent> {
+  if (typeof content === "string") return content;
+  const blocks: typeof content = [];
+  for (const block of content)
+    blocks.push(isObjectBlock(block) ? ((await keys(block)) as ContentBlock) : block);
+  return blocks;
+}
+
+/** The message rebuilt of its kind with the keys of its objects through `keys`. */
+export async function messageWithKeys(
+  message: BaseMessage,
+  keys: ObjectKeyMask,
+): Promise<BaseMessage> {
+  const toolCalls = [];
+  if (message instanceof AIMessage)
+    for (const call of message.tool_calls ?? [])
+      toolCalls.push({ ...call, args: asRecord(await keys(call.args)) });
+  return messageLike(message, await contentWithKeys(message.content, keys), toolCalls);
+}
+
+/** What a file block shows in place of a file's bytes. */
+const BYTES = "[file bytes]";
+/** The fields of a provider's file block that hold bytes in base64. */
+const BYTES_FIELDS: ReadonlySet<string> = new Set(["data", "file_data"]);
+
+/** A file block as an observer may see it: its bytes, in a `data:` URL or in base64, left out; its address and name stay to be masked. */
+export const withoutFileBytes = (block: ContentBlock): ContentBlock => ({
+  ...withoutBytes(block),
+  type: block.type,
+});
+
+const withoutBytes = (value: object): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(value).map(([key, item]: [string, unknown]) => {
+      if (typeof item === "string")
+        return [key, BYTES_FIELDS.has(key) || /^\s*data:/i.test(item) ? BYTES : item];
+      return [key, typeof item === "object" && item !== null ? withoutBytes(item) : item];
+    }),
+  );
 
 async function maskedContent(
   content: MessageContent,
@@ -53,13 +103,21 @@ export function messageWithBlocks(
 ): BaseMessage {
   const { content } = message;
   if (typeof content === "string") return message;
-  const blocks = content.map(shown);
-  if (message instanceof AIMessage)
-    return new AIMessage({ content: blocks, tool_calls: message.tool_calls ?? [] });
+  const calls = message instanceof AIMessage ? message.tool_calls : [];
+  return messageLike(message, content.map(shown), calls);
+}
+
+/** A message of `message`'s kind with the content and, for a model's move, the calls given. */
+export function messageLike(
+  message: BaseMessage,
+  content: MessageContent,
+  toolCalls: AIMessage["tool_calls"] = [],
+): BaseMessage {
+  if (message instanceof AIMessage) return new AIMessage({ content, tool_calls: toolCalls });
   if (message instanceof ToolMessage)
-    return new ToolMessage({ tool_call_id: message.tool_call_id, content: blocks });
-  if (message instanceof SystemMessage) return new SystemMessage({ content: blocks });
-  return new HumanMessage({ content: blocks });
+    return new ToolMessage({ tool_call_id: message.tool_call_id, content });
+  if (message instanceof SystemMessage) return new SystemMessage({ content });
+  return new HumanMessage({ content });
 }
 
 /** The message rebuilt of its kind, its texts masked. */
@@ -74,11 +132,7 @@ export async function maskedMessageOf(
       toolCalls.push({ ...call, args: asRecord(args) });
     }
     const content = await maskedContent(message.content, mask, false);
-    return new AIMessage({ content, tool_calls: toolCalls });
+    return messageLike(message, content, toolCalls);
   }
-  const content = await maskedContent(message.content, mask, true);
-  if (message instanceof ToolMessage)
-    return new ToolMessage({ tool_call_id: message.tool_call_id, content });
-  if (message instanceof SystemMessage) return new SystemMessage({ content });
-  return new HumanMessage({ content });
+  return messageLike(message, await maskedContent(message.content, mask, true));
 }

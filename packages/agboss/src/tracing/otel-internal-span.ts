@@ -101,7 +101,9 @@ function startedSpan(
     },
     parent,
   );
-  const masks = app.masksOf(chain);
+  const { tenant, values: execution } = frame.execution;
+  const contexts = { tenant: Object.fromEntries(Object.entries(tenant)), execution };
+  const masks = app.masksOf(chain, contexts);
   const around = app.live.get(frame.trace?.spanId ?? "");
   const open = {
     ...{ span, masks, ready: Promise.resolve() },

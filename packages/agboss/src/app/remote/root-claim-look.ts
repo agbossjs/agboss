@@ -2,7 +2,7 @@ import { claimCodecsOf } from "../../infrastructure/root-claim.js";
 import type { QueuedRootExecution } from "../../infrastructure/root-execution-queue.repository.js";
 import type { QueueClaimFairness } from "../../infrastructure/tenant-fairness.js";
 import type { RootWorkerParts } from "./root-worker-parts.js";
-import { NONE_SKIPPED, skipsLogged, type BlockedRoots } from "./root-skips.js";
+import { skipsLogged, type BlockedRoots } from "./root-skips.js";
 
 /**
  * One claim of a root worker's look (#1614): what its build may start (#1465), what it can read (#1689) and what the tenants'
@@ -13,7 +13,7 @@ import { NONE_SKIPPED, skipsLogged, type BlockedRoots } from "./root-skips.js";
  */
 export async function claimedByLook(
   parts: RootWorkerParts,
-  blocked: Pick<BlockedRoots, "look">,
+  blocked: Pick<BlockedRoots, "look" | "told">,
 ): Promise<QueuedRootExecution | undefined> {
   try {
     const eligibility = await parts.eligibility?.();
@@ -22,7 +22,7 @@ export async function claimedByLook(
       parts.queue.claimNextQueued(eligibility, codecs, fairness);
     const claimed = await (parts.fairness?.claimed("root", claimWith) ?? claimWith());
     if (claimed !== undefined) return claimed;
-    const skipped = codecs === undefined ? NONE_SKIPPED : await skipsLogged(parts, codecs);
+    const skipped = await skipsLogged(parts, codecs, blocked.told);
     const isCapped = await parts.fairness?.skippedWhileWaiting("root", parts.queue);
     // with no filter of its build's the claim leaves no root to another build
     if (eligibility !== undefined && isCapped !== true) await blocked.look(skipped);

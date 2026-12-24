@@ -1,3 +1,4 @@
+import { inTenant } from "../../flow/context/tenant-scope.js";
 import { usd } from "../../units/index.js";
 import type { EvalCase } from "../suite/cases.js";
 import { hooksOf, runHooks } from "./attempt-hooks.js";
@@ -53,5 +54,5 @@ function runAttemptOn(
 ): Promise<EvalRunResult> {
   const values = caseContextValuesOf(parts.deps, written);
   const ids = { run, threadId: parts.newThreadId(), tenantId: values.tenant.tenantId };
-  return runAttempt(parts, written, { values, ids });
+  return inTenant(values.tenant.tenantId, () => runAttempt(parts, written, { values, ids }));
 }

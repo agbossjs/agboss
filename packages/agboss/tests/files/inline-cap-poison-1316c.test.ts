@@ -1,14 +1,14 @@
 /**
  * #1316c review: the offload keys a file by the digest of its own bytes, never by a claimed one (a
  * caller claiming another file's digest could poison or overwrite it); a malformed digest or a wrong
- * size is refused before anything is saved. A tool's output refused for its files reaches the model as
- * a fixed text; any other error is never prompt text.
+ * size is refused before anything is saved. A tool's output refused for its files is no output with an
+ * error text: whatever the check throws, the loop withholds the answer (#1763).
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { FileError } from "../../src/core/error-families/remote-errors.js";
 import type { FileDto } from "../../src/dto/standard/file.js";
-import { offloadedOutput } from "../../src/graph/agent-loop/call-output.js";
+import { offloadableOutput } from "../../src/graph/agent-loop/call-output.js";
 import { FileRefusal, FileUnavailableReason, fileRefused } from "../../src/files/file-errors.js";
 import { offloadedInlineFiles } from "../../src/files/inline-cap.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -82,32 +82,26 @@ describe("the offload's key is the bytes' own digest", () => {
   });
 });
 
-describe("what a tool's offload failure tells the model", () => {
-  const okOutput = Promise.resolve({ kind: "ok", value: {} } as const);
-  const failing = (error: unknown) => ({
-    inlineFiles: () => Promise.reject(error instanceof Error ? error : new Error("x")),
+describe("a tool's output whose files the cap refuses (#1763)", () => {
+  const okOutput = { kind: "ok", value: {} } as const;
+  const failing = (error: Error) => ({
+    inlineFiles: {
+      check: () => {
+        throw error;
+      },
+      offload: () => Promise.resolve(),
+    },
   });
 
-  it("InlineTooLarge is a fixed text, with no byte of the file", async () => {
-    const out = await offloadedOutput(
-      failing(fileRefused({ refusal: FileRefusal.InlineTooLarge, sizeBytes: 99 })),
-      okOutput,
-    );
-    expect(out).toMatchObject({ kind: "error" });
-    expect((out as { message: string }).message).toBe(
-      "the output's inline files are over the cap and no file store is listed",
-    );
+  it("InlineTooLarge is thrown: the tool has run, so it is no tool error", () => {
+    const refusal = fileRefused({ refusal: FileRefusal.InlineTooLarge, sizeBytes: 99 });
+
+    expect(() => offloadableOutput(failing(refusal), okOutput)).toThrow(refusal);
   });
 
-  it("any other error is rethrown: its text never reaches the model", async () => {
-    const failure = await offloadedOutput(
-      failing(new Error("s3 says: secret-bucket key sk_live_123")),
-      okOutput,
-    ).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toContain("secret-bucket");
+  it("any other error is thrown too: its text never reaches the model", () => {
+    const error = new Error("s3 says: secret-bucket key sk_live_123");
+
+    expect(() => offloadableOutput(failing(error), okOutput)).toThrow(error);
   });
 });

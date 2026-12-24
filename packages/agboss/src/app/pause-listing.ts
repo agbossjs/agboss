@@ -1,7 +1,7 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import { assignmentOf } from "../channels/pause-assignment.js";
 import type { PauseAssignment } from "../channels/pause-contexts.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
-import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { closedAtOf, closedReasonOf } from "../infrastructure/pause-closing.js";
 import {
   pauseRespondentOf,
@@ -13,7 +13,7 @@ import { copyOf } from "../infrastructure/instants.js";
 import { copiedTrail } from "../infrastructure/pause-copies.js";
 import type { Page } from "./page.js";
 import type { ListedPause } from "./types.js";
-import { pausePageIn } from "./pause-page.js";
+import { pausePageIn, type PausePages } from "./pause-page.js";
 
 /**
  * `app.listPauses` (#943): a tenant's pauses a page at a time, through the store's keyset
@@ -25,7 +25,7 @@ import { pausePageIn } from "./pause-page.js";
 
 /** What the listing is made of: the pause store, and the mask of the workflow a pause waits in. */
 export interface PauseListing {
-  readonly pauses: PausedExecutionRepository;
+  readonly pauses: PausePages;
   /** The observability mask of the pause's workflow; `undefined`: nothing to mask with. */
   readonly maskOf: (pause: PauseRecord) => Promise<ObservabilityMask | undefined>;
 }
@@ -49,7 +49,7 @@ async function listedOf(
     childExecutionId: pause.executionId === pause.rootExecutionId ? undefined : pause.executionId,
     itemIndex: pause.itemIndex,
     kind: pause.kind,
-    ...(await shownOf(pause, mask)),
+    ...(await inTenant(pause.tenantId, () => shownOf(pause, mask))),
     pauseKey: pauseKeyOf(pause.tenantId, pause.pauseId),
     status: pause.status,
     rootExecutionId: pause.rootExecutionId,

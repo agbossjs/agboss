@@ -34,14 +34,14 @@ export const stepOf = (
   validationAttempts: 0,
 });
 
-const failureOf = (code: string, message: string): ErrorRecord => ({
+export const failureOf = (code: string, message: string): ErrorRecord => ({
   name: "ExecutionError",
   code,
   lineage: [code],
   message,
 });
 
-const AT = { startedAt: "2026-01-05T09:00:01.000Z", endedAt: "2026-01-05T09:00:02.000Z" };
+export const AT = { startedAt: "2026-01-05T09:00:01.000Z", endedAt: "2026-01-05T09:00:02.000Z" };
 
 /** The visits of actions: one that gave a value, a `oneOf` variant, a void one, a failed and a timed-out one. */
 export const actionCallsOf = (text: string): ActionCallRecord[] => [

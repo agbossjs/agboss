@@ -9,7 +9,7 @@
 import { StepError } from "../../src/core/error-families/step-errors.js";
 import type { ShownContent } from "../../src/models/messages.js";
 import { beforeEach, describe, expect } from "vitest";
-import { ToolCallStatus, ValidationError } from "../../src/index.js";
+import { ToolCallStatus } from "../../src/index.js";
 import { callTool, replyWith, testWith, type ModelRequest } from "../../src/testing/index.js";
 import type { ModelScript } from "../../src/testing/model-script.js";
 import { execute } from "../helpers/flow.js";
@@ -157,15 +157,19 @@ describe("#384: a misbehaving interceptor fails the step", () => {
     await expect(run).rejects.toBeInstanceOf(StepError.Agent);
   });
 
-  test("an afterToolCall output its tool does not give: ValidationError.DtoInvalid as the cause", async ({
+  test("an afterToolCall output its tool does not give: the answer is withheld, for the tool has run (#1763)", async ({
     app,
     mockModel,
   }) => {
-    mockModel(ScoutAgent).thenReturn(callTool(PingTool, { mode: "shape" }));
+    const script = mockModel(ScoutAgent).thenReturn(
+      callTool(PingTool, { mode: "shape" }),
+      replyWith("Done."),
+    );
 
-    const run = execute(app, ScoutStart, { text: "ping" }, acme);
+    await execute(app, ScoutStart, { text: "ping" }, acme);
 
-    await expect(run).rejects.toFailWith(StepError.Agent, { cause: ValidationError.DtoInvalid });
+    expect(toolMessageOf(script)).toContain("the tool HAS run and what it did stands");
+    expect(toolMessageOf(script)).toContain("(reason: interceptor)");
     expect(toolRuns).toEqual(["ping-tool:shape"]);
   });
 });

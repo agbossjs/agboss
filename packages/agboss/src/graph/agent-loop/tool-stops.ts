@@ -89,3 +89,7 @@ export function stopErrorOf(
     },
   });
 }
+
+/** What the model would read of a stopped call: the loop fails the step before it reads it. */
+export const stoppedContent = (stop: ToolCallStop): string =>
+  `Tool error: the call was stopped by ${stop.interceptor}: ${stop.reason}`;

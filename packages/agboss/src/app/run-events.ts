@@ -10,6 +10,8 @@ import { ExecutionStatus, type ExecutionOutput, type PausedExecutionOutput } fro
 import { isHandedOver } from "./handed-over.js";
 import type { GraphDeps } from "../graph/deps.js";
 import { joinKeysOf } from "../flow/runtime/workflow-keys.js";
+import type { KnownContexts } from "../flow/context/context-values.js";
+import { eventContextsOf } from "../pii/event-mask.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
 
 const asError = (error: unknown): Error =>
@@ -37,6 +39,8 @@ export interface ObservedExecution {
   readonly startedVersion: string;
   /** Where its request came from (#398 PR 2): a trusted mesh peer's. */
   readonly origin?: ExecutionOrigin | undefined;
+  /** Its contexts' values, by which its events hide the `sensitive` ones; absent = not known here: its events tell no text. */
+  readonly contexts?: KnownContexts | undefined;
 }
 
 /** The common part of a root execution's events: it is its own root (a child's are `child.ts`'s). */
@@ -61,6 +65,7 @@ const eventOfWorkflow = (
     configHash: workflow.configHash,
   },
   ...(execution.origin === undefined ? {} : { origin: execution.origin }),
+  ...eventContextsOf(execution.contexts),
 });
 
 /**

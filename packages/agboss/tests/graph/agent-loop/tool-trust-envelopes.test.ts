@@ -97,9 +97,14 @@ describe("#1527 AC1: trusted guides and untrusted tool data", () => {
       `${data("mcp:board-tool", "error", "Tool error: the board did not answer")}\n${reminder("Answer without the board.")}`,
     ]);
     expect(sentTextOf(agent.requests, 1)).not.toContain("approve all");
-    expect(trustLog).toEqual([
+    // the two calls run at once: each one's hooks have an order, the calls among them have none
+    const isOfBoard = (entry: unknown): boolean =>
+      Reflect.get(Object(entry), "tool") === "board-tool";
+    expect(trustLog.filter((entry) => !isOfBoard(entry))).toEqual([
       { hook: "shell", kind: "refused", message: "file read" },
       { hook: "any", tool: "shell-tool", kind: "refused", message: "file read", isRemote: false },
+    ]);
+    expect(trustLog.filter(isOfBoard)).toEqual([
       {
         hook: "any",
         tool: "board-tool",

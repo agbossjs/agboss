@@ -30,6 +30,7 @@ import {
 } from "../../src/infrastructure/cost-ledger.repository.js";
 import type { ExecutionHistoryRecord } from "../../src/infrastructure/execution-history.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
+import { refusedAnswerMessage } from "../../src/prompts/agents.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import { usd, type Usd } from "../../src/units/index.js";
 import { TestApplicationDailyBudget } from "../flow/fixtures/budgets.js";
@@ -387,7 +388,9 @@ describe("a tool result's files: calls made = calls billed", () => {
       const result = await execute(app, verified.Start, { document: await picture(1) });
 
       expect(result.output).toEqual({ text: "refused" });
-      expect(JSON.stringify(agent.requests[1])).toContain("No SSN please.");
+      // the rule's own words may name what it found: the model reads the refusal without them (#1763)
+      expect(JSON.stringify(agent.requests[1])).toContain(refusedAnswerMessage());
+      expect(JSON.stringify(agent.requests[1])).not.toContain("No SSN please.");
       expect(redactor.requests).toHaveLength(3);
       expect(billed(result)).toBeCloseTo(3);
       expect(ledgered()).toBe(3);
@@ -395,17 +398,21 @@ describe("a tool result's files: calls made = calls billed", () => {
   );
 
   testWith(verified.Application)(
-    "a second look that finds a region fails the step: 2 + 2 made, 4 billed",
+    "a second look that finds a region withholds the answer, never fails the step (#1763): 2 + 2 made, 4 billed",
     async ({ app, mockModel }) => {
       FETCHABLE.set("scan", await picture(9));
       const redactor = mockModel(FileRedactor).thenReturn(card(), none(), card(), card());
-      mockModel(verified.Agent).thenReturn(callTool(FetchTool, { name: "scan" }));
+      const agent = mockModel(verified.Agent).thenReturn(
+        callTool(FetchTool, { name: "scan" }),
+        replyWith("withheld"),
+      );
 
-      const error = await thrownBy(execute(app, verified.Start, { document: await picture(1) }));
+      const result = await execute(app, verified.Start, { document: await picture(1) });
 
-      expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
+      expect(result.output).toEqual({ text: "withheld" });
+      expect(JSON.stringify(agent.requests[1])).toContain("HAS run and what it did stands");
       expect(redactor.requests).toHaveLength(4);
-      expect(billedByStep()).toBeCloseTo(4);
+      expect(billed(result)).toBeCloseTo(4);
       expect(ledgered()).toBe(4);
     },
   );

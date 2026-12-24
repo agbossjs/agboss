@@ -56,6 +56,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/executions-tree.ts",
       "src/health.ts",
       "src/doctor.ts",
+      "src/cli/doctor-finding.ts",
+      "src/cli/doctor-state.ts",
       "src/operator/compact-execution.ts",
     ],
   ),

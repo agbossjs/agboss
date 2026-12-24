@@ -60,7 +60,7 @@ describe("#120 AC3: detection", () => {
 
   it("kind beats group: the email rule over the contact group's", async () => {
     const result = await masked(policySet(ContactGroupPiiPolicy), "a@b.io, call +1 555 123 4567");
-    expect(result).toMatch(/^<email:[0-9a-f]{6}>, call <phone>$/);
+    expect(result).toMatch(/^<email:[0-9a-f]{16}>, call <phone>$/);
   });
 
   it("longest span: an email's domain is not a separate value", async () => {

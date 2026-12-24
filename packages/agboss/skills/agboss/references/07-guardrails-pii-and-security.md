@@ -154,7 +154,7 @@ export class TenantBlocklistGuardrail {
   router — **masked** by that element's PII policies — before the first model call (a resume never
   checks again); an output guardrail reads the agent's answer (its text or its answer's JSON,
   masked) as it leaves the loop. A code guardrail's `check(content)` gets the same masked text in `content.text` — it
-  sees `<email:7f3a91>`, never the address; a rule on raw values belongs in a `@PiiPolicy`
+  sees `<email:7f3a91c2d4e5b608>`, never the address; a rule on raw values belongs in a `@PiiPolicy`
   detector.
 - **Blocked** → the execution fails with `GuardrailError.Blocked` (`guardrail.blocked`: `guard`,
   `refusal` — the text to send instead —, `key: guardrails.<name>.threshold`, `probability`,
@@ -206,7 +206,7 @@ import { PiiGroup, PiiKind, PiiPolicy, type PiiRefusal } from "@agboss/core";
   description: "Hides contact details and refuses card numbers",
   rules: [
     PiiGroup.Contact.mask(), // <phone>, <postal-code>, …
-    PiiKind.Email.tokenize(), // a kind rule beats its group: <email:7f3a91>
+    PiiKind.Email.tokenize(), // a kind rule beats its group: <email:7f3a91c2d4e5b608>
     PiiKind.CardNumber.block(), // the text: refusal(kind) below
   ],
 })
@@ -503,7 +503,7 @@ How PII masking works — the **model boundary** (S38):
 
 Actions: `PiiAction.mask()` → `<israeli-id>`; `mask({ keepLast: 4 })` /
 `mask({ keepDomain: true })` / `mask({ pattern })` → `•••• 4242`;
-`tokenize()` → `<email:7f3a91>`; `block("…")` or `block()` with
+`tokenize()` → `<email:7f3a91c2d4e5b608>`; `block("…")` or `block()` with
 `implements PiiRefusal`.
 
 ## Erasing a person

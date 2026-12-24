@@ -53,6 +53,7 @@ export const HOOKS: Readonly<Record<ObserverHook, true>> = {
   onInterruptCleanupError: true,
   onIdempotencyRun: true,
   onOutboundCall: true,
+  onToolAnswerWithheld: true,
   onExecutionSteered: true,
 };
 

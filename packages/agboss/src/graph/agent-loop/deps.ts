@@ -11,6 +11,8 @@ import type { JudgeBinding, ModelBinding } from "../../llm/registry.js";
 import type { KnowledgeSource } from "../../rag/types.js";
 import type { AnyTool } from "../../tools/index.js";
 import type { FileRuntime } from "../../files/visit-files.js";
+import type { FrameworkLog } from "../../infrastructure/logger.js";
+import type { ToolInlineFiles } from "../../files/inline-offload.js";
 import type { ResolvedModelFiles } from "../../files/file-settings.js";
 import type { Bytes } from "../../units/index.js";
 import type { AnswerTools } from "../../flow/runtime/answer-tools.js";
@@ -86,7 +88,9 @@ export interface AgentLoopDeps {
   /** What it reads its files with (#899); absent: the agent did not opt in. */
   readonly fileRuntime?: FileRuntime | undefined;
   /** Brings the inline files of a tool's output under the inline cap (#1316); absent: nothing is held to it. */
-  readonly inlineFiles?: ((value: unknown) => Promise<void>) | undefined;
+  readonly inlineFiles?: ToolInlineFiles | undefined;
+  /** Where an answer that is withheld, or files that cannot be shown, are logged (#1763). */
+  readonly log?: FrameworkLog | undefined;
   /**
    * Mints the run's `<system-reminder>` token (#1527), at its first guide: from the application's
    * `IdGenerator` (random in production, sequential under `testWith` and an eval attempt, so a

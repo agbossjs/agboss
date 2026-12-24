@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import { channelReassignedOf, listenerReassignedOf } from "./pause-reassigned-events.js";
 import { liveSeam } from "./dry-run-registry.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
@@ -200,7 +201,7 @@ export async function receive(
   if (hook === undefined) return;
   const mask = own.pii?.observability;
   const masked = async (value: unknown): Promise<unknown> =>
-    mask === undefined ? value : mask.value(value);
+    mask === undefined ? value : inTenant(pause.tenantId, () => mask.value(value));
   const deliveryId = deliveryIdOf(pause, recipient, notice);
   const run = await hook({ pause, notice, deliveryId, masked });
   const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));

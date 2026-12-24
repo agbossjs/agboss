@@ -9,8 +9,8 @@ import type { FileView } from "./model-files.js";
 import type { FileBatch, FileRuntime, SourceFile } from "./visit-files.js";
 
 /**
- * A file of an earlier turn whose transcription is not its whole text (#899). An input's or a tool's file fails
- * the step; a history file would fail, and bill, every later message of its thread. So it is shown as its
+ * A file of an earlier turn whose transcription is not its whole text (#899). An input's file fails
+ * the step, a tool's has its answer withheld (#1763); a history file would fail, and bill, every later message of its thread. So it is shown as its
  * descriptor, `(transcription incomplete)`, and that is remembered: a mark in the file store, kept as a file of
  * the execution that tried — its file policy's `ttl`, after which the file is tried once more. The mark names the
  * file as its turn does and what transcribed it: another model, bound or transcriber tries again at once, and so

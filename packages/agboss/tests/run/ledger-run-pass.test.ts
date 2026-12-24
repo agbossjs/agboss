@@ -95,7 +95,10 @@ beforeEach(() => {
 });
 
 /** The PII runtime's observability mask, as an identity: the start line is written through it. */
-const noMask = { observability: { value: (value: unknown) => Promise.resolve(value) } };
+const noMask = {
+  observability: { value: (value: unknown) => Promise.resolve(value) },
+  contextValuesOf: () => [],
+};
 
 describe("#1366: a new run records what it spends", () => {
   const compaction = record(0.125, "compaction:c");

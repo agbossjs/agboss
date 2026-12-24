@@ -128,6 +128,13 @@ describe("#885: text", () => {
     expect(text).toMatch(/^id user-id-[0-9a-f]{8}$/);
   });
 
+  it("a token and a placeholder of a field whose name has an underscore are replaced too", () => {
+    const text = createSurrogates({ ...options, labels: ["national_id"] }).text(
+      "<national_id:aa11bb> and <national_id>",
+    );
+    expect(text).toMatch(/^national_id-[0-9a-f]{8} and national_id-[0-9a-f]{8}$/);
+  });
+
   it("the labels a project names are placeholders too", () => {
     const text = createSurrogates({ ...options, labels: ["nickname"] }).text("hi <nickname>");
     expect(text).toMatch(/^hi nickname-[0-9a-f]{8}$/);

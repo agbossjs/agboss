@@ -2852,6 +2852,7 @@ export interface CustomPiiPolicyOptions<D extends readonly Token[] = readonly To
     // (undocumented)
     readonly description?: string;
     readonly files?: PiiFileAction;
+    readonly maxMatchLength?: number;
     readonly name?: string;
     // (undocumented)
     readonly rules?: never;
@@ -3783,11 +3784,12 @@ export enum ExecutionAuditEventKind {
     IdempotencyRun = "idempotency-run",
     OutboundCall = "outbound-call",
     OutboundCallSettled = "outbound-call-settled",
-    Takeover = "takeover"
+    Takeover = "takeover",
+    ToolAnswerWithheld = "pii.tool-answer-withheld"
 }
 
 // @public
-export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord;
+export type ExecutionAuditEventRecord = LeaseTakeoverRecord | StepHandedOverRecord | IdempotencyRunRecord | OutboundCallEventRecord | OutboundCallSettledRecord | ToolAnswerWithheldRecord;
 
 // @public (undocumented)
 export abstract class ExecutionAuditLogRepository {
@@ -4336,6 +4338,7 @@ export interface ExecutionObserver extends SteerObserverHooks {
     // (undocumented)
     onRouterStart?(event: RouterStartEvent): void | Promise<void>;
     onStepHandedOver?(event: StepHandedOverEvent): void | Promise<void>;
+    onToolAnswerWithheld?(event: ToolAnswerWithheldEvent): void | Promise<void>;
     // (undocumented)
     onToolEnd?(event: ToolEndEvent): void | Promise<void>;
     // (undocumented)
@@ -9898,7 +9901,7 @@ export interface PiiRule {
 }
 
 // @public
-type PiiRuleCode = "pii.not-a-policy" | "pii.exclude-not-inherited" | "pii.conflicting-rules" | "pii.duplicate-target" | "pii.timeout-invalid" | "pii.missing-refusal" | "pii.unused-refusal" | "pii.kind-needs-model" | "pii.secret-required";
+type PiiRuleCode = "pii.not-a-policy" | "pii.exclude-not-inherited" | "pii.conflicting-rules" | "pii.duplicate-target" | "pii.timeout-invalid" | "pii.max-match-length-invalid" | "pii.missing-refusal" | "pii.unused-refusal" | "pii.kind-needs-model" | "pii.secret-required";
 
 // @public
 export type PiiTarget = PiiKind | PiiGroup;
@@ -13156,6 +13159,44 @@ export interface TokenUsage {
 export function Tool<In extends DtoClass, Out extends DtoClass, const D extends readonly Token[] = []>(options: ToolOptions<In, Out, D>): <C extends new (...args: ResolvedAll<D>) => ToolHandler<InstanceType<In>, InstanceType<Out>>>(value: C) => C;
 
 // @public
+export interface ToolAnswerWithheldEvent extends NodeEvent {
+    // (undocumented)
+    readonly callId: string;
+    readonly holderInstanceId: string;
+    readonly reason: ToolAnswerWithheldReason;
+    // (undocumented)
+    readonly scopeKey: string;
+    // (undocumented)
+    readonly token: number;
+    // (undocumented)
+    readonly tool: string;
+}
+
+// @public
+export enum ToolAnswerWithheldReason {
+    Detection = "detection",
+    Files = "files",
+    FileStore = "file-store",
+    Guardrail = "guardrail",
+    Interceptor = "interceptor",
+    Output = "output",
+    Processing = "processing"
+}
+
+// @public
+export interface ToolAnswerWithheldRecord extends ExecutionAuditEventBase {
+    readonly callHash: string;
+    // (undocumented)
+    readonly kind: ExecutionAuditEventKind.ToolAnswerWithheld;
+    // (undocumented)
+    readonly reason: ToolAnswerWithheldReason;
+    // (undocumented)
+    readonly step: AuditEventStep;
+    // (undocumented)
+    readonly tool: string;
+}
+
+// @public
 export function ToolApproval<const TDeps extends readonly Token[] = []>(options: ToolApprovalOptions<TDeps>): <TClass extends new (...args: ResolvedAll<TDeps>) => object & PauseTargetHooks>(value: TClass) => TClass;
 
 // @public
@@ -15174,6 +15215,10 @@ export interface ZlibCodecOptions {
 // src/flow/observers/audit-log.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/flow/observers/audit-log.ts - (ae-undocumented) Missing documentation for "outcome".
 // src/flow/observers/audit-log.ts - (ae-undocumented) Missing documentation for "scopeKey".
+// src/flow/observers/audit-log.ts - (ae-undocumented) Missing documentation for "tool".
+// src/flow/observers/audit-log.ts - (ae-undocumented) Missing documentation for "callId".
+// src/flow/observers/audit-log.ts - (ae-undocumented) Missing documentation for "scopeKey".
+// src/flow/observers/audit-log.ts - (ae-undocumented) Missing documentation for "token".
 // src/flow/observers/channel-interpreter.ts - (ae-undocumented) Missing documentation for "outcome".
 // src/flow/observers/circuit-state.ts - (ae-undocumented) Missing documentation for "from".
 // src/flow/observers/circuit-state.ts - (ae-undocumented) Missing documentation for "to".
@@ -15781,6 +15826,10 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "countDue".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "findReservedRoots".
 // src/infrastructure/sqlite/sqlite-schedule.repository.ts - (ae-undocumented) Missing documentation for "deleteFiresBefore".
+// src/infrastructure/tool-answer-withheld-record.ts - (ae-undocumented) Missing documentation for "kind".
+// src/infrastructure/tool-answer-withheld-record.ts - (ae-undocumented) Missing documentation for "tool".
+// src/infrastructure/tool-answer-withheld-record.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/tool-answer-withheld-record.ts - (ae-undocumented) Missing documentation for "step".
 // src/infrastructure/tree-gone.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/tree-gone.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".

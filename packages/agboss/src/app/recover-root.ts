@@ -78,9 +78,12 @@ export const recoverRootOf =
     await moves.recovered(facts, { signal }, async () => {
       await decideResume(ownBuild, request);
       onTaken?.();
-      const { origin } = await withTreeOrigin<InterruptedRun & ObservedExecution>(deps, facts);
+      const { origin, contexts } = await withTreeOrigin<InterruptedRun & ObservedExecution>(
+        deps,
+        facts,
+      );
       const thread = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
-      return { origin, ownerId: thread?.owner };
+      return { origin, contexts, ownerId: thread?.owner };
     });
   };
 

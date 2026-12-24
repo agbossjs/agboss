@@ -39,6 +39,14 @@ const maskOf = (parts: Partial<ObservabilityMask>): ObservabilityMask =>
     ...parts,
   });
 
+/** A project's detector that can be told by its upper case: it masks a text the same whole or in parts. */
+const upperOf = (): ObservabilityMask =>
+  maskOf({
+    isSyncOnly: false,
+    maxMatchLength: 1,
+    value: (text: string) => Promise.resolve(text.toUpperCase()),
+  });
+
 const settle = async (): Promise<void> => {
   for (let at = 0; at < 20; at += 1) await new Promise<void>((resolve) => setImmediate(resolve));
 };
@@ -113,18 +121,30 @@ describe("the masker's guards (#1613 AC2)", () => {
     expect(failing.out).toEqual([MASK_FAILED]);
   });
 
-  it("a project's detector is asked a sentence at a time: the rest of the text waits for its end, then goes at the end of the attempt", async () => {
-    const { out, masker: one } = masker(maskOf({ isSyncOnly: false }));
+  it("a project's detector is asked up to a proven sentence end, the newest LOOKAHEAD characters wait, and the rest goes at the end of the attempt", async () => {
+    const { out, masker: one } = masker(upperOf());
+    const pad = "x".repeat(LOOKAHEAD);
+
+    one.push(`First. ${pad}`);
+    await settle();
+    expect(out).toEqual(["FIRST. "]);
+    one.push(`Second. ${pad}`);
+    await settle();
+    expect(out).toEqual(["FIRST. ", `${pad.toUpperCase()}SECOND. `]);
+    await one.end();
+
+    expect(out.join("")).toBe(`First. ${pad}Second. ${pad}`.toUpperCase());
+  });
+
+  it("a text shorter than the lookahead is masked whole, at the end of the attempt", async () => {
+    const { out, masker: one } = masker(upperOf());
 
     one.push("First. Sec");
     await settle();
-    expect(out).toEqual(["V(First. )"]);
-    one.push("ond. Third");
-    await settle();
-    expect(out).toEqual(["V(First. )", "V(Second. )"]);
+    expect(out).toEqual([]);
     await one.end();
 
-    expect(out).toEqual(["V(First. )", "V(Second. )", "V(Third)"]);
+    expect(out).toEqual(["FIRST. SEC"]);
   });
 
   it("a retraction while the detector is asked drops what it answers", async () => {
@@ -137,10 +157,10 @@ describe("the masker's guards (#1613 AC2)", () => {
     expect(out).toEqual([]);
   });
 
-  it("text that never ends a sentence is masked up to its last whitespace once it is long; short, it waits; with a sentence end, the end decides", async () => {
-    const long = masker(maskOf({ isSyncOnly: false }));
-    const short = masker(maskOf({ isSyncOnly: false }));
-    const ended = masker(maskOf({ isSyncOnly: false }));
+  it("text that never ends a sentence is cut at a whitespace once it is long, the newest lookahead waits; short, it waits whole; a sentence end near the end waits too", async () => {
+    const long = masker(upperOf());
+    const short = masker(upperOf());
+    const ended = masker(upperOf());
     const words = "word ".repeat(1000);
 
     long.masker.push(`${words}tail`);
@@ -149,21 +169,22 @@ describe("the masker's guards (#1613 AC2)", () => {
     await settle();
 
     expect(long.out).toHaveLength(1);
-    expect(long.out[0]?.startsWith("V(word word ")).toBe(true);
-    expect(long.out[0]?.endsWith("word )")).toBe(true);
+    expect(long.out[0]?.startsWith("WORD WORD ")).toBe(true);
+    expect(long.out[0]?.length).toBeLessThanOrEqual(`${words}tail`.length - LOOKAHEAD);
     await long.masker.end();
-    expect(long.out.at(-1)).toBe("V(tail)");
+    expect(long.out.join("")).toBe(`${words}tail`.toUpperCase());
     expect(short.out).toEqual([]);
     expect(ended.out).toHaveLength(1);
-    expect(ended.out[0]?.endsWith(". )")).toBe(true);
-    expect(ended.out[0]).toContain("word");
+    expect(ended.out[0]).toContain("WORD");
+    await ended.masker.end();
+    expect(ended.out.join("")).toBe(`${words.slice(0, 4200)}. And more`.toUpperCase());
   });
 });
 
 describe("the cap of what waits for a sentence's end (#1613 AC2)", () => {
   it("a text of exactly the cap is cut at its last whitespace; one a character short of it waits", async () => {
-    const atCap = masker(maskOf({ isSyncOnly: false }));
-    const short = masker(maskOf({ isSyncOnly: false }));
+    const atCap = masker(upperOf());
+    const short = masker(upperOf());
 
     atCap.masker.push("a ".repeat(SEGMENT_CAP / 2));
     short.masker.push("a ".repeat(SEGMENT_CAP / 2).slice(0, -1));
@@ -182,6 +203,22 @@ describe("the window of the text mask (#1613 AC2)", () => {
       masked: " ",
       rest: "x".repeat(LOOKAHEAD),
     });
+  });
+
+  it("asks the mask a few times, not once per whitespace, of a value with hundreds of them", () => {
+    const value = `password${" ".repeat(900)}:${" ".repeat(900)}hunter2`;
+    const text = `said first ${value} ${"then ".repeat(30)}`;
+    let asked = 0;
+    const mask = (part: string): string => {
+      asked += 1;
+      return part.includes(value) ? part.replace(value, "[password]") : part;
+    };
+
+    // the newest places that may be cut lie inside the value
+    const open = settledOf(text.slice(0, text.indexOf("hunter2") + "hunter2".length), mask, false);
+    expect(asked).toBeLessThan(40);
+    expect(open.masked + mask(open.rest)).toContain("said first [password]");
+    expect(open.masked).not.toContain("password ");
   });
 
   it("a text that is done is all settled and nothing waits", () => {

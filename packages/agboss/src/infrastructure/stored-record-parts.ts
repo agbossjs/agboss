@@ -145,18 +145,20 @@ export const StoredExecutionStep: z.ZodType<ExecutionStepRecord> = z.object({
   isReplayed: z.literal(true).optional(),
 });
 
-/** One tool call (#395). */
-export const StoredToolCall: z.ZodType<ToolCallRecord> = z.object({
-  step: StoredStepRecord,
-  input: z.unknown(),
-  output: z.unknown(),
-  status: z.enum(ToolCallStatus),
-  error: StoredError.optional(),
-  isResultTruncated: z.boolean(),
-  startedAt: text,
-  endedAt: text,
-  remote: z.object({ application: text, executionId: text }).optional(),
-});
+/** One tool call (#395); one that gave no output has none in its JSON either (#1923): it is read as `undefined`. */
+export const StoredToolCall: z.ZodType<ToolCallRecord> = z
+  .object({
+    step: StoredStepRecord,
+    input: z.unknown(),
+    output: z.unknown().optional(),
+    status: z.enum(ToolCallStatus),
+    error: StoredError.optional(),
+    isResultTruncated: z.boolean(),
+    startedAt: text,
+    endedAt: text,
+    remote: z.object({ application: text, executionId: text }).optional(),
+  })
+  .transform((stored): ToolCallRecord => ({ ...stored, output: stored.output }));
 
 const scopeShape = {
   valueId: text,

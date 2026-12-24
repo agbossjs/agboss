@@ -138,7 +138,7 @@ describe("a tool's output", () => {
   );
 
   testWith(noStore.Application, { storage: "listed" })(
-    "with no store the call is a tool error the model reads, never the bytes",
+    "with no store the answer is withheld and the model is told so, never the bytes",
     async ({ app, mockModel }) => {
       FETCHABLE.set("big2", inlineOf(textOf(70, "u"), "tool.txt"));
       const agent = mockModel(noStore.Agent).thenReturn(
@@ -150,7 +150,8 @@ describe("a tool's output", () => {
 
       const second = agent.requests[1];
       const text = requestText(second ?? agent.onlyRequest);
-      expect(text).toContain("Tool error");
+      expect(text).toContain("only its answer was withheld");
+      expect(text).toContain("(reason: files)");
       expect(text).not.toContain("uuuuuuuu");
     },
   );

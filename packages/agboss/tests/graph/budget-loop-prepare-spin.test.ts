@@ -5,6 +5,7 @@
  */
 import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { LimitError } from "../../src/index.js";
 import { usd } from "../../src/units/index.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
@@ -23,7 +24,7 @@ const record = (costUsd: number, caller = "x"): UsageRecord => ({
 const tool = {
   name: "write-tool",
   timeout: 30_000,
-  input: { safeParse: (args: unknown) => ({ success: true, data: args }) },
+  input: z.looseObject({}),
 };
 
 const logged = { tool: "write-tool", argsDigest: argsDigestOf({ to: "a" }), outcome: "ok" };
@@ -48,8 +49,11 @@ const state = {
 
 const set = {
   isEmpty: false,
+  policies: [],
+  values: [],
   withValues: () => set,
   withFieldKey: () => set,
+  findInKey: () => Promise.resolve({ findings: [], usage: [] }),
   mask: (text: string) =>
     Promise.resolve({
       masked: { text, blocked: [], tokens: {} },

@@ -8,6 +8,7 @@ import {
   type ToolCallRequest,
 } from "./deps.js";
 import type { AgentLoopStateType, StoredToolCall } from "./state.js";
+import { withoutRefusedArguments } from "./refused-arguments.js";
 import { ToolDataStatus } from "./tool-data.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 
@@ -57,26 +58,26 @@ export function toolMessageContentOf(
   return [toolDataBlock(origin, status, data), ...reminders].join("\n");
 }
 
-/** A move's tool messages, one per call in the move's order, and the token they were framed with. */
+/** A move as the model reads it back, its tool messages after it — one per call in the move's order —, and the token they were framed with. */
 export interface MoveToolMessages {
   readonly messages: BaseMessage[];
   readonly token: string;
 }
 
-/** The tool messages of a move: `contentOf` gives each call's stored result or its rejection. */
+/** A move and its tool messages: a call the PII policies refused without its arguments, `contentOf` gives each call's stored result or its rejection. */
 export function moveToolMessagesOf(
-  state: Pick<AgentLoopStateType, "reminderToken" | "results">,
+  state: Pick<AgentLoopStateType, "move" | "prepared" | "reminderToken" | "results">,
   calls: readonly ToolCallRequest[],
   deps: Pick<AgentLoopDeps, "reminderTokens">,
   contentOf: (call: ToolCallRequest) => string,
 ): MoveToolMessages {
   const mint = deps.reminderTokens ?? randomReminderToken;
   const token = moveTokenOf(keptReminderTokenOf(state), state.results, calls, mint);
-  const messages = calls.map((call) => {
+  const answers = calls.map((call) => {
     const content = toolMessageContentOf(token, call, state.results[call.callId], contentOf(call));
     return new ToolMessage({ tool_call_id: call.callId, content });
   });
-  return { messages, token };
+  return { messages: [...withoutRefusedArguments(state), ...answers], token };
 }
 
 /**

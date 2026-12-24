@@ -1,11 +1,14 @@
-import { lstatSync } from "node:fs";
-import { join } from "node:path";
 import { HealthStatus } from "@agboss/core";
-import { inspectedDatabaseOf, withApplicationEnv } from "@agboss/core/internal";
+import {
+  inspectedDatabaseOf,
+  policiesWithoutSecretOf,
+  withApplicationEnv,
+} from "@agboss/core/internal";
 import { environmentProblems } from "./cli/check-environment.js";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
-import { CLI_SQLITE_FILENAME, CLI_STATE_FOLDER, cliStateRootOf } from "./cli/cli-sqlite.js";
 import type { CommandContext, CommandHandler } from "./cli/context.js";
+import { found, type Finding, type Level } from "./cli/doctor-finding.js";
+import { stateFindings } from "./cli/doctor-state.js";
 import { CliError } from "./cli/errors.js";
 import { reasonOf } from "./operator/redact.js";
 import { openLocalOperatorSurface } from "./operator/local-surface.js";
@@ -13,33 +16,10 @@ import { refuseRemote } from "./operator/remote-options.js";
 
 /**
  * `agboss doctor` (#1624): the preflight a person or a coding agent runs before the application does — the variables
- * it reads (`env()`, `secret()`: named, never valued), the permissions of the CLI's own state file, the schema of its
+ * it reads (`env()`, `secret()`: named, never valued), whether its PII policies have a secret, the permissions of the CLI's own state file, the schema of its
  * database against this build's, and the readiness of its stores and model providers — in one report. Exit 0 when
  * nothing fails, 4 (`doctor.unhealthy`) when something does.
  */
-
-type Level = "ok" | "warn" | "fail";
-
-/** One finding of the report: what was checked, how it went, and what to do. */
-interface Finding {
-  readonly check: string;
-  readonly level: Level;
-  readonly message: string;
-  readonly code?: string;
-  readonly fix?: string;
-}
-
-const found = (
-  check: string,
-  level: Level,
-  message: string,
-  rest: Partial<Finding> = {},
-): Finding => ({
-  check,
-  level,
-  message,
-  ...rest,
-});
 
 /** The variables the application reads: a missing or malformed one is named with its rule, never its value. */
 async function variables(context: CommandContext): Promise<readonly Finding[]> {
@@ -61,40 +41,22 @@ async function variables(context: CommandContext): Promise<readonly Finding[]> {
   );
 }
 
-/** The CLI's own state file: not a link, owned by the user, closed to others. */
-function state(context: CommandContext): readonly Finding[] {
-  const root = cliStateRootOf(context.io.cwd, context.io.env.HOME);
-  const file = join(root, CLI_STATE_FOLDER, CLI_SQLITE_FILENAME);
-  const shownFile = `${CLI_STATE_FOLDER}/${CLI_SQLITE_FILENAME}`;
-  const stat = lstatSync(file, { throwIfNoEntry: false });
-  if (stat === undefined)
-    return [found("cli-state", "ok", `${shownFile} is not made yet: nothing to protect`)];
-  if (stat.isSymbolicLink() || !stat.isFile())
-    return [
-      found(
-        "cli-state",
-        "fail",
-        `${shownFile} is a link or not a regular file: the CLI refuses it`,
-        {
-          code: "run.state-link",
-          fix: "remove it, or pass --ephemeral",
-        },
-      ),
-    ];
-  // a file group- or world-accessible holds the pauses' ids, which answer them
-  if ((stat.mode & 0o077) !== 0)
-    return [
-      found(
-        "cli-state",
-        "fail",
-        `${shownFile} is readable by others (mode ${(stat.mode & 0o777).toString(8)})`,
-        {
-          code: "run.state-unsafe",
-          fix: `chmod 600 ${shownFile}`,
-        },
-      ),
-    ];
-  return [found("cli-state", "ok", `${shownFile} is private to its owner`)];
+/** What the application's PII policies do without a secret: nothing to repair, but good to know before a thread is resumed. */
+async function piiSecret(context: CommandContext): Promise<readonly Finding[]> {
+  const loaded = await loadCliApplication(context);
+  const assembled = await assembleApplication(context, loaded, undefined, { withoutSecrets: true });
+  const policies = policiesWithoutSecretOf(assembled, context.io.env);
+  if (policies.length === 0) return [];
+  return [
+    found(
+      "pii-secret",
+      "info",
+      `no PII secret for ${policies.join(", ")}: the surrogate of an object's key that holds a value is the same within one execution only`,
+      {
+        fix: "name @DatabaseStorage({ piiSecret }) and set its variable to keep it across a thread",
+      },
+    ),
+  ];
 }
 
 /** The schema of the database against this build's, and the leases that live on it. */
@@ -204,7 +166,8 @@ export const handle: CommandHandler = async (context) => {
   const isBootable = environment.every((one) => one.level !== "fail");
   const findings = [
     ...environment,
-    ...(await attempted("cli-state", () => state(context))),
+    ...(isBootable ? await attempted("pii-secret", () => piiSecret(context)) : []),
+    ...(await attempted("cli-state", () => stateFindings(context))),
     ...(await attempted("database", () => schema(context))),
     ...(isBootable
       ? await attempted("readiness", () => readiness(context))

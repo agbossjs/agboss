@@ -558,6 +558,12 @@ Nothing here breaks your build. Read it before somebody asks why.
 
 - A step that calls `app.unpause` for its own execution gets `PauseError.OwnExecution`. Lift the pause from outside (#1857).
 
+**Tools**
+
+- An `@AfterTool` or `afterAnyTool` hook that throws no longer fails the step. The tool has run, so its answer is withheld: the model reads that,
+  the step goes on, and the log has `tool.answer-withheld`. To refuse a call, decide in a `@BeforeTool` or `beforeAnyTool` hook with
+  `ToolCallDecision.block(reason)`. To end the run after an answer, call `app.cancel` ([Tools](Tools), #1763).
+
 **Calls to other systems**
 
 - An A2A agent that answers a send with a 4xx may have done the work. The call is now "outcome unknown" and is not sent again blindly; a foreign
@@ -600,6 +606,9 @@ Nothing here breaks your build. Read it before somebody asks why.
 
 **Personal data**
 
+- Every token of `tokenize()` is a new one. It has 16 hex digits instead of 6 and is bound to its tenant, so one value has another token at another
+  tenant. A lookup or a join over tokens that 0.1.3 stored finds nothing until you rebuild it, and a cassette that holds tokens has to be recorded
+  again. A paused execution still turns its old tokens back (#1774, #1763).
 - The request of a `DecisionModel` in a tool or an action, and the texts of `Embeddings`, go through your PII policies (#1707, #1713). A
   policy that blocks refuses the call with `PiiError.Refused`. A text with a masked value now gives another vector than the one in your index:
   build an index again if such texts are in it.
@@ -610,7 +619,7 @@ Nothing here breaks your build. Read it before somebody asks why.
 **Files**
 
 - A transcription that was cut fails the step with `StepError.TranscriptionIncomplete`. 0.1.3 gave the agent the part it had. Raise
-  `transcriptionMaxTokens` where long files fail (#899).
+  `transcriptionMaxTokens` where long files fail (#899). For a file of a tool's result the answer is withheld and the step goes on.
 
 **Answers in free text**
 

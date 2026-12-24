@@ -194,6 +194,7 @@ export function parentWorkflow(child: Class): Class {
 export interface LoggingApplicationOptions {
   readonly providers?: readonly Class[];
   readonly piiPolicies?: readonly Class[];
+  readonly observers?: readonly Class[];
   /** The child workflow's own policies; with it the application runs a parent, and `ParentStart` opens it. */
   readonly childPolicies?: readonly Class[];
   readonly asChild?: boolean;
@@ -212,6 +213,7 @@ export function loggingApplication(options: LoggingApplicationOptions = {}): Cla
     workflows,
     budgets: TEST_BUDGETS,
     ...(options.providers === undefined ? {} : { providers: [...options.providers] }),
+    ...(options.observers === undefined ? {} : { observers: [...options.observers] as never }),
     ...(options.piiPolicies === undefined
       ? {}
       : { piiPolicies: [...options.piiPolicies] as never }),

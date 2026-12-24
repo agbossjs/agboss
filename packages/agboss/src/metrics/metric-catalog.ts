@@ -9,7 +9,7 @@
 import { counter, gauge, histogram, MetricKind, type MetricSpec } from "./metric-spec.js";
 import { EXECUTION_METRICS } from "./execution-metric-specs.js";
 import { CALL_METRICS } from "./metric-catalog-calls.js";
-import { HOLD_METRICS } from "./metric-catalog-holds.js";
+import { HOLD_METRICS, WITHHELD_METRICS } from "./metric-catalog-holds.js";
 import { ROOT_METRICS } from "./metric-catalog-roots.js";
 import { MODEL_METRICS } from "./model-metric-specs.js";
 import { RAG_METRICS } from "./rag-metric-specs.js";
@@ -185,6 +185,7 @@ export const METRICS = {
   ),
   ...HOLD_METRICS,
   ...CALL_METRICS,
+  ...WITHHELD_METRICS,
   ...ROOT_METRICS,
   ...MODEL_METRICS,
   ...RAG_METRICS,

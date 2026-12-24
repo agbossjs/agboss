@@ -3,6 +3,7 @@ import type {
   IdempotencyRunEvent,
   OutboundCallEvent,
   StepHandedOverEvent,
+  ToolAnswerWithheldEvent,
 } from "../flow/observers/audit-log.js";
 import type { InterruptCleanupErrorEvent } from "./observability.js";
 import type { ExecutionObserver, ObserverHook } from "./observer-hooks.js";
@@ -33,5 +34,8 @@ export abstract class AuditObserverHooks {
   }
   onOutboundCall(event: OutboundCallEvent): Promise<void> {
     return this.each("onOutboundCall", event, (o, e) => o.onOutboundCall?.(e));
+  }
+  onToolAnswerWithheld(event: ToolAnswerWithheldEvent): Promise<void> {
+    return this.each("onToolAnswerWithheld", event, (o, e) => o.onToolAnswerWithheld?.(e));
   }
 }

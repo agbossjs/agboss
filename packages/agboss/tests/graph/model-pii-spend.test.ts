@@ -22,6 +22,7 @@ const record = (costUsd: number, caller: string): UsageRecord => ({
 const setCosting = (check: UsageRecord) => {
   const searched: DetectionMode[] = [];
   const set = {
+    findInKey: () => Promise.resolve({ findings: [], usage: [] }),
     mask: (text: string, _known: unknown, mode: DetectionMode) => {
       searched.push(mode);
       return Promise.resolve({
@@ -37,7 +38,7 @@ const setCosting = (check: UsageRecord) => {
 function runOf(content: string, check: UsageRecord) {
   const { set, searched } = setCosting(check);
   const pii = { withValues: () => ({ withFieldKey: () => set }) };
-  const deps = { pii, agent: { name: "alpha", answerTools: { tools: [] } } };
+  const deps = { pii, agent: { name: "alpha", tools: [], answerTools: { tools: [] } } };
   const state = {
     piiTokens: {},
     piiValues: [],

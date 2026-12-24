@@ -13,6 +13,7 @@ import { timeoutOn } from "../infrastructure/clock.js";
 import { kilobytes, seconds, type Bytes, type Milliseconds } from "../units/index.js";
 import { inCurrentStepEntry } from "../flow/runtime/step-entries.js";
 import { SimulationError } from "../core/error-families/simulation-errors.js";
+import { InvalidToolOutputError } from "./invalid-output.js";
 import { isToolRefusal, takenGuideOf, type ToolRefusal } from "./tool-trust.js";
 
 /** How long a tool call may run when its tool sets no `timeout`. */
@@ -72,6 +73,9 @@ const describeIssues = (error: z.ZodError): string =>
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/** What a timeout tells the model besides (#1763), as an MCP call that failed does (#1619): nobody knows how far the tool got. */
+const MAY_HAVE_RUN = "it may have run, so it must not be called again before its effect is checked";
 
 const failure = (message: string, cause?: unknown): ToolOutput<never> =>
   cause === undefined ? { kind: "error", message } : { kind: "error", message, cause };
@@ -137,7 +141,11 @@ function failedRun(error: unknown, signal: AbortSignal | undefined): ToolOutput<
   if (holdErrorOf(error) !== undefined) throw error;
   const handedOver = handedOverOf(error, signal);
   if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Tool);
-  return failure(errorMessage(error), error);
+  const message = errorMessage(error);
+  return failure(
+    error instanceof ToolTimeoutError ? `${message}: ${MAY_HAVE_RUN}` : message,
+    error,
+  );
 }
 
 /** A refusal as the tool's outcome (#1527): its reason, and its guide when it has one. */
@@ -145,6 +153,15 @@ const refusedOf = (refusal: ToolRefusal): ToolOutput<never> =>
   refusal.guide === undefined
     ? { kind: "refused", reason: refusal.reason }
     : { kind: "refused", reason: refusal.reason, guide: refusal.guide };
+
+/** The output against its schema; none when it throws while it is read (a getter): the tool has run, so that is no failure of its run. */
+function readOutput<TOutput>(schema: z.ZodType<TOutput>, value: unknown) {
+  try {
+    return schema.safeParse(value);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * What a run produced, as the tool's outcome: a refusal as it is, an output validated against the
@@ -156,8 +173,17 @@ function producedOutput<TOutput>(
 ): ToolOutput<TOutput> {
   if (isToolRefusal(produced)) return refusedOf(produced);
   const { value, guide } = takenGuideOf(produced);
-  const output = schema.safeParse(value);
-  if (!output.success) return failure(`invalid output: ${describeIssues(output.error)}`);
+  const output = readOutput(schema, value);
+  if (output === undefined)
+    return failure(
+      "invalid output: it cannot be read",
+      new InvalidToolOutputError({ issues: [{ path: [], code: "unreadable" }] }),
+    );
+  if (!output.success)
+    return failure(
+      `invalid output: ${describeIssues(output.error)}`,
+      new InvalidToolOutputError(output.error),
+    );
   return guide === undefined
     ? { kind: "ok", value: output.data }
     : { kind: "ok", value: output.data, guide };

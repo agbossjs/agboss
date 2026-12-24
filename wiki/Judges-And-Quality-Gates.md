@@ -418,7 +418,8 @@ the agent step's `result.record.steps[i].judgeVerdicts` (`judge`, `attempt`, `pa
 passages (`@Agent({ rag })`) first, then each search its tools made, in the order they ran, every
 attempt's, with real values. Each record (`RagCallRecord`) is the `@Rag`'s name, the `query`, the
 `results` (each with its `id` when its source has one), the `mode` (`RagCallMode.Context` or `.Tool`), the
-`agent`, the `callId` of the tool call that searched and the `turnIndex` of the turn on the thread.
+`agent`, the `callId` of the tool call that searched and the `turnIndex` of the turn on the thread. The searches of a tool
+whose answer was [withheld](Core-PII-Policies) keep the number of passages, with a placeholder for each text and for the query.
 `ragCallsOf(Handbook, input.retrievals)` gives one knowledge base's searches. A judge of groundedness
 fails an answer no passage backs; a passage may itself hold text that tries to instruct a model, so a
 judge's model reads it as data (what it sends is masked like the agent's). `input.history` holds the
@@ -549,7 +550,7 @@ The judges are registered by the agent; list a judge's own dependencies in the w
 A model judge's calls read as the judged agent's model reads (#708): what `judgeModel.invoke` sends
 (a text or messages) and what `judgeModel.decide` sends (the state and the questions) go through that
 agent's PII policies, with its execution's sensitive values and key, and a chat reply's tokens are
-revealed before `judge()` reads it — the judge sees `alice@example.com`, its model `<email:7f3a91>`.
+revealed before `judge()` reads it — the judge sees `alice@example.com`, its model `<email:7f3a91c2d4e5b608>`.
 The masking's spend is the judge's. A model arbiter of a quorum reads each answer through the
 answering agent's policies the same way — every copy of a launch (`critic-agent#2`) through its
 agent's, and an element no list names through the workflow's policies, never through none. An eval suite's judge runs outside any agent and is not

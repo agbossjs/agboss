@@ -10,6 +10,8 @@ export enum MigrationRefusal {
   SchemaIncompatible = "schema-incompatible",
   /** A migration stopped half way. */
   MigrationIncomplete = "migration-incomplete",
+  /** `onlineOnly` or `dryRun` was asked of a driver that cannot inspect its schema: it cannot say what is pending or whether a step stops the readers. */
+  Uninspectable = "uninspectable",
 }
 
 /** What a refused migration takes (#906: one options bag): why, and the words that say what to do. */

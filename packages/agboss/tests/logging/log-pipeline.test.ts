@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ExecutionContext } from "../../src/flow/context/execution-context.js";
 import { TenantContext } from "../../src/flow/context/tenant-context.js";
 import type { ApplicationContext } from "../../src/flow/context/application-context.js";
+import { inTenant, workTenantId } from "../../src/flow/context/tenant-scope.js";
 import { LogLevel, type LogEntry, Logger } from "../../src/infrastructure/logger.js";
 import { attributeValueOf, LogPipeline, MASK_FAILED } from "../../src/logging/log-pipeline.js";
 import { BuildStatus } from "../../src/manifest/build-status.js";
@@ -291,6 +292,30 @@ describe("AC2: what the pipeline stamps", () => {
 
     expect(written[0]).toMatchObject({ time, tenantId: "acme", instanceId: "other" });
   });
+
+  it.each([true, false])(
+    "an entry about another tenant is masked as that tenant's data (at once: %s)",
+    async (isSyncOnly) => {
+      const named = (data: unknown): unknown =>
+        JSON.parse(JSON.stringify(data).replace("dana", `<${workTenantId()}>`)) as unknown;
+      const mask = {
+        ...plain,
+        isSyncOnly,
+        value: (data: unknown) => Promise.resolve(named(data)),
+        valueNow: named,
+      };
+      const { pipeline, written } = pipelineOf(mask);
+      const entry = { level: LogLevel.Info, code: "a", message: "to dana" };
+
+      inTenant("globex", () => {
+        pipeline.log({ ...entry, given: { tenantId: "acme" } });
+        pipeline.log(entry);
+      });
+      await pipeline.settled();
+
+      expect(written.map(({ message }) => message)).toEqual(["to <acme>", "to <globex>"]);
+    },
+  );
 
   it("AC2: a framework entry gets the instance and keeps its own fields", () => {
     const { pipeline, written } = pipelineOf(plain, {

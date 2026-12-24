@@ -2,12 +2,12 @@
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { createAppWithoutPiiKey } from "./without-pii-key.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { tokenOf } from "../../src/pii/tokens.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { ScriptBook } from "../../src/testing/script-book.js";
 import { withInstancePiiKeys } from "../../src/testing/pii-parts.js";
 import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
 import { execute } from "../helpers/flow.js";
+import { runTokenOf } from "../helpers/tokens.js";
 import { requestText } from "./boundary.helpers.js";
 import { KeyedAgent, KeyedApplication, KeyedStart, UnkeyedApplication } from "./keyed.fixture.js";
 import { PII_KEY_VARIABLE } from "./pii.fixture.js";
@@ -43,16 +43,16 @@ describe("#120: the application's secret", () => {
       await execute(second, KeyedStart, MESSAGE, EXECUTION);
 
       const [one, two] = agent.requests.map(requestText);
-      const employee = tokenOf("employee-token", "EMP-0042", APP_KEY, {});
-      const author = tokenOf("user-id", "zoe-7", APP_KEY, {});
-      // #1324b: the tokens as they were made before the application's key came from the storage's `piiSecret`
-      expect(employee).toBe("<employee-token:076cf8>");
-      expect(author).toBe("<user-id:102389>");
+      const employee = runTokenOf("employee-token", "EMP-0042", APP_KEY);
+      const author = runTokenOf("user-id", "zoe-7", APP_KEY);
+      // computed apart from the code: the tokens of the application's key at the default tenant
+      expect(employee).toBe("<employee-token:38e27c416dcfb1ff>");
+      expect(author).toBe("<user-id:6459d9e0870581c2>");
       expect(one).toContain(employee);
       expect(two).toContain(employee);
       expect(one).toContain(author);
       expect(two).toContain(author);
-      expect(one).toContain(tokenOf("phone", "+1 555 123 4567", APP_KEY, {}));
+      expect(one).toContain(runTokenOf("phone", "+1 555 123 4567", APP_KEY));
     },
   );
 
@@ -66,7 +66,7 @@ describe("#120: the application's secret", () => {
       await execute(first, KeyedStart, MESSAGE, EXECUTION);
       await execute(second, KeyedStart, MESSAGE, EXECUTION);
 
-      const author = tokenOf("user-id", "zoe-7", APP_KEY, {});
+      const author = runTokenOf("user-id", "zoe-7", APP_KEY);
       expect(agent.requests.map((request) => requestText(request).includes(author))).toEqual([
         true,
         true,
@@ -82,8 +82,8 @@ describe("#120: the application's secret", () => {
     await execute(first, KeyedStart, MESSAGE, EXECUTION);
 
     const sent = requestText(agent.onlyRequest);
-    expect(sent).toContain(tokenOf("email", "ann@acme.io", OWN_KEY, {}));
-    expect(sent).not.toContain(tokenOf("email", "ann@acme.io", APP_KEY, {}));
+    expect(sent).toContain(runTokenOf("email", "ann@acme.io", OWN_KEY));
+    expect(sent).not.toContain(runTokenOf("email", "ann@acme.io", APP_KEY));
   });
 });
 

@@ -1,4 +1,5 @@
 import { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
+import { inTenant } from "../flow/context/tenant-scope.js";
 import { context, SpanKind, trace, type SpanContext, type Tracer } from "@opentelemetry/api";
 import type { AppTrace, OpenSpan } from "./app-trace.js";
 import {
@@ -61,10 +62,15 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
     this.takeOrigin = onceOf(run.origin);
   }
 
-  /** Starts the span now (its time and parent are the run's); a tracing failure is never the run's. */
+  /**
+   * Starts the span now (its time and parent are the run's); a tracing failure is never the run's. As work on the run's tenant:
+   * LangChain calls this handler from a queue all runs share, in the async context of whichever of them started the queue.
+   */
   private begin(start: RunStart): void {
     try {
-      this.start(start);
+      inTenant(this.run.tenantId, () => {
+        this.start(start);
+      });
     } catch {
       // never thrown into the run
     }
@@ -80,7 +86,7 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
     const parent = around?.span;
     const origin = parent === undefined ? this.takeOrigin() : undefined;
     const { workflow, chain } = chainOf(start.metadata);
-    const masks = this.app.masksOf(chain);
+    const masks = this.app.masksOf(chain, this.run.contexts);
     const span = this.tracer.startSpan(
       start.name,
       {
@@ -109,7 +115,9 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
     const open = this.app.open.get(runId);
     if (open === undefined) return;
     this.app.open.delete(runId);
-    endSpan(this.app, open, end);
+    inTenant(this.run.tenantId, () => {
+      endSpan(this.app, open, end);
+    });
   }
 
   // LangChain calls these as (…, runId, parentRunId, tags, metadata, …): its typings list them in

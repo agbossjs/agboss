@@ -7,6 +7,10 @@ import { tokenFieldMask } from "../../pii/field-masks.js";
 import type { PiiFinding } from "../../pii/masking.js";
 import { errorRecordOf, type ErrorRecord } from "../../core/error-record.js";
 import type { PiiPolicySet } from "../../pii/policy-set.js";
+import { refusedAnswerMessage } from "../../prompts/agents.js";
+import { surrogateKeyRefusalOf } from "../../pii/key-refusal.js";
+import { hasSurrogateKey } from "../../pii/key-surrogates.js";
+import { searchedKeys } from "../../pii/object-keys.js";
 import { DetectionMode } from "../../pii/runtime-policy.js";
 import { asRecord, mappedStringsAsync } from "../../pii/strings.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
@@ -15,6 +19,9 @@ import type { Bytes } from "../../units/index.js";
 import type { BoundedText } from "./tool-result-size.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { modelReadingMaskOf, withModelReading } from "../../pii/model-boundary.js";
+import { readAnswer } from "./withheld-answer.js";
+import type { ToolAnswerWithheldReason } from "../../infrastructure/execution-audit-log.repository.js";
+import { declaredNamesOfTool } from "./declared-names.js";
 import type { AgentLoopDeps } from "./deps.js";
 import type { PreparedCallEnd, ToolTask } from "./state.js";
 
@@ -36,6 +43,8 @@ export interface ScreenedArguments {
   readonly masked: Record<string, unknown>;
   /** The findings of block rules. */
   readonly blocked: readonly PiiFinding[];
+  /** Whether a key is a surrogate a model was shown: no tool runs with it. */
+  readonly hasSurrogateKey?: boolean;
   /** The tokens the masking made. */
   readonly tokens: PiiTokenMap;
   readonly usage: readonly UsageRecord[];
@@ -43,17 +52,29 @@ export interface ScreenedArguments {
 
 /**
  * Every string of a call's arguments searched, one after the other: the masked copy, the findings
- * of block rules, the tokens and the spend. No policy: the arguments as they are.
+ * of block rules, the tokens and the spend. A key that holds a value is a finding of any rule, and a
+ * surrogate, whoever made it, is refused as the value it stands for: a tool gets neither. No policy: the arguments are searched by nobody.
  */
 export async function screenedArguments(
   set: PiiPolicySet | undefined,
   args: Readonly<Record<string, unknown>>,
   known: PiiTokenMap,
+  tool?: Pick<AnyTool, "input">,
 ): Promise<ScreenedArguments> {
-  if (set === undefined || set.isEmpty)
-    return { masked: { ...args }, blocked: [], tokens: {}, usage: [] };
-  const blocked: PiiFinding[] = [];
-  const usage: UsageRecord[] = [];
+  if (set === undefined) return { masked: { ...args }, blocked: [], tokens: {}, usage: [] };
+  const declared = declaredNamesOfTool(tool);
+  const isSurrogate = hasSurrogateKey(args, declared, set);
+  if (set.isEmpty)
+    return {
+      masked: { ...args },
+      blocked: [],
+      hasSurrogateKey: isSurrogate,
+      tokens: {},
+      usage: [],
+    };
+  const keys = await searchedKeys(set, args, declared, known);
+  const blocked: PiiFinding[] = [...keys.findings];
+  const usage: UsageRecord[] = [...keys.usage];
   let tokens: PiiTokenMap = {};
   const search = async (text: string): Promise<string> => {
     const found = await set.mask(text, { ...known, ...tokens }, DetectionMode.WithModel);
@@ -66,7 +87,7 @@ export async function screenedArguments(
     () => usage,
     () => mappedStringsAsync(args, search),
   );
-  return { masked: asRecord(masked), blocked, tokens, usage };
+  return { masked: asRecord(masked), blocked, hasSurrogateKey: isSurrogate, tokens, usage };
 }
 
 /** What refuses a call before it runs: the text the model reads and the error behind it. */
@@ -78,10 +99,12 @@ export interface ArgumentsRefusal {
 /** The refusal of a call whose arguments hold a blocked kind; none when it may run. */
 export async function argumentsRefusalOf(
   set: PiiPolicySet | undefined,
-  screened: Pick<ScreenedArguments, "blocked" | "usage">,
+  screened: Pick<ScreenedArguments, "blocked" | "hasSurrogateKey" | "usage">,
 ): Promise<ArgumentsRefusal | undefined> {
   if (set === undefined) return undefined;
-  const refused = await set.refusalError(screened.blocked, screened.usage);
+  const refused =
+    (await set.refusalError(screened.blocked, screened.usage)) ??
+    (screened.hasSurrogateKey === true ? surrogateKeyRefusalOf(screened.usage) : undefined);
   return refused === undefined
     ? undefined
     : { content: refusedCall(refused.refusal), refusal: refused };
@@ -108,6 +131,10 @@ export interface ClosedResult {
   readonly isTruncated: boolean;
   /** The PII refusal of the result (#120), when a block rule's kind was in it. */
   readonly refusal?: ErrorRecord;
+  /** The tool ran and its answer is withheld (#1763): `content` says so, the answer is nowhere. */
+  readonly isWithheld?: true;
+  /** What failed on a withheld answer. */
+  readonly withheld?: { readonly reason: ToolAnswerWithheldReason; readonly cause: unknown };
 }
 
 /** The rendered result within its bound (#336), cut before any masking reads it. */
@@ -125,13 +152,13 @@ function withFilesShown(
   return { kind: "ok", value: scrubbedFilesOfDto(dto, output.value) };
 }
 
-/** A result a block rule refused: the text the model reads, the spend of the search, the error as data. */
+/** A result a block rule refused: the text the model reads, which says that the tool has run (#1763), the spend of the search, the error as data. */
 const refusedResult = (
   refused: PiiError.Refused,
   usage: readonly UsageRecord[],
   isTruncated: boolean,
 ): ClosedResult => ({
-  content: refusedCall(refused.refusal),
+  content: refusedAnswerMessage(),
   piiTokens: {},
   piiMasked: {},
   usage,
@@ -139,17 +166,23 @@ const refusedResult = (
   refusal: errorRecordOf(refused),
 });
 
+/** The DTO of a tool's output; an interceptor's `reply` text has none. */
+const outputDtoOf = (tool: Pick<AnyTool, "output"> | undefined): ReturnType<typeof dtoOf> =>
+  tool === undefined ? undefined : dtoOf(tool.output);
+
 /**
  * The tool's output closed for the model (`tool` absent: an interceptor's `reply` text,
  * #384); a failed call is the error text as it is. Over
  * `maxResultSize` the rendered result is cut first (#336): the policies read only the kept part, the
- * marker follows it in both forms.
+ * marker follows it in both forms. `known`: the tokens the execution has, so a value keeps its token (through a rotation of the
+ * key too) and no token stands for two values. A detection that fails throws an `AnswerUnreadError` (#1763).
  */
 export async function closedResult(
   set: PiiPolicySet | undefined,
   tool: Pick<AnyTool, "output"> | undefined,
   output: ToolOutput<unknown>,
   maxResultSize: Bytes,
+  known: PiiTokenMap = {},
 ): Promise<ClosedResult> {
   const none = { piiTokens: {}, piiMasked: {}, usage: [] };
   // a block rule in what a model the call made on the agent's behalf would read (#708): refused
@@ -157,7 +190,7 @@ export async function closedResult(
     return refusedResult(output.cause, output.cause.usage, false);
   }
   // a text an interceptor gave the model (#384) has no output DTO: its text through the policies
-  const dto = tool === undefined ? undefined : dtoOf(tool.output);
+  const dto = outputDtoOf(tool);
   if (set === undefined || output.kind !== "ok") {
     const { kept, marker, isTruncated } = await bounded(
       renderToolResult(withFilesShown(dto, output)),
@@ -165,7 +198,7 @@ export async function closedResult(
     );
     return { content: `${kept}${marker}`, ...none, isTruncated };
   }
-  const fields = tokenFieldMask(set.fieldKey, {}, set.previous.fieldKey);
+  const fields = tokenFieldMask(set.fieldKey, known, set.previous.fieldKey);
   const files = dto === undefined ? output.value : scrubbedFilesOfDto(dto, output.value);
   const value = dto === undefined ? files : maskedDtoValue(dto, files, fields.mask);
   const { kept, marker, isTruncated } = await bounded(
@@ -174,8 +207,10 @@ export async function closedResult(
   );
   const content = `${kept}${marker}`;
   if (set.isEmpty) return { ...none, content, piiTokens: fields.tokens, isTruncated };
-  const { masked, usage } = await set.mask(kept, fields.tokens, DetectionMode.WithModel);
-  const refused = await set.refusalError(masked.blocked, usage);
+  const { masked, usage, refused } = await readAnswer(async () => {
+    const search = await set.mask(kept, { ...known, ...fields.tokens }, DetectionMode.WithModel);
+    return { ...search, refused: await set.refusalError(search.masked.blocked, search.usage) };
+  });
   if (refused !== undefined) return refusedResult(refused, usage, isTruncated);
   return {
     content,

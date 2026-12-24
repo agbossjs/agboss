@@ -1,11 +1,18 @@
-import { PiiError } from "../core/error-families/limit-errors.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { Clock } from "../infrastructure/clock.js";
-import { boundedDetector, policyTimeoutOf, SYSTEM_CLOCK } from "./detector-timeout.js";
+import {
+  answerOf,
+  boundedDetector,
+  detectorTimedOut,
+  policyTimeoutOf,
+  SYSTEM_CLOCK,
+} from "./detector-timeout.js";
 import { PiiAction, type AnyPiiAction, type BlockAction } from "./actions.js";
 import { findFormatRanges } from "./detectors/find.js";
 import { MODEL_ONLY_KINDS, type PiiKind } from "./kinds.js";
+import { checkedMatches, plainMatchesOf } from "./match-bound.js";
 import type { PiiFinding } from "./masking.js";
+import type { WrittenValue } from "./written-text.js";
 import { kindActionsOf } from "./policy-rules.js";
 import {
   DEFAULT_PII_DETECTOR_TIMEOUT,
@@ -37,6 +44,8 @@ export enum DetectionMode {
  * place is never let through (#1301).
  */
 export interface ModelFoundRange extends PiiMatch {
+  /** The value itself, when the text writes it with escapes. */
+  readonly written?: WrittenValue;
   readonly kind?: PiiKind | undefined;
 }
 
@@ -75,8 +84,11 @@ export interface RuntimePiiPolicy {
   /** Its action per kind (a declarative policy); empty for a project's detector. */
   readonly actions: ReadonlyMap<PiiKind, AnyPiiAction>;
   find(text: string, mode: DetectionMode): Promise<PolicySearch>;
-  /** What the formats (and a project's detector that answers at once) find — for the log. */
-  findNow(text: string): readonly PiiFinding[];
+  /**
+   * What the formats (and a project's detector that answers at once) find — for the log. `undefined`: it is not known now (the
+   * detector answers later, throws or breaks its bound), so the text must not be shown.
+   */
+  findNow(text: string): readonly PiiFinding[] | undefined;
   /** The text a block rule sends: its own, or the class's `refusal(kind)`. */
   refusalOf(kind: PiiKind | undefined, action: BlockAction): Promise<string>;
 }
@@ -101,6 +113,8 @@ export interface RuntimePolicyParts {
   readonly detector?: ResolvedDetector | undefined;
   /** What a project's detector and refusal text are bounded on at the model boundary (#1685); the system's when absent. */
   readonly clock?: Clock | undefined;
+  /** Told the name of a policy whose match was longer than its declared `maxMatchLength` (never the text). */
+  readonly onViolation?: ((policy: string) => void) | undefined;
 }
 
 /** A project detector's label: its name without `-pii-policy`. */
@@ -117,13 +131,6 @@ const UNKNOWN_KIND_ACTION = PiiAction.mask();
 
 const previousOf = (previousKey: string | undefined): { readonly previousKey?: string } =>
   previousKey === undefined ? {} : { previousKey };
-
-/** The refusal of a model call whose project detector (or refusal text) did not answer in time (#1685). */
-const detectorTimedOut = (policy: string): PiiError.DetectionFailed =>
-  new PiiError.DetectionFailed({
-    message: `${policy}: the PII policy did not answer in time`,
-    usage: [],
-  });
 
 const NO_SEARCH: PolicySearch = { findings: [], usage: [] };
 
@@ -149,24 +156,31 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
     detector: parts.detector,
     actions: new Map(),
     find: async (text, mode) => {
+      const work = (): Promise<unknown> =>
+        answerOf(meta.name, async () => plainMatchesOf(await handler.findMatches(text)));
       // the model boundary fails closed (#1685): a stuck detector refuses the call, no placeholder reaches a prompt
       const found =
         mode === DetectionMode.WithModel
-          ? await boundedDetector(
-              clock,
-              policyTimeoutOf(meta),
-              () => handler.findMatches(text),
-              () => detectorTimedOut(meta.name),
+          ? await boundedDetector(clock, policyTimeoutOf(meta), work, () =>
+              detectorTimedOut(meta.name),
             )
-          : await handler.findMatches(text);
-      return { findings: found.map(findingOf), usage: [] };
+          : await work();
+      return {
+        findings: checkedMatches(text, found, meta, parts.onViolation).map(findingOf),
+        usage: [],
+      };
     },
     findNow: (text) => {
-      const found = handler.findMatches(text);
-      if (Array.isArray(found)) return found.map(findingOf);
-      // an answer that comes later is no finding now (`mask` waits for it): its failure is not the caller's, and no one is left to hear it
-      void Promise.resolve(found).catch(() => undefined);
-      return [];
+      try {
+        const found = handler.findMatches(text);
+        if (Array.isArray(found))
+          return checkedMatches(text, found, meta, parts.onViolation).map(findingOf);
+        // an answer that comes later is not known now (`mask` waits for it): its failure is not the caller's, and no one is left to hear it
+        void Promise.resolve(found).catch(() => undefined);
+      } catch {
+        // the caller writes a line of the log: it is told by the text it gets, never by an error
+      }
+      return undefined;
     },
     refusalOf: () => Promise.resolve(""),
   };
@@ -185,9 +199,9 @@ function declarativeFindingOf(
   range: ModelFoundRange & { readonly rank?: number },
   { meta, actions, key, previousKey }: DeclarativeFinding,
 ): PiiFinding {
-  const { start, end, kind } = range;
+  const { start, end, kind, written } = range;
   const rank = range.rank ?? 99;
-  const keys = { policy: meta.name, key, ...previousOf(previousKey), rank };
+  const keys = { policy: meta.name, key, ...previousOf(previousKey), rank, written };
   if (kind === undefined)
     return { start, end, label: UNKNOWN_KIND_LABEL, action: UNKNOWN_KIND_ACTION, ...keys };
   // a kind the policy names none of (the model's answer beyond what it was asked): masked
@@ -239,7 +253,7 @@ function declarativePolicy(
       return boundedDetector(
         parts.clock ?? SYSTEM_CLOCK,
         DEFAULT_PII_DETECTOR_TIMEOUT,
-        () => refusing.refusal(kind),
+        () => answerOf(meta.name, () => refusing.refusal(kind)),
         () => detectorTimedOut(meta.name),
       );
     },

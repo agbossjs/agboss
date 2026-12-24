@@ -1,5 +1,6 @@
 import type { ExecutionBudgetRecord } from "../budgets/execution-budgets.js";
 import type { ExecutionDeadline } from "../budgets/execution-deadline.js";
+import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { executionGraphOf, type ExecutionGraph } from "../flow/runtime/build.js";
 import { turnTaskOf } from "./stateless-task.js";
@@ -31,6 +32,8 @@ export interface ContinuedRun {
   readonly takenPauseIds?: ReadonlySet<string>;
   /** Its deadline (#398 PR 2), as its state keeps it. */
   readonly deadline?: ExecutionDeadline | undefined;
+  /** Its context values, as its state keeps them: the sensitive ones are hidden in this pass's trace. */
+  readonly contexts: ExecutionContextValues | undefined;
 }
 
 /** Streams the pass, recording spend as it happens; returns the last state. */
@@ -69,8 +72,8 @@ export async function continueRun<TName extends string>(
   };
   let streaming: ReturnType<typeof streamConfig> | undefined;
   try {
-    const { threadId, tenantId, runId } = run;
-    const identity = { threadId, tenantId, runId, input: run.startInput };
+    const { threadId, tenantId, runId, contexts } = run;
+    const identity = { threadId, tenantId, runId, input: run.startInput, contexts };
     streaming = streamConfig(deps, identity, options);
     const state = await pass(graph, streaming, record);
     const context = {

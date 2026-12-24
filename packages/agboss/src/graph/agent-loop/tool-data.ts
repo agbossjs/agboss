@@ -50,3 +50,11 @@ export interface SpinReply {
   readonly spin?: true;
   readonly guides?: readonly string[];
 }
+
+/** How a stored call ended. */
+export interface StoredCallEnd {
+  /** As data (#1527): the collect node's `<tool-data>` frame; absent in an old call. */
+  readonly data?: StoredToolData;
+  /** The tool ran and its answer is withheld (#1763): the call counts as made. */
+  readonly isAnswerWithheld?: true;
+}

@@ -375,7 +375,7 @@ export function attestationProblemOf(manifest: BuildManifest, registry: Verified
 export function attributeFailure(facts: FailureFacts): CaseAttribution;
 
 // @public
-export type AuditLogHooks = Pick<ExecutionObserver, "onExecutionLeaseTakeover" | "onStepHandedOver" | "onIdempotencyRun" | "onOutboundCall">;
+export type AuditLogHooks = Pick<ExecutionObserver, "onExecutionLeaseTakeover" | "onStepHandedOver" | "onIdempotencyRun" | "onOutboundCall" | "onToolAnswerWithheld">;
 
 // @public
 export function backtraceModeOf(env?: NodeJS.ProcessEnv): BacktraceMode;
@@ -3447,6 +3447,7 @@ export const METRICS: {
     readonly rootsUnclaimable: MetricSpec;
     readonly workRefused: MetricSpec;
     readonly wakeDemand: MetricSpec;
+    readonly toolAnswersWithheld: MetricSpec;
     readonly pendingCalls: MetricSpec;
     readonly oldestPendingCallAge: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
@@ -3511,7 +3512,8 @@ export enum MigrationRefusal {
     LiveInstances = "live-instances",
     MigrationIncomplete = "migration-incomplete",
     SchemaIncompatible = "schema-incompatible",
-    StopRequired = "stop-required"
+    StopRequired = "stop-required",
+    Uninspectable = "uninspectable"
 }
 
 // @public
@@ -3972,6 +3974,9 @@ export interface PlanOptions {
     // (undocumented)
     readonly tier?: EvalTier;
 }
+
+// @public
+export function policiesWithoutSecretOf(assembled: AssembledApplication, env: NodeJS.ProcessEnv): readonly string[];
 
 // @public
 export const policyOfYaml: (text: string) => unknown;
@@ -5841,6 +5846,9 @@ export interface UnfinishedSearch extends Pick<DueSlot, "skippedNonWorking" | "c
     // (undocumented)
     readonly search: CalendarSearch;
 }
+
+// @public
+export function uninspectableDatabaseOf(storage: AssembledStorage | undefined): MigrationRefusedError | undefined;
 
 // @public
 export function unitProblems(units: readonly DeployUnit[], facts: DeployFacts): DeployProblem[];

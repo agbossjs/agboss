@@ -129,6 +129,8 @@ const depsOf = ({ runtime, budgets }: Parts) => ({
 });
 const sourceOf = (descriptor: Descriptor) => ({ descriptor, field: "f", producer: "p" });
 
+const TOOL_FILES = "the messages of a tool's files";
+
 /** Each reader over one file that no cache holds; the spend its result carries. */
 const READERS: readonly [
   string,
@@ -154,7 +156,7 @@ const READERS: readonly [
     },
   ],
   [
-    "the messages of a tool's files",
+    TOOL_FILES,
     async (parts, file) => {
       const call = { callId: "c1", name: "scan", args: {} };
       const files = { sources: [sourceOf(file)], digests: [file.sha256], count: 1, bytes: 1 };
@@ -165,6 +167,7 @@ const READERS: readonly [
         }),
         results: { c1: { content: "the scan", files } },
         decisions: {},
+        prepared: {},
         callRecords: {},
         approvals: [],
         history: [],
@@ -208,7 +211,7 @@ async function readWith(
   return { parts, carried, reported, error };
 }
 
-describe.each(READERS)("%s, the copy not in the cache", (_name, read) => {
+describe.each(READERS)("%s, the copy not in the cache", (name, read) => {
   it("a clean copy: 2 made, 2 billed, carried by the result alone", async () => {
     const { parts, carried, reported, error } = await readWith(read, 100, [REGION, NONE]);
 
@@ -219,12 +222,20 @@ describe.each(READERS)("%s, the copy not in the cache", (_name, read) => {
     expect(parts.ledger.entries).toHaveLength(2);
   });
 
-  it("a second look that finds a fragment: 2 made, 2 billed, told to the step", async () => {
-    const { parts, reported, error } = await readWith(read, 100, [REGION, REGION]);
+  it("a second look that finds a fragment: 2 made, 2 billed once, by the step or by its result", async () => {
+    const { parts, carried, reported, error } = await readWith(read, 100, [REGION, REGION]);
 
-    expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
+    const callers = ["files:redactor", "files:redactor"];
     expect(parts.made()).toBe(2);
-    expect(reported.map((record) => record.caller)).toEqual(["files:redactor", "files:redactor"]);
+    if (name === TOOL_FILES) {
+      // the tool has run: its files are not shown, the step goes on and its result carries the spend (#1763)
+      expect(error).toBeUndefined();
+      expect(carried.map((record) => record.caller)).toEqual(callers);
+      expect(reported).toEqual([]);
+    } else {
+      expect(error).toBeInstanceOf(StepError.FileMaskingFailed);
+      expect(reported.map((record) => record.caller)).toEqual(callers);
+    }
     expect(parts.ledger.entries).toHaveLength(2);
   });
 

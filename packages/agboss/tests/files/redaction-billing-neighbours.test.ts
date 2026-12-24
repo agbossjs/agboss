@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { BudgetScope } from "../../src/budgets/budget.js";
 import { BudgetMeter } from "../../src/budgets/execution-budgets.js";
+import { LimitError } from "../../src/core/error-families/limit-errors.js";
 import { StepError } from "../../src/core/error-families/step-errors.js";
 import { rememberDtoOf } from "../../src/dto/redact.js";
 import { FileSource, FileView } from "../../src/files/model-files.js";
@@ -92,18 +93,56 @@ async function failed(work: () => Promise<unknown>) {
 }
 
 describe("the masking of a tool's text result", () => {
-  it("is billed once when the tool's file fails", async () => {
+  /** The call's files fail with `thrown`: what the step is told, and the spend its answer carries. */
+  const filesFailing = async (thrown: Error) => {
     const output = {};
     rememberDtoOf(output, FetchedDto);
     const closed = { content: "", usage: [spentBy("pii:paid")], piiTokens: {}, piiMasked: {} };
     const call = { closed, output: { kind: "ok", value: { file } } };
-    const deps = { agent: { name: "a" }, budgets: meterOf(), fileRuntime: runtime };
+    const fileRuntime = {
+      ...runtime,
+      context: () => {
+        throw thrown;
+      },
+    };
+    const deps = { agent: { name: "a" }, budgets: meterOf(), fileRuntime };
+    const tool = { name: "fetch-tool", output };
+    const carried: string[] = [];
+    const ended = await failed(async () => {
+      const filed: { closed: typeof closed; usage: readonly UsageRecord[] } = await withFiles(
+        deps as never,
+        tool as never,
+        {} as never,
+        call as never,
+      );
+      carried.push(...[...filed.closed.usage, ...filed.usage].map(({ caller }) => caller));
+    });
+    return { ...ended, carried };
+  };
 
-    const { told, error } = await failed(() =>
-      withFiles(deps as never, { name: "fetch-tool", output } as never, {} as never, call as never),
-    );
+  it("is billed once, with the answer that is withheld, when the tool's file fails", async () => {
+    const { told, error, carried } = await filesFailing(gone);
 
-    expect(error).toBe(gone);
+    expect(error).toBeUndefined();
+    expect(carried).toEqual(["pii:paid"]);
+    expect(told).toEqual([]);
+  });
+
+  it("is billed once, to the step, when a budget stops the tool's file", async () => {
+    const stop = new LimitError.Budget({
+      budget: { name: "b" },
+      scope: BudgetScope.Execution,
+      key: "e-1",
+      maxSpend: usd(1),
+      spent: usd(1),
+      path: [],
+      spentUsd: usd(1),
+    });
+
+    const { told, error, carried } = await filesFailing(stop);
+
+    expect(error).toBe(stop);
+    expect(carried).toEqual([]);
     expect(told).toEqual(["pii:paid"]);
   });
 });

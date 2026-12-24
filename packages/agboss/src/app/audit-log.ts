@@ -29,6 +29,7 @@ function definedOf<T extends object>(event: T): T {
   return Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined)) as T;
 }
 
+export { recordToolAnswerWithheld, type ToolAnswerWithheldReport } from "./tool-answer-withheld.js";
 export { recordOutboundCall, type OutboundCallReport } from "./outbound-call-events.js";
 
 /** The row of a takeover. */

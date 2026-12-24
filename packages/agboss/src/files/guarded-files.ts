@@ -1,4 +1,4 @@
-import { keepingSpend } from "../finops/report-to-frame.js";
+import { reportToFrame } from "../finops/report-to-frame.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { GuardedFile } from "../guardrails/guarded-text.js";
 import type { Bytes } from "../units/index.js";
@@ -42,18 +42,20 @@ async function maskedPiece(
   }
 }
 
-/** The files as the guardrails check them; a masking that fails leaves what those before it cost to the step. */
+/** The files as the guardrails check them; what the maskings before one that fails cost goes to `onFailedSpend`: the step, by default. */
 export async function guardedFilesOf(
   viewed: readonly ViewedFile[],
   maxResultSize: Bytes,
   mask?: FileMask,
+  onFailedSpend: (records: readonly UsageRecord[]) => void = reportToFrame,
 ): Promise<GuardedFiles> {
   const spent: UsageRecord[] = [];
-  const files = await keepingSpend(
-    () => spent,
-    () => filesMasked(viewed, maxResultSize, mask, spent),
-  );
-  return { files, usage: spent };
+  try {
+    return { files: await filesMasked(viewed, maxResultSize, mask, spent), usage: spent };
+  } catch (error) {
+    onFailedSpend(spent);
+    throw error;
+  }
 }
 
 async function filesMasked(

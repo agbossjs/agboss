@@ -119,7 +119,8 @@ describe("#120 AC5: block", () => {
 
     expect(app.resolve(Outbox).sent).toEqual(["bob@example.com"]);
     const retry = requestText(book.scriptOf("agent:support-agent").lastRequest);
-    expect(retry).toContain("Tool error: the call was refused");
+    expect(retry).toContain("Tool error: the call was refused (the tool HAS run");
+    expect(retry).not.toContain("card-number");
     expect(retry).not.toContain("4111");
     await app.close();
   });

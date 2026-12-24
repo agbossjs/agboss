@@ -75,6 +75,7 @@ async function collected(options: Options = {}): Promise<Record<string, unknown>
       }),
     ),
     decisions: {},
+    prepared: {},
     callRecords: records,
     usage: [],
     from: { usage: 0 },
@@ -98,8 +99,10 @@ describe("#1366: a call without a result or a decision", () => {
     const update = await collected({ calls: [undefined] });
 
     const messages = update.messages as ToolMessage[];
-    expect(messages).toHaveLength(1);
-    expect(messages[0]?.content).toBe(rejectionMessage("the loop", undefined));
+    // the move joins the conversation with its results (#1774)
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toBeInstanceOf(AIMessage);
+    expect(messages[1]?.content).toBe(rejectionMessage("the loop", undefined));
     expect(update.approvals).toEqual([]);
     expect(update.trajectory).toEqual([]);
     expect(update).not.toHaveProperty("fileTally");
@@ -123,7 +126,7 @@ describe("#1366: the files of a move's results", () => {
 
     expect(filePiecesOf).not.toHaveBeenCalled();
     expect(update).not.toHaveProperty("fileTally");
-    expect(update.messages).toHaveLength(1);
+    expect(update.messages).toHaveLength(2);
   });
 
   it("bytes exactly at the maximum are let through", async () => {
@@ -149,7 +152,7 @@ describe("#1366: the files of a move's results", () => {
     });
 
     const messages = update.messages as { content: unknown }[];
-    expect(messages[1]?.content).toEqual([{ type: "text", text: "page one" }]);
+    expect(messages[2]?.content).toEqual([{ type: "text", text: "page one" }]);
     expect(filePiecesOf).toHaveBeenCalledWith(
       expect.objectContaining({ first: 1, pins: ["d1"], files: ["s1", "s2"] }),
     );

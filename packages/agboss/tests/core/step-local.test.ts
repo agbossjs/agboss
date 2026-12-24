@@ -13,6 +13,8 @@ const KEPT: Readonly<Record<string, string>> = {
   "app/component-scope.ts": "a pass a dry run starts would else write for real",
   "app/idempotency-scope.ts": "the transaction is still open: what it refuses stays refused",
   "eval/shadow/shadow-scope.ts": "a pass a shadow replay starts would else act for real",
+  "flow/context/tenant-scope.ts":
+    "whose data is written, named for each piece of work; a step's own frame inside it is nearer",
   "flow/runtime/outside-step.ts": "the steps that asked, known on purpose",
   "flow/runtime/remote/remote-child-signals.ts":
     "an eval attempt has signals of its own, for all it starts",

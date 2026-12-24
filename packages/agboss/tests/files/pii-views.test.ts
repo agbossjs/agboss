@@ -189,7 +189,8 @@ describe("AC3: a block rule in a file refuses", () => {
 
       expect(result.output).toEqual({ text: "I could not read it" });
       const second = requestText(agent.requests[1] ?? agent.onlyRequest);
-      expect(second).toContain("the call was refused: Please do not send a us-ssn.");
+      expect(second).toContain("the call was refused (the tool HAS run");
+      expect(second).not.toContain("us-ssn");
       expect(second).not.toContain(SSN);
     },
   );
@@ -291,8 +292,13 @@ describe("AC3: a masked transcription is searched once", () => {
     "AC3: the detection model reads the transcript where it is made; the model boundary does not search the masked text again",
     async ({ app, mockModel }) => {
       mockModel(FileTranscriber).thenReturn(replyWith("Dana Cohen signed here"));
-      const detector = mockModel(NamesFilesPolicy).thenReturnAlways(
-        replyWith('{"found":[{"kind":"person-name","text":"Dana Cohen"}]}'),
+      // a detection model names what the text it reads holds: it refuses the call otherwise
+      const detector = mockModel(NamesFilesPolicy).respondWith((request) =>
+        replyWith(
+          requestText(request).includes("Dana Cohen")
+            ? '{"found":[{"kind":"person-name","text":"Dana Cohen"}]}'
+            : '{"found":[]}',
+        ),
       );
       const agent = mockModel(detecting.Agent).thenReturn(replyWith("ok"));
 

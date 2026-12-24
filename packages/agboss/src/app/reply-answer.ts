@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import {
   meterOf,
   type ApplicationBudgets,
@@ -144,6 +145,7 @@ async function interpretationOf(
     threadId: pause.threadId,
     runId: pause.rootExecutionId,
     tenantId: pause.tenantId,
+    contexts: contextsOf(state, pause.tenantId),
   };
   const beforeModelCall = async (): Promise<void> => {
     if (meter === undefined) return;
@@ -159,7 +161,7 @@ async function interpretationOf(
 
 /** The replies of a workflow's app, read by `reader`: an ask's plain answer first, which needs no interpreter. */
 export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader): ReplyAnswering {
-  return async (pause, reply, run, validate) => {
+  const read: ReplyAnswering = async (pause, reply, run, validate) => {
     const missing = parts.missingOf?.(pause);
     const plain = missing === undefined ? undefined : readPlainReply(missing, reply, validate);
     if (plain?.kind === "read") return { decision: plain.decision, usage: [] };
@@ -181,6 +183,7 @@ export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader
     if (reading.kind === "unreadable") throw reading.error;
     return { decision: reading.decision, usage };
   };
+  return (pause, ...rest) => inTenant(pause.tenantId, () => read(pause, ...rest));
 }
 
 /** The replies of a workflow's app, on its run deps (the module `lazyReplyAnswering` loads). */

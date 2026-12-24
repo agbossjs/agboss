@@ -30,7 +30,7 @@ export type ToolOutput<TOutput> =
   | {
       readonly kind: "error";
       readonly message: string;
-      /** What the tool threw (a timeout: `ToolTimeoutError`); absent for a failed input or output check. */
+      /** What the tool threw (a timeout: `ToolTimeoutError`), or that its output does not fit its DTO; absent for a failed input check. */
       readonly cause?: unknown;
     };
 

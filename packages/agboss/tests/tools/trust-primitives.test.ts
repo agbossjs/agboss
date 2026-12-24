@@ -163,10 +163,18 @@ describe("#1527: a tool's run", () => {
   it("regression: an invalid output is refused even with a guide, and the guide is lost with it", async () => {
     const tool = statusTool(() => Promise.resolve(withToolGuide({ status: 7 }, "g")));
 
-    expect(await tool.invoke({ id: "1" })).toEqual({
+    const output = await tool.invoke({ id: "1" });
+
+    expect(output).toMatchObject({
       kind: "error",
       message: "invalid output: status: Invalid input: expected string, received number",
+      // told from a tool that failed: it has run (#1763)
+      cause: {
+        name: "InvalidToolOutputError",
+        issues: [{ path: ["status"], code: "invalid_type" }],
+      },
     });
+    expect(output).not.toHaveProperty("guide");
   });
 
   it("renders a refusal as the tool's own reason", () => {

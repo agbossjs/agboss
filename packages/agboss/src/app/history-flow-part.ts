@@ -11,9 +11,11 @@ import {
   shownErrorOf,
   type HideOwn,
 } from "../pii/known-records.js";
+import type { KnownContexts } from "../flow/context/context-values.js";
+import { NOT_HIDDEN } from "../pii/hidden-on-failure.js";
 import type { AppDeps } from "./app-deps.js";
 import type { HistoryEnd } from "./history-end.js";
-import type { RecordedState } from "./recorded-state.js";
+import { startedContextsOf, type RecordedState } from "./recorded-state.js";
 
 /** What a history record keeps of the flow, and what hides the `sensitive` values the flow holds in its texts (#1763). */
 
@@ -76,9 +78,23 @@ export const recordPartOf = (
   ...originOf(values.contexts.mesh?.trusted),
 });
 
-/** What hides the `sensitive` values the root holds, and those of a child whose error ended it, in its record's texts (#1763). */
-export function heldValuesHidden(deps: AppDeps, values: RecordedState, error: unknown): HideOwn {
-  const { startInput, contexts, scope, outdatedValues, output } = values;
+/** Nothing of a text is kept: it may quote a value nobody here knows. */
+const nothingKept: HideOwn = (value) => (value === undefined ? undefined : NOT_HIDDEN);
+
+/**
+ * What hides the `sensitive` values the root holds, and those of a child whose error ended it, in its record's texts (#1763).
+ * `known`: its contexts, where its checkpoint gives none. With neither, and a context that declares such a field, no text is kept.
+ */
+export function heldValuesHidden(
+  deps: AppDeps,
+  values: RecordedState,
+  error: unknown,
+  known: KnownContexts | undefined,
+): HideOwn {
+  const read = startedContextsOf(values) ?? known;
+  if (read === undefined && deps.pii?.hasSensitiveContexts === true) return nothingKept;
+  const contexts = read ?? values.contexts;
+  const { startInput, scope, outdatedValues, output } = values;
   const { actionCalls, a2aCalls, toolCalls } = values;
   const held = [startInput, contexts, Object.values(scope), toolCalls];
   const own = ownValuesHidden(deps, [held, outdatedValues, actionCalls, a2aCalls, output]);

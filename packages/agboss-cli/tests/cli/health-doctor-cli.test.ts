@@ -11,6 +11,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { agboss, envelope, fixture } from "./agboss.js";
 
 const HEALTH_APP = fixture("cli/health/health.application.ts");
+const KEYLESS_APP = fixture("cli/keyless-pii.application.ts");
+const KEYED_APP = fixture("cli/keyed-pii.application.ts");
+const STORE_KEYED_APP = fixture("cli/store-keyed-pii.application.ts");
 const NEEDS_APP = fixture("cli/env-needs.application.ts");
 const SECRET = "sk-live-do-not-print-0123456789";
 
@@ -184,6 +187,36 @@ describe("AC4: agboss doctor", () => {
     expect(checks.every((one) => one.level !== "fail")).toBe(true);
     // #1689: every built-in store answers holdsDataOf, so the fence rows of ended trees are collected
     expect(checks).toContainEqual(expect.objectContaining({ check: "retention", level: "ok" }));
+  });
+
+  it("#1774: PII policies and no secret: an informational line, the report ok; none with the secret set", async () => {
+    const keyless = await call(project(), ["doctor"], KEYLESS_APP, { KEYLESS_POLICY_KEY: SECRET });
+    const keyed = await call(project(), ["doctor"], KEYED_APP, { KEYED_PII_KEY: SECRET });
+
+    interface Checks {
+      readonly checks: { check: string; level: string; message: string }[];
+    }
+    const told = (body: { result?: unknown }) =>
+      (body.result as Checks).checks.filter((one) => one.check === "pii-secret");
+    expect(keyless.code, keyless.call.stderr).toBe(0);
+    const [line, ...more] = told(keyless.body);
+    expect(more).toEqual([]);
+    expect(line?.level).toBe("info");
+    expect(line?.message).toContain("mask-email-pii-policy");
+    expect(line?.message).toContain("one execution");
+    // a policy with a secret of its own has stable surrogates
+    expect(line?.message).not.toContain("own-key-pii-policy");
+    expect(keyed.code, keyed.call.stderr).toBe(0);
+    expect(told(keyed.body)).toEqual([]);
+  });
+
+  it("#1774: a PII secret that a secret store holds is a secret: no line, the report ok", async () => {
+    const held = await call(project(), ["doctor"], STORE_KEYED_APP);
+
+    const { checks } = held.body.result as { readonly checks: { check: string }[] };
+    expect(held.code, held.call.stderr).toBe(0);
+    expect(checks.map((one) => one.check)).toContain("readiness");
+    expect(checks.map((one) => one.check)).not.toContain("pii-secret");
   });
 
   it("AC4: a failing project check is a failing readiness finding", async () => {

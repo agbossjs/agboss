@@ -144,7 +144,10 @@ async function memoryOf<TName extends string>(
   const { budgetUsd, budgetTokensLeft } = budgetLeftOf(meter);
   const left = { budgetUsd: budgetUsd - totalCost(earlier), budgetTokensLeft };
   const inFrame = inStartFrame(deps, { ...options, ...site, threadId: thread.threadId });
-  const read = await memoryBeforeRun(deps, { ...thread, record, ...left, callbacks, inFrame });
+  // hidden in what a compaction reads
+  const sensitive = deps.pii?.contextValuesOf(site.contexts) ?? [];
+  const before = { ...thread, record, ...left, callbacks, inFrame, sensitive };
+  const read = await memoryBeforeRun(deps, before);
   return { ...read, usage: [...earlier, ...read.usage] };
 }
 

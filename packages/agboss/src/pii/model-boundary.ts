@@ -5,7 +5,8 @@ import { keepingSpend } from "../finops/report-to-frame.js";
 import type { PiiFinding } from "./masking.js";
 import type { PiiPolicySet } from "./policy-set.js";
 import { DetectionMode } from "./runtime-policy.js";
-import { maskedMessageOf } from "./message-mask.js";
+import { KeySurrogates } from "./key-surrogates.js";
+import { maskedMessageOf, messageWithKeys } from "./message-mask.js";
 import { asRecord, mappedStrings } from "./strings.js";
 import { revealedText, type PiiTokenMap } from "./tokens.js";
 
@@ -68,20 +69,28 @@ class MaskingPass {
 const maskedMessage = (message: BaseMessage, pass: MaskingPass): Promise<BaseMessage> =>
   maskedMessageOf(message, (text, isIncoming) => pass.text(text, isIncoming));
 
-/** The request through the policies; `known` = the execution's `piiTokens` so far. */
+/**
+ * The request through the policies; `known` = the execution's `piiTokens` so far, `declared` = the names of its tools' arguments, which
+ * the model is sent anyway. A key of an object in it that a policy finds a value in has a surrogate (`KeySurrogates`); the messages given stay as they are.
+ */
 export async function maskForModel(
   set: PiiPolicySet,
   messages: readonly BaseMessage[],
   known: PiiTokenMap,
   cache: PiiMaskCache = {},
+  declared: ReadonlySet<string> = new Set(),
 ): Promise<MaskedRequest> {
   if (set.isEmpty) return { messages, tokens: {}, cache: {}, blocked: [], usage: [] };
   const pass = new MaskingPass(set, known, cache);
+  const keys = new KeySurrogates(set, pass, { known, cache, declared });
   const masked: BaseMessage[] = [];
   await keepingSpend(
     () => pass.usage,
     async () => {
-      for (const message of messages) masked.push(await maskedMessage(message, pass));
+      for (const message of messages) {
+        const shown = await messageWithKeys(message, (value) => keys.shown(value));
+        masked.push(await maskedMessage(shown, pass));
+      }
     },
   );
   const { tokens, cached, blocked, usage } = pass;
@@ -195,6 +204,10 @@ export function modelReadingMaskOf(
   readingSets.set(mask, set);
   return mask;
 }
+
+/** The policies `mask` reads through; none for a reading made by hand. */
+export const policiesOfReading = (mask: ModelReadingMask): PiiPolicySet | undefined =>
+  readingSets.get(mask);
 
 /**
  * The reading of the agent whose step runs now (#708): set around the work that may call such a

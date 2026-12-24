@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import { storedStartLine } from "../pii/final-output-mask.js";
 import { checkThreadAccess } from "../run/thread.js";
@@ -27,7 +28,7 @@ export async function queuedTurnOf(
     threadId: root.threadId,
     tenantId: root.tenantId,
     workflow: deps.config.name,
-    task: await storedStartLine(deps, root.start, root.input),
+    task: await inTenant(root.tenantId, () => storedStartLine(deps, root.start, root.input)),
     replayOf: null,
     ...executionVersions(deps),
     replyWith: "",

@@ -50,7 +50,7 @@ export async function cancelThread(
     return operator;
   });
   // the reason is kept by the tree (history, mark, key): masked by the workflow's PII policy
-  const reason = await maskedOperatorReason(parts.deps, options.reason);
+  const reason = await maskedOperatorReason(parts.deps, thread.tenantId, options.reason);
   // #909: the cancel is durable — fencing every instance — before the run here is aborted; a
   // failed write rejects the cancel, nothing aborted (a retry is idempotent)
   const transition = cancelTransitionOf(thread, {

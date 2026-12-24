@@ -137,6 +137,7 @@ const DOCUMENTED = {
     "{action}",
     ["workflow", "reason", "action", "outcome"],
   ],
+  "agboss.instance.pii.tool_answers_withheld": [MetricKind.Counter, "{call}", ["workflow", "tool"]],
   "agboss.instance.resume.skipped_newer_format": [MetricKind.Counter, "{execution}", []],
   "agboss.instance.models.calls": [
     MetricKind.Counter,

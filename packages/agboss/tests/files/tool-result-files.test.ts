@@ -3,7 +3,6 @@
  * any read or transcription, and what the loop stores of them holds references, never bytes — the
  * model still receives them.
  */
-import { StepError } from "../../src/core/error-families/step-errors.js";
 import { describe, expect } from "vitest";
 import { FileSource, ModelFiles } from "../../src/files/model-files.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
@@ -22,7 +21,7 @@ import {
 
 const SOURCES = [FileSource.Input, FileSource.ToolResults];
 
-describe("a tool result's files are refused before they are read", () => {
+describe("a tool result's files over a limit are never read, and the answer is withheld (#1763)", () => {
   const counted = readerApplication({
     files: ModelFiles.of({ sources: SOURCES, maxFiles: 1 }),
     providers: [CountingFileRepository],
@@ -37,13 +36,14 @@ describe("a tool result's files are refused before they are read", () => {
         sha256: sha256Of(PDF_BYTES),
         sizeBytes: PDF_BYTES.byteLength,
       });
-      mockModel(counted.Agent).thenReturn(callTool(FetchTool, { name: "stored" }));
+      const agent = mockModel(counted.Agent).thenReturn(
+        callTool(FetchTool, { name: "stored" }),
+        replyWith("no file"),
+      );
 
-      const failure = await execute(app, counted.Start, {
-        document: inline(PNG_BYTES, "image/png", "a.png"),
-      }).catch((error: unknown) => error);
+      await execute(app, counted.Start, { document: inline(PNG_BYTES, "image/png", "a.png") });
 
-      expect(failure).toBeInstanceOf(StepError.ModelFileLimit);
+      expect(requestText(agent.requests[1] ?? agent.onlyRequest)).toContain("(reason: files)");
       expect(CountingFileRepository.reads).toBe(0);
     },
   );
@@ -52,18 +52,20 @@ describe("a tool result's files are refused before they are read", () => {
 describe("a tool result's files obey the visit's limits before any read", () => {
   const limited = readerApplication({ files: ModelFiles.of({ sources: SOURCES, maxFiles: 1 }) });
   testWith(limited.Application, { storage: "listed" })(
-    "a second file from a tool over maxFiles is refused before it is read; no second model call",
+    "a second file from a tool over maxFiles is not shown: the model reads that the answer is withheld",
     async ({ app, mockModel }) => {
       FETCHABLE.set("one", inline(PDF_BYTES, "application/pdf", "one.pdf"));
-      const agent = mockModel(limited.Agent).thenReturn(callTool(FetchTool, { name: "one" }));
+      const agent = mockModel(limited.Agent).thenReturn(
+        callTool(FetchTool, { name: "one" }),
+        replyWith("no file"),
+      );
 
-      const failure = await execute(app, limited.Start, {
-        document: inline(PNG_BYTES, "image/png", "a.png"),
-      }).catch((error: unknown) => error);
+      await execute(app, limited.Start, { document: inline(PNG_BYTES, "image/png", "a.png") });
 
-      expect(failure).toBeInstanceOf(StepError.ModelFileLimit);
-      expect(failure).toMatchObject({ limit: "max-files", actual: 2, allowed: 1 });
-      expect(agent.requests).toHaveLength(1);
+      const [first, second] = agent.requests;
+      expect(first?.kind === "chat" ? first.parts : []).toHaveLength(1);
+      expect(second?.kind === "chat" ? second.parts : []).toHaveLength(1);
+      expect(requestText(second ?? agent.onlyRequest)).toContain("(reason: files)");
     },
   );
 });

@@ -1,9 +1,10 @@
 /** #120 AC5: the actions do what their names say; one-way actions are never stored. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PiiAction, PiiKind, type PiiPolicyHandler } from "../../src/index.js";
 import { Text } from "../../src/dto/index.js";
 import { PiiPolicy } from "../../src/pii/pii-policy.decorator.js";
-import { maskedText, withoutOverlaps, type PiiFinding } from "../../src/pii/masking.js";
+import { maskedText, type PiiFinding } from "../../src/pii/masking.js";
+import { withoutOverlaps } from "../../src/pii/overlaps.js";
 import { partReplaced } from "../../src/pii/replacement.js";
 import { mergeTokens, revealedText, tokenOf } from "../../src/pii/tokens.js";
 import { actionText, isSameAction, type AnyPiiAction } from "../../src/pii/actions.js";
@@ -58,7 +59,7 @@ describe("#120 AC5: actions", () => {
   it("a token prefix taken by another value grows until it is unique", () => {
     const short = tokenOf("email", "a@b.io", "k", {});
     const longer = tokenOf("email", "a@b.io", "k", { [short]: "other@x.io" });
-    expect(longer).toMatch(/^<email:[0-9a-f]{8}>$/);
+    expect(longer).toMatch(/^<email:[0-9a-f]{18}>$/);
     expect(longer.startsWith(short.slice(0, -1))).toBe(true);
   });
 
@@ -126,4 +127,23 @@ describe("#120 AC5 / AC13: what does not compile", () => {
 
     expect([Holder, BlockingDetector]).toHaveLength(2);
   });
+});
+
+it("a text of many values is copied a few times over, however many there are", () => {
+  const work = (count: number): number => {
+    const text = "to ann@acme.io, ".repeat(count);
+    const findings = Array.from({ length: count }, (_none, index) => {
+      const start = index * 16 + 3;
+      return { ...finding(text, "ann@acme.io", PiiAction.mask(), "email"), start, end: start + 11 };
+    });
+    const slice = vi.spyOn(String.prototype, "slice");
+    const { text: shown } = maskedText(text, findings, {});
+    const copied = slice.mock.results.reduce((sum, { value }) => sum + String(value).length, 0);
+    slice.mockRestore();
+    expect(shown).toBe("to <email>, ".repeat(count));
+    return copied / text.length;
+  };
+
+  expect(work(10)).toBeLessThan(3);
+  expect(work(2_000)).toBeLessThan(3);
 });

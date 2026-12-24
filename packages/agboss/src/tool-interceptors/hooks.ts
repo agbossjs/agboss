@@ -42,7 +42,7 @@ export type BeforeToolMethod<This, TTools extends ToolTargets> = (
   | ToolCallDecision<UnionToIntersection<ToolInputOf<InstanceType<TTools[number]>>>>
   | Promise<ToolCallDecision<UnionToIntersection<ToolInputOf<InstanceType<TTools[number]>>>>>;
 
-/** What an `@AfterTool` method is: the output (and the input of the call) in, the output out. */
+/** What an `@AfterTool` method is: the output (and the input of the call) in, the output out — never a decision (`AfterTool`). */
 export type AfterToolMethod<This, TTools extends ToolTargets> = (
   this: This,
   output: ToolOutputOf<InstanceType<TTools[number]>>,
@@ -103,6 +103,9 @@ export function BeforeTool<const TTools extends ToolTargets>(
 /**
  * `@AfterTool(OrderStatusTool) strip({ status }: OrderStatusDto): OrderStatusDto` — the method
  * giving the output the model reads in place of the tool's, validated against the tool's output DTO.
+ * The tool has run, so the method changes the answer and cannot refuse the call: one that throws, or gives anything but the tool's output
+ * (a `ToolCallDecision` too), has the answer withheld from the model; the step goes on and an error is logged (#1763). Refuse with
+ * `block(reason)` in a `@BeforeTool` method.
  */
 export function AfterTool<const TTools extends ToolTargets>(
   ...tools: TTools

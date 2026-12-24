@@ -19,6 +19,7 @@ export function childStreamConfig(
     tenantId: context.tenantId,
     runId: context.runId,
     input: context.input,
+    contexts: initial.contexts,
   };
   // the context given replaces the one this builds: its stream is the child's own, recorded under its root's tree, so the
   // base records nothing (a tap of the child's own id would be a tree of no thread, asked for its identity for nothing)

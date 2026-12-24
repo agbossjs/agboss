@@ -46,7 +46,7 @@ export interface FieldOptions<T> {
   readonly sensitive?: Sensitivity;
   /**
    * How what outlives the run — the execution history, a span, a log line, an observer event, an operator stream — shows this
-   * field (#1689): `"full"` (the default) as it is, PII-masked; `"summary"` as `{ $summary, count?, bytes, sha256 }`, for a
+   * field (#1689): `"full"` (the default) as it is, PII-masked; `"summary"` as `{ $summary, count?, bytes, hmac? }` (`hmac` is an HMAC-SHA256 keyed by the application's `anonymisationSecret` or `piiSecret` and bound to the tenant; absent when neither is set), for a
    * field that is megabytes (a week of candles). Only that projection changes: the scope a node reads, the checkpoint, the
    * model's input and a stored output stay whole.
    */

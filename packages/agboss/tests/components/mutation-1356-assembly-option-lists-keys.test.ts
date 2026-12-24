@@ -330,6 +330,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "deps",
       "action",
       "timeout",
+      "maxMatchLength",
     ],
   },
   RAG_KEYS: {

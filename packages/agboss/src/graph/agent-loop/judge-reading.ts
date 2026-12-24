@@ -2,9 +2,12 @@ import { PiiError } from "../../core/error-families/guardrail-errors.js";
 import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { DecisionRequest, DecisionQuestions } from "../../llm/decisions.js";
-import { maskedMessageOf } from "../../pii/message-mask.js";
+import { KeySurrogates } from "../../pii/key-surrogates.js";
+import type { PiiFinding } from "../../pii/masking.js";
+import { maskedMessageOf, messageWithKeys } from "../../pii/message-mask.js";
+import { freeKeysOf } from "../../pii/object-keys.js";
 import { assertMaskable, isImagePart, isMediaPart } from "../../pii/decision-media-guard.js";
-import type { ModelReadingMask } from "../../pii/model-boundary.js";
+import { policiesOfReading, type ModelReadingMask } from "../../pii/model-boundary.js";
 import { mappedStringsAsync } from "../../pii/strings.js";
 import { revealedText, type PiiTokenMap } from "../../pii/tokens.js";
 
@@ -14,12 +17,18 @@ import { revealedText, type PiiTokenMap } from "../../pii/tokens.js";
  * revealed before the judge's code reads it, so the judge sees real values and its model none.
  */
 
+/** The names no schema at hand declares: every key of a judge's request is searched. */
+const NO_NAMES: ReadonlySet<string> = new Set();
+
 /** One judge's reading: each text masked as it is sent, the tokens met, what masking cost. */
 export class JudgeReading {
   readonly tokens: Record<string, string> = {};
   readonly usage: UsageRecord[] = [];
   /** The keys of a request already read and found clean: each distinct key is searched once. */
   readonly #cleanKeys = new Set<string>();
+
+  /** The surrogates of the keys met so far, as in the agent's own requests. */
+  readonly #surrogates: Record<string, string> = {};
 
   constructor(private readonly mask: ModelReadingMask) {}
 
@@ -49,8 +58,28 @@ export class JudgeReading {
   async input(input: string | readonly BaseMessage[]): Promise<string | BaseMessage[]> {
     if (typeof input === "string") return this.text(input);
     const messages = [];
-    for (const message of input) messages.push(await maskedMessageOf(message, this.text));
+    for (const message of input) {
+      const shown = await messageWithKeys(message, (value) => this.#withKeys(value));
+      messages.push(await maskedMessageOf(shown, this.text));
+    }
     return messages;
+  }
+
+  /** An object of a chat message with a surrogate for each key that holds a value; a block rule refuses the call. */
+  async #withKeys(value: unknown): Promise<unknown> {
+    const set = policiesOfReading(this.mask);
+    if (set === undefined) {
+      for (const key of freeKeysOf(value, NO_NAMES)) await this.#assertCleanKey(key);
+      return value;
+    }
+    const blocked: PiiFinding[] = [];
+    const { tokens, usage } = this;
+    const results = { tokens, usage, blocked, cached: this.#surrogates };
+    const shown = await new KeySurrogates(set, results, {}).shown(value);
+    // what the search cost is in `usage` already
+    const refused = await set.refusalError(blocked, []);
+    if (refused !== undefined) throw refused;
+    return shown;
   }
 
   /**
@@ -99,7 +128,7 @@ export class JudgeReading {
       throw new PiiError.Refused({
         piiKind: "decision-key",
         refusal:
-          "a key of the decision's request holds a value its PII policies mask; keys are never masked, so the call is refused",
+          "a key of the request holds a value its PII policies mask; keys are never masked, so the call is refused",
         usage: [],
       });
     }

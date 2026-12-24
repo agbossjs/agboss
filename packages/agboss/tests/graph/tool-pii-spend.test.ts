@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { closedResult } from "../../src/graph/agent-loop/tool-pii.js";
 import { errorRecordOf } from "../../src/core/error-record.js";
+import { refusedAnswerMessage } from "../../src/prompts/agents.js";
 import { kilobytes } from "../../src/units/index.js";
 
 const record = (costUsd: number, caller: string): UsageRecord => ({
@@ -40,7 +41,9 @@ describe("#1366: a refused tool result keeps what the detection cost", () => {
       usage: spent,
       isTruncated: false,
     });
-    expect(closed.content).toContain("no cards");
+    // a block rule's own words may name what it found: the model reads the refusal without them (#1763)
+    expect(closed.content).toBe(refusedAnswerMessage());
+    expect(closed.content).not.toContain("no cards");
   });
 
   /** A set whose every search costs a record; `refuses` makes its block rule refuse. */

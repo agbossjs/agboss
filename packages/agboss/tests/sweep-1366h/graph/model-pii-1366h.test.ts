@@ -16,6 +16,9 @@ function policySet() {
       checked.push(text);
       return Promise.resolve({ masked: { text, blocked: [] }, usage: [] });
     },
+    maskCacheKeyOf: (text: string) => text,
+    previousMaskCacheKeyOf: () => undefined,
+    findInKey: () => Promise.resolve({ findings: [], usage: [] }),
     refusalError: () => Promise.resolve(undefined),
   };
   return { set, checked };
@@ -35,6 +38,7 @@ const depsOf = (pii: unknown) => ({
   agent: {
     name: "alpha",
     instructions: "be brief",
+    tools: [],
     answerTools: { tools: [{ name: "answer" }] },
   },
 });

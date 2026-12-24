@@ -645,8 +645,8 @@ const test = testWith(RefundApplication, {
 `mockAction(A)` (#262) watches an action — it still runs as written: `.inputs` is its input of every
 call (tracked DTOs, as it read them), and the call matchers below check what it — or an error
 handler on a side path — received and returned. `mockTool(T).thenFail(ToolFailure.Timeout)` makes
-the tool's next call fail as a real timeout would (the agent's model reads `timed out after 30000
-ms`), and `mockTool(T).thenReturn(output, …)` makes it return the output without running `execute`
+the tool's next call fail as a real timeout would (the agent's model reads `timed out after 30 s:
+it may have run, …`), and `mockTool(T).thenReturn(output, …)` makes it return the output without running `execute`
 (#1328); the calls after the scripted ones run the tool. Both before the first `app.execute`. One
 component on its own: `app.runAgent(A, message)`, `app.runAction(A, input)`, `app.runRouter(R, message)`,
 `app.runTool(T, input)`. `testWith(App, { startAt, modelProvider, channels, tracerProvider })` starts

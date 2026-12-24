@@ -92,16 +92,20 @@ export class ExecutionObserverManager
     // an observer's `workflows` / `agents` read the event as it is, before the mask
     const wanting = this.observers.filter((observer) => isWanted(observer, event as object));
     if (wanting.length === 0) return;
-    // the mask keeps an event's shape: every string masked, class instances (errors) as they are
-    let shown: TEvent;
+    const shown = await this.#shown(event);
+    if (shown !== undefined) return callAll(wanting, hook, shown.event, call, this.onFailure);
+    // what the mask threw may hold the value it could not read; no failure of the step it tells of either: that ran (#1763)
+    for (const observer of wanting)
+      this.onFailure(observer.constructor.name, hook, new Error("the event could not be masked"));
+  }
+
+  /** The event masked: its shape kept, every string masked, each instance and error a copy of its class; none when the mask failed. */
+  async #shown<TEvent>(event: TEvent): Promise<{ readonly event: TEvent } | undefined> {
     try {
-      shown = (await this.mask(event)) as TEvent;
-    } catch (error) {
-      // never shown unmasked, and no failure of the step it tells of: that ran (#1763)
-      for (const observer of wanting) this.onFailure(observer.constructor.name, hook, error);
-      return;
+      return { event: (await this.mask(event)) as TEvent };
+    } catch {
+      return undefined;
     }
-    await callAll(wanting, hook, shown, call, this.onFailure);
   }
 
   onExecutionStart(event: ExecutionStartEvent): Promise<void> {

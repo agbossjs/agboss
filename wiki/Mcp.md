@@ -119,7 +119,8 @@ error under the request's own `id`. `-32602` is no exception: servers on the off
 after the tool ran, for a result that fails its output schema. The framework never makes a failed call
 again: the step fails with the error, the steps before it are undone, and
 `.onError(McpError.Unavailable, …)` takes it. A model whose tool made the call reads that it may have
-run and must not be made again before its effect is checked.
+run and must not be made again before its effect is checked. An answer that does not fit the declared output is
+`McpError.Contract`, and its message says that the call has run (#1763).
 
 The check of the arguments refuses only what the schema surely forbids; whenever that is not sure, the call goes out. It reads the dialects 2020-12 (a
 schema that names none), draft-07 and draft-06. No expression of a server runs here, for it could hold up the

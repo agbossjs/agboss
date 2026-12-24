@@ -9,8 +9,14 @@ export { isS3RequestError } from "./infrastructure/s3/s3-answers.js";
 export { SystemClock } from "./infrastructure/clock.js";
 export { indexEmbeddingServicesOf } from "./components/index-embeddings.js";
 // the schema a database driver reports and the migration it is gated by (#1624, #1617): `agboss db status | check | migrate`
-export { inspectedDatabaseOf, refusalOfMigration } from "./storage/storage-migrate.js";
+export {
+  inspectedDatabaseOf,
+  refusalOfMigration,
+  uninspectableDatabaseOf,
+} from "./storage/storage-migrate.js";
 export { MigrationRefusal, MigrationRefusedError } from "./storage/migration-refused.js";
 // a process that answers an operator's question changes no storage (#1849): `agboss mcp-cli --read-only`
 export { areStoragesRead, openStoragesForReading } from "./storage/settings.js";
+// the policies `agboss doctor` names when the storage has no PII secret (#1774)
+export { policiesWithoutSecretOf } from "./application/application-pii.js";
 export { migratedDatabaseOf, type DatabaseMigrationRun } from "./storage/storage-migrate.js";

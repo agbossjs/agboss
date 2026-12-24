@@ -1,3 +1,4 @@
+import { inTenant } from "../flow/context/tenant-scope.js";
 import { maskedOwnRecords } from "../flow/runtime/child-own.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
@@ -94,6 +95,15 @@ export async function maskedRecordOf(
   result: ExecutionOutput,
   deps: TreeDeps | undefined,
   given?: unknown,
+): Promise<ExecutionOutput> {
+  // its tokens are the tenant's, wherever the result is read
+  return inTenant(result.tenantId, () => recordMasked(result, deps, given));
+}
+
+async function recordMasked(
+  result: ExecutionOutput,
+  deps: TreeDeps | undefined,
+  given: unknown,
 ): Promise<ExecutionOutput> {
   const { record } = result;
   if (record === undefined) return result;
@@ -206,7 +216,7 @@ export async function withPauseAnswers(
   );
   const masks = treeMasksFor(deps, result.executionId, record?.children ?? result.children);
   // the mask keeps the shape: every string masked, nothing else changed
-  const masked = await maskedEntries(answers, masks, "value");
+  const masked = await inTenant(result.tenantId, () => maskedEntries(answers, masks, "value"));
   return withAnswers(result, masked);
 }
 

@@ -1,4 +1,4 @@
-import { callOf, offloadedOutput } from "./call-output.js";
+import { callOf } from "./call-output.js";
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { recordReportedCost, type UsageRecord } from "../../finops/usage.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
@@ -12,8 +12,9 @@ import { toolRecordOf } from "../../flow/runtime/tool-keys.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
 import type { RagCallBody } from "../../flow/runtime/rag-calls.js";
 import { callSearchesOf } from "./call-searches.js";
-import { afterCall, interceptorsOf } from "./tool-interception.js";
-import { keepStopCause, type ToolCallStop } from "./tool-stops.js";
+import { stoppedContent } from "./tool-stops.js";
+import { StagedFiles } from "../../files/staged-files.js";
+import { savedOrWithheld, reportWithheld, withheldSearches } from "./withheld-answer.js";
 import { storedCallOf } from "./stored-call.js";
 import type { CallSoFar } from "./tool-failure.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
@@ -25,10 +26,6 @@ import { callSignalOf } from "./call-signal.js";
 import { reportNodeEvent } from "../../flow/observers/execution-event.js";
 import { agentStreamOf } from "../../run/stream/agent-stream.js";
 
-/** What the model would read of a stopped call: the loop fails the step before it reads it. */
-const stoppedContent = (stop: ToolCallStop): string =>
-  `Tool error: the call was stopped by ${stop.interceptor}: ${stop.reason}`;
-
 /**
  * The call in its frame, as it was prepared before its approval (#1295c): refused by a block rule
  * in its arguments, answered or stopped by a tool interceptor's `before` hook — all of them ended
@@ -39,11 +36,14 @@ async function guardedCall(
   deps: AgentLoopDeps,
   tool: AnyTool,
   task: ToolTask,
+  staged: StagedFiles,
   run: (args: unknown) => Promise<ToolOutput<unknown>>,
 ): Promise<GuardedCall> {
   const progress = task.progress ?? { toolLoopIteration: 0, validationAttempts: 0 };
   const step = callStepOf(toolRecordOf(tool), task.callId, progress, deps.agent.name);
-  const set = deps.pii?.withFieldKey(task.piiKey);
+  // with the sensitive values: what is masked here is what the model reads, nobody looks at it again
+  const set = deps.pii?.withValues(task.piiValues ?? []).withFieldKey(task.piiKey);
+  const known = task.piiTokens ?? {};
   const { prepared } = task;
   const none = { piiTokens: {}, piiMasked: {}, isTruncated: false, usage: [] };
   const { closedCallOf, refusedByPolicyData } = await lazyLoad(import("./call-reminders.js"));
@@ -59,28 +59,14 @@ async function guardedCall(
   const maxResultSize = tool.maxResultSize ?? deps.agent.maxResultSize;
   if (prepared.kind === "replied") {
     const reply = { kind: "ok", value: prepared.message } as const;
-    const closing = { set, tool, prepared, maxResultSize };
+    const closing = { set, known, tool, prepared, maxResultSize, callId: task.callId };
     const { closed, reminders } = await closedCallOf(closing, { output: reply, isReply: true });
     return { closed, step, replied: prepared.message, reminders };
   }
-  const chain = interceptorsOf(deps, tool);
-  const keep = (error: unknown): void => {
-    keepStopCause(task.runId, task.callId, error);
-  };
   const output = await run(task.args);
-  const scope = { agent: deps.agent.name, callId: task.callId };
-  const call =
-    prepared.kind === "invalid"
-      ? ({ kind: "ran", output, guides: [] } as const)
-      : await afterCall(chain, tool, { input: task.args, output }, keep, scope);
-  if (call.kind === "stopped") {
-    const content = stoppedContent(call.stop);
-    return { closed: { ...none, content }, step, stop: call.stop };
-  }
-  const closing = { set, tool, prepared, maxResultSize };
-  const ran = { output: call.output, hookGuides: call.guides, isReply: false };
-  const { closed, reminders } = await closedCallOf(closing, ran);
-  return { closed, step, output: call.output, reminders };
+  const { ranCallOf } = await lazyLoad(import("./ran-call.js"));
+  const closing = { set, known, tool, prepared, maxResultSize, callId: task.callId };
+  return ranCallOf(deps, task, closing, { output, step, staged });
 }
 
 /** The record of a guarded call (#395). */
@@ -129,6 +115,20 @@ export function makeToolNode(
   };
 }
 
+/** What the tool is called with: its signal and clock, its result's bound, and where a cost it reports goes. */
+const invocationOf = (
+  deps: AgentLoopDeps,
+  tool: AnyTool,
+  at: Pick<ToolInvocationContext, "signal" | "clock">,
+  keep: (record: UsageRecord) => void,
+): ToolInvocationContext => ({
+  ...at,
+  maxResultSize: tool.maxResultSize ?? deps.agent.maxResultSize,
+  reportCost: (usd) => {
+    keep(recordReportedCost(tool, usd));
+  },
+});
+
 /** The call itself, and what the tool is given, its tokens read back: its log entries may quote it (#1763). */
 function heldCallOf(
   deps: AgentLoopDeps,
@@ -139,7 +139,7 @@ function heldCallOf(
   let given: unknown = task.args;
   const run = (args: unknown): Promise<ToolOutput<unknown>> => {
     given = args;
-    return readingAgent(deps, task, () => offloadedOutput(deps, callOf(tool, task, context, args)));
+    return readingAgent(deps, task, () => callOf(tool, task, context, args));
   };
   return { held: () => given, run };
 }
@@ -160,14 +160,7 @@ function runTask(
     const keep = (record: UsageRecord): void => {
       usage.push(...deps.budgets.tally([record]));
     };
-    const context: ToolInvocationContext = {
-      signal: call.signal,
-      clock: runCtx.clock,
-      maxResultSize: tool.maxResultSize ?? deps.agent.maxResultSize,
-      reportCost: (usd) => {
-        keep(recordReportedCost(tool, usd));
-      },
-    };
+    const context = invocationOf(deps, tool, { signal: call.signal, clock: runCtx.clock }, keep);
     const reportUsage = (spent: UsageRecord): void => {
       keep({ ...spent, caller: callerOfSpend(spent, caller) });
     };
@@ -180,16 +173,22 @@ function runTask(
     const startedAt = runCtx.clock.now();
     const mesh = toolMeshCallOf(tool, deps.budgets, startedAt); // its remote calls' (#398)
     const { held, run } = heldCallOf(deps, tool, task, context);
+    const staged = new StagedFiles();
     const guarded = await inToolCallFrame(
       task.callId,
       { reportUsage, reportRetrieval: found.report, meshCall: mesh.services, held },
-      () => guardedCall(deps, tool, task, run),
+      () => guardedCall(deps, tool, task, staged, run),
       call.signal,
     ).finally(call.release);
-    soFar.record = () =>
-      recordOf(tool, task, guarded, { startedAt, endedAt: runCtx.clock.now() }, mesh);
-    const ended = await withFiles(deps, tool, task, guarded);
-    const record = recordOf(tool, task, ended, { startedAt, endedAt: runCtx.clock.now() }, mesh);
+    const ending = {
+      recordOf: (ended: GuardedCall) =>
+        recordOf(tool, task, ended, { startedAt, endedAt: runCtx.clock.now() }, mesh),
+      save: () => staged.save(),
+    };
+    soFar.record = () => ending.recordOf(guarded);
+    const filed = await withFiles(deps, tool, task, guarded, staged);
+    const { ended, record } = await savedOrWithheld(deps, tool, task, filed, ending);
+    if (ended.closed.isWithheld === true) reportWithheld(deps.log, tool, task.callId, ended.closed);
     await reportCallEnd(deps, { tool, task, event }, ended.closed);
     return endedTaskOf(tool, task, ended, { record, usage, searches: found.searches });
   };
@@ -209,21 +208,22 @@ function endedTaskOf(
   const { closed } = guarded;
   const { content, piiTokens, piiMasked } = closed;
   const results = {
-    [task.callId]: storedCallOf(task, content, { ...guarded, searches: ended.searches }),
+    [task.callId]: storedCallOf(task, content, {
+      ...guarded,
+      searches: closed.isWithheld === true ? withheldSearches(ended.searches) : ended.searches,
+      isAnswerWithheld: closed.isWithheld,
+    }),
   };
   // arguments its tool's input check refused: one more validation attempt of the step (#268 S93)
   const invalidArguments = tool.input.safeParse(task.args).success ? 0 : 1;
-  const callRecords = { [task.callId]: ended.record };
-  const usage = [...ended.usage, ...closed.usage];
-  const fileTranscripts = guarded.transcripts ?? {};
   return {
     results,
-    callRecords,
-    usage,
+    callRecords: { [task.callId]: ended.record },
+    usage: [...ended.usage, ...closed.usage],
     piiTokens: { ...piiTokens, ...guarded.tokens },
     piiMasked,
     invalidArguments,
-    fileTranscripts,
+    fileTranscripts: guarded.transcripts ?? {},
     guardrailDecisions: [...(guarded.decisions ?? [])],
   };
 }

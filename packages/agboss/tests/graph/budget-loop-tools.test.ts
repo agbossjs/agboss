@@ -533,7 +533,23 @@ describe("#1366: what a guarded call gives, with what its guardrails spent", () 
     expect(vi.mocked(closedResult)).not.toHaveBeenCalled();
   });
 
-  it("a call an after hook stopped: the stop is kept and the cause is kept for the step's failure", async () => {
+  it("a call an error hook blocked: the stop is kept, a decision with no error behind it", async () => {
+    const { node } = setup();
+    const stop = { kind: "blocked", interceptor: "gate", reason: "no" };
+    vi.mocked(afterCall).mockResolvedValue({ kind: "stopped" as const, stop } as never);
+
+    await node(taskOf(), undefined);
+
+    expect(guardedOf().closed).toMatchObject({
+      content: "Tool error: the call was stopped by gate: no",
+    });
+    expect(guardedOf().closed.isWithheld).toBeUndefined();
+    expect(guardedOf().stop).toBe(stop);
+    expect(vi.mocked(closedResult)).not.toHaveBeenCalled();
+    expect(keepStopCause).not.toHaveBeenCalled();
+  });
+
+  it("#1763 a call an after hook failed on: the answer is withheld and nothing stops the step", async () => {
     const { node } = setup();
     const stop = { kind: "failed", interceptor: "gate", reason: "no" };
     vi.mocked(afterCall).mockImplementation((_chain, _tool, _call, keep) => {
@@ -544,11 +560,13 @@ describe("#1366: what a guarded call gives, with what its guardrails spent", () 
     await node(taskOf(), undefined);
 
     expect(guardedOf().closed).toMatchObject({
-      content: "Tool error: the call was stopped by gate: no",
+      isWithheld: true,
+      withheld: { reason: "interceptor" },
+      content: expect.stringContaining("the tool HAS run") as unknown,
     });
-    expect(guardedOf().stop).toBe(stop);
+    expect(guardedOf().stop).toBeUndefined();
     expect(vi.mocked(closedResult)).not.toHaveBeenCalled();
-    expect(keepStopCause).toHaveBeenCalledWith("run-1", "c1", new Error("the interceptor's own"));
+    expect(keepStopCause).not.toHaveBeenCalled();
   });
 
   it("a call an interceptor answered before its approval: its message is closed as a result of no tool, under the agent's bound, and the tool never runs", async () => {

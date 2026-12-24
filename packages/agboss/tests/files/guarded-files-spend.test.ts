@@ -1,8 +1,9 @@
 /**
- * Review 0.1.4: what masking the headings and names of files for a guardrail cost is told to the step once when a
- * later masking, or the guardrail itself, fails.
+ * Review 0.1.4: what masking the headings and names of files for a guardrail cost is counted once when a later masking, or the
+ * guardrail itself, fails.
  */
 import { describe, expect, it } from "vitest";
+import { GuardrailSide } from "../../src/components/policy-decorators.js";
 import { Nested, Text } from "../../src/dto/index.js";
 import { schemaOf } from "../../src/dto/schema.js";
 import { FileDto } from "../../src/dto/standard/file.js";
@@ -10,14 +11,19 @@ import { DEFAULT_FILE_LIMITS } from "../../src/files/file-policy.js";
 import { resolvedFilesOf } from "../../src/files/file-settings.js";
 import { guardedFilesOf } from "../../src/files/guarded-files.js";
 import { FileSource, FileView, ModelFiles } from "../../src/files/model-files.js";
-import { taskFilesOf } from "../../src/files/tool-files.js";
+import { taskFilesOf, withFiles } from "../../src/files/tool-files.js";
 import type { FileRuntime } from "../../src/files/visit-files.js";
+import { modelDecisionOf } from "../../src/guardrails/model-decision.js";
+import { checkGuardrails } from "../../src/guardrails/runtime.js";
+import { carriedRecordsOf } from "../../src/flow/runtime/carried-records.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
+import type { AnswerUnreadError } from "../../src/graph/agent-loop/withheld-answer.js";
 import { argsDigestOf } from "../../src/graph/agent-loop/move-entries.js";
 import { PreparedFrom } from "../../src/graph/agent-loop/state.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
+import { ToolAnswerWithheldReason } from "../../src/infrastructure/tool-answer-withheld-record.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { kilobytes, megabytes, seconds, usd } from "../../src/units/index.js";
@@ -57,8 +63,10 @@ async function failed(work: () => Promise<unknown>) {
   return { told, error };
 }
 
+type Decide = (...given: Parameters<ReturnType<typeof modelDecisionOf>>) => Promise<unknown>;
+
 /** An agent that reads the files of its tools' results, guarded by one guardrail that decides with `decide`. */
-function guardedAgent(decide: () => Promise<unknown>) {
+function guardedAgent(decide: Decide) {
   const settings = resolvedFilesOf({
     agent: ModelFiles.of({}).options,
     defaults: undefined,
@@ -102,6 +110,11 @@ function guardedAgent(decide: () => Promise<unknown>) {
     findNow: () => [],
     refusalOf: () => Promise.resolve(undefined),
   };
+  const passing = {
+    guardrail: { name: "before" },
+    decide: () => Promise.resolve({ isBlocked: false, probability: 0 }),
+    refusal: () => Promise.resolve("no"),
+  };
   const guardrail = { guardrail: { name: "g" }, decide, refusal: () => Promise.resolve("no") };
   return {
     agent: { name: "the-agent", maxResultSize: kilobytes(8) },
@@ -112,12 +125,12 @@ function guardedAgent(decide: () => Promise<unknown>) {
     },
     fileRuntime,
     pii: new PiiPolicySet([policy] as never, "field-key"),
-    guardrails: [guardrail],
+    guardrails: [passing, guardrail],
   } as never;
 }
 
-/** The files of one tool call's result, read and guarded. */
-const toolFiles = (decide: () => Promise<unknown>) => () => {
+/** One tool call whose result holds a PDF. */
+function scanned() {
   const tool = {
     name: "scan-tool",
     description: "scans",
@@ -136,7 +149,13 @@ const toolFiles = (decide: () => Promise<unknown>) => () => {
   };
   const task = { callId: "c1", tool: "scan-tool", args: {}, runId: "r1", prepared };
   const file = inline(PDF_BYTES, "application/pdf", "a.pdf");
-  return taskFilesOf(guardedAgent(decide), tool, task, { kind: "ok", value: { file } });
+  return { tool, task, output: { kind: "ok" as const, value: { file } } };
+}
+
+/** The files of the call's result, read and guarded. */
+const toolFiles = (decide: Decide) => () => {
+  const { tool, task, output } = scanned();
+  return taskFilesOf(guardedAgent(decide), tool, task, output);
 };
 
 describe("the masking of a guarded file's heading and name", () => {
@@ -166,14 +185,78 @@ describe("the masking of a guarded file's heading and name", () => {
     expect(told).toEqual(["pii:1"]);
   });
 
-  it("all of it is told once when the guardrail of a tool's file cannot decide", async () => {
+  it("all of it is carried once by the withheld answer when the guardrail of a tool's file cannot decide", async () => {
     const passed = await toolFiles(() => Promise.resolve({ isBlocked: false, probability: 0 }))();
     const callers = passed.usage.map((record) => record.caller);
 
     const { told, error } = await failed(toolFiles(() => Promise.reject(down)));
 
-    expect(error).toBe(down);
+    // the tool has run: its answer is withheld and the step goes on, so the call's own result carries the spend (#1763)
+    expect(error).toMatchObject({ reason: ToolAnswerWithheldReason.Guardrail, cause: down });
     expect(callers.length).toBeGreaterThan(0);
-    expect(told).toEqual(callers);
+    expect((error as AnswerUnreadError).usage.map((record) => record.caller)).toEqual(callers);
+    expect(told).toEqual([]);
   });
+});
+
+describe("#1763, #1703: a model guardrail that got the file of a tool's answer and whose call then fails", () => {
+  it("the withheld call keeps the record of the file that was sent, after the decision of the guardrail before it", async () => {
+    const guardrail = { name: "g", prompt: "Is it bad?", threshold: 0.5, model: "gem" };
+    const decide = modelDecisionOf(
+      guardrail as never,
+      {
+        modelOf: () => ({ kind: "jev", model: "gem" }),
+        deciderDeps: { gateway: { decide: () => Promise.reject(down) }, chatDefaults: {} },
+      } as never,
+    );
+    const { tool, task, output } = scanned();
+    const closed = { content: "{}", piiTokens: {}, piiMasked: {}, usage: [], isTruncated: false };
+
+    const call = await runInFrame(testFrame(), () =>
+      withFiles(guardedAgent(decide), tool, task, { closed, output }),
+    );
+
+    expect(call.closed).toMatchObject({
+      isWithheld: true,
+      withheld: { reason: ToolAnswerWithheldReason.Guardrail },
+    });
+    expect(call.decisions).toMatchObject([
+      { guardrail: { name: "before" }, isBlocked: false },
+      {
+        side: GuardrailSide.Input,
+        isBlocked: true,
+        isCallFailure: true,
+        media: [{ mediaType: "application/pdf", model: "gem", caller: "guardrail:g" }],
+      },
+    ]);
+  });
+
+  for (const [how, refusal] of [
+    ["gives no refusal", () => Promise.resolve(undefined)],
+    ["cannot make its refusal", () => Promise.reject(new Error("no refusal"))],
+  ] as const)
+    it(`a guardrail that blocks and ${how}: its decision and the one before it stay with the failure`, async () => {
+      const deciding = (name: string, isBlocked: boolean) => ({
+        guardrail: { name },
+        decide: () => Promise.resolve({ isBlocked, probability: Number(isBlocked) }),
+        refusal,
+      });
+      const { task } = scanned();
+      const checked = { text: "", component: { name: task.tool }, side: GuardrailSide.Input };
+
+      const decisions = await runInFrame(testFrame(), () =>
+        checkGuardrails(
+          [deciding("before", false), deciding("g", true)] as never,
+          checked as never,
+        ).then(
+          () => undefined,
+          (error: unknown) => carriedRecordsOf(error).guardrailDecisions,
+        ),
+      );
+
+      expect(decisions).toMatchObject([
+        { guardrail: { name: "before" }, isBlocked: false },
+        { guardrail: { name: "g" }, isBlocked: true },
+      ]);
+    });
 });

@@ -75,7 +75,8 @@ describe("defineTool", () => {
 
     expect(await tool.invoke({ text: "a" }, ctx())).toEqual({
       kind: "error",
-      message: "timed out after 0.02 s",
+      message:
+        "timed out after 0.02 s: it may have run, so it must not be called again before its effect is checked",
       cause: expect.any(ToolTimeoutError) as unknown,
     });
   });

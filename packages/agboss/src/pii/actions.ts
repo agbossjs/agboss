@@ -1,6 +1,6 @@
 /**
  * What happens to a value a PII rule found (#120, #1301) — three verbs: `mask()` → `<israeli-id>`,
- * `mask(part)` → `•••• 4242` / `d•••@acme.com` (both one-way), `tokenize()` → `<email:7f3a91>` (the
+ * `mask(part)` → `•••• 4242` / `d•••@acme.com` (both one-way), `tokenize()` → `<email:7f3a91c2d4e5b608>` (the
  * only reversible one: a tool inside the execution gets the real value), `block(refusal?)` — the
  * message or the tool call is not processed at all.
  */
@@ -48,7 +48,7 @@ export interface MaskPartAction {
   readonly part: PiiPartOptions;
 }
 
-/** `<email:7f3a91>`: one HMAC token per value, revealed again when it comes back from the model. */
+/** `<email:7f3a91c2d4e5b608>`: one HMAC token per value, revealed again when it comes back from the model. */
 export interface TokenizeAction {
   readonly kind: PiiActionKind.Tokenize;
 }
@@ -81,7 +81,7 @@ export const PiiAction: {
     (): MaskAction;
     (part: PiiPartOptions): MaskPartAction;
   };
-  /** `<email:7f3a91>`: revealed again when the model gives it back. */
+  /** `<email:7f3a91c2d4e5b608>`: revealed again when the model gives it back. */
   readonly tokenize: () => TokenizeAction;
   /** Refuses the message or the call: with `refusal`, or the policy's `refusal(kind)`. */
   readonly block: (refusal?: string) => BlockAction;

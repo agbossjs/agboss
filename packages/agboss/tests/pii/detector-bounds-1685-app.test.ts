@@ -9,6 +9,7 @@ import { MASK_FAILED } from "../../src/pii/detector-timeout.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
+import { logged, resetLogged } from "../helpers/log.js";
 import {
   ExcludingAgent,
   ExcludingStart,
@@ -25,6 +26,7 @@ const SECRET = "alice@example.com";
 beforeEach(() => {
   stuckDetector.reset();
   observed.reset();
+  resetLogged();
 });
 
 describe("#1685 AC1: a stuck detector cannot hang the step that holds the lease", () => {
@@ -50,6 +52,8 @@ describe("#1685 AC1: a stuck detector cannot hang the step that holds the lease"
     expect(typeof observed.starts[0]?.input).toBe("string");
     expect(releases).toHaveBeenCalled();
     releases.mockRestore();
+    // review 0.1.4 I-4: the placeholders are told on the log, never a silent loss
+    expect(logged.filter((entry) => entry.code === "pii.mask-failed").length).toBeGreaterThan(0);
   });
 
   test("AC1: no N x 5 s — a run of many events and records costs a few deadlines, not one per string", async ({

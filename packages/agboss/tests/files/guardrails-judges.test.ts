@@ -260,20 +260,26 @@ describe("AC4: input guardrails on the files of tool results (guardToolResultFil
   );
 
   testWith(tools.Application)(
-    "AC4: a guardrail that fails on a tool file fails the step (fail closed), not the call",
+    "AC4: a guardrail that fails on a tool file withholds the answer (fail closed), and the step goes on (#1763)",
     async ({ app, mockModel }) => {
       FETCHABLE.set("scan", inline(PNG_BYTES, "image/png", "scan.png"));
       mockModel(IgnoreRulesGuardrail).thenReturn(
         decideWith({ blocks: 0.01 }),
         failWith(ModelFailure.Timeout),
       );
-      mockModel(tools.Agent).thenReturn(callTool(FetchTool, { name: "scan" }));
+      const agent = mockModel(tools.Agent).thenReturn(
+        callTool(FetchTool, { name: "scan" }),
+        replyWith("I could not read it"),
+      );
 
-      const run = execute(app, tools.Start, {
+      const result = await execute(app, tools.Start, {
         document: inline(CSV_BYTES, "text/csv", "items.csv"),
       });
 
-      await expect(run).rejects.toFailWith(StepError.Guardrail, { code: "step.guardrail" });
+      expect(result.output).toEqual({ text: "I could not read it" });
+      const second = agent.requests[1];
+      expect(JSON.stringify(second)).toContain("(reason: guardrail)");
+      expect(partsOf(second ?? agent.onlyRequest)).toEqual([]);
     },
   );
 

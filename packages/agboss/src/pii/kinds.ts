@@ -5,7 +5,7 @@ import type { PiiRule } from "./pii-policy.decorator.js";
  * The kinds of personal data a `@PiiPolicy` rule names (#120, #1301), each in one group. A rule is
  * written on its kind (`PiiKind.Email.tokenize()`) or on a whole group (`PiiGroup.Contact.mask()`);
  * inside one policy a kind rule beats a group rule. Each kind and group is one descriptor: compared
- * by identity, written by its `id` — the label of its tokens and placeholders (`<email:7f3a91>`,
+ * by identity, written by its `id` — the label of its tokens and placeholders (`<email:7f3a91c2d4e5b608>`,
  * `<israeli-id>`), its JSON and its text.
  */
 
@@ -18,7 +18,7 @@ export interface PiiTargetDescriptor {
    * `d•••@acme.com` (`{ keepDomain: true }`): part of it replaced.
    */
   mask(part?: PiiPartOptions): PiiRule;
-  /** `<email:7f3a91>`: an HMAC token, revealed again when it comes back from the model. */
+  /** `<email:7f3a91c2d4e5b608>`: an HMAC token, revealed again when it comes back from the model. */
   tokenize(): PiiRule;
   /** The message or the call refused: with `refusal`, or the policy's `refusal(kind)`. */
   block(refusal?: string): PiiRule;

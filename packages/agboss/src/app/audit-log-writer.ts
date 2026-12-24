@@ -1,6 +1,7 @@
 import type * as AuditLog from "./audit-log.js";
 import type { HeldLeases } from "./execution-leases.js";
 import type { EventMask, ExecutionObserverManager } from "../core/observer-manager.js";
+import { eventMaskOf } from "../flow/context/tenant-scope.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionAuditLogRepository } from "../infrastructure/execution-audit-log.repository.js";
@@ -35,13 +36,11 @@ export interface AuditLogParts {
 /** The instance's audit log: its store and clock, its observers, the application's mask. */
 export const auditLogWriterOf = (
   infrastructure: Pick<Infrastructure, "auditLog" | "clock">,
-  { observer, mask, log, heldLeases }: AuditLogParts,
+  { mask, ...parts }: AuditLogParts,
 ): AuditLogWriter => ({
-  heldLeases,
+  ...parts,
   repository: infrastructure.auditLog,
-  observer,
-  mask: (event) => mask.value(event),
-  log,
+  mask: eventMaskOf(mask),
   clock: infrastructure.clock,
   recording: lazyLoad(import("./audit-log.js")),
 });

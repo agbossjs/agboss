@@ -1,5 +1,7 @@
 import { asLogLine } from "../app/component-scope.js";
+import { inTenantOf } from "../flow/context/tenant-scope.js";
 import { Injectable } from "../components/decorators.js";
+import type { Milliseconds } from "../units/index.js";
 import type { Clock } from "./clock.js";
 
 /**
@@ -157,7 +159,32 @@ const idsOf = (subject: LogSubject): Pick<LogEntry, "executionId" | "tenantId" |
 /** What a log message goes through before the logger (the PII policies' formats, #120 AC7). */
 export type LogMask = (message: string) => string;
 
-const unmaskedLine: LogMask = (message) => message;
+/**
+ * A mask of the framework's lines (an `ObservabilityMask` is one): `text` answers at once, by what is found at once — a policy with a
+ * project's detector leaves `MASK_FAILED` there; `value` asks every policy, and may wait.
+ */
+export interface LineMask {
+  text(message: string): string;
+  value(message: unknown): Promise<unknown>;
+  /** `value` that rejects when a detector failed; absent = `value` cannot. */
+  valueOrThrow?(message: unknown): Promise<unknown>;
+  /** Whether `text` masks everything `value` does; absent = not known. */
+  readonly isSyncOnly?: boolean | undefined;
+  /** The longest `value` may wait for a project's detector. */
+  readonly detectorTimeout?: Milliseconds | undefined;
+}
+
+/** Writes an entry whose message is still to be masked, by each of `masks` in turn, when they answer. */
+export type LateWrite = (entry: LogEntry, masks: readonly LineMask[]) => void;
+
+/** The loggers with a queue for a line whose mask may wait: an instance's log pipeline (review 0.1.4). */
+const lateWrites = new WeakMap<Logger, LateWrite>();
+
+/** `logger`, whose framework lines may wait for their masks: `write` keeps their order and their bound. */
+export function withLateWrite<TLogger extends Logger>(logger: TLogger, write: LateWrite): TLogger {
+  lateWrites.set(logger, write);
+  return logger;
+}
 
 /** The loggers whose failure the process was told of (#825): once each. */
 const failedLoggers = new WeakSet<Logger>();
@@ -173,17 +200,38 @@ export function warnLoggerFailed(logger: Logger, code: string, error: unknown): 
   );
 }
 
-/** The framework's log over a `Logger`; a logger that throws is skipped, and the process told once. */
-export function frameworkLogOf(
-  logger: Logger,
-  clock: Clock,
-  mask: LogMask = unmaskedLine,
-): FrameworkLog {
+/** What a framework log was made of: a workflow above it adds its mask (`maskedLogOf`). */
+interface LogMaking {
+  readonly logger: Logger;
+  readonly clock: Clock;
+  readonly masks: readonly LineMask[];
+}
+
+const makings = new WeakMap<FrameworkLog, LogMaking>();
+
+/** Writes one line: at once when every mask answers at once, else where a line may wait — and with no such place by what is found at once. */
+function writeLine({ logger, masks }: LogMaking, entry: LogEntry): void {
+  const late = masks.every(({ isSyncOnly }) => isSyncOnly === true)
+    ? undefined
+    : lateWrites.get(logger);
+  if (late === undefined)
+    logger.write({
+      ...entry,
+      message: masks.reduce((text, mask) => mask.text(text), entry.message),
+    });
+  else late(entry, masks);
+}
+
+/** The framework's log over a `Logger`, its messages through `masks` in turn; a logger that throws is skipped, and the process told once. */
+export function frameworkLogOf(logger: Logger, clock: Clock, ...masks: LineMask[]): FrameworkLog {
+  const making: LogMaking = { logger, clock, masks };
   const write = (level: LogLevel, code: string, message: string, subject: LogSubject): void => {
     try {
-      const entry = { level, code, message: mask(message), time: clock.now(), ...idsOf(subject) };
+      const entry = { level, code, message, time: clock.now(), ...idsOf(subject) };
       asLogLine(() => {
-        logger.write(entry);
+        inTenantOf(subject, () => {
+          writeLine(making, entry);
+        });
       });
     } catch (error) {
       // the log is best effort: an execution never fails because its logger did — but it is said,
@@ -191,7 +239,7 @@ export function frameworkLogOf(
       warnLoggerFailed(logger, code, error);
     }
   };
-  return {
+  const log: FrameworkLog = {
     debug: (code, message, subject = {}) => {
       write(LogLevel.Debug, code, message, subject);
     },
@@ -203,6 +251,26 @@ export function frameworkLogOf(
     },
     error: (code, message, subject = {}) => {
       write(LogLevel.Error, code, message, subject);
+    },
+  };
+  makings.set(log, making);
+  return log;
+}
+
+/** `log` with every message through `mask` first, then through its own (#1150). */
+export function maskedLogOf(log: FrameworkLog, mask: LineMask): FrameworkLog {
+  const making = makings.get(log);
+  if (making !== undefined)
+    return frameworkLogOf(making.logger, making.clock, mask, ...making.masks);
+  return {
+    info: (code, message, subject) => {
+      log.info(code, mask.text(message), subject);
+    },
+    warn: (code, message, subject) => {
+      log.warn(code, mask.text(message), subject);
+    },
+    error: (code, message, subject) => {
+      log.error(code, mask.text(message), subject);
     },
   };
 }

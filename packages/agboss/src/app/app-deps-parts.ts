@@ -15,7 +15,7 @@ import {
 } from "../tools/index.js";
 import type { McpConnect } from "./app-deps.js";
 import type { ExecutionTracing } from "../tracing/index.js";
-import type { ObservabilityMask } from "../pii/observability-mask.js";
+import { executionEventMaskOf } from "../pii/event-mask.js";
 import type { GraphDeps } from "../graph/deps.js";
 import type { AgentExecutionDeps } from "../run/types.js";
 import { shortVersion, type BuildDrift } from "../turns/index.js";
@@ -30,6 +30,7 @@ import type { ExecutionHistoryRepository } from "../infrastructure/execution-his
 import type { ExecutionAuditLogRepository } from "../infrastructure/execution-audit-log.repository.js";
 import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
+import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { PiiRuntime } from "../pii/runtime.js";
 
 /** The container's instances: lookup by class. */
@@ -57,13 +58,11 @@ export function containerDepsOf(
 export const observedBy = (
   observer: ExecutionObserverManager | undefined,
   infrastructure: Pick<Infrastructure, "logger" | "clock" | "businessClock">,
-  mask: ObservabilityMask,
+  pii: PiiRuntime,
 ): { readonly observer: ExecutionObserverManager; readonly log: FrameworkLog } => ({
-  observer: (observer ?? new ExecutionObserverManager([])).masked((event) => mask.value(event)),
+  observer: (observer ?? new ExecutionObserverManager([])).masked(executionEventMaskOf(pii)),
   // stamped by the business time (#884)
-  log: frameworkLogOf(infrastructure.logger, businessClockOf(infrastructure), (message) =>
-    mask.text(message),
-  ),
+  log: frameworkLogOf(infrastructure.logger, businessClockOf(infrastructure), pii.observability),
 });
 
 /** The clocks a workflow's deps keep: the runtime's, and the business one when it is another (#884). */

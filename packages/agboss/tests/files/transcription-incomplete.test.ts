@@ -1,7 +1,8 @@
 /**
  * #899: a transcription that is not the file's whole text — cut at the model's token limit, filtered, stopped, or
  * marked so by a project's own transcriber — fails the step: the agent never decides on part of a document it
- * takes for the whole. The call was made, so it is billed.
+ * takes for the whole. A tool that gave the file has run, so its answer is withheld instead (#1763). The call was made,
+ * so it is billed.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StepError } from "../../src/core/error-families/step-errors.js";
@@ -17,6 +18,7 @@ import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import { seconds, usd } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
+import { requestText } from "../pii/boundary.helpers.js";
 import { FETCHABLE, FetchTool, inline, PNG_BYTES, readerApplication } from "./reader.factory.js";
 
 const DOC = { document: inline(PNG_BYTES, "image/png", "receipt.png") };
@@ -59,16 +61,28 @@ describe("#899: a transcription that is not the whole text fails the step", () =
       sources: [FileSource.ToolResults],
     }),
   });
-  testWith(tools.Application)("a file of a tool's result, cut", async ({ app, mockModel }) => {
-    FETCHABLE.set("q", inline(PNG_BYTES, "image/png", "scan.png"));
-    mockModel(FileTranscriber).thenReturn(HALF);
-    const agent = mockModel(tools.Agent).thenReturn(callTool(FetchTool, { name: "q" }));
+  testWith(tools.Application)(
+    "a file of a tool's result, cut: the answer is withheld, and the step goes on (#1763)",
+    async ({ app, mockModel }) => {
+      FETCHABLE.set("q", inline(PNG_BYTES, "image/png", "scan.png"));
+      const billed = transcriberEntries();
+      const ran = vi.spyOn(FetchTool.prototype, "execute");
+      mockModel(FileTranscriber).thenReturn(HALF);
+      const agent = mockModel(tools.Agent).thenReturn(
+        callTool(FetchTool, { name: "q" }),
+        replyWith("no answer"),
+      );
 
-    await expect(execute(app, tools.Start, DOC)).rejects.toBeInstanceOf(
-      StepError.TranscriptionIncomplete,
-    );
-    expect(agent.requests).toHaveLength(1);
-  });
+      await execute(app, tools.Start, DOC);
+
+      expect(agent.requests).toHaveLength(2);
+      const read = agent.requests.map(requestText).join("\n");
+      expect(read).toContain("the tool HAS run and what it did stands");
+      expect(read).not.toContain("TOTAL 12");
+      expect(ran).toHaveBeenCalledTimes(1);
+      expect(billed()).toHaveLength(1);
+    },
+  );
 
   @Injectable()
   class PagedTranscriber extends FileTranscriber {
