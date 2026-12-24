@@ -1,5 +1,6 @@
 /** #1664: the read side of the rollups: a summary, the samples, one sample's structure — all at $0, none with text. */
 import { describe, expect, it } from "vitest";
+import { bareRecordOf, ComponentKind } from "../../src/flow/runtime/records.js";
 import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-history-types.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryReflectionRollupRepository } from "../../src/infrastructure/in-memory-reflection-rollup.repository.js";
@@ -192,5 +193,89 @@ describe("ReflectionService samples (#1664)", () => {
 
     expect(await service.getSample({ tenantId: "acme", executionId: "nope" })).toBeUndefined();
     expect(await service.getSample({ tenantId: "globex", executionId: "run-1" })).toBeUndefined();
+  });
+});
+
+describe("ReflectionService.detectHotspots (#1664)", () => {
+  const spun = [visit("agent", 5, { error: errorOf("limit.tool-spin") })];
+  const failed = { status: ExecutionHistoryStatus.Failed };
+
+  it("ranks the hotspots of the window with the runs that show them, the newest first", async () => {
+    const { recorder, service } = world();
+    await recorder.recordEnded(runOf(spun, { ...failed, executionId: "run-1" }));
+    const later = new Date(HOUR + 40 * 60_000);
+    await recorder.recordEnded(runOf(spun, { ...failed, executionId: "run-2", endedAt: later }));
+
+    const hotspots = await service.detectHotspots({ tenantId: "acme" });
+
+    expect(hotspots).toHaveLength(1);
+    expect(hotspots[0]).toMatchObject({
+      kind: "tool-spin-hotspot",
+      severity: "critical",
+      workflow: "support",
+      node: "agent",
+      sampleExecutionIds: ["run-2", "run-1"],
+    });
+  });
+
+  it("names at most five runs, of the hotspot's own node, build and window", async () => {
+    const { recorder, service } = world();
+    for (let n = 0; n < 7; n++)
+      await recorder.recordEnded(runOf(spun, { ...failed, executionId: `run-${String(n)}` }));
+    const other = [visit("other", 5, { error: errorOf("limit.tool-spin") })];
+    await recorder.recordEnded(runOf(other, { ...failed, executionId: "elsewhere" }));
+    await recorder.recordEnded(
+      runOf(spun, { ...failed, executionId: "build-2-run", buildId: "build-2" }),
+    );
+
+    const all = await service.detectHotspots({ tenantId: "acme" });
+    expect(all.find((one) => one.node === "agent")?.sampleExecutionIds).toHaveLength(5);
+    expect(all.find((one) => one.node === "other")?.sampleExecutionIds).toEqual(["elsewhere"]);
+
+    const [build] = await service.detectHotspots({ tenantId: "acme", buildId: "build-2" });
+    expect(build).toMatchObject({ buildId: "build-2", sampleExecutionIds: ["build-2-run"] });
+    // the bucket of the window holds the runs, the samples taken after `untilMs` are not named
+    const window = { sinceMs: HOUR, untilMs: HOUR + 1 };
+    const [early] = await service.detectHotspots({ tenantId: "acme", ...window });
+    expect(early?.sampleExecutionIds).toEqual([]);
+  });
+
+  it("leaves the canaries out unless the experiment is named, and takes thresholds", async () => {
+    const { recorder, service } = world();
+    const slice = { experimentId: "exp-1", variantId: "b" };
+    await recorder.recordEnded(runOf(spun, { ...failed, ...slice, executionId: "canary" }));
+
+    expect(await service.detectHotspots({ tenantId: "acme" })).toEqual([]);
+    expect(
+      await service.detectHotspots({ tenantId: "acme", experimentId: "exp-1", variantId: "b" }),
+    ).toMatchObject([{ kind: "tool-spin-hotspot", sampleExecutionIds: ["canary"] }]);
+    expect(
+      await service.detectHotspots(
+        { tenantId: "acme", experimentId: "exp-1" },
+        { spinRate: 2, spinCount: 2 },
+      ),
+    ).toEqual([]);
+  });
+
+  it("flags every hotspot of a workflow whose judge people disagree with", async () => {
+    const { recorder, service } = world();
+    const run = runOf(spun, failed);
+    await recorder.recordEnded(run);
+    const passed = visit("agent", 5, {
+      judgeVerdicts: [
+        { judge: bareRecordOf("tone", ComponentKind.Judge), attempt: 0, passed: true },
+      ],
+    });
+    const praised = runOf([passed], { executionId: "run-2" });
+    await recorder.recordEnded(praised);
+    await recorder.recordFeedback(praised, { recordedAt: praised.endedAt, score: -1 });
+
+    const hotspots = await service.detectHotspots({ tenantId: "acme" });
+
+    expect(hotspots.map((one) => [one.kind, one.judgeFirstBlocked])).toEqual([
+      ["judge-human-drift", true],
+      ["tool-spin-hotspot", true],
+    ]);
+    expect(hotspots[0]?.sampleExecutionIds).toEqual(["run-2"]);
   });
 });

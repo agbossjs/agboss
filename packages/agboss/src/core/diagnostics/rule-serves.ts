@@ -72,6 +72,7 @@ S9:
 assumption:
   state.instance-field state.module-binding state.static-field
 shape:
+  reflection.unbounded-ttl reflection.invalid-reservoir reflection.invalid-window
   rag.invalid-dimensions rag.invalid-retrieval rag.invalid-fusion rag.unsupported-capability
   hold-policy.invalid-channel hold-policy.invalid-duration
   a2a.cost-per-call-invalid a2a.endpoint-description-required a2a.file-options-invalid

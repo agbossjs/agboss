@@ -6,6 +6,8 @@ import type {
   ReflectionBucketMetrics,
   ReflectionScope,
 } from "../infrastructure/reflection-rollup-types.js";
+import { hotspotsOf, type HotspotThresholds, type ReflectionHotspot } from "./hotspot-detector.js";
+import { ADVICE } from "./hotspot-advice.js";
 import {
   percentilesOf,
   totalOf,
@@ -14,6 +16,7 @@ import {
   type WorkflowSummary,
 } from "./summary.js";
 
+export type { HotspotThresholds, ReflectionHotspot } from "./hotspot-detector.js";
 export type { NodeSummary, Percentiles, WorkflowSummary } from "./summary.js";
 
 /** The read side of the reflection rollups (#1664): `$0`, no model call, no text of a person. */
@@ -92,6 +95,17 @@ const entryOf = (sample: ReflectionAnomalySample): ReflectionAnomalyEntry => ({
   durationMs: sample.durationMs,
 });
 
+/** The samples read per kind of a workflow — a ring's most, so all of them — and the runs a hotspot names. */
+const RING_AT_MOST = 200;
+const RUNS_NAMED = 5;
+
+/** Whether `sample` is one of the slice and the window `request` covers; the store filtered the scope. */
+const isOf = (request: ReflectionSummaryRequest, sample: ReflectionAnomalySample): boolean =>
+  (["buildId", "experimentId", "variantId"] as const).every(
+    (field) => request[field] === undefined || request[field] === sample[field],
+  ) &&
+  (request.untilMs === undefined || sample.recordedAt.getTime() < request.untilMs);
+
 /** Reads the rollups: injectable in a reflection workflow's `deps` (#1664). */
 export class ReflectionService {
   constructor(private readonly store: ReflectionRollupRepository) {}
@@ -110,6 +124,47 @@ export class ReflectionService {
       errorCodeCounts: totals.errorCodeCounts,
       workflows: workflowsOf(buckets),
     };
+  }
+
+  /**
+   * The hotspots of the window, the most severe first: deterministic rules over the counters, no model call. A threshold
+   * given replaces its default ({@link HotspotThresholds}).
+   */
+  async detectHotspots(
+    request: ReflectionSummaryRequest,
+    thresholds: Partial<HotspotThresholds> = {},
+  ): Promise<readonly ReflectionHotspot[]> {
+    const { workflows } = await this.summarize(request);
+    const hotspots: ReflectionHotspot[] = [];
+    for (const hotspot of hotspotsOf(workflows, thresholds))
+      hotspots.push({
+        ...hotspot,
+        buildId: request.buildId,
+        sampleExecutionIds: await this.#runsOf(hotspot, request),
+      });
+    return hotspots;
+  }
+
+  /** The newest runs the reservoir kept of `hotspot`'s kind and node. */
+  async #runsOf(
+    { kind, workflow, node }: ReflectionHotspot,
+    request: ReflectionSummaryRequest,
+  ): Promise<readonly string[]> {
+    const bucketKind = ADVICE[kind].samples;
+    if (bucketKind === undefined) return [];
+    const samples = await this.store.listAnomalies({
+      tenantId: request.tenantId,
+      workflow,
+      bucketKind,
+      sinceMs: request.sinceMs,
+      scope: scopeOf(request),
+      limit: RING_AT_MOST,
+    });
+    return samples
+      .filter((sample) => isOf(request, sample))
+      .filter((sample) => node === undefined || sample.primaryNode === node)
+      .slice(0, RUNS_NAMED)
+      .map((sample) => sample.executionId);
   }
 
   /** The samples a request selects, newest first. */

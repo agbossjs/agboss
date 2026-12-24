@@ -20,7 +20,17 @@ under `other`; a read's or sweep's `limit` is a whole number from 1. The contrac
 **The recorder and the reads** (#1664). A `ReflectionRecorder` turns an ended run (its steps, spend, errors, judge verdicts and guardrail
 decisions) and a feedback into the delta and the sample; a shadow dry run's sample is marked and stays out of the primary scope.
 `ReflectionService` reads `summarize`, `listAnomalies` and `getSample` at `$0` (no preview, no text); a percentile is interpolated inside
-its histogram bucket, `60 000` ms in the open last one and `0` with no runs. The recorder is called at the end of a run
+its histogram bucket, `60 000` ms in the open last one and `0` with no runs. `detectHotspots` ranks seven
+deterministic kinds (judge drift, tool spin, saturated cycle, abandoned pauses, cost, latency, cache misses) with the runs that show them;
+its thresholds are a parameter with documented defaults, and a judge people disagree with flags every hotspot of its workflow
+`judgeFirstBlocked`. No rule but the judge's speaks below 20 finished
+runs: such a workflow is reported as `insufficient-data` with the runs seen and needed, never as healthy. A spin or a saturated cycle is a
+hotspot from 5 % of the runs and `high` from 20 %; a share of the spend or of the latency needs two nodes to compare, a node alone is held to
+its own earlier window. A sample lives `anomalyTtl` (14 days) though `historyTtl` is shorter; its owner's id is never told.
+`Reflection.periodic(...)` and `Reflection.disabled()` are the policy: `rollupTtl: Ttl.None` disables the rollups, an
+unbounded TTL, a ring outside 0 to 200 or an unknown bucket window is refused (`reflection.unbounded-ttl`, `reflection.invalid-reservoir`,
+`reflection.invalid-window`).
+The recorder is called at the end of a run
 and from `app.recordFeedback`, and neither waits for it: a rollup joins a queue of at most 1,000 in the process and is written in the
 background; the oldest is dropped, counted and named in one warning when the queue is full. A run counts the visit that ended it (its node,
 error, tokens and spend), the time a person was asked is left out of its duration, a judge or guardrail whose own model call failed counts as
