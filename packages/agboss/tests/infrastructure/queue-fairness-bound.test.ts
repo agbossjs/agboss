@@ -178,20 +178,24 @@ class Search {
   }
 }
 
+/** The first seeds of the tests of a store that share its seeds: one test over all of them takes longer than a test may on a slow machine. */
+const firstsOf = (seeds: number, perTest: number): number[] =>
+  Array.from({ length: seeds / perTest }, (_, part) => 1 + part * perTest);
+
 describe.each([
-  ["in-memory", inMemoryStore, 60],
-  ["SQLite", sqliteStore, 12],
+  ["in-memory", inMemoryStore, 60, 20],
+  ["SQLite", sqliteStore, 12, 3],
 ] as const)(
   "#1616 F1, R1: a waiting tenant's bound beside newcomers, on %s",
-  (_name, open, seeds) => {
+  (_name, open, seeds, perTest) => {
     const { TenantRoundRobin, TenantWeighted } = QueueBalancingStrategy;
-    it.each([
-      [TenantRoundRobin, 1],
-      [TenantWeighted, 1],
-      [TenantRoundRobin, 3],
-      [TenantWeighted, 3],
-    ])("%s over %i level(s)", async (strategy, depths) => {
-      for (let seed = 1; seed <= seeds; seed += 1) {
+    const searches = [TenantRoundRobin, TenantWeighted].flatMap((strategy) =>
+      [1, 3].flatMap((depths) =>
+        firstsOf(seeds, perTest).map((first) => [strategy, depths, first] as const),
+      ),
+    );
+    it.each(searches)("%s over %i level(s), seeds from %i", async (strategy, depths, first) => {
+      for (let seed = first; seed < first + perTest; seed += 1) {
         expect(
           await new Search(seed, open()(), strategy, depths).run(),
           `seed ${String(seed)}`,
