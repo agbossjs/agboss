@@ -56,6 +56,13 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    held gauge and the readiness report's `held-executions` no longer count it, and a cluster drops the hold it cached.
    An erasure whose phase 1 finds a tree another erasure marked erased since its page was read skips it and goes on.
 
+A **file** is kept by its tenant and execution, in a store of its own, so its save looks after itself (#1689): once it
+landed, the framework reads whether its tree was erased or collected meanwhile, removes the file again and throws
+`ExecutionError.Erased`. Two saves are out of its reach, and may be there beside a `completed` report of an owner or a thread
+for a while: one whose process died between the write and that read, and one a bucket applied after its client gave up. The
+orphan sweep removes such a file at its first look 30 minutes after it was saved, while an application runs; a tenant's
+erasure takes it at once.
+
 A crash is finished by the recovery sweep on any instance, and a retry returns the same single report. After a
 request completes, a repeated `eraseData` for the same selector opens a new job (a re-registered person can be
 erased again); an owner nobody knows is a report of zeros.

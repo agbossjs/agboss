@@ -1,14 +1,12 @@
-import { erasedTurns, ownedThreadsOf, reachedRuns, withErasedHistory } from "./turn-store-erase.js";
+import type { ProbedTree } from "./tree-data-probe.js";
+import * as TurnErase from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
-import {
-  type ErasureReach,
-  type ErasureScope,
-  type ErasureTarget,
-  type StoreErasure,
-} from "./execution-erasure.js";
+import type { ErasureReach, ErasureScope, ErasureTarget } from "./execution-erasure.js";
+import type { StoreErasure } from "./execution-erasure.js";
 import { ActorTurnRecords } from "./actor-turn-records.js";
 import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import type { DataMap } from "./data-map.js";
+import { refusingAnswersOfGoneTrees } from "./in-memory-answer-guard.js";
 import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
 import { assertPauseAnswerInstants } from "./pause-answer-instants.js";
 import { statusPageOf, type ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
@@ -37,7 +35,7 @@ import {
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
 import type { PinnedRun } from "../turns/index.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
@@ -73,14 +71,19 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    return erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
+    return TurnErase.erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
+  }
+
+  /** Whether the Turn store holds data of an ended tree (#1689): its tables by the record map's keys; a store it cannot read holds. */
+  holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return TurnErase.heldInTurns(this.store, tree);
   }
 
   /** The runs the scope reaches through the thread-owner and turn tables (#1471): trees whose fence row has no keys. */
   reachOfScope(
     ...args: Parameters<ErasureReach["reachOfScope"]>
   ): ReturnType<ErasureReach["reachOfScope"]> {
-    return reachedRuns(this.store, ...args);
+    return TurnErase.reachedRuns(this.store, ...args);
   }
 
   ping(): Promise<void> {
@@ -201,17 +204,14 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
     database: InMemoryDatabase = new InMemoryDatabase(),
   ) {
     const log: StatusLog = memoryStatusLog(database.statusTransitions, database.actors.guard);
+    const threadIds = mintedThreadIdsOf(idGenerator);
+    const now = (): Date => clock.now();
+    // the in-memory lease store's marks: a tree that is gone takes no thread, record, summary or stamp (#1614, #1471)
+    const store = createSqliteTurnStore(":memory:", now, threadIds, log, (tree, writer) => {
+      refusedIfGoneInMemory(database, tree, writer);
+    });
     super(
-      createSqliteTurnStore(
-        ":memory:",
-        () => clock.now(),
-        mintedThreadIdsOf(idGenerator),
-        log,
-        // the in-memory lease store's fence rows: an erased tree takes no thread, record or stamp (#1614)
-        (tree, writer) => {
-          refusedIfErasedInMemory(database, tree, writer);
-        },
-      ),
+      refusingAnswersOfGoneTrees(store, database),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
       (scope) => scopeKeysOf(database, scope),
@@ -220,9 +220,19 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
     this.#database = database;
   }
 
+  /** The turn tables, and the thread status history this instance keeps beside them (#1689). */
+  override async holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return (await super.holdsDataOf(tree)) || TurnErase.heldInStatusHistory(this.#database, tree);
+  }
+
   /** The turn tables' erasure, and the thread status history of the threads it reached. */
   override async eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    const owned = ownedThreadsOf(this.store, target.scope);
-    return withErasedHistory(this.#database, target, await super.eraseData(target), owned);
+    const owned = TurnErase.ownedThreadsOf(this.store, target.scope);
+    return TurnErase.withErasedHistory(
+      this.#database,
+      target,
+      await super.eraseData(target),
+      owned,
+    );
   }
 }
