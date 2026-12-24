@@ -90,7 +90,7 @@ describe("an error of the project's own code never reaches the caller: it may qu
 
   it("a refusal text's error too", async () => {
     const policy = runtimePolicyOf({
-      meta: { name: "card-pii-policy", rules: [PiiKind.CardNumber.block()] },
+      meta: { name: "card-pii-policy", rules: [PiiKind.CardNumber.block()], deps: [] },
       instance: { refusal: thrown(new Error(`saw ${TEXT}`)) },
       key: "k",
     });
