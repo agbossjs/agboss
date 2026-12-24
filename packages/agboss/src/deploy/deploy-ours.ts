@@ -75,6 +75,7 @@ export function oursOf(
   const isOurs = (unit: DeployUnit): boolean =>
     known.includes(unit) || unit.image === undefined || images.has(unit.image);
   const serving = units.filter(isServingUnit);
-  if (known.length > 0 && serving.some(isOurs)) return units.filter(isOurs);
+  if (known.length > 0 && (serving.length === 0 || serving.some(isOurs)))
+    return units.filter(isOurs);
   return serving.length === 1 || (serving.length > 0 && imagesOf(serving).size <= 1) ? units : [];
 }
