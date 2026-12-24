@@ -348,8 +348,14 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       control.overAfter.set("b", 0);
       const { clock, sleeps } = steppedClock();
       const store = new Counting(5);
+      const told: string[] = [];
       const report = await eraseDataIn(
-        backend.surface({ control, clock, stores: { first: store } }),
+        backend.surface({
+          control,
+          clock,
+          stores: { first: store },
+          onLateFailure: (text) => told.push(text),
+        }),
         { ownerId: "u-1" },
       );
       expect(report.status).toBe(EraseStatus.Completed);
@@ -357,9 +363,27 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(report.unfinishedUndo).toStrictEqual([]);
       expect(report.stores).toStrictEqual({ first: reportOf(stored(5)) });
       expect(sleeps).toStrictEqual([1000, 1000]);
+      const bound = { endsWithin: seconds(1), onLateFailure: expect.any(Function) };
       expect(control.cancelled).toStrictEqual([
-        { tenantId: "default", rootExecutionId: "a", threadId: "thread-a", ownerId: "u-1" },
-        { tenantId: "default", rootExecutionId: "b", threadId: "thread-b", ownerId: "u-1" },
+        {
+          tenantId: "default",
+          rootExecutionId: "a",
+          threadId: "thread-a",
+          ownerId: "u-1",
+          ...bound,
+        },
+        {
+          tenantId: "default",
+          rootExecutionId: "b",
+          threadId: "thread-b",
+          ownerId: "u-1",
+          ...bound,
+        },
+      ]);
+      expect(told).toStrictEqual([]);
+      control.cancelled[1]?.onLateFailure?.(new Error("bad row"));
+      expect(told).toStrictEqual([
+        "the end of execution b failed after its erasure went on: Error: bad row",
       ]);
       expect(store.seen[0]?.scope).toStrictEqual(owner("u-1"));
       expect(await store.seen[0]?.keys()).toStrictEqual({
@@ -557,7 +581,14 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         { undoDrainTimeout: 0 as Milliseconds },
       );
       expect(control.cancelled).toStrictEqual([
-        { tenantId: "default", rootExecutionId: "bare", threadId: undefined, ownerId: undefined },
+        {
+          tenantId: "default",
+          rootExecutionId: "bare",
+          threadId: undefined,
+          ownerId: undefined,
+          endsWithin: seconds(1),
+          onLateFailure: expect.any(Function),
+        },
       ]);
     });
 
