@@ -99,6 +99,36 @@ for (const store of ["memory", "sqlite"] as const) {
           failures: [{ compensated: { component: { name: "charge-action" } } }],
         });
       });
+
+    for (const part of ["cut", "cutQuorum"] as const) {
+      test(`${part}: a child its sibling cut short, whose refund fails, fails the join past its .onError`, async ({
+        app,
+      }) => {
+        outbound.isRefundFailing = true;
+
+        await expect(
+          execute(app, starts[part], { text: "pay" }, { threadId: THREAD }),
+        ).rejects.toMatchObject({
+          code: "execution.compensation-failed",
+          failures: [
+            {
+              compensated: { component: { name: "charge-action" } },
+              error: { message: "the bank is closed" },
+            },
+          ],
+        });
+        expect(outbound.sent).toEqual(["charge"]);
+      });
+
+      test(`${part}: with its refund made, the flow goes on`, async ({ app }) => {
+        const ended = await execute(app, starts[part], { text: "pay" }, { threadId: THREAD });
+
+        expect(ended.status).toBe("finished");
+        expect(outbound.sent).toEqual(
+          part === "cut" ? ["charge", "refund", "notice"] : ["charge", "refund"],
+        );
+      });
+    }
   });
 }
 
