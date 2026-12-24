@@ -75,7 +75,8 @@ also could not see an **idle** old pod, which holds no lease.
   - **On a test's virtual clock** the wait moves only by `advance`, as every wait does.
 - `agboss db status` and `agboss db check` read the report, so they say what a database needs before the roll. On SQLite the stamp is
   written before the tables: when a process is killed between them, they report the step `finish-interrupted-migration`, not
-  `current`. The next start does it, and so does `agboss db migrate`.
+  `current`. `agboss db migrate` does it, and so does the next start (the part of
+  the Turn tables only in an application that keeps turns).
 - The satellite stores (#1628) classify their steps and implement `inspectSchema`; a store that does not is migrated
   as before, and every step it has is `StopRequired`.
 - The refusal is one error with a reason, `MigrationRefusedError`, not one `StoreError` variant per cause.
