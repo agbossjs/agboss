@@ -22,6 +22,7 @@ A link in the last column goes to the public pull request with the fix, or to it
 | [A GitHub answer counts although the person took it back](#a-github-answer-counts-although-the-person-took-it-back) | github 0.1.3 | [agbossjs/github#19](https://github.com/agbossjs/github/pull/19) |
 | [A tree of isolated children hangs when a process dies](#a-tree-of-isolated-children-hangs-when-a-process-dies) | core 0.1.1 to 0.1.3 | [#1828](https://github.com/agbossjs/agboss/pull/1828) |
 | [A run three workflows deep can stay paused](#a-run-three-workflows-deep-can-stay-paused) | core 0.1.3 | [#1846](https://github.com/agbossjs/agboss/pull/1846) |
+| [An MCP call is cancelled some time after its client left](#an-mcp-call-is-cancelled-some-time-after-its-client-left) | core 0.1.1 to 0.1.3 | [#1856](https://github.com/agbossjs/agboss/issues/1856) |
 | [The list of pending outbound calls can miss calls](#the-list-of-pending-outbound-calls-can-miss-calls) | postgres 0.1.1 to 0.1.3, mysql 0.1.3 | [agbossjs/postgres#161](https://github.com/agbossjs/postgres/pull/161), [agbossjs/mysql#13](https://github.com/agbossjs/mysql/pull/13) |
 | [The cost of a reply is counted twice](#the-cost-of-a-reply-is-counted-twice) | core 0.1.1 to 0.1.3 | [#1847](https://github.com/agbossjs/agboss/pull/1847) |
 | **Data protection** | | |
@@ -155,6 +156,14 @@ The packages are `@agboss/core`, `@agboss/cli`, `@agboss/postgres`, `@agboss/mys
   after it took the answer.
 - **Until 0.1.4.** Put the question in the root workflow or in its direct child. A run in this state can be ended with `app.cancel`.
 - **After the upgrade.** Nothing to do for new runs.
+
+### An MCP call is cancelled some time after its client left
+
+- **What you see.** A run that an MCP client started ends `cancelled`, although nobody cancelled it.
+- **Who is affected.** Applications that serve an `@McpEndpoint` with `mcpHttpListener`. The client's connection has to close while the run is
+  at work, and the run has to go on for longer than `sessionIdleTimeout` (30 minutes by default) after that.
+- **Until 0.1.4.** Set `sessionIdleTimeout` above the duration of your longest run.
+- **After the upgrade.** Nothing to do.
 
 ### The list of pending outbound calls can miss calls
 
