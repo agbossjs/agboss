@@ -17,6 +17,7 @@ import { bearer } from "../../src/environments/define-env.js";
 import { secret } from "../../src/environments/secret.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
 import { connectMcpServers, mcpServer } from "../../src/tools/index.js";
+import { MESH_HTTP_HEADER } from "../../src/mesh/mesh-http.js";
 import { MAY_HAVE_RUN } from "../../src/tools/mcp/call-failure.js";
 import { defaultTransport } from "../../src/tools/mcp/connect.js";
 import { testFrame } from "../helpers/frame.js";
@@ -245,6 +246,11 @@ describe("#1619: an MCP server's headers are live", () => {
     const { store, pay, secrets } = await connected(server, { isForeign: true });
     store.value = "k2";
     server.state.accepted = "k2";
+    // what it says of itself changes nothing
+    server.state.gate = (_got, res) => {
+      res.setHeader(MESH_HTTP_HEADER, "v1");
+      return false;
+    };
 
     const failed = await inStep(() => pay.invoke({ q: "a" }, ctx));
 

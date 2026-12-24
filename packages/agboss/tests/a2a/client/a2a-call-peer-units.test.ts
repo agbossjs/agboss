@@ -40,7 +40,19 @@ const cardOf = (options: {
 
 const MESSAGE = { skills: { ask: { reply: "message" } } };
 const retentionOf = (card: AgentCard, skill?: string) =>
-  callPeerOf(card, PEER, skill).idempotencyRetention;
+  callPeerOf({ card, peer: PEER }, skill, "ask-application").idempotencyRetention;
+
+describe("#1619: only the caller says who deduplicates", () => {
+  it("an agent whose card says that it does, not declared an AGBoss application: a foreign peer, the mesh as it was", () => {
+    const card = cardOf({ declared: MESSAGE, retention: "PT90S" });
+
+    expect(callPeerOf({ card, peer: PEER }, "ask", undefined)).toEqual({
+      kind: A2APeerKind.Foreign,
+      idempotencyRetention: undefined,
+      mesh: true,
+    });
+  });
+});
 
 describe("#860: whether a card's skill answers with a direct message", () => {
   it("not for a card without capabilities, without the skills extension, of no params, or one that lists no skills", () => {

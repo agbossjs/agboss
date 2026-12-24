@@ -407,7 +407,7 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   (`a2a.origin-refused`): no request goes elsewhere — so the client's headers (`headers`,
   `getHeaders()`) never leave its origins — and a redirect off them is refused, never followed.
 - **A rotated credential.** A secret in `headers` that a cloud store holds is read at every request; a `401` of the agent's
-  authentication fetches it again and, to an AGBoss agent, sends the same message once more, under the same `messageId`; to any other its outcome is unknown
+  authentication fetches it again and, to an agent declared an AGBoss application, sends the same message once more, under the same `messageId`; to any other its outcome is unknown
   ([Environments](Environments#secrets-a-cloud-store-holds-rotating-while-the-application-runs-1619)).
 - **The message.** `execute(input)` sends one `data` part (`application/json`; one `text` part for
   `WorkflowStartTextDto`) and names the skill in `message.metadata["https://agboss.dev/a2a/skills/v1"]
@@ -423,11 +423,14 @@ the 0.1.0 wire is gone, on both sides ([Upgrading to 0.1.1](Upgrading-to-0.1.1))
   (no answer, a 5xx, a 401 or any other status that proves nothing, `-32603`) is recovered, never
   resent blindly:
 
-  | Peer                                                                      | What a send of unknown outcome becomes                                                                                                                                     |
-  | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | AGBoss (its card's mesh extension declares `params.idempotencyRetention`) | sent again with the same `messageId` — the agent returns the same task — within that retention (`OutboundRecovery.replayWithin`); past it `OutboundCallError.Unreconciled` |
-  | foreign, a reply to a known task                                          | `GetTask`: the task no longer waits for input → the reply arrived; else unknown                                                                                            |
-  | foreign, a new message                                                    | `OutboundCallError.Unreconciled` (`foreign A2A peer`): nothing is sent again                                                                                               |
+  | Peer                                                                                                                        | What a send of unknown outcome becomes                                                                                                                                     |
+  | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | AGBoss: declared by the caller (`target.application`), and its card's mesh extension declares `params.idempotencyRetention` | sent again with the same `messageId` — the agent returns the same task — within that retention (`OutboundRecovery.replayWithin`); past it `OutboundCallError.Unreconciled` |
+  | foreign, a reply to a known task                                                                                            | `GetTask`: the task no longer waits for input → the reply arrived; else unknown                                                                                            |
+  | foreign, a new message                                                                                                      | `OutboundCallError.Unreconciled` (`foreign A2A peer`): nothing is sent again                                                                                               |
+
+  A card is the agent's own claim: an agent that is not declared (`target.application`, or `contract.application` of a client
+  built by hand) is a foreign one here, whatever its card or its answers say (#1619).
 
   The peer's trust is recorded with the intent: a card that changed since (a foreign peer now
   declaring a retention) is unknown, never a resend. A foreign peer's reply counts as arrived only

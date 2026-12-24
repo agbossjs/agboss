@@ -2,7 +2,7 @@ import type { AgentCard } from "@a2a-js/sdk";
 import { millisecondsOf } from "../../mesh/mesh-durations.js";
 import { minutes, type Milliseconds } from "../../units/index.js";
 import { A2A_MESH_EXTENSION, A2A_SKILLS_EXTENSION } from "../a2a-extension-uris.js";
-import { A2APeerKind, cardExtensionsOf, type A2ARemotePeer } from "./a2a-card.js";
+import { A2APeerKind, cardExtensionsOf, type A2ARemotePeer, type CheckedCard } from "./a2a-card.js";
 
 /**
  * The peer one call relies on (#860, design §4.3.3): an AGBoss agent's skill that answers with a
@@ -11,6 +11,10 @@ import { A2APeerKind, cardExtensionsOf, type A2ARemotePeer } from "./a2a-card.js
  * the 15 minutes AGBoss keeps one by default — never the task skills' `idempotencyRetention`. So an
  * ambiguous send to it is resent with the same id within that retention only, and past it fails
  * closed (`OutboundCallError.Unreconciled`). A task skill, a foreign agent: the card's peer as it is.
+ *
+ * What a card says is the agent's own claim, and a second send may be a second payment (#1619): a message is deduplicated for
+ * sure only by an agent the caller itself declares an AGBoss application (`target.application`), as an MCP server is. To any
+ * other the call relies on nothing, whatever its card says.
  */
 
 /** What AGBoss keeps a direct reply for when its card does not say (`retention.a2aMessages`). */
@@ -42,12 +46,14 @@ function messageRetentionOf(card: AgentCard): Milliseconds {
   return retention === undefined || retention <= 0 ? DEFAULT_MESSAGE_RETENTION : retention;
 }
 
-/** The peer a call to `skill` relies on. */
+/** The peer a call to `skill` relies on; `application` is the one the caller declares the agent to be. */
 export function callPeerOf(
-  card: AgentCard,
-  peer: A2ARemotePeer,
+  { card, peer }: CheckedCard,
   skill: string | undefined,
+  application: string | undefined,
 ): A2ARemotePeer {
+  if (application === undefined)
+    return { kind: A2APeerKind.Foreign, idempotencyRetention: undefined, mesh: peer.mesh };
   if (peer.kind !== A2APeerKind.AGBoss || !isMessageSkill(card, skill)) return peer;
   return { ...peer, idempotencyRetention: messageRetentionOf(card) };
 }

@@ -223,7 +223,7 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
 - The headers of an MCP server and of an A2A agent (`headers` of `@McpServer` and `@A2AAgent`) are read at every request, so a rotated value is the next request's.
   A `401` of the server's authentication fetches the secret again. A `401` does not prove that the server did nothing, so what is sent once more, when the store gives another
   value, is a request that only reads or asks again for the same (`initialize`, `tools/list`, an agent card, `getTask`, `cancel`), and a call that goes to an AGBoss application, which deduplicates
-  it: a message to an AGBoss agent, a tool's call to a server whose `target` names its application, signed by the mesh and made in an execution. It is the same body, so the same
+  it. It is the caller who says so, with `target: { application }`, never the server's card or headers: a message to such an agent, and a call of a tool of such a server, signed by the mesh and made in an execution. It is the same body, so the same
   message id and idempotency key (`messageId`, `_meta.callId`), one call in the execution's record, one charge. Every other message and tool call goes once: it fails as one that may have run, and the next call has the new credential. Nothing else is sent twice: not another status, a timeout or a dropped connection, not an answer that began, not a
   `401` that answers the JSON-RPC message itself (it names the message's `id`, alone or in a batch, whatever its content type), is an event stream, does not parse, is longer than 16 KiB or
   refuses the mesh's envelope (`mesh.*`), and nothing once the caller has left or the call has timed out. A request whose headers `getHeaders()` makes only after the call has ended is not sent at all.
@@ -261,12 +261,12 @@ storage's own keys are a rollout, and allowed.
 
 **By the place, in any version**, at assembly and again at the start with every `env(…)` read:
 
-| Store | One secret when these are the same |
-| --- | --- |
-| AWS | the region and the name. An ARN counts as its name; every endpoint on AWS's own domains (public, dual-stack, FIPS, VPC) is one. Two accounts are two secrets when both are told: by an ARN, or by the `roleArn` a name is asked under |
-| Google | the project as it is written, the secret's id, and the endpoint (the default one left out or written) |
-| Vault | the address without its last dot, and one path of the namespace, the mount and the id, however it is shared out among them; KV v1 and v2 alike |
-| a store of your own | its `kind`, its `describes` and the secret's id |
+| Store               | One secret when these are the same                                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AWS                 | the region and the name. An ARN counts as its name; every endpoint on AWS's own domains (public, dual-stack, FIPS, VPC) is one. Two accounts are two secrets when both are told: by an ARN, or by the `roleArn` a name is asked under |
+| Google              | the project as it is written, the secret's id, and the endpoint (the default one left out or written)                                                                                                                                 |
+| Vault               | the address without its last dot, and one path of the namespace, the mount and the id, however it is shared out among them; KV v1 and v2 alike                                                                                        |
+| a store of your own | its `kind`, its `describes` and the secret's id                                                                                                                                                                                       |
 
 A key with no `jsonKey` overlaps every field of its secret.
 

@@ -25,7 +25,7 @@ import {
   WorkflowStart,
   type Tracked,
 } from "../../../src/index.js";
-import { A2AAgent, A2AClient } from "../../../src/a2a/index.js";
+import { A2AAgent, A2AClient, A2AMesh } from "../../../src/a2a/index.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { A2ACallOperation, A2ACallStatus } from "../../../src/flow/runtime/a2a-calls.js";
 import { historyRecordsOf, openExecutionHistory } from "../../../src/internal.js";
@@ -46,7 +46,7 @@ class PaidDto {
 }
 
 /** An application whose one action pays through the peer, its credential in a store that holds `k1`. */
-function payingOf(store: TestStore, fetcher: typeof fetch) {
+function payingOf(store: TestStore, fetcher: typeof fetch, isDeclared: boolean) {
   @A2AAgent({
     name: "payments-agent",
     url: AGENT_URL,
@@ -54,6 +54,10 @@ function payingOf(store: TestStore, fetcher: typeof fetch) {
     input: WorkflowStartTextDto,
     output: PaidDto,
     costPerCall: usd(2),
+    // the mesh is not what is tested: this agent does not take part in it
+    ...(isDeclared
+      ? { target: { application: "payments-application" }, mesh: A2AMesh.IfSupported }
+      : {}),
   })
   class PaymentsAgent extends A2AClient<WorkflowStartTextDto, PaidDto> {
     constructor() {
@@ -120,7 +124,7 @@ function payingOf(store: TestStore, fetcher: typeof fetch) {
 }
 
 /** What one paid execution left: the requests, the runs of the peer's work, the kept record, intents and spend. */
-async function paid(accepts: (authorization: string | null) => boolean) {
+async function paid(accepts: (authorization: string | null) => boolean, isDeclared = true) {
   const store = new TestStore("k1");
   let runs = 0;
   const complete = scripts.completeWith({ data: { text: "paid" } });
@@ -139,7 +143,7 @@ async function paid(accepts: (authorization: string | null) => boolean) {
     const authorization = new Headers(init?.headers).get("authorization");
     return !isSend || accepts(authorization) ? answer : new Response("denied", { status: 401 });
   };
-  const { PayApplication, PayStart } = payingOf(store, fetcher);
+  const { PayApplication, PayStart } = payingOf(store, fetcher, isDeclared);
   const path = join(mkdtempSync(join(tmpdir(), "agboss-live-headers-")), "pay.db");
   const processEnv = {
     AGBOSS_SQLITE_TEST_PATH: path,
@@ -197,6 +201,18 @@ describe("#1619: a call sent twice for a 401 is one call", () => {
     expect(intents).toHaveLength(1);
     expect(spent).toEqual([{ spent_usd: 2 }]);
     expect(text).not.toMatch(/Bearer|"k1"|"k2"/);
+  });
+
+  it("an agent whose card alone says that it deduplicates: the message goes out once, its outcome unknown", async () => {
+    const { status, runs, sends, intents } = await paid(
+      (authorization) => authorization === "Bearer k2",
+      false,
+    );
+
+    expect(status).not.toBe(ExecutionStatus.Finished);
+    expect(sends.map((one) => one.headers.authorization)).toEqual(["Bearer k1"]);
+    expect(runs).toBe(1);
+    expect(intents).toEqual([expect.objectContaining({ status: "pending" })]);
   });
 
   it("a peer that works and answers 401 to every credential: two requests at most, one intent, no call told as done", async () => {

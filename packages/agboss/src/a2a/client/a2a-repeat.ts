@@ -16,8 +16,8 @@ function isSend(url: string, body: unknown): boolean {
 
 /**
  * Whether a request the agent refused with a `401` may go out again with a renewed secret (#1619). A `401` does not prove that
- * nothing ran (`remote-answer.ts`), so a message is sent again only to an AGBoss agent, which knows it by its `messageId`; to any
- * other its outcome stays unknown.
+ * nothing ran (`remote-answer.ts`), so a message is sent again only to an agent the caller declares an AGBoss application, which
+ * knows it by its `messageId` (`callPeerOf`); to any other its outcome stays unknown.
  */
 export const mayRepeatA2A = (url: string, body: unknown): boolean =>
   !isSend(url, body) || isCallToAGBoss();
