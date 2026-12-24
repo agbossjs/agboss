@@ -132,6 +132,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "toolInterceptors",
     "defaults",
     "holdPolicy",
+    "pendingCallWarningAfter",
   ],
   {
     holdPolicy: HOLD_POLICY_KEYS,

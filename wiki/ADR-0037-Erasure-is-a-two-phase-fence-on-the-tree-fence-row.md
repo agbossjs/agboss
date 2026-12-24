@@ -88,8 +88,9 @@ Every storage layer is in the map:
 - `@Rag` and `RagSource`: `RagScope.Tenant` is erased with a tenant, `RagScope.Owner` with an owner or a tenant;
   `RagScope.Shared` is never touched.
 
-The six actor-bearing stores (`pauses`, `paused_executions`, `pause_notices`, `pause_answers`,
-`thread_status_transitions`, and `execution_history` with its embedded pauses, `steps[].approvals[].by` and
+The actor-bearing stores (`pauses`, `paused_executions`, `pause_notices`, `pause_answers`,
+`thread_status_transitions`, `outbound_calls` with the operator who settled a call (#1843), and
+`execution_history` with its embedded pauses, outbound calls, `steps[].approvals[].by` and
 `children[].steps[].approvals[].by`) carry an indexed `actor_ids`, so anonymising an actor never scans a table
 or a collection. `PauseActor` carries only `{ id, orgId? }` (decision 73); `orgId` is kept by default
 (`anonymiseOrgId` opts in). `PauseRecord.externalRef` and `PauseTrailEntry.externalRef` are the external ticket

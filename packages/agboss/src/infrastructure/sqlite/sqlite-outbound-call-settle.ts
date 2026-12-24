@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { ActorShape, actorIdsOf } from "../../core/actors/actor-shapes.js";
+import { OUTBOUND_CALLS_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
 import { settledOf } from "../outbound-call-changes.js";
 import type {
   OutboundCallRecord,
@@ -39,9 +41,14 @@ export function settledInFile(
   const found = sentWith(database, settling.tenantId, settling.idempotencyKey);
   const settled = found === undefined ? undefined : settledOf(found.record, settling, endedAt);
   if (found === undefined || settled === undefined) return false;
+  const actors = actorsOf(database);
+  // an operator who was anonymised never comes back under their id (#1471)
+  const record = actors.guard.value(settling.tenantId, ActorShape.OutboundCall, settled);
   const { changes } = database
     .prepare("UPDATE outbound_calls SET status = ?, expires_at = ?, record = ? WHERE seq = ?")
-    .run(settled.status, settling.expiresAt?.getTime() ?? null, JSON.stringify(settled), found.seq);
+    .run(record.status, settling.expiresAt?.getTime() ?? null, JSON.stringify(record), found.seq);
+  const named = actorIdsOf(ActorShape.OutboundCall, record);
+  actors.index(OUTBOUND_CALLS_ACTORS, settling.tenantId, [found.seq], named);
   return oneRowChanged(changes);
 }
 

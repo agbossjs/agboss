@@ -1,5 +1,7 @@
 import { EffectErasedError } from "../core/erasure-errors.js";
 import { erasing, tombstonedOutboundCalls } from "./in-memory-erase.js";
+import type { ActorKeyring } from "./actor-keys.js";
+import type { ActorAnonymisation } from "./execution-erasure.js";
 import type { DataMap } from "./data-map.js";
 import { OUTBOUND_CALL_DATA_MAP } from "./service-data-maps.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
@@ -178,6 +180,17 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
   async pendingSince(before: Date): Promise<StalePendingCalls> {
     const { inMemoryPendingSince } = await this.#settling;
     return inMemoryPendingSince(this.database, before);
+  }
+
+  /** The key of the write guard: an operator who settled a call is an actor (#1471). */
+  bindActorKeyring(keyring: ActorKeyring | undefined): void {
+    this.database.actors.keyring = keyring;
+  }
+
+  /** Replaces an operator in the settlements of the tenant's calls (#1471). */
+  async anonymiseActor(request: ActorAnonymisation): Promise<Readonly<Record<string, number>>> {
+    const { inMemoryCallsAnonymised } = await this.#settling;
+    return inMemoryCallsAnonymised(this.database, request);
   }
 
   findAllByTenantIdAndRootExecutionId(

@@ -1,3 +1,4 @@
+import { shownLimit } from "../graph/count-limit.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import { MAX_TIMEOUT, timerProblemOf } from "../units/timer-limits.js";
 import { providerTimeoutViolations } from "../models/provider-mode-rules.js";
@@ -21,6 +22,14 @@ function timerSettingViolations(options: ApplicationOptions): RuleViolation[] {
       ? []
       : [violation("limits.timeout-invalid", `its ${problem}`, [options.name])];
   });
+}
+
+/** `pendingCallWarningAfter` (#1843) is a time to wait, not a timer: any positive duration. */
+function warningAfterViolations(options: ApplicationOptions): RuleViolation[] {
+  const value = options.pendingCallWarningAfter;
+  if (value === undefined || isPositiveFinite(value)) return [];
+  const message = `its pendingCallWarningAfter is ${shownLimit(value)}, not a positive duration — hours(24) is the default`;
+  return [violation("limits.timeout-invalid", message, [options.name])];
 }
 
 /** `maxConcurrentSteps` is a whole number of steps from 1 (#332): 0 would stop the instance. */
@@ -103,5 +112,6 @@ export const limitViolations = (options: ApplicationOptions): RuleViolation[] =>
   ...softLimitViolations(options.defaults?.softLimits, options.name),
   ...stepCapViolations(options),
   ...timerSettingViolations(options),
+  ...warningAfterViolations(options),
   ...providerTimeoutViolations(options.name, withNamedModelProvider(options)),
 ];

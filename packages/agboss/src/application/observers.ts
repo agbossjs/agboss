@@ -153,6 +153,7 @@ export async function instanceMetricsOf(
       clock,
       log,
       holds: infrastructure.executionLeases,
+      outboundCalls: infrastructure.outboundCalls,
     },
     stepSlots: instance.stepSlots,
     build,

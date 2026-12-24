@@ -5,6 +5,7 @@ import { effectKeyForTesting } from "./effect-key.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
 import { keyOf } from "./fenced-effect-data.js";
 import { intentOf } from "./outbound-call-data.js";
+import { actorOf } from "./erasure-plant-records.js";
 import { settlingOf } from "./outbound-call-settle.cases.js";
 
 /**
@@ -47,7 +48,7 @@ export async function plantFencedEffects(
   }));
 }
 
-/** The outbound call rows of `subject`: one completed, one failed and one settled by an operator. */
+/** The outbound call rows of `subject`: one completed, one failed and two settled by an operator. */
 export async function plantOutboundCalls(
   stores: ErasureStores,
   subject: Subject,
@@ -83,18 +84,25 @@ export async function plantOutboundCalls(
     { name: "Error", code: "declined", message: ledger.of(subject, "outboundCalls.failure") },
     null,
   );
-  const settled = effectKeyForTesting(keyOf(lease, "settled"), scopedOf(subject));
-  await calls.saveIfAbsent(settled, intentOf(settled));
-  await calls.settle(
-    settlingOf(settled, {
-      settlement: {
-        outcome: "not-executed",
-        settledAt: "2026-01-01T00:00:00.000Z",
-        actor: { id: ledger.of(subject, "outboundCalls.settledBy") },
-        reason: ledger.of(subject, "outboundCalls.settledFor"),
-      },
-    }),
-  );
+  // one by a person nothing else names (gone with their call's data), one by an actor of the plan
+  const operators = {
+    settled: ledger.of(subject, "outboundCalls.settledBy"),
+    "settled-by-actor": actorOf(subject.tenantId, "x"),
+  };
+  for (const [name, id] of Object.entries(operators)) {
+    const settled = effectKeyForTesting(keyOf(lease, name), scopedOf(subject));
+    await calls.saveIfAbsent(settled, intentOf(settled));
+    await calls.settle(
+      settlingOf(settled, {
+        settlement: {
+          outcome: "not-executed",
+          settledAt: "2026-01-01T00:00:00.000Z",
+          actor: { id },
+          reason: ledger.of(subject, "outboundCalls.settledFor"),
+        },
+      }),
+    );
+  }
 }
 
 const configOf = (subject: Subject, checkpointId?: string): RunnableConfig => ({

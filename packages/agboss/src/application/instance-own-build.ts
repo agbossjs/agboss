@@ -104,13 +104,14 @@ export async function buildPartsOf(
       }
     : never,
 ): Promise<
-  Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction"> & {
+  Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction" | "pendingCallWarningAfter"> & {
     ownBuild: OwnBuild | undefined;
     expectations: ExpectationRecorder;
     streamRecording: StreamRecording | undefined;
   }
 > {
   const { build, clock, ...rest } = parts;
+  const declared = applicationDeclarationOf(assembled.application)?.options;
   const ownBuild = ownBuildOf(assembled, build, { ...rest, onNewerFormat: observed.onNewerFormat });
   return {
     ownBuild,
@@ -119,7 +120,8 @@ export async function buildPartsOf(
       ownBuild,
       ...observed.expectationMeters,
     }),
-    holdPolicy: applicationDeclarationOf(assembled.application)?.options.holdPolicy,
+    holdPolicy: declared?.holdPolicy,
+    pendingCallWarningAfter: declared?.pendingCallWarningAfter,
     onHoldPolicyAction: observed.onHoldPolicyAction,
     streamRecording: observed.streamRecording,
   };

@@ -1,3 +1,6 @@
+import { anonymisingMap } from "../core/actors/actor-guard.js";
+import { ActorShape, actorIdsOf, rewrittenActors } from "../core/actors/actor-shapes.js";
+import type { ActorAnonymisation } from "./execution-erasure.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { pendingFrom, settledOf } from "./outbound-call-changes.js";
 import type {
@@ -34,7 +37,9 @@ export function inMemorySettled(
   const found = inMemorySentWith(database, settling.tenantId, settling.idempotencyKey);
   const settled = found === undefined ? undefined : settledOf(found.record, settling, endedAt);
   if (found === undefined || settled === undefined) return false;
-  database.outboundCalls.set(found.row, structuredClone(settled));
+  // an operator who was anonymised never comes back under their id (#1471)
+  const record = database.actors.guard.value(settling.tenantId, ActorShape.OutboundCall, settled);
+  database.outboundCalls.set(found.row, structuredClone(record));
   database.outboundCallExpiries.set(found.row, settling.expiresAt?.getTime() ?? null);
   return true;
 }
@@ -51,4 +56,22 @@ export function inMemoryPendingSince(database: InMemoryDatabase, before: Date): 
     count: stale.length,
     ...(oldest === undefined ? {} : { oldest: structuredClone(oldest) }),
   };
+}
+
+/** Replaces an operator in the settlements of the tenant's calls (#1471): scanned, nothing indexes them. */
+export function inMemoryCallsAnonymised(
+  database: InMemoryDatabase,
+  { tenantId, actorId, keyring, rewrite }: ActorAnonymisation,
+): Readonly<Record<string, number>> {
+  database.actors.record(tenantId, keyring.rewritesOf(tenantId, actorId, rewrite));
+  const map = anonymisingMap(keyring, tenantId, { id: actorId, ...rewrite });
+  let changed = 0;
+  for (const [row, call] of database.outboundCalls) {
+    const named = call.tenantId === tenantId ? actorIdsOf(ActorShape.OutboundCall, call) : [];
+    if (!named.includes(actorId) && !named.includes(rewrite.pseudonym)) continue;
+    const next = rewrittenActors(ActorShape.OutboundCall, call, map) as OutboundCallRecord;
+    database.outboundCalls.set(row, next);
+    if (named.includes(actorId)) changed += 1;
+  }
+  return { outbound_calls: changed };
 }

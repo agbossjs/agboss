@@ -26,6 +26,7 @@ import { executionMetersOn } from "./execution-figures.js";
 import type { ExpectationRecorderParts } from "../application/expectation-reservoir.js";
 import { HeldLeaseTally } from "./held-lease-tally.js";
 import { heldGaugesOf } from "./held-metrics.js";
+import { pendingCallGaugesOf, type PendingCallMetricSources } from "./pending-call-metrics.js";
 import type { CallMeters } from "./call-meters.js";
 import type { ChannelInboundReport } from "./channel-metrics.js";
 import { channelInboundOn } from "./channel-meters.js";
@@ -56,6 +57,8 @@ export interface MetricSources {
   readonly pauses: Pick<PausedExecutionRepository, "countNotices">;
   /** The lease store: the trees the framework holds are counted at collection (#1458). */
   readonly holds?: { readonly listFrameworkHolds: ExecutionLeaseRepository["listFrameworkHolds"] };
+  /** The outbound calls: those of unknown outcome are counted at collection (#1843). */
+  readonly outboundCalls?: PendingCallMetricSources["outboundCalls"];
   readonly clock: Clock;
   readonly log: FrameworkLog;
   /** The instance's step slots; absent = no `maxConcurrentSteps`, no slot gauges. */
@@ -232,6 +235,7 @@ export class InstanceMetrics {
       }),
       noticeGaugesOf(this.#meter, sources),
       heldGaugesOf(this.#meter, sources),
+      pendingCallGaugesOf(this.#meter, sources),
       buildGaugeOf(this.#meter, sources),
       instanceGaugesOf(this.#meter, sources, this.heldLeases),
       ...modelGaugesOf(this.#meter, {

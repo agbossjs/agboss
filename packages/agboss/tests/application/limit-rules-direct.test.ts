@@ -46,6 +46,19 @@ describe("#1366: limitViolations", () => {
     }
   });
 
+  it("names a pendingCallWarningAfter that is no positive duration; it is no timer, so it has no maximum", () => {
+    for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(limitViolations(options({ pendingCallWarningAfter: value as Milliseconds }))).toEqual([
+        {
+          code: "limits.timeout-invalid",
+          message: `its pendingCallWarningAfter is ${String(value)}, not a positive duration — hours(24) is the default`,
+          nodes: [NAME],
+        },
+      ]);
+    }
+    expect(limitViolations(options({ pendingCallWarningAfter: over }))).toEqual([]);
+  });
+
   it("names the shutdown and the compensation timeout above the maximum, each by its field", () => {
     const shutdown = timerProblemOf("executionLimits.shutdownTimeout", over, MAX_TIMEOUT);
     const compensation = timerProblemOf("executionLimits.compensationTimeout", over, MAX_TIMEOUT);
