@@ -7,8 +7,8 @@ import type { ExploredFuzzPath, GraphFuzzViolation } from "./fuzz-types.js";
 import { traversedEdgesOf, undoViolations, type PathPlace } from "./path-checks.js";
 import { PathDirector } from "./path-director.js";
 import { runPath, type PathRunOutcome, type PathRunSetup } from "./path-run.js";
-import type { RefusedFile } from "./file-values.js";
-import { isFileRefusal, readRefusalOf, type TakenPath } from "./refused-files.js";
+import type { FileChoice, RefusedFile } from "./file-values.js";
+import { refuserOf, readRefusalOf, type TakenPath } from "./refused-files.js";
 import { defined } from "../defined.js";
 
 /** One path of a workflow (#1623): run, its edges read, its invariants checked. */
@@ -16,7 +16,7 @@ import { defined } from "../defined.js";
 /** What a workflow's paths share. */
 export interface WorkflowFuzzSetup extends Omit<
   PathRunSetup,
-  "graph" | "start" | "rng" | "orderFor" | "dto" | "fileChoice"
+  "graph" | "start" | "rng" | "orderFor" | "dto" | "files"
 > {
   readonly graph: RuntimeGraph;
   /** The generator's options; each path adds its cursor. */
@@ -55,13 +55,13 @@ interface SteeredRun {
   readonly outcome: PathRunOutcome;
 }
 
-/** Runs the path once, with the files of the choice `fileChoice`: a steered route is the same whatever they are. */
+/** Runs the path once, with the files of the choice `files`: a steered route is the same whatever they are. */
 async function runSteered(
   setup: WorkflowFuzzSetup,
   pathIndex: number,
-  steered: TakenPath,
+  steered: Pick<TakenPath, "pathIndex" | "covered">,
   again: RefusalCase | undefined,
-  fileChoice: number,
+  files: FileChoice,
 ): Promise<SteeredRun> {
   const { graph, seed } = setup;
   // a workflow has a start
@@ -73,27 +73,27 @@ async function runSteered(
     start,
     rng,
     dto: valuesOf(setup, pathIndex, again),
-    refusedFile: again?.refused,
-    fileChoice,
+    files,
     orderFor: (nodeId) => director.orderFor(nodeId),
   });
   return { start, director, outcome };
 }
 
 /**
- * Runs the path until no agent on it refuses its files, at most once for each choice of them: which agent reads a file is
- * known only when the path has taken its route. What the last choice ended with stands.
+ * Runs the path until no agent on it refuses its files: which agent reads one is known only when the path has taken its
+ * route. Each run again has files for the agent that refused as well; one that refuses those too ends it.
  */
 async function runWithFiles(
   setup: WorkflowFuzzSetup,
   pathIndex: number,
-  steered: TakenPath,
-  again: RefusalCase | undefined,
+  steered: Pick<TakenPath, "pathIndex" | "covered">,
 ): Promise<SteeredRun> {
-  for (let at = 0; ; at += 1) {
-    const run = await runSteered(setup, pathIndex, steered, again, pathIndex + at);
-    const isLast = again !== undefined || at + 1 >= run.outcome.fileChoices;
-    if (isLast || !isFileRefusal(run.outcome.error)) return run;
+  const agents: string[] = [];
+  for (;;) {
+    const run = await runSteered(setup, pathIndex, steered, undefined, { agents, turn: pathIndex });
+    const refuser = refuserOf(run.outcome.error);
+    if (refuser === undefined || agents.includes(refuser)) return run;
+    agents.push(refuser);
   }
 }
 
@@ -105,8 +105,14 @@ export async function fuzzOnePath(
   again?: RefusalCase,
 ): Promise<FuzzedPath> {
   const { graph, seed } = setup;
-  const steered = again?.taken ?? { pathIndex, covered };
-  const { start, director, outcome } = await runWithFiles(setup, pathIndex, steered, again);
+  const { start, director, outcome } =
+    again === undefined
+      ? await runWithFiles(setup, pathIndex, { pathIndex, covered })
+      : await runSteered(setup, pathIndex, again.taken, again, {
+          agents: again.taken.agents,
+          turn: again.taken.pathIndex,
+          refused: again.refused,
+        });
   // a variable with no value: nothing ran, and no other path would — a missing setting, not a finding
   if (outcome.error instanceof ConfigError.Environment) throw outcome.error;
   const place: PathPlace = { workflow: graph.workflow, pathIndex, seed };
@@ -133,7 +139,7 @@ function failuresOf(
 ): readonly GraphFuzzViolation[] {
   const { output, error } = outcome;
   const read = readRefusalOf(outcome, refused);
-  const isExpected = refused !== undefined && isFileRefusal(error);
+  const isExpected = refused !== undefined && refuserOf(error) !== undefined;
   return [
     ...(read === undefined
       ? []

@@ -17,20 +17,25 @@ export const REFUSED_FILES: readonly RefusedFile[] = [
 export interface TakenPath {
   readonly pathIndex: number;
   readonly covered: ReadonlySet<string>;
+  /** The agents that read files on it. */
+  readonly agents: readonly string[];
 }
 
-/** Whether a path that visited `nodes` gave a file to one of `readers`. */
-export const isReadBy = (readers: readonly FileReader[], nodes: readonly string[]): boolean =>
-  readers.some((reader) => reader.dtos.length > 0 && nodes.includes(reader.node.id));
+/** Those of `readers` that a path which visited `nodes` gave a file, by name. */
+export const readersOn = (readers: readonly FileReader[], nodes: readonly string[]): string[] =>
+  readers
+    .map((reader) => (reader.dtos.length > 0 ? reader.agent : ""))
+    .filter((agent) => nodes.includes(agent));
 
-/** Whether `error` is an agent's refusal of a file, or was caused by one (a join's error holds its branch's). */
-export function isFileRefusal(error: unknown): boolean {
+/** The agent whose refusal of a file `error` is, or was caused by (a join's error holds its branch's); undefined for any other. */
+export function refuserOf(error: unknown): string | undefined {
   const seen = new Set<unknown>();
   for (let at = error; at instanceof Error && !seen.has(at); at = at.cause) {
-    if ((at as { readonly code?: unknown }).code === "step.model-file-limit") return true;
+    const { code, agent } = at as { readonly code?: unknown; readonly agent?: unknown };
+    if (code === "step.model-file-limit") return String(agent);
     seen.add(at);
   }
-  return false;
+  return undefined;
 }
 
 /** What the violation of a refused file that was read says; undefined when none was. */

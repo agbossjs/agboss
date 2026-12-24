@@ -7,13 +7,7 @@ import type { WorkflowStartDeclaration } from "../../flow/decorators/declaration
 import { TestEnvironment } from "../environment.js";
 import { withTestNetwork } from "../network-guard.js";
 import { createTestApp } from "../test-app.js";
-import {
-  fileChoicesOf,
-  fileReadersOf,
-  filesFor,
-  REFUSED_FILENAME,
-  type RefusedFile,
-} from "./file-values.js";
+import { fileReadersOf, filesFor, REFUSED_FILENAME, type FileChoice } from "./file-values.js";
 import type { FuzzRng } from "./fuzz-rng.js";
 import { isModelNode, patchInstance, scriptedTurnOf, type Driving } from "./path-drivers.js";
 import type { NodeOrder } from "./path-director.js";
@@ -40,10 +34,8 @@ export interface PathRunSetup {
   readonly tenant?: (TenantValues & Readonly<Record<string, unknown>>) | undefined;
   readonly execution?: Readonly<Record<string, unknown>> | undefined;
   readonly profile?: ProfileSelection | undefined;
-  /** The files of the run are ones the agents that read them refuse, by this limit. */
-  readonly refusedFile?: RefusedFile | undefined;
-  /** Which files the run gets, of the `fileChoices` there are. */
-  readonly fileChoice: number;
+  /** Which files the run gets. */
+  readonly files: FileChoice;
 }
 
 /** How the path ended: its output, or what `execute` rejected with; and what the ledger saw. */
@@ -52,8 +44,6 @@ export interface PathRunOutcome {
   readonly error?: unknown;
   /** The agents whose model was called with a file it was to refuse, by name. */
   readonly readRefused: readonly string[];
-  /** How many sets of files there are to try: more than one when agents that read one DTO share no type. */
-  readonly fileChoices: number;
   readonly ledger: UndoLedger;
 }
 
@@ -110,11 +100,11 @@ export async function runPath(setup: PathRunSetup): Promise<PathRunOutcome> {
   );
   const graphs = graphsOf(environment, setup.graph);
   const readers = fileReadersOf(environment.assembled.workflows);
-  const dto = { ...setup.dto, files: filesFor(readers, setup.refusedFile, setup.fileChoice) };
+  const dto = { ...setup.dto, files: filesFor(readers, setup.files) };
   const driving: Driving = { orderFor: setup.orderFor, rng: setup.rng, dto, graphs };
   holder.driving = driving;
   const readRefused: string[] = [];
-  const seen = { readRefused, ledger, fileChoices: fileChoicesOf(readers) };
+  const seen = { readRefused, ledger };
   scriptModels(environment, driving, (node, request) => {
     const isReader = readers.some((reader) => reader.node.id === node.id);
     if (isReader && JSON.stringify(request).includes(REFUSED_FILENAME)) readRefused.push(node.id);

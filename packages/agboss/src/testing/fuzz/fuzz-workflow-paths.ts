@@ -11,7 +11,7 @@ import { GraphFuzzError } from "./fuzz-errors.js";
 import { fileReadersOf, type FileReader } from "./file-values.js";
 import { fuzzOnePath, type FuzzedPath, type WorkflowFuzzSetup } from "./fuzz-one-path.js";
 import { recordFuzzSummary } from "./fuzz-summary.js";
-import { isReadBy, REFUSED_FILES, type TakenPath } from "./refused-files.js";
+import { readersOn, REFUSED_FILES, type TakenPath } from "./refused-files.js";
 import { fuzzSeedOf } from "./fuzz-rng.js";
 import type {
   ExploredFuzzPath,
@@ -110,9 +110,22 @@ async function refusalPaths(
   return fuzzed;
 }
 
-/** Whether the paths left are the cases of a refusal: the last ones, once a path has read a file. */
-const isRefusalsTurn = (read: TakenPath | undefined, index: number, maxPaths: number): boolean =>
-  read !== undefined && index >= maxPaths - REFUSED_FILES.length;
+/**
+ * Whether a workflow needs no further ordinary path with `left` places to go: every edge is covered or, for real code, only the
+ * places of the refusals are left — which an edge that has to be covered comes before.
+ */
+function isEnough(at: {
+  readonly isCovered: boolean;
+  readonly isCoverageRequired: boolean;
+  readonly isExhaustive: boolean;
+  /** A path that read a file: without one there is nothing to refuse. */
+  readonly read: TakenPath | undefined;
+  readonly left: number;
+}): boolean {
+  if (!at.isExhaustive) return at.isCovered;
+  const isRefusalsTurn = at.read !== undefined && at.left <= REFUSED_FILES.length;
+  return isRefusalsTurn && (at.isCovered || !at.isCoverageRequired);
+}
 
 /** One workflow's paths until every edge is covered or the limit is reached. */
 async function fuzzWorkflow(
@@ -135,11 +148,14 @@ async function fuzzWorkflow(
   // real code is fed every path's values: it runs every path the limit allows but the refusal's, not only to coverage
   // `Array(n).keys()` is the n indexes with no counter to mutate: the loop ends at the limit whatever else changes
   for (const index of Array<never>(maxPaths).keys()) {
-    if (isExhaustive ? isRefusalsTurn(read, index, maxPaths) : covered.size >= edges.length) break;
+    const isCovered = covered.size >= edges.length;
+    if (isEnough({ isCovered, isCoverageRequired, isExhaustive, read, left: maxPaths - index }))
+      break;
     const before = new Set(covered);
     const fuzzed = await fuzzOnePath(setup, index, covered);
     keep(fuzzed);
-    if (isReadBy(readers, fuzzed.path.visitedNodes)) read ??= { pathIndex: index, covered: before };
+    const agents = readersOn(readers, fuzzed.path.visitedNodes);
+    if (agents.length > 0) read ??= { pathIndex: index, covered: before, agents };
     for (const key of fuzzed.path.traversedEdges) covered.add(key);
   }
   for (const fuzzed of await refusalPaths(setup, read, paths.length, maxPaths)) keep(fuzzed);

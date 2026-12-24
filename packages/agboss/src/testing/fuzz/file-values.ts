@@ -33,6 +33,8 @@ type Limits = Pick<ResolvedModelFiles, "allowedMediaTypes" | "maxFileSize" | "ma
 
 /** The DTOs an agent reads files of, and its limits. */
 export interface FileLimitsOf {
+  /** Its name, as its refusal gives it. */
+  readonly agent: string;
   readonly dtos: readonly DtoClass[];
   readonly settings: Limits;
 }
@@ -90,62 +92,61 @@ export function fileReadersOf(
           (isFile(dto) || fileFieldsOf(dto).length > 0) &&
           node.fields.some((field) => dtoOfShape(field.shape, dto.name) === dto),
       );
-      return [{ node, dtos, settings }];
+      return [{ node, agent: node.id, dtos, settings }];
     }),
   );
 }
 
-/** The lists of media types the files of a path are made by: the one every agent takes, or each agent's own when they share none. */
-function choicesOf(settings: readonly Limits[]): readonly (readonly string[])[] {
-  const lists = settings.map((one) => one.allowedMediaTypes.filter(hasModelForm));
+/** What the files of a run are made for. */
+export interface FileChoice {
+  /** The agents known to read files on the path, by name: a DTO one of them reads gets the types they take. */
+  readonly agents: readonly string[];
+  /** Which reader's types a DTO gets while no agent of the path is known and its readers share none: counted round. */
+  readonly turn: number;
+  /** The files are ones the agents refuse, by this limit. */
+  readonly refused?: RefusedFile | undefined;
+}
+
+/** The media types each of `readers` takes, in the order of the first. */
+function sharedBy(readers: readonly FileLimitsOf[]): readonly string[] {
+  const lists = readers.map((reader) => reader.settings.allowedMediaTypes.filter(hasModelForm));
   const [first = []] = lists;
-  const shared = first.filter((one) => lists.every((list) => list.includes(one)));
-  return shared.length > 0 ? [shared] : lists;
+  return first.filter((one) => lists.every((list) => list.includes(one)));
 }
 
-/** A file for each media type of the choice `choice`, counted round. */
-function takenBy(settings: readonly Limits[], choice: number): readonly FileDto[] {
-  const choices = choicesOf(settings);
-  const chosen = defined(choices[choice % choices.length]);
-  // an agent that takes no type at all refuses every file: the path tells so
-  const types = chosen.length > 0 ? chosen : [REFUSED_TYPE];
-  return types.map((mediaType) => fileOf(mediaType, "fuzzed"));
-}
-
-/** A file every agent with `settings` refuses by `limit`. */
-function refusedBy(settings: readonly Limits[], limit: RefusedFile): FileDto {
-  if (limit === ModelFileLimit.MediaType) return fileOf(REFUSED_TYPE, REFUSED_FILENAME);
-  const file = fileOf(defined(takenBy(settings, 0)[0]).mediaType, REFUSED_FILENAME);
-  // the size a file declares is checked before a byte of it is read
-  file.sizeBytes = Math.max(...settings.map((one) => one.maxFileSize)) + 1;
-  return file;
-}
-
-const settingsFor = (readers: readonly FileLimitsOf[], dto: DtoClass): readonly Limits[] =>
-  readers.filter((reader) => reader.dtos.includes(dto)).map((reader) => reader.settings);
-
-/** How many sets of files a path has to be tried with: agents behind a router may read one DTO and share no type. */
-export function fileChoicesOf(readers: readonly FileLimitsOf[]): number {
-  const dtos = readers.flatMap((reader) => reader.dtos);
-  return Math.max(1, ...dtos.map((dto) => choicesOf(settingsFor(readers, dto)).length));
-}
-
-/** The files the DTOs that `readers` read are given: ones they take, by the choice `choice`, or one they refuse by `refused`. */
-export function filesFor(
+/** The media types of the files of a DTO that `readers` read, never none: those the agents of the path take, else those of all. */
+function typesFor(
   readers: readonly FileLimitsOf[],
-  refused?: RefusedFile,
-  choice = 0,
-): FilesByDto {
+  { agents, turn }: FileChoice,
+): readonly string[] {
+  const onPath = readers.filter((reader) => agents.includes(reader.agent));
+  const candidates = [readers, onPath, [defined(readers[turn % readers.length])]];
+  // an agent that takes no type at all refuses every file: the path tells so
+  return candidates.map(sharedBy).find((types) => types.length > 0) ?? [REFUSED_TYPE];
+}
+
+/** The files of a DTO that `readers` read. */
+function valuesFor(readers: readonly FileLimitsOf[], choice: FileChoice): readonly FileDto[] {
+  if (choice.refused === undefined)
+    return typesFor(readers, choice).map((mediaType) => fileOf(mediaType, "fuzzed"));
+  if (choice.refused === ModelFileLimit.MediaType) return [fileOf(REFUSED_TYPE, REFUSED_FILENAME)];
+  const file = fileOf(defined(typesFor(readers, choice)[0]), REFUSED_FILENAME);
+  // the size a file declares is checked before a byte of it is read
+  file.sizeBytes = Math.max(...readers.map((one) => one.settings.maxFileSize)) + 1;
+  return [file];
+}
+
+/** The files the DTOs that `readers` read are given. */
+export function filesFor(readers: readonly FileLimitsOf[], choice: FileChoice): FilesByDto {
   const dtos = new Set(readers.flatMap((reader) => reader.dtos));
   return new Map(
     [...dtos].map((dto): [DtoClass, FuzzedFiles] => {
-      const settings = settingsFor(readers, dto);
+      const own = readers.filter((reader) => reader.dtos.includes(dto));
       return [
         dto,
         {
-          values:
-            refused === undefined ? takenBy(settings, choice) : [refusedBy(settings, refused)],
-          maxFiles: Math.min(...settings.map((one) => one.maxFiles)),
+          values: valuesFor(own, choice),
+          maxFiles: Math.min(...own.map((one) => one.settings.maxFiles)),
         },
       ];
     }),

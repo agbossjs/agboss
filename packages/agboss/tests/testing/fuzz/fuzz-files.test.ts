@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { FileView, ModelFiles, type ModelFilesOptions } from "../../../src/files/model-files.js";
+import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
 import { fuzzWorkflowPaths } from "../../../src/testing/fuzz/fuzz-workflow-paths.js";
 
 import { defined } from "../../../src/testing/defined.js";
@@ -8,6 +9,7 @@ import { kilobytes } from "../../../src/units/index.js";
 import { readerApplication } from "../../files/reader.factory.js";
 import {
   ChainedApplication,
+  CrossedApplication,
   RoutedApplication,
   TypeRouter,
 } from "./fixtures/routed-files.application.js";
@@ -114,6 +116,16 @@ describe("the files a path is given", () => {
     ]);
   });
 
+  it("an agent of two DTOs gets both of its type, also when each DTO has another reader", async () => {
+    const { violations, workflows } = await fuzzWorkflowPaths(CrossedApplication, {
+      seed: 1,
+      throwOnViolation: false,
+    });
+
+    expect(violations).toEqual([]);
+    expect(defined(workflows[0]).uncoveredEdges).toEqual([]);
+  });
+
   it("a path through two agents no file suits both of is a violation", async () => {
     const { violations } = await fuzzWorkflowPaths(ChainedApplication, {
       seed: 1,
@@ -138,5 +150,18 @@ describe("the files a path is given", () => {
 
     expect(await run(5)).toEqual([undefined, undefined, undefined, "media-type", "max-file-size"]);
     expect(await run(1)).toEqual([undefined]);
+  });
+
+  it("an edge that has to be covered comes before the cases of a refusal", async () => {
+    const { workflows } = await fuzzWorkflowPaths(RoutedApplication, {
+      seed: 1,
+      maxPathsPerWorkflow: 2,
+      realComponents: [InMemoryFileRepository],
+      requireFullEdgeCoverage: true,
+    });
+    const { paths, uncoveredEdges } = defined(workflows[0]);
+
+    expect(uncoveredEdges).toEqual([]);
+    expect(paths.map((path) => path.refusedFile)).toEqual([undefined, undefined]);
   });
 });

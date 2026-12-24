@@ -1,4 +1,5 @@
 import {
+  Action,
   Agent,
   DecidedBy,
   inline,
@@ -10,7 +11,7 @@ import {
 } from "../../../../src/index.js";
 import { Application } from "../../../../src/application/application.js";
 import type { Class } from "../../../../src/components/injection.js";
-import { Text, WorkflowFinishTextDto } from "../../../../src/dto/index.js";
+import { FileDto, Nested, Text, WorkflowFinishTextDto } from "../../../../src/dto/index.js";
 import type { DtoClass } from "../../../../src/dto/types.js";
 import { FilePolicy } from "../../../../src/files/file-policy.js";
 import { FileView, ModelFiles } from "../../../../src/files/model-files.js";
@@ -39,7 +40,7 @@ const reader = (name: string, mediaType: string, { input, output }: ReaderShape 
     description: "Reads the bundle",
     prompt: inline("Read the files."),
     model: "local/reader",
-    input: { bundle: BundleDto, ...input },
+    input: input ?? { bundle: BundleDto },
     ...(output === undefined ? {} : { output }),
     files: ModelFiles.of({ views: [FileView.Original], allowedMediaTypes: [mediaType] }),
   })
@@ -116,9 +117,59 @@ export const RoutedApplication = applicationOf("routed", [
 ]);
 
 const FirstAgent = reader("chained-pdf-agent", "application/pdf", { output: SummaryDto });
-const SecondAgent = reader("chained-csv-agent", "text/csv", { input: { summary: SummaryDto } });
+const SecondAgent = reader("chained-csv-agent", "text/csv", {
+  input: { bundle: BundleDto, summary: SummaryDto },
+});
 
 /** No file goes through both: whatever comes in, one of the two refuses it. */
 export const ChainedApplication = applicationOf("chained", [
   onStart(RoutedStart).toAgent(FirstAgent).toAgent(SecondAgent).toFinish(RoutedFinish),
+]);
+
+class ScanDto {
+  @Nested(FileDto, { prompt: "the scan" })
+  scan!: FileDto;
+}
+
+@Action({
+  name: "crossed-scan-action",
+  description: "Scans the bundle",
+  input: { bundle: BundleDto },
+  output: ScanDto,
+  timeout: seconds(30),
+  effect: "read-only",
+})
+class ScanAction {
+  execute(): ScanDto {
+    throw new Error("the fuzzer answers for it");
+  }
+}
+
+const OneAgent = reader("crossed-bundle-agent", "application/pdf");
+const BothAgent = reader("crossed-paired-agent", "text/csv", {
+  input: { bundle: BundleDto, scan: ScanDto },
+});
+const OtherAgent = reader("crossed-scan-agent", "image/png", { input: { scan: ScanDto } });
+
+@Router({
+  name: "crossed-type-router",
+  description: "By what is asked",
+  decidedBy: DecidedBy.Code,
+  input: { bundle: BundleDto },
+  routes: [OneAgent, BothAgent, OtherAgent],
+})
+class CrossedRouter {
+  route(): unknown {
+    return OneAgent;
+  }
+}
+
+/** One route's agent is the second reader of the bundle and the first of the scan. */
+export const CrossedApplication = applicationOf("crossed", [
+  onStart(RoutedStart)
+    .toAction(ScanAction)
+    .toRouter(CrossedRouter)
+    .onRoute(toAgent(OneAgent).toFinish(RoutedFinish))
+    .onRoute(toAgent(BothAgent).toFinish(RoutedFinish))
+    .onRoute(toAgent(OtherAgent).toFinish(RoutedFinish)),
 ]);
