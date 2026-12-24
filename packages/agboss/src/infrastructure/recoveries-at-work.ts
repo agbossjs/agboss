@@ -1,7 +1,9 @@
 import { isHandedOver } from "../app/handed-over.js";
 import { problemOf, type RecoverRoot, type RecoveryProblem } from "../app/recover-root.js";
 import { claimRoomOf, type StepCapacity } from "../app/step-slots.js";
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import type { Turn } from "../turns/index.js";
+import { treeKeyOf } from "./in-memory-database.js";
 import type { StartedRecovery } from "./root-wakes.js";
 
 export interface RecoveriesSources {
@@ -29,9 +31,16 @@ export class RecoveriesAtWork {
 
   constructor(private readonly sources: RecoveriesSources) {}
 
-  /** How many more may start: the free step slots, less the recoveries that take one next. */
+  /**
+   * How many more may start: the free step slots, less the recoveries that take one next. One that only waits for remote children takes
+   * none until they end: as many of those as there are slots would otherwise keep every answer waiting for the sweep.
+   */
   room(): number {
-    return claimRoomOf(this.sources.capacity, this.#inFlight.values());
+    const working = [...this.#inFlight.values()].filter(
+      ({ tenantId, executionId }) =>
+        !remoteChildSignals.isParentWaiting(treeKeyOf(tenantId, executionId)),
+    );
+    return claimRoomOf(this.sources.capacity, working);
   }
 
   /** The recovery of a root woken by its answer: the one at work, or one started now; `undefined`: another application's. */

@@ -2025,8 +2025,8 @@ that can push implements the optional `watchAnswered(onAnswered, onBroken?)` of 
   the wait, and once.
 - **A burst costs what the pool can start.** A worker with no free step slot reads nothing: it keeps the trees, up to 1,000 (the sweep has the rest), and takes the
   next one as soon as an execution it continued ends, or within a second when another step frees a slot. So a burst larger than the slots
-  drains as fast as the executions end, with no sweep between. An execution it continued that waits for remote children counts as one about
-  to take a slot again, so while as many of them wait as the instance has slots it takes no further answer. A worker tries for at most
+  drains as fast as the executions end, with no sweep between. An execution that only waits for remote children
+  leaves its room to the next answer. A worker tries for at most
   `@Application({ executionLimits: { maxAnswerTakes } })` trees at once, 10 unless you set it (`[limits.max-answer-takes-invalid]`): this
   bounds the tries, not the executions, and it is the only bound without `maxConcurrentSteps`. On a pool with no step limit every worker
   still tries for every tree once or twice, so set `maxConcurrentSteps` on a large pool. Counted for 20 workers and 100 answers at once,

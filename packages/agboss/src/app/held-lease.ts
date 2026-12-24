@@ -22,6 +22,7 @@ import { Abandonment } from "./lease-abandon.js";
 import { leasedRenewal, leaseScope } from "./lease-scope.js";
 import { leaseReleases } from "./lease-releases.js";
 import { LeaseAttempts, LeaseTurns, LeaseYields } from "./lease-yields.js";
+import { remoteChildSignals } from "../flow/runtime/remote/remote-child-signals.js";
 import { ReportingLease } from "./lease-reporting.js";
 import type { Milliseconds } from "../units/index.js";
 import { heldAtRelease, heldWhileYieldsRun } from "./lease-lost.js";
@@ -99,6 +100,9 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     // the abort event fires once (`forget` is the same either way)
     // Stryker disable next-line StringLiteral: its holder is forgotten at the release as well; a fenced write of a lost holder's token only aborts what is aborted already
     this.#lost.signal.addEventListener("abort", this.#holder.forget);
+    this.#lost.signal.addEventListener("abort", () => {
+      this.#waits(false);
+    });
     const working = AbortSignal.any([this.#stopped.signal, this.#lost.signal]);
     taking.heldLeases?.hold(working);
     void renewInBackground(this.clock, working, () => this.renew());
@@ -214,6 +218,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     this.#stopped.abort();
     this.#holder.forget();
     this.#isYieldedNow = false;
+    this.#waits(false);
     // an attempt still in flight: renewals stop, nothing released — the lease expires (#508)
     if (isSettled && !this.#lost.signal.aborted) {
       const held = heldAtRelease(this.#current);
@@ -221,6 +226,11 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
       await (isRetired ? this.repository.retire(held) : this.repository.release(held));
     }
     leaseReleases.notify(treeKeyOf(this.tenantId, this.rootExecutionId));
+  }
+
+  /** This process knows whether the tree only waits for its remote children: then it takes no step slot next (#1614). */
+  #waits(isWaiting: boolean): void {
+    remoteChildSignals.parentWaits(treeKeyOf(this.tenantId, this.rootExecutionId), this, isWaiting);
   }
 
   /**
@@ -231,6 +241,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
   async #yieldLease(held: ExecutionLease): Promise<void> {
     if (this.#isYieldedNow) return;
     this.#isYieldedNow = true;
+    this.#waits(true);
     this.#holder.forget();
     // the time left is unused (a yield extends nothing); null: the store did not answer
     if ((await this.repository.yield(held).catch(() => null)) === undefined) this.#fence.lose();
@@ -251,6 +262,7 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     });
     if (next === undefined) this.#fence.lose(leaseTakenWhileYieldedError(this.leaseExecutionId));
     this.#isYieldedNow = false;
+    this.#waits(false);
     this.reports.held(next);
     this.#holder.hold(next.token);
     this.#fence.reclaimed(sentAt, next.remaining);

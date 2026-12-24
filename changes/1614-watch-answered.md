@@ -12,6 +12,6 @@ last argument of `resolveByTenantIdAndPauseId`, `isForWorkers`, is `true`; a sto
 `app.enqueueResume` no longer calls `RootExecutionQueueRepository.notifyWorkAvailable`, which woke nobody for an answer.
 
 **A burst of answers larger than the free step slots no longer waits for the sweep** (#1614): an instance keeps the answered executions it
-has no slot for and continues the next one when a slot comes free. It reads nothing while none is, loads an execution's checkpoint only once
+has no slot for and continues the next one when a slot comes free; an execution that only waits for remote children takes no room. It reads nothing while none is, loads an execution's checkpoint only once
 it holds the lease, and tries for at most `@Application({ executionLimits: { maxAnswerTakes } })` at once (default 10; a value that is no
 whole number from 1 is `[limits.max-answer-takes-invalid]`).

@@ -26,6 +26,7 @@ class ChildSignals {
   readonly #reclaimers = new Set<(row: QueuedChildExecution) => void>();
   readonly #claiming = new Set<string>();
   readonly #waiting = new Map<string, Set<AbortController>>();
+  readonly #waitingParents = new Map<string, object>();
 
   onQueued(claim: () => void): () => void {
     this.#claimers.add(claim);
@@ -58,6 +59,15 @@ class ChildSignals {
 
   isClaiming(key: string): boolean {
     return this.#claiming.has(key);
+  }
+
+  parentWaits(key: string, holder: object, isWaiting: boolean): void {
+    if (isWaiting) this.#waitingParents.set(key, holder);
+    else if (this.#waitingParents.get(key) === holder) this.#waitingParents.delete(key);
+  }
+
+  isParentWaiting(key: string): boolean {
+    return this.#waitingParents.has(key);
   }
 
   watchEnd(key: string): ChildEndWatch {
@@ -121,6 +131,19 @@ export const remoteChildSignals = {
   /** Whether a claimer in this process is acquiring `key`'s initial lease right now. */
   isClaiming(key: string): boolean {
     return current().isClaiming(key);
+  },
+
+  /**
+   * The run of `key` (a root's or a child's lease) only waits for its remote children, or goes on (#1616), as `holder` — the holder of
+   * its lease — says: one that lost the lease ends no wait of the next.
+   */
+  parentWaits(key: string, holder: object, isWaiting: boolean): void {
+    current().parentWaits(key, holder, isWaiting);
+  },
+
+  /** Whether the run of `key` only waits for its remote children, in this process (#1616): it is not at work. */
+  isParentWaiting(key: string): boolean {
+    return current().isParentWaiting(key);
   },
 
   watchEnd(key: string): ChildEndWatch {

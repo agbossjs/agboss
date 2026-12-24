@@ -6,9 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { startRecoverySweep } from "../../src/infrastructure/recovery.js";
 import { scopeKeyOf } from "../../src/app/lease-lost.js";
+import { remoteChildSignals } from "../../src/flow/runtime/remote/remote-child-signals.js";
+import { treeKeyOf } from "../../src/infrastructure/in-memory-database.js";
 import { TEST_START, VirtualClock } from "../../src/testing/clock.js";
 import type { Turn } from "../../src/turns/index.js";
-import { hours } from "../../src/units/index.js";
+import { hours, seconds } from "../../src/units/index.js";
 
 const TENANT = "default";
 const SLOTS = 3;
@@ -73,6 +75,32 @@ const settle = async (): Promise<void> => {
 };
 
 describe("a burst of answers", () => {
+  it("executions that only wait for remote children leave their room to the next answers, with no sweep", async () => {
+    const one = instanceOf();
+    const holder = {};
+    const waits = (id: string, isWaiting: boolean) => {
+      remoteChildSignals.parentWaits(treeKeyOf(TENANT, id), holder, isWaiting);
+    };
+    for (let i = 0; i < 5; i += 1) one.wake(`r-${String(i)}`);
+    await settle();
+    expect(one.started).toEqual(["r-0", "r-1", "r-2"]);
+
+    for (const id of ["r-0", "r-1", "r-2"]) waits(id, true);
+    await one.clock.advance(seconds(1));
+    await settle();
+    expect(one.started.slice(SLOTS)).toEqual(["r-3", "r-4"]);
+
+    // one goes on and counts again: with the two that were started there is no room
+    waits("r-0", false);
+    one.wake("late");
+    await one.clock.advance(seconds(1));
+    await settle();
+    expect(one.started).toHaveLength(5);
+
+    for (const id of ["r-1", "r-2"]) waits(id, false);
+    await one.stop();
+  });
+
   it("starts as many recoveries as slots are free, whether or not they have taken them", async () => {
     const one = instanceOf();
     for (let i = 0; i < 200; i += 1) one.wake(`r-${String(i)}`);
