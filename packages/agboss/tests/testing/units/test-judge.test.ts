@@ -14,10 +14,7 @@ import {
   testUnit,
 } from "../../../src/testing/index.js";
 import { usd } from "../../../src/units/index.js";
-import {
-  AnswerGroundedJudge,
-  JobSearch,
-} from "../../judges/fixtures/typed-judges.workflow.js";
+import { AnswerGroundedJudge, JobSearch } from "../../judges/fixtures/typed-judges.workflow.js";
 import { GroundedJudge, ToneJudge } from "../fixtures/units.js";
 
 const input = {

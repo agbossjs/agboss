@@ -35,13 +35,15 @@ import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./un
  * A judge's input with `toolCalls` (#395), `retrievals` and `history` (#887) and `files` (#899)
  * optional: `[]` when not given, so a unit test written before them needs no edit.
  */
-export type JudgeRunnerInput<TOutput> =
-  Omit<JudgedOutput<TOutput>, "toolCalls" | "retrievals" | "history" | "files"> & {
-    readonly toolCalls?: readonly ToolCallRecord[];
-    readonly retrievals?: readonly RagCallRecord[];
-    readonly history?: readonly HistoryTurn[];
-    readonly files?: readonly FileContent[];
-  };
+export type JudgeRunnerInput<TOutput> = Omit<
+  JudgedOutput<TOutput>,
+  "toolCalls" | "retrievals" | "history" | "files"
+> & {
+  readonly toolCalls?: readonly ToolCallRecord[];
+  readonly retrievals?: readonly RagCallRecord[];
+  readonly history?: readonly HistoryTurn[];
+  readonly files?: readonly FileContent[];
+};
 
 /**
  * One judge on an agent's output: `await runJudge({ output, task, attempt })` → `{ output, spend }` —

@@ -11,10 +11,7 @@ import { ComponentOptions } from "../../src/components/component-options.js";
 import { LiveJudgeModel, runJudgeCall } from "../../src/components/judge-call.js";
 import { McpServerClient } from "../../src/components/mcp-client.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
-import {
-  LiveArbiterModel,
-  runArbiterCall,
-} from "../../src/flow/runtime/launch/arbiter-live.js";
+import { LiveArbiterModel, runArbiterCall } from "../../src/flow/runtime/launch/arbiter-live.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
 import { runModelCall } from "../../src/models/calls/attempt-runner.js";
