@@ -12,7 +12,6 @@ import {
   definitionOf,
   dueAt,
   evaluated,
-  FIRE,
   goingOn,
   KEY,
   MINUTELY,

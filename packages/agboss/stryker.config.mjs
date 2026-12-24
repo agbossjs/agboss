@@ -10,6 +10,7 @@ import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
+import * as schedules from "../../scripts/stryker-ranges-schedules.mjs";
 import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 import * as migrations from "../../scripts/stryker-ranges-migrations.mjs";
 
@@ -117,17 +118,7 @@ export const SHARDS = {
       "src/mesh/inbound-trace.ts",
     ],
   },
-  // #1615: the slots of a @Schedule — the cron grammar, its DST-safe slots (a gap fires once at the transition, an overlap once on its first pass) and the working calendar's Skip / NextWorkingInstant filter
-  schedules: {
-    configFile: "vitest.mutation-schedules.config.ts",
-    mutate: [
-      "src/schedules/{cron-parser,cron-slots,calendar-probes,schedule-calendar,interval-slots,schedule-policies,schedule.decorator,schedule-overlay,schedule-cadence,schedule-rules,schedule-option-rules,schedule-input-rules,schedule-tick.dto,schedule-sync,slot-rest}.ts",
-      "src/application/schedule-warnings.ts",
-      "src/infrastructure/{schedule-row,schedule-declared-row,schedule-open-slots,schedule-ownership,schedule-steps,schedule.repository,in-memory-schedule.repository}.ts",
-      "src/infrastructure/sqlite/{sqlite-schedule.repository,sqlite-schedule-schema,sqlite-schedule-rows,sqlite-schedule-tables}.ts",
-      "src/describe/schedules.ts",
-    ],
-  },
+  schedules: schedules.schedulesShard(),
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
   "execution-stream": {
     configFile: "vitest.mutation-execution-stream.config.ts",

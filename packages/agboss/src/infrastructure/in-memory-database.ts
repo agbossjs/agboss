@@ -9,7 +9,7 @@ import { InterruptMode } from "../app/interrupt-types.js";
 import type { EffectKey } from "./effect-key.js";
 import { cancelTreeOf } from "./issued-keys.js";
 import { OutboundMasking } from "../app/outbound-masking.js";
-import type { StoredKeyFacts } from "./fenced-effect-key.js";
+import type { FencedEffectMarkRow, FencedEffectResultRow } from "./in-memory-fenced-effect-rows.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
 import type { HoldReason } from "./execution-hold.js";
@@ -234,31 +234,6 @@ export function prunedCallsAt(database: InMemoryDatabase, now: number): number {
       removed += 1;
     }
   return removed;
-}
-
-/** A scope's high-water mark: the highest token written under it, when (the `Clock`'s ms), and until when. */
-export interface FencedEffectMarkRow {
-  readonly highestToken: number;
-  readonly storedAt: number;
-  /** The latest expiry of every key written under the scope (ms), `null` = never. */
-  readonly expiresAt: number | null;
-}
-
-/** A stored fenced-effect result: its JSON, the token it was written under, when, and until when. */
-export interface FencedEffectResultRow extends StoredKeyFacts {
-  readonly scopeKey: string;
-  readonly token: number;
-  readonly storedAt: number;
-  /** When it may be removed (ms), `null` = never. */
-  readonly expiresAt: number | null;
-  /** `null` once the row was erased (#1471): the key stays, the payload goes. */
-  readonly result: string | null;
-  /** Where an erasure finds the row (#1471). */
-  readonly tenantId: string;
-  readonly rootExecutionId: string;
-  readonly ownerId?: string | undefined;
-  readonly threadId?: string | undefined;
-  readonly isErased?: true;
 }
 
 /** An amount counted under a window's key, at a moment (the framework clock's milliseconds). */

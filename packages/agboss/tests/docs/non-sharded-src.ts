@@ -2196,6 +2196,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/infrastructure/schedule-store-types.ts"],
   ),
   ...reviewed(
+    "the rows of the in-memory fenced effects (#500), interfaces alone, moved out of in-memory-database.ts for its line limit: no code to mutate; the repository that writes and reads them is mutated by the shard `fencing`; covered by tests/infrastructure/store-conformance.in-memory.test.ts",
+    ["src/infrastructure/in-memory-fenced-effect-rows.ts"],
+  ),
+  ...reviewed(
     "the opening of an application's execution streams for reading (#1613): it assembles the application and creates its stores as `openExecutionHistory` does and hands the CLI the reader `watchExecutionOf` (mutated by the shard `execution-stream`) over them; nothing runs, no step, spend, lease or deadline; covered by tests/execution-stream/open-execution-stream.test.ts and, through the CLI, the executions-watch test of its package",
     ["src/application/execution-stream-open.ts"],
   ),
