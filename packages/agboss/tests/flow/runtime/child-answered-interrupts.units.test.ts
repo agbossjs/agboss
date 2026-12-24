@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   answersThread,
+  hasCutShort,
   isWaitingAt,
   resumeMapOf,
   type OpenInterrupt,
@@ -99,6 +100,33 @@ describe("what waits", () => {
     expect(await isWaitingAt(graph, CONFIG, [childAt("cut")])).toBe(false);
     expect(await isWaitingAt(graph, CONFIG, [childAt("cut"), childAt("mid")])).toBe(true);
     expect(await isWaitingAt(graph, CONFIG, [childAt("mid", "gone")])).toBe(true);
+  });
+});
+
+describe("what was cut short", () => {
+  it("a child that waits at nothing, at any depth, also beside one that waits; not a pause, nor a child that is gone", async () => {
+    const graph = graphOf({
+      waits: [pause("p-1")],
+      cut: [],
+      mixed: [childAt("waits"), childAt("cut")],
+    });
+
+    expect(await hasCutShort(graph, CONFIG, [])).toBe(false);
+    expect(await hasCutShort(graph, CONFIG, [pause("p-1"), childAt("waits")])).toBe(false);
+    expect(await hasCutShort(graph, CONFIG, [childAt("cut", "gone")])).toBe(false);
+    expect(await hasCutShort(graph, CONFIG, [childAt("waits"), childAt("cut")])).toBe(true);
+    expect(await hasCutShort(graph, CONFIG, [childAt("mixed")])).toBe(true);
+  });
+
+  it("a child on any instance that waits at nothing; not what is below one that waits", async () => {
+    const graph = graphOf({ cut: [], mixed: [childAt("cut"), pause("p-1")] });
+    const remoteAt = (thread: string): OpenInterrupt => ({
+      id: ID,
+      value: { waitingForChild: { thread, node: "child", isRecursive: false, remote: true } },
+    });
+
+    expect(await hasCutShort(graph, CONFIG, [remoteAt("cut")])).toBe(true);
+    expect(await hasCutShort(graph, CONFIG, [remoteAt("mixed")])).toBe(false);
   });
 });
 
