@@ -64,6 +64,20 @@ function keyedOutcome(
   return undefined;
 }
 
+/** What the row that holds the root's schedule slot (#1615) says: refused when it is an erased root's, else the slot is taken. */
+function slotOutcome(
+  database: DatabaseSync,
+  root: QueuedRootExecution,
+): EnqueueRootOutcome | undefined {
+  if (root.scheduleSlotKey === undefined) return undefined;
+  const row = database
+    .prepare("SELECT * FROM root_execution_queue WHERE schedule_slot_key = ?")
+    .get(root.scheduleSlotKey);
+  if (row === undefined) return undefined;
+  const stored = rootOf(row);
+  return stored.erased === true ? { kind: "erased" } : { kind: "slot-taken", row: stored };
+}
+
 /** Saves `root` as `Queued` unless its tree was erased or it is a replay; run inside a transaction. */
 export function savedRoot(
   database: DatabaseSync,
@@ -78,6 +92,8 @@ export function savedRoot(
   }
   const outcome = keyedOutcome(database, root, now);
   if (outcome !== undefined) return outcome;
+  const taken = slotOutcome(database, root);
+  if (taken !== undefined) return taken;
   database.prepare(INSERT_SQL).run(...valuesOf(root));
   return {
     kind: "enqueued",

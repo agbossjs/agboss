@@ -8,6 +8,8 @@ export type EnqueueRootOutcome =
   | { readonly kind: "enqueued"; readonly row: QueuedRootExecution }
   | { readonly kind: "replayed"; readonly row: QueuedRootExecution }
   | { readonly kind: "conflict" }
+  /** A schedule slot (#1615): another root already holds this `scheduleSlotKey` — the slot was fired, by this or another instance. */
+  | { readonly kind: "slot-taken"; readonly row: QueuedRootExecution }
   | { readonly kind: "erased" };
 
 /** What the root queue holds now (#1614): read once per metrics collection (`agboss.cluster.roots.*`). */
