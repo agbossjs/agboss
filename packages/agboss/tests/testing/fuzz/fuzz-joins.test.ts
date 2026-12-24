@@ -67,9 +67,14 @@ describe("a join whose error path starts at a step the way through reaches later
 });
 
 it.each([
-  ["of child workflows alone", childrenOnly, "BookingError"],
-  ["of a quorum that spares a branch", sparingQuorum, "QuorumNotReached"],
-])("a join %s runs, and its error path is told as not covered", async (_, application, error) => {
+  // the way out and the step it leads to
+  [
+    "of child workflows alone",
+    childrenOnly,
+    [/^first-trip-action\|/u, /\|join-error\|BookingError\|/u],
+  ],
+  ["of a quorum that spares a branch", sparingQuorum, [/\|join-error\|[^|]*QuorumNotReached\|/u]],
+])("a join %s runs, and its error path is told as not covered", async (_, application, edges) => {
   const report = await fuzzWorkflowPaths(application, {
     seed: 1,
     maxPathsPerWorkflow: 4,
@@ -77,7 +82,7 @@ it.each([
   });
 
   expect(report.violations.map(({ code }) => code)).toEqual(["fuzz.uncovered-edges"]);
-  expect(defined(report.workflows[0]).uncoveredEdges).toEqual([
-    expect.stringMatching(new RegExp(`\\|join-error\\|[^|]*${error}\\|`, "u")),
-  ]);
+  expect(defined(report.workflows[0]).uncoveredEdges).toEqual(
+    edges.map((edge): unknown => expect.stringMatching(edge)),
+  );
 });
