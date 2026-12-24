@@ -19,7 +19,7 @@ const OWNER = { ownerId: THREAD.ownerId };
 
 for (const { half, setup, paid } of HALVES)
   describe.each(STORES)(`#1889: a cancel, the paused run ${half}, $store`, ({ application }) => {
-    const test = testWith(application, { instances: 2 });
+    const test = testWith(application, { instances: 2, storage: "listed" });
     async function begun(apps: readonly TestApp[]) {
       for (const app of apps) await app.ready();
       const [app, other] = apps;

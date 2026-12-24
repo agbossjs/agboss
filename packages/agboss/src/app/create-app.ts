@@ -17,14 +17,13 @@ import {
   type BuildOptions,
   type WorkflowDepsParts,
 } from "./app-deps.js";
-import { answeredRootGateOf } from "./root-build-gate.js";
 import { rebuiltRunOf } from "./rebuilt-run.js";
 import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
 import { LiveRuns, runOptionsOf } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
 import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
-import { treeMovesOf } from "./tree-moves.js";
+import { gatedMovesOf } from "./gated-moves.js";
 import { contextValuesOf, contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { admitRequest, executionEventAt, type ExecutionRequest } from "./run-events.js";
 import { checkedStart, textStartOf } from "./starts.js";
@@ -77,7 +76,7 @@ export async function buildApp(
     workflowVersion: deps.config.version,
     configHash: executionVersions(deps).configHash,
   };
-  const policy = bundle.onIncompatibleResume;
+  const judged = { deps, current, policy: bundle.onIncompatibleResume, ownBuild: parts.ownBuild };
   const { pausedExecutions: pauses, records: log } = parts.infrastructure;
   const { executionTrees: trees, clock, auditLog } = parts.infrastructure;
   // pauses are asked, answered and expire on the business time (#884); leases and waits on the runtime's
@@ -99,8 +98,8 @@ export async function buildApp(
   const questions = treeQuestionAnswersOf(deps);
   const missingInputs = treeMissingInputAnswersOf(deps);
   const tools = treeToolsOf(deps);
-  const gate = { ownBuild: parts.ownBuild, rootWorkflow: deps.config.name, missingInputs };
-  const answers = { pauses, paused, owned, tools, questions, current, policy, ...gate, ...marks };
+  const gate = { ...judged, rootWorkflow: deps.config.name, missingInputs };
+  const answers = { pauses, paused, owned, tools, questions, ...gate, ...marks };
   const replies = answerPartsOf(deps, business, log);
   const ownerOf = async (tenantId: string, threadId: string): Promise<string | undefined> =>
     (await deps.turns.threadOwner(deps.config.name, tenantId, threadId))?.owner;
@@ -115,10 +114,8 @@ export async function buildApp(
     { ...{ deps, live, paused, trees, clock, business }, ...{ leases, admit, known } },
     parts,
   );
-  const build = { deps, current, policy, ownBuild: parts.ownBuild };
-  const admitAnswered = answeredRootGateOf(build, admit);
   // a caller's wait ends when the stop gives the run up (#954)
-  const moves = live.abandonable(treeMovesOf({ ...cancelParts, auditLog, admitAnswered }));
+  const moves = live.abandonable(gatedMovesOf({ ...cancelParts, auditLog }, judged, admit));
   // its trees by id and the ids transports reserve (#807)
   const byId = treeControlOf(parts.infrastructure, cancelParts);
   /** From `app.close()` on (`onStop`), no new execution is accepted; running ones go on (#261). */
@@ -227,7 +224,7 @@ export async function buildApp(
       live.interrupt(reason);
     },
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
-    ...rootMovesOf({ ...gate, deps, moves, current, policy, cancel: cancelParts }),
+    ...rootMovesOf({ ...gate, moves, cancel: cancelParts }),
     ...timerLooksOf(resends, leasing.repository),
     ...byId,
     scheduled: scheduledCallOf(intake, cancelParts),

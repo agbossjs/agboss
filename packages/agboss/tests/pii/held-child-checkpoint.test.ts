@@ -5,7 +5,10 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { executionControlOf } from "../../src/app/execution-control.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { ExecutionLeaseRepository } from "../../src/index.js";
+import { definedOf } from "../../src/infrastructure/clock.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { testWith } from "../../src/testing/index.js";
@@ -23,7 +26,7 @@ import {
 } from "./held-child.fixture.js";
 
 const file = sqliteFilePerTest();
-const test = testWith(HeldChildApplication);
+const test = testWith(HeldChildApplication, { storage: "listed" });
 const THREAD = { threadId: "held-thread", ownerId: "owner-1" };
 
 beforeEach(() => {
@@ -59,8 +62,8 @@ function damage(rootExecutionId: string, threads: "=" | "<>"): number {
   }
 }
 
-/** A tree held at its child's question, a newer execution's paused run stored for its thread; its id. */
-async function heldWithoutRow(app: TestApp, threads: "=" | "<>"): Promise<string> {
+/** A tree at its child's question whose checkpoint is damaged, a newer execution's paused run stored for its thread; its id. */
+async function withoutRow(app: TestApp, threads: "=" | "<>"): Promise<string> {
   const older = await execute(app, HeldParentStart, { text: "mail dana@acme.com" }, THREAD);
   const newer = await execute(app, HeldParentStart, { text: "mail dana@acme.com" }, THREAD);
   const row = await app
@@ -68,11 +71,18 @@ async function heldWithoutRow(app: TestApp, threads: "=" | "<>"): Promise<string
     .findByTenantIdAndThreadId("default", THREAD.threadId);
   expect(row?.run.runId).toBe(newer.executionId);
   expect(damage(older.executionId, threads)).toBeGreaterThan(0);
-  const tree = { tenantId: "default", rootExecutionId: older.executionId };
+  return older.executionId;
+}
+/** The same tree, held. */
+async function heldWithoutRow(app: TestApp, threads: "=" | "<>"): Promise<string> {
+  const rootExecutionId = await withoutRow(app, threads);
   await app
     .resolve(ExecutionLeaseRepository)
-    .raiseFrameworkHold(tree, { reason: HoldReason.RestoredValueInvalid });
-  return older.executionId;
+    .raiseFrameworkHold(
+      { tenantId: "default", rootExecutionId },
+      { reason: HoldReason.RestoredValueInvalid },
+    );
+  return rootExecutionId;
 }
 
 /** The tree is held as it was, and no cancel is asked of it. */
@@ -98,6 +108,19 @@ describe("#1925: a cancel of a held execution without a stored paused run, its u
         { outcome: "failed", code: "execution.hold-undo-blocked", executionId },
       ]);
       await expectUntouched(app, executionId);
+    });
+
+    test(`cancelExecution, ${whose}: refused the same way, nothing undone`, async ({ app }) => {
+      const rootExecutionId = await withoutRow(app, threads);
+      const control = definedOf(executionControlOf(app), "the control");
+
+      const cancelled = control.cancelExecution({
+        ...{ tenantId: "default", rootExecutionId },
+        threadId: THREAD.threadId,
+      });
+
+      await expect(cancelled).rejects.toBeInstanceOf(ExecutionError.HoldUndoBlocked);
+      expect(reserved).toEqual({ done: 2, undone: 0 });
     });
 
     test(`the hold policy's timed cancel, ${whose}: told as a blocked undo`, async ({

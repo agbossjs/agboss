@@ -33,7 +33,7 @@ beforeEach(resetBetween);
 
 for (const { half, setup, paid } of HALVES)
   describe.each(STORES)(`#1889: a paused run that was ${half}, $store`, ({ application }) => {
-    const test = testWith(application, { instances: 2 });
+    const test = testWith(application, { instances: 2, storage: "listed" });
     async function begun(apps: readonly TestApp[], start: Start = SharedStart) {
       for (const app of apps) await app.ready();
       const [app, other] = apps;

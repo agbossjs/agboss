@@ -12,7 +12,8 @@ import { withdrawnRoot, type QueuedInterruptParts } from "./cancel-queued.js";
 import { endedResultOf } from "./ended-output.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
 import { currentOutputOf } from "./current-output.js";
-import { rootRecordOf } from "./ended-tree.js";
+import { rootRecordOf, undoBlockedError } from "./ended-tree.js";
+import { unsealErrorOf } from "./hold-reason.js";
 import {
   DurableExecutionStatus,
   ExecutionCancelOutcome,
@@ -246,7 +247,11 @@ async function cancelledAtRest(
   tree: ExecutionTreeOfThread & { readonly threadId: string },
 ): Promise<ExecutionCancelOutcome> {
   const { tenantId, rootExecutionId } = tree;
-  const durable = await executionStateOf(parts, tree);
+  const durable = await executionStateOf(parts, tree).catch((error: unknown) => {
+    // a checkpoint of the tree no key opens, a child's too (#1925): its undo cannot be read, as `app.cancel` says
+    if (unsealErrorOf(error) === undefined) throw error;
+    throw undoBlockedError(stateOf(parts, tree, tree.threadId));
+  });
   switch (durable.status) {
     case DurableExecutionStatus.Paused:
     case DurableExecutionStatus.Running:

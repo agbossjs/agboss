@@ -99,18 +99,12 @@ class TreeMover implements TreeMoves {
       await refusedIfFailed(this.parts, state, { lease, pauseId: pause.pauseId });
       const call = await orReleased(lease, () => callWithLostPasses(this.parts, state, given));
       let held: ExecutionOutput | undefined;
-      // no resting run was found when the answer was recorded: the build is judged here, under the lease (#1925)
-      const { admitAnswered } = this.parts;
-      const isUnjudged = run === undefined && admitAnswered !== undefined;
-      const admit = isUnjudged ? () => admitAnswered(state) : undefined;
-      const next = await takenPassOf(this.parts, state, call, admit).catch(
-        async (error: unknown) => {
-          // a checkpoint no key opens (#1401) holds the tree (#1458); anything else releases and rejects
-          held = await heldAtPlan(this.parts, state, lease, error);
-          if (held !== undefined) return undefined;
-          return releasedWith(lease, error);
-        },
-      );
+      const next = await takenPassOf(this.parts, state, call, run).catch(async (error: unknown) => {
+        // a checkpoint no key opens (#1401) holds the tree (#1458); anything else releases and rejects
+        held = await heldAtPlan(this.parts, state, lease, error);
+        if (held !== undefined) return undefined;
+        return releasedWith(lease, error);
+      });
       if (held !== undefined) return held;
       if (next === undefined) {
         await lease.release();

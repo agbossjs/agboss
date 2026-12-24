@@ -502,6 +502,8 @@ Nothing here breaks your build. Read it before somebody asks why.
 - An execution that has an answer no step takes is held (`answer-not-taken`).
 - `app.cancel` rejects with `ExecutionError.HoldUndoBlocked` when the undo cannot read a stored call. Lift the hold, or cancel again
   ([Held executions](Held-executions)).
+- The `ttl` of a hold policy really cancels now, and the undo runs; in 0.1.3 the cancel was always refused. Look at the held runs (`app.listHeld`) before the
+  upgrade: those held for longer than the `ttl` are cancelled soon after the start (#1926).
 - A step that failed just before an `Immediate` pause is not run again after `app.unpause`. The execution ends as `failed` (#1700).
 
 - A step that calls `app.unpause` for its own execution gets `PauseError.OwnExecution`. Lift the pause from outside (#1857).

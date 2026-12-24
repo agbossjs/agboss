@@ -20,7 +20,7 @@ import {
 } from "./held-child.fixture.js";
 
 sqliteFilePerTest();
-const test = testWith(HeldChildApplication);
+const test = testWith(HeldChildApplication, { storage: "listed" });
 const THREAD = { threadId: "held-thread", ownerId: "owner-1" };
 
 beforeEach(() => {

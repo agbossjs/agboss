@@ -64,7 +64,11 @@ function deployment(clock?: VirtualClock) {
   book.scriptOf("agent:mailer-agent").thenReturn(ask, ask, replyWith("Sent."));
   const gateway = createScriptedGateway(book);
   const options = { processEnv: {}, gateway, withoutIdempotencyKeys: true as const };
-  const keys = { idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS, piiTestKey: TEST_PSEUDONYM_KEY };
+  const keys = {
+    registersBuild: true,
+    idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS,
+    piiTestKey: TEST_PSEUDONYM_KEY,
+  };
   const seams = clock === undefined ? keys : { ...keys, clock };
   return async (application: Class) => (await builtApplicationOf(application, options, seams)).app;
 }

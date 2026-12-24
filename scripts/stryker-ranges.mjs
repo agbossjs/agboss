@@ -126,7 +126,7 @@ export function resumeShard() {
     mutate: [
       "src/resume/resume-{contracts,flow,flow-facts,other-checks,problems,read,relation,scope-checks,site,snapshot}.ts",
       "src/resume/child-entries.ts",
-      "src/app/{own-build,build-deps,resume-gate,resting-point,resting-run,root-build-gate}.ts",
+      "src/app/{own-build,build-deps,resume-gate,resting-point,resting-run,root-build-gate,gated-moves}.ts",
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
