@@ -3,6 +3,7 @@ import {
   type ErasureJob,
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
+import { WakeRefusalReason } from "../infrastructure/wake-refusals.js";
 import { minutes, type Milliseconds } from "../units/index.js";
 import { isRecord, parsedJson } from "./erase-json.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
@@ -123,15 +124,16 @@ export interface SweepState {
   /** The jobs this instance failed on, by the time of the failure. */
   readonly failed: Map<string, number>;
   readonly onFailure: (text: string) => void;
+  /** Called of a job this look leaves unfinished (#786). */
+  readonly onLeft?: ((job: ErasureJob, reason: WakeRefusalReason) => Promise<void>) | undefined;
 }
 
-/** One job taken and finished; `true` when it is no longer running. */
-async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean> {
-  if (job.selector.kind === ErasureKind.Actor)
-    return (await actorJobRun(surface, job)).status !== EraseStatus.Running;
+/** One job taken and, when nothing blocks it, finished: how it stands. */
+async function resumed(surface: EraseSurface, job: ErasureJob): Promise<EraseStatus> {
+  if (job.selector.kind === ErasureKind.Actor) return (await actorJobRun(surface, job)).status;
   // one look at the undos, never a wait: the sweep goes on, and the next look finds them drained
   const options = { ...optionsOfJob(job.options), undoDrainTimeout: 0 as Milliseconds };
-  return (await jobRun(surface, job, job.selector, options)).status !== EraseStatus.Running;
+  return (await jobRun(surface, job, job.selector, options)).status;
 }
 
 /**
@@ -158,13 +160,18 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
       // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
       if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
         state.failed.set(job.jobId, now);
+        await state.onLeft?.(job, WakeRefusalReason.Blocked);
         continue;
       }
       try {
-        if (await resumed(surface, job)) taken += 1;
+        const status = await resumed(surface, job);
+        if (status !== EraseStatus.Running) taken += 1;
+        if (status === EraseStatus.BlockedByUndo)
+          await state.onLeft?.(job, WakeRefusalReason.Blocked);
       } catch (error) {
         state.failed.set(job.jobId, now);
         state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
+        await state.onLeft?.(job, WakeRefusalReason.Failed);
       }
     }
   }

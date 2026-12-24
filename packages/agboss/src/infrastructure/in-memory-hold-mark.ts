@@ -4,6 +4,7 @@ import {
   heldCursorParsed,
   type FrameworkHold,
   type FrameworkHoldRequest,
+  type HoldActionPlan,
   type HeldTree,
   type HeldTreePage,
   type HeldTreeQuery,
@@ -61,7 +62,13 @@ export function raisedInMemoryHold(
   }
   const holdEpoch = (stored?.holdEpoch ?? 0) + 1;
   const hold = newHoldOf(raise.request, raise.now);
-  database.treeFences.set(key, { ...stored, hold, holdEpoch, fencedThroughToken });
+  database.treeFences.set(key, {
+    ...stored,
+    hold,
+    holdEpoch,
+    fencedThroughToken,
+    holdActionAt: raise.now,
+  });
   if (raise.transition !== undefined)
     memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
       raise.transition,
@@ -97,12 +104,25 @@ export function clearedInMemoryHold(
   if (stored?.hold === undefined) return;
   const cleared = { ...stored };
   Reflect.deleteProperty(cleared, "hold");
+  Reflect.deleteProperty(cleared, "holdActionAt");
   database.treeFences.set(key, cleared);
   if (clear.transition !== undefined)
     memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
       clear.transition,
       new Date(clear.now),
     );
+}
+
+/** Keeps when the hold's policy acts next, for the hold of that epoch while no lift of it began; else nothing. */
+export function plannedInMemoryHoldAction(
+  database: InMemoryDatabase,
+  tree: ExecutionTree,
+  plan: HoldActionPlan,
+): void {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const stored = database.treeFences.get(key);
+  if (stored?.hold?.liftAt !== null || stored.holdEpoch !== plan.holdEpoch) return;
+  database.treeFences.set(key, { ...stored, holdActionAt: plan.at });
 }
 
 /** Binary order, as a SQL `ORDER BY` of a text column in SQLite: the same on every store. */
@@ -130,7 +150,12 @@ function heldTreesIn(database: InMemoryDatabase): HeldTree[] {
     const tenantId = parts[0] ?? "";
     // Stryker disable next-line StringLiteral: the key is `treeKeyOf`'s, always two parts, so the default of the second is never read
     const rootExecutionId = parts[1] ?? "";
-    found.push({ tenantId, rootExecutionId, hold: shownOf(row, row.hold) });
+    found.push({
+      tenantId,
+      rootExecutionId,
+      hold: shownOf(row, row.hold),
+      nextActionAt: row.holdActionAt ?? null,
+    });
   }
   return found;
 }

@@ -1,5 +1,6 @@
 import type { BuiltApp } from "../app/create-app.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { WakeRefusalKind } from "../infrastructure/wake-refusals.js";
 import type { WorkerParts } from "./instance-workers.js";
 
 /** A worker that stops. */
@@ -36,6 +37,10 @@ export function rootWorkersOf(
       runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
       eligibility: eligible.rootEligibilityOf(parts.ownBuild),
       codec: infrastructure.payloadCodec,
+      onLeft: async ({ tenantId, executionId }, reason) => {
+        const row = { kind: WakeRefusalKind.QueuedRoot, tenantId, rowId: executionId };
+        await parts.refuser?.failed({ ...row, rootExecutionId: executionId }, reason);
+      },
     }),
   );
   return { stop: async () => (await started).stop() };

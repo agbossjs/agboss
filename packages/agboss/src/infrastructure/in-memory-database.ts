@@ -28,6 +28,9 @@ import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
+import type { StoredMailbox } from "./pause-mailboxes.js";
+import type { PauseRecord } from "./pause-record.js";
+import type { StoredRefusal } from "./in-memory-wake-refusals.js";
 import type { DemandRecords } from "./in-memory-demand-records.js";
 
 /**
@@ -63,6 +66,13 @@ export class InMemoryDatabase {
   demandRecords?: DemandRecords;
   /** Whether a pause of the tree is pending or resolved (#786), set by the in-memory pause store. */
   hasOpenPause?: (tree: ExecutionTree) => boolean;
+  /** The pauses and mailboxes a refusal names (#786), set by the in-memory pause store. */
+  pauseRows?: {
+    readonly pauses: () => readonly PauseRecord[];
+    readonly mailboxes: () => readonly StoredMailbox[];
+  };
+  /** The work a worker refused (#786, `agboss_wake_refusals`). */
+  readonly wakeRefusals = new Map<string, StoredRefusal>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */
   readonly executionTrees = new Map<string, Map<string, ExecutionTreeValue>>();
   /** The slots taken under each key. */
@@ -311,6 +321,8 @@ export interface TreeFenceRow {
   readonly threadId?: string | undefined;
   /** The hold epoch (#1458): rises each time a hold is raised on the tree, never lowered, outlives a lift. */
   readonly holdEpoch?: number;
+  /** When the hold's policy acts next (#786): the hold's instant at first, `null` when nothing is left for it; goes with the hold. */
+  readonly holdActionAt?: number | null;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
   readonly pendingSteer?: PendingSteer;
 }

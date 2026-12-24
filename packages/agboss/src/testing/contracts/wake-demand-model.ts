@@ -1,4 +1,5 @@
 import type { DemandQuery } from "../../infrastructure/wake-demand.js";
+import { WakeRefusalKind } from "../../infrastructure/wake-refusals.js";
 import type { PausePlan, TreePlan } from "./wake-demand-data.js";
 
 /**
@@ -14,6 +15,7 @@ export interface ModelDemand {
   readonly queuedChildren: number;
   readonly unleasedRunningChildren: number;
   readonly duePauseActions: number;
+  readonly dueHoldActions: number;
 }
 
 const ENDED: readonly TreePlan["record"][] = ["answered", "failed"];
@@ -31,37 +33,60 @@ const isOpen = (pause: PausePlan | undefined): pause is PausePlan =>
 function hasUnfinishedMove(tree: TreePlan): boolean {
   // a live holder is finishing the move itself, or died holding it: counted either way, no sooner than its lease ends
   if (tree.record !== "paused" || tree.isErased || tree.lease === "retired") return false;
-  // the orphan look finds a cancelled resting tree through its open pauses, frozen or not
-  if (isOpen(tree.pause)) return tree.isCancelRequested;
-  // the parked look: only a tree the history says an operator parked, whose freeze is gone
-  return !isFrozen(tree) && tree.history !== "rest";
+  // the looks find a resting tree whose cancel or stop died, at a pause or not, frozen or not
+  if (isEnding(tree)) return true;
+  // the parked look: only a tree the history says an operator parked, whose freeze is gone and that waits at no pause
+  return !isOpen(tree.pause) && !isFrozen(tree) && tree.history !== "rest";
 }
 
+/** Whether a worker has just refused this work of the tree, as the asked pool sees it: a build's own refusal is that build's. */
+const isRefused = (tree: TreePlan, kind: WakeRefusalKind, query: DemandQuery): boolean =>
+  tree.refusedKinds.some((one) => one === kind) &&
+  (tree.refusedBy === "everybody" || tree.refusedBy === (query.buildId ?? query.primaryBuildId));
+/** A root is refused as work to continue or as an end to make. */
+const isRootRefused = (tree: TreePlan, query: DemandQuery): boolean =>
+  isRefused(
+    tree,
+    isEnding(tree) || ENDED.includes(tree.record) ? WakeRefusalKind.Ending : WakeRefusalKind.Root,
+    query,
+  );
+
 /** Whether a timer or a look of a live worker has something to do with the pending pause now. */
-function isPendingDue(tree: TreePlan, pause: PausePlan): boolean {
+function isPendingDue(tree: TreePlan, pause: PausePlan, query: DemandQuery): boolean {
   const isExpired = pause.expiry === "due";
+  const isLeft = (kind: WakeRefusalKind): boolean => isRefused(tree, kind, query);
   return (
     // a running tree's expiry is its holder's; a frozen one's waits for the lift
-    (isExpired && tree.record === "paused" && !isFrozen(tree)) ||
+    (isExpired && tree.record === "paused" && !isFrozen(tree) && !isLeft(WakeRefusalKind.Expiry)) ||
     // a reminder moves nothing of the tree: only the framework's hold defers it
-    (pause.reminder === "due" && !tree.isHeld) ||
+    (pause.reminder === "due" && !tree.isHeld && !isLeft(WakeRefusalKind.Reminder)) ||
     // a poll past the deadline is the expiry's
-    (pause.poll === "due" && !isExpired && !isFrozen(tree) && !isEnding(tree)) ||
-    pause.resend === "old"
+    (pause.poll === "due" &&
+      !isExpired &&
+      !isFrozen(tree) &&
+      !isEnding(tree) &&
+      !isLeft(WakeRefusalKind.Poll)) ||
+    (pause.resend === "old" && !isLeft(WakeRefusalKind.Resend))
   );
 }
 
-function isPauseDue(tree: TreePlan): boolean {
+function isPauseDue(tree: TreePlan, query: DemandQuery): boolean {
   const { pause } = tree;
   // the pauses of a root nobody recorded are another application's, or not begun: no look touches them
   if (!isOpen(pause) || tree.record === "none" || tree.isErased) return false;
-  if (ENDED.includes(tree.record)) return true;
-  if (pause.status === "resolved") return tree.record === "paused" && !isFrozen(tree);
-  return isPendingDue(tree, pause);
+  if (ENDED.includes(tree.record)) return !isRootRefused(tree, query);
+  if (pause.status === "resolved")
+    return tree.record === "paused" && !isFrozen(tree) && !isRootRefused(tree, query);
+  return isPendingDue(tree, pause, query);
 }
 
 const isOfBuild = (tree: TreePlan, { buildId }: DemandQuery): boolean =>
   buildId === undefined || tree.build === buildId;
+const isOfPrimary = (tree: TreePlan, { buildId, primaryBuildId }: DemandQuery): boolean =>
+  buildId !== undefined ||
+  primaryBuildId === undefined ||
+  tree.build === undefined ||
+  tree.build === primaryBuildId;
 const isOfWorkflows = (tree: TreePlan, { workflows }: DemandQuery): boolean =>
   workflows === undefined || workflows.includes(tree.workflow);
 
@@ -69,6 +94,7 @@ const isOfWorkflows = (tree: TreePlan, { workflows }: DemandQuery): boolean =>
 const isNoticeDue = (tree: TreePlan, query: DemandQuery): boolean =>
   tree.pause?.notice === "due" &&
   !tree.isErased &&
+  !isRefused(tree, WakeRefusalKind.Notice, query) &&
   isOfBuild(tree, query) &&
   (tree.record === "none" || isOfWorkflows(tree, query));
 
@@ -80,23 +106,46 @@ function isRootWaiting({ isErased, isShadow, rootRow, record }: TreePlan): boole
   );
 }
 
+/** A root an operator paused at work: whoever takes its lease writes that it rests; the framework's hold is its policy's. */
+const isParking = (tree: TreePlan): boolean =>
+  tree.record === "running" && !tree.isErased && !tree.isHeld;
+
+/** Whether the look of the hold policy acts on the tree now: it knows a tree by its root's record. */
+const isPolicyDue = (tree: TreePlan): boolean =>
+  tree.isHeld && !tree.isErased && tree.record !== "none" && tree.holdAction === "due";
+
 const oneIf = (is: boolean): number => (is ? 1 : 0);
 
 /** What `tree` needs of a worker now, under `query`. */
 export function modelOf(tree: TreePlan, query: DemandQuery = {}): ModelDemand {
   const isAsked = isOfBuild(tree, query) && isOfWorkflows(tree, query);
   const count = (is: boolean): number => oneIf(isAsked && is);
-  // a claimer takes a row whatever workflow it names, and ends one it does not have: the queues are asked by build only
+  // a claimer takes a row whatever workflow it names, and puts back one it does not have, refused: the queues are asked by build only
   const countRow = (is: boolean): number => oneIf(isOfBuild(tree, query) && is);
   const isRunning = tree.record === "running" && isMovable(tree);
   return {
-    unleasedRunningRoots: count(isRunning && isLeaseFree(tree)),
-    unfinishedMoves: count(hasUnfinishedMove(tree)),
-    queuedRoots: countRow(isRootWaiting(tree)),
-    queuedChildren: countRow(tree.childRow === "queued" && isMovable(tree)),
-    // a child's holder died: taken back only by the wait of a parent that runs
-    unleasedRunningChildren: count(tree.childRow === "lost" && isRunning),
-    duePauseActions: count(isPauseDue(tree)) + oneIf(isNoticeDue(tree, query)),
+    unleasedRunningRoots: count(
+      (isRunning || isParking(tree)) && isLeaseFree(tree) && !isRootRefused(tree, query),
+    ),
+    unfinishedMoves: count(hasUnfinishedMove(tree) && !isRootRefused(tree, query)),
+    // the primary pool takes what is pinned to no build or to its own, and everything else whole
+    queuedRoots: countRow(
+      isRootWaiting(tree) &&
+        isOfPrimary(tree, query) &&
+        !isRefused(tree, WakeRefusalKind.QueuedRoot, query),
+    ),
+    queuedChildren: countRow(
+      tree.childRow === "queued" &&
+        isMovable(tree) &&
+        !isRefused(tree, WakeRefusalKind.QueuedChild, query),
+    ),
+    // a child's holder died: taken back only by the wait of a parent that runs, and none runs under a root nobody continues
+    unleasedRunningChildren: count(
+      tree.childRow === "lost" && isRunning && !isRootRefused(tree, query),
+    ),
+    duePauseActions: count(isPauseDue(tree, query)) + oneIf(isNoticeDue(tree, query)),
+    // what the hold policy's look has to do; a hold that waits for an operator says so
+    dueHoldActions: count(isPolicyDue(tree)),
   };
 }
 
@@ -109,6 +158,7 @@ export function modelOfAll(trees: readonly TreePlan[], query: DemandQuery = {}):
     queuedChildren: 0,
     unleasedRunningChildren: 0,
     duePauseActions: 0,
+    dueHoldActions: 0,
   };
   for (const tree of trees) {
     const one = modelOf(tree, query);

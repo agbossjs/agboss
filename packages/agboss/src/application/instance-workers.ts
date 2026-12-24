@@ -19,6 +19,7 @@ import type { InstanceSeams } from "./instance-seams.js";
 import type { StepsAtStop } from "./instance-steps.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { ExecutionRole, runsBackground } from "../app/execution-role.js";
+import type { WakeRefuser } from "./wake-refuser.js";
 import { rootWorkersOf } from "./root-worker-start.js";
 
 /**
@@ -69,6 +70,8 @@ export interface WorkerParts {
   readonly auditLog?: AuditLogWriter;
   /** The instance's build (#1465): one that registered none (an operator's read) runs no worker. */
   readonly ownBuild?: OwnBuild | undefined;
+  /** What the instance keeps of work it looked at and did not do (#786). */
+  readonly refuser?: WakeRefuser | undefined;
   /** Which duties the instance runs (#1614); default `All`. */
   readonly role?: ExecutionRole | undefined;
 }

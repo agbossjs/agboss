@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clusterDemandOf } from "../../application/cluster-demand.js";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import type { ClusterWakeDemand, DemandQuery } from "../../infrastructure/wake-demand.js";
 import { seconds } from "../../units/index.js";
-import { TEST_START, VirtualClock } from "../clock.js";
-import { instanceContextOf } from "./instance-context.js";
-import { trackedStore } from "./tracked-store.js";
 import {
   randomOf,
   randomTree,
@@ -13,7 +9,9 @@ import {
   type WakeDemandContractTarget,
 } from "./wake-demand-data.js";
 import { modelOfAll } from "./wake-demand-model.js";
-import { fullStoresOf, plantTrees, type FullStores } from "./wake-demand-plant.js";
+import { plantTrees } from "./wake-demand-plant.js";
+import { demandWorldOf, type DemandWorld } from "./wake-demand-world.js";
+import { registerRefusals } from "./wake-refusals.cases.js";
 import { WAKE_CASES } from "./wake-demand.cases.js";
 
 /**
@@ -30,42 +28,10 @@ const TREES = 24;
 const QUERIES: readonly DemandQuery[] = [
   {},
   { buildId: "build-a" },
+  { primaryBuildId: "build-a" },
   { workflows: ["order-workflow"] },
   { buildId: "build-b", workflows: ["refund-workflow", "order-workflow"] },
 ];
-
-interface World {
-  readonly stores: FullStores;
-  readonly clock: VirtualClock;
-  readonly close: () => Promise<void>;
-}
-
-async function worldOf(target: WakeDemandContractTarget): Promise<World> {
-  const clock = new VirtualClock(new Date(TEST_START));
-  await target.reset?.();
-  const built = await target.world(instanceContextOf(clock, "instance-1"));
-  const stores = fullStoresOf(target.name, built.stores);
-  return {
-    // a networked store's round trips end while the clock advances (#511)
-    stores: {
-      leases: trackedStore(stores.leases, clock),
-      records: trackedStore(stores.records, clock),
-      pausedExecutions: trackedStore(stores.pausedExecutions, clock),
-      childQueue: trackedStore(stores.childQueue, clock),
-      rootQueue: trackedStore(stores.rootQueue, clock),
-    },
-    clock,
-    close: async () => {
-      await built.close?.();
-    },
-  };
-}
-
-/** Reads the demand of a set's stores as `app.readClusterDemand()` does. */
-function demandIn(world: World, query: DemandQuery): Promise<ClusterWakeDemand> {
-  const { leases, ...stores } = world.stores;
-  return clusterDemandOf({ ...stores, executionLeases: leases, clock: world.clock }, query);
-}
 
 /** Plants `trees` in an empty store and reads the demand under each query. */
 async function readOf(
@@ -73,11 +39,11 @@ async function readOf(
   trees: readonly TreePlan[],
   queries: readonly DemandQuery[],
 ): Promise<readonly ClusterWakeDemand[]> {
-  const world = await worldOf(target);
+  const world = await demandWorldOf(target);
   try {
     await plantTrees(world.stores, trees, world.clock);
     const demands: ClusterWakeDemand[] = [];
-    for (const query of queries) demands.push(await demandIn(world, query));
+    for (const query of queries) demands.push(await world.demand(query));
     return demands;
   } finally {
     await world.close();
@@ -131,16 +97,16 @@ function registerSearch(target: WakeDemandContractTarget, seeds: number): void {
 }
 
 function registerErasures(target: WakeDemandContractTarget): void {
-  let world: World;
+  let world: DemandWorld;
   beforeEach(async () => {
-    world = await worldOf(target);
+    world = await demandWorldOf(target);
   });
   afterEach(() => world.close());
 
   it("an erasure nobody runs counts, one under a live runner does not, one whose runner died counts again", async () => {
     const { leases } = world.stores;
     const erasures = async (query: DemandQuery = {}): Promise<number> =>
-      (await demandIn(world, query)).unfinishedErasures;
+      (await world.demand(query)).unfinishedErasures;
     await leases.openErasure({
       jobId: "job-1",
       selector: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "owner-1" },
@@ -178,6 +144,7 @@ export function wakeDemandContract(
         });
       });
     registerErasures(target);
+    registerRefusals(() => demandWorldOf(target));
     registerSearch(target, options.seeds ?? DEFAULT_SEEDS);
   });
 }

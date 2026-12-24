@@ -7,6 +7,8 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { PauseStatus, type PauseRecord } from "../infrastructure/pause-record.js";
 import { errorNamesOf } from "../app/error-names.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../infrastructure/wake-refusals.js";
+import type { LeavePause } from "./pause-refusals.js";
 import type { TimerLook } from "./pause-timers.js";
 
 /**
@@ -44,6 +46,8 @@ export interface ResendSources {
   readonly log: FrameworkLog;
   /** Aborted by the instance's stop: the look ends between two pauses. */
   readonly signal: AbortSignal;
+  /** Keeps that a replacement could not be sent (#786). */
+  readonly leave?: LeavePause | undefined;
 }
 
 /** One instance's re-send look: the sends it started. */
@@ -99,6 +103,7 @@ export class ResendLook {
         tenantId: pause.tenantId,
         executionId: pause.rootExecutionId,
       });
+      await this.sources.leave?.(pause, WakeRefusalKind.Resend, WakeRefusalReason.Failed);
     }
   }
 }
@@ -115,6 +120,7 @@ export const resendLookOf = (
   log: FrameworkLog,
   workflows: readonly ResendingWorkflow[],
   signal: AbortSignal,
+  leave?: LeavePause,
 ): TimerLook => {
   const look = new ResendLook({
     pauses: infrastructure.pausedExecutions,
@@ -123,6 +129,7 @@ export const resendLookOf = (
     clock: infrastructure.clock,
     log,
     signal,
+    leave,
   });
   return { name: "resend", run: () => look.run(), settled: () => look.settled() };
 };

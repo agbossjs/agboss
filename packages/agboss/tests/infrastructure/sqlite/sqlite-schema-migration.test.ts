@@ -18,12 +18,13 @@ import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 
 const TREE = { tenantId: "default", rootExecutionId: "root-1" } as const;
 
-/** A file as 0.1.2 left it: today's schema without `pending_steer`, stamped `stamp`, one fence row kept. */
+/** A file as 0.1.2 left it: today's schema without `pending_steer` and `hold_action_at`, stamped `stamp`, one fence row kept. */
 function releasedFile(stamp: number): string {
   const path = temporarySqlitePath();
   connectionTo(path).onDestroy();
   const old = openSqliteDatabase(path);
   old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN pending_steer");
+  old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN hold_action_at");
   old
     .prepare(
       "INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, cancel_requested_at) VALUES (?, ?, 1)",
@@ -66,6 +67,8 @@ describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
       )
       .get();
     expect(declared).toEqual({ type: "TEXT" });
+    // #786: when a hold's policy acts next, empty until a worker's look plans it
+    expect(connection.columnsOf("agboss_tree_fences")).toContain("hold_action_at");
     connection.onDestroy();
     // a second open finds it current: nothing added twice
     expect(connectionTo(path).columnsOf("agboss_tree_fences")).toContain("pending_steer");

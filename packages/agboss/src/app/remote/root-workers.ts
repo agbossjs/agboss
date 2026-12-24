@@ -9,6 +9,7 @@ import type {
   RootExecutionQueueRepository,
 } from "../../infrastructure/root-execution-queue.repository.js";
 import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
+import { WakeRefusalReason } from "../../infrastructure/wake-refusals.js";
 import { seconds } from "../../units/index.js";
 import type { QueuedRootEnd, RunQueuedRoot } from "../run-queued-root.js";
 import { claimRoomOf, type StepCapacity } from "../step-slots.js";
@@ -52,6 +53,9 @@ export interface RootWorkerParts {
    * and the later rows of that row's thread, until the codec's `unknownWait` has passed; every look logs what it skipped.
    */
   readonly codec?: PayloadCodec | undefined;
+  /** Called of a root this instance claimed and could not run (#786), once it waits again. */
+  readonly onLeft?:
+    ((root: QueuedRootExecution, reason: WakeRefusalReason) => Promise<void>) | undefined;
   // TODO(#1616): the tenant-fair claim (`fairness`) — until then the longest-waiting eligible root goes first
 }
 
@@ -179,13 +183,14 @@ class Workers implements RootWorkers {
       () => {
         finish(true);
       },
-      (error: unknown) => {
+      async (error: unknown) => {
         // the row stays `Running`: a look at the sweep puts it back when its record never left `queued`
         this.parts.log.warn(
           "root-queue.run-failed",
           `root ${row.executionId} could not be run: ${String(error)}`,
           { executionId: row.executionId, tenantId: row.tenantId },
         );
+        if (!this.#stopped.signal.aborted) await this.parts.onLeft?.(row, WakeRefusalReason.Failed);
         finish(false);
       },
     );
@@ -225,6 +230,7 @@ class Workers implements RootWorkers {
           `the payload of root ${executionId} cannot be opened by this instance`,
         );
         await this.#requeue(row);
+        await this.parts.onLeft?.(row, WakeRefusalReason.Blocked);
         return;
     }
   }

@@ -1,16 +1,26 @@
 import type { ExecutionLeaseRepository } from "./execution-lease-contract.js";
 
-type DemandReads = Pick<ExecutionLeaseRepository, "countUnfinishedErasures" | "filterLiveLeases">;
+const READS = [
+  "countUnfinishedErasures",
+  "filterLiveLeases",
+  "countDueHoldActions",
+  "planHoldAction",
+  "wakeVersionOf",
+  "refuseWake",
+  "findWaitingRows",
+  "countRefusedWork",
+  "sweepWakeRefusals",
+] as const;
+type DemandReads = Pick<ExecutionLeaseRepository, (typeof READS)[number]>;
 
 /**
- * The optional reads of a lease store (#786) for a store that wraps it: only those it has, bound to it. A wrapper that
- * declared them always would say it can count where the store behind it cannot.
+ * The optional parts of a lease store the wake demand needs (#786) for a store that wraps it: only those it has, bound to
+ * it. A wrapper that declared them always would say it can count where the store behind it cannot.
  */
-export function demandReadsOf(leases: DemandReads): DemandReads {
-  const count = leases.countUnfinishedErasures?.bind(leases);
-  const live = leases.filterLiveLeases?.bind(leases);
-  return {
-    ...(count === undefined ? {} : { countUnfinishedErasures: count }),
-    ...(live === undefined ? {} : { filterLiveLeases: live }),
-  };
-}
+export const demandReadsOf = (leases: DemandReads): DemandReads =>
+  Object.fromEntries(
+    READS.flatMap((name) => {
+      const read = leases[name] as ((...args: never[]) => unknown) | undefined;
+      return read === undefined ? [] : [[name, read.bind(leases)]];
+    }),
+  );

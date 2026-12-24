@@ -1,4 +1,5 @@
 import type { ErasureContractTarget, ErasureStores } from "./erasure-data.js";
+import { WakeRefusalKind } from "../../infrastructure/wake-refusals.js";
 import type { StoreInstanceContext } from "./instance-context.js";
 
 /**
@@ -30,6 +31,20 @@ export const NOTICES = ["none", "due", "later", "claimed", "dead", "delivered"] 
 export const ROOT_ROWS = ["none", "queued", "claimed", "stuck", "ended"] as const;
 export const CHILD_ROWS = ["none", "queued", "held", "lost", "ended"] as const;
 export const BUILDS = [undefined, "build-a", "build-b"] as const;
+export const HOLD_ACTIONS = ["none", "due", "later"] as const;
+/** The work a worker can refuse of a tree. */
+export const REFUSALS = [
+  WakeRefusalKind.Root,
+  WakeRefusalKind.Ending,
+  WakeRefusalKind.QueuedRoot,
+  WakeRefusalKind.QueuedChild,
+  WakeRefusalKind.Expiry,
+  WakeRefusalKind.Reminder,
+  WakeRefusalKind.Poll,
+  WakeRefusalKind.Resend,
+  WakeRefusalKind.Notice,
+] as const;
+export const REFUSERS = ["everybody", "build-a", "build-b"] as const;
 export const WORKFLOWS = ["order-workflow", "refund-workflow"] as const;
 
 /** A pause of a planted tree. */
@@ -57,6 +72,8 @@ export interface TreePlan {
   readonly isStopRequested: boolean;
   readonly isPaused: boolean;
   readonly isHeld: boolean;
+  /** What the hold policy still has to do with a held tree: something now, something later, nothing. */
+  readonly holdAction: (typeof HOLD_ACTIONS)[number];
   readonly isErased: boolean;
   readonly pause?: PausePlan | undefined;
   readonly rootRow: (typeof ROOT_ROWS)[number];
@@ -65,6 +82,9 @@ export interface TreePlan {
   readonly childRow: (typeof CHILD_ROWS)[number];
   /** The build that took the tree last, launched its child, and is pinned on its queued row. */
   readonly build: (typeof BUILDS)[number];
+  /** The work of it that a worker has just refused, and for whom. */
+  readonly refusedKinds: readonly (typeof REFUSALS)[number][];
+  readonly refusedBy: (typeof REFUSERS)[number];
 }
 
 /** A pause that asks for nothing: pending, no time on it, sent, no notice. */
@@ -89,11 +109,14 @@ export const treeOf = (id: string, fields: Partial<Omit<TreePlan, "id">> = {}): 
   isStopRequested: false,
   isPaused: false,
   isHeld: false,
+  holdAction: "none",
   isErased: false,
   rootRow: "none",
   isShadow: false,
   childRow: "none",
   build: undefined,
+  refusedKinds: [],
+  refusedBy: "everybody",
   ...fields,
 });
 
@@ -143,5 +166,8 @@ export function randomTree(id: string, random: () => number): TreePlan {
     isShadow: seldom(0.25),
     childRow: one(CHILD_ROWS),
     build: one(BUILDS),
+    holdAction: one(HOLD_ACTIONS),
+    refusedKinds: REFUSALS.filter(() => seldom(0.2)),
+    refusedBy: one(REFUSERS),
   };
 }

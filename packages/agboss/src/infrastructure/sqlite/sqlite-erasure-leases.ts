@@ -29,6 +29,7 @@ import {
   unfinishedJobs,
 } from "./sqlite-erasure.js";
 import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
+import { forgetErasureRefusals, forgetTreeRefusals } from "./sqlite-wake-refusals.js";
 import { unfinishedErasuresOf } from "./sqlite-wake-demand.js";
 
 /**
@@ -101,13 +102,21 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
 
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
     return Promise.resolve(
-      this.connection.transaction(() => finishedJob(this.connection.database, job, report)),
+      this.connection.transaction(() => {
+        const isFinished = finishedJob(this.connection.database, job, report);
+        if (isFinished) forgetErasureRefusals(this.connection.database, job.jobId);
+        return isFinished;
+      }),
     );
   }
 
   cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
     return Promise.resolve(
-      this.connection.transaction(() => cancelledErasure(this.connection.database, jobId)),
+      this.connection.transaction(() => {
+        const outcome = cancelledErasure(this.connection.database, jobId);
+        forgetErasureRefusals(this.connection.database, jobId);
+        return outcome;
+      }),
     );
   }
 
@@ -121,7 +130,10 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     const now = this.clock.now().getTime();
     return Promise.resolve(
-      this.connection.transaction(() => markedErased(this.connection.database, tree, now)),
+      this.connection.transaction(() => {
+        forgetTreeRefusals(this.connection.database, tree);
+        return markedErased(this.connection.database, tree, now);
+      }),
     );
   }
 

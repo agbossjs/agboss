@@ -1,4 +1,4 @@
-import { applicationDemandOf } from "./cluster-demand.js";
+import { applicationDemandOf, applicationUnclaimableOf } from "./cluster-demand.js";
 import { providerCallsOf } from "../models/calls/provider-calls.js";
 import type { ApplicationContainer, ContainerOptions } from "../components/container/container.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
@@ -14,7 +14,7 @@ import type { PauseTally } from "../pause/pause-tally.js";
 import type { MeterProvider } from "@opentelemetry/api";
 import type { ExpectationRecorderParts } from "./expectation-reservoir.js";
 import type { StepCapacity } from "../app/step-slots.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { InstanceMetrics } from "../metrics/instance-metrics.js";
@@ -152,6 +152,8 @@ export async function instanceMetricsOf(
     pauses: infrastructure.pausedExecutions,
     holds: infrastructure.executionLeases,
     demand: applicationDemandOf(infrastructure, assembled),
+    unclaimable: applicationUnclaimableOf(infrastructure),
+    refused: async () => (await leasingOf(infrastructure).repository.countRefusedWork?.()) ?? [],
     stepSlots: instance.stepSlots,
     build,
     declared,

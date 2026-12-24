@@ -14,6 +14,12 @@ export interface DemandQuery {
    */
   readonly buildId?: string | undefined;
   /**
+   * What the pool that runs this build takes: of the queued roots those pinned to no build or to this one, and every other
+   * source whole, because the primary pool sweeps every tree. A root pinned to another build is that build's pool's; when no
+   * pool can take it, it wakes nobody (`agboss.cluster.roots.unclaimable`). Never beside `buildId`, which wins.
+   */
+  readonly primaryBuildId?: string | undefined;
+  /**
    * Only the roots of these workflows: a store shared with another application holds trees no worker of this one moves. The
    * rows of a queue are read whatever workflow they name: a claimer takes any of them.
    */
@@ -23,13 +29,14 @@ export interface DemandQuery {
 /** What the records say of the roots that no instance moves (`ExecutionRecordRepository.countUnleasedRunningRoots`). */
 export interface UnleasedRootCounts {
   /**
-   * The roots `running` with no live lease: handed over, crashed, or answered by `app.enqueueResume` and not taken yet. A
-   * held or externally paused one counts only when its cancel or stop was requested; an erased one never does.
+   * The roots `running` with no live lease: handed over, crashed, or answered by `app.enqueueResume` and not taken yet. One an
+   * operator paused at work counts too, until a worker has written that it rests. A held one counts only when its cancel or
+   * stop was requested; an erased one never does.
    */
   readonly unleasedRunningRoots: number;
   /**
-   * The resting roots an operator's call died on: a cancel requested and not finished (#1152), a pause or a hold lifted
-   * and the root not yet marked `running` (#1341c). No pause expires for them, so nothing else says they have work.
+   * The resting roots an operator's call died on: a cancel or a stop requested and not finished (#1152), a pause or a hold
+   * lifted and the root not yet marked `running` (#1341c). No pause expires for them, so nothing else says they have work.
    */
   readonly unfinishedMoves: number;
   /**
@@ -53,7 +60,7 @@ export interface ChildDemandCounts {
 export interface ClusterWakeDemand {
   /** Running roots with no live lease (`agboss.cluster.roots.unleased`). */
   readonly unleasedRunningRoots: number;
-  /** Resting roots an operator's cancel, unpause or lift died on. */
+  /** Resting roots an operator's cancel, stop, unpause or lift died on. */
   readonly unfinishedMoves: number;
   /** Roots `app.enqueue` accepted and no worker began, one whose claimer died before it began included (#1614); no shadow of an experiment (#1665). */
   readonly queuedRoots: number;
@@ -65,6 +72,8 @@ export interface ClusterWakeDemand {
   readonly dueSchedules: number;
   /** Pauses due now — an expiry, a reminder, a poll, a new send, an answer nobody took — and notices to deliver. */
   readonly duePauseActions: number;
+  /** Held trees whose hold policy has something to do now (#1552): a notice, a timed cancel, a lift to try. One that waits for an operator is not counted. */
+  readonly dueHoldActions: number;
   /** Erasures nobody runs (#1471). */
   readonly unfinishedErasures: number;
   /** The sum: above 0 a worker is needed, at 0 the pool may rest. */

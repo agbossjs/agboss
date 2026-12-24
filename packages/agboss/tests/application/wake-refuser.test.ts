@@ -1,0 +1,169 @@
+/**
+ * #786: what a worker keeps of work it looked at and did not do — for its own build when another may do it, for every build when
+ * it failed; bound to the version it looked at; never what a stop cut short, and never at the cost of the work.
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { OwnBuild } from "../../src/app/own-build.js";
+import { leavePauseOf } from "../../src/application/pause-refusals.js";
+import { wakeRefuserOf, type RefusalStore } from "../../src/application/wake-refuser.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import type { FrameworkLog } from "../../src/infrastructure/logger.js";
+import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
+import {
+  REFUSED_BY_BUILD,
+  REFUSED_BY_FAILURE,
+} from "../../src/infrastructure/wake-refusal-waits.js";
+import { WakeRefusalKind, WakeRefusalReason } from "../../src/infrastructure/wake-refusals.js";
+import { asFixture } from "../helpers/as-fixture.js";
+
+const TREE = { tenantId: "t", rootExecutionId: "root-1" };
+const ROOT = { ...TREE, kind: WakeRefusalKind.Root, rowId: "root-1" };
+const BUILD = { buildId: "build-own", buildSequence: 3 };
+const incompatible = (): Error =>
+  Object.assign(asFixture<Error>(Object.create(ExecutionError.IncompatibleResume.prototype)), {
+    message: "another build's",
+  });
+
+function world(over: Partial<RefusalStore> = {}, ref: typeof BUILD | null = BUILD) {
+  const refuseWake = vi.fn(() => Promise.resolve(true));
+  const warn = vi.fn((_code: string) => undefined);
+  const store: RefusalStore = {
+    wakeVersionOf: () => Promise.resolve("7"),
+    refuseWake,
+    isCancelRequested: () => Promise.resolve(false),
+    stopOf: () => Promise.resolve(undefined),
+    ...over,
+  };
+  const own = asFixture<OwnBuild>({ application: "shop", ref: ref ?? undefined });
+  const refuser = wakeRefuserOf(store, own, asFixture<FrameworkLog>({ warn }));
+  return { refuser, refuseWake, codes: () => warn.mock.calls.map(([code]) => code) };
+}
+
+describe("#786: a worker's refusals", () => {
+  it("what this build may not do is kept for its own pool, at the version it read before", async () => {
+    const { refuser, refuseWake } = world();
+    await refuser.leftByBuild(ROOT, "5", WakeRefusalReason.Incompatible);
+    expect(refuseWake).toHaveBeenCalledExactlyOnceWith({
+      ...{ ...ROOT, application: "shop", version: "5", build: BUILD },
+      ...{ reason: WakeRefusalReason.Incompatible, wait: REFUSED_BY_BUILD },
+    });
+  });
+
+  it("an instance with no build, or a row that is gone, keeps nothing", async () => {
+    const buildless = world({}, null);
+    await buildless.refuser.leftByBuild(ROOT, "5", WakeRefusalReason.Incompatible);
+    expect(buildless.refuseWake).not.toHaveBeenCalled();
+    const gone = world({ wakeVersionOf: () => Promise.resolve(undefined) });
+    await gone.refuser.failed(ROOT, WakeRefusalReason.Failed);
+    expect(gone.refuseWake).not.toHaveBeenCalled();
+  });
+
+  it("what failed is kept for every pool; where the attempt's own claim raised the version, the one before goes on", async () => {
+    const { refuser, refuseWake } = world();
+    const queued = { ...ROOT, kind: WakeRefusalKind.QueuedRoot };
+    await refuser.failed(ROOT, WakeRefusalReason.Failed);
+    await refuser.failed(queued, WakeRefusalReason.Blocked);
+    const of = { application: "shop", version: "7", wait: REFUSED_BY_FAILURE };
+    expect(refuseWake.mock.calls).toEqual([
+      [{ ...ROOT, ...of, versionBefore: "6", reason: WakeRefusalReason.Failed }],
+      [{ ...queued, ...of, versionBefore: undefined, reason: WakeRefusalReason.Blocked }],
+    ]);
+  });
+
+  it("is said once for each piece of work, and only when it was kept", async () => {
+    const { refuser, codes } = world();
+    await refuser.failed(ROOT, WakeRefusalReason.Failed);
+    await refuser.failed(ROOT, WakeRefusalReason.Failed);
+    expect(codes()).toEqual(["wake.work-refused"]);
+    const moved = world({ refuseWake: () => Promise.resolve(false) });
+    await moved.refuser.failed(ROOT, WakeRefusalReason.Failed);
+    expect(moved.codes()).toEqual([]);
+  });
+
+  it("a store that fails is told: the work stays demand, and the caller goes on", async () => {
+    const down = () => Promise.reject(new Error("db down"));
+    const unwritten = world({ refuseWake: down });
+    await unwritten.refuser.failed(ROOT, WakeRefusalReason.Failed);
+    expect(unwritten.codes()).toEqual(["wake.refusal-lost"]);
+    const unread = world({ wakeVersionOf: down });
+    await unread.refuser.failed(ROOT, WakeRefusalReason.Failed);
+    expect(unread.codes()).toEqual(["wake.refusal-lost"]);
+    expect(unread.refuseWake).not.toHaveBeenCalled();
+  });
+});
+
+describe("#786: an attempt at a root", () => {
+  const { signal } = new AbortController();
+
+  it("done: its answer, and nothing kept", async () => {
+    const { refuser, refuseWake } = world();
+    await expect(refuser.attempted(TREE, { signal }, () => Promise.resolve(4))).resolves.toBe(4);
+    expect(refuseWake).not.toHaveBeenCalled();
+  });
+
+  it("another build's: decided again after the version was read, so the refusal is of that version", async () => {
+    const order: string[] = [];
+    const { refuser, refuseWake } = world({
+      wakeVersionOf: () => {
+        order.push("version");
+        return Promise.resolve("9");
+      },
+    });
+    const error = incompatible();
+    const work = () => {
+      order.push("work");
+      return Promise.reject(error);
+    };
+    await expect(refuser.attempted(TREE, { signal }, work)).rejects.toBe(error);
+    expect(order).toEqual(["work", "version", "work"]);
+    expect(refuseWake).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ version: "9", build: BUILD, kind: WakeRefusalKind.Root }),
+    );
+  });
+
+  it("another build's at first, done at the second look: nothing kept", async () => {
+    const { refuser, refuseWake } = world();
+    const work = vi.fn(() => Promise.resolve("done")).mockRejectedValueOnce(incompatible());
+    await expect(refuser.attempted(TREE, { signal }, work)).resolves.toBe("done");
+    expect(refuseWake).not.toHaveBeenCalled();
+  });
+
+  it("cut short by the stop: not refused", async () => {
+    const { refuser, refuseWake } = world();
+    const work = () => Promise.reject(new Error("cut"));
+    const attempt = { signal: AbortSignal.abort() };
+    await expect(refuser.attempted(TREE, attempt, work)).rejects.toThrow("cut");
+    expect(refuseWake).not.toHaveBeenCalled();
+  });
+
+  const cancelled = { isCancelRequested: () => Promise.resolve(true) };
+  const unreadable = { isCancelRequested: () => Promise.reject(new Error("db down")) };
+  it.each([
+    ["that ended", { isEnded: true }, {}, WakeRefusalKind.Ending],
+    ["that was cancelled", {}, cancelled, WakeRefusalKind.Ending],
+    ["whose marks cannot be read", {}, unreadable, WakeRefusalKind.Root],
+    ["at work", {}, {}, WakeRefusalKind.Root],
+  ])("failed on a root %s: the kind of work that failed", async (_name, attempt, store, kind) => {
+    const { refuser, refuseWake } = world(store);
+    const work = () => Promise.reject(new Error("broken"));
+    await expect(refuser.attempted(TREE, attempt, work)).rejects.toThrow("broken");
+    expect(refuseWake).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind, reason: WakeRefusalReason.Failed }),
+    );
+  });
+});
+
+describe("#786: a pause a timer's look left", () => {
+  const pause = asFixture<PauseRecord>({ ...TREE, pauseId: "p-1", expiresAt: new Date(1_000) });
+  const row = { ...TREE, kind: WakeRefusalKind.Expiry, rowId: "p-1" };
+
+  it("another build's by its instant; a failure for every build; one with no such instant not at all", async () => {
+    const refuser = { ...world().refuser, leftByBuild: vi.fn(), failed: vi.fn() };
+    const leave = leavePauseOf(asFixture<ReturnType<typeof wakeRefuserOf>>(refuser));
+    await leave(pause, WakeRefusalKind.Expiry, WakeRefusalReason.Incompatible);
+    await leave(pause, WakeRefusalKind.Expiry, WakeRefusalReason.Failed);
+    await leave(pause, WakeRefusalKind.Poll, WakeRefusalReason.Unknown);
+    expect(refuser.leftByBuild.mock.calls).toEqual([[row, "1000", WakeRefusalReason.Incompatible]]);
+    expect(refuser.failed.mock.calls).toEqual([[row, WakeRefusalReason.Failed]]);
+  });
+});

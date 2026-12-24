@@ -48,7 +48,16 @@ const ROOT_CASES: readonly WakeCase[] = [
     lease: "retired",
   }),
   rests("a held root", HELD_RUNNING),
-  rests("an externally paused root", PAUSED_RUNNING),
+  wakes(
+    "a root its operator paused at work: a worker writes that it rests",
+    UNLEASED,
+    PAUSED_RUNNING,
+  ),
+  rests("a root its operator paused at work whose holder is alive", {
+    ...PAUSED_RUNNING,
+    lease: "held",
+  }),
+  rests("a held root its operator paused too", { ...HELD_RUNNING, isPaused: true }),
   rests("an erased root", { record: "running", lease: "released", isErased: true }),
   wakes("a held root whose cancel was requested", UNLEASED, {
     ...HELD_RUNNING,
@@ -68,6 +77,19 @@ const MOVE_CASES: readonly WakeCase[] = [
     MOVE,
     at({}, { isCancelRequested: true, isHeld: true }),
   ),
+  wakes("a resting root whose stop died", MOVE, at({}, { isStopRequested: true })),
+  wakes("a resting root with no open pause whose cancel died", MOVE, {
+    record: "paused",
+    lease: "released",
+    isCancelRequested: true,
+  }),
+  wakes("a root its operator paused, with no open pause, whose stop died", MOVE, {
+    record: "paused",
+    lease: "released",
+    history: "externally-paused",
+    isPaused: true,
+    isStopRequested: true,
+  }),
   wakes("a parked root an unpause died on", MOVE, {
     record: "paused",
     lease: "released",
@@ -128,6 +150,15 @@ const PAUSE_CASES: readonly WakeCase[] = [
   rests("a pause of a root nobody recorded", at({ expiry: "due" }, { record: "none" })),
 ];
 
+const HELD = { record: "paused", lease: "released", isHeld: true } as const;
+const HOLD_CASES: readonly WakeCase[] = [
+  wakes("a held tree nobody was told of", { dueHoldActions: 1 }, { ...HELD, holdAction: "due" }),
+  rests("a held tree whose policy acts later", { ...HELD, holdAction: "later" }),
+  rests("a held tree that waits for an operator", HELD),
+  rests("an erased held tree", { ...HELD, holdAction: "due", isErased: true }),
+  rests("a held tree nobody recorded", { ...HELD, record: "none", holdAction: "due" }),
+];
+
 const NOTICE_CASES: readonly WakeCase[] = [
   wakes("a notice to deliver", ACTION, at({ notice: "due" })),
   wakes("a notice to deliver of a held tree", ACTION, at({ notice: "due" }, { isHeld: true })),
@@ -177,6 +208,7 @@ export const WAKE_CASES: readonly WakeCase[] = [
   ...ROOT_CASES,
   ...MOVE_CASES,
   ...PAUSE_CASES,
+  ...HOLD_CASES,
   ...NOTICE_CASES,
   ...QUEUE_CASES,
 ];

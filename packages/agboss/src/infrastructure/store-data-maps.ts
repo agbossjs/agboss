@@ -158,7 +158,7 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
       {
         [Payload]: "external_pause_reason, pending_steer",
         [None]:
-          "tenant_id, root_execution_id, cancel_requested_at, stop_requested_at, stop_mode, is_externally_paused, external_pause_mode, fenced_through_token, erased_at, held_at, lift_at, hold_epoch, hold_reason, hold_build, owner_id, thread_id",
+          "tenant_id, root_execution_id, cancel_requested_at, stop_requested_at, stop_mode, is_externally_paused, external_pause_mode, fenced_through_token, erased_at, held_at, lift_at, hold_epoch, hold_reason, hold_build, hold_action_at, owner_id, thread_id",
       },
     ),
     agboss_erasure_jobs: collection(
@@ -174,6 +174,15 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
       Keep,
       { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "thread_id" },
       { [None]: "job_id, tenant_id, kind, owner_id, thread_id" },
+    ),
+    // the refusals of work (#786): ids, codes and instants; a tree's go with its end and its erasure
+    agboss_wake_refusals: collection(
+      Delete,
+      { [Tenant]: "tenant_id", [Root]: "root_execution_id" },
+      {
+        [None]:
+          "tenant_id, kind, row_id, application_name, build_id, root_execution_id, build_sequence, row_version, reason, attempts, refused_at, next_attempt_at",
+      },
     ),
     execution_ids: collection(
       Keep,

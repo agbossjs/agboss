@@ -14,6 +14,10 @@ export default defineConfig({
     include: [
       "tests/infrastructure/wake-demand.contract.test.ts",
       "tests/app/cluster-demand.test.ts",
+      "tests/app/demand-refused.test.ts",
+      "tests/application/hold-action-plan.test.ts",
+      "tests/application/wake-refuser.test.ts",
+      "tests/app/unclaimable-roots.test.ts",
       "tests/app/cluster-demand-hybrid.test.ts",
       "tests/app/scale-to-zero.search.test.ts",
       "tests/app/root-worker*.test.ts",

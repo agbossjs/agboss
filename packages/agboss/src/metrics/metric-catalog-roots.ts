@@ -20,12 +20,24 @@ export const ROOT_METRICS = {
   rootsUnleased: gauge(
     "agboss.cluster.roots.unleased",
     "{execution}",
-    "Root executions running with no live lease — handed over, crashed, or answered and not taken yet — over the whole application; held and externally paused ones are not counted (aggregate with max)",
+    "Root executions running with no live lease — handed over, crashed, or answered and not taken yet — over the whole application; held ones are not counted, one an operator paused only until a worker wrote that it rests (aggregate with max)",
+  ),
+  rootsUnclaimable: labelledGauge(
+    "agboss.cluster.roots.unclaimable",
+    "{execution}",
+    "Queued root executions pinned to a build with no live worker, which wake no other build's pool, by state: unregistered (no such build: nobody can take them), offline (a registered build at zero workers) (aggregate with max by state)",
+    ["state"],
+  ),
+  workRefused: labelledGauge(
+    "agboss.cluster.work.refused",
+    "{work}",
+    "Work a worker looked at and did not do, by kind and reason: incompatible or unknown (another build has to take it), failed or blocked (tried again after a growing wait); until then it is not in the wake demand of the pools it is kept from (aggregate with max by kind and reason)",
+    ["kind", "reason"],
   ),
   wakeDemand: labelledGauge(
     "agboss.cluster.wake_demand",
     "{work}",
-    "Work of the whole application that needs a live worker, by queue: roots, children, pauses, schedules, erasures; the sum is app.readClusterDemand().totalWakeDemand (aggregate with max by queue and tier, then sum)",
+    "Work of the whole application that needs a live worker, by queue: roots, children, pauses, holds, schedules, erasures; the sum is app.readClusterDemand().totalWakeDemand (aggregate with max by queue and tier, then sum)",
     ["queue", "tier"],
   ),
 } as const satisfies Readonly<Record<string, MetricSpec>>;

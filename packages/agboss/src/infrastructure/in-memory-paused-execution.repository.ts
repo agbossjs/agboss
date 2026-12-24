@@ -38,14 +38,18 @@ export class InMemoryPausedExecutionRepository
             pause.rootExecutionId === rootExecutionId &&
             (pause.status === PauseStatus.Pending || pause.status === PauseStatus.Resolved),
         );
+    if (database !== undefined)
+      database.pauseRows = {
+        pauses: () => this.pauses(),
+        mailboxes: () => this.book.mailboxes(),
+      };
   }
 
   override countDueActions(now: Date, query: DemandQuery = {}): Promise<number> {
     return stepOf(() => {
       if (this.database === undefined)
         throw new Error("this pause store shares no in-memory database: it cannot count");
-      const pauses = this.pauses();
-      return dueActionsIn(this.database, { pauses, mailboxes: this.book.mailboxes() }, now, query);
+      return dueActionsIn(this.database, this.pauses(), now, query);
     });
   }
 

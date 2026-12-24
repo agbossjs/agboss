@@ -1,4 +1,7 @@
 import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
+import type { OwnBuild } from "../app/own-build.js";
+import { lazyLoad } from "../infrastructure/clock.js";
+import type { UnclaimableRoots } from "./unclaimable-roots.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { ClusterWakeDemand, DemandQuery } from "../infrastructure/wake-demand.js";
@@ -98,6 +101,10 @@ export async function clusterDemandOf(
     "ExecutionLeaseRepository.countUnfinishedErasures",
     executionLeases.countUnfinishedErasures?.bind(executionLeases),
   );
+  const countHolds = requiredOf(
+    "ExecutionLeaseRepository.countDueHoldActions",
+    executionLeases.countDueHoldActions?.bind(executionLeases),
+  );
   const queuedRoots = await countQueued(query);
   const children = await countChildren(query);
   const roots = await countRoots(query);
@@ -111,13 +118,34 @@ export async function clusterDemandOf(
     unleasedRunningChildren:
       children.unleasedRunning + (await deadInCluster(executionLeases, children.clusterLeased)),
     duePauseActions,
+    dueHoldActions: await countHolds(query),
     ...(await sharedDemandOf(query, () => stores.dueSchedules?.(now), countErasures)),
   };
   const totalWakeDemand = Object.values(demand).reduce((sum, count) => sum + count, 0);
   return { ...demand, totalWakeDemand };
 }
 
-/** The read the gauges make: the demand of the application's own workflows. */
+const ownBuilds = new WeakMap<object, OwnBuild>();
+
+/** The build of the instance whose stores these are, for its gauges: its metrics are made before its build is. */
+export const rememberOwnBuild = (stores: object, own: OwnBuild | undefined): void => {
+  if (own !== undefined) ownBuilds.set(stores, own);
+};
+
+/**
+ * The gauges' read of the queued roots pinned to a build that has no worker (#786); `undefined` for an instance whose store
+ * knows no builds.
+ */
+export const applicationUnclaimableOf =
+  (stores: Pick<Infrastructure, "rootQueue">) =>
+  async (): Promise<UnclaimableRoots | undefined> => {
+    const own = ownBuilds.get(stores);
+    if (own === undefined) return undefined;
+    const { unclaimableRootsOf } = await lazyLoad(import("./unclaimable-roots.js"));
+    return unclaimableRootsOf(stores.rootQueue, own);
+  };
+
+/** The read the gauges make: the demand of the application's own workflows on the pool of the instance's own build. */
 export const applicationDemandOf =
   (
     stores: DemandStores,
@@ -127,4 +155,5 @@ export const applicationDemandOf =
   (): Promise<ClusterWakeDemand> =>
     clusterDemandOf(stores, {
       workflows: assembled?.workflows.map((workflow) => workflow.config.name),
+      primaryBuildId: ownBuilds.get(stores)?.sources.buildId,
     });

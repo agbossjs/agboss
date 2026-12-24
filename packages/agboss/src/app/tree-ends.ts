@@ -66,8 +66,8 @@ const TREE_FINISHED = new Error("the tree finished");
 export type TreeEndParts = Pick<TreeMoveParts, "deps" | "trees" | "clock">;
 
 /**
- * The tree ended (finished, failed, cancelled): its keys removed — a cancel request among them —
- * its checkpoint threads deleted (#1321d), and its pauses closed last (#267 AC10, #939): the reason follows `end`. Idempotent, so the orphan
+ * The tree ended (finished, failed, cancelled): its checkpoint threads deleted (#1321d), then its keys — a cancel request
+ * among them —, and its pauses closed last (#267 AC10, #939): the reason follows `end`. Idempotent, so the orphan
  * look runs it again for a tree whose instance died in the middle. The root's record is terminal
  * before this runs — never earlier: the cancel request goes with the keys, and a recovery of a
  * still `running` root would run a cancelled tree's pass again (#901's class).
@@ -79,7 +79,6 @@ export async function forgetTree(
 ): Promise<void> {
   // an operator's directive no agent read (#1529): cleared and told missed, never delivered elsewhere
   await (await lazyLoad(import("./steer-end.js"))).missedSteerCleared(parts.deps, state);
-  await parts.trees.deleteAllInTree(treeOf(state));
   // its files age from now (#1316): never before, a running or a paused tree keeps them
   await parts.deps.container.get(FileRepository).markOwnerCompleted({
     tenantId: state.tenantId,
@@ -98,11 +97,17 @@ export async function forgetTree(
   if (parts.deps.executionHistory === undefined)
     await parts.deps.turns.forgetStatusHistory(state.tenantId, state.threadId);
   const { pause } = parts.deps;
-  if (pause === undefined) return;
+  if (pause === undefined) {
+    await parts.trees.deleteAllInTree(treeOf(state));
+    return;
+  }
   // its checkpoints, the root's thread and every child's (#1321d): an ended tree is read from its
   // kept record from here on, never from a checkpoint; before the pauses close, so a crash between
   // the two leaves the pause rows for the orphan look, which runs this again
   await pause.checkpointer.deleteThread(state.runId);
+  // after the checkpoint, never before (#1152): these keys say which undos ran, and a checkpoint left without them reads as
+  // one whose undos are all still open
+  await parts.trees.deleteAllInTree(treeOf(state));
   const ends = { stores: pause };
   const site = { ...treeOf(state), threadId: state.threadId };
   const end = { cause: cause instanceof Error ? cause : new Error(String(cause)) };

@@ -16,6 +16,7 @@ import {
   type TreeMarks,
 } from "../execution-lease.repository.js";
 import type { InterruptMode } from "../../app/interrupt-types.js";
+import { forgetTreeRefusals } from "./sqlite-wake-refusals.js";
 import { SqliteErasureLeases } from "./sqlite-erasure-leases.js";
 import { pauseMarksOf, pausedOn, reclaimedUnderFence, unpausedOn } from "./sqlite-pause.js";
 import { marksOf, stopModeOf, stopRequestedOn } from "./sqlite-stop.js";
@@ -165,6 +166,7 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
   }
 
   retire(executionLease: ExecutionLease): Promise<void> {
+    forgetTreeRefusals(this.connection.database, executionLease);
     return this.#released(executionLease, RETIRED);
   }
 
