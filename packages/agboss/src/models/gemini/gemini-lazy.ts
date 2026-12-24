@@ -1,12 +1,11 @@
 import type { BaseChatModel } from "../../langchain-adapter/models.js";
+import type { GcpAuth } from "../../cloud/auth-descriptors.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handler.js";
-import { LateModel, LazyChatModel } from "../lazy-chat-model.js";
+import { LateModel } from "../late-model.js";
+import { LazyChatModel } from "../lazy-chat-model.js";
 import type { GeminiHandler } from "./gemini-handler.js";
-
-/** The flavour of each way to reach Gemini, by its name in the real handler's module. */
-const FLAVOURS = { "ai-studio": "AI_STUDIO", vertex: "VERTEX" } as const;
 
 /**
  * The handler a Gemini driver makes (#1518): the one that speaks Gemini (`gemini-handler.ts`, with its wire,
@@ -17,14 +16,20 @@ const FLAVOURS = { "ai-studio": "AI_STUDIO", vertex: "VERTEX" } as const;
 export class LazyGeminiHandler implements ProviderHandler {
   #real: Promise<GeminiHandler> | undefined;
 
-  constructor(private readonly flavour: "ai-studio" | "vertex") {}
+  /** `vertex`: how a Vertex driver signs in (#1618); none: AI Studio, whose API key is the secret. */
+  constructor(private readonly vertex: GcpAuth | undefined) {}
 
   /** The real handler, made once. */
   #load(): Promise<GeminiHandler> {
-    this.#real ??= lazyLoad(import("./gemini-handler.js")).then(
-      (module) => new module.GeminiHandler(module[FLAVOURS[this.flavour]]),
-    );
+    this.#real ??= this.#made();
     return this.#real;
+  }
+
+  async #made(): Promise<GeminiHandler> {
+    const module = await lazyLoad(import("./gemini-handler.js"));
+    if (this.vertex === undefined) return new module.GeminiHandler(module.AI_STUDIO);
+    const flavour = await lazyLoad(import("./vertex-flavour.js"));
+    return new module.GeminiHandler(flavour.vertexFlavourOf(this.vertex));
   }
 
   /** A chat model that is the real one on its first call. */

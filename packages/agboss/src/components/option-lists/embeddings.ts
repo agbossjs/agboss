@@ -28,6 +28,7 @@ export const VERTEX_GEMINI_EMBEDDINGS_DRIVER_KEYS =
   optionKeys<VertexGeminiEmbeddingsDriverOptions>()([
     "project",
     "location",
+    "auth",
     "credentials",
     "tokenUrl",
     "headers",
