@@ -120,7 +120,7 @@ describe("the recorder of a tree whose root runs elsewhere (#1613)", () => {
         token: 1,
         holderInstanceId: "other",
         reason: HandOverReason.LeaseLost,
-        site: HandOverSite.Action,
+        site: HandOverSite.Step,
       }),
     );
     await observer.onExecutionResume(ev(base()));
