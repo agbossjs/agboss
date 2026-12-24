@@ -27,7 +27,7 @@ import {
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { hours, seconds } from "../../src/units/index.js";
+import { hours, seconds, type Milliseconds } from "../../src/units/index.js";
 import { until } from "../channels/fixtures/pause-scripts.js";
 import { execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
@@ -348,9 +348,32 @@ describe("an answer nobody could check", () => {
     }
   });
 
-  it("is let go at once for a vendor that never delivers twice, and sooner for one that says so", () => {
+  it.each([0, -1, Number.NaN, Infinity])("is not judged with a retryFor of %s", async (time) => {
+    const retryFor = time as Milliseconds;
     const down = new Error("ECONNRESET");
-    expect(channelRefusalOf(down, { ...ago(0), retryFor: seconds(0) })).toEqual(NOT_NOW);
+    const judged = () => channelRefusalOf(down, { ...ago(0), retryFor });
+    expect(judged).toThrow(ConfigError.Option);
+    expect(judged).toThrow("[channel.retry-for-invalid]");
+    expect(judged).toThrow(expect.objectContaining({ cause: down }));
+    // refused for good: its person is told, whatever the listener was given
+    const gone = new PauseError.UnknownPause({ message: "no" });
+    expect(channelRefusalOf(gone, { ...ago(0), retryFor })).toEqual({ reason: "unknown-pause" });
+
+    // and no listener starts with it
+    const app = await createApp(ReviewMemoryApplication, { handleSignals: false });
+    const start = (scope: object) => () => {
+      assertTakesChannelAnswers(app, { isTenantNamed: true, ...scope });
+    };
+    try {
+      expect(start({ retryFor })).toThrow("[channel.retry-for-invalid]");
+      expect(start({ retryFor: seconds(10) })).not.toThrow();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("is let go sooner by a transport that says so", () => {
+    const down = new Error("ECONNRESET");
     expect(channelRefusalOf(down, { ...ago(9_999), retryFor: seconds(10) })).toBeUndefined();
     expect(channelRefusalOf(down, { ...ago(10_000), retryFor: seconds(10) })).toEqual(NOT_NOW);
   });
@@ -398,7 +421,7 @@ describe("the start of a listener", () => {
     }));
 
     expect(() => {
-      assertTakesChannelAnswers(refusing);
+      assertTakesChannelAnswers(refusing, { isTenantNamed: true });
     }).toThrow(
       new ConfigError.Option({
         message:
@@ -406,11 +429,36 @@ describe("the start of a listener", () => {
       }),
     );
     expect(() => {
-      assertTakesChannelAnswers(taking);
+      assertTakesChannelAnswers(taking, { isTenantNamed: true });
     }).not.toThrow();
     expect(() => {
-      assertTakesChannelAnswers({});
+      assertTakesChannelAnswers({}, { isTenantNamed: true });
     }).toThrow(TypeError);
+  });
+
+  it("a listener that names no tenant is refused where the application has many, and there only", () => {
+    const appOf = (hasTenantContext: boolean): object => {
+      const app = {};
+      attachChannelSeam(app, () => ({
+        pauses: {} as never,
+        hasTenantContext,
+        goneChannelOf: () => undefined,
+      }));
+      return app;
+    };
+
+    expect(() => {
+      assertTakesChannelAnswers(appOf(true), { isTenantNamed: false });
+    }).toThrow(
+      new ConfigError.Option({
+        message:
+          "[channel.tenant-not-named] the application declares a tenantContext and the listener names no tenant, so no answer could be recorded: set the listener's tenant, or allTenants: true when it serves every one of them",
+      }),
+    );
+    expect(() => {
+      assertTakesChannelAnswers(appOf(true), { isTenantNamed: true });
+      assertTakesChannelAnswers(appOf(false), { isTenantNamed: false });
+    }).not.toThrow();
   });
 
   it("an ingress of createApp over the memory of its own process is refused; one that runs executions is not", async () => {
@@ -419,10 +467,10 @@ describe("the start of a listener", () => {
     const all = await createApp(ReviewMemoryApplication, options);
     try {
       expect(() => {
-        assertTakesChannelAnswers(ingress);
+        assertTakesChannelAnswers(ingress, { isTenantNamed: true });
       }).toThrow(/^\[channel\.answers-not-continued\].*the role "ingress"/u);
       expect(() => {
-        assertTakesChannelAnswers(all);
+        assertTakesChannelAnswers(all, { isTenantNamed: true });
       }).not.toThrow();
     } finally {
       await Promise.all([ingress.close(), all.close()]);
