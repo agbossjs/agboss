@@ -135,17 +135,33 @@ export const keptKeysOf = (refused: AnsweredRequest | undefined): Record<string,
 /** Makes a request ready — its headers, which may take a while — and gives what sends it at once; `refused` is the one it repeats. */
 export type ReadyRequest = (refused?: AnsweredRequest) => Promise<() => Promise<AnsweredRequest>>;
 
+/** What the caller knows of its request besides how it is made. */
+export interface RequestRules {
+  /** Whether the request itself is not sent once the call has ended, as its repeat never is; absent: it is sent (a notice of the end). */
+  readonly endsWithCall?: () => boolean;
+  /** Why the request that was refused may not be sent again: the error the call fails with; `undefined`: it may. */
+  readonly onceBecause?: (refused: AnsweredRequest) => Error | undefined;
+}
+
 /**
  * The answer to the request `ready` makes, made once more when the authentication refused it and the store has another value.
  * `signal` is the call's: once it aborts nothing more is sent, however far the second request is. An error answer comes back without
  * the secrets either request carried.
  */
-export async function renewedOnce(ready: ReadyRequest, signal?: AbortSignal): Promise<Response> {
-  const first = carriedBy(await (await ready())());
+export async function renewedOnce(
+  ready: ReadyRequest,
+  signal?: AbortSignal,
+  rules: RequestRules = {},
+): Promise<Response> {
+  const sendFirst = await ready();
+  if (signal?.aborted === true && rules.endsWithCall?.() === true) signal.throwIfAborted();
+  const first = carriedBy(await sendFirst());
   if (first.response.status !== HTTP_UNAUTHORIZED || first.sent.length === 0) return judged(first);
   const isAuthentication = await isAuthenticationRefusal(first.response, signal);
   const refusal = judged(first, { isSure: isAuthentication && !isBesideAnother(first) });
   if (!isAuthentication || !isRepeatable(first.init?.body)) return refusal;
+  const why = rules.onceBecause?.(first);
+  if (why !== undefined) throw why;
   if (!(await secretsRenewed(first.sent, signal))) return refusal;
   const send = await untilLeft(ready(first), signal);
   if (send === undefined) return refusal;

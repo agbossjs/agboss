@@ -224,7 +224,9 @@ unchanged (`secret("API_KEY")`). `testWith` still reads the process and touches 
   A `401` of the server's authentication fetches the secret again and, when the store gives another value, sends the request once more: the same body, so the same
   message id and idempotency key (`messageId`, `_meta.callId`), one call in the execution's record, one charge. Nothing else is sent twice: not another status, a timeout or a dropped connection, not an answer that began, not a
   `401` that answers the JSON-RPC message itself (it names the message's `id`, alone or in a batch, whatever its content type), is an event stream, does not parse, is longer than 16 KiB or
-  refuses the mesh's envelope (`mesh.*`), and nothing once the caller has left or the call has timed out. `getHeaders()` is asked again for the second request; an `Idempotency-Key` or
+  refuses the mesh's envelope (`mesh.*`), and nothing once the caller has left or the call has timed out. A request whose headers `getHeaders()` makes only after the call has ended is not sent at all.
+  An MCP tool's call without an idempotency key — one made outside an execution, which has no `_meta.callId`, and with no `Idempotency-Key` header — is not sent again after a `401`: it fails with
+  `McpError.Unavailable`, whose message says so, and the next call has the new credential; `initialize` and `tools/list`, which only read, are sent again. `getHeaders()` is asked again for the second request; an `Idempotency-Key` or
   `X-Idempotency-Key` it gives stays the first one's. A server
   that does the work and only then answers `401` gets the same key a second time: an AGBoss peer answers it from its first run, a server that ignores the key may work twice. An error answer
   comes back without the secrets, as a model provider's does.
