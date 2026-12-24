@@ -20,6 +20,7 @@ import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedChild } from "../../src/testing/contracts/queued-child.js";
 import { callTool, testWith } from "../../src/testing/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { answerOf, execute } from "../helpers/flow.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import { applicationOn } from "../infrastructure/contracts/store-kinds.js";
@@ -102,10 +103,10 @@ async function workerOf(placement?: ChildPlacement) {
   await queue.saveIfAbsent(queuedChild("child", placement === undefined ? {} : { placement }));
   erasedAtTake(store, "root-1", "default");
   const log = { warn: vi.fn(), error: vi.fn() };
-  const parts = {
+  const parts = asFixture<ChildWorkerParts>({
     ...{ queue, clock, log, interruption: new AbortController().signal },
     leases: executionLeasesOf(store, clock),
-  } as never as ChildWorkerParts;
+  });
   return { clock, queue, store, parts, log };
 }
 
