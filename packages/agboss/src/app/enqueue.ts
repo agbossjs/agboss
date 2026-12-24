@@ -8,6 +8,7 @@ import type { EnqueueParts } from "./enqueue-parts.js";
 import {
   droppedBlobs,
   isKeyed,
+  keptSnapshot,
   recordedRoot,
   replayedWrites,
   savedRow,
@@ -30,6 +31,7 @@ import type { WorkflowApp } from "./workflow-app.js";
  *   4. `rootQueue.enqueue` — the commit and deduplication point: a replay answers the first root (`deduplicated: true`), a
  *      business key with other input is `IdempotencyError.KeyConflict`, an erased tree is refused; the blobs of a root that
  *      was not queued are deleted (best effort); a lost answer is asked again, and once more looked for by the root's id (`savedRow`);
+ *      The snapshot of the build that queued it is then stored, or saved again: another build reads it to start the root;
  *   5. with a business key, the thread, by whoever is about to be answered the root, the first call or a replay (a refused call
  *      leaves no thread behind): a failure rejects and the root stays — a retry under the key replays it, never a second one —, unless the thread is another owner's: that
  *      root can never run, so it is marked cancelled and gives its key back;
@@ -94,6 +96,7 @@ async function refusedAnswer(
       row.ownerId === root.ownerId &&
       (call.threadId === undefined || row.threadId === call.threadId);
     if (!isSameAsker) throw businessKeyConflict({ effect: "app.enqueue" });
+    await keptSnapshot(parts, row);
     return replayedAnswer(parts, row);
   }
   if (outcome.kind === "conflict") throw businessKeyConflict({ effect: "app.enqueue" });
@@ -148,6 +151,7 @@ export const enqueueOf =
       await closedUnused(parts, call, root);
       return refusedAnswer(parts, outcome, root, call);
     }
+    await keptSnapshot(parts, row);
     if (isKeyed(root)) await threadAfterRow(parts, root);
     await recordedRoot(parts, root, record);
     return answerOf(row, false);

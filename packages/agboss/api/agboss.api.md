@@ -1288,6 +1288,7 @@ export interface BuildStamp {
 export interface BuildStore {
     readonly activateBuild: (application: string, buildId: string) => Promise<BuildRef | undefined>;
     readonly buildSequenceOf: (application: string, buildId: string) => Promise<number | undefined>;
+    readonly ensureSnapshot: (snapshot: SnapshotRegistration) => Promise<void>;
     // (undocumented)
     readonly executionBuild: (tenantId: string, rootExecutionId: string) => Promise<ExecutionBuild | undefined>;
     // (undocumented)
@@ -11377,6 +11378,9 @@ export interface SlotTaken {
     // (undocumented)
     readonly kind: "slot-taken";
 }
+
+// @public
+export type SnapshotRegistration = Pick<BuildRegistration, "application" | "snapshotHash" | "snapshotFormatVersion" | "payload">;
 
 // @public
 export interface SoftLimitOptions {

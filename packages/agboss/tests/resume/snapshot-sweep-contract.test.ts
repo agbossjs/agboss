@@ -17,7 +17,10 @@ import {
   snapshotSweepCases,
   snapshotSweepContract,
 } from "../../src/testing/contracts/snapshot-sweep.contract.js";
+import type { BuildStore, StoredSnapshot } from "../../src/turns/index.js";
 import { sqliteErasureTarget } from "../infrastructure/contracts/erasure-world.js";
+
+const IN_ONE_STEP = "in memory a sweep is one synchronous step";
 
 /** The in-memory stores over one database; `records` may be given another one: a store that sees no queue. */
 const inMemory = (
@@ -41,6 +44,7 @@ const inMemory = (
         },
         database,
       ),
+      snapshotSweep: { declined: IN_ONE_STEP },
       rawRows: () => Promise.resolve([]),
     };
   },
@@ -76,19 +80,39 @@ const waitingOnly = (database: InMemoryDatabase): InMemoryDatabase => {
   });
 };
 
+/** Something that happens once, and who waits for it. */
+function signal(): { readonly given: Promise<void>; readonly give: () => void } {
+  let give = (): void => undefined;
+  const given = new Promise<void>((resolve) => {
+    give = resolve;
+  });
+  return {
+    given,
+    give: () => {
+      give();
+    },
+  };
+}
+
+/** The held sweep's case for a store whose sweep is one step. */
+const ONE_STEP = `skipped: declined: ${IN_ONE_STEP}`;
+
 describe("stores broken on purpose fail the cases of the snapshots of queued work", () => {
   it("one whose sweep reads no queue loses the snapshot of a waiting root and of a waiting child", async () => {
     const outcomes = await outcomesOf(inMemory(undefined, () => new InMemoryDatabase()));
 
-    expect(outcomes).toHaveLength(2);
-    for (const outcome of outcomes) expect(outcome).toMatch(/^queued: the sweep keeps/);
+    expect(outcomes).toHaveLength(4);
+    for (const outcome of outcomes.slice(0, 3)) expect(outcome).toMatch(/^queued: the sweep keeps/);
+    expect(outcomes[3]).toBe(ONE_STEP);
   });
 
   it("one whose sweep reads the waiting rows only loses the snapshot of a claimed one", async () => {
     const outcomes = await outcomesOf(inMemory(undefined, waitingOnly));
 
-    expect(outcomes).toHaveLength(2);
-    for (const outcome of outcomes) expect(outcome).toMatch(/^claimed: the sweep keeps/);
+    expect(outcomes).toHaveLength(4);
+    for (const outcome of outcomes.slice(0, 2))
+      expect(outcome).toMatch(/^claimed: the sweep keeps/);
+    expect(outcomes.slice(2)).toEqual(["passed", ONE_STEP]);
   });
 
   it("a target without a queue shows its case as skipped, by the store's name", async () => {
@@ -100,6 +124,82 @@ describe("stores broken on purpose fail the cases of the snapshots of queued wor
       })),
     );
 
-    expect(outcomes).toEqual(["skipped: the erasure target's world has no rootQueue", "passed"]);
+    const noQueue = "skipped: the erasure target's world has no rootQueue";
+    expect(outcomes).toEqual([noQueue, "passed", noQueue, noQueue]);
+  });
+
+  /**
+   * A server's store whose sweep decides and removes in two steps. `isLocked`: its `ensureSnapshot` waits for the sweep in
+   * progress, as the port asks; else it only looks, and sees the snapshot that is about to go.
+   */
+  const inTwoSteps = (isLocked: boolean): ErasureContractTarget => ({
+    name: "in two steps",
+    world: async (context) => {
+      const world = await inMemory().world(context);
+      const { records } = world.stores;
+      if (records === undefined) throw new Error("records");
+      const saved = new Map<string, StoredSnapshot>();
+      let sweep: { readonly waited: () => void; readonly end: Promise<void> } | undefined;
+      const save = ({ snapshotHash, snapshotFormatVersion, payload }: StoredSnapshot): void => {
+        if (!saved.has(snapshotHash))
+          saved.set(snapshotHash, { snapshotHash, snapshotFormatVersion, payload });
+      };
+      const builds: BuildStore = {
+        ...records.builds,
+        registerBuild: (registration) => {
+          save(registration);
+          return records.builds.registerBuild(registration);
+        },
+        ensureSnapshot: async (snapshot) => {
+          if (isLocked && sweep !== undefined) {
+            sweep.waited();
+            await sweep.end;
+          }
+          save(snapshot);
+        },
+        listSnapshots: () => Promise.resolve([...saved.values()]),
+      };
+      return {
+        ...world,
+        stores: { ...world.stores, records: Object.create(records, { builds: { value: builds } }) },
+        snapshotSweep: {
+          hold: () => {
+            const found = [...saved.keys()];
+            const waits = signal();
+            const ends = signal();
+            sweep = { waited: waits.give, end: ends.given };
+            return Promise.resolve({
+              blocked: () => waits.given,
+              commit: () => {
+                for (const hash of found) saved.delete(hash);
+                ends.give();
+                return Promise.resolve(found.length);
+              },
+            });
+          },
+        },
+      };
+    },
+  });
+
+  it("a world that neither holds a sweep nor says why fails the case", async () => {
+    const silent: ErasureContractTarget = {
+      name: "silent",
+      world: async (context) => {
+        const world = await inMemory().world(context);
+        return { stores: world.stores, rawRows: () => world.rawRows() };
+      },
+    };
+
+    expect((await outcomesOf(silent))[3]).toMatch(
+      /no snapshotSweep: give its hold, or \{ declined/,
+    );
+  });
+
+  it("one whose ensureSnapshot only looks loses the snapshot to a sweep in progress; one that waits for it does not", async () => {
+    expect((await outcomesOf(inTwoSteps(true)))[3]).toBe("passed");
+    expect((await outcomesOf(inTwoSteps(false)))[3]).toMatch(
+      /^the snapshot of the queued root is stored after the sweep/,
+    );
   });
 });

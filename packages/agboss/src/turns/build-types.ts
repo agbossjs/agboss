@@ -38,6 +38,12 @@ export interface BuildRegistration {
   readonly workflowConfigs: Readonly<Record<string, BuildWorkflowConfig>>;
 }
 
+/** The snapshot of a build that already registered, as `ensureSnapshot` saves it again. */
+export type SnapshotRegistration = Pick<
+  BuildRegistration,
+  "application" | "snapshotHash" | "snapshotFormatVersion" | "payload"
+>;
+
 /** A workflow whose version another build of the application registered with a different config hash: a change without a version bump. */
 export interface BuildDrift {
   readonly workflow: string;
@@ -169,6 +175,13 @@ export interface BuildStore {
     application: string,
     snapshotHash: string,
   ) => Promise<StoredSnapshot | undefined>;
+  /**
+   * Saves the snapshot when it is absent and nothing else (no rank moves): called once a row that names it is committed. It waits
+   * for a sweep of the application in progress, which may have looked at the queues before that row was there and not have
+   * committed its removal yet: a plain read would still see the snapshot. A store with shared locks takes the sweep's lock
+   * shared here and exclusively in `sweepSnapshots`, before it reads: the calls of this method never wait for each other.
+   */
+  readonly ensureSnapshot: (snapshot: SnapshotRegistration) => Promise<void>;
   /** Every snapshot the application has saved, by hash. */
   readonly listSnapshots: (application: string) => Promise<readonly StoredSnapshot[]>;
   /**
@@ -190,7 +203,7 @@ export interface BuildStore {
   /**
    * Removes the snapshots no instance alive since `since`, no resting execution and no `Queued` or `Running` row of the root and
    * child queues names (a root waits under the build that queued it, and a later build reads that snapshot to claim it);
-   * serialised against a start. The number removed.
+   * serialised against a start and against `ensureSnapshot`, from its first read to its commit. The number removed.
    */
   readonly sweepSnapshots: (application: string, since: number) => Promise<number>;
   /**

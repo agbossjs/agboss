@@ -118,6 +118,10 @@ export const sqliteErasureTarget = (): ErasureContractTarget => {
           fencedEffects: new SqliteFencedEffectRepository(connection, storeClock),
           outboundCalls: new SqliteOutboundCallRepository(connection, storeClock),
         },
+        snapshotSweep: {
+          declined:
+            "SQLite reads the queues and removes in one synchronous BEGIN IMMEDIATE transaction",
+        },
         rawRows: () => Promise.resolve([...rowsOf(connection.database), ...filesOf(folder)]),
       };
     },

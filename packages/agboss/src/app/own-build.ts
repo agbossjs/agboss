@@ -1,8 +1,6 @@
 import { ApplicationStoppingError } from "../core/errors.js";
 import { currentDryRunScope } from "./dry-run-scope.js";
 import type { Clock } from "../infrastructure/clock.js";
-import type { StartedBuild } from "../manifest/build-status.js";
-import type { ExecutionBuildStamp } from "../run/build-stamp.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { isUnreadable, snapshotFromJson } from "../resume/resume-read.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../resume/resume-snapshot.js";
@@ -12,11 +10,10 @@ import type {
   BuildStore,
   StampOutcome,
   BuildWorkflowConfig,
+  SnapshotRegistration,
 } from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import { deploymentOf, type ApplicationDeployment } from "../application/deployment.js";
-import type { AssembledWorkflow } from "../workflow.js";
-import type { AppDeps } from "./app-deps.js";
 import { beatsLiveness, runsBackground, type ExecutionRole } from "./execution-role.js";
 
 /**
@@ -75,21 +72,13 @@ function readOld(format: number, payload: string): OldSnapshot {
   }
 }
 
-/** What a workflow's deps keep of the build: its checked manifest (#1461) and the instance's build stamped on the executions it starts (#1465). */
-export const buildDepsOf = (parts: {
-  readonly build?: StartedBuild | undefined;
-  readonly ownBuild?: OwnBuild | undefined;
-}): { readonly build?: StartedBuild; readonly buildStamp?: ExecutionBuildStamp } => ({
-  ...(parts.build === undefined ? {} : { build: parts.build }),
-  ...(parts.ownBuild === undefined ? {} : { buildStamp: parts.ownBuild }),
-});
-
 /** The instance's own build. */
 export class OwnBuild {
   #ref: BuildRef | undefined;
   #beatAt = Number.NEGATIVE_INFINITY;
   #refreshedAt = Number.NEGATIVE_INFINITY;
   #isRetired = false;
+  #payload: string | undefined;
   readonly #olds = new Map<string, OldSnapshot>();
 
   /** The deployment this instance runs with: what it beats and judges liveness by. */
@@ -145,11 +134,8 @@ export class OwnBuild {
     const { sources } = this;
     if (sources.registers === false) return [];
     const registered = await sources.records.registerBuild({
-      application: sources.application,
+      ...this.#stored(),
       buildId: sources.buildId,
-      snapshotHash: sources.snapshotHash,
-      snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
-      payload: JSON.stringify(sources.snapshot),
       workflowConfigs,
     });
     this.#ref = {
@@ -161,7 +147,35 @@ export class OwnBuild {
     return registered.drift;
   }
 
-  /** Renews the liveness row when it is due (or `force`d); a rollback's new rank arrives with it. */
+  /** The snapshot as the store keeps it. */
+  #stored(): SnapshotRegistration {
+    const { application, snapshot, snapshotHash } = this.sources;
+    // written as text once: an ingress front asks for it at every root it accepts
+    this.#payload ??= JSON.stringify(snapshot);
+    const payload = this.#payload;
+    return { application, snapshotHash, snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION, payload };
+  }
+
+  /** Whether the liveness row was renewed so lately that no sweep can have found this instance gone (half the time to live, for clocks that differ). */
+  #isSurelyAlive(): boolean {
+    return this.clock.now().getTime() - this.#beatAt < this.deployment.livenessTtl / 2;
+  }
+
+  /**
+   * Called once a row this build queued is in its queue: the snapshot it names is stored, or is saved again (`ensureSnapshot`: a plain
+   * look would still see one that a sweep in progress is about to remove). A sweep keeps the
+   * snapshot of a row from then on, but one before it may have found no instance of the build alive: an ingress front has no
+   * liveness row, a stalled process does not renew its own. An instance whose row is fresh asks nothing.
+   */
+  async keepSnapshot(): Promise<void> {
+    if (this.#ref !== undefined && !this.#isSurelyAlive())
+      await this.records.ensureSnapshot(this.#stored());
+  }
+
+  /**
+   * Renews the liveness row when it is due (or `force`d); a rollback's new rank arrives with it. After a gap in which a sweep may
+   * have found the instance gone, its snapshot is saved again if it was removed: the renewed row keeps it from then on.
+   */
   async beat(force = false): Promise<void> {
     const ref = this.#ref;
     if (ref === undefined || this.#isRetired) return;
@@ -178,6 +192,8 @@ export class OwnBuild {
       // an `Api` instance is alive but no background worker: `liveBuilds` never counts it as a sweeper (#1614)
       isWorker: this.sources.role === undefined || runsBackground(this.sources.role),
     });
+    // after the row, and before the beat counts as made: a restore that fails is tried again at the next beat
+    if (!this.#isSurelyAlive()) await this.records.ensureSnapshot(this.#stored());
     this.#beatAt = now;
     this.#rank(rank);
   }
@@ -186,6 +202,8 @@ export class OwnBuild {
   async retire(): Promise<void> {
     if (this.#ref === undefined || this.#isRetired) return;
     this.#isRetired = true;
+    // its row is about to go: what it still queues while it stops looks after the snapshot itself
+    this.#beatAt = Number.NEGATIVE_INFINITY;
     await this.sources.records.retireInstance(this.sources.application, this.sources.instanceId);
   }
 
@@ -249,17 +267,3 @@ export class OwnBuild {
     this.#ref = { ...ref, buildSequence: Math.max(ref.buildSequence, rank) };
   }
 }
-
-/** What of the application's providers is in `configHash`: transport providers (#385), its own file redactor and transcriber (#1269); and its reply interpreters' instructions (#1347c). */
-export const hashedProvidersOf = (
-  bundle: AssembledWorkflow,
-): Pick<
-  AppDeps,
-  "modelProviders" | "ownFileRedactor" | "ownFileTranscriber" | "replyInterpreters" | "rerankers"
-> => ({
-  modelProviders: bundle.modelProviders,
-  replyInterpreters: bundle.replyInterpreters,
-  rerankers: bundle.rerankers,
-  ownFileRedactor: bundle.ownFileRedactor,
-  ownFileTranscriber: bundle.ownFileTranscriber,
-});

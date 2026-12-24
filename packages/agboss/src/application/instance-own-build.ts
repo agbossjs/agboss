@@ -4,6 +4,7 @@ import { describedDataOf } from "../describe/describe-data.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import type { ExpectationParts } from "./instance-expectations.js";
 import { OwnBuild } from "../app/own-build.js";
+import type { QueuedChildExecution } from "../infrastructure/child-execution-queue.repository.js";
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import { resumeSnapshotOf } from "../resume/resume-contracts.js";
@@ -70,6 +71,23 @@ export function ownBuildOf(
   });
 }
 
+/**
+ * The snapshot of this build kept for a child it queued. A failure fails no child: its own build can start it, and the next child
+ * or root this instance queues tries again, or its next beat when it beats (an isolated fork does not), so it is said in the log.
+ */
+async function keptChildSnapshot(
+  ownBuild: OwnBuild | undefined,
+  { tenantId, executionId }: Pick<QueuedChildExecution, "tenantId" | "executionId">,
+): Promise<void> {
+  await ownBuild?.keepSnapshot().catch((error: unknown) => {
+    ownBuild.log.warn(
+      "child-queue.snapshot-unsaved",
+      `child ${executionId} is queued; whether the snapshot of its build is stored is unknown, and without it another build cannot start the child: ${String(error)}`,
+      { executionId, tenantId },
+    );
+  });
+}
+
 /** The parts every workflow of an instance shares: what its children's queue names the build by, once it registered (#1465). */
 export const withBuild = <
   TOwn extends { readonly ownBuild?: OwnBuild | undefined },
@@ -80,7 +98,11 @@ export const withBuild = <
 ): TOwn & TInstance & { readonly remoteChildren: RemoteChildren } => ({
   ...own,
   ...instance,
-  remoteChildren: { ...instance.remoteChildren, build: () => own.ownBuild?.ref },
+  remoteChildren: {
+    ...instance.remoteChildren,
+    build: () => own.ownBuild?.ref,
+    keepSnapshot: (child) => keptChildSnapshot(own.ownBuild, child),
+  },
 });
 
 /** The instance's expectations (#1550), their module loaded when the instance is built, never with the root. */

@@ -98,6 +98,7 @@ const store = (): BuildStore => ({
   retireInstance: () => Promise.resolve(),
   buildSequenceOf: () => Promise.resolve(rank),
   liveBuilds: () => Promise.resolve([]),
+  ensureSnapshot: () => Promise.resolve(),
   findSnapshot: (_, hash) => {
     reads.push(hash);
     const row = rows[hash];

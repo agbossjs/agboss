@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ExecutionRole } from "../../src/app/execution-role.js";
 import { OwnBuild } from "../../src/app/own-build.js";
 import { rootEligibilityOf } from "../../src/app/remote/root-eligibility.js";
 import { randomIdGenerator } from "../../src/infrastructure/clock.js";
@@ -46,7 +47,7 @@ const snapshot = (maxSteps: number): ResumeSnapshot => ({
 function deployment() {
   const clock = new VirtualClock();
   const path = temporarySqlitePath();
-  const instance = async (name: string, maxSteps: number) => {
+  const instance = async (name: string, maxSteps: number, role = ExecutionRole.All) => {
     const connection = connectionTo(path);
     const application = applicationOn(path, name);
     const records = new SqliteExecutionRecordRepository(
@@ -65,6 +66,7 @@ function deployment() {
       records: records.builds,
       clock,
       log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      role,
     });
     await own.register({});
     const enqueue = (executionId: string) =>
@@ -99,5 +101,49 @@ describe("the sweep of the snapshots and the roots that wait", () => {
     await clock.advance(seconds(151));
 
     expect((await (await instance("new-2", 20)).claim())?.executionId).toBe("root-1");
+  });
+
+  it("a root an ingress queues after a sweep is claimed by another build, and the next sweep keeps its snapshot", async () => {
+    const { clock, instance } = deployment();
+    const ingress = await instance("front", 10, ExecutionRole.Ingress);
+    await clock.advance(seconds(151));
+    expect(await (await instance("new-1", 20)).sweep()).toBe(1);
+
+    await ingress.enqueue("root-1");
+    await ingress.own.keepSnapshot();
+    expect(await (await instance("new-1", 20)).sweep()).toBe(0);
+
+    expect((await (await instance("new-2", 20)).claim())?.executionId).toBe("root-1");
+  });
+
+  it("a worker that stalled past its time to live has its snapshot again at its first beat, for what it queues after", async () => {
+    const { clock, instance } = deployment();
+    const stalled = await instance("stalled", 10);
+    await clock.advance(seconds(151));
+    expect(await (await instance("new-1", 20)).sweep()).toBe(1);
+
+    await stalled.own.beat();
+    await stalled.enqueue("root-1");
+    await stalled.own.retire();
+    await clock.advance(seconds(151));
+    await (await instance("new-1", 20)).sweep();
+
+    expect((await (await instance("new-2", 20)).claim())?.executionId).toBe("root-1");
+  });
+
+  it("an ingress that died between a root's row and its snapshot leaves the root waiting: its next start, or the next root of its build, frees it", async () => {
+    const { clock, instance } = deployment();
+    const ingress = await instance("front", 10, ExecutionRole.Ingress);
+    await clock.advance(seconds(151));
+    await (await instance("new-1", 20)).sweep();
+    await ingress.enqueue("root-1");
+    const other = await instance("new-2", 20);
+    expect(await other.claim()).toBeUndefined();
+
+    // a start registers the build again; the claimer reads the builds at most every five seconds
+    await instance("front-again", 10, ExecutionRole.Ingress);
+    await clock.advance(seconds(5));
+
+    expect((await other.claim())?.executionId).toBe("root-1");
   });
 });

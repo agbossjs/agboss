@@ -98,6 +98,7 @@ async function ownOf(
     heartbeatBuild: () => Promise.resolve(3),
     buildSequenceOf: () => Promise.resolve(3),
     executionBuild: () => Promise.resolve(taken),
+    ensureSnapshot: () => Promise.resolve(),
     findSnapshot: () => Promise.resolve(undefined),
   });
   const own = new OwnBuild({

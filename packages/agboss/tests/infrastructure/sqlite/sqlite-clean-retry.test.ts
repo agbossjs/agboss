@@ -265,6 +265,7 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "storage/sqlite-schema-standing.ts":
     "reads a file's stamp over the read-only DatabaseSync of `sqlite-schema-report.ts` (#1617): the standing of a schema, never the application's connection, never a write",
   "turns/builds-executions.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/builds-snapshots.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-forget.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-rows.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-stamp.ts": "the turns store's own file (see turns/sqlite-store)",
