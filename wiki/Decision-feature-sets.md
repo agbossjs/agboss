@@ -73,8 +73,8 @@ feature is a changed build.
   set's `name` (`defineFeatures({ name })`, no part of a version) — so a step that asks the same feature twice keeps both
   answers. It lives in the step's blob, covered by compaction and erasure; cost lines stay money only.
 - **A workflow declares its sets**: every workflow, a child too, lists the sets its components ask in
-  `@Workflow({ features })`; a parent's list is not inherited and a shared judge or router needs the set in every workflow
-  that uses it. A set picked from a declared one is declared. A `decide({ features })` over any other set fails before any
+  `@Workflow({ features })`; a parent's list is not inherited and a shared judge, arbiter or tool needs the set in every
+  workflow that uses it. A set picked from a declared one is declared. A `decide({ features })` over any other set fails before any
   request with `[feature-set.not-declared]`, and `agboss check` reports it (exit 3) where the source shows the set's constant.
   Ad hoc `questions` are not affected.
 - **VCR cassettes** keep the versions of a recorded decision. A replay of a call whose feature changed since is

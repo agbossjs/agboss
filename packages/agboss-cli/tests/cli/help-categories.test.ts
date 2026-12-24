@@ -87,7 +87,7 @@ describe("agboss help --json is the whole schema, offline", () => {
     expect(check?.options.find((one) => one.flag === "--against")).toMatchObject({
       repeatable: true,
     });
-    expect(check?.exitCodes?.map((one) => one.code)).toEqual([0, 2, 3, 6]);
+    expect(check?.exitCodes?.map((one) => one.code)).toEqual([0, 2, 3, 6, 10]);
   });
 
   it("agboss help eval approve --json: one leaf, humanOnly", async () => {

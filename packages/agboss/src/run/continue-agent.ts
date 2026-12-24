@@ -111,6 +111,6 @@ export async function continueAgent<TName extends string>(
   return continueRun(run, deps, { ...options, traceOrigin }, async (moving, streaming, record) =>
     hasGraphEnded(snapshot)
       ? (before as ExecutionStateType)
-      : drainRun(await moving.stream(null, streaming), record, spent),
+      : drainRun(await moving.stream(null, streaming), record, spent, interrupted.runId),
   );
 }

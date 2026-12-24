@@ -5,9 +5,19 @@ import { failureBeforePauseIn } from "../../flow/runtime/run-failure.js";
 import { failureTextOf } from "../../flow/runtime/remote/remote-failure.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { outcomeError } from "../../run/execute.js";
+import type { FrameLease } from "../../flow/context/frame.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
+import type { ExecutionLeases } from "../execution-leases.js";
+import { raisedHold } from "../framework-hold.js";
+import { holdReasonOf } from "../hold-reason.js";
+import type { ChildRegistry } from "./child-registry.js";
 import { cancelledOf, type AnnouncedPass, type ClaimedChild } from "./child-end-event.js";
 
 /** How a queued child's pass that threw ends (#333 PR 2, #1341c, #1700). */
+
+export class QueuedChildError extends Error {
+  override name = "QueuedChildError";
+}
 
 /** Whether the pass ended because its tree was paused (#1341c): the error says so, or so does the abort of the worker's watch. */
 const isParked = (error: unknown, signal: AbortSignal): boolean =>
@@ -15,6 +25,40 @@ const isParked = (error: unknown, signal: AbortSignal): boolean =>
 
 /** The run context of a child whose pass failed before it ran: it kept no failure. */
 const NOT_RUN: object = Object.freeze({});
+
+/**
+ * Whether a child's pass met a hold (#1458, #1763), raised on its tree here: a sealed value no key opens is no failure of
+ * the child, whose parent would take its side path and do the work again. The row stays `Running`, as when its tree is
+ * paused: the parent's holder finds the hold and parks the tree, and once it is lifted a worker takes the child from its
+ * checkpoint. The entries only this worker knows of are kept first, for a cancelled child too.
+ */
+export async function heldChildTree(
+  parts: { readonly registry: ChildRegistry; readonly leases: ExecutionLeases },
+  lease: Pick<FrameLease, "renewNow">,
+  error: unknown,
+  signal: AbortSignal,
+  claimed: ClaimedChild | undefined,
+): Promise<boolean> {
+  const reason = holdReasonOf(error);
+  if (reason === undefined || claimed === undefined) return false;
+  const { row, run } = claimed;
+  const root = parts.registry.rootOf(row.rootWorkflow);
+  if (root === undefined) return false;
+  const { deps } = root;
+  const state = {
+    tenantId: row.tenantId,
+    threadId: run.threadId,
+    runId: row.rootExecutionId,
+    startedVersion: deps.config.version,
+  };
+  // the tree's end, on another instance, reads what this worker alone knows of from the checkpoint
+  const { keptEntries } = await lazyLoad(import("../compensation/kept-entries.js"));
+  await keptEntries(deps, state, lease);
+  // a cancel ends the child: the tree's own undo meets the hold, and raises it
+  if (signal.aborted) return false;
+  await raisedHold({ deps, leases: parts.leases }, state, reason);
+  return true;
+}
 
 /**
  * How a child pass that threw ends: `undefined` when it was handed over or parked by its tree's pause

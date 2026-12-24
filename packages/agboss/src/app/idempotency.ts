@@ -3,6 +3,7 @@ import { Injectable } from "../components/decorators.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { ttlProblemOf } from "../storage/ttl-problem.js";
 import { currentFrame } from "../flow/context/frame.js";
+import { assertStepNotHeld } from "../flow/context/step-hold.js";
 import { liveExecutionContextOf } from "../flow/context/live-context.js";
 import { assertNoEffectScope, inEffectScope } from "./effect-guard.js";
 import {
@@ -128,6 +129,7 @@ export class Idempotency {
     if (typeof execute !== "function") throw refused("runOnce", "execute is not a function");
     assertNotNested(name);
     assertNoEffectScope(`Idempotency.runOnce "${name}"`);
+    assertStepNotHeld();
     const context = liveExecutionContextOf(undefined, "Idempotency");
     // #1620: a dry run answers the call itself — `execute` never runs, no key reaches a store
     const dryRun = dryRunOnce<TResult>(name, key, options.simulate);
@@ -157,6 +159,7 @@ export class Idempotency {
     options?: { readonly simulate?: () => Promise<TResult> | TResult },
   ): Promise<TResult> {
     assertNoEffectScope(`Idempotency.fenced "${name}"`);
+    assertStepNotHeld();
     if (typeof fn !== "function") throw refused("fenced", "fn is not a function");
     const context = liveExecutionContextOf(undefined, "Idempotency");
     context.signal.throwIfAborted();
@@ -187,6 +190,7 @@ export class Idempotency {
     const { name, key, target, request, timeout, ttl, send, recovery, isDefiniteFailure } = options;
     assertOutsideRunOnce(`Idempotency.sendOnce "${name}"`);
     assertNoEffectScope(`Idempotency.sendOnce "${name}"`);
+    assertStepNotHeld();
     const { operation, maxPayloadSize } = sendDefaultsOf(options);
     const timeoutProblem = timeoutProblemOf(timeout);
     if (timeoutProblem !== undefined) throw refused("sendOnce", timeoutProblem);

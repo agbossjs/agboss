@@ -24,6 +24,8 @@ export interface AnswerWrite {
   readonly source: PauseResolution;
   /** The token of the poll's claim; required for `DecidedOnPoll`. */
   readonly claimToken?: string | undefined;
+  /** Whether the workers continue the tree (`app.enqueueResume`), so the store tells them (#1614). */
+  readonly isForWorkers?: boolean | undefined;
 }
 
 /** Records the answer on its pause: the record, or `undefined` when the pause is no longer the one it was asked over. */
@@ -32,7 +34,7 @@ export function recordedOnStore(
     PausedExecutionRepository,
     "resolveByTenantIdAndPauseId" | "resolveOnPollByTenantIdAndPauseId"
   >,
-  { pause, answer, at, recipients, source, claimToken }: AnswerWrite,
+  { pause, answer, at, recipients, source, claimToken, isForWorkers }: AnswerWrite,
 ): Promise<PauseRecord | undefined> {
   const { tenantId, pauseId } = pause;
   // the pause the permit was asked over: an in-place change since makes the permit stale
@@ -49,7 +51,15 @@ export function recordedOnStore(
       answer.actor,
       seen,
     );
-  return pauses.resolveByTenantIdAndPauseId(tenantId, pauseId, answer, at, recipients, seen);
+  return pauses.resolveByTenantIdAndPauseId(
+    tenantId,
+    pauseId,
+    answer,
+    at,
+    recipients,
+    seen,
+    isForWorkers,
+  );
 }
 
 /**

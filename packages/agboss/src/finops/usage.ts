@@ -4,7 +4,7 @@ import { isFiniteNumber } from "../graph/count-limit.js";
 import { checkedPrice, type ModelPrice } from "../models/cost.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import { usd, type Usd } from "../units/index.js";
-import { fallbackMarkOf } from "./fallback-mark.js";
+import { fallbackMarkOf, fallbackRecordOf } from "./fallback-mark.js";
 import { assertHourPrice, oneHourWritesOf } from "./one-hour-writes.js";
 import type { CostCategory } from "./cost-category.js";
 import { CostSource } from "./cost-source.js";
@@ -134,30 +134,6 @@ export function reportedCostOf(message: UsageCarrier): Usd | undefined {
   const cost =
     typeof usage === "object" && usage !== null && "cost" in usage ? usage.cost : undefined;
   return isFiniteNumber(cost) && cost >= 0 ? usd(cost) : undefined;
-}
-
-/** The record of a call a fallback answered: its model, its reported cost, else unpriced (#202, #1313). */
-function fallbackRecordOf(
-  caller: string,
-  fallback: NonNullable<ReturnType<typeof fallbackMarkOf>>,
-  reported: Usd | undefined,
-  made: Pick<UsageRecord, "servedBy" | keyof TokenUsage>,
-): UsageRecord {
-  const base = {
-    caller,
-    model: fallback.model,
-    ...made,
-    provider: fallback.provider ?? NO_PROVIDER,
-  };
-  if (reported !== undefined) {
-    const costSource = fallback.priced ? CostSource.PriceTable : CostSource.Api;
-    return { ...base, costUsd: reported, costSource };
-  }
-  if (fallback.unpriced) return { ...base, costUsd: usd(0), costSource: CostSource.Unpriced };
-  throw new ConfigError.ModelCost({
-    model: fallback.model,
-    message: `${caller}: fallback model ${fallback.model} — no cost and no price`,
-  });
 }
 
 /**

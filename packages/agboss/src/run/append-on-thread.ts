@@ -47,7 +47,8 @@ async function appendedOnThread(
     const isTombstone = thread?.isSwept === true && thread.owner === ownerId;
     const isMinted = thread === undefined && isNewThread;
     if (signal?.aborted === true || !(isTombstone || isMinted)) throw error;
-    await turns.createThread({ workflow, tenantId, threadId, ownerId });
+    const rootExecutionId = turn.runId ?? undefined;
+    await turns.createThread({ workflow, tenantId, threadId, ownerId, rootExecutionId });
     return turns.append(turn, undefined, { ownerId });
   }
 }

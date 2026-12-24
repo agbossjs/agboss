@@ -4,7 +4,12 @@
  */
 export { createSqliteTurnStore, sharedTurnStore, type ThreadIds } from "./sqlite-store.js";
 /** The Turn database itself (opened and migrated), for stores that share it (paused runs, #201). */
-export { openTurnDatabase, TURN_SCHEMA_VERSION } from "./schema.js";
+export {
+  hasPendingTurnMigration,
+  migrateTurnDatabase,
+  openTurnDatabase,
+  TURN_SCHEMA_VERSION,
+} from "./schema.js";
 export { pauseAnswerEntryOf } from "./pause-answer-writes.js";
 // the status history of a thread (#1341d)
 export {
@@ -35,6 +40,8 @@ export type {
   StampOutcome,
   StoredSnapshot,
   StrandedQuery,
+  UnrecordedBuildPage,
+  UnrecordedBuildQuery,
   BuildWorkflowConfig,
 } from "./build-types.js";
 export {

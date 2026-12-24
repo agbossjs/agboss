@@ -20,7 +20,7 @@ const step = (name: string, safety: MigrationSafety) => ({
   version: 2,
   name,
   safety,
-  minReaderVersion: 1,
+  minReaderVersion: safety === MigrationSafety.StopRequired ? 2 : 1,
 });
 const SAFE = step("0002_add_column", MigrationSafety.OnlineSafe);
 const STOP = step("0003_drop_old", MigrationSafety.StopRequired);

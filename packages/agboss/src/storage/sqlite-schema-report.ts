@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { StorageSchemaReport } from "./storage-driver.js";
 import { standingOf } from "./sqlite-schema-standing.js";
-import { lazyLoad } from "../infrastructure/clock.js";
+import { liveLeasesOf } from "../infrastructure/sqlite/sqlite-old-leases.js";
+import { lazyLoad, systemClock } from "../infrastructure/clock.js";
 import { unopenedFile } from "../infrastructure/sqlite/sqlite-read-only-refusals.js";
 import {
   minReaderOf,
@@ -17,25 +18,6 @@ import {
  * `min_reader_version` is at most this build's (it opens as it is, #1617), `too-new` otherwise. Counts the leases not yet expired, and no instance:
  * a SQLite file is one process's.
  */
-
-/**
- * The leases of the file their holder has not released: what a migration that stops the readers waits for. SQLite
- * carries no clock of its own (time comes only from the framework's, #265), so a lease that ran out and was never
- * released counts too: the count never says "none" while one may live (`--allow-live-leases` passes it).
- */
-function liveLeasesOf(database: DatabaseSync): number {
-  const table = database
-    .prepare(
-      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'execution_leases'",
-    )
-    .get();
-  if (table === undefined) return 0;
-  const row = database
-    .prepare("SELECT COUNT(*) AS live FROM execution_leases WHERE released = 0")
-    .get();
-  const live = (row as { readonly live?: unknown } | undefined)?.live;
-  return typeof live === "number" ? live : 0;
-}
 
 const reportOf = (
   path: unknown,
@@ -61,7 +43,7 @@ function reportOfFile(Database: typeof DatabaseSync, path: string): StorageSchem
     return reportOf(path, {
       appliedVersion,
       ...(appliedVersion === 0 ? {} : { minReaderVersion: minReaderOf(database) }),
-      liveLeases: liveLeasesOf(database),
+      liveLeases: liveLeasesOf(database, systemClock.now()).count,
       ...standingOf(database, appliedVersion),
     });
   } catch (error) {

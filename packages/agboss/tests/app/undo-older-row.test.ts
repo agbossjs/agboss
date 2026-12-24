@@ -3,9 +3,10 @@
  * child were a root, and the child's identity without the step that launched it. The refund is found by its step, so it is sent once.
  */
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import type * as ChildThread from "../../src/flow/runtime/child-thread.js";
 import type { ChildIdentityRecord } from "../../src/flow/runtime/child-records.js";
+import { SealingOutboundCallsRepository } from "../../src/app/sealed-outbound-calls.js";
 import { ChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { ExecutionHistoryRepository } from "../../src/index.js";
 import { testWith, type TestApp } from "../../src/testing/index.js";
@@ -40,6 +41,10 @@ beforeEach(() => {
   Object.assign(identities, { isOlder: false, written: 0 });
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const THREAD = "t-undo";
 const { application, starts } = undoApplicationOf("older", "none", true);
 const pair = testWith(application, { storage: "listed", instances: 2 });
@@ -61,13 +66,18 @@ const refundRoots = (): unknown[] =>
       .all()
       .map(({ root }) => root),
   );
-/** The refund's row as the older build wrote it: under the child, as its own root. */
-const keptUnderTheChild = (): void => {
-  queryOf((database) => {
-    database.exec(
-      `UPDATE outbound_calls SET root_execution_id = 'execution-2',
-         record = json_set(record, '$.rootExecutionId', 'execution-2') WHERE name = 'refund'`,
-    );
+/** The refund's row as the older build wrote it: kept, and sealed, under the child as its own root. */
+const keepsUnderTheChild = (): void => {
+  const { prototype } = SealingOutboundCallsRepository;
+  const save: unknown = Reflect.get(prototype, "saveIfAbsent");
+  if (typeof save !== "function") throw new Error("the sealed calls record an intent");
+  vi.spyOn(prototype, "saveIfAbsent").mockImplementation(function (
+    this: SealingOutboundCallsRepository,
+    key,
+    intent,
+  ) {
+    const root = key.name === "refund" ? { rootExecutionId: "execution-2" } : {};
+    return Reflect.apply(save, this, [key, { ...intent, ...root }]) as Promise<boolean>;
   });
 };
 const statusOf = async (app: TestApp): Promise<unknown> => {
@@ -88,6 +98,7 @@ describe("an undo begun by an older build", () => {
         "claimFirstByStatusQueuedOrderByDepthDesc",
       ).mockResolvedValue(undefined);
       identities.isOlder = true;
+      keepsUnderTheChild();
       outbound.hangsOnce = hangs;
       outbound.afterCharge = () => first.cancel(THREAD);
       const run = execute(first, starts.far, { text: "pay" }, { threadId: THREAD });
@@ -101,8 +112,7 @@ describe("an undo begun by an older build", () => {
       await clock.advance(seconds(2));
       await closed;
       await run.catch(() => undefined);
-      expect(refundRoots()).toEqual(["execution-1"]);
-      keptUnderTheChild();
+      expect(refundRoots()).toEqual(["execution-2"]);
       outbound.refundRan = undefined;
 
       await until(async () => {

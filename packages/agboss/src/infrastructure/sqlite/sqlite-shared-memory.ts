@@ -26,14 +26,14 @@ export function sharedMemorySettings(database: DatabaseSync): ResolvedSettings {
   return settings;
 }
 
-/** What a connection made with `settings` runs on: what they share, else the database at `path` opened for it alone; its schema stamp is checked. */
-export function openedSqliteOf(settings: ResolvedSettings, path: string): OpenedSqlite {
+/** What a connection made with `settings` runs on: what they share, else the database at `path` opened for it alone; its schema stamp is checked, a lease of an older build live by `now`. */
+export function openedSqliteOf(settings: ResolvedSettings, path: string, now: Date): OpenedSqlite {
   if (settings.isReadOnly === true)
     return { database: openSqliteForReading(path), mutex: mutexOfSqliteFile(path) };
   const opened = memories.get(settings) ?? {
     database: openSqliteDatabase(path),
     mutex: mutexOfSqliteFile(path),
   };
-  checkedSchemaVersion(opened.database);
+  checkedSchemaVersion(opened.database, { now });
   return opened;
 }

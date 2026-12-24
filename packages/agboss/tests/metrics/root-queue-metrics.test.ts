@@ -3,9 +3,12 @@
  * longest wait (`max` over the instances is the cluster's value); a store read that fails reports none of them and warns once
  * per streak.
  */
-import { describe, expect, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { HeldLeaseTally } from "../../src/metrics/held-lease-tally.js";
+import { rootGaugesOf } from "../../src/metrics/root-queue-gauges.js";
+import { VirtualClock } from "../../src/testing/clock.js";
 import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { logged, resetLogged } from "../helpers/log.js";
@@ -16,6 +19,7 @@ import { acrossInstances, collect, collectAll, instanceMeters } from "./support/
 const QUEUED = "agboss.cluster.roots.queued";
 const OLDEST = "agboss.cluster.roots.oldest_queued.age";
 const SKIPPED = "agboss.instance.roots.codec_skipped";
+const HELD_BACK = "agboss.instance.roots.held_back";
 const INPUT = { text: "find", limit: 3 };
 
 const two = instanceMeters(2);
@@ -76,6 +80,27 @@ describe("#1614 AC5: root queue gauges", () => {
     expect(acrossInstances(before, SKIPPED)).toEqual([0, 0]);
     // the unread head and the later root of its thread; the third root, of another thread, is free
     expect(acrossInstances(after, SKIPPED)).toEqual([2, 2]);
+  });
+
+  it("#1609: the roots this instance holds back are a gauge, read without the store", async () => {
+    const meters = instanceMeters(1)[0];
+    if (meters === undefined) throw new Error("no meter");
+    const roots = new HeldLeaseTally().roots;
+    const meter = meters.provider.getMeter("held-back");
+    const { callback, observables } = rootGaugesOf(meter, {
+      rootQueue: { countByStatus: () => Promise.reject(new Error("db down")) },
+      heldRoots: roots,
+      clock: new VirtualClock(),
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+    meter.addBatchObservableCallback(callback, observables);
+    const [one, two] = [new AbortController(), new AbortController()];
+    roots.hold(one.signal);
+    roots.hold(two.signal);
+
+    expect(acrossInstances([await collect(meters)], HELD_BACK)).toEqual([2]);
+    one.abort();
+    expect(acrossInstances([await collect(meters)], HELD_BACK)).toEqual([1]);
   });
 
   failingStore(

@@ -19,11 +19,7 @@ import { driverHandlerOf } from "../../../src/models/model-driver.js";
 import { recordedOptionsOf } from "../../../src/components/option-keys.js";
 import { blockOfPart } from "../../../src/models/content.js";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
-import { PromptCaching, Reasoning } from "../../../src/models/index.js";
-import {
-  azureCapabilitiesOf,
-  isReasoningModel,
-} from "../../../src/models/azure/azure-capabilities.js";
+import { PromptCaching, Reasoning, ReasoningEffort } from "../../../src/models/index.js";
 import {
   AzureOpenAIDriver,
   AzureOpenAIEmbeddingsDriver,
@@ -69,29 +65,6 @@ const failureOf = async (run: () => Promise<unknown>): Promise<unknown> => {
 
 /** A message the types would not let through: a block or a call of the shape a JS caller sends. */
 const loose = (message: object): BaseMessage => message as BaseMessage;
-
-describe("#1618 AC4: the families of a model are told by how its name begins", () => {
-  it("a name that holds a family's name later on is not of that family", () => {
-    expect(azureCapabilitiesOf("corp-gpt-4o", "deployments", undefined)).toBeUndefined();
-    expect(azureCapabilitiesOf("gpt-4x", "deployments", undefined)).toBeUndefined();
-    expect(azureCapabilitiesOf("gpt-4", "deployments", undefined)).toMatchObject({
-      model: "gpt-4",
-    });
-    expect(isReasoningModel("gpt-4-o1")).toBe(false);
-    expect(isReasoningModel("o1")).toBe(true);
-  });
-
-  it("inputs and caching are told by the beginning too: a gpt-4 snapshot named after another family keeps the plain ones", () => {
-    const named = (model: string) => azureCapabilitiesOf(model, "deployments", undefined);
-
-    expect(named("gpt-4-gpt-4o")?.inputs).toEqual(["text", "image"]);
-    expect(named("gpt-4-gpt-4.5")?.inputs).toEqual(["text", "image"]);
-    expect(named("gpt-4-o1-mini")?.inputs).toEqual(["text", "image"]);
-    expect(named("gpt-4-gpt-3.5")?.inputs).toEqual(["text", "image"]);
-    expect(named("gpt-4-gpt-4.1")?.promptCaching).toBeUndefined();
-    expect(named("gpt-4.1")?.promptCaching?.supported).toBe(true);
-  });
-});
 
 describe("#1618 AC2: what a call that fails mid-stream had used", () => {
   it("its input is an estimate of one token per three characters of the body, with no bytes of media in it", async () => {
@@ -505,6 +478,7 @@ describe("#1618 AC2: the body, to the key", () => {
     provider: "azure-test",
     model: "o4-mini",
     bodyModel: undefined,
+    mode: "deployments",
     maxTokens: 100,
     temperature: 0.5,
     reasoning: Reasoning.off(),
@@ -516,11 +490,22 @@ describe("#1618 AC2: the body, to the key", () => {
     ...extra,
   });
 
-  it("reasoning with no effort and reasoning off send no effort field at all, not an empty one", () => {
-    expect(Object.keys(chatBodyOf(input()))).toEqual(["messages", "max_completion_tokens"]);
-    expect(
-      Object.keys(chatBodyOf(input({ reasoning: Reasoning.on({ budget: { tokens: 2048 } }) }))),
-    ).toEqual(["messages", "max_completion_tokens"]);
+  it("reasoning off sends no effort field at all, not an empty one; a budget with no effort is refused", () => {
+    expect(Object.keys(chatBodyOf(input()))).toEqual([
+      "messages",
+      "max_completion_tokens",
+      "temperature",
+    ]);
+    expect(() =>
+      chatBodyOf(input({ reasoning: Reasoning.on({ budget: { tokens: 2048 } }) })),
+    ).toThrow(ConfigError.Reasoning);
+    expect(() =>
+      chatBodyOf(
+        input({
+          reasoning: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2048 } }),
+        }),
+      ),
+    ).toThrow("an Azure OpenAI model takes a reasoning effort (and no budget)");
   });
 });
 

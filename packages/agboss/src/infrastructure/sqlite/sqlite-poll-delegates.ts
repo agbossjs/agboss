@@ -1,6 +1,7 @@
 import { PausedExecutionRepository } from "../paused-execution.repository.js";
 import type { PausePollRepository } from "../pause-poll.repository.js";
 import type { PauseRecord } from "../pause-record.js";
+import type { DemandQuery } from "../wake-demand.js";
 
 /**
  * The poll of a pause as `SqlitePausedExecutionRepository` hands it to the store it holds (#1492, #895): each method is
@@ -8,7 +9,13 @@ import type { PauseRecord } from "../pause-record.js";
  */
 export abstract class SqlitePollDelegates extends PausedExecutionRepository {
   /** The store the poll is delegated to. */
-  protected abstract get polls(): PausePollRepository;
+  protected abstract get polls(): PausePollRepository &
+    Required<Pick<PausedExecutionRepository, "countDueActions">>;
+
+  /** The due actions of the wake demand (#786). */
+  override countDueActions(now: Date, query?: DemandQuery): Promise<number> {
+    return this.polls.countDueActions(now, query);
+  }
 
   findDuePolls(
     ...args: Parameters<PausePollRepository["findDuePolls"]>

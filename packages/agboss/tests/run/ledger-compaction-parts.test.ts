@@ -66,7 +66,7 @@ describe("#1366: one compaction stored", () => {
       turnNumber,
     };
   };
-  const run = { tenantId: "tenant-1", threadId: "thread-1" };
+  const run = { tenantId: "tenant-1", threadId: "thread-1", rootExecutionId: "run-1" };
   const write = {
     memory: "notes",
     due: [turn("a"), turn("b"), turn("c")],
@@ -85,6 +85,7 @@ describe("#1366: one compaction stored", () => {
     expect(addSummary).toHaveBeenCalledWith({
       tenantId: "tenant-1",
       threadId: "thread-1",
+      rootExecutionId: "run-1",
       workflow: "bundle",
       memory: "notes",
       fromTurnId: "a",

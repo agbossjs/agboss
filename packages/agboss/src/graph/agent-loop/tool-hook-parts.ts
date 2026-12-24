@@ -1,3 +1,4 @@
+import { holdErrorOf } from "../../app/hold-reason.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
 import { bareRecordOf, ComponentKind } from "../../flow/runtime/records.js";
@@ -40,6 +41,8 @@ export async function called(
     // a fenced write of an interceptor (#471) is a hand-over, never the interceptor's failure
     const handedOver = handedOverOf(error, undefined);
     if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.ToolInterceptor);
+    // a hold (#1763) is the execution's, not the interceptor's failure
+    if (holdErrorOf(error) !== undefined) throw error;
     throw new InterceptorFailure(interceptor.name, error);
   }
 }

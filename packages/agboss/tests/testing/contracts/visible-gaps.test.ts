@@ -98,6 +98,7 @@ describe("#799 AC5: what a set does not check is skipped, never passed", () => {
         "executionAuditLog",
         "executionRecord",
         "executionStream",
+        "schedule",
         "executionTree",
         "fencedEffect",
         "meshRequest",
