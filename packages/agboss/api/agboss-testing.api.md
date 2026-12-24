@@ -578,6 +578,7 @@ export interface ExploredFuzzPath {
     readonly errorCode?: string;
     readonly finish?: string;
     readonly pathIndex: number;
+    readonly refusedFile?: ModelFileLimit.MediaType | ModelFileLimit.MaxFileSize;
     readonly seed: number;
     readonly start: string;
     readonly status: ExecutionStatus | "failed";
@@ -845,7 +846,7 @@ export interface GraphFuzzViolation {
 }
 
 // @public
-export type GraphFuzzViolationCode = "fuzz.compensation-order-violated" | "fuzz.dangling-compensation" | "fuzz.unexpected-runtime-error" | "fuzz.uncovered-edges";
+export type GraphFuzzViolationCode = "fuzz.compensation-order-violated" | "fuzz.dangling-compensation" | "fuzz.unexpected-runtime-error" | "fuzz.refused-file-read" | "fuzz.uncovered-edges";
 
 // @public
 export interface GuardrailCallOptions extends UnitCallOptions {

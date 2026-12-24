@@ -41,7 +41,7 @@ export const newDetachment = (): Detachment => ({ tokens: new Map(), shared: new
  * The infrastructure contract a listed provider stands for: its class, the class or the value behind its token, or the token.
  * Behind a token of the project's own only a store is one: a log or a clock there is what its components asked for.
  */
-function contractOfProvider(provider: Provider | ServiceEntry): Class | undefined {
+export function contractOfProvider(provider: Provider | ServiceEntry): Class | undefined {
   if (isClass(provider)) return infrastructureContractOf(provider);
   const given: unknown = isClassProvider(provider) ? provider.useClass : provider.useValue;
   const contracts = [...INFRASTRUCTURE_DEFAULTS.keys()];
