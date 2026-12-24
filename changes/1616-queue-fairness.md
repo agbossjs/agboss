@@ -13,7 +13,8 @@ children leaves its place to them, so a cap of 1 deadlocks no tree, and a run wh
 lease ran out. A paused run that is answered is never held back. `[limits.max-concurrent-per-tenant-invalid]` refuses a cap that is no whole
 number from 1 and an instance cap above `maxConcurrentSteps`; `[application.fair-queue-required]` refuses a cap, or a balancing other than
 `Fifo`, on a queue store that does not claim fairly: with a `tenantContext` set
-`balancing: QueueBalancingStrategy.Fifo` there. New tenants that keep arriving starve none that waits. New metrics `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips`
+`balancing: QueueBalancingStrategy.Fifo` there. Roots and the children of each depth have turns of their own, so one tenant's children never
+take another's root its turn. New tenants that keep arriving starve none that waits (except under `TenantLeastInFlight`). New metrics `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips`
 (labels `queue`, `scope`; never a tenant). Store contract, all optional and declared by `static readonly claimsFairly = true`:
 `claimNextQueued(eligibility, codecs, fairness)` and `claimFirstByStatusQueuedOrderByDepthDesc(eligibility, fairness)` take a `QueueClaimFairness`,
 `markWaitingForChildren()` (fenced by the lease token), `hasQueuedUnderCap()`, `countActiveTenants()`, the row fields `tenantWeight`, `isWaiting` and `fairCharge`, the

@@ -2029,10 +2029,14 @@ class Orders {}
   is given, as it was when the row was queued — so a tenant of weight 3 gets three claims to the weight-1 tenant's one;
   `TenantLeastInFlight` serves the tenant with the fewest runs at work first, then in turn; `Fifo` is the order of 0.1.3 and keeps no
   state.
-- **Whose turn it is** is a virtual time, never the clock, so the order is the same for claims a millisecond or an hour apart. A claim
-  starts at `start = GREATEST(virtual_time, V)`, `V` being the latest start of any tenant, and leaves its tenant at `start + 1 000 000`
-  (`TenantWeighted`: divided by the weight). A tenant that was idle comes back at `V`: it has no credit to burst with, and one that had the
-  queue to itself owes nothing for it. A claim that is put back — another worker holds the lease — gives its charge back.
+- **Whose turn it is** is a virtual time, never the clock, so the order is the same for claims a millisecond or an hour apart. Each tenant has
+  one in the root queue and one at each depth of the child queue, and each of these keeps a system time `V` that every claim moves on. A claim
+  starts at `start = GREATEST(virtual_time, V)` and leaves its tenant at `start + 1 000 000` (`TenantWeighted`: divided by the weight). A tenant
+  that was idle comes back at `V`: it has no credit to burst with, and one that had the queue to itself owes nothing for it. A claim that is put
+  back — another worker holds the lease — gives its charge back. New tenants that keep arriving starve none that waits, except under
+  `TenantLeastInFlight`, where a tenant with a run at work comes after every tenant with none.
+- **Roots and children have turns of their own.** What a tenant's children were served changes nothing about its roots' turn, so a tenant with
+  both waiting has a share of each; `maxConcurrentPerTenant` bounds the two together.
 - **One atomic step.** The store orders, filters and charges in the same atomic claim as the build's gate ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)):
   a row skipped because its build cannot start it never charges its tenant or takes one of its places.
 - **What a cap counts: the tenant's runs at work**, roots and children together, read from the store at each claim, never a counter. A run is
@@ -2054,7 +2058,7 @@ class Orders {}
 - **Stores.** The in-memory and SQLite queues claim fairly. On a queue that does not say so (`static readonly claimsFairly = true`) the
   application is refused at its start, `[application.fair-queue-required]`, when a cap is set or the balancing is not `Fifo` — with a
   `tenantContext` too, whose default is `TenantRoundRobin`: set `balancing: QueueBalancingStrategy.Fifo` there. Whether the queues of a store
-  package do is on its own page. The tenants' virtual time is one table (`tenant_queue_state`, deleted by the tenant's
+  package do is on its own page. The tenants' virtual times are one table (`tenant_queue_state`, deleted by the tenant's
   erasure). With both queues and the leases in one database `maxConcurrentPerTenant` is exact. With the two queues in two stores each
   counts its own rows only, so a tenant may have the cap in each; `maxConcurrentPerTenantOnInstance` still adds the two. What a store must
   do, `static store = { backend }` on its queues included: [Your own store](Your-own-store#a-queue-that-claims-fairly-1616).
