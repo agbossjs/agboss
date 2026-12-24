@@ -165,7 +165,7 @@ export function writeKubernetes(
     },
     spec: {
       // KEDA sets them: a number here would undo its own at every apply
-      replicas: isScaledByKeda(request, workload) ? undefined : workload.minReplicas,
+      replicas: isScaledByKeda(request, workload.role) ? undefined : workload.minReplicas,
       // the old pod gone before the new one opens its file
       strategy: isSqlite(facts) ? { type: "Recreate" } : undefined,
       selector: { matchLabels: labels },

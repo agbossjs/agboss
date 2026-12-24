@@ -1,5 +1,4 @@
 import { posix } from "node:path";
-import { ExecutionRole } from "../app/execution-role.js";
 import {
   DeploySeverity,
   DeployTarget,
@@ -7,7 +6,7 @@ import {
   type DeployProblem,
   type DeployRole,
 } from "./deploy-model.js";
-import { kedaProblemsOf, kedaWarningsOf, writeKeda } from "./generate-keda.js";
+import { kedaProblemsOf, kedaWarningsOf, restingReplicasOf, writeKeda } from "./generate-keda.js";
 import { cloudRunProblemOf, isOverCloudRun } from "./deploy-stop.js";
 import { writeCloudRun } from "./generate-cloud-run.js";
 import { writeEcs } from "./generate-ecs.js";
@@ -45,11 +44,7 @@ const workloadOf = (
   role,
   name: `${kubernetesNameOf(facts.applicationName)}-${role}`,
   args: argsOf(role),
-  // the autoscaler rests the workload it wakes; nothing wakes another one
-  minReplicas:
-    request.keda === true && role === ExecutionRole.Ingress
-      ? Math.max(1, request.minReplicas)
-      : request.minReplicas,
+  minReplicas: restingReplicasOf(request, role),
 });
 
 /**

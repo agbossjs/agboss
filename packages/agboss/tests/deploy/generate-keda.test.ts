@@ -104,8 +104,11 @@ describe("#1617: deploy generate --keda", () => {
     expect(documents).not.toHaveProperty(["ingress-scaled-object.yaml"]);
   });
 
-  it("a worker at rest at zero keeps an ingress at one: nothing else takes a request in", () => {
-    expect(documentsOf()["ingress-deployment.yaml"]).toMatchObject({ spec: { replicas: 1 } });
+  it("a worker at rest at zero keeps an ingress and an api at one: nothing wakes them", () => {
+    const documents = documentsOf(ZERO, { ...KEDA, withApi: true });
+    expect(documents["ingress-deployment.yaml"]).toMatchObject({ spec: { replicas: 1 } });
+    expect(documents["api-deployment.yaml"]).toMatchObject({ spec: { replicas: 1 } });
+    expect(documents).not.toHaveProperty(["api-scaled-object.yaml"]);
   });
 
   it("a unified topology scales its one workload", () => {

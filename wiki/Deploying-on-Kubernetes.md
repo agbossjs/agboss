@@ -243,7 +243,7 @@ with a warning, and `check` fails until the application's own are lowered (a pro
 `generate --keda` (Kubernetes) also writes the autoscaler of the workload that runs the background duties: a `ScaledObject` whose trigger asks the
 application's own database, with the wake query of its driver ([below](#scaling-a-worker-pool-to-zero)), and a `TriggerAuthentication` that takes the connection
 string from the Secret `<application>-database`, key `connection-string`. You make that Secret, for a user that may only read. The scaled `Deployment` names no
-`replicas`: KEDA sets them. With `deployment.scaleToZero`, `--min-replicas 0` lets the pool rest at zero; an ingress keeps one replica. `check` knows the
+`replicas`: KEDA sets them. With `deployment.scaleToZero`, `--min-replicas 0` lets the pool rest at zero; an ingress and an api keep one replica. `check` knows the
 driver's query: any other one is `unverified`. The query of a canary's build (`kedaWakeQueryOf(driver, { buildId })`) is not generated: write that `ScaledObject` yourself.
 
 ## Recommended production settings

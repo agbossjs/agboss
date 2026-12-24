@@ -4,6 +4,7 @@ import {
   DeployTarget,
   type DeployFacts,
   type DeployProblem,
+  type DeployRole,
 } from "./deploy-model.js";
 import type { DeployRequest, DeployWorkload, GeneratedFile } from "./generate-types.js";
 import type { KedaWakeQuery } from "./keda-queries.js";
@@ -32,9 +33,14 @@ const CONNECTION_KEY = "connection-string";
 const secretNameOf = (applicationObject: string): string => `${applicationObject}-database`;
 
 /** Whether KEDA scales the workload: the one that runs the background duties. */
-export const isScaledByKeda = (request: DeployRequest, workload: DeployWorkload): boolean =>
-  request.keda === true &&
-  (workload.role === ExecutionRole.All || workload.role === ExecutionRole.Worker);
+export const isScaledByKeda = (request: DeployRequest, role: DeployRole): boolean =>
+  request.keda === true && (role === ExecutionRole.All || role === ExecutionRole.Worker);
+
+/** The replicas at rest of one workload: the autoscaler rests the one it wakes, and nothing wakes another one. */
+export const restingReplicasOf = (request: DeployRequest, role: DeployRole): number =>
+  request.keda !== true || isScaledByKeda(request, role)
+    ? request.minReplicas
+    : Math.max(1, request.minReplicas);
 
 /** Why no autoscaler can be written: the platform has no KEDA, or the driver gives no query. */
 export function kedaProblemsOf(
@@ -65,7 +71,7 @@ export function writeKeda(
   applicationObject: string,
 ): readonly GeneratedFile[] {
   const { wakeQuery: wake } = facts;
-  if (wake === undefined || !isScaledByKeda(request, workload)) return [];
+  if (wake === undefined || !isScaledByKeda(request, workload.role)) return [];
   const secret = secretNameOf(applicationObject);
   const authentication = {
     apiVersion: "keda.sh/v1alpha1",
