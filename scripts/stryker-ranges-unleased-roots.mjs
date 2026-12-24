@@ -10,7 +10,7 @@ export function unleasedRootsShard() {
     mutate: [
       "src/application/cluster-demand.ts",
       "src/application/hold-action-plan.ts",
-      "src/application/pause-refusals.ts",
+      "src/application/left-work.ts",
       "src/application/refusing-sweep.ts",
       "src/application/unclaimable-roots.ts",
       "src/application/waiting-look.ts",

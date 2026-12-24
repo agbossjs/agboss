@@ -1,4 +1,4 @@
-import { WakeRefusalKind } from "../infrastructure/wake-refusals.js";
+import { leaveErasureOf } from "./left-work.js";
 import type { WakeRefuser } from "./wake-refuser.js";
 import { DEFAULT_EXECUTION_ROLE, runsForeground } from "../app/execution-role.js";
 import type { Class } from "../components/injection.js";
@@ -112,10 +112,7 @@ export const erasureResumeOf = (
       failed,
       onFailure,
       // #786: one that is not finished wakes no pool until its next attempt
-      onLeft: async ({ jobId, selector: { tenantId } }, reason) => {
-        const row = { kind: WakeRefusalKind.Erasure, tenantId, rowId: jobId, rootExecutionId: "" };
-        await refuser?.failed(row, reason);
-      },
+      onLeft: leaveErasureOf(refuser),
     });
   };
 };

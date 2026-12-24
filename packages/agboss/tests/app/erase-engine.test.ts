@@ -4,7 +4,12 @@
  * cancel of a request, the scrub of the write-ahead log and the recovery sweep that finishes what nobody runs.
  */
 import { describe, expect, it, vi } from "vitest";
-import { eraseDataIn, optionsOfJob, resumedErasures } from "../../src/app/erase-data.js";
+import {
+  eraseDataIn,
+  optionsOfJob,
+  resumedErasures,
+  type ErasureLeft,
+} from "../../src/app/erase-data.js";
 import { cancelErasureIn, erasureStatusIn } from "../../src/app/erase-jobs.js";
 import {
   EMPTY,
@@ -1066,7 +1071,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         failed: new Map<string, number>(),
         onFailure: (text: string) => told.push(text),
         // #786: a job that failed is kept as refused, each time it was tried
-        onLeft: ({ jobId }: { readonly jobId: string }, reason: string) => {
+        onLeft: ({ jobId }: { readonly jobId: string }, { reason }: ErasureLeft) => {
           left.push([jobId, reason]);
           return Promise.resolve();
         },

@@ -4,10 +4,13 @@ import { mayClaim, type ChildClaimEligibility } from "../infrastructure/child-cl
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
+import type { QueuedRootExecution } from "../infrastructure/root-execution-queue.repository.js";
 import {
   claimCodecsOf,
   isCodecBlocked,
+  isQueuedBefore,
   mayClaimRoot,
+  type RootClaimCodecs,
   type RootClaimEligibility,
 } from "../infrastructure/root-claim.js";
 import {
@@ -49,6 +52,10 @@ export interface WaitingSources {
 /** Why this worker does not take the row; `undefined`: it does, or somebody has. */
 type Verdict = (row: WaitingRow) => Promise<WakeRefusalReason | undefined>;
 
+/** Whether `root` waits behind `head` on their thread. */
+const isBehind = (root: QueuedRootExecution, head: QueuedRootExecution): boolean =>
+  head.tenantId === root.tenantId && head.threadId === root.threadId && isQueuedBefore(head, root);
+
 /** What this build may claim of each queue. */
 interface Claims {
   readonly root?: (() => Promise<RootClaimEligibility>) | undefined;
@@ -72,7 +79,7 @@ class WaitingLook {
       await leases.sweepWakeRefusals?.();
     }
     const claims = await this.#eligibility(own);
-    await this.#left(WakeRefusalKind.QueuedRoot, this.#ofRoot(await claims.root?.()));
+    await this.#left(WakeRefusalKind.QueuedRoot, await this.#ofRoot(await claims.root?.()));
     await this.#left(WakeRefusalKind.QueuedChild, this.#ofChild(await claims.child?.()));
     await this.#left(WakeRefusalKind.Notice, this.#ofNotice());
   }
@@ -91,8 +98,9 @@ class WaitingLook {
 
   /** Refuses each waiting row of `kind` that `verdictOf` names a reason for. */
   async #left(kind: WaitingKind, verdictOf: Verdict): Promise<void> {
-    const { leases, own, signal } = this.sources;
-    const query = { primaryBuildId: own.ref?.buildId };
+    const { leases, own, signal, workflows } = this.sources;
+    // the notices of another application on the store are its own workers' to deliver
+    const query = { primaryBuildId: own.ref?.buildId, workflows: [...workflows] };
     let after: string | undefined;
     do {
       const page = await leases.findWaitingRows?.(kind, { query, limit: PAGE, after });
@@ -105,24 +113,32 @@ class WaitingLook {
     } while (after !== undefined);
   }
 
-  /** Another build may take it at once: only a row no build says anything of is refused for all. */
+  /** Refused for this build alone: another may take it at once, and so may another application on the store. */
   async #refuse(row: WaitingRow, reason: WakeRefusalReason): Promise<void> {
     const { refuser } = this.sources;
-    if (reason === WakeRefusalReason.Blocked || row.kind === WakeRefusalKind.Notice)
-      await refuser.failed(row, reason);
+    if (reason === WakeRefusalReason.Blocked) await refuser.blockedHere(row);
     else await refuser.leftByBuild(row, row.version, reason);
   }
 
-  #ofRoot(eligibility: RootClaimEligibility | undefined): Verdict {
+  async #ofRoot(eligibility: RootClaimEligibility | undefined): Promise<Verdict> {
     const { rootQueue, payloadCodec, clock } = this.sources.infrastructure;
     const codecs = claimCodecsOf(payloadCodec, clock);
+    const unread = await this.#unreadHeads(codecs);
     return async ({ tenantId, rowId }) => {
       const root = await rootQueue.findByTenantIdAndExecutionId(tenantId, rowId);
       if (root?.status !== ExecutionRecordStatus.Queued) return undefined;
       if (!this.sources.workflows.has(root.workflow)) return WakeRefusalReason.Unknown;
       if (!mayClaimRoot(root, eligibility)) return WakeRefusalReason.Incompatible;
-      return isCodecBlocked(root, codecs) ? WakeRefusalReason.Blocked : undefined;
+      const isLeft = isCodecBlocked(root, codecs) || unread.some((head) => isBehind(root, head));
+      return isLeft ? WakeRefusalReason.Blocked : undefined;
     };
+  }
+
+  /** The oldest roots whose payload this instance has no codec for: the claim passes over the later ones of their threads too. */
+  async #unreadHeads(codecs: RootClaimCodecs | undefined): Promise<readonly QueuedRootExecution[]> {
+    const { rootQueue } = this.sources.infrastructure;
+    if (codecs === undefined) return [];
+    return (await rootQueue.codecBlocked?.(codecs, PAGE))?.rows ?? [];
   }
 
   #ofChild(eligibility: ChildClaimEligibility | undefined): Verdict {

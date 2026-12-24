@@ -1,10 +1,15 @@
 import { isHandedOver } from "../app/handed-over.js";
 import type { OwnBuild } from "../app/own-build.js";
+import type { BuildRef } from "../turns/index.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease-contract.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { REFUSED_BY_BUILD, REFUSED_BY_FAILURE } from "../infrastructure/wake-refusal-waits.js";
+import {
+  REFUSED_BY_BUILD,
+  REFUSED_BY_FAILURE,
+  REFUSED_ERASURE,
+} from "../infrastructure/wake-refusal-waits.js";
 import {
   WakeRefusalKind,
   WakeRefusalReason,
@@ -14,7 +19,8 @@ import {
 
 /**
  * What a worker keeps of the work it looked at and did not do (#786). One rule: nothing a worker has just refused stays due as it
- * was. What this build may not do, its own pool is not woken for; what failed or is blocked, no pool is until the next attempt.
+ * was. What this build may not do or cannot read, its own pool is not woken for; what was tried and failed, no pool is until the
+ * next attempt.
  * The looks and the claims meet the row at every tick as before. A refusal that cannot be written is only logged: the row stays
  * demand, and a pool that is awake for nothing loses no work.
  */
@@ -27,7 +33,9 @@ export interface WakeRefuser {
     version: string | undefined,
     reason: WakeRefusalReason,
   ): Promise<void>;
-  /** The work of `row` was tried and failed, or waits for what nobody here can give. */
+  /** This instance lacks what the work needs (a key, a codec): refused for its own build, and tried again as a failure is. */
+  blockedHere(row: RefusedRow): Promise<void>;
+  /** The work of `row` was tried and failed, or waits for what no build can give. */
   failed(row: RefusedRow, reason: WakeRefusalReason): Promise<void>;
   /** Runs `work` on a root and keeps its refusal; the error goes on to the caller. */
   attempted<T>(tree: ExecutionTree, attempt: RootAttempt, work: () => Promise<T>): Promise<T>;
@@ -99,12 +107,22 @@ class Refuser implements WakeRefuser {
     await this.#refuse(row, { version, reason, wait: REFUSED_BY_BUILD, build });
   }
 
-  async failed(row: RefusedRow, reason: WakeRefusalReason): Promise<void> {
+  async blockedHere(row: RefusedRow): Promise<void> {
+    const build = this.own?.ref;
+    if (build !== undefined) await this.#tried(row, WakeRefusalReason.Blocked, build);
+  }
+
+  failed(row: RefusedRow, reason: WakeRefusalReason): Promise<void> {
+    return this.#tried(row, reason);
+  }
+
+  async #tried(row: RefusedRow, reason: WakeRefusalReason, build?: BuildRef): Promise<void> {
     const version = await this.seen(row);
     // the attempt's own claim raised the epoch by one: the refusal of the epoch before goes on
     const versionBefore =
       CLAIMED.has(row.kind) && version !== undefined ? String(Number(version) - 1) : undefined;
-    await this.#refuse(row, { version, versionBefore, reason, wait: REFUSED_BY_FAILURE });
+    const wait = row.kind === WakeRefusalKind.Erasure ? REFUSED_ERASURE : REFUSED_BY_FAILURE;
+    await this.#refuse(row, { version, versionBefore, reason, wait, build });
   }
 
   async attempted<T>(
@@ -155,7 +173,7 @@ class Refuser implements WakeRefuser {
       readonly versionBefore?: string | undefined;
       readonly reason: WakeRefusalReason;
       readonly wait: RefusalWait;
-      readonly build?: { readonly buildId: string; readonly buildSequence: number };
+      readonly build?: BuildRef | undefined;
     },
   ): Promise<void> {
     const { version, build, ...rest } = refusal;

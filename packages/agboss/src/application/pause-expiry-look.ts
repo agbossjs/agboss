@@ -8,7 +8,7 @@ import type { PausedExecutionRepository } from "../infrastructure/paused-executi
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { PauseStatus, type PauseRecord } from "../infrastructure/pause-record.js";
 import { WakeRefusalKind, WakeRefusalReason } from "../infrastructure/wake-refusals.js";
-import type { LeavePause } from "./pause-refusals.js";
+import type { LeavePause } from "./left-work.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { TimerLook } from "./pause-timers.js";
 
