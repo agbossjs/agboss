@@ -13,7 +13,7 @@ import {
 import { bareRecordOf, ComponentKind, OutdatedReason } from "../../flow/runtime/records.js";
 import { CostReport } from "../../finops/usage.js";
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history.repository.js";
-import { recordOf } from "./execution-history-data.js";
+import { recordOf, SEARCHED } from "./execution-history-data.js";
 
 /** The records the cases of #1586's fields (`execution-history-calls.cases.ts`) save: every status and operation, a nested child. */
 
@@ -98,7 +98,7 @@ export const a2aCallsOf = (text: string): A2ACallRecord[] => {
       step,
       agent: "depot-agent",
       operation,
-      ...(operation === A2ACallOperation.Execute ? { key: "first" } : {}),
+      ...(operation === A2ACallOperation.Execute ? { key: "first", contextId: "context-1" } : {}),
       ...(typeof input === "object" && input !== null && "taskId" in input
         ? { taskId: "t-1" }
         : {}),
@@ -145,7 +145,7 @@ const childBase = {
   path: ["refund-workflow-start", "refund-action", "refund-workflow-finish"],
   spend: CostReport.fromUsage([]),
   toolCalls: [],
-  retrievals: [],
+  retrievals: [SEARCHED],
   steps: [],
   pauses: [],
 };

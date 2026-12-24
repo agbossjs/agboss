@@ -5,6 +5,7 @@ import type { OwnBuild } from "./own-build.js";
 import { restingPointOfRoot } from "./resting-point.js";
 import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
+import { quotedErrorRecordOf } from "../pii/known-records.js";
 import { withTreeOrigin } from "./tree-origin.js";
 import type { TreeMoves } from "./tree-moves.js";
 
@@ -47,7 +48,7 @@ export const recoverRootOf =
       workflowVersion: record.configVersion ?? "",
       configHash: record.configHash ?? "",
     };
-    await decideResume(ownBuild, {
+    const request = {
       tenantId,
       rootExecutionId: runId,
       threadId,
@@ -56,10 +57,12 @@ export const recoverRootOf =
       policy,
       rootWorkflow: deps.config.name,
       point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
-    });
+    };
+    await decideResume(ownBuild, request, { stamps: false });
     const thread = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
     const ownerId = thread?.owner;
-    await moves.recovered(interrupted, { signal, ownerId });
+    // the build is written on the tree only under its lease: a holder of another build may still move it
+    await moves.recovered(interrupted, { signal, ownerId }, () => decideResume(ownBuild, request));
   };
 
 /** A recovery problem, for the log: at risk (left to another instance) or broken. */
@@ -74,16 +77,17 @@ export interface RecoveryProblem {
 /** The problem of one record's recovery. */
 export const problemOf = (record: Turn, error: unknown): RecoveryProblem => {
   const ids = { executionId: record.runId ?? record.id, tenantId: record.tenantId };
+  const told = quotedErrorRecordOf(error).message;
   return error instanceof ExecutionError.IncompatibleResume
     ? {
         code: "recovery.incompatible",
-        text: `execution ${ids.executionId} is left to an instance of a compatible version: ${error.message}`,
+        text: `execution ${ids.executionId} is left to an instance of a compatible version: ${told}`,
         isBroken: false,
         ...ids,
       }
     : {
         code: "recovery.failed",
-        text: `recovery of execution ${ids.executionId} failed: ${error instanceof Error ? error.message : String(error)}`,
+        text: `recovery of execution ${ids.executionId} failed: ${told}`,
         isBroken: true,
         ...ids,
       };

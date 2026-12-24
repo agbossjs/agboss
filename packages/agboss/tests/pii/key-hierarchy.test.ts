@@ -59,6 +59,8 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
       "agboss/pii/steer-seal/v1",
       "agboss-field-summary-v1",
       "agboss/pii/root-queue-seal/v1",
+      "agboss/pii/outbound-call-seal/v1",
+      "agboss/rag/search-identity/v1",
     ]);
   });
 
@@ -223,6 +225,7 @@ const piecesWith = (cache: Record<string, string>, set: PiiPolicySet) =>
     first: 1,
     mask: fileMaskOf(set, {}),
     beforeModelCall: () => undefined,
+    tallySpend: (records) => records,
   });
 
 describe("#1269: a cached transcription beside the execution's own key is keyed under the root", () => {

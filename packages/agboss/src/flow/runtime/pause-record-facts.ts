@@ -1,4 +1,5 @@
-import type { PauseTrailEntry } from "../../channels/pause-contexts.js";
+import { assignmentOf } from "../../channels/pause-assignment.js";
+import type { PauseAssignment, PauseTrailEntry } from "../../channels/pause-contexts.js";
 import type { PauseRecord } from "../../infrastructure/pause-record.js";
 import { rootFactsOf, type FrameSpec } from "../context/frame.js";
 import type { TimeSpan } from "../../units/working-time.js";
@@ -14,20 +15,20 @@ export const openedEntryOf = (
   channel: PauseChannel | undefined,
   at: Date,
   expiresAt: Date | undefined,
-  assignees: readonly string[] | undefined,
+  assignment: PauseAssignment,
 ): PauseTrailEntry => ({
   action: "opened",
   at,
   target: target.name,
   // an owner's pause with no channel is asked of nobody
   ...(channel === undefined ? {} : { channel: channel.name }),
-  ...(assignees === undefined ? {} : { assignees }),
+  ...assignmentOf(assignment),
   ...(expiresAt === undefined ? {} : { expiresAt }),
 });
 
 /** What the target's hooks said of a pause being opened: who it is for, and how long it waits. */
 export interface OpeningHooks {
-  readonly assignees?: readonly string[] | undefined;
+  readonly assignment?: PauseAssignment | undefined;
   /** `resolveTimeout`'s answer, checked; `undefined`: the target's own `timeout`. */
   readonly timeout?: TimeSpan | undefined;
 }

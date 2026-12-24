@@ -70,6 +70,21 @@ describe("the built-ins", () => {
     ).toBe(512);
   });
 
+  it("verifyRedaction is off unless set; the agent's own over the workflow's over the application's (#899)", () => {
+    expect(resolvedFilesOf(levels()).verifyRedaction).toBe(false);
+    expect(resolvedFilesOf(levels({ defaults: { verifyRedaction: true } })).verifyRedaction).toBe(
+      true,
+    );
+    expect(
+      resolvedFilesOf(
+        levels({ defaults: { verifyRedaction: true }, agent: { verifyRedaction: false } }),
+      ).verifyRedaction,
+    ).toBe(false);
+    expect(
+      mergedFileDefaults({ verifyRedaction: true }, { verifyRedaction: false })?.verifyRedaction,
+    ).toBe(false);
+  });
+
   it("a PII policy makes the transcription the default view", () => {
     expect(resolvedFilesOf(levels({ hasPiiPolicy: true })).views).toEqual([FileView.Transcription]);
     expect(

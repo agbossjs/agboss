@@ -19,6 +19,7 @@ import {
 } from "../prompts/reply-interpreter.js";
 import type { AssembledReplyInterpreter } from "./discovery.js";
 import { isApprovalAnswer, replyToolsOf, withCorrectedCall } from "./reply-tools.js";
+import type { MissingInputField } from "./missing-input-format.js";
 import type { ToolBinding } from "../flow/runtime/answer-tools.js";
 import { chargedCall, reportToFrame } from "../finops/charged-call.js";
 
@@ -180,6 +181,8 @@ export interface ReplyCall {
   /** The pause's execution and step: what the interpreter's `ExecutionContext` reads. */
   readonly frame: FrameSpec;
   readonly pii: ReplyPii;
+  /** The fields an ask for missing inputs waits for (#1571): what the reply must give; absent for any other pause. */
+  readonly missing?: readonly MissingInputField[] | undefined;
   /** The paused execution's observers (`onChannelInterpreterStart` / `End`); none for a reading on its own. */
   readonly observer?: ExecutionObserverManager | undefined;
 }

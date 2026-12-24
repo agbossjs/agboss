@@ -1,3 +1,4 @@
+import { assertAnswerable } from "./pause-answerable.js";
 import { compareInstants, copyOf, instantOfText, isBefore } from "../../infrastructure/instants.js";
 import { definedFields } from "../../core/defined-fields.js";
 import { executionsFromRootOf, type FrameSpec } from "../context/frame.js";
@@ -233,14 +234,15 @@ export async function newRecordOf(
     { frame, target, hooks },
     { now, add, remind },
   );
-  const { assignees } = hooks;
+  const { assignment = {} } = hooks;
   const channel = await choose({
     ...definedFields({
       expiresAt: deadline.expiresAt === undefined ? undefined : copyOf(deadline.expiresAt),
-      assignees,
     }),
-    trail: [openedEntryOf(target, undefined, now, deadline.expiresAt, assignees)],
+    ...assignment,
+    trail: [openedEntryOf(target, undefined, now, deadline.expiresAt, assignment)],
   });
+  assertAnswerable(target, channel, assignment);
   return {
     pauseId: newPauseId(),
     ...placeOf(frame, question),
@@ -250,7 +252,7 @@ export async function newRecordOf(
     branchKeys: branchKeysAt(frame),
     respondent: target.respondent,
     input: question.input,
-    trail: [openedEntryOf(target, channel, now, deadline.expiresAt, assignees)],
+    trail: [openedEntryOf(target, channel, now, deadline.expiresAt, assignment)],
     status: PauseStatus.Pending,
     isSent: false,
     askedAt: now,
@@ -258,10 +260,10 @@ export async function newRecordOf(
     firstAskedAt: now,
     escalationLimits: countsOf(target),
     ...deadline,
+    ...assignment,
     ...definedFields({
       channel: channel?.name,
       toolCall: question.toolCall,
-      assignees,
       remindAt,
       maxExpiresAt,
       // the span the pause was asked in: what the resume links to (#1611)

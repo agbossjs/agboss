@@ -124,6 +124,7 @@ describe("#481 AC1: the published entry", () => {
         "effectKeyForTesting",
         "channelTransportContract",
         "FakeTransportApp",
+        "TRANSPORT_CHANNEL",
         "TRANSPORT_PAUSE",
         "TRANSPORT_TENANT",
         "TransportDelivery",

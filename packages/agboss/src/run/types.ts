@@ -194,6 +194,8 @@ export interface AgentExecutionOutput {
   /** The start it began at and its validated input (the thread's history line, S8). */
   readonly start: string;
   readonly startInput: unknown;
+  /** Its contexts as its state holds them: what its record's texts may quote (#1763). */
+  readonly contexts?: unknown;
   /** Node ids in the order the execution visited them (a paused one: up to the waiting agent). */
   readonly path: readonly string[];
   /** The workflow finish it reached and the finish's output DTO. */

@@ -78,6 +78,30 @@ export function budgetReplyShard() {
 }
 
 /**
+ * The `channel-answers` shard (#1520, #1571): what a channel's message is matched to and what a person's reply to it is
+ * read as — what is acknowledged and what is delivered again, the lookup that gives a pause's reference unmasked (never without a pause, a message or a channel named), its
+ * page bound to its query, and the reply to the ask for missing inputs taken literally or not at all. A reply misread is
+ * a wrong answer recorded; a lookup that matches too much answers another person's pause.
+ */
+export function channelAnswersShard() {
+  return {
+    configFile: "vitest.mutation-channel-answers.config.ts",
+    mutate: [
+      "src/app/channel-answers.ts",
+      "src/app/channel-pauses.ts",
+      "src/app/channel-seam.ts",
+      "src/app/pause-page.ts",
+      "src/application/channel-parts.ts",
+      "src/channels/ask-interpreters.ts",
+      "src/channels/missing-input-dto.ts",
+      "src/channels/missing-input-format.ts",
+      "src/channels/missing-input-reply.ts",
+      "src/channels/spelled-reply.ts",
+    ],
+  };
+}
+
+/**
  * The `assembly-rules` shard (#1366, round 4 of acceptance X; split in four by #1356 after its cold run hit the 4 h
  * limit of a CI job): the assembly's rules on a limit or a price — the limits of the application and its providers'
  * timeouts and prices, the count limits of a flow and of a question tool, a question's deadline and working time, a
@@ -194,6 +218,7 @@ export function assemblyBoundsShard() {
       "src/describe/worst-bounds.ts",
       "src/infrastructure/code-timeout.ts",
       "src/components/pause-code.ts",
+      "src/components/permitted-ask.ts",
       "src/graph/agent-loop/judge-failure.ts",
     ],
   };

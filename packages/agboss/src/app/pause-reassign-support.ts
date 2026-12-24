@@ -5,7 +5,7 @@ import type { Clock } from "../infrastructure/clock.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { pauseKeyOf, PauseStatus, type PauseRecord } from "../infrastructure/pause-record.js";
 import { reassignmentsOf } from "../infrastructure/pause-reassign-transition.js";
-import { targetOfPause } from "./answer-permit.js";
+import { targetOfPause } from "./answer-target.js";
 import type { AppDeps } from "./app-deps.js";
 import { ownDepsOf } from "./own-deps.js";
 import { pauseClosed } from "./pause-closed.js";

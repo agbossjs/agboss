@@ -18,7 +18,9 @@ import {
 } from "./internal-spans.js";
 import { otelLinksOf } from "./otel-origin.js";
 import { chainOfFrame } from "./workflow-chain.js";
-import { maskedAttributes, recordEnd, textOf } from "./span-values.js";
+import { endSpan, settleSpan } from "./span-end.js";
+import { knownIn } from "./span-known.js";
+import { maskedAttributes, textOf } from "./span-values.js";
 import { formatTraceparent } from "./w3c-trace-context.js";
 import { WORKFLOW_ATTRIBUTE, WORKFLOW_CHAIN_ATTRIBUTE, OPERATION } from "./otel-handler.js";
 
@@ -99,7 +101,14 @@ function startedSpan(
     },
     parent,
   );
-  return { span, ready: Promise.resolve(), masks: app.masksOf(chain) };
+  const masks = app.masksOf(chain);
+  const around = app.live.get(frame.trace?.spanId ?? "");
+  const open = {
+    ...{ span, masks, ready: Promise.resolve() },
+    known: knownIn(around, masks, spec.input),
+  };
+  app.live.set(span.spanContext().spanId, open);
+  return open;
 }
 
 /**
@@ -117,14 +126,10 @@ export async function runInternalSpan<T>(
 ): Promise<T> {
   const parent = parentContextOf(frame.trace);
   const open = startedSpan(app, tracer, frame, spec, parent);
-  const settle = (step: () => Promise<void>): void => {
-    open.ready = open.ready.then(step).catch(() => undefined);
-    app.track(open.ready);
-  };
   if (spec.input !== undefined)
-    settle(async () => {
-      const shown = await maskedAttributes({ "input.value": textOf(spec.input) }, open.masks);
-      open.span.setAttributes(shown);
+    settleSpan(app, open, async () => {
+      const texts = { "input.value": textOf(spec.input) };
+      open.span.setAttributes(await maskedAttributes(texts, open.masks, open.known));
     });
   const inner = frameTraceOfSpan(open.span);
   const told: Told = {};
@@ -136,11 +141,7 @@ export async function runInternalSpan<T>(
     told.error = error;
     throw error;
   } finally {
-    settle(() => recordEnd(open, told));
-    settle(() => {
-      open.span.end();
-      return Promise.resolve();
-    });
+    endSpan(app, open, told);
   }
 }
 

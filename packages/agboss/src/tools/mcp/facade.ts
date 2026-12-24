@@ -6,6 +6,7 @@ import type { Milliseconds } from "../../units/index.js";
 import { McpError } from "../../core/error-families/remote-errors.js";
 import { MESH_ERROR_META_KEY } from "../../mesh/mesh-envelope.js";
 import { meshLimitErrorOf } from "../../mesh/mesh-wire.js";
+import { MAY_HAVE_RUN } from "./call-failure.js";
 
 /** Calls a tool on a connected server and returns the raw MCP result. */
 export type McpCaller = (
@@ -95,8 +96,12 @@ export function mcpResultValue(raw: unknown, output: z.ZodType): unknown {
   const text = textOf(result.content);
   if (result.isError === true) {
     // a mesh limit an AGBoss server met (#398): the calling step fails with the same limit; any other
-    // failure of the server's tool is `McpError.Unavailable` — never the server's own text
-    throw meshLimitErrorOf(result._meta?.[MESH_ERROR_META_KEY]) ?? new McpError.Unavailable();
+    // failure of the server's tool is `McpError.Unavailable` — never the server's own text —, and the
+    // tool ran: how far is not known (#1619)
+    throw (
+      meshLimitErrorOf(result._meta?.[MESH_ERROR_META_KEY]) ??
+      new McpError.Unavailable({ message: MAY_HAVE_RUN })
+    );
   }
   if (result.structuredContent !== undefined) return result.structuredContent;
   if (output instanceof z.ZodString) return text;
@@ -131,7 +136,7 @@ export function mcpServer<TServer extends string>(
         output: definition.output,
         timeout: definition.timeout ?? options.timeout,
         run: async (input, ctx) => {
-          if (caller === undefined) throw new McpError.Unavailable();
+          if (caller === undefined) throw new McpError.Unavailable({ isNotExecuted: true });
           // #1620: a facade carries no effect class, so a dry run answers it from a mock or the tool's outputSchema, else refuses it
           const dry = await dryRunMcp(`${name}__${definition.tool}`, input, {
             listed: listed.find((tool) => tool.name === definition.tool),

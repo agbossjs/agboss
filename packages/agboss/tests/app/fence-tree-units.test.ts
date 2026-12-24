@@ -190,7 +190,29 @@ describe("#1366: the orphan look's end of a tree", () => {
     const { parts } = partsOf(undefined);
 
     expect(orphanEndsOf(parts, {} as never).wakeAnswered).toBe(mocks.wakeAnswered);
-    expect(orphanEndsOf(parts, {} as never).wakeParked).toBe(mocks.wakeParked);
+  });
+
+  it("the look at a parked root: the parked-wake of the same parts, unless a stop was asked while it was held", async () => {
+    const resting = record({ status: ExecutionRecordStatus.Paused });
+    const lookWith = (stop: unknown) => {
+      const { parts } = partsOf(undefined);
+      const findByIdInTree = vi.fn(() => Promise.resolve(stop));
+      Object.assign(parts, { trees: { findByIdInTree } });
+      return { findByIdInTree, look: orphanEndsOf(parts, {} as never).wakeParked };
+    };
+    mocks.wakeParked.mockResolvedValue(true);
+
+    const none = lookWith(undefined);
+    expect(await none.look(resting)).toBe(true);
+    const root = { tenantId: "acme", rootExecutionId: "root-1" };
+    expect(none.findByIdInTree).toHaveBeenCalledWith(root, "@agboss/held-stop");
+    expect(mocks.wakeParked).toHaveBeenCalledWith(resting);
+    expect(mocks.endRestingCancelled).not.toHaveBeenCalled();
+
+    mocks.wakeParked.mockClear();
+    expect(await lookWith({ kind: "stop" }).look(resting)).toBe(true);
+    expect(mocks.endRestingCancelled).toHaveBeenCalledOnce();
+    expect(mocks.wakeParked).not.toHaveBeenCalled();
   });
 });
 
@@ -206,7 +228,7 @@ const ENDED = {
   launchedBy: { nodeId: "child-workflow", visitNumber: 1 },
   start: "start",
   input: {},
-  records: { components: new Map(), graph: { nodes: new Map() } },
+  records: { components: new Map(), graph: { nodes: new Map(), dtos: new Map() } },
 };
 
 function frameOf(
@@ -248,7 +270,7 @@ function parentOf(frame: never, overrides: Record<string, unknown> = {}) {
   const record = vi.fn(() => Promise.resolve());
   const undo = {
     child: {
-      deps: { graph: { nodes: new Map() }, observer: { onExecutionError } },
+      deps: { graph: { nodes: new Map(), dtos: new Map() }, observer: { onExecutionError } },
       workflow: ENDED.workflow,
     },
     run: {},
@@ -587,7 +609,10 @@ describe("#1366: failedChild of a child that has nothing to hand its parent", ()
     const parent = {
       deps: {},
       frame: bare,
-      undo: { child: { deps: { graph: { nodes: new Map() } }, workflow: ENDED.workflow }, run: {} },
+      undo: {
+        child: { deps: { graph: { nodes: new Map(), dtos: new Map() } }, workflow: ENDED.workflow },
+        run: {},
+      },
     } as never;
     const own = new ExecutionCancelledError({ message: "stopped" });
     const spend = [{ costUsd: usd(1) }] as never;
@@ -696,7 +721,7 @@ describe("#1366: failedChild of a child that has nothing to hand its parent", ()
   it("a child with no observer announces to nobody and still throws", async () => {
     const { frame } = frameOf({ assertHeld: vi.fn() });
     const { parent } = parentOf(frame, {
-      child: { deps: { graph: { nodes: new Map() } }, workflow: ENDED.workflow },
+      child: { deps: { graph: { nodes: new Map(), dtos: new Map() } }, workflow: ENDED.workflow },
     });
 
     await expect(

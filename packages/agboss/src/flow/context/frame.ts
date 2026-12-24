@@ -3,6 +3,7 @@ import type { InterruptReason } from "../../app/interrupt-types.js";
 import type { LimitError } from "../../core/error-families/limit-errors.js";
 import { interruptCleanups, type InterruptCleanups } from "./interrupt-cleanup.js";
 import { interruptedOf, withReport } from "./frame-interrupt.js";
+import { assertNoHold, heldEndOf, type StepHold } from "./frame-hold.js";
 import type { FingerprintKeys } from "../../infrastructure/fenced-effect-key.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { registerSpanTraceSource } from "../../core/diagnostics/span-trace.js";
@@ -24,7 +25,7 @@ import type { ExecutionDeadline } from "../../budgets/execution-deadline.js";
 import type { ObservabilityMask } from "../../pii/observability-mask.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
 import type { FrameLease } from "./frame-lease.js";
-import type { FrameTrace } from "./frame-trace.js";
+import { otelSeam, type FrameTrace } from "./frame-trace.js";
 import type { SpanEmitter } from "../../tracing/internal-spans.js";
 
 export type { FrameLease, FrameTrace };
@@ -138,6 +139,8 @@ export interface FrameServices extends CallRecorders {
    * `when(…)` script binds a model call to (#262). Absent in a tool call's frame.
    */
   readonly input?: () => Readonly<Record<string, unknown>>;
+  /** What a tool call or an undo was given (#1763): it has no `input`, and its log entries may quote it. */
+  readonly held?: () => unknown;
   /** Where a child execution the step launched is recorded when it ends (#263). */
   readonly recordChild?: (record: EndedChildRecord) => void;
   /**
@@ -198,8 +201,12 @@ export interface FrameSpec {
 export interface Frame extends FrameSpec {
   readonly services: FrameServices;
   readonly isClosed: () => boolean;
+  /** The OpenTelemetry span active when the frame opened (#1609): another one active later was opened inside it. */
+  readonly activeAtOpen?: FrameTrace | undefined;
   /** `executionContext.onInterrupted` (#1341b): cleanups run only if this frame's step is interrupted. */
   readonly interrupts: InterruptCleanups;
+  /** The hold the step met (#1763), shared by the frames of its tree opened inside it. */
+  readonly hold: StepHold;
 }
 
 const storage = new AsyncLocalStorage<Frame>();
@@ -213,6 +220,15 @@ registerSpanTraceSource(() => {
 /** The frame the current async context runs in; `undefined` outside any execution. */
 export const currentFrame = (): Frame | undefined => storage.getStore();
 
+/** The hold of the open frame a frame of `execution` is opened in (#1763); none outside its tree. */
+function openHoldOf(execution: ExecutionFacts): StepHold | undefined {
+  const outer = currentFrame();
+  if (outer === undefined || outer.isClosed()) return undefined;
+  const isSameTree =
+    rootFactsOf(outer.execution).executionId === rootFactsOf(execution).executionId;
+  return isSameTree ? outer.hold : undefined;
+}
+
 /** Runs `work` in a new frame, closed when `work` settles (also when it throws or pauses). */
 export async function runInFrame<TResult>(
   spec: FrameSpec,
@@ -221,17 +237,23 @@ export async function runInFrame<TResult>(
   let closed = false;
   const interrupts = interruptCleanups();
   const services = spec.services ?? {};
-  const frame: Frame = { ...spec, services, isClosed: () => closed, interrupts };
+  const hold = openHoldOf(spec.execution) ?? {};
+  const activeAtOpen = otelSeam.activeTrace?.();
+  const frame: Frame = {
+    ...spec,
+    ...{ services, isClosed: () => closed, interrupts, activeAtOpen, hold },
+  };
   const { signal } = spec.execution;
   const interrupted = interruptedOf(interrupts, services, signal);
   return storage.run(frame, async () => {
     try {
       const result = await work();
       if (signal.aborted) await interrupted();
+      else assertNoHold(hold);
       return result;
     } catch (error) {
       await interrupted(error);
-      throw error;
+      throw heldEndOf(hold, error, signal);
     } finally {
       closed = true;
     }

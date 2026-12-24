@@ -16,6 +16,7 @@ import {
 import type { CallSite } from "./call-site.js";
 import {
   failedPayload,
+  hiddenPayload,
   isMaskable,
   maskedLater,
   maskedNow,
@@ -152,7 +153,7 @@ export class LogPipeline {
     const parts = this.#parts;
     if (parts === undefined) return false;
     const site = callSiteOf(parts);
-    const payload = payloadOf(call.message, call.attributes);
+    const payload = hiddenPayload(payloadOf(call.message, call.attributes), site.hides);
     if (this.#pending === 0 && isMaskable(site.mask))
       return this.#write(parts, site, call, maskedNow(site.mask, site.sensitive, payload));
     this.#pending += 1;

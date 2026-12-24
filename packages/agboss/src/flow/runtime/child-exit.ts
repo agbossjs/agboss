@@ -1,13 +1,13 @@
+import { holdErrorOf } from "../../app/hold-reason.js";
 import { StepError } from "../../core/error-families/step-errors.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
-import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { storedOutputOf, type FinalOutputDeps } from "../../pii/final-output-mask.js";
 import { recordOfNode, type ComponentRecords } from "./workflow-keys.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
-import { errorRecordOf, RecordedError } from "../../core/error-record.js";
+import { RecordedError } from "../../core/error-record.js";
 import { ExecutionCancelledError } from "../../core/errors.js";
 import { CostReport, type UsageRecord } from "../../finops/usage.js";
 import type { WorkflowRecord } from "../context/execution-context.js";
@@ -19,7 +19,9 @@ import {
 } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";
 import type { CarriedRecords } from "./carried-records.js";
-import { maskedOwnOf, ownRecordsOf } from "./child-own.js";
+import { childValuesHidden, maskedOwnOf, ownRecordsOf } from "./child-own.js";
+import { quotedErrorRecordOf, rememberQuoted } from "../../pii/known-records.js";
+import { isFailedUndo } from "./failed-undo.js";
 import { unrecordedSpendOf } from "./node-runner.js";
 
 /**
@@ -67,6 +69,10 @@ export function childRecordOf(
 ): EndedChildRecord {
   const { identity } = child;
   const isFinished = end.status === ChildExecutionStatus.Finished && state !== undefined;
+  const own = ownRecordsOf(state, end.carried);
+  const hideOwn = childValuesHidden(child, state, own);
+  // a child of this one may have thrown it: its values are not in this one's state
+  rememberQuoted(end.error, hideOwn);
   return {
     executionId: identity.executionId,
     parentExecutionId: identity.parentExecutionId,
@@ -88,9 +94,9 @@ export function childRecordOf(
           ),
         }
       : {}),
-    ...(end.error === undefined ? {} : { error: errorRecordOf(end.error) }),
+    ...(end.error === undefined ? {} : { error: quotedErrorRecordOf(end.error) }),
     spend: CostReport.fromUsage(end.usage),
-    ...maskedOwnOf(child, ownRecordsOf(state, end.carried)),
+    ...maskedOwnOf(child, own, hideOwn),
   };
 }
 
@@ -118,16 +124,22 @@ function withSpend(error: LimitError, spent: readonly UsageRecord[]): LimitError
 export const isRecordedAs = (error: unknown, code: string): error is RecordedError =>
   error instanceof RecordedError && error.record.lineage.includes(code);
 
-/** What a child that threw `error` gives its parent; a pause or a hand-over rises as it is. */
+/** Throws on what is no failure of the child: a pause, a hand-over, and a hold (#1458, #1763), which is the whole tree's. */
+function assertOwnFailure(error: unknown, signal: AbortSignal): void {
+  if (isGraphInterrupt(error)) throw error;
+  const handedOver = handedOverOf(error, signal);
+  if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Child);
+  if (holdErrorOf(error) !== undefined) throw error;
+}
+
+/** What a child that threw `error` gives its parent; a pause, a hand-over or a hold rises as it is. */
 export function childFailureOf(
   error: unknown,
   child: EndedChild,
   spent: readonly UsageRecord[],
   signal: AbortSignal,
 ): ChildFailure {
-  if (isGraphInterrupt(error)) throw error;
-  const handedOver = handedOverOf(error, signal);
-  if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Child);
+  assertOwnFailure(error, signal);
   const usage = [...spent, ...unrecordedSpendOf(error)];
   if (signal.aborted || isExecutionCancelled(error)) {
     const cancelled = isExecutionCancelled(error)
@@ -147,10 +159,7 @@ export function childFailureOf(
   if (isRecordedAs(error, LimitError.Budget.code))
     return { thrown: error, status: ChildExecutionStatus.Failed, usage, reported: usage };
   // a failed automatic undo passes the boundary as it is: no side path takes it (#340 S5)
-  if (
-    error instanceof ExecutionError.CompensationFailed ||
-    isRecordedAs(error, ExecutionError.CompensationFailed.code)
-  )
+  if (isFailedUndo(error))
     return { thrown: error, status: ChildExecutionStatus.Failed, usage, reported: [] };
   const identity = { executionId: child.identity.executionId, workflow: child.workflow };
   const thrown = new StepError.Child({

@@ -1,4 +1,5 @@
 import type { Context } from "@opentelemetry/api";
+import { otelSeam, type OtelTrace } from "../flow/context/frame-trace.js";
 import type { LogEntry } from "../infrastructure/logger.js";
 import { OTEL_SEVERITY } from "./json-logger.js";
 
@@ -52,22 +53,7 @@ export interface LoggingAdapter {
   shutdown?(): Promise<void>;
 }
 
-/** The trace a record is correlated with. */
-export interface OtelTrace {
-  readonly traceId: string;
-  readonly spanId: string;
-  readonly traceFlags: number;
-}
-
-/**
- * What needs `@opentelemetry/api` as a value: the active span, and the `Context` a record is emitted
- * in. The root import loads none of it; `createApp` installs it (`otel-context.ts`) when a
- * `tracerProvider` or a `loggerProvider` is given.
- */
-export const otelSeam: {
-  activeTrace?: (() => OtelTrace | undefined) | undefined;
-  contextOf?: ((trace: OtelTrace) => Context) | undefined;
-} = {};
+export { otelSeam, type OtelTrace };
 
 /** Whether the source is an adapter the application owns, not a provider of the caller's. */
 export const isLoggingAdapter = (

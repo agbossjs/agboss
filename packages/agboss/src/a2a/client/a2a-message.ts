@@ -9,7 +9,7 @@ import { meshRefusalOf } from "./a2a-outcome.js";
 import { A2AClientOperation, A2ARemoteCallReason } from "./a2a-client-errors.js";
 import type { A2AMeshSigned } from "./a2a-mesh-seam.js";
 import { hasSafeIds, safeTaskIdOf } from "./a2a-task-errors.js";
-import { notSentOf, wireErrorOf } from "./a2a-wire-errors.js";
+import { notSentOf, watchedSend } from "./a2a-wire-errors.js";
 import { z } from "zod";
 import { parsedStoredJson } from "../../infrastructure/stored-step.js";
 
@@ -203,9 +203,9 @@ export async function sentOf(
   let answer: Task | Message;
   let isEchoed: boolean | undefined;
   try {
-    answer = await call.client.sendMessage(requestOf(signed.message), options);
-  } catch (error) {
-    throw wireErrorOf(error, call.agent, A2AClientOperation.SendMessage, call.signal);
+    answer = await watchedSend(call, () =>
+      call.client.sendMessage(requestOf(signed.message), options),
+    );
   } finally {
     isEchoed = call.meshEchoOf?.(messageId);
   }

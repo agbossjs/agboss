@@ -1,10 +1,17 @@
 import type { PauseActor } from "../channels/pause-contexts.js";
+import { HOLD_POLICY_ACTOR } from "../application/hold-policy.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { operatorCallerOf } from "./operator-caller.js";
 import { AGBossError } from "../core/errors.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
-import { PauseStatus } from "../infrastructure/pause-record.js";
+import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
+import {
+  askLiftedKeyOf,
+  isClosedUnanswered,
+  PauseStatus,
+  type PauseRecord,
+} from "../infrastructure/pause-record.js";
 import type { HeldCancelBinding } from "./cancel-paused.js";
 import {
   HeldChangeOutcome,
@@ -24,7 +31,7 @@ import {
 /**
  * The bulk changes over the executions the framework holds (#1458, ADR-0040): `app.liftHold` and `app.cancelHeld`.
  * A lift is crash-safe: `lift_at` is latched first (a retry reuses it), every open pause's deadlines move once per
- * hold epoch, and only then is the hold cleared.
+ * hold epoch, the pauses that had closed unanswered are marked, and only then is the hold cleared.
  */
 
 /** Who the history names: the operator when one is given (#1624), else `ownerId`. */
@@ -44,9 +51,24 @@ const liftTransitionOf = (
 });
 
 /**
+ * Marks every pause of the tree that closed unanswered before this lift (#1571): an ask for a missing input whose pause is
+ * marked is spent, its next visit asks again. Kept once with the tree's keys, so a retried lift changes nothing.
+ */
+async function markSpentAsks(
+  surface: HoldSurface,
+  tree: ExecutionTree,
+  pauses: readonly PauseRecord[],
+  holdEpoch: number,
+): Promise<void> {
+  for (const pause of pauses)
+    if (isClosedUnanswered(pause))
+      await surface.trees.saveIfAbsentInTree(tree, askLiftedKeyOf(pause.pauseId), { holdEpoch });
+}
+
+/**
  * One tree's lift, crash-safe: `lift_at` latched (the first call's instant, kept by every retry), every open
- * pause shifted once for the hold's epoch by `liftAt - heldAt`, then the hold cleared. `false` when the tree is
- * not held any more.
+ * pause shifted once for the hold's epoch by `liftAt - heldAt`, an operator's lift — never the hold policy's own —
+ * marked on the pauses that had closed unanswered, then the hold cleared. `false` when the tree is not held any more.
  */
 export async function liftedTree(
   surface: HoldSurface,
@@ -71,6 +93,8 @@ export async function liftedTree(
   for (const pause of pauses)
     if (pause.status === PauseStatus.Pending)
       await surface.pauses.shiftForHoldByTenantIdAndPauseId(tree.tenantId, pause.pauseId, shift);
+  if (auditOf(command) !== HOLD_POLICY_ACTOR)
+    await markSpentAsks(surface, tenantOfTree, pauses, latched.holdEpoch);
   const record = await surface.records.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
   await surface.leases.clearFrameworkHold(
     tenantOfTree,

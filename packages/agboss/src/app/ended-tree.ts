@@ -13,6 +13,8 @@ import { isCheckpointUnreadable } from "./checkpoint-readable.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { undoneTreeEnd, type EndedTreeUndo } from "./tree-unwind.js";
+import { undoHeld } from "./held-undo.js";
+import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { leaseScope } from "./lease-scope.js";
 import { lostRunUsageOf, tallyLostRun } from "./lost-attempt.js";
@@ -147,6 +149,35 @@ export async function endedWithoutPass(
   return output === undefined ? { error, isEnded } : { error, isEnded, output };
 }
 
+/**
+ * The tree's undo marked under way; whether `cause` is a stop that cuts off one that was already (#1763: it was held
+ * there), so that the tree's record says what is left undone.
+ */
+async function markedUnwinding(
+  parts: EndedTreeParts,
+  state: TreeState,
+  cause: Error,
+): Promise<boolean> {
+  const { markTreeUnwinding } = await lazyLoad(import("./compensation/root-unwind.js"));
+  const isCut = isStop(cause) && (await isUnwinding(parts.trees, treeOf(state)));
+  await markTreeUnwinding(parts.deps, state, cause);
+  return isCut;
+}
+
+/** What the tree ends with once undone; an undo that met a hold holds the tree and rejects (`undoHeld`). */
+async function undoneOrHeld(
+  parts: EndedTreeParts,
+  state: TreeState,
+  end: TreeEnd & { readonly undo: EndedTreeUndo },
+): Promise<Error> {
+  const failure = { error: end.cause, signal: end.signal, lease: end.lease };
+  try {
+    return await undoneTreeEnd(parts.deps, state, failure, end.undo);
+  } catch (error) {
+    return undoHeld(parts, state, end.lease, error);
+  }
+}
+
 /** The part of the end that runs under the lease: the undo and the record's failure. */
 async function endedUnderLease(
   parts: EndedTreeParts,
@@ -161,16 +192,18 @@ async function endedUnderLease(
   const record = await rootRecordOf(deps, state);
   // a run no recovery continues lost its pass (#860 D1): read before its tree's keys go
   const lost = await lostRunUsageOf(parts, state);
-  const { markTreeUnwinding } = await lazyLoad(import("./compensation/root-unwind.js"));
-  if (!isUnreadable) await markTreeUnwinding(deps, state, end.cause);
+  const isUndoCut = !isUnreadable && (await markedUnwinding(parts, state, end.cause));
   if (record !== undefined) {
     const running = runningOutcome(record.route, record.costUsd);
     await deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Paused, running);
   }
   const stored = await paused.find(state);
   if (stored?.run.runId === state.runId) await paused.drop(state, state.runId, end.cause);
-  const failure = { error: end.cause, signal: end.signal, lease: end.lease };
-  const ended = await undoneTreeEnd(deps, state, failure, end.undo);
+  const ended = await undoneOrHeld(parts, state, end);
+  if (isUndoCut) {
+    const { leftUndone } = await lazyLoad(import("./compensation/left-undone.js"));
+    end.undo.compensations = await leftUndone(deps, state);
+  }
   const isEnded = record !== undefined && (await failedRecord(deps, record, ended));
   return { record, lost, ended, isEnded };
 }

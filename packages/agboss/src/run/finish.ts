@@ -1,12 +1,13 @@
 import { AGBossError } from "../core/errors.js";
 import { ExecutionStatus } from "../app/types.js";
 import { CostReport, totalCost } from "../finops/usage.js";
-import { maskedFinishLine } from "../flow/runtime/history.js";
+import { finishLine, maskedFinishLine } from "../flow/runtime/history.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { FieldMask } from "../dto/redact.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
+import { hiddenLaterOr, NOT_HIDDEN } from "../pii/hidden-on-failure.js";
 import { maskedFinishOutput, storedFieldMask } from "../pii/final-output-mask.js";
 import type { TurnOutcome } from "../turns/index.js";
 import type { FinishContext } from "./execute.js";
@@ -36,7 +37,12 @@ export async function outcomeOf(
       ? state.output
       : maskedFinishOutput(fields.graph, state.finish, state.output, fields.mask);
   return {
-    replyWith: finished ? await maskedFinishLine(state.finish, stored, mask) : "",
+    replyWith: finished
+      ? await hiddenLaterOr(
+          () => maskedFinishLine(state.finish, stored, mask),
+          () => finishLine(state.finish, NOT_HIDDEN),
+        )
+      : "",
     status: paused ? "paused" : "answered",
     stopReason: paused ? "waiting for approval" : "",
     route: state.path,
@@ -155,6 +161,7 @@ export async function finishRun<TName extends string>(
     status: paused ? ExecutionStatus.Paused : ExecutionStatus.Finished,
     start: state.start,
     startInput: state.startInput,
+    contexts: state.contexts,
     path: pathOf(state, pending),
     budgetUsd: ctx.budgetUsd,
     cost: CostReport.fromUsage(usage),
