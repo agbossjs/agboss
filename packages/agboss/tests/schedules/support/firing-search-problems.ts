@@ -51,28 +51,17 @@ function doubles(executions: ReadonlyMap<string, Execution>): readonly string[] 
   ]);
 }
 
-/**
- * Without `AllowParallel` no execution begins before the one before it is over: when its last step ended, or when the queue says
- * that it did. A worker that was frozen past its lease works on after another one answered its execution, and writes nothing.
- */
-async function overlaps(
-  app: TestApp,
-  executions: ReadonlyMap<string, Execution>,
-): Promise<readonly string[]> {
-  const queue = app.resolve(RootExecutionQueueRepository);
+/** Without `AllowParallel` no execution begins before the last step of the one before it ended; every step is stamped by one clock. */
+function overlaps(executions: ReadonlyMap<string, Execution>): readonly string[] {
   const sorted = [...executions].sort(([, a], [, b]) => a.from - b.from);
-  const problems: string[] = [];
-  for (const [index, [id, one]] of sorted.entries()) {
+  return sorted.flatMap(([id, { slot, from }], index) => {
     const before = sorted[index - 1];
-    if (before === undefined || before[1].to <= one.from) continue;
-    const row = await queue.findByTenantIdAndExecutionId("default", before[0]);
-    const endedAt = row?.endedAt?.getTime() ?? Number.POSITIVE_INFINITY;
-    if (endedAt > one.from)
-      problems.push(
-        `${id} of ${timeOf(one.slot)} began ${timeOf(one.from)}, before ${before[0]} was over: ${timeOf(before[1].to)}, ${String(row?.endedAt?.toISOString())}`,
-      );
-  }
-  return problems;
+    if (before === undefined || before[1].to <= from) return [];
+    const until = timeOf(before[1].to);
+    return [
+      `${id} of ${timeOf(slot)} began ${timeOf(from)}, before ${before[0]} was over: ${until}`,
+    ];
+  });
 }
 
 const evaluationsIn = ({ stores }: FiringTrial): readonly ScheduleEvaluation[] =>
@@ -164,9 +153,7 @@ export async function firingProblemsOf(
   const row = (await app.resolve(ScheduleRepository).list(KEY.application))[0];
   return [
     ...doubles(executions),
-    ...(overlapPolicy === ScheduleOverlapPolicy.AllowParallel
-      ? []
-      : await overlaps(app, executions)),
+    ...(overlapPolicy === ScheduleOverlapPolicy.AllowParallel ? [] : overlaps(executions)),
     ...promises(trial, executions),
     ...paused(trial, executions),
     ...(trial.erasedAt === undefined

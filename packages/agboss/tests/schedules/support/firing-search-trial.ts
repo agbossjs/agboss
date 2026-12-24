@@ -116,10 +116,15 @@ async function timePasses(draws: Draws, clock: VirtualClock, stores: FaultyStore
   await pass(clock, seconds(5 + draws.pick(draws.chance(0.4) ? 300 : 40)));
 }
 
-/** The tenant erased, asked again while a store fails, as an operator does; when it was done. */
+/**
+ * The tenant erased, asked again every minute while a store fails or a worker still runs, as an operator does; when it was done.
+ * Each ask marks every tree of the tenant, twice: at the worst rate of failures none of them would ever get through, so after ten
+ * asks the marks work.
+ */
 async function erases(app: TestApp, clock: VirtualClock, stores: FaultyStores): Promise<number> {
   stores.tell("the tenant is erased");
-  for (let asked = 0; asked < 20; asked += 1) {
+  for (let asked = 0; asked < 60; asked += 1) {
+    if (asked === 10) stores.heals("requestCancel");
     const answer = { status: "" };
     const erasing = app
       .eraseData({ tenantId: "default" }, { undoDrainTimeout: seconds(1), abandonUndo: true })
@@ -131,10 +136,14 @@ async function erases(app: TestApp, clock: VirtualClock, stores: FaultyStores): 
           answer.status = String(error);
         },
       );
-    for (let step = 0; answer.status === "" && step < 200; step += 1) await pass(clock, seconds(5));
+    // a call of it may stall: it goes on once the time it waits for has passed
+    const patience = clock.now().getTime() + 2 * LONGEST_STALL;
+    while (answer.status === "" && clock.now().getTime() < patience) await pass(clock, seconds(5));
+    if (answer.status === "") throw new Error(`the erasure hangs:\n${stores.story.join("\n")}`);
     await erasing;
     stores.tell(`the erasure: ${answer.status}`);
     if (answer.status === "completed") return clock.now().getTime();
+    await pass(clock, minutes(1));
   }
   throw new Error(`the tenant could not be erased:\n${stores.story.join("\n")}`);
 }
@@ -146,6 +155,7 @@ export async function firingTrialOf(
   const [app] = apps;
   if (app === undefined) throw new Error("a trial runs three instances");
   const stores = new FaultyStores(draws, clock);
+  runs.clock = clock;
   for (const one of apps) {
     await one.ready();
     for (const [token, ops] of CALLS) stores.wrap(one.resolve(token) as object, ops);

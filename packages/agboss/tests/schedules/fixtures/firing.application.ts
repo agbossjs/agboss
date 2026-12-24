@@ -33,12 +33,20 @@ export interface ScheduledRun {
   to?: number;
 }
 
-/** Every run the action began, in order; `worksFor` = how long each one takes on the test's clock. */
-export const runs = { began: [] as ScheduledRun[], worksFor: 0 as Milliseconds | 0 };
+/**
+ * Every run the action began, in order; `worksFor` = how long each one takes on the test's clock. `clock` stamps them all: runs of
+ * instances whose own clocks are apart are compared on one.
+ */
+export const runs = {
+  began: [] as ScheduledRun[],
+  worksFor: 0 as Milliseconds | 0,
+  clock: undefined as Clock | undefined,
+};
 
 export function resetRuns(): void {
   runs.began = [];
   runs.worksFor = 0;
+  runs.clock = undefined;
 }
 
 /** Turns of the event loop a whole fire and the run after it take on SQLite, whose calls wait for one another. */
@@ -86,14 +94,15 @@ export class DigestAction {
   }: {
     readonly tick: Tracked<ScheduleTickDto>;
   }): Promise<{ readonly text: string }> {
+    const stamps = runs.clock ?? this.clock;
     const run: ScheduledRun = {
       ...{ schedule: tick.scheduleName, slot: tick.scheduledFor },
-      ...{ executionId: this.context.executionId, from: this.clock.now().getTime() },
+      ...{ executionId: this.context.executionId, from: stamps.now().getTime() },
     };
     runs.began.push(run);
     if (runs.worksFor > 0)
       await this.clock.sleep(runs.worksFor as Milliseconds, this.context.signal);
-    run.to = this.clock.now().getTime();
+    run.to = stamps.now().getTime();
     return { text: tick.scheduledFor };
   }
 }

@@ -56,6 +56,7 @@ export class FaultyStores {
   readonly #late: Promise<unknown>[] = [];
   readonly #wrapped = new WeakSet<object>();
   readonly #failRate: number;
+  readonly #healed = new Set<string>();
   #isCalm = false;
 
   constructor(
@@ -78,6 +79,11 @@ export class FaultyStores {
   async calmed(): Promise<void> {
     this.#isCalm = true;
     await Promise.all(this.#late);
+  }
+
+  /** From here on the calls of `op` work, the others go on failing. */
+  heals(op: string): void {
+    this.#healed.add(op);
   }
 
   /** Wraps the calls `ops` of a store, once however many instances share it. */
@@ -106,7 +112,8 @@ export class FaultyStores {
   ): Promise<unknown> {
     const { draws, clock } = this;
     await turns(draws.pick(4));
-    if (this.#isCalm || op === "declare" || !draws.chance(this.#failRate)) return real();
+    const isSafe = this.#isCalm || op === "declare" || this.#healed.has(op);
+    if (isSafe || !draws.chance(this.#failRate)) return real();
     const fault = FAULTS[draws.pick(FAULTS.length)] ?? Fault.Dies;
     const wait = seconds(1 + draws.pick(draws.chance(0.3) ? 1_500 : 60));
     reaches(`${fault} ${op}`);
