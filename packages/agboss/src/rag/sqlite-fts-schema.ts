@@ -14,7 +14,7 @@ import { AGBossError, type MessageErrorOptions } from "../core/errors.js";
 /** The version this source writes (`PRAGMA user_version`). */
 export const FTS_SCHEMA_VERSION = 3;
 
-/** An index file of a later version than this connector knows: it is never rewritten. */
+/** An index file of a later version than this connector knows, never rewritten; or of an older one, in a process that only reads. */
 export class RagIndexVersionError extends AGBossError {
   static override readonly code = "rag.index-version" as const;
   declare readonly code: typeof RagIndexVersionError.code;
@@ -101,18 +101,33 @@ function dropOlderIndex(db: DatabaseSync): void {
   if (tables.has("chunks")) db.exec("DROP TABLE chunks");
 }
 
+const versionOf = (db: DatabaseSync): number =>
+  Version.parse(db.prepare("PRAGMA user_version").get()).user_version;
+
+function refuseLater(version: number): void {
+  if (version > FTS_SCHEMA_VERSION)
+    throw new RagIndexVersionError({
+      message: `the index file is of version ${String(version)}, this SqliteFtsRagSource knows up to ${String(FTS_SCHEMA_VERSION)} — upgrade @agboss/core, or index into another file`,
+    });
+}
+
+/** The check of a process that only reads: an index of another version is refused, never rebuilt (#1906). */
+export function checkSchema(db: DatabaseSync): void {
+  const version = versionOf(db);
+  refuseLater(version);
+  if (version < FTS_SCHEMA_VERSION)
+    throw new RagIndexVersionError({
+      message: `the index file is of version ${String(version)}, this SqliteFtsRagSource reads ${String(FTS_SCHEMA_VERSION)}, and this process only reads — run agboss rag index`,
+    });
+}
+
 /** Creates the schema (rebuilding an older index), in one transaction; a later version is refused. */
 export function openSchema(db: DatabaseSync): void {
   // a current file is opened without a write lock: a writer of this process may hold it, yielding
-  if (Version.parse(db.prepare("PRAGMA user_version").get()).user_version === FTS_SCHEMA_VERSION)
-    return;
+  if (versionOf(db) === FTS_SCHEMA_VERSION) return;
   inTransaction(db, () => {
-    const version = Version.parse(db.prepare("PRAGMA user_version").get()).user_version;
-    if (version > FTS_SCHEMA_VERSION) {
-      throw new RagIndexVersionError({
-        message: `the index file is of version ${String(version)}, this SqliteFtsRagSource knows up to ${String(FTS_SCHEMA_VERSION)} — upgrade @agboss/core, or index into another file`,
-      });
-    }
+    const version = versionOf(db);
+    refuseLater(version);
     if (version === FTS_SCHEMA_VERSION) return;
     dropOlderIndex(db);
     db.exec(CREATE);
